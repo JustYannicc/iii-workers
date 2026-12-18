@@ -77,6 +77,7 @@ const AppForm = ({
   idleMs,
   onSave,
   footer,
+  pending = false,
 }: {
   name: string;
   needs: AppNeeds;
@@ -84,6 +85,8 @@ const AppForm = ({
   idleMs: number;
   onSave: (given: AppInput) => Promise<void>;
   footer?: ReactNode;
+  /** Whether the page has a save of this app in flight already. */
+  pending?: boolean;
 }) => {
   const [clientId, setClientId] = useState("");
   const [site, setSite] = useState("");
@@ -96,7 +99,7 @@ const AppForm = ({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     // A save in flight is answered first: nothing is read or sent again meanwhile.
-    if (inFlight()) {
+    if (inFlight() || pending) {
       return;
     }
     const secret = takeSecret(fieldRef.current);
@@ -195,7 +198,7 @@ const AppForm = ({
         {footer}
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
-        <SaveButton disabled={busy} type="submit">
+        <SaveButton disabled={busy || pending} type="submit">
           Save the app
         </SaveButton>
       </div>
@@ -210,6 +213,7 @@ export const AppNeeded = ({
   idleMs = IDLE_BLANK_MS,
   onSave,
   footer,
+  pending = false,
 }: {
   suite: SuiteRow;
   controls: AppControls;
@@ -218,11 +222,14 @@ export const AppNeeded = ({
   onSave: (given: AppInput) => Promise<void>;
   /** Drawn under the fields, such as what connect said of the last save. */
   footer?: ReactNode;
+  /** Whether the page has a save of this app in flight already. */
+  pending?: boolean;
 }) =>
   suite.needsApp === undefined ? null : (
     <AppForm
       controls={controls}
       footer={footer}
+      pending={pending}
       idleMs={idleMs}
       name={suite.name}
       needs={suite.needsApp}

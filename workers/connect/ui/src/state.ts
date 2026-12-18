@@ -698,6 +698,8 @@ export interface InputGiven {
   readonly suite: SuiteRow;
   readonly service: string;
   readonly account: string;
+  /** Who the account is, as its row shows it: what the sentence names, never `account`. */
+  readonly who: string;
   readonly input: string;
   readonly label: string;
   readonly secret?: PastedOnce;
@@ -707,7 +709,8 @@ export interface InputGiven {
 /** Keeps one input of an account, or replaces it (connect::inputs::set). */
 export const giveInput = consoleRuntime.fn<InputGiven>()(
   whileConnected((given: InputGiven) => {
-    const { account, fileBase64, input, label, secret, service, suite } = given;
+    const { account, fileBase64, input, label, secret, service, suite, who } =
+      given;
     const base = { account, input, service };
     let value: typeof setInput.input.Type = base;
     if (fileBase64 !== undefined) {
@@ -734,7 +737,7 @@ export const giveInput = consoleRuntime.fn<InputGiven>()(
     return forSuite(
       suite,
       call(setInput, value, { timeout: WRITE_TIMEOUT }),
-      `${label} is kept for ${account}.`
+      `${label} is kept for ${personOf(suite, who)}.`
     );
   }),
   { concurrent: true }
@@ -745,13 +748,15 @@ export interface InputForgotten {
   readonly suite: SuiteRow;
   readonly service: string;
   readonly account: string;
+  /** Who the account is, as its row shows it: what the sentence names, never `account`. */
+  readonly who: string;
   readonly input: string;
   readonly label: string;
 }
 
 /** Forgets one input of an account and deletes its secret (connect::inputs::remove). */
 export const forgetInput = consoleRuntime.fn<InputForgotten>()(
-  ({ account, input, label, service, suite }) =>
+  ({ account, input, label, service, suite, who }) =>
     forSuite(
       suite,
       call(
@@ -759,7 +764,7 @@ export const forgetInput = consoleRuntime.fn<InputForgotten>()(
         { account, input, service },
         { timeout: WRITE_TIMEOUT }
       ),
-      `${label} is forgotten for ${account}.`
+      `${label} is forgotten for ${personOf(suite, who)}.`
     ),
   { concurrent: true }
 );
@@ -767,12 +772,22 @@ export const forgetInput = consoleRuntime.fn<InputForgotten>()(
 /** One account of a suite, as the page acts on it. */
 export interface AccountAt {
   readonly suite: SuiteRow;
+  /** connect's name for the account: what is sent, never what a sentence says. */
   readonly account: string;
+  /** Who the account is, as its row shows it (an email, a login): what a sentence names. */
+  readonly who: string;
 }
+
+/**
+ * The account as a sentence names it: who it is, as its row shows it, or, with no identity,
+ * "the Todoist account"; never connect's name for it, which may be one connect made up.
+ */
+export const personOf = (suite: SuiteRow, who: string): string =>
+  who.trim() === "" ? `the ${suite.name} account` : who;
 
 /** Makes one account the suite's default (connect::accounts::set-default). */
 export const makeDefault = consoleRuntime.fn<AccountAt>()(
-  ({ account, suite }) =>
+  ({ account, suite, who }) =>
     forSuite(
       suite,
       call(
@@ -780,7 +795,7 @@ export const makeDefault = consoleRuntime.fn<AccountAt>()(
         { account, service: suite.id },
         { timeout: WRITE_TIMEOUT }
       ),
-      `${account} is ${suite.name}'s default now.`
+      `${personOf(suite, who)} is ${suite.name}'s default now.`
     ),
   { concurrent: true }
 );
@@ -789,7 +804,7 @@ export const makeDefault = consoleRuntime.fn<AccountAt>()(
 export const renameHere = consoleRuntime.fn<
   AccountAt & { readonly to: string }
 >()(
-  ({ account, suite, to }) =>
+  ({ account, suite, to, who }) =>
     forSuite(
       suite,
       call(
@@ -797,7 +812,7 @@ export const renameHere = consoleRuntime.fn<
         { account, service: suite.id, to },
         { timeout: WRITE_TIMEOUT }
       ),
-      `${account} is called ${to} now.`
+      `${personOf(suite, who)} is renamed.`
     ),
   { concurrent: true }
 );
@@ -806,7 +821,7 @@ export const renameHere = consoleRuntime.fn<
 export const labelHere = consoleRuntime.fn<
   AccountAt & { readonly labels: readonly string[] }
 >()(
-  ({ account, labels, suite }) =>
+  ({ account, labels, suite, who }) =>
     forSuite(
       suite,
       call(
@@ -815,8 +830,8 @@ export const labelHere = consoleRuntime.fn<
         { timeout: WRITE_TIMEOUT }
       ),
       labels.length === 0
-        ? `${account} has no labels now.`
-        : `${account} is labelled ${labels.join(", ")}.`
+        ? `${personOf(suite, who)} has no labels now.`
+        : `${personOf(suite, who)} is labelled ${labels.join(", ")}.`
     ),
   { concurrent: true }
 );
@@ -826,7 +841,7 @@ const REMOVE_TIMEOUT = "30 seconds";
 
 /** Forgets one account and deletes its saved sign-in (connect::accounts::remove). */
 export const removeHere = consoleRuntime.fn<AccountAt>()(
-  ({ account, suite }) =>
+  ({ account, suite, who }) =>
     forSuite(
       suite,
       call(
@@ -834,7 +849,7 @@ export const removeHere = consoleRuntime.fn<AccountAt>()(
         { account, service: suite.id },
         { timeout: REMOVE_TIMEOUT }
       ),
-      `${suite.name} (${account}) is removed.`
+      `${suite.name} (${personOf(suite, who)}) is removed.`
     ),
   { concurrent: true }
 );

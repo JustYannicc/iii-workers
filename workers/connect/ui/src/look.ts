@@ -34,6 +34,17 @@ export const accountTags = (suite: SuiteRow, row: AccountRow): AccountTags => ({
   name: row.named ? row.account : undefined,
 });
 
+/**
+ * What Rename starts from: connect's name for the account only once the person chose it; else an
+ * empty field, the account's identity as its hint.
+ */
+export const renameStart = (
+  row: AccountRow
+): { readonly initial: string; readonly placeholder: string } =>
+  row.named
+    ? { initial: row.account, placeholder: "work" }
+    : { initial: "", placeholder: row.who };
+
 export const accountLook = (row: AccountRow): Look =>
   row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" };
 

@@ -10,13 +10,18 @@ import {
   FieldError,
   FieldLabel,
 } from "console-blocks/ui/field";
-import { Input } from "console-blocks/ui/input";
-import { useId, useRef, useState } from "react";
-import type { ComponentType, SubmitEvent } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import type { ComponentType, RefObject, SubmitEvent } from "react";
 
 import { inputSecret } from "../../src/input-names.ts";
 import { useOneSend } from "./one-send.ts";
-import { SECRET_INPUT_CLASS } from "./secret-field.ts";
+import { PANE_CHECK_MS, PaneContext } from "./pane-visible.ts";
+import {
+  IDLE_BLANK_MS,
+  SECRET_INPUT_CLASS,
+  takeSecret,
+  useSecretField,
+} from "./secret-field.ts";
 import type { InputRow } from "./suites.ts";
 
 /** The console's secrets field, when this console has one (older ones do not). */
@@ -30,7 +35,8 @@ const REFERENCE = /^secret:\/\/\S+$/u;
 /**
  * The secret's reference: from the console's own secrets field, or, on a console without one, typed
  * as a reference to a secret kept in iii's secrets worker. Either way the page holds only the
- * reference, and names no secret.
+ * reference, and names no secret. The typed field can take a paste, so it is treated as a secret's:
+ * native and uncontrolled, read through `fieldRef` and blanked as it is read (secret-field.ts).
  */
 const SecretInput = ({
   field: ConsoleField,
@@ -39,6 +45,7 @@ const SecretInput = ({
   name,
   value,
   onChange,
+  fieldRef,
 }: {
   field: SecretField;
   id: string;
@@ -46,6 +53,7 @@ const SecretInput = ({
   name: string;
   value: string | undefined;
   onChange: (next: string | undefined) => void;
+  fieldRef: RefObject<HTMLInputElement | null>;
 }) => {
   if (ConsoleField !== undefined) {
     return (
@@ -58,19 +66,18 @@ const SecretInput = ({
       />
     );
   }
-  // A reference, never the secret itself, so a field that keeps it in state is fine.
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}, as a secret reference</FieldLabel>
-      <Input
+      {/* Native and uncontrolled: whatever is pasted here stays out of React, the secret too. */}
+      <input
         autoComplete="off"
+        className={`connect-ui-secret ${SECRET_INPUT_CLASS}`}
         id={id}
-        onChange={(event) => {
-          const next = event.currentTarget.value;
-          onChange(next === "" ? undefined : next);
-        }}
         placeholder="secret://…"
-        value={value ?? ""}
+        ref={fieldRef}
+        spellCheck={false}
+        type="password"
       />
       <FieldDescription>
         Keep it in iii&rsquo;s secrets worker, readable by connect, and give its
@@ -111,28 +118,78 @@ const takeFile = (field: HTMLInputElement | null): File | undefined => {
   return chosen;
 };
 
+/** A file read that is still allowed to hand on what it read. */
+interface FileRead {
+  cancelled: boolean;
+}
+
 /**
  * Gives or replaces one of an account's inputs: a text through the secrets field, or a file. A file
  * is taken from its native field when the form is sent, the field emptied first, and its bytes
- * handed straight on: no File and no base64 is kept by React. One send at a time.
+ * handed straight on: no File and no base64 is kept by React. While a file is chosen or being
+ * read, the tab being hidden, the page's pane being hidden or the form going empties the field and
+ * cancels the read, so nothing read is handed on after. One send at a time, the page's guard
+ * included.
  */
 export const InputForm = ({
   input,
   account,
   field,
   onGive,
+  pending = false,
 }: {
   input: InputRow;
   account: string;
   field: SecretField;
   onGive: (value: InputValue) => Promise<void>;
+  /** Whether the page has a send of this input in flight already. */
+  pending?: boolean;
 }) => {
   const [secret, setSecret] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | null>(null);
+  // Whether a file is chosen or being read: only then is the pane watched.
+  const [holding, setHolding] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const readRef = useRef<FileRead | null>(null);
+  const { clearedRef, fieldRef } = useSecretField(IDLE_BLANK_MS);
+  const pane = useContext(PaneContext);
   const { busy, inFlight, send } = useOneSend();
   const id = useId();
+  // Hidden, or gone: the chosen file is let go and a read in flight hands nothing on.
+  useEffect(() => {
+    if (!holding) {
+      return;
+    }
+    const letGo = () => {
+      if (readRef.current !== null) {
+        readRef.current.cancelled = true;
+      }
+      takeFile(fileRef.current);
+      setHolding(false);
+    };
+    const check = () => {
+      if (!pane.shown()) {
+        letGo();
+      }
+    };
+    document.addEventListener("visibilitychange", letGo);
+    const timer = setInterval(check, PANE_CHECK_MS);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", letGo);
+    };
+  }, [holding, pane]);
+  useEffect(
+    () => () => {
+      if (readRef.current !== null) {
+        readRef.current.cancelled = true;
+      }
+    },
+    []
+  );
   const giveFile = async (chosen: File) => {
+    const read: FileRead = { cancelled: false };
+    readRef.current = read;
     await send(async () => {
       let fileBase64: string;
       try {
@@ -141,34 +198,64 @@ export const InputForm = ({
         setProblem("The file could not be read.");
         return;
       }
+      // Let go while it was read: nothing is handed on.
+      if (read.cancelled) {
+        return;
+      }
       await onGive({ fileBase64 });
+    });
+    if (readRef.current === read) {
+      readRef.current = null;
+      setHolding(false);
+    }
+  };
+  const giveText = () => {
+    if (field !== undefined) {
+      if (secret === undefined || !REFERENCE.test(secret)) {
+        setProblem(`Give ${input.label}.`);
+        return;
+      }
+      setProblem(null);
+      setSecret(undefined);
+      void send(async () => {
+        await onGive({ secret });
+      });
+      return;
+    }
+    // Taken, as a secret is: the field is blank from here on.
+    const typed = takeSecret(fieldRef.current).trim();
+    if (typed === "" && clearedRef.current) {
+      setProblem("The reference was cleared for safety. Paste it again.");
+      return;
+    }
+    if (!REFERENCE.test(typed)) {
+      setProblem(`Give ${input.label}.`);
+      return;
+    }
+    clearedRef.current = false;
+    setProblem(null);
+    void send(async () => {
+      await onGive({ secret: typed });
     });
   };
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // A send in flight is answered first: nothing is read or sent again meanwhile.
-    if (inFlight()) {
+    // A send in flight, this form's or the page's, is answered first: nothing is read or sent
+    // again meanwhile.
+    if (inFlight() || pending) {
       return;
     }
-    if (input.kind === "file") {
-      const chosen = takeFile(fileRef.current);
-      if (chosen === undefined) {
-        setProblem(`Choose ${input.label}.`);
-        return;
-      }
-      setProblem(null);
-      void giveFile(chosen);
+    if (input.kind !== "file") {
+      giveText();
       return;
     }
-    if (secret === undefined || !REFERENCE.test(secret)) {
-      setProblem(`Give ${input.label}.`);
+    const chosen = takeFile(fileRef.current);
+    if (chosen === undefined) {
+      setProblem(`Choose ${input.label}.`);
       return;
     }
     setProblem(null);
-    setSecret(undefined);
-    void send(async () => {
-      await onGive({ secret });
-    });
+    void giveFile(chosen);
   };
   return (
     <form className="flex flex-col gap-2" noValidate onSubmit={submit}>
@@ -177,10 +264,15 @@ export const InputForm = ({
           <FieldLabel className="sr-only" htmlFor={`${id}-file`}>
             {input.label}
           </FieldLabel>
-          {/* Native and uncontrolled: the file is read through the ref when the form is sent. */}
+          {/* Native and uncontrolled: the file is read through the ref when the form is sent, and
+              no other is picked while one is read. */}
           <input
             className={`${SECRET_INPUT_CLASS} file:text-foreground file:mr-2 file:border-0 file:bg-transparent file:text-sm file:font-medium`}
+            disabled={busy}
             id={`${id}-file`}
+            onChange={() => {
+              setHolding(true);
+            }}
             ref={fileRef}
             type="file"
           />
@@ -188,6 +280,7 @@ export const InputForm = ({
       ) : (
         <SecretInput
           field={field}
+          fieldRef={fieldRef}
           id={`${id}-secret`}
           label={input.label}
           name={inputSecret(input.service, account, input.name)}
@@ -197,7 +290,12 @@ export const InputForm = ({
       )}
       {problem !== null && <FieldError>{problem}</FieldError>}
       <div>
-        <Button disabled={busy} size="sm" type="submit" variant="outline">
+        <Button
+          disabled={busy || pending}
+          size="sm"
+          type="submit"
+          variant="outline"
+        >
           {input.given ? "Replace" : "Give it"}
         </Button>
       </div>

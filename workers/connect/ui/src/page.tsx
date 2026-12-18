@@ -44,6 +44,7 @@ import { CircleAlert, Plug, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
+import { appSend, inputSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import type { SecretField } from "./give.tsx";
 import { InstalledView } from "./installed-view.tsx";
@@ -52,6 +53,7 @@ import { suitesUnder } from "./look.ts";
 import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
+import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
 import { webSignInOf } from "./sign-in-tab.ts";
 import type { Opener, Panels } from "./sign-in-tab.ts";
@@ -369,6 +371,15 @@ export const AccountsPage = ({
   const pressContinue = useAtomSet(continueSignIn);
   const announcement = useAtomValue(said);
   const start = useAtomSet(startSignIn);
+  // The page's sends in flight, by what each sends; a change draws the rows again.
+  const [, setSendsChanged] = useState(0);
+  const sends = useMemo(
+    () =>
+      sendsInFlight(() => {
+        setSendsChanged((count) => count + 1);
+      }),
+    []
+  );
   // Promises, so a form that sends a credential stays inert until its call settles.
   const save = useAtomSet(saveApp, { mode: "promise" });
   const link = useAtomSet(linkKeyHere, { mode: "promise" });
@@ -379,21 +390,31 @@ export const AccountsPage = ({
       field: secretField,
       // A pasted key, an input's reference or a file's bytes go in a holder the call empties, as
       // an app's secret does, so the atom keeps nothing of them.
+      pending: (key) => sends.has(key),
+      // Each send runs once per key at a time on the page, whatever is drawn again meanwhile.
       linkKey: async (suite, { key, ...given }) => {
         const service = suite.keyHere?.service ?? suite.id;
-        await link(
-          key === undefined
-            ? { ...given, service, suite }
-            : { ...given, key: pastedOnce(key), service, suite }
-        );
+        await sends.run(keySend(suite), async () => {
+          await link(
+            key === undefined
+              ? { ...given, service, suite }
+              : { ...given, key: pastedOnce(key), service, suite }
+          );
+        });
       },
-      giveInput: async (suite, account, input, { fileBase64, secret }) => {
+      giveInput: async (
+        suite,
+        { account, who },
+        input,
+        { fileBase64, secret }
+      ) => {
         const given: Mutable<InputGiven> = {
           account,
           input: input.name,
           label: input.label,
           service: input.service,
           suite,
+          who,
         };
         if (fileBase64 !== undefined) {
           given.fileBase64 = pastedOnce(fileBase64);
@@ -401,27 +422,32 @@ export const AccountsPage = ({
         if (secret !== undefined) {
           given.secret = pastedOnce(secret);
         }
-        await giveOne(given);
+        await sends.run(inputSend(account, input), async () => {
+          await giveOne(given);
+        });
       },
-      forgetInput: (suite, account, input) => {
+      forgetInput: (suite, { account, who }, input) => {
         forgetOne({
           account,
           input: input.name,
           label: input.label,
           service: input.service,
           suite,
+          who,
         });
       },
       saveApp: async (suite, { secret, ...app }) => {
         // The secret goes in a holder the call empties, so the atom keeps nothing of it.
-        await save(
-          secret === undefined
-            ? { ...app, suite }
-            : { ...app, secret: pastedOnce(secret), suite }
-        );
+        await sends.run(appSend(suite), async () => {
+          await save(
+            secret === undefined
+              ? { ...app, suite }
+              : { ...app, secret: pastedOnce(secret), suite }
+          );
+        });
       },
     }),
-    [forgetOne, giveOne, link, save, secretField]
+    [forgetOne, giveOne, link, save, secretField, sends]
   );
 
   const setDefault = useAtomSet(makeDefault);
@@ -436,17 +462,17 @@ export const AccountsPage = ({
         await bringIn(given);
       },
       checkImport: async (given) => await check(given),
-      label: (suite, account, labels) => {
-        label({ account, labels, suite });
+      label: (suite, { account, who }, labels) => {
+        label({ account, labels, suite, who });
       },
-      makeDefault: (suite, account) => {
-        setDefault({ account, suite });
+      makeDefault: (suite, { account, who }) => {
+        setDefault({ account, suite, who });
       },
-      remove: (suite, account) => {
-        remove({ account, suite });
+      remove: (suite, { account, who }) => {
+        remove({ account, suite, who });
       },
-      rename: (suite, account, to) => {
-        rename({ account, suite, to });
+      rename: (suite, { account, who }, to) => {
+        rename({ account, suite, to, who });
       },
     }),
     [bringIn, check, label, remove, rename, setDefault]

@@ -620,6 +620,7 @@ const giveNotesInput = async (
     label: "the token",
     service: "notes",
     suite: suite("notes"),
+    who: "ada@example.com",
   });
   await Effect.runPromise(
     AtomRegistry.getResult(registry, giveInput, { suspendOnWaiting: true })
@@ -645,7 +646,11 @@ test("a file given for an input goes once to connect, and no atom holds its byte
       },
     },
   ]);
-  assert.equal(registry.get(announcement)?.text, "the token is kept for main.");
+  // Said for who the row shows the account is, never connect's name for it ("main").
+  assert.equal(
+    registry.get(announcement)?.text,
+    "the token is kept for ada@example.com."
+  );
   assertEmptied(registry, pasted, FILE_BYTES);
 });
 

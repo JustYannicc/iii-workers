@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { ServiceLogo } from "service-logos/react";
 
 import { AccountItem, NewTab } from "./account-row.tsx";
+import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { AddAccount, KeyAdder } from "./add-account.tsx";
 import { ImportAccount } from "./import-account.tsx";
@@ -62,11 +63,13 @@ const nextStep = (suite: SuiteRow): string | null => {
 /** Connects the key saved before, once: inert until connect has answered. */
 const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
   const { busy, inFlight, send } = useOneSend();
+  // The page's guard too: a row drawn again while its send is pending stays inert.
+  const pending = give.pending(keySend(suite));
   return (
     <Button
-      disabled={busy}
+      disabled={busy || pending}
       onClick={() => {
-        if (!inFlight()) {
+        if (!inFlight() && !pending) {
           void send(async () => {
             await give.linkKey(suite, {});
           });
@@ -292,6 +295,7 @@ export const SuiteView = ({
             await give.saveApp(suite, app);
           }}
           open={settingUp}
+          pending={give.pending(appSend(suite))}
           problem={problem}
           suite={suite}
         />
