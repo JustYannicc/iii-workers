@@ -2,6 +2,7 @@
 // there in the service's own words, and its https page, opened in a new tab. Connect took both at
 // registration (an https page with no user in it, words with no address), and the link is drawn
 // only for an https address, its host written beside it so the person sees where it goes.
+import { QUIET } from "./look.ts";
 import type { GetItRow } from "./suites.ts";
 
 const isHttps = (url: string) =>
@@ -21,11 +22,16 @@ export const GetIt = ({
   const link =
     from.url !== undefined && isHttps(from.url) ? from.url : undefined;
   return (
-    <p className="connect-ui-quiet">
+    <p className={QUIET}>
       {from.how}
       {from.how !== undefined && link !== undefined && " "}
       {link !== undefined && (
-        <a href={link} rel="noopener noreferrer" target="_blank">
+        <a
+          className="text-foreground underline underline-offset-4"
+          href={link}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
           Where to get {what} ({new URL(link).host})
         </a>
       )}

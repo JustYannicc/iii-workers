@@ -1,42 +1,52 @@
 // Every installed worker and what it needs to be connected, below the services: so nothing
 // installed is missing from the page, whether it signs in through connect, by hand, or with a key.
-import { Card } from "@iii-dev/console-ui";
-import { useId } from "react";
+// A worker is named by its service when it is one, with its logo.
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "console-blocks/ui/card";
+import { ServiceLogo } from "service-logos/react";
 
 import type { Installed } from "./installed.ts";
+import { workerName } from "./look.ts";
 
-export const InstalledView = ({ installed }: { installed: Installed }) => {
-  const heading = useId();
-  return (
-    <section aria-labelledby={heading} className="connect-ui-suite">
-      <div className="connect-ui-suite-head">
-        <h3 className="connect-ui-suite-name" id={heading}>
-          Every installed worker
-        </h3>
-        <span className="connect-ui-quiet">
-          {installed.nothing === 1
-            ? "1 installed worker needs nothing to be connected."
-            : `${installed.nothing} installed workers need nothing to be connected.`}
-        </span>
-      </div>
-      {installed.needing.length > 0 && (
-        <Card>
-          <ul className="connect-ui-account-list">
-            {installed.needing.map((row) => (
-              <li className="connect-ui-account" key={row.worker}>
-                <div className="connect-ui-account-head">
-                  <span className="connect-ui-account-name">{row.worker}</span>
-                </div>
+export const InstalledView = ({ installed }: { installed: Installed }) => (
+  <Card>
+    <CardHeader>
+      <CardTitle>
+        <h2>Every installed worker</h2>
+      </CardTitle>
+      <CardDescription>
+        {installed.nothing === 1
+          ? "1 installed worker needs nothing to be connected."
+          : `${installed.nothing} installed workers need nothing to be connected.`}
+      </CardDescription>
+    </CardHeader>
+    {installed.needing.length > 0 && (
+      <CardContent>
+        <ul className="flex flex-col divide-y rounded-lg border">
+          {installed.needing.map((row) => (
+            <li className="flex items-start gap-3 p-3" key={row.worker}>
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
+                <ServiceLogo decorative service={row.worker} size={24} />
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-sm font-medium">
+                  {workerName(row.worker)}
+                </span>
                 {row.needs.map((need) => (
-                  <p className="connect-ui-quiet" key={need}>
+                  <span className="text-muted-foreground text-sm" key={need}>
                     {need}
-                  </p>
+                  </span>
                 ))}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-    </section>
-  );
-};
+              </div>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    )}
+  </Card>
+);

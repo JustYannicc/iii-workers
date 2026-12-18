@@ -1,24 +1,22 @@
 // What a person does with an account besides signing it in again: make it the default, rename it,
 // put labels on it, remove it. Each is a function only this page may call; every action hands what
 // was asked to the page, which keeps a refusal for the suite. Bringing in an account signed in
-// elsewhere is import-account.tsx, through the same Manage.
+// elsewhere is import-account.tsx, through the same Manage. The account is named by who it is at
+// the service; connect's name for it is what Rename changes.
+import { ConfirmDialog } from "@iii-dev/console-ui";
+import { FormSheet } from "console-blocks/blocks/forms";
+import { Button } from "console-blocks/ui/button";
 import {
-  Button,
-  ConfirmDialog,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Input,
-} from "@iii-dev/console-ui";
+} from "console-blocks/ui/dropdown-menu";
+import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
+import { Input } from "console-blocks/ui/input";
 import { Ellipsis } from "lucide-react";
 import { useId, useState } from "react";
-import type { SubmitEvent } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
 import type { ImportGiven } from "./state.ts";
@@ -55,7 +53,7 @@ const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
     : null;
 };
 
-/** A dialog that asks for one line of text and hands it on, or says why it cannot. */
+/** A form in a sheet that asks for one line of text and hands it on, or says why it cannot. */
 const OneLine = ({
   open,
   onOpenChange,
@@ -82,67 +80,64 @@ const OneLine = ({
   const [typed, setTyped] = useState(initial);
   const [problem, setProblem] = useState<string | null>(null);
   const field = useId();
-  const change = (next: boolean) => {
-    if (next) {
+  // Opened again, the form starts from the account as it is now.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
       setTyped(initial);
       setProblem(null);
     }
-    onOpenChange(next);
-  };
-  const send = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const why = check(typed);
-    setProblem(why);
-    if (why !== null) {
-      return;
-    }
-    onOpenChange(false);
-    onSubmit(typed);
-  };
+  }
   return (
-    <Dialog onOpenChange={change} open={open}>
-      <DialogContent>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-        <form className="connect-ui-dialog-form" onSubmit={send}>
-          <label className="connect-ui-label" htmlFor={field}>
-            {label}
-          </label>
-          <Input
-            aria-describedby={problem === null ? undefined : `${field}-problem`}
-            aria-invalid={problem !== null}
-            autoFocus
-            id={field}
-            onChange={setTyped}
-            placeholder={placeholder}
-            value={typed}
-          />
-          {problem !== null && (
-            <p
-              className="connect-ui-error"
-              id={`${field}-problem`}
-              role="alert"
-            >
-              {problem}
-            </p>
-          )}
-          <div className="connect-ui-dialog-actions">
-            <Button
-              onClick={() => {
-                change(false);
-              }}
-              size="sm"
-              variant="secondary"
-            >
-              Cancel
-            </Button>
-            <Button size="sm" type="submit" variant="primary">
-              {submit}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <FormSheet
+      description={description}
+      footer={
+        <>
+          <Button type="submit">{submit}</Button>
+          <Button
+            onClick={() => {
+              onOpenChange(false);
+            }}
+            type="button"
+            variant="outline"
+          >
+            Cancel
+          </Button>
+        </>
+      }
+      onOpenChange={onOpenChange}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const why = check(typed);
+        setProblem(why);
+        if (why !== null) {
+          return;
+        }
+        onOpenChange(false);
+        onSubmit(typed);
+      }}
+      open={open}
+      title={title}
+    >
+      <Field data-invalid={problem === null ? undefined : true}>
+        <FieldLabel htmlFor={field}>{label}</FieldLabel>
+        <Input
+          aria-describedby={problem === null ? undefined : `${field}-problem`}
+          aria-invalid={problem === null ? undefined : true}
+          autoComplete="off"
+          id={field}
+          onChange={(event) => {
+            setTyped(event.currentTarget.value);
+          }}
+          placeholder={placeholder}
+          value={typed}
+        />
+        {problem !== null && (
+          <FieldError id={`${field}-problem`}>{problem}</FieldError>
+        )}
+      </Field>
+    </FormSheet>
   );
 };
 
@@ -162,23 +157,25 @@ export const AccountMenu = ({
   const closeOr = (which: Exclude<Asking, null>) => (open: boolean) => {
     setAsking(open ? which : null);
   };
-  const named = `the ${suite.name} account ${row.account}`;
+  const named = `${row.who} at ${suite.name}`;
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            aria-label={`More for ${named}`}
-            size="sm"
-            variant="secondary"
-          >
-            <Ellipsis aria-hidden="true" size={16} />
-          </Button>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              aria-label={`More for ${named}`}
+              size="icon-sm"
+              variant="ghost"
+            />
+          }
+        >
+          <Ellipsis aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {!row.isDefault && (
             <DropdownMenuItem
-              onSelect={() => {
+              onClick={() => {
                 manage.makeDefault(suite, row.account);
               }}
             >
@@ -186,14 +183,14 @@ export const AccountMenu = ({
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
-            onSelect={() => {
+            onClick={() => {
               setAsking("rename");
             }}
           >
             Rename…
           </DropdownMenuItem>
           <DropdownMenuItem
-            onSelect={() => {
+            onClick={() => {
               setAsking("labels");
             }}
           >
@@ -201,9 +198,10 @@ export const AccountMenu = ({
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
-            onSelect={() => {
+            onClick={() => {
               setAsking("remove");
             }}
+            variant="destructive"
           >
             Remove…
           </DropdownMenuItem>
@@ -221,7 +219,7 @@ export const AccountMenu = ({
         open={asking === "rename"}
         placeholder="work"
         submit="Rename"
-        title={`Rename ${row.account}`}
+        title={`Rename ${named}`}
       />
       <OneLine
         check={() => null}
@@ -235,7 +233,7 @@ export const AccountMenu = ({
         open={asking === "labels"}
         placeholder="personal, work"
         submit="Save labels"
-        title={`Labels of ${row.account}`}
+        title={`Labels of ${named}`}
       />
       <ConfirmDialog
         confirmLabel="Remove"

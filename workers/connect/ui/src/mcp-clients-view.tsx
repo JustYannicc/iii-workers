@@ -1,20 +1,28 @@
-// The clients of iii's MCP door, one per coding agent: each with its label, Revoke beside it, and a
-// label field to add one. The bearer is never on the page: connect
-// writes it straight to the secret store, and the person copies it from there into the agent.
-import { Button, Card, Input } from "@iii-dev/console-ui";
+// The clients of iii's MCP door, one per coding agent: each by its label, Revoke beside it, and a
+// label field to add one. The bearer is never on the page, nor where it is kept.
+import { LogoTile } from "console-blocks/blocks/brand-logos";
+import { Button } from "console-blocks/ui/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "console-blocks/ui/card";
+import { Field, FieldLabel } from "console-blocks/ui/field";
+import { Input } from "console-blocks/ui/input";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
+import { Bot } from "lucide-react";
 import { useId, useState } from "react";
 import type { SubmitEvent } from "react";
 
 import { createMcpClient, mcpClients, revokeMcpClient } from "./state.ts";
 
 export const McpClientsView = () => {
-  const heading = useId();
   const field = useId();
   const shown = useAtomValue(mcpClients);
-  const [made, create] = useAtom(createMcpClient);
-  const [, revoke] = useAtom(revokeMcpClient);
+  const create = useAtomSet(createMcpClient);
+  const revoke = useAtomSet(revokeMcpClient);
   const [label, setLabel] = useState("");
   const clients = AsyncResult.isSuccess(shown) ? shown.value.clients : [];
   const add = (event: SubmitEvent<HTMLFormElement>) => {
@@ -24,59 +32,57 @@ export const McpClientsView = () => {
       setLabel("");
     }
   };
-  const madeOne = AsyncResult.isSuccess(made);
   return (
-    <section aria-labelledby={heading} className="connect-ui-suite">
-      <div className="connect-ui-suite-head">
-        <h3 className="connect-ui-suite-name" id={heading}>
-          Coding agents on iii&rsquo;s MCP door
-        </h3>
-      </div>
-      <Card>
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Coding agents on iii&rsquo;s MCP door</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
         {clients.length > 0 && (
-          <ul className="connect-ui-account-list">
+          <ul className="flex flex-col divide-y rounded-lg border">
             {clients.map((client) => (
-              <li className="connect-ui-account" key={client.id}>
-                <div className="connect-ui-account-head">
-                  <span className="connect-ui-account-name">
-                    {client.label}
-                  </span>
-                  <Button
-                    aria-label={`Revoke ${client.label}`}
-                    onClick={() => {
-                      revoke({ id: client.id });
-                    }}
-                    size="sm"
-                    variant="secondary"
-                  >
-                    Revoke
-                  </Button>
-                </div>
-                <p className="connect-ui-quiet">
-                  Its key is kept in your secret store.
-                </p>
+              <li className="flex items-center gap-3 p-3" key={client.id}>
+                <LogoTile logo={<Bot className="text-muted-foreground" />} />
+                <span className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">
+                  {client.label}
+                </span>
+                <Button
+                  aria-label={`Revoke ${client.label}`}
+                  onClick={() => {
+                    revoke({ id: client.id });
+                  }}
+                  size="sm"
+                  variant="outline"
+                >
+                  Revoke
+                </Button>
               </li>
             ))}
           </ul>
         )}
-        <form className="connect-ui-give" onSubmit={add}>
-          <label className="connect-ui-label" htmlFor={field}>
-            A name for the agent, such as laptop
-          </label>
-          <Input id={field} onChange={setLabel} value={label} />
-          <div className="connect-ui-add-row">
-            <Button size="sm" type="submit" variant="primary">
-              Add an agent
-            </Button>
-          </div>
-          {madeOne && (
-            <output className="connect-ui-note">
-              Its key was made and is kept in your secret store. Copy it from
-              there into the agent.
-            </output>
-          )}
+        <form
+          className="flex flex-wrap items-end gap-2"
+          noValidate
+          onSubmit={add}
+        >
+          <Field className="min-w-0 flex-1 basis-48">
+            <FieldLabel htmlFor={field}>
+              A name for the agent, such as laptop
+            </FieldLabel>
+            <Input
+              autoComplete="off"
+              id={field}
+              onChange={(event) => {
+                setLabel(event.currentTarget.value);
+              }}
+              value={label}
+            />
+          </Field>
+          <Button type="submit">Add an agent</Button>
         </form>
-      </Card>
-    </section>
+      </CardContent>
+    </Card>
   );
 };
