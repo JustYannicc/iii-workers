@@ -31,10 +31,12 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   base: string,
   service: AmazonService,
   account: string,
-  id: string
+  id: string,
+  /** Whether the sign-in's name was given: its retry link says so too. */
+  named: boolean
 ) {
   const again = {
-    href: signInUrl(base, service.id, account),
+    href: signInUrl(base, service.id, account, undefined, named),
     label: "Sign in again",
   };
   const state = yield* (yield* AmazonSignIns).state(id);
@@ -68,8 +70,10 @@ export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
   fromThisPage: boolean
 ) {
   const log = yield* EvlogLogger;
+  // Whether the person gave the name: carried through the code page and every retry link.
+  const named = namedIn(query, account);
   if (query.amazon !== undefined) {
-    return yield* stateOf(base, service, account, query.amazon);
+    return yield* stateOf(base, service, account, query.amazon, named);
   }
   // A device is asked for only from connect's own page: a link from anywhere else is shown first,
   // so a page elsewhere cannot start sign-ins that ask Amazon for codes.
@@ -77,22 +81,22 @@ export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
     const where = new URL(codeLink(amazonDomain(service))).origin;
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* AmazonSignIns)
-    .begin(service, account, namedIn(query, account))
-    .pipe(
-      Effect.map((id) => {
-        const url = new URL(signInUrl(base, service.id, account));
-        url.searchParams.set("amazon", id);
-        return pages.redirect(url.href);
-      }),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.set({ connect: { refused: error.kind } });
-          return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account),
-            label: "Try again",
-          });
-        })
-      )
-    );
+  return yield* (yield* AmazonSignIns).begin(service, account, named).pipe(
+    Effect.map((id) => {
+      const url = new URL(
+        signInUrl(base, service.id, account, undefined, named)
+      );
+      url.searchParams.set("amazon", id);
+      return pages.redirect(url.href);
+    }),
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        log.set({ connect: { refused: error.kind } });
+        return pages.failedPage(base, 502, error.reason, {
+          href: signInUrl(base, service.id, account, undefined, named),
+          label: "Try again",
+        });
+      })
+    )
+  );
 });

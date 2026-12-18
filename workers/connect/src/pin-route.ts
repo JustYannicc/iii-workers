@@ -29,10 +29,12 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   base: string,
   service: PinService,
   account: string,
-  id: string
+  id: string,
+  /** Whether the sign-in's name was given: its retry link says so too. */
+  named: boolean
 ) {
   const again = {
-    href: signInUrl(base, service.id, account),
+    href: signInUrl(base, service.id, account, undefined, named),
     label: "Try again",
   };
   const state = yield* (yield* PinSignIns).state(id);
@@ -69,8 +71,10 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
   fromThisPage: boolean
 ) {
   const log = yield* EvlogLogger;
+  // Whether the person gave the name: carried through the code page and every retry link.
+  const named = namedIn(query, account);
   if (query.pin !== undefined) {
-    return yield* stateOf(base, service, account, query.pin);
+    return yield* stateOf(base, service, account, query.pin, named);
   }
   // A code is asked for only from connect's own page's form, posted from its own address: a link
   // from anywhere is shown first, so a page elsewhere cannot start sign-ins that poll the service.
@@ -79,22 +83,22 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
       .origin;
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* PinSignIns)
-    .begin(service, account, namedIn(query, account))
-    .pipe(
-      Effect.map((id) => {
-        const url = new URL(signInUrl(base, service.id, account));
-        url.searchParams.set("pin", id);
-        return pages.redirect(url.href);
-      }),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.set({ connect: { refused: error.kind } });
-          return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account),
-            label: "Try again",
-          });
-        })
-      )
-    );
+  return yield* (yield* PinSignIns).begin(service, account, named).pipe(
+    Effect.map((id) => {
+      const url = new URL(
+        signInUrl(base, service.id, account, undefined, named)
+      );
+      url.searchParams.set("pin", id);
+      return pages.redirect(url.href);
+    }),
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        log.set({ connect: { refused: error.kind } });
+        return pages.failedPage(base, 502, error.reason, {
+          href: signInUrl(base, service.id, account, undefined, named),
+          label: "Try again",
+        });
+      })
+    )
+  );
 });

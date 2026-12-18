@@ -288,3 +288,41 @@ test("the page's rows carry whether each account's name was chosen", () => {
   );
   assert.ok(rows.length > 2);
 });
+
+/** connect's start page, posted from its own form with these fields. */
+const start = (query: Readonly<Record<string, string>>) =>
+  startPageLive.handler({ ...POSTED, query_params: query });
+
+test("a named sign-in that could not start offers a retry that still says the name was given", async () => {
+  // An OAuth service waiting for an app nobody set: the sign-in cannot start, the page offers Try again.
+  const waiting = {
+    ...provider.service,
+    auth: { ...provider.service.auth, client: { type: "operator" as const } },
+  };
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* retried() {
+      yield* services.set(waiting.id, waiting);
+      return {
+        asSuggested: yield* start({
+          account: "main",
+          service: "tasks",
+          suggested: "main",
+        }),
+        byLink: yield* start({ account: "work", named: "1", service: "tasks" }),
+        changed: yield* start({
+          account: "work",
+          service: "tasks",
+          suggested: "main",
+        }),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { asSuggested, byLink, changed } = exit.value;
+  assert.equal(byLink.status_code, 502);
+  assert.match(byLink.body, /Try again/u);
+  assert.match(byLink.body, /named=1/u);
+  assert.match(changed.body, /named=1/u);
+  assert.doesNotMatch(asSuggested.body, /named=1/u);
+});
