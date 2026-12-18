@@ -122,6 +122,21 @@ const cursorsOf = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(BackendName, Schema.String))
 );
 
+/**
+ * The one backend a cursor of `cursorOf` names, and its own cursor; none for anything else, a
+ * cursor that names several backends included.
+ */
+export const backendCursor = (cursor: string) =>
+  cursorsOf(Buffer.from(cursor, "base64url").toString("utf-8")).pipe(
+    Option.flatMap((cursors) => {
+      const entries = Object.entries(cursors);
+      const [only] = entries;
+      return entries.length === 1 && only !== undefined
+        ? Option.some({ backend: only[0], cursor: only[1] })
+        : Option.none();
+    })
+  );
+
 /** Each backend's cursor from a joined one; a cursor that is not one is `BadId`. */
 export const splitCursors = (
   cursor: string

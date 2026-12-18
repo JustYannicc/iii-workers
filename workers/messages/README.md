@@ -157,7 +157,7 @@ Writes another person sees are in the table as what the route can do; each runs 
 
 | Function | While the history is off |
 | --- | --- |
-| `messages::list` | Answers through the chat's backend and keeps nothing. Its cursors are the backend's, wrapped; any other cursor is refused with `BadId` |
+| `messages::list` | Answers through the chat's backend and keeps nothing. Its cursors hold the backend's own under the backend's name and page only a chat of that backend; any other cursor is refused with `BadId` |
 | `messages::get` | Answers through the backend and keeps nothing |
 | `messages::search` | Asks each backend's own search (one when an account or chat is named) and joins their answers, newest first; a backend that cannot answer is listed under `unanswered`, and the cursor holds each backend's own |
 | `messages::backends::deliver` | Raises `messages::on-message` as always, and keeps nothing: no row, no gap |
@@ -187,7 +187,7 @@ What each function does meanwhile:
 
 | Function | While the history is unavailable |
 | --- | --- |
-| `messages::list` | Answers through the chat's backend and keeps nothing. Its cursors are the backend's, wrapped; a page begun that way pages on through the backend after the store is back. A cursor the store gave fails as `BackendUnavailable` (`backend: "history"`) until it is back |
+| `messages::list` | Answers through the chat's backend and keeps nothing. Its cursors hold the backend's own under the backend's name and page only a chat of that backend, as `BadId` refuses any other; a page begun that way pages on through the backend after the store is back. A cursor the store gave fails as `BackendUnavailable` (`backend: "history"`) until it is back |
 | `messages::get` | Answers through the backend and keeps nothing |
 | `messages::search` | Fails as `BackendUnavailable` (`backend: "history"`, reason `history unavailable: …`): only the store can search across chats |
 | `messages::backends::deliver` | Raises `messages::on-message` all the same, so live delivery goes on, and records a **gap** for the chat in iii's `state` (scope `messages.history-gaps`): the earliest time to read again from and the ids of messages deleted meanwhile, ids only. A chat has one gap, merged to the earliest time. A gap that cannot be kept (state refuses it, `historyGaps` chats already wait, or `historyGapDeletions` deletions in that chat) fails the delivery as `NotRaised` (`not_stored`, `landed: "no"`), so the backend hands it over again and nothing is dropped unsaid |
