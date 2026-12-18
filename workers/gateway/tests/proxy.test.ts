@@ -120,8 +120,13 @@ test("readiness compares opaque slot identities and flags before accepting grant
     inactive: false,
   };
   const slots = [a, b];
+  const probe = randomBytes(32).toString("hex");
+  const probes: (string | string[] | undefined)[] = [];
   let ready = false;
   const server = createServer((req, res) => {
+    if (req.url === "/vault-ready") {
+      probes.push(req.headers["x-pool-probe"]);
+    }
     if (
       req.headers.authorization !== `Bearer ${key}` ||
       req.method !== "POST"
@@ -153,6 +158,9 @@ test("readiness compares opaque slot identities and flags before accepting grant
     assert.deepEqual(await client.accounting(), []);
     ready = true;
     assert.equal(await client.vaultReady(), true);
+    assert.equal(await client.vaultReady(undefined, probe), true);
+    assert.equal(await client.vaultReady(), true);
+    assert.deepEqual(probes, [undefined, undefined, probe, undefined]);
     assert.equal(await proxyClient(socket, key).vaultReady(), false);
     await Promise.all(
       [
@@ -167,6 +175,79 @@ test("readiness compares opaque slot identities and flags before accepting grant
         assert.equal(await mismatched.vaultReady(), false);
       })
     );
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unavailable slot preserves its sibling and each read requires the configured membership", async () => {
+  const dir = mkdtempSync("/tmp/caps-");
+  const socket = `${dir}/in`;
+  const key = randomBytes(32).toString("hex");
+  const a = { account: "one", provider: "codex" };
+  const b = {
+    account: "two",
+    provider: "gemini-api",
+    inactive: true,
+    service: true,
+  };
+  const active = { ...a, status: "connected", method: "loopback" };
+  const service = { account: "three", provider: "gemini-api", service: true };
+  const sibling = {
+    account: service.account,
+    provider: service.provider,
+    method: "service",
+    status: "connected",
+  };
+  const inactive = {
+    account: b.account,
+    provider: b.provider,
+    status: "inactive",
+    method: "unavailable",
+  };
+  const healthy = [inactive, active, sibling];
+  const degraded = [
+    { ...active, method: "unavailable", status: "unavailable" },
+    sibling,
+    inactive,
+  ];
+  const invalid = [
+    [active, sibling],
+    [inactive, sibling],
+    [active, active, sibling],
+    [...healthy, active],
+    [inactive, { ...active, provider: "claude" }, sibling],
+    [inactive, { ...active, account: "other" }, sibling],
+    [
+      active,
+      { ...inactive, status: "disconnected", method: "service" },
+      sibling,
+    ],
+    [inactive, { ...active, status: "unavailable" }, sibling],
+    [inactive, active, { ...sibling, method: "unavailable" }],
+  ];
+  const replies = [degraded, healthy, ...invalid, healthy];
+  let reads = 0;
+  const server = createServer((req, res) => {
+    assert.equal(req.url, "/capabilities");
+    reads += 1;
+    res.end(JSON.stringify(replies.shift()));
+  });
+  try {
+    server.listen(socket);
+    await once(server, "listening");
+    const client = proxyClient(socket, key, [a, b, service]);
+    assert.deepEqual(await client.capabilities(), degraded);
+    assert.deepEqual(await client.capabilities(), healthy);
+    await Promise.all(
+      invalid.map(async () => {
+        await assert.rejects(client.capabilities(), /unavailable/u);
+      })
+    );
+    assert.deepEqual(await client.capabilities(), healthy);
+    assert.equal(reads, 3 + invalid.length);
   } finally {
     server.close();
     server.closeAllConnections();
