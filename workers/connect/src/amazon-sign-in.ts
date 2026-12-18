@@ -9,16 +9,17 @@ import { Clock, Context, Effect, Layer, Redacted } from "effect";
 import type { Context as ContextType } from "effect";
 
 import {
+  accountIdOf,
   accountsOf,
   announceConnected,
   namedBy,
   now,
   originOf,
   personConflict,
+  renewalWidens,
   setDefault,
   signInBinding,
   suiteOf,
-  renewalWidens,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { amazonName, deviceClientId, opaqueId } from "./amazon-identity.ts";
@@ -194,15 +195,20 @@ export const amazonSignInsLive: Layer.Layer<
         );
       }
       const clientId = deviceClientId(registered.serial, registered.type);
-      const saved = yield* credentials
+      const accountId = yield* accountIdOf(existing);
+      const { expiry: saved, written } = yield* credentials
         .save(service.id, account, clientId, registered.tokens, true, {
-          adp_token: Redacted.value(registered.adpToken),
-          device: {
-            customer_id: customer.id,
-            serial: registered.serial,
-            type: registered.type,
+          accountId,
+          existed: existing !== undefined,
+          extras: {
+            adp_token: Redacted.value(registered.adpToken),
+            device: {
+              customer_id: customer.id,
+              serial: registered.serial,
+              type: registered.type,
+            },
+            device_private_key: Redacted.value(registered.privateKey),
           },
-          device_private_key: Redacted.value(registered.privateKey),
         })
         .pipe(
           Effect.mapError(() =>
@@ -216,6 +222,7 @@ export const amazonSignInsLive: Layer.Layer<
       // the name the person gave the account, or "Amazon account": never a name of Amazon's.
       const fresh: AccountRecord = {
         account,
+        account_id: accountId,
         checked_at: at,
         connected_at: existing?.connected_at ?? at,
         ...saved,
@@ -242,10 +249,11 @@ export const amazonSignInsLive: Layer.Layer<
       yield* keepSignIn(
         {
           existing,
-          forget: credentials.forget(service.id, account),
+          grants: credentials,
           lostAs: "not_set_up",
           renew,
           service,
+          written,
         },
         record
       );

@@ -7,16 +7,17 @@ import type { HttpClient } from "effect/http";
 import * as oauth4webapi from "oauth4webapi";
 
 import {
+  accountIdOf,
   accountsOf,
   announceConnected,
   membersOf,
   namedBy,
   now,
   onOf,
-  renewalWidens,
-  personConflict,
   originOf,
+  personConflict,
   publicUrl,
+  renewalWidens,
   setDefault,
   signInBinding,
   suiteName,
@@ -448,13 +449,15 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
             );
           }
 
-          const saved = yield* credentials
+          const accountId = yield* accountIdOf(existing);
+          const { expiry: saved, written } = yield* credentials
             .save(
               suite,
               account,
               attempt.clientId,
               { ...tokens, scopes: tokens.scopes.pipe(Option.as(granted)) },
-              service.auth.rotating_refresh_tokens !== true
+              service.auth.rotating_refresh_tokens !== true,
+              { accountId, existed: existing !== undefined }
             )
             .pipe(
               Effect.tapError((failure) =>
@@ -467,6 +470,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           const connectedNow = yield* now;
           const record: AccountRecord = {
             account,
+            account_id: accountId,
             checked_at: connectedNow,
             client_id: attempt.clientId,
             connected_at: existing?.connected_at ?? connectedNow,
@@ -492,10 +496,11 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           yield* keepSignIn(
             {
               existing,
-              forget: credentials.forget(suite, account),
+              grants: credentials,
               lostAs: "expired",
               renew: attempt.renew,
               service,
+              written,
             },
             record
           );

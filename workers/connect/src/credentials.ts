@@ -2,7 +2,7 @@
 // run out, or that the service just refused, is traded for a new one here, one renewal at a time
 // per account. A service that replaces the refresh token at every renewal will not give a lost
 // one again, so once a renewal has been asked for, its result is never dropped.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import {
   Clock,
@@ -53,16 +53,19 @@ import {
   fromSaid,
   oauthRejected,
   signInRequired,
+  tokenStoreFailed,
   unavailable as serviceUnavailable,
 } from "./failures.ts";
 import {
   decodeGrant,
+  DISCARDED,
+  leftPending,
   encodeGrant,
   expiry,
   extrasOf,
   grantOf,
 } from "./grant.ts";
-import type { Grant, GrantExtras } from "./grant.ts";
+import type { Grant, GrantExtras, Written } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
@@ -78,7 +81,7 @@ import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { isSite, placeOf } from "./sites.ts";
-import { keyName, tokenName, TokenStore } from "./token-store.ts";
+import { accountOf, keyName, tokenName, TokenStore } from "./token-store.ts";
 
 /**
  * Whether a service replaces its refresh token at every renewal. Identity Center's and an Amazon
@@ -125,7 +128,11 @@ export interface CredentialsShape {
     SignInRequired | ServiceUnavailable,
     AccountsEnv | CurrentSettings
   >;
-  /** Store the tokens of a finished sign-in, replacing whatever was stored. */
+  /**
+   * Store the tokens of a finished sign-in, replacing whatever was stored, marked pending and as
+   * the account's: what it answers says when they expire and which write it was, which the sign-in
+   * accepts once its account is saved, or takes back (keep-renewal.ts).
+   */
   readonly save: (
     service: string,
     account: string,
@@ -133,12 +140,53 @@ export interface CredentialsShape {
     tokens: Tokens,
     /** The service keeps its refresh token: a sign-in that returns none keeps the stored one. */
     keeps: boolean,
-    /**
-     * Kept with the tokens: an Identity Center sign-in's client, or an Amazon device's keys and
-     * facts.
-     */
-    extras?: GrantExtras
-  ) => Effect.Effect<{ readonly expires_at?: string }, ServiceUnavailable>;
+    signIn: {
+      /** The account id of the account the sign-in is for. */
+      readonly accountId: string;
+      /**
+       * The account was there when the sign-in checked it: a grant written for another account id
+       * is never written over (that account's own sign-in finished meanwhile), and nothing is
+       * written (`written` none).
+       */
+      readonly existed?: boolean;
+      /**
+       * Kept with the tokens: an Identity Center sign-in's client, or an Amazon device's keys and
+       * facts.
+       */
+      readonly extras?: GrantExtras;
+    }
+  ) => Effect.Effect<
+    {
+      readonly expiry: { readonly expires_at?: string };
+      readonly written: Written | undefined;
+    },
+    ServiceUnavailable,
+    AccountsEnv
+  >;
+  /**
+   * Take the pending mark off the grant a sign-in wrote, once its account is saved: whether the
+   * grant under the name is still that write's (and is now accepted).
+   */
+  readonly accept: (
+    written: Written
+  ) => Effect.Effect<boolean, ServiceUnavailable>;
+  /**
+   * Take back the grant a sign-in wrote, and only that: replaced by DISCARDED while the grant under
+   * the name is still that write's, left alone when another write has replaced it (`replaced`) or
+   * nothing is there (`gone`).
+   */
+  readonly discard: (
+    written: Written
+  ) => Effect.Effect<"discarded" | "replaced" | "gone", ServiceUnavailable>;
+  /** The grants still marked pending, with which write each is and whose. */
+  readonly pendingGrants: Effect.Effect<
+    readonly {
+      readonly written: Written;
+      readonly accountId: string | undefined;
+      readonly writtenAt: number | undefined;
+    }[],
+    ServiceUnavailable
+  >;
   /** The device an account's stored sign-in registered as, for an Amazon device sign-in. */
   readonly device: (
     service: string,
@@ -152,6 +200,12 @@ export interface CredentialsShape {
     Option.Option<{
       readonly clientId: string | undefined;
       readonly scopes: readonly string[] | undefined;
+      /** The account the grant is for, when it says. */
+      readonly accountId: string | undefined;
+      /** The write that made it, when it says. */
+      readonly generation: string | undefined;
+      /** Written by a sign-in not yet accepted, or refused: never enough to make an account. */
+      readonly pending: boolean;
     }>,
     ServiceUnavailable
   >;
@@ -165,9 +219,14 @@ export interface CredentialsShape {
     reason: Said,
     detail?: Said
   ) => Effect.Effect<string, never, AccountsEnv>;
+  /**
+   * Forget an account's sign-in. With its account id, only a grant written for that account (or one
+   * from before grants named theirs) is taken back, never a sign-in under the name since.
+   */
   readonly forget: (
     service: string,
-    account: string
+    account: string,
+    accountId?: string
   ) => Effect.Effect<void, ServiceUnavailable>;
   /** Move a sign-in to another account name, as it is, without asking the service. */
   readonly move: (
@@ -181,6 +240,31 @@ export class Credentials extends Context.Service<
   Credentials,
   CredentialsShape
 >()("connect/Credentials") {}
+
+/** Whether a grant is the account's: written for its id, or from before either said whose. */
+const ownGrant = (grant: Grant, record: AccountRecord) =>
+  grant.account_id === undefined ||
+  record.account_id === undefined ||
+  grant.account_id === record.account_id;
+
+/**
+ * Whether a grant may be renewed for an account: the account's own, and for a trial (an account
+ * not yet the stored one) never one still pending.
+ */
+const renewable = (
+  grant: Option.Option<Grant>,
+  record: AccountRecord,
+  trial: boolean
+): grant is Option.Some<Grant> =>
+  Option.isSome(grant) &&
+  ownGrant(grant.value, record) &&
+  !(trial && grant.value.pending === true);
+
+/** What a grant taken back becomes: none, which `settle` writes as DISCARDED. */
+const takenBack = (): undefined => undefined;
+
+/** How many times taking back or accepting a sign-in's write reads again after a write came between. */
+const SETTLE_TRIES = 3;
 
 const credentialsOnly: Layer.Layer<
   Credentials,
@@ -632,7 +716,9 @@ const credentialsOnly: Layer.Layer<
               )
             )
           : Option.some(pending);
-      if (Option.isNone(grant)) {
+      // A grant written for another account under the name is not this one's, nor is a pending
+      // one, a sign-in still finishing or refused, enough for a trial to make an account from.
+      if (!renewable(grant, current.value, assumed !== undefined)) {
         return yield* fail(say("credentials.no-sign-in"));
       }
       const clientId = amazonDevice
@@ -751,6 +837,138 @@ const credentialsOnly: Layer.Layer<
       return Redacted.make(next.access_token);
     });
 
+    /**
+     * Change the grant one write of a sign-in made, and only that one: `change` answers the grant
+     * it becomes, or none to take it back (DISCARDED). `replaced` when another write is there now,
+     * `gone` when nothing is. A copy held in memory changes with it, so none comes back.
+     */
+    const settle = (
+      written: Written,
+      change: (grant: Grant) => Grant | undefined
+    ) => {
+      const name = tokenName(written.service, written.account);
+      const ours = (grant: Grant | undefined) =>
+        grant !== undefined && grant.generation === written.generation;
+      const inMemory = () => {
+        for (const kept of [remembered, unsaved]) {
+          const held = kept.get(name);
+          if (held !== undefined && ours(held)) {
+            const next = change(held);
+            if (next === undefined) {
+              kept.delete(name);
+            } else {
+              kept.set(name, next);
+            }
+          }
+        }
+      };
+      const once = Effect.gen(function* settleOnce() {
+        const stored = yield* readStored(name);
+        if (Option.isNone(stored)) {
+          return "gone" as const;
+        }
+        const grant = Option.getOrUndefined(
+          decodeGrant(Redacted.value(stored.value))
+        );
+        if (grant === undefined || !ours(grant)) {
+          return "replaced" as const;
+        }
+        const next = change(grant);
+        const value = Redacted.make(
+          next === undefined ? DISCARDED : encodeGrant(next)
+        );
+        if (!(yield* store.write(name, value, stored))) {
+          return "raced" as const;
+        }
+        lastStored.set(name, value);
+        if (next === undefined) {
+          cooling.delete(name);
+        }
+        return "settled" as const;
+      });
+      return Effect.gen(function* settleWrite() {
+        inMemory();
+        // A write that came between the read and the swap is read again: it may be a renewal of
+        // the same write's tokens, which is still that write's.
+        for (let tries = 0; tries < SETTLE_TRIES; tries += 1) {
+          const outcome = yield* once;
+          if (outcome !== "raced") {
+            return outcome;
+          }
+        }
+        // Lost to other writes every time: whose grant is there is not known, so it is not said.
+        return yield* tokenStoreFailed(
+          "save a sign-in",
+          say("token-store.no-answer")
+        );
+      }).pipe(
+        Effect.mapError(unavailable(written.service)),
+        Semaphore.withPermits(lockOf(name), 1)
+      );
+    };
+
+    /**
+     * Take back the grant under `name` when it is the account's (written for its id, or from before
+     * grants named theirs), by compare-and-set to DISCARDED: a sign-in under the name since keeps
+     * its own. Runs under the name's lock.
+     */
+    const forgetOwn = (name: string, accountId: string) => {
+      const mine = (grant: Grant | undefined) =>
+        grant === undefined ||
+        grant.account_id === undefined ||
+        grant.account_id === accountId;
+      return Effect.gen(function* forgetOwnGrant() {
+        for (const kept of [remembered, unsaved]) {
+          if (mine(kept.get(name))) {
+            kept.delete(name);
+          }
+        }
+        cooling.delete(name);
+        for (let tries = 0; tries < SETTLE_TRIES; tries += 1) {
+          const stored = yield* readStored(name);
+          if (Option.isNone(stored)) {
+            return;
+          }
+          const grant = Option.getOrUndefined(
+            decodeGrant(Redacted.value(stored.value))
+          );
+          // Nothing of a grant, or another account's: nothing to take back.
+          if (grant === undefined || !mine(grant)) {
+            return;
+          }
+          const value = Redacted.make(DISCARDED);
+          if (yield* store.write(name, value, stored)) {
+            lastStored.set(name, value);
+            return;
+          }
+        }
+      });
+    };
+
+    /** The pending grant stored under `name`, if it is a sign-in's and pending. */
+    const pendingAt = (name: string) =>
+      Effect.gen(function* pendingGrantAt() {
+        const owner = accountOf(name);
+        if (owner === undefined) {
+          return Option.none<{
+            readonly written: Written;
+            readonly accountId: string | undefined;
+            readonly writtenAt: number | undefined;
+          }>();
+        }
+        const grant = (yield* store.read(name)).pipe(
+          Option.flatMap((value) => decodeGrant(Redacted.value(value))),
+          Option.getOrUndefined
+        );
+        return grant?.pending === true && grant.generation !== undefined
+          ? Option.some({
+              accountId: grant.account_id,
+              written: { ...owner, generation: grant.generation },
+              writtenAt: grant.written_at,
+            })
+          : Option.none();
+      });
+
     return Credentials.of({
       broken: (service, record, reason, detail) =>
         needsSignIn(record, service.name, reason, detail).pipe(
@@ -759,8 +977,14 @@ const credentialsOnly: Layer.Layer<
             1
           )
         ),
-      forget: (service, account) => {
+      forget: (service, account, accountId) => {
         const name = tokenName(service, account);
+        if (accountId !== undefined) {
+          return forgetOwn(name, accountId).pipe(
+            Effect.mapError(unavailable(service)),
+            Semaphore.withPermits(lockOf(name), 1)
+          );
+        }
         return Effect.suspend(() => {
           remembered.delete(name);
           unsaved.delete(name);
@@ -783,6 +1007,14 @@ const credentialsOnly: Layer.Layer<
               Option.flatMap((value) => decodeGrant(Redacted.value(value))),
               Option.getOrUndefined
             );
+          // A sign-in of the account is still finishing: its grant is not the account's yet, and
+          // goes back to it alone (keep-renewal.ts), never along to another name.
+          if (grant?.pending === true) {
+            return yield* serviceUnavailable(
+              service,
+              say("credentials.sign-in-finishing")
+            );
+          }
           if (grant !== undefined) {
             // Written under the new name before the old one goes: never in neither place.
             const value = Redacted.make(encodeGrant(grant));
@@ -843,7 +1075,10 @@ const credentialsOnly: Layer.Layer<
             Option.flatMap((value) =>
               decodeGrant(Redacted.value(value)).pipe(
                 Option.map((grant) => ({
+                  accountId: grant.account_id,
                   clientId: grant.client_id,
+                  generation: grant.generation,
+                  pending: grant.pending === true,
                   scopes: grant.scopes,
                 }))
               )
@@ -851,9 +1086,43 @@ const credentialsOnly: Layer.Layer<
           ),
           Effect.mapError(unavailable(service))
         ),
-      save: (service, account, clientId, tokens, keeps, extras) => {
+      save: (service, account, clientId, tokens, keeps, signIn) => {
         const name = tokenName(service, account);
         return Effect.gen(function* save() {
+          // A grant another account's sign-in wrote under the name is never written over while
+          // it may stand: its account was there when this one checked, its account is there now,
+          // or its sign-in may still be finishing (pending, written less than five minutes ago).
+          // Only one left by an account removed since, or left pending by a sign-in for longer,
+          // is replaced.
+          const held =
+            unsaved.get(name) ??
+            (yield* store
+              .read(name)
+              .pipe(
+                Effect.map(
+                  Option.flatMap((value) => decodeGrant(Redacted.value(value)))
+                ),
+                Effect.map(Option.getOrUndefined),
+                Effect.mapError(unavailable(service))
+              ));
+          const now = yield* Clock.currentTimeMillis;
+          // The account under the name now, read only when another account's grant is there.
+          const there = () =>
+            storedAccount({ account, service }).pipe(
+              Effect.map(Option.getOrUndefined)
+            );
+          // A pending one is its sign-in's while that may still finish, and its account's once
+          // that account is saved with it.
+          if (
+            held?.account_id !== undefined &&
+            held.account_id !== signIn.accountId &&
+            (held.pending === true
+              ? !leftPending(held, now) ||
+                (yield* there())?.account_id === held.account_id
+              : signIn.existed === true || (yield* there()) !== undefined)
+          ) {
+            return { expiry: {}, written: undefined };
+          }
           // A service that keeps its refresh token may not send it again when the same person
           // signs in once more: the one already stored for this client still stands.
           const before = keeps
@@ -872,17 +1141,35 @@ const credentialsOnly: Layer.Layer<
             : undefined;
           // Every caller cuts what was granted to what it asked first (sign-in.ts, importer.ts,
           // with askedOnly); the rest say no scopes. So what it hands over is what was asked.
+          const at = yield* Clock.currentTimeMillis;
           const plain = grantOf(
             tokens,
             clientId,
-            yield* Clock.currentTimeMillis,
+            at,
             Option.getOrElse(tokens.scopes, () => []),
-            before?.client_id === clientId
+            // Only this account's: a name another account had before holds someone else's.
+            // A grant from before grants named their account is this one's only when the account
+            // was there when the sign-in checked.
+            before?.client_id === clientId &&
+              (before.account_id === signIn.accountId ||
+                (before.account_id === undefined && signIn.existed === true))
               ? { refreshToken: before.refresh_token, rotates: false }
               : undefined
           );
-          const grant: Grant =
-            extras === undefined ? plain : { ...plain, ...extras };
+          const written: Written = {
+            account,
+            generation: randomUUID(),
+            service,
+          };
+          // Pending until its account is saved: the sign-in accepts it then, or takes it back.
+          const grant: Grant = {
+            ...plain,
+            ...signIn.extras,
+            account_id: signIn.accountId,
+            generation: written.generation,
+            pending: true,
+            written_at: at,
+          };
           // A renewal the store has not taken yet outlives a sign-in that cannot be saved.
           const prior = unsaved.get(name);
           yield* persist(name, grant);
@@ -898,9 +1185,40 @@ const credentialsOnly: Layer.Layer<
           }
           cooling.delete(name);
           remembered.set(name, grant);
-          return expiry(grant);
+          return { expiry: expiry(grant), written };
         }).pipe(Semaphore.withPermits(lockOf(name), 1));
       },
+      accept: (written) =>
+        settle(written, (grant) => {
+          const { pending: _pending, ...accepted } = grant;
+          return accepted;
+        }).pipe(Effect.map((outcome) => outcome === "settled")),
+      discard: (written) =>
+        settle(written, takenBack).pipe(
+          Effect.map((outcome) =>
+            outcome === "settled" ? ("discarded" as const) : outcome
+          )
+        ),
+      pendingGrants: store.readersUnder("connect.").pipe(
+        Effect.flatMap((names) =>
+          Effect.forEach(
+            names,
+            ({ name }) =>
+              pendingAt(name).pipe(
+                // One that cannot be read waits for the next sweep; the rest are settled.
+                Effect.tapError(() =>
+                  Effect.logWarning(`${name}: not read for the sweep`)
+                ),
+                Effect.orElseSucceed(() => Option.none())
+              ),
+            {
+              concurrency: 4,
+            }
+          )
+        ),
+        Effect.map((found) => found.flatMap((each) => Option.toArray(each))),
+        Effect.mapError(unavailable("connect"))
+      ),
       trial: (service, record) =>
         signsIn(service)
           ? renew(service, record, undefined, record).pipe(
@@ -940,6 +1258,7 @@ const credentialsOnly: Layer.Layer<
         const known = unsaved.has(name) ? undefined : remembered.get(name);
         if (
           known !== undefined &&
+          ownGrant(known, record) &&
           (yield* turnedOn(service, record)) &&
           (yield* usable(known, rejected))
         ) {

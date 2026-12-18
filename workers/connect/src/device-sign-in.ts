@@ -6,15 +6,16 @@ import { Clock, Context, Effect, Layer, Redacted } from "effect";
 import type { Context as ContextType } from "effect";
 
 import {
+  accountIdOf,
   accountsOf,
   announceConnected,
   namedBy,
   now,
   originOf,
   personConflict,
-  setDefault,
   publicUrl,
   renewalWidens,
+  setDefault,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion } from "./addresses.ts";
@@ -148,10 +149,15 @@ export const deviceSignInsLive: Layer.Layer<
           say("device-sign-in.already-connected")
         );
       }
-      const saved = yield* credentials
+      const accountId = yield* accountIdOf(existing);
+      const { expiry: saved, written } = yield* credentials
         .save(service.id, account, device.client.id, tokens, true, {
-          client_expires_at: device.client.expiresAt,
-          client_secret: Redacted.value(device.client.secret),
+          accountId,
+          existed: existing !== undefined,
+          extras: {
+            client_expires_at: device.client.expiresAt,
+            client_secret: Redacted.value(device.client.secret),
+          },
         })
         .pipe(
           Effect.mapError(() =>
@@ -161,6 +167,7 @@ export const deviceSignInsLive: Layer.Layer<
       const at = yield* now;
       const fresh: AccountRecord = {
         account,
+        account_id: accountId,
         checked_at: at,
         client_id: device.client.id,
         connected_at: existing?.connected_at ?? at,
@@ -188,10 +195,11 @@ export const deviceSignInsLive: Layer.Layer<
       yield* keepSignIn(
         {
           existing,
-          forget: credentials.forget(service.id, account),
+          grants: credentials,
           lostAs: "not_set_up",
           renew,
           service,
+          written,
         },
         record
       );

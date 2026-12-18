@@ -91,6 +91,8 @@ export interface World {
   storeDown: boolean;
   /** The token store refuses reads while this is set, as one whose backend is away would. */
   readsDown: boolean;
+  /** Names the token store refuses to read, as a store failing on one would. */
+  readonly refuseReads: Set<string>;
   /** The token store refuses the next write only. */
   failNextWrite: boolean;
   /** Runs after the token store deleted a name, as what happens right after would. */
@@ -142,6 +144,7 @@ type StoreWorld = Pick<
   | "reads"
   | "storeDown"
   | "readsDown"
+  | "refuseReads"
   | "writes"
 >;
 
@@ -160,7 +163,7 @@ const makeLayer = (
     read: (name) =>
       Effect.suspend(() => {
         world.reads += 1;
-        return world.readsDown
+        return world.readsDown || world.refuseReads.has(name)
           ? Effect.fail(
               new TokenStoreFailed({
                 operation: "read a sign-in",
@@ -381,6 +384,7 @@ export const makeWorld = (
     openSecrets: new Set<string>(),
     storeDown: false,
     readsDown: false,
+    refuseReads: new Set<string>(),
     writes: 0,
   };
   const changes = Effect.runSync(PubSub.unbounded<string>());

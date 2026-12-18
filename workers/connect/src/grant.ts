@@ -30,6 +30,21 @@ export const Grant = Schema.Struct({
       type: Schema.String,
     })
   ),
+  /**
+   * The account the sign-in that wrote it was for (its account_id): the grant is that account's
+   * alone. Absent on a grant from before connect kept it.
+   */
+  account_id: Schema.optionalKey(Schema.String),
+  /** The write that made it, so connect takes back exactly what it wrote and nothing after it. */
+  generation: Schema.optionalKey(Schema.String),
+  /** Milliseconds since the epoch its sign-in wrote it. */
+  written_at: Schema.optionalKey(Schema.Finite),
+  /**
+   * Written by a sign-in whose account was not saved yet, or was refused: never enough to make an
+   * account or connect one again. Its sign-in, or connect's sweep, takes the mark off once the
+   * account is saved, or takes the grant back.
+   */
+  pending: Schema.optionalKey(Schema.Literal(true)),
 });
 export type Grant = typeof Grant.Type;
 
@@ -44,6 +59,10 @@ export type GrantExtras = Pick<
   | "adp_token"
   | "device_private_key"
   | "device"
+  | "account_id"
+  | "generation"
+  | "written_at"
+  | "pending"
 >;
 
 /** A grant's extras, to keep them through a renewal. */
@@ -64,11 +83,51 @@ export const extrasOf = (grant: Grant): GrantExtras => {
   if (grant.device !== undefined) {
     extras.device = grant.device;
   }
+  // Whose it is and which write made it stay through a renewal of its tokens: a refresh never
+  // takes a pending mark off, nor hides which sign-in wrote it.
+  if (grant.account_id !== undefined) {
+    extras.account_id = grant.account_id;
+  }
+  if (grant.generation !== undefined) {
+    extras.generation = grant.generation;
+  }
+  if (grant.written_at !== undefined) {
+    extras.written_at = grant.written_at;
+  }
+  if (grant.pending === true) {
+    extras.pending = true;
+  }
   return extras;
 };
 const GrantJson = Schema.fromJsonString(Grant);
 export const decodeGrant = Schema.decodeUnknownOption(GrantJson);
 export const encodeGrant = Schema.encodeSync(GrantJson);
+
+/**
+ * What a grant taken back is replaced with: no grant (it decodes as none), and never deleted, since
+ * the store deletes by name alone and a sign-in may have written that name since. The next sign-in
+ * under the name writes over it.
+ */
+export const DISCARDED = JSON.stringify({ discarded: true });
+
+/**
+ * How long a sign-in has between storing its grant and saving its account: a grant pending for
+ * longer is one a sign-in left behind (its record write or take-back failed), which connect's sweep
+ * settles and another sign-in may write over.
+ */
+export const PENDING_SETTLES_AFTER_MS = 5 * 60_000;
+
+/** Whether a grant is pending and older than a sign-in takes to finish. */
+export const leftPending = (grant: Grant, at: number) =>
+  grant.pending === true &&
+  at - (grant.written_at ?? 0) >= PENDING_SETTLES_AFTER_MS;
+
+/** Which sign-in wrote a grant, as its sign-in keeps it to accept or take it back. */
+export interface Written {
+  readonly service: string;
+  readonly account: string;
+  readonly generation: string;
+}
 
 /**
  * The grant a token response amounts to. A response without a refresh token keeps the one we

@@ -26,6 +26,7 @@ import {
   removeAccountLive,
   requestLive,
 } from "../src/functions.ts";
+import { DISCARDED } from "../src/grant.ts";
 import { defineService } from "../src/kit.ts";
 import { homePageLive, startPageLive } from "../src/routes.ts";
 import {
@@ -444,7 +445,11 @@ test("removing the account removes this device at Amazon, and forgets it here wh
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.ok(Option.isNone(exit.value.gone));
-  assert.ok(Option.isNone(exit.value.stored));
+  // Its own grant is taken back: what is left under the name is no grant.
+  assert.equal(
+    exit.value.stored.pipe(Option.map(Redacted.value), Option.getOrUndefined),
+    DISCARDED
+  );
   assert.equal(stand.deregisters.length, 1);
   assert.deepEqual(stand.deregisters[0]?.body, {
     deregister_all_existing_accounts: false,
@@ -767,7 +772,8 @@ test("a renewal whose account is removed while its device is saved makes none ag
     /changed while this account was being signed in again/u
   );
   assert.ok(Option.isNone(after), "the account is not made again");
-  assert.equal(set.world.secrets.has(tokenName(SERVICE, "us")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(set.world.secrets.get(tokenName(SERVICE, "us")), DISCARDED);
 });
 
 test("a renewal whose account's service is turned off while its device is saved puts nothing back, and asks for a sign-in", async () => {
@@ -785,5 +791,6 @@ test("a renewal whose account's service is turned off while its device is saved 
   assert.ok(Option.isSome(after));
   assert.deepEqual(after.value.on, {});
   assert.equal(after.value.status, "needs_sign_in");
-  assert.equal(set.world.secrets.has(tokenName(SERVICE, "us")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(set.world.secrets.get(tokenName(SERVICE, "us")), DISCARDED);
 });

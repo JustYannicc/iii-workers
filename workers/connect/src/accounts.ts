@@ -115,6 +115,9 @@ const RecordFields = {
   // it is next read or written. An older connect ignores it: a connect from before ids that
   // rewrites the account drops it, and a new one is made.
   account_id: Schema.optionalKey(Schema.String),
+  // Which write of a sign-in's grant (its generation, grant.ts) this record was saved with: the
+  // grant under the account's name is its own while the two match. An older connect ignores it.
+  grant_generation: Schema.optionalKey(Schema.String),
   // Set when identity.id holds the opaque id of a vendor's account number rather than the number
   // (an Amazon device sign-in: amazon-identity.ts). identity.id stays a non-empty string, so an
   // older connect still reads the record; it ignores the mark, and drops it when it writes the
@@ -734,6 +737,12 @@ export const saveAccount = Effect.fnUntraced(function* saveAccount(
   );
 });
 
+/** Whether the account stored now is the one a sign-in read: its id, or for a record from before ids its connected_at. */
+const sameAccount = (stored: AccountRecord, checked: AccountRecord) =>
+  checked.account_id === undefined
+    ? stored.connected_at === checked.connected_at
+    : stored.account_id === checked.account_id;
+
 /**
  * Whether the account stored now is still the one a renewal was checked against: the same
  * account (its id, or for a record from before ids its connected_at), with every service the
@@ -744,9 +753,7 @@ const stillRenewing = (
   checked: AccountRecord,
   record: AccountRecord
 ): boolean =>
-  (checked.account_id === undefined
-    ? stored.connected_at === checked.connected_at
-    : stored.account_id === checked.account_id) &&
+  sameAccount(stored, checked) &&
   !renewalWidens(stored, Object.keys(onOf(record)));
 
 /**
@@ -779,6 +786,30 @@ export const withNewAccountId = (
 export const createAccount = (
   record: AccountRecord & { readonly account_id: string }
 ) => accounts.create(keyOf(record.service, record.account), record);
+
+/**
+ * A sign-in's record that is no renewal (one that may make the account or turn more on), written
+ * by compare-and-set against what it read: made only while there is still none, replaced only while
+ * it is the same account. Whether it was written: a sign-in whose account was removed, made again or
+ * made by another sign-in meanwhile writes nothing, so it never makes an account again under an id
+ * it read before the account went.
+ */
+export const saveSignIn = Effect.fnUntraced(function* saveSignIn(
+  record: AccountRecord & { readonly account_id: string },
+  checked: AccountRecord | undefined
+) {
+  if (checked === undefined) {
+    return yield* createAccount(record);
+  }
+  const written = yield* accounts.modify(
+    keyOf(record.service, record.account),
+    (stored) =>
+      sameAccount(stored, checked)
+        ? Option.some(withAccountId(record, stored))
+        : Option.none()
+  );
+  return Option.isSome(written);
+});
 
 /** The stored record of an account, which may have changed or gone since a copy was read. */
 export const storedAccount = (record: {
@@ -950,6 +981,31 @@ const readied = Effect.fnUntraced(function* readied(record: AccountRecord) {
 });
 
 /**
+ * The account id a sign-in's grant and record carry: a new account's, or the account's own. One
+ * from before ids is given its id first, by compare-and-set, so an id another read gave it
+ * meanwhile is the one kept.
+ */
+export const accountIdOf = Effect.fnUntraced(function* accountIdOf(
+  existing: AccountRecord | undefined
+) {
+  if (existing === undefined) {
+    return randomUUID();
+  }
+  if (existing.account_id !== undefined) {
+    return existing.account_id;
+  }
+  // Only while it is still the account the sign-in read: another under the name since has an id
+  // of its own, which is never this sign-in's.
+  const given = yield* modifyAccount(existing, (current) =>
+    sameAccount(current, existing) ? Option.some(current) : Option.none()
+  );
+  return Option.match(given, {
+    onNone: () => randomUUID(),
+    onSome: ({ after }) => after.account_id ?? randomUUID(),
+  });
+});
+
+/**
  * Change the stored record, starting from what is stored now rather than from a copy read
  * earlier, by compare-and-set, so a write meanwhile is not lost. An account that was removed in
  * the meantime stays removed.
@@ -1066,6 +1122,7 @@ const shown = (
       // a listing or the page.
       "account_id",
       "client_id",
+      "grant_generation",
       "identity_hashed",
       "identity_origin",
       "last_error",
@@ -1137,14 +1194,17 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
   record: AccountRecord,
   serviceName: string,
   reason: Said,
-  detail?: Said
+  detail?: Said,
+  /** Only while the stored record is still one this accepts, read in the same compare-and-set. */
+  onlyIf?: (current: AccountRecord) => boolean
 ) {
   const at = yield* now;
   const url = linkOf(yield* publicUrl, record);
   // Built on the record as it is stored when it is written, so nothing written meanwhile (an
   // Amazon record's customer id moved out, an account id given) is put back as it was.
   const marked = yield* modifyAccount(record, (current) =>
-    current.status === "needs_sign_in"
+    current.status === "needs_sign_in" ||
+    (onlyIf !== undefined && !onlyIf(current))
       ? Option.none()
       : Option.some({
           ...Struct.omit(current, ["last_error"]),

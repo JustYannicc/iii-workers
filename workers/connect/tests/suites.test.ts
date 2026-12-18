@@ -26,6 +26,7 @@ import {
   requestLive,
   signInLive,
 } from "../src/functions.ts";
+import { DISCARDED } from "../src/grant.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
@@ -1174,7 +1175,8 @@ test("a renewal whose account is removed while its sign-in is saved makes none a
   assert.ok(failed._tag === "SignInFailed");
   assert.equal(failed.said?.id, "sign-in.renewal-lost");
   assert.ok(Option.isNone(exit.value.after), "the account is not made again");
-  assert.equal(world.secrets.has(tokenName("office", "main")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(world.secrets.get(tokenName("office", "main")), DISCARDED);
 });
 
 test("a renewal whose account loses a service while its sign-in is saved puts nothing back, and asks for a sign-in", async () => {
@@ -1216,7 +1218,8 @@ test("a renewal whose account loses a service while its sign-in is saved puts no
   assert.ok(Option.isSome(exit.value.after));
   assert.deepEqual(Object.keys(onOf(exit.value.after.value)), ["files"]);
   assert.equal(exit.value.after.value.status, "needs_sign_in");
-  assert.equal(world.secrets.has(tokenName("office", "main")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(world.secrets.get(tokenName("office", "main")), DISCARDED);
 });
 
 test("a renewal whose account is made again while its sign-in is saved leaves the new account's record alone, and asks it for a sign-in", async () => {
@@ -1257,7 +1260,8 @@ test("a renewal whose account is made again while its sign-in is saved leaves th
   assert.ok(Option.isSome(exit.value.after));
   assert.equal(exit.value.after.value.account_id, "made-again");
   assert.equal(exit.value.after.value.status, "needs_sign_in");
-  assert.equal(world.secrets.has(tokenName("office", "main")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(world.secrets.get(tokenName("office", "main")), DISCARDED);
 });
 
 /** A renewal link of the Files service for `account`, as connect makes it. */

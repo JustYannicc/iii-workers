@@ -5,8 +5,10 @@ import { Clock, Effect, Option, Struct } from "effect";
 import {
   accountsOf,
   announceConnected,
+  createAccount,
   keyOf,
   membersOf,
+  modifyAccount,
   now,
   onOf,
   originOf,
@@ -18,6 +20,7 @@ import {
   storedAccount,
   suiteName,
   updateAccount,
+  withNewAccountId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import {
@@ -31,6 +34,8 @@ import { isAmazon, isOAuth } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid } from "./failures.ts";
+import { PENDING_SETTLES_AFTER_MS } from "./grant.ts";
+import { markIfOrphaned } from "./keep-renewal.ts";
 import {
   kindSaid,
   nameOf,
@@ -231,15 +236,31 @@ const storedTrial = Effect.fnUntraced(function* storedTrial(
   if (Option.isNone(stored) || clientId === undefined) {
     return Option.none<AccountRecord>();
   }
+  // Only a grant of a sign-in whose account was saved and accepted, and of this account: a
+  // pending one is a sign-in still finishing or one refused (a renewal that lost), and one that
+  // names another account id was written for another account under the same name.
+  const { accountId, pending } = stored.value;
+  if (
+    pending ||
+    (accountId !== undefined &&
+      known?.account_id !== undefined &&
+      accountId !== known.account_id)
+  ) {
+    return Option.none<AccountRecord>();
+  }
+  const trial = trialOf(
+    members,
+    owner,
+    clientId,
+    known?.scopes ?? stored.value.scopes ?? [],
+    known,
+    at
+  );
+  // An account made from a grant takes the account id the grant was written for.
   return Option.some(
-    trialOf(
-      members,
-      owner,
-      clientId,
-      known?.scopes ?? stored.value.scopes ?? [],
-      known,
-      at
-    )
+    known === undefined && accountId !== undefined
+      ? { ...trial, account_id: accountId }
+      : trial
   );
 });
 
@@ -299,7 +320,22 @@ const attempt = Effect.fnUntraced(function* attempt(
     return;
   }
   const record = { ...trial, checked_at: at, identity: identity.value };
-  yield* saveAccount(record);
+  // Written only as it was found: made only while there is none, connected again only while it
+  // is the same account and still waits for a person.
+  const written =
+    known === undefined
+      ? yield* createAccount(withNewAccountId(record))
+      : Option.isSome(
+          yield* modifyAccount(record, (stored) =>
+            stored.status === "needs_sign_in" &&
+            stored.account_id === known.account_id
+              ? Option.some(record)
+              : Option.none()
+          )
+        );
+  if (!written) {
+    return;
+  }
   if (all.length === 0) {
     yield* setDefault(owner.service, owner.account);
   }
@@ -383,10 +419,92 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
   }
 );
 
+/**
+ * Settle the grants sign-ins left pending (keep-renewal.ts): a refused renewal's that could not be
+ * taken back then, or one whose account write could not be told. One whose account was saved with
+ * that very write (the grant's account id and the record's `grant_generation`) is accepted; any
+ * other is taken back, that write alone. One written in the last few minutes may
+ * belong to a sign-in still finishing, and waits.
+ */
+export const settlePending = Effect.fn("connect.settlePending")(
+  function* settlePending(
+    // A sign-in has this long between storing its grant and saving its account.
+    olderThanMs: number = PENDING_SETTLES_AFTER_MS
+  ) {
+    const credentials = yield* Credentials;
+    const at = yield* Clock.currentTimeMillis;
+    const pending = yield* credentials.pendingGrants.pipe(
+      Effect.tapError(() =>
+        Effect.logWarning(
+          "pending sign-ins not settled: the store did not answer"
+        )
+      ),
+      Effect.orElseSucceed(
+        (): Effect.Success<typeof credentials.pendingGrants> => []
+      )
+    );
+    yield* Effect.forEach(
+      pending,
+      ({ accountId, written, writtenAt }) =>
+        Effect.gen(function* settleOne() {
+          if (writtenAt !== undefined && at - writtenAt < olderThanMs) {
+            return;
+          }
+          // A state call that dies settles nothing for this grant; the rest of the round goes on.
+          const record = Option.getOrUndefined(yield* storedAccount(written));
+          // Accepted only where the account under the name was saved with this very write: a
+          // refresh or a check of the account since proves nothing about which grant it is.
+          const saved =
+            record !== undefined &&
+            accountId !== undefined &&
+            record.account_id === accountId &&
+            record.grant_generation === written.generation;
+          const settled = yield* (
+            saved
+              ? credentials.accept(written).pipe(Effect.as("accepted" as const))
+              : credentials.discard(written)
+          ).pipe(
+            Effect.tapError(() =>
+              Effect.logWarning(
+                `${written.service} (${written.account}): its pending sign-in is settled on the next check`
+              )
+            ),
+            Effect.orElseSucceed(() => "later" as const)
+          );
+          // The grant taken back was the one stored under the name: an account there whose own
+          // grant it had replaced has none any more.
+          if (settled === "discarded" && record !== undefined) {
+            const [member] = yield* membersOf(record.service);
+            yield* markIfOrphaned(
+              credentials.stored,
+              member === undefined ? record.service : suiteName(member),
+              record,
+              say("credentials.no-sign-in")
+            );
+          }
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              `${written.service} (${written.account}): its pending sign-in is settled on the next check`,
+              cause
+            )
+          )
+        ),
+      { discard: true }
+    );
+  }
+);
+
 /** Check every connected account that is due, or all of them with `force`. */
 export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
   force: boolean
 ) {
+  // The sweep's failure (a state call that died) never holds up the checks.
+  yield* settlePending().pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("pending sign-ins not settled this round", cause)
+    )
+  );
   const { check_every_hours: hours } = yield* settings.get;
   const at = yield* Clock.currentTimeMillis;
   const due = (record: AccountRecord) =>

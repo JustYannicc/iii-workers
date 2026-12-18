@@ -16,16 +16,17 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { sayingChanges } from "iii-effect";
 
 import {
+  accountIdOf,
   accountsOf,
   announceConnected,
-  namedBy,
   membersOf,
+  namedBy,
   now,
   onOf,
   originOf,
   personConflict,
-  renewalWidens,
   publicUrl,
+  renewalWidens,
   setDefault,
   signInUrl,
   suiteName,
@@ -316,7 +317,8 @@ export const pinSignInsLive: Layer.Layer<
           say("pin-sign-in.already-connected", { suite: name })
         );
       }
-      const saved = yield* credentials
+      const accountId = yield* accountIdOf(existing);
+      const { expiry: saved, written } = yield* credentials
         .save(
           suite,
           account,
@@ -327,7 +329,8 @@ export const pinSignInsLive: Layer.Layer<
             refreshToken: Option.none(),
             scopes: Option.none(),
           },
-          false
+          false,
+          { accountId, existed: existing !== undefined }
         )
         .pipe(
           Effect.mapError(() => refused("store", say("pin-sign-in.not-saved")))
@@ -335,6 +338,7 @@ export const pinSignInsLive: Layer.Layer<
       const connectedNow = yield* now;
       const fresh: AccountRecord = {
         account,
+        account_id: accountId,
         checked_at: connectedNow,
         client_id: client,
         connected_at: existing?.connected_at ?? connectedNow,
@@ -358,10 +362,11 @@ export const pinSignInsLive: Layer.Layer<
       yield* keepSignIn(
         {
           existing,
-          forget: credentials.forget(suite, account),
+          grants: credentials,
           lostAs: "not_set_up",
           renew,
           service,
+          written,
         },
         record
       );

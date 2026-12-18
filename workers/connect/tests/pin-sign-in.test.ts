@@ -11,6 +11,7 @@ import { onTestFinished, test } from "vitest";
 import { deleteAccount, services, storedAccount } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
+import { DISCARDED } from "../src/grant.ts";
 import { startPinSignIn } from "../src/pin-route.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import type { PinState } from "../src/pin-sign-in.ts";
@@ -641,7 +642,8 @@ test("a renewal whose account is removed while its sign-in is saved makes none a
     /changed while this account was being signed in again/u
   );
   assert.ok(Option.isNone(after), "the account is not made again");
-  assert.equal(set.world.secrets.has(tokenName("plex", "home")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(set.world.secrets.get(tokenName("plex", "home")), DISCARDED);
 });
 
 test("a renewal whose account loses a service while its sign-in is saved puts nothing back, and asks for a sign-in", async () => {
@@ -659,5 +661,6 @@ test("a renewal whose account loses a service while its sign-in is saved puts no
   assert.ok(Option.isSome(after));
   assert.deepEqual(Object.keys(after.value.on ?? {}), ["plex-tv"]);
   assert.equal(after.value.status, "needs_sign_in");
-  assert.equal(set.world.secrets.has(tokenName("plex", "home")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(set.world.secrets.get(tokenName("plex", "home")), DISCARDED);
 });
