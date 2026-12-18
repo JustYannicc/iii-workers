@@ -2,7 +2,8 @@
 // number, and with a voucher the device's serial and type are key material: the three live in the
 // sign-in's grant in the token store, which only connect reads. The record in `state`, which any
 // worker on the engine can read, holds the opaque id in the customer id's place, marked
-// `identity_hashed`, and no `client_id` (the hex of the serial and the type).
+// `identity_hashed`, and no `client_id` (the hex of the serial and the type). Its name is the one
+// the person gave the account, or AMAZON_ACCOUNT_NAME: never Amazon's own.
 import { createHash } from "node:crypto";
 
 import { Context, Option, Struct } from "effect";
@@ -16,9 +17,6 @@ const OPAQUE_PREFIX = "connect/account-identity/v1\u0000";
 
 /** The opaque id as opaqueId writes it: SHA-256 as lowercase hex. */
 const OPAQUE_HEX = /^[0-9a-f]{64}$/u;
-
-/** Lowercase hex, as deviceClientId writes it. */
-const HEX = /^(?:[0-9a-f]{2})+$/u;
 
 /**
  * A vendor's account number as it leaves connect: SHA-256 of a fixed prefix and the number, as
@@ -56,49 +54,24 @@ interface Identity {
   readonly name: string;
 }
 
-/** Whether `text` holds any of `values`, case aside. */
-const holdsAny = (text: string, values: readonly string[]): boolean => {
-  const folded = text.toLowerCase();
-  return values.some(
-    (value) => value !== "" && folded.includes(value.toLowerCase())
-  );
-};
+/** An Amazon device account's name when the person gave it none. */
+const AMAZON_ACCOUNT_NAME = "Amazon account";
+
+/** What of a record says what the person called the account. */
+interface Labelled {
+  readonly account: string;
+  readonly named?: boolean;
+}
 
 /**
- * What a record's own `client_id` says of the device, as one from before keeps it: the client id,
- * and the serial and the type it is the hex of. Nothing when it has none, or none of that shape.
+ * The name an Amazon device account is stored and shown with: the one the person gave it (its
+ * label, once `named`), else AMAZON_ACCOUNT_NAME. Never anything Amazon said: there is no name of
+ * Amazon's to filter, so none can slip through. Answers work it out from the record every time
+ * and never read the stored name, which a rename leaves behind and a connect from before may
+ * write back with Amazon's.
  */
-export const recordedDevice = (clientId: string | undefined): string[] => {
-  if (clientId === undefined || !HEX.test(clientId.toLowerCase())) {
-    return [];
-  }
-  const parts = Buffer.from(clientId, "hex").toString("utf-8").split("#");
-  return parts.length === 2 ? [clientId, ...parts] : [clientId];
-};
-
-/**
- * An identity whose id is the vendor's `number`, as it is stored: the opaque id in its place, and
- * in the name's too when the name holds the number or any of `device` (the serial, the type, the
- * client id), case aside, as one where the vendor gave no name and connect kept the number does.
- * A name that is itself a hash as long as the opaque id, of whatever, is replaced too: connect
- * cannot tell what it hashes, and the record keeps only the one hash it made. `opaque` is the
- * number's opaque id, when the caller has it already.
- */
-export const hashedIdentity = (
-  identity: Identity,
-  number: string,
-  {
-    device = [],
-    opaque = opaqueId(number),
-  }: { readonly device?: readonly string[]; readonly opaque?: string } = {}
-): Identity => ({
-  id: opaque,
-  name:
-    holdsAny(identity.name, [number, ...device]) ||
-    OPAQUE_HEX.test(identity.name.toLowerCase())
-      ? opaque
-      : identity.name,
-});
+export const amazonName = (record: Labelled): string =>
+  record.named === true ? record.account : AMAZON_ACCOUNT_NAME;
 
 /** What a stored record says of whose it is. */
 interface Owned {
@@ -149,12 +122,10 @@ interface DeviceRecord extends Owned {
 export const awaitsHashing = (record: DeviceRecord): boolean =>
   !holdsOpaque(record);
 
-/** The customer a grant keeps, with its opaque id and its device's facts, worked out once. */
+/** The customer a grant keeps, with its opaque id, worked out once. */
 export interface Customer {
   readonly id: string;
   readonly opaque: string;
-  /** The serial, the type and the client id: what no record's name may hold. */
-  readonly device: readonly string[];
 }
 
 /** Why a grant gives no customer to rewrite a record for. */
@@ -182,22 +153,39 @@ export const customerOf = (
     return { missing: "no_client" };
   }
   return {
-    customer: {
-      device: [device.serial, device.type, clientId],
-      id: device.customer_id,
-      opaque: opaqueId(device.customer_id),
-    },
+    customer: { id: device.customer_id, opaque: opaqueId(device.customer_id) },
   };
 };
 
 /**
- * The record with the customer id and the device moved out, for the grant's `customer`: the opaque
- * id in its identity, marked, the name replaced by it when the name holds any of them, and no
- * `client_id`. The record must name that customer: by the customer id itself, or, once a connect
- * from before this rewrite wrote a hashed record back without its mark, by its opaque id. None for
- * another customer: the record stays as it is.
+ * Whether a record's own `client_id` names the device its grant keeps: the hex of the grant's
+ * serial and type, `serial#type`, as an Amazon device sign-in from before wrote it. With no
+ * description of its suite registered, this is what makes a record an Amazon device one: a grant
+ * keeping a device says nothing of the record beside it, which any worker on the engine may have
+ * written.
  */
-export const hashedRecord = <R extends DeviceRecord>(
+export const namesDevice = (
+  clientId: string | undefined,
+  grant: DurableDevice
+): boolean => {
+  const { device } = grant;
+  return (
+    clientId !== undefined &&
+    device !== undefined &&
+    device.serial !== "" &&
+    device.type !== "" &&
+    clientId === deviceClientId(device.serial, device.type)
+  );
+};
+
+/**
+ * The record with the customer id and the device moved out, for the grant's `customer`: the opaque
+ * id in its identity, marked, the name the person gave the account or AMAZON_ACCOUNT_NAME in place
+ * of whatever it held, and no `client_id`. The record must name that customer: by the customer id
+ * itself, or, once a connect from before this rewrite wrote a hashed record back without its mark,
+ * by its opaque id. None for another customer: the record stays as it is.
+ */
+export const hashedRecord = <R extends DeviceRecord & Labelled>(
   record: R,
   customer: Customer
 ): Option.Option<
@@ -209,10 +197,7 @@ export const hashedRecord = <R extends DeviceRecord>(
   record.identity.id === customer.id || record.identity.id === customer.opaque
     ? Option.some({
         ...Struct.omit(record, ["client_id"]),
-        identity: hashedIdentity(record.identity, customer.id, {
-          device: [...customer.device, ...recordedDevice(record.client_id)],
-          opaque: customer.opaque,
-        }),
+        identity: { id: customer.opaque, name: amazonName(record) },
         identity_hashed: true,
       })
     : Option.none();

@@ -17,14 +17,15 @@ import type { Types } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import {
+  amazonName,
   awaitsHashing,
   customerOf,
   DeviceGrants,
-  hashedIdentity,
   hashedRecord,
   holdsOpaque,
+  namesDevice,
+  opaqueId,
   personMatcher,
-  recordedDevice,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
 import {
@@ -754,24 +755,28 @@ const keptWarned = new Set<string>();
 /**
  * The customer an Amazon device account's grant keeps, read back from the token store itself
  * before its record is rewritten (amazon-identity.ts), or none when the record has nothing to
- * move out or is no Amazon device account's. Whether it is one is told by the sign-in its suite
- * has registered now, or, with nothing of its suite registered, by its grant keeping a device:
- * never by what the record holds, which any worker on the engine may have written. A grant that
- * the store does not hold, that keeps no whole device or no client id of it, that keeps another
- * customer, or that cannot be read leaves the record as it is, with a warning that names the
- * account and no id, once per account while this process runs; the next read tries again.
+ * move out or is no Amazon device account's. A record that holds the opaque id already, marked,
+ * is no candidate at all: its name is never read for an answer (shownIdentity), so it needs no
+ * rewrite. Whether a record is an Amazon device one is told by the sign-in its suite has
+ * registered now, alone; with nothing of its suite registered, by the record's own `client_id`
+ * naming the device its grant keeps (namesDevice). A grant's device alone never makes one: a
+ * record beside it may be anyone's. A grant that the store does not hold, that keeps no whole
+ * device or no client id of it, that keeps another customer, or that cannot be read leaves the
+ * record as it is, with a warning that names the account and no id, once per account while this
+ * process runs; the next read tries again.
  */
 const customerToHash = Effect.fnUntraced(function* customerToHash(
-  record: AccountRecord
+  record: AccountRecord,
+  members: readonly Service[]
 ) {
   if (!awaitsHashing(record)) {
     return Option.none<Customer>();
   }
-  const members = yield* membersOf(record.service);
   const registered = members.length > 0;
   if (
-    registered &&
-    !members.some((service) => service.auth.type === "amazon_device")
+    registered
+      ? !members.some((service) => service.auth.type === "amazon_device")
+      : record.client_id === undefined
   ) {
     return Option.none<Customer>();
   }
@@ -783,7 +788,7 @@ const customerToHash = Effect.fnUntraced(function* customerToHash(
     !(
       Result.isSuccess(read) &&
       Option.isSome(read.success) &&
-      read.success.value.device !== undefined
+      namesDevice(record.client_id, read.success.value)
     )
   ) {
     return Option.none<Customer>();
@@ -820,13 +825,33 @@ const customerToHash = Effect.fnUntraced(function* customerToHash(
 });
 
 /**
+ * Whether a record's stored name is an Amazon device account's, which holds only the name the
+ * person gave it (amazonName): one whose suite is registered with an Amazon device sign-in, or one
+ * marked `identity_hashed`, which only such a sign-in writes. A marked record of a suite with
+ * nothing registered and nothing of Amazon's on it (no stores, no `client_id`) is left alone:
+ * nothing but the mark, which any worker on the engine may have written, says it is one.
+ */
+const keepsAmazonName = (
+  record: AccountRecord,
+  members: readonly Service[]
+): boolean =>
+  members.some((service) => service.auth.type === "amazon_device") ||
+  (record.identity_hashed === true &&
+    (members.length > 0 ||
+      record.sites !== undefined ||
+      record.client_id !== undefined));
+
+/**
  * What a stored record becomes when it is read for use: an Amazon one with the customer id and the
- * device moved out, when `customer` was read back from its grant, and one from before ids with its
- * account id (modifyAccount gives it). None when there is nothing to write.
+ * device moved out, when `customer` was read back from its grant; an Amazon one's name set to the
+ * one the person gave it when it holds any other (a name of Amazon's an earlier connect kept, one
+ * left from before a rename), so nothing of Amazon's stays in `state`; and one from before ids with
+ * its account id (modifyAccount gives it). None when there is nothing to write.
  */
 const readiedChange = (
   current: AccountRecord,
-  customer: Option.Option<Customer>
+  customer: Option.Option<Customer>,
+  members: readonly Service[]
 ): Option.Option<AccountRecord> => {
   const hashed =
     Option.isSome(customer) && awaitsHashing(current)
@@ -835,6 +860,13 @@ const readiedChange = (
   if (Option.isSome(hashed)) {
     return hashed;
   }
+  const name = amazonName(current);
+  if (keepsAmazonName(current, members) && current.identity.name !== name) {
+    return Option.some({
+      ...current,
+      identity: { ...current.identity, name },
+    });
+  }
   return current.account_id === undefined
     ? Option.some(current)
     : Option.none();
@@ -842,16 +874,18 @@ const readiedChange = (
 
 /**
  * A record read for use, written back the first time it is read, in one compare-and-set: an Amazon
- * one's customer id and device moved out once its grant is read back and holds them, and one from
- * before ids given its account id. Whoever writes first wins; the record read back is the one kept.
+ * one's customer id and device moved out once its grant is read back and holds them, its name set
+ * to the person's (no grant read is needed for that), and one from before ids given its account
+ * id. Whoever writes first wins; the record read back is the one kept.
  */
 const readied = Effect.fnUntraced(function* readied(record: AccountRecord) {
-  const customer = yield* customerToHash(record);
-  if (Option.isNone(readiedChange(record, customer))) {
+  const members = yield* membersOf(record.service);
+  const customer = yield* customerToHash(record, members);
+  if (Option.isNone(readiedChange(record, customer, members))) {
     return record;
   }
   const written = yield* modifyAccount(record, (current) =>
-    readiedChange(current, customer)
+    readiedChange(current, customer, members)
   );
   if (Option.isSome(written)) {
     return written.value.after;
@@ -898,9 +932,10 @@ export const unnamedId = (secret: string) =>
   `key:${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
 
 /**
- * Whether an account's identity id is a vendor's account number, which stays in connect: Amazon's
- * customer id, for an Amazon device sign-in. Told by the suite's registered sign-in, or, with the
- * description gone, by the stores only such an account records.
+ * Whether an account is an Amazon device one, whose identity id is Amazon's account number and
+ * which never shows a name of Amazon's. Told by the suite's registered sign-in, or, with the
+ * description gone, by the stores only such an account records. For what an answer shows, never
+ * for what is written: showing a record as an Amazon one hides more, never less.
  */
 const isVendorNumbered = (
   record: AccountRecord,
@@ -914,23 +949,27 @@ const isVendorNumbered = (
   );
 
 /**
- * An identity as answers show it: one from before that held its key's reference, by its hash; a
- * vendor's account number by its opaque id, and so its name when it holds the number or the
- * device. One stored as the opaque id already (`identity_hashed`, and shaped as one) is shown as it
- * is, never hashed twice; one marked but holding anything else is hashed as an unmarked one is.
+ * An identity as answers show it: one from before that held its key's reference, by its hash. An
+ * Amazon device account (`amazonDevice`), and any record marked `identity_hashed`, which only an
+ * Amazon device sign-in writes, shows the opaque id and the name the person gave the account, or
+ * "Amazon account" (amazonName), worked out here every time: the stored name is never shown, so a
+ * name Amazon gave, a label left from before a rename, or one a connect from before wrote back
+ * never leaves connect. An id stored as the opaque id (marked, and 64 lowercase hex) is shown as it
+ * is, never hashed twice; any other, marked or not, is shown hashed.
  */
 export const shownIdentity = (
-  record: Pick<AccountRecord, "identity" | "identity_hashed" | "client_id">,
-  vendorNumbered: boolean
+  record: Pick<
+    AccountRecord,
+    "account" | "identity" | "identity_hashed" | "named"
+  >,
+  amazonDevice: boolean
 ) => {
   const { identity } = record;
-  if (holdsOpaque(record)) {
-    return identity;
-  }
-  if (vendorNumbered) {
-    return hashedIdentity(identity, identity.id, {
-      device: recordedDevice(record.client_id),
-    });
+  if (amazonDevice || record.identity_hashed === true) {
+    return {
+      id: holdsOpaque(record) ? identity.id : opaqueId(identity.id),
+      name: amazonName(record),
+    };
   }
   return identity.id.startsWith("secret://")
     ? {

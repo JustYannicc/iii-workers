@@ -65,7 +65,8 @@ export interface Registered {
   readonly tokens: Tokens;
   readonly adpToken: Redacted.Redacted;
   readonly privateKey: Redacted.Redacted;
-  readonly customer: { readonly id: string; readonly name: string };
+  /** Amazon's customer id. Amazon's name for the customer is never read: an account shows its own. */
+  readonly customer: { readonly id: string };
   readonly serial: string;
   readonly type: string;
 }
@@ -129,10 +130,8 @@ const readRegistered = reading(
     response: Schema.Struct({
       success: Schema.Struct({
         extensions: Schema.Struct({
-          customer_info: Schema.Struct({
-            name: Schema.optionalKey(Schema.String),
-            user_id: Schema.NonEmptyString,
-          }),
+          // Only the customer id: Amazon's name for the customer is never read.
+          customer_info: Schema.Struct({ user_id: Schema.NonEmptyString }),
           device_info: Schema.Struct({
             device_serial_number: Schema.NonEmptyString,
             device_type: Schema.NonEmptyString,
@@ -448,9 +447,7 @@ export const amazonLayer = (
           const customer = safeIdentity(
             {
               id: extensions.customer_info.user_id,
-              name:
-                extensions.customer_info.name ??
-                extensions.customer_info.user_id,
+              name: extensions.customer_info.user_id,
             },
             [
               tokens.mac_dms.adp_token,
@@ -469,7 +466,7 @@ export const amazonLayer = (
             _tag: "Done",
             registered: {
               adpToken: Redacted.make(tokens.mac_dms.adp_token),
-              customer,
+              customer: { id: customer.id },
               privateKey: Redacted.make(tokens.mac_dms.device_private_key),
               serial: device.device_serial_number,
               tokens: tokensOf(

@@ -203,12 +203,13 @@ test("a sign-in shows Amazon's code and page, waits, and saves the account Amazo
   assert.ok(JSON.stringify(stand.registrations[0]).includes(PRIVATE_CODE));
   assert.ok(Option.isSome(record));
   assert.equal(record.value.status, "connected");
-  // The customer id stays in the grant: the record keeps its opaque id, marked.
+  // The customer id stays in the grant: the record keeps its opaque id, marked, and the name is
+  // never Amazon's: the account was given none, so it is "Amazon account".
   assert.deepEqual(record.value.identity, {
     id: createHash("sha256")
       .update(`connect/account-identity/v1\u0000${CUSTOMER_ID}`)
       .digest("hex"),
-    name: CUSTOMER_NAME,
+    name: "Amazon account",
   });
   assert.equal(record.value.identity_hashed, true);
   assert.deepEqual(
@@ -577,42 +578,44 @@ test("Amazon's customer id leaves connect only through the owner's device read: 
           services: yield* listServicesLive.handler({}),
         };
       });
-      const named = yield* everyAnswer;
-      // Amazon gave no name of its own: the name connect keeps is the customer's opaque id, as a
-      // sign-in keeps it (amazon-identity.ts's hashedIdentity).
+      const signedIn = yield* everyAnswer;
+      // As a connect from before might write it back: Amazon's name in the stored record.
       const record = yield* storedAccount({ account: "us", service: SERVICE });
       if (Option.isSome(record)) {
         yield* updateAccount(record.value, (current) => ({
           ...current,
-          identity: { id: opaque, name: opaque },
+          identity: { id: opaque, name: CUSTOMER_NAME },
         }));
       }
-      const unnamed = yield* everyAnswer;
+      const writtenBack = yield* everyAnswer;
       const device = yield* accountDeviceLive
         .handler({ service: SERVICE })
         .pipe(as(OWNER));
       const kept = yield* storedAccount({ account: "us", service: SERVICE });
-      return { device, kept, named, unnamed };
+      return { device, kept, signedIn, writtenBack };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { device, kept, named, unnamed } = exit.value;
-  for (const answers of [named, unnamed]) {
+  const { device, kept, signedIn, writtenBack } = exit.value;
+  for (const answers of [signedIn, writtenBack]) {
     const said = JSON.stringify([answers, world.events]);
     assert.ok(!said.includes(CUSTOMER_ID), "the customer id left connect");
+    assert.ok(!said.includes(CUSTOMER_NAME), "Amazon's name left connect");
+    // The name is the account's own, worked out every time, never the one stored.
+    assert.equal(answers.got.identity.name, "Amazon account");
+    assert.equal(answers.kit.identity.name, "Amazon account");
     assert.equal(answers.got.identity.id, opaque);
     assert.equal(answers.kit.identity.id, opaque);
     assert.ok(
       answers.listed.accounts.every((one) => one.identity.id === opaque)
     );
   }
-  // A name Amazon gave stays; with none, the name is the opaque id too.
-  assert.equal(named.got.identity.name, CUSTOMER_NAME);
-  assert.equal(unnamed.got.identity.name, opaque);
   // What is stored is the opaque id too; the owner's device read answers the customer id from
   // the grant.
   assert.ok(Option.isSome(kept));
   assert.equal(kept.value.identity.id, opaque);
+  // Amazon's name written back is gone from state once the account was used.
+  assert.equal(kept.value.identity.name, "Amazon account");
   assert.equal(device.customer_id, CUSTOMER_ID);
 });
 
