@@ -19,7 +19,8 @@
 //
 // On the Amazon port, POST /admin/enter-code plays the person entering the code, and GET
 // /admin/state says what was registered, renewed and removed. On the Audible port, POST
-// /admin/buy {asin} and POST /admin/sale {asin, price} change the account as Audible would.
+// /admin/buy {asin} and POST /admin/sale {asin, price} change the account as Audible would, and
+// GET /admin/vouchers lists every voucher it sealed, for a proof to look for where it must not be.
 import { randomBytes } from "node:crypto";
 import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -64,6 +65,8 @@ const cover =
     ? Buffer.from("not really a jpeg")
     : await readFile(coverFile);
 const amazon = amazonState();
+/** Every voucher a licence carried, in order. */
+const vouchers: string[] = [];
 
 /** The device the voucher is sealed for: the one registered with the Amazon stand-in. */
 const deviceNow = () =>
@@ -187,6 +190,8 @@ const licenceAnswer = (asin: string) => {
   if (device === undefined) {
     return json(403, { message: "No device registered" });
   }
+  const voucher = sealVoucher(device, asin, key, iv);
+  vouchers.push(voucher);
   return json(200, {
     content_license: {
       asin,
@@ -206,7 +211,7 @@ const licenceAnswer = (asin: string) => {
         content_url: { offline_url: `${BASE}/cdn/${asin}.aaxc` },
       },
       drm_type: "Adrm",
-      license_response: sealVoucher(device, asin, key, iv),
+      license_response: voucher,
       status_code: "Granted",
     },
   });
@@ -335,6 +340,12 @@ const server = createServer((request, response) => {
             Buffer.concat(chunks).toString("utf-8")
           )
         : {};
+    if (url.pathname === "/admin/vouchers") {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ vouchers }));
+      return;
+    }
     if (url.pathname === "/admin/buy") {
       account.library.add(String(body.asin));
       account.preorders.delete(String(body.asin));

@@ -8,6 +8,15 @@
 // open), and looks through the engine's logs and the workers' own logs for the refresh token, the
 // ADP token and the device key. It starts from an engine where no Audible account is connected.
 //
+// Before signing in it asks the engine for three observers (live/observers.ts): on
+// connect::request-secret, which carries a licence's answer and its voucher, and on
+// connect::accounts::device, which answers the device's facts, each of which the engine must
+// refuse (NOT_OBSERVABLE), and on connect::request as the control, which it must take. After the
+// copy it shows that the control saw the ordinary reads and never the licence, the voucher, the
+// device's serial or the customer id; that the download's trace in engine::logs::list holds none of
+// them; and that the licence went through connect::request-secret, whose voucher opened the book.
+// An observer that should have been refused and was taken fails the proof.
+//
 // It does not remove the account. A person removes one on the Connections page in iii's console,
 // whose calls of connect::accounts::remove come from the console's own browser connection, and
 // connect takes that call from nothing else; a script would have to pose as that connection. So
@@ -26,13 +35,14 @@
 //     pnpm exec node --env-file=../../.env live/prove-device.ts
 //   pnpm engine stop
 //
-// AUDIBLE_PROOF_AMAZON_URL is the Amazon stand-in, http://127.0.0.1:4712 unless set. Connect's
+// AUDIBLE_PROOF_AMAZON_URL is the Amazon stand-in, http://127.0.0.1:4712 unless set, and
+// AUDIBLE_PROOF_AUDIBLE_URL the Audible one, http://127.0.0.1:4710 unless set. Connect's
 // public_url, when set, must be the address III_HTTP_URL names: its form takes a POST only with
 // its own Origin.
 import { readFileSync } from "node:fs";
 
 import { listServices } from "connect/contracts";
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { call, defineFunction, layer } from "iii-effect";
 
 import {
@@ -43,10 +53,18 @@ import {
 } from "../src/contracts.ts";
 import {
   ADP_TOKEN,
+  CUSTOMER_ID,
   PRIVATE_KEY,
   PUBLIC_CODE,
   REFRESH_TOKEN,
 } from "./amazon.ts";
+import {
+  holding,
+  observeConnect,
+  observerTargets,
+  PROOF_WORKER,
+  seen,
+} from "./observers.ts";
 
 const env = (name: string) => {
   const value = process.env[name];
@@ -58,6 +76,8 @@ const env = (name: string) => {
 
 const http = env("III_HTTP_URL");
 const amazon = process.env.AUDIBLE_PROOF_AMAZON_URL ?? "http://127.0.0.1:4712";
+const audibleStandIn =
+  process.env.AUDIBLE_PROOF_AUDIBLE_URL ?? "http://127.0.0.1:4710";
 const workerLogs = (process.env.AUDIBLE_PROOF_LOGS ?? "")
   .split(",")
   .filter((path) => path !== "");
@@ -77,7 +97,11 @@ const verdict = (label: string, ok: boolean, detail: string) => {
 const logsList = defineFunction({
   description: "List stored logs.",
   id: "engine::logs::list",
-  input: Schema.Struct({ limit: Schema.Int, offset: Schema.Int }),
+  input: Schema.Struct({
+    limit: Schema.Int,
+    offset: Schema.Int,
+    trace_id: Schema.optionalKey(Schema.String),
+  }),
   output: Schema.Struct({ logs: Schema.Array(Schema.Unknown) }),
 });
 
@@ -270,6 +294,142 @@ const signIn = Effect.gen(function* signingIn() {
   );
 });
 
+/** The download's trace, and whether it finished, for the checks after it. */
+interface Download {
+  trace: string;
+  done: boolean;
+}
+const download: Download = { done: false, trace: "" };
+
+/** Whether nothing of what was looked for was found. */
+const none = (found: Readonly<Record<string, number>>) =>
+  Object.values(found).every((count) => count === 0);
+
+/** (e) Observers: the two doors that carry key material refused, the control taken. */
+const watching = Effect.gen(function* observing() {
+  const answers = yield* observeConnect;
+  verdict(
+    "(e) the engine refuses observers of connect::request-secret and connect::accounts::device (NOT_OBSERVABLE) and takes the control on connect::request",
+    answers.every(({ answered, expected }) => answered === expected),
+    JSON.stringify(answers, null, 1)
+  );
+});
+
+/** Every log of one trace, a page at a time. */
+const traceLogs = (trace: string) =>
+  Effect.gen(function* reading() {
+    const texts: string[] = [];
+    for (let offset = 0; offset < 100_000; offset += 1000) {
+      const { logs } = yield* call(logsList, {
+        limit: 1000,
+        offset,
+        trace_id: trace,
+      });
+      texts.push(...logs.map((each) => JSON.stringify(each)));
+      if (logs.length < 1000) {
+        break;
+      }
+    }
+    return texts;
+  });
+
+const vouchersIssued = Effect.promise(async () => {
+  const answer = await fetch(`${audibleStandIn}/admin/vouchers`);
+  return Schema.decodeUnknownSync(
+    Schema.Struct({ vouchers: Schema.Array(Schema.String) })
+  )(await answer.json()).vouchers;
+});
+
+/**
+ * (f) What the observers and the download's trace hold: the control saw the ordinary reads and
+ * never the licence; neither it nor the trace holds the voucher, the serial or the customer id;
+ * the licence went through connect::request-secret, and its voucher opened the book.
+ */
+const notObserved = Effect.gen(function* checking() {
+  const vouchers = yield* vouchersIssued;
+  const state = yield* amazonAdmin("/admin/state");
+  const { serial } = Schema.decodeUnknownSync(
+    Schema.Struct({ serial: Schema.String })
+  )(state.registered);
+  // Deliveries are asynchronous: wait for the control's library read before reading the rest.
+  yield* until(
+    Effect.sync(() =>
+      holding(seen["connect::request"], "/1.0/library") > 0 ? true : undefined
+    ),
+    30
+  );
+  const control = seen["connect::request"];
+  const logs = yield* traceLogs(download.trace);
+  const secrets = {
+    customer_id: CUSTOMER_ID,
+    device_serial: serial,
+    license_response: "license_response",
+    ...Object.fromEntries(
+      vouchers.map((voucher, at) => [`voucher_${at + 1}`, voucher])
+    ),
+  };
+  const counts = (texts: readonly string[]) =>
+    Object.fromEntries(
+      Object.entries(secrets).map(([name, value]) => [
+        name,
+        holding(texts, value),
+      ])
+    );
+  const inControl = counts(control);
+  const inTrace = counts(logs);
+  const paths = control.map(
+    (text) => /"path":"(?<path>[^"]*)"/u.exec(text)?.groups?.path ?? "?"
+  );
+  const secretDoor = holding(logs, "connect::request-secret");
+  verdict(
+    "(f) the control saw the ordinary reads and never the licence; no observer and no log of the download's trace holds the voucher, the device's serial or the customer id; the licence went through connect::request-secret, and its voucher opened",
+    control.length > 0 &&
+      holding(control, "/1.0/library") > 0 &&
+      holding(control, '"status":200') > 0 &&
+      holding(control, "licenserequest") === 0 &&
+      none(inControl) &&
+      seen["connect::request-secret"].length === 0 &&
+      seen["connect::accounts::device"].length === 0 &&
+      download.trace !== "" &&
+      logs.length > 0 &&
+      none(inTrace) &&
+      secretDoor > 0 &&
+      vouchers.length > 0 &&
+      download.done,
+    JSON.stringify(
+      {
+        control: {
+          // What a delivery carries, and how many carried the service's answer, so the counts
+          // below are of answers seen, not only of requests.
+          delivered: Object.keys(
+            Schema.decodeUnknownSync(
+              Schema.fromJsonString(
+                Schema.Record(Schema.String, Schema.Unknown)
+              )
+            )(control[0] ?? "{}")
+          ),
+          with_answer: holding(control, '"status":200'),
+          deliveries: control.length,
+          licence_requests: holding(control, "licenserequest"),
+          paths,
+          secrets_found: inControl,
+        },
+        device_observer: seen["connect::accounts::device"].length,
+        download: { ...download, vouchers_issued: vouchers.length },
+        secret_observer: seen["connect::request-secret"].length,
+        trace: {
+          id: download.trace,
+          logs: logs.length,
+          logs_naming_request_secret: secretDoor,
+          secrets_found: inTrace,
+        },
+      },
+      null,
+      1
+    )
+  );
+});
+
 /** (c) The functions, as the signed-in account. */
 const useIt = Effect.gen(function* using() {
   const library = yield* call(listLibrary, { account: ACCOUNT });
@@ -283,20 +443,26 @@ const useIt = Effect.gen(function* using() {
           marketplace: first.marketplace,
         });
   const membership = yield* call(getAccount, { account: ACCOUNT });
+  // In a span of its own, so its trace id finds the download's wide events in the engine's logs.
   const copy =
     first === undefined
       ? undefined
-      : yield* call(
-          downloadBook,
-          {
-            account: ACCOUNT,
-            asin: first.asin,
-            fresh: true,
-            marketplace: first.marketplace,
-            wait_seconds: 120,
-          },
-          { timeout: "180 seconds" }
-        );
+      : yield* Effect.gen(function* downloading() {
+          const span = yield* Effect.currentSpan;
+          download.trace = span.traceId;
+          return yield* call(
+            downloadBook,
+            {
+              account: ACCOUNT,
+              asin: first.asin,
+              fresh: true,
+              marketplace: first.marketplace,
+              wait_seconds: 120,
+            },
+            { timeout: "180 seconds" }
+          );
+        }).pipe(Effect.withSpan("audible device proof: download"));
+  download.done = copy?.status === "done";
   verdict(
     "(c) the library is the stand-in's, in us; a title, the membership, and a copy whose voucher opened",
     library.items.length > 0 &&
@@ -365,13 +531,19 @@ const nothingLeaked = Effect.gen(function* looking() {
 });
 
 await Effect.runPromise(
-  Effect.all([theRow, signIn, useIt, nothingLeaked], { discard: true }).pipe(
+  Effect.all([theRow, watching, signIn, useIt, notObserved, nothingLeaked], {
+    discard: true,
+  }).pipe(
     Effect.provide(
-      layer({
-        description: "audible device sign-in proof",
-        name: "audible-device-proof",
-        version: "0.0.0",
-      })
+      observerTargets.pipe(
+        Layer.provideMerge(
+          layer({
+            description: "audible device sign-in proof",
+            name: PROOF_WORKER,
+            version: "0.0.0",
+          })
+        )
+      )
     ),
     Effect.scoped,
     Effect.orDie
