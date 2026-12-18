@@ -29,9 +29,17 @@ fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(args) + "\n");
 const included = args[0] === "api" && args.includes("--include");
 const success = (body = "") => {
   if (included) {
-    process.stdout.write("HTTP/2.0 200 OK\nX-RateLimit-Remaining: " + process.env.FAKE_REMAINING + "\nX-RateLimit-Reset: " + process.env.FAKE_RESET_AT + "\n\n");
+    const commentPost = joined.includes("/issues/7/comments") && args.includes("-f");
+    const remaining = process.env.FAKE_GH_MODE === "finish-comment-zero" && commentPost
+      ? "0"
+      : process.env.FAKE_REMAINING;
+    process.stdout.write("HTTP/2.0 200 OK\nX-RateLimit-Remaining: " + remaining + "\nX-RateLimit-Reset: " + process.env.FAKE_RESET_AT + "\n\n");
   }
   process.stdout.write(body);
+};
+const unavailable = () => {
+  process.stderr.write("gh: Internal Server Error (HTTP 500)\n");
+  process.exitCode = 1;
 };
 const limited = (includeHeaders = true) => {
   if (includeHeaders) {
@@ -74,18 +82,50 @@ if (process.env.FAKE_GH_MODE === "pick") {
     } else {
       success(process.env.FAKE_JOBS + "\n");
     }
+  } else if (joined.includes("issues?labels=")) {
+    if (process.env.FAKE_GH_MODE === "finish-again-read") {
+      limited();
+    } else if (process.env.FAKE_GH_MODE === "finish-again-dispatch") {
+      success(JSON.stringify({ number: 8, state: "open", updatedAt: process.env.FAKE_COMMENT_TIME }) + "\n");
+    } else {
+      success("");
+    }
+  } else if (
+    process.env.FAKE_GH_MODE === "finish-again-dispatch" &&
+    joined.includes("actions/workflows/land.yml/dispatches")
+  ) {
+    limited();
   } else if (joined.includes("/issues/7/comments?")) {
     success(comment + "\n");
   } else if (joined.includes("collaborators/owner/permission")) {
     success("admin");
   } else if (args[0] === "pr" && joined.includes("state,mergeCommit")) {
-    limited(false);
+    if (process.env.FAKE_GH_MODE === "finish-merge-ci-limit") {
+      unavailable();
+    } else {
+      limited(false);
+    }
+  } else if (
+    ["finish-merge", "finish-merge-ci-limit"].includes(process.env.FAKE_GH_MODE) &&
+    joined.includes("actions/workflows/ci.yml/dispatches")
+  ) {
+    limited();
   } else if (args[0] === "pr" && joined.includes("baseRefName,headRefOid,state")) {
     success(JSON.stringify({ baseRefName: "main", headRefOid: process.env.FAKE_HEAD, state: "OPEN" }));
   } else if (joined.includes("git/ref/heads/main")) {
     success(process.env.FAKE_BASE);
   } else if (joined.includes("pulls/7/merge")) {
-    limited();
+    if (process.env.FAKE_GH_MODE === "finish-merge-ci-limit") {
+      unavailable();
+    } else if (["finish-again-read", "finish-again-dispatch", "finish-comment-zero"].includes(process.env.FAKE_GH_MODE)) {
+      success(process.env.FAKE_MERGE_SHA);
+    } else {
+      limited();
+    }
+  } else if (joined.includes("git/commits/")) {
+    success(process.env.FAKE_TREE);
+  } else if (process.env.FAKE_GH_MODE === "finish-comment-zero" && joined.includes("/issues/7/comments") && args.includes("-f")) {
+    success("");
   } else {
     success("");
   }
@@ -115,11 +155,26 @@ interface LandRunFixture {
   readonly run: LandRun;
 }
 
-type Scenario = "pick" | "pick-zero" | "finish-read" | "finish-merge";
+type Scenario =
+  | "pick"
+  | "pick-zero"
+  | "finish-read"
+  | "finish-merge"
+  | "finish-merge-ci-limit"
+  | "finish-again-read"
+  | "finish-again-dispatch"
+  | "finish-comment-zero";
 
 const runLander = (
   step: "pick" | "finish",
-  mode: "pick" | "finish-read" | "finish-merge",
+  mode:
+    | "pick"
+    | "finish-read"
+    | "finish-merge"
+    | "finish-merge-ci-limit"
+    | "finish-again-read"
+    | "finish-again-dispatch"
+    | "finish-comment-zero",
   remaining = "4999"
 ): LandRunFixture => {
   const directory = mkdtempSync(path.join(tmpdir(), "lander-rate-limit-"));
@@ -163,6 +218,8 @@ const runLander = (
     FAKE_GIT_LOG: gitLog,
     FAKE_HEAD: HEAD,
     FAKE_JOBS: jobs.map((job) => JSON.stringify(job)).join("\n"),
+    FAKE_MERGE_SHA: "e".repeat(40),
+    FAKE_TREE: "d".repeat(40),
     FAKE_RESET_AT: String(RESET_AT),
     FAKE_REMAINING: remaining,
     GITHUB_OUTPUT: output,
@@ -211,6 +268,19 @@ beforeAll(() => {
   scenarios.set("pick-zero", runLander("pick", "pick", "0"));
   scenarios.set("finish-read", runLander("finish", "finish-read"));
   scenarios.set("finish-merge", runLander("finish", "finish-merge"));
+  scenarios.set(
+    "finish-merge-ci-limit",
+    runLander("finish", "finish-merge-ci-limit")
+  );
+  scenarios.set("finish-again-read", runLander("finish", "finish-again-read"));
+  scenarios.set(
+    "finish-again-dispatch",
+    runLander("finish", "finish-again-dispatch")
+  );
+  scenarios.set(
+    "finish-comment-zero",
+    runLander("finish", "finish-comment-zero")
+  );
 });
 
 afterAll(() => {
@@ -269,7 +339,81 @@ test("finish pauses on a rate limit while reading proof jobs", () => {
   assert.doesNotMatch(calls, /pulls\/7\/merge|-f.*body=|workflow run/u);
 });
 
-test("a rate limit during merge and confirmation stays uncertain and never reports landed", () => {
+test("finish reports a rate limit while the restart reads the queue", () => {
+  const { directory, run } = scenario("finish-again-read");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  assert.match(
+    readFileSync(path.join(directory, "output"), "utf-8"),
+    /paused=true/u
+  );
+  assert.match(
+    readFileSync(path.join(directory, "summary"), "utf-8"),
+    /finish step paused/u
+  );
+  assert.match(
+    readFileSync(path.join(directory, "gh-log"), "utf-8"),
+    /issues\?labels=/u
+  );
+});
+
+test("finish reports a rate limit while dispatching its restart", () => {
+  const { directory, run } = scenario("finish-again-dispatch");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  assert.match(
+    readFileSync(path.join(directory, "output"), "utf-8"),
+    /paused=true/u
+  );
+  assert.match(
+    readFileSync(path.join(directory, "summary"), "utf-8"),
+    /finish step paused/u
+  );
+  assert.match(
+    readFileSync(path.join(directory, "gh-log"), "utf-8"),
+    /actions\/workflows\/land.yml\/dispatches/u
+  );
+});
+
+test("finish names a successful comment when its response exhausts the API budget", () => {
+  const { directory, run } = scenario("finish-comment-zero");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  assert.match(
+    run.stdout,
+    /Completed before pausing: posted a comment on #7\./u
+  );
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.match(summary, /Completed before pausing: posted a comment on #7\./u);
+  assert.match(
+    readFileSync(path.join(directory, "gh-log"), "utf-8"),
+    /issues\/7\/comments.*body=/u
+  );
+});
+
+test("a rate-limited CI dispatch after an uncertain merge reports both unresolved outcomes", () => {
+  const { directory, run } = scenario("finish-merge-ci-limit");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  assert.match(
+    readFileSync(path.join(directory, "output"), "utf-8"),
+    /paused=true/u
+  );
+  assert.doesNotMatch(
+    readFileSync(path.join(directory, "output"), "utf-8"),
+    /landed=true/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /pulls\/7\/merge/u);
+  assert.match(calls, /state,mergeCommit/u);
+  assert.match(calls, /actions\/workflows\/ci.yml\/dispatches/u);
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.match(summary, /merge and CI outcomes for #7 are unresolved/u);
+  assert.match(summary, /[Cc]heck the pull request's merge state/u);
+  assert.match(summary, /start CI with.*ci.yml --ref main/u);
+});
+
+test("a rate limit during merge and confirmation still dispatches CI without claiming landed", () => {
   const { directory, run } = scenario("finish-merge");
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
@@ -279,5 +423,10 @@ test("a rate limit during merge and confirmation stays uncertain and never repor
   const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
   assert.match(calls, /pulls\/7\/merge/u);
   assert.match(calls, /state,mergeCommit/u);
-  assert.doesNotMatch(calls, /-f.*body=|workflow run/u);
+  assert.match(calls, /actions\/workflows\/ci.yml\/dispatches/u);
+  assert.doesNotMatch(calls, /issues\/7\/comments.*body=|workflow run/u);
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.match(summary, /merge and CI outcomes for #7 are unresolved/u);
+  assert.match(summary, /[Cc]heck the pull request's merge state/u);
+  assert.match(summary, /start CI with.*ci.yml --ref main/u);
 });

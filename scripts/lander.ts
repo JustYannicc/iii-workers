@@ -54,6 +54,7 @@ import {
 } from "./lander-decision.ts";
 import {
   api,
+  apiAfterRateLimit,
   attemptApi,
   attempt,
   commandText,
@@ -776,20 +777,23 @@ const merge = (number: number, head: string): MergeAnswer => {
 };
 
 /** Starts CI on main (workflow_dispatch); GitHub's answer when it took it. */
-const dispatchCi = (details: boolean): string =>
-  api([
+const dispatchCi = (details: boolean, afterRateLimit = false): string => {
+  const args = [
     "-X",
     "POST",
     `repos/${repo()}/actions/workflows/ci.yml/dispatches`,
     "-f",
     "ref=main",
     ...(details ? ["-F", "return_run_details=true"] : []),
-  ]);
+  ];
+  return afterRateLimit ? apiAfterRateLimit(args) : api(args);
+};
 
 /** Whether GitHub took a dispatch of CI on main, and the run's address when it gave one. */
 interface CiStarted {
   readonly taken: boolean;
   readonly url: string;
+  readonly rateLimited: boolean;
 }
 
 const RUN_URL = /"html_url":\s*"(?<url>https:[^"]+)"/u;
@@ -798,17 +802,23 @@ const RUN_URL = /"html_url":\s*"(?<url>https:[^"]+)"/u;
  * Starts CI on main and says whether GitHub took the dispatch, asking for the run's address first
  * and without it when that is refused.
  */
-const startCiOnMain = (): CiStarted => {
+const startCiOnMain = (afterRateLimit = false): CiStarted => {
   for (const details of [true, false]) {
     try {
-      const url = RUN_URL.exec(dispatchCi(details))?.groups?.url ?? "";
-      return { taken: true, url } satisfies CiStarted;
+      const url =
+        RUN_URL.exec(dispatchCi(details, afterRateLimit))?.groups?.url ?? "";
+      return { taken: true, url, rateLimited: false } satisfies CiStarted;
     } catch (error) {
-      throwIfRateLimited();
+      if (afterRateLimit && error === currentRateLimitPause()) {
+        return { taken: false, url: "", rateLimited: true } satisfies CiStarted;
+      }
+      if (!afterRateLimit) {
+        throwIfRateLimited();
+      }
       console.log(`Starting CI on main failed: ${firstLine(String(error))}`);
     }
   }
-  return { taken: false, url: "" } satisfies CiStarted;
+  return { taken: false, url: "", rateLimited: false } satisfies CiStarted;
 };
 
 const ciOnMain = (): string => {
@@ -908,23 +918,60 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
     return undefined;
   }
   const answer = merge(number, head);
+  if (answer.kind === "uncertain") {
+    const pauseOnEntry = currentRateLimitPause();
+    let started: CiStarted;
+    try {
+      started = startCiOnMain(pauseOnEntry !== undefined);
+    } catch (error) {
+      const pause = currentRateLimitPause();
+      if (pause === undefined) {
+        throw error;
+      }
+      pause.addContext(
+        `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`
+      );
+      return undefined;
+    }
+    const pause = currentRateLimitPause();
+    if (pause !== undefined) {
+      let context: string;
+      if (started.taken) {
+        const runUrlSuffix = started.url === "" ? "" : `: ${started.url}`;
+        context = `The merge outcome for #${number} is unresolved. CI was dispatched on main's tip${runUrlSuffix}. Check the pull request's merge state and the CI run.`;
+      } else if (started.rateLimited) {
+        context = `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`;
+      } else {
+        context = `The merge outcome for #${number} is unresolved, and CI could not be dispatched. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`;
+      }
+      pause.addContext(context);
+      return undefined;
+    }
+    process.exitCode = 1;
+    console.log(
+      `::error::GitHub did not answer whether #${number} merged; the train stops here`
+    );
+    let ci: string;
+    if (started.taken) {
+      ci =
+        started.url === ""
+          ? "GitHub took a CI run on main's tip"
+          : `CI runs on main's tip: ${started.url}`;
+    } else {
+      ci =
+        "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main";
+    }
+    comment(
+      number,
+      `GitHub did not answer whether this merged (${quoted(prefixLabel(one.prefix))} of ${one.runUrl}); ${ci}. If it is still open, it stays queued and the next run tries again.`
+    );
+    return undefined;
+  }
   if (currentRateLimitPause() !== undefined) {
     if (answer.kind === "merged") {
       output({ landed: "true" });
       return answer.sha;
     }
-    return undefined;
-  }
-  if (answer.kind === "uncertain") {
-    // Not said as landed, so the README job does not run: CI on main says what main is now.
-    console.log(
-      `::error::GitHub did not answer whether #${number} merged; the train stops here`
-    );
-    process.exitCode = 1;
-    comment(
-      number,
-      `GitHub did not answer whether this merged (${quoted(prefixLabel(one.prefix))} of ${one.runUrl}); ${ciOnMain()}. If it is still open, it stays queued and the next run tries again.`
-    );
     return undefined;
   }
   if (answer.kind === "refused") {
@@ -1120,7 +1167,13 @@ const reportRateLimitPause = (
     resetAt === undefined
       ? "GitHub did not return a reset time; the next scheduled run will try again."
       : `The GitHub API budget resets at ${new Date(resetAt * 1000).toISOString()}.`;
-  const message = `The lander ${step} step paused after GitHub rate-limited an API request. ${reset} No further changes will be attempted in this run.`;
+  const writes =
+    pause.completedWrites.length === 0
+      ? ""
+      : ` Completed before pausing: ${pause.completedWrites.join("; ")}.`;
+  const context =
+    pause.context.length === 0 ? "" : ` ${pause.context.join(" ")}`;
+  const message = `The lander ${step} step paused after GitHub rate-limited an API request. ${reset}${writes}${context} No further changes will be attempted in this run.`;
   console.log(`::notice title=GitHub API rate limit::${commandText(message)}`);
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary !== undefined) {
@@ -1168,17 +1221,17 @@ if (import.meta.main) {
   if (step === "pick") {
     runLandStep("pick", pick);
   } else if (step === "finish") {
-    let restart = true;
-    try {
-      runLandStep("finish", () => {
+    runLandStep("finish", () => {
+      let restart = true;
+      try {
         restart = finish();
-      });
-    } finally {
-      // Whatever happened to this train, the rest of the queue goes on.
-      if (restart && currentRateLimitPause() === undefined) {
-        again();
+      } finally {
+        // Whatever happened to this train, the rest of the queue goes on.
+        if (restart && currentRateLimitPause() === undefined) {
+          again();
+        }
       }
-    }
+    });
   } else {
     console.error("Usage: node scripts/lander.ts pick|finish");
     process.exitCode = 2;
