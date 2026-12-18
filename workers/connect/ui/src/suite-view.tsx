@@ -1,24 +1,25 @@
 // One suite's row, as settings-04's Integrations draws one: its logo, its name and status, the
 // one thing to do next, and under it each account. Every click hands an Action to the page, which
-// opens the sign-in in a tab of its own; a key or an OAuth app is given in a sheet. Nothing here
-// calls the engine.
+// opens the sign-in in iii's browser where it can and in a tab of its own where not; a key or an
+// OAuth app is given in a sheet. Nothing here calls the engine.
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
-import { FieldError } from "console-blocks/ui/field";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { ReactNode } from "react";
 import { ServiceLogo } from "service-logos/react";
 
-import { AccountItem, NewTab } from "./account-row.tsx";
+import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { AddAccount, KeyAdder } from "./add-account.tsx";
+import { ReadinessContext, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { useOneSend } from "./one-send.ts";
 import { AppSheet } from "./sheets.tsx";
-import type { SuiteRow } from "./suites.ts";
+import { HereProblem, NewTab, PrivateTab } from "./sign-in-buttons.tsx";
+import type { Action, SuiteRow } from "./suites.ts";
 
 /** The suite's logo, in settings-04's square; its name is written beside it. */
 const Logo = ({ suite }: { suite: SuiteRow }) => (
@@ -136,26 +137,43 @@ const FirstActions = ({
           ? `Connect ${suite.name}`
           : `Sign in with ${suite.signInWith}`}
       </Button>
+      <PrivateTab
+        action={suite.connect}
+        label={`Connect ${suite.name} in a private tab`}
+        onStart={onStart}
+        suite={suite}
+      />
       {bringIn}
     </>
   );
 };
 
+/** Where the person finishes a sign-in the row waits for. */
+const waitingWords = (here: boolean, onContinue: (() => void) | undefined) => {
+  if (onContinue !== undefined) {
+    return "Sign in in the Browser panel, then press Continue.";
+  }
+  return here
+    ? "Finish in the Browser panel. This page updates when you are done."
+    : "Finish in the tab that opened. This page updates when you are done.";
+};
+
 const Waiting = ({
   suite,
+  here,
   onStopWaiting,
   onContinue,
 }: {
   suite: SuiteRow;
+  /** Whether the sign-in opened in iii's browser. */
+  here: boolean;
   onStopWaiting: (suite: SuiteRow) => void;
   /** A web account signing in in iii's Browser panel: Continue once it is done there. */
   onContinue: (() => void) | undefined;
 }) => (
   <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
     <span className="min-w-0 flex-1 basis-48">
-      {onContinue === undefined
-        ? "Finish in the tab that opened. This page updates when you are done."
-        : "Sign in in the Browser panel, then press Continue."}
+      {waitingWords(here, onContinue)}
     </span>
     {onContinue !== undefined && (
       <Button
@@ -183,6 +201,8 @@ export const SuiteView = ({
   suite,
   waiting,
   problem,
+  clickedHere,
+  fallen,
   give,
   manage,
   onStart,
@@ -192,6 +212,10 @@ export const SuiteView = ({
   suite: SuiteRow;
   waiting: boolean;
   problem: string | null;
+  /** The suite's last sign-in click that went to iii's browser, if its last one did. */
+  clickedHere?: Action | undefined;
+  /** Whether that sign-in was refused or ran out, so the row offers it in a new tab instead. */
+  fallen: boolean;
   give: Give;
   manage: Manage;
   onStart: Start;
@@ -205,6 +229,15 @@ export const SuiteView = ({
     setSettingUp(false);
   }
   const look = suiteLook(suite);
+  // Why its sign-in opens in a new tab, said quietly under the row; and after one in iii's browser
+  // failed, the same in a new tab instead.
+  const { instead, why } = hereNotes(
+    useContext(ReadinessContext),
+    suite,
+    problem,
+    clickedHere,
+    fallen
+  );
   const servicesText = suite.services.map((service) => service.name).join(", ");
   // A suite with accounts still says when its app is missing.
   const step = nextStep(suite);
@@ -256,6 +289,7 @@ export const SuiteView = ({
         statusLabel={look.label}
       >
         {step !== null && <p className={QUIET}>{step}</p>}
+        {why !== undefined && <p className={QUIET}>{why}</p>}
       </ConnectionRow>
       {(suite.accounts.length > 0 || waiting || problem !== null) && (
         <div className="flex flex-col gap-2 pb-4 @md:pl-13">
@@ -280,12 +314,20 @@ export const SuiteView = ({
           )}
           {waiting && (
             <Waiting
+              here={clickedHere !== undefined}
               onContinue={onContinue}
               onStopWaiting={onStopWaiting}
               suite={suite}
             />
           )}
-          {problem !== null && <FieldError>{problem}</FieldError>}
+          {problem !== null && (
+            <HereProblem
+              instead={instead}
+              onStart={onStart}
+              problem={problem}
+              suite={suite}
+            />
+          )}
         </div>
       )}
       {suite.notYet === undefined && suite.needsApp !== undefined && (

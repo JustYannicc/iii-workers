@@ -16,13 +16,15 @@ import {
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
 import { Ellipsis, ExternalLink } from "lucide-react";
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
+import type { Start } from "./actions.ts";
+import { ReadinessContext, goesHere, opensTab } from "./here.ts";
 import { renameStart } from "./look.ts";
 import type { ImportGiven } from "./state.ts";
 import { labelsOf, tidyName } from "./suites.ts";
-import type { AccountRow, SuiteRow } from "./suites.ts";
+import type { Action, AccountRow, SuiteRow } from "./suites.ts";
 
 /** What an import's dry run says. */
 export type ImportChecked = typeof checkImport.output.Type;
@@ -150,17 +152,15 @@ export const AccountMenu = ({
   row,
   suite,
   manage,
-  onReconnect,
-  reconnectOpensTab = true,
+  reconnect,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   manage: Manage;
   /** Signs a working account in again; left out while the row has the button itself. */
-  onReconnect?: (() => void) | undefined;
-  /** Whether that sign-in opens a tab of its own (not a web account's, in iii's Browser panel). */
-  reconnectOpensTab?: boolean;
+  reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
 }) => {
+  const readiness = useContext(ReadinessContext);
   const [asking, setAsking] = useState<Asking>(null);
   const closeOr = (which: Exclude<Asking, null>) => (open: boolean) => {
     setAsking(open ? which : null);
@@ -181,14 +181,28 @@ export const AccountMenu = ({
           <Ellipsis aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {onReconnect !== undefined && (
-            <DropdownMenuItem onClick={onReconnect}>
+          {reconnect !== undefined && (
+            <DropdownMenuItem
+              onClick={() => {
+                reconnect.onStart(suite, reconnect.action);
+              }}
+            >
               Reconnect
-              {reconnectOpensTab && (
+              {opensTab(readiness, suite, reconnect.action) && (
                 <ExternalLink aria-hidden className="ml-auto" />
               )}
             </DropdownMenuItem>
           )}
+          {reconnect !== undefined &&
+            goesHere(readiness, suite, reconnect.action, "private") && (
+              <DropdownMenuItem
+                onClick={() => {
+                  reconnect.onStart(suite, reconnect.action, "private");
+                }}
+              >
+                Reconnect in a private tab
+              </DropdownMenuItem>
+            )}
           {!row.isDefault && (
             <DropdownMenuItem
               onClick={() => {
