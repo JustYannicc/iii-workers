@@ -96,6 +96,18 @@ const A_TEXT = `export const a = "${AMARA}";\n`;
 const B = "vendor/b.ts";
 const B_TEXT = `export const b = "${AMARA}";\n`;
 const B_WITH_HOST = `${B_TEXT}export const host = "${j("db", ".internal")}";\n`;
+const LINTED = "vendor/new.tsx";
+const LINT_DIRECTIVE =
+  "// oxlint-disable-next-line jsx-a11y/no-autofocus -- theirs";
+const LINT_ENABLE = "// oxlint-enable jsx-a11y/no-autofocus";
+const LINTED_TEXT = [
+  "export const a = 1;",
+  "export const b = 2;",
+  LINT_DIRECTIVE,
+  LINT_ENABLE,
+  "export const field = <input autoFocus />;",
+  "",
+].join("\n");
 const MAIN = {
   [A]: A_TEXT,
   [PINS_FILE]: pinsOf({ [A]: [A_TEXT, ["email address"]] }),
@@ -125,6 +137,18 @@ const addsPin = branch({
 });
 const addsPinRun = check(addsPin.root, []);
 const addsPinByHandRun = check(addsPin.root, ["--since", "main", "--by-hand"]);
+const addsLintDirectivePin = branch({
+  [LINTED]: LINTED_TEXT,
+  [PINS_FILE]: pinsOf({
+    [A]: [A_TEXT, ["email address"]],
+    [LINTED]: [LINTED_TEXT, ["lint directives"]],
+  }),
+});
+const addsLintDirectivePinRun = check(addsLintDirectivePin.root, [
+  "--since",
+  "main",
+  "--by-hand",
+]);
 const addsPinWithUnskippedMatch = branch({
   [B]: B_WITH_HOST,
   [PINS_FILE]: pinsOf({
@@ -208,6 +232,18 @@ const ordinaryFindingByHandRun = check(ordinaryFinding.root, ["--by-hand"]);
 const ordinaryChange = branch({ "README.md": "An ordinary change.\n" });
 const ordinaryChangeRun = check(ordinaryChange.root, []);
 const ordinaryChangeByHandRun = check(ordinaryChange.root, ["--by-hand"]);
+const byHandTextModeRun = check(
+  ordinaryChange.root,
+  ["--text", "-", "--by-hand"],
+  {
+    input: AMARA,
+  }
+);
+const byHandCommitsModeRun = check(ordinaryChange.root, [
+  "--commits",
+  "main..HEAD",
+  "--by-hand",
+]);
 
 test("a pin change reports its suppressed email in by-hand mode", () => {
   assert.equal(addsPinRun.status, 0, addsPinRun.out);
@@ -224,6 +260,22 @@ test("a pin change reports its suppressed email in by-hand mode", () => {
   );
   assert.equal(repinnedRun.status, 0, repinnedRun.out);
   assert.equal(repinnedByHandRun.status, 1, repinnedByHandRun.out);
+});
+
+test("a new pin reports each suppressed lint directive with its file and line", () => {
+  assert.equal(addsLintDirectivePinRun.status, 1, addsLintDirectivePinRun.out);
+  assert.ok(
+    addsLintDirectivePinRun.out.includes(
+      `${LINTED}:3: (lint directive: ${JSON.stringify(LINT_DIRECTIVE)})`
+    ),
+    addsLintDirectivePinRun.out
+  );
+  assert.ok(
+    addsLintDirectivePinRun.out.includes(
+      `${LINTED}:4: (lint directive: ${JSON.stringify(LINT_ENABLE)})`
+    ),
+    addsLintDirectivePinRun.out
+  );
 });
 
 test("a new pin does not hide an unskipped rule from static", () => {
@@ -260,6 +312,13 @@ test("ordinary findings stay in static and ordinary changes pass both modes", ()
   );
   assert.equal(ordinaryChangeRun.status, 0, ordinaryChangeRun.out);
   assert.equal(ordinaryChangeByHandRun.status, 0, ordinaryChangeByHandRun.out);
+});
+
+test("--by-hand refuses text and commit modes with a usage error", () => {
+  for (const run of [byHandTextModeRun, byHandCommitsModeRun]) {
+    assert.equal(run.status, 2, run.out);
+    assert.match(run.out, /Usage: pnpm check:public/u);
+  }
 });
 
 test("the staged check reads a changed pin for static; by-hand mode still reports it", () => {

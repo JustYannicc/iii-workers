@@ -16,6 +16,7 @@ import {
   treeEntries,
 } from "./git-objects.ts";
 import type { Entry } from "./git-objects.ts";
+import { directivesIn } from "./oxlint-directives.ts";
 import {
   LINT_DIRECTIVES,
   PINS_FILE,
@@ -40,6 +41,10 @@ export interface Files {
   readonly problems: string[];
   /** Matches a changed pin would hide from the normal public check, paired with its skip reasons. */
   readonly pinSuppressions: {
+    readonly lintDirectives: {
+      readonly directive: string;
+      readonly line: number;
+    }[];
     readonly source: Source;
     readonly reasons: readonly string[];
   }[];
@@ -339,9 +344,19 @@ export const fileSources = (
         if (pin === undefined) {
           return [];
         }
-        return sourcesOf(read, trusted.pins, []).flatMap((source) =>
-          source.name === read.name ? [{ reasons: pin.skips, source }] : []
-        );
+        return sourcesOf(read, trusted.pins, []).flatMap((source) => {
+          if (source.name !== read.name) {
+            return [];
+          }
+          const text = source.lines.join("\n");
+          const lintDirectives = pin.skips.includes(LINT_DIRECTIVES)
+            ? directivesIn(source.name, text).map(({ end, line, start }) => ({
+                directive: text.slice(start, end),
+                line,
+              }))
+            : [];
+          return [{ lintDirectives, reasons: pin.skips, source }];
+        });
       })
     : [];
   if (whole) {

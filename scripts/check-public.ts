@@ -324,6 +324,13 @@ if (input.filter((arg) => arg === "--by-hand").length > 1) {
   console.error("Usage: pnpm check:public [mode] [--by-hand]");
   process.exit(2);
 }
+const mode = input.find((arg) => arg !== "--by-hand");
+if (byHand && (mode === "--text" || mode === "--commits")) {
+  console.error(
+    "Usage: pnpm check:public [mode] [--by-hand] (by-hand requires a file mode)"
+  );
+  process.exit(2);
+}
 const {
   pinSuppressions,
   problems: pinned,
@@ -345,9 +352,13 @@ const findings = byHand
   ? [
       ...new Set([
         ...pinned.filter((line) => line.includes(PIN_BY_HAND)),
-        ...pinSuppressions.flatMap(({ reasons, source }) =>
-          flaggedLines(source, [], isAllowed, reasons)
-        ),
+        ...pinSuppressions.flatMap(({ lintDirectives, reasons, source }) => [
+          ...flaggedLines(source, [], isAllowed, reasons),
+          ...lintDirectives.map(
+            ({ directive, line }) =>
+              `${source.name}:${line}: (lint directive: ${JSON.stringify(directive)})`
+          ),
+        ]),
       ]),
     ]
   : flagged;
