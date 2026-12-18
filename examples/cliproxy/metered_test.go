@@ -113,6 +113,34 @@ func TestFinalDestination(t *testing.T) {
 	}
 }
 
+func TestMeteredHeaders(t *testing.T) {
+	r, err := http.NewRequest("POST", "https://generativelanguage.googleapis.com/v1beta/models/example:generateContent", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := http.Header{"Content-Type": {"application/json"}, "X-Goog-Api-Key": {"synthetic"}}
+	r.Header = valid
+	if !paidDestination(r, "example", "synthetic") {
+		t.Fatal("rejected the JSON request with one service key")
+	}
+	for _, extra := range []http.Header{
+		{"Authorization": {"", "Bearer synthetic"}},
+		{"authorization": {"Bearer synthetic"}},
+		{"X-Goog-Api-Key": {"synthetic", "other"}},
+		{"x-goog-api-key": {"other"}},
+		{"X-Api-Key": {"other"}},
+		{"Content-Type": {"application/json", "text/plain"}},
+	} {
+		r.Header = valid.Clone()
+		for name, values := range extra {
+			r.Header[name] = values
+		}
+		if paidDestination(r, "example", "synthetic") {
+			t.Fatal("accepted unexpected metered headers")
+		}
+	}
+}
+
 type wireMeter struct{ testMeter }
 
 func (wireMeter) Validate(r *http.Request, key, _ string, _ []byte) bool {
