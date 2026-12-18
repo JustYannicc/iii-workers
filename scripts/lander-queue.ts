@@ -237,9 +237,10 @@ export const readiness = (candidate: Candidate): Readiness => {
     };
   }
   const checks = newestPerCheck(candidate.checks);
-  // A failed by-hand check on the head is a pin or lint-configuration change: bounce it early.
-  // A missing one is a head older than the job; the train's own run on the rebased tree has its
-  // `prefix-<n> / by-hand`, and no prefix lands without it green (lander-decision.ts).
+  // A failed by-hand check on the head (a pin or lint-configuration change, or a cancelled run)
+  // bounces at once. A missing one (a head older than the job, or a run renamed or deleted) does
+  // not: the train's own run on the rebased tree has its `prefix-<n> / by-hand`, and no prefix
+  // lands without it complete and green (lander-decision.ts).
   if (byHandState(candidate.checks) === "failed") {
     return {
       kind: "bounce",
