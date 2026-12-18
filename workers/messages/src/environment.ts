@@ -3,8 +3,9 @@
 // who receives it, which stored files may go to someone else, and where a person's received
 // files go.
 //
-// `MESSAGES_DATABASE`: the `database` worker's connection the message history is kept in;
-// `messages` unless set. A setting could point the history at another database, so it is not one.
+// `MESSAGES_DATABASE`: the `database` worker's connection the message history is kept in. Unset or
+// blank, the history is off: nothing reaches the database worker. A setting could point the history
+// at another database, or turn it on, so it is not one.
 //
 // `MESSAGES_OWN_CHATS`: the chats named as the person's own (own.ts), chat ids separated by
 // commas. `MESSAGES_FILE_BUCKETS`: the storage buckets a write may send a file from, separated by
@@ -42,9 +43,6 @@ export const FILE_BUCKETS = "MESSAGES_FILE_BUCKETS";
 export const ATTACHMENTS_BUCKET = "MESSAGES_ATTACHMENTS_BUCKET";
 export const DATABASE = "MESSAGES_DATABASE";
 
-/** The connection the history is kept in when the hub's environment names none. */
-export const DEFAULT_DATABASE = "messages";
-
 /** One name in the hub's environment; none when it is unset or blank. */
 const single = (name: string) =>
   Config.option(Config.String(name)).pipe(
@@ -53,10 +51,8 @@ const single = (name: string) =>
     Effect.orElseSucceed(() => Option.none<string>())
   );
 
-/** The `database` worker's connection that holds the history. */
-export const databaseConnection = single(DATABASE).pipe(
-  Effect.map(Option.getOrElse(() => DEFAULT_DATABASE))
-);
+/** The `database` worker's connection that holds the history; none when the history is off. */
+export const databaseConnection = single(DATABASE);
 
 /** The buckets from the hub's environment. */
 export const bucketsFromEnvironment = Layer.effect(Buckets)(

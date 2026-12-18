@@ -1,8 +1,9 @@
 // The hub's reads: each takes the backend from an id, asks it with the network's
 // id, and puts the backend back on what comes back. A call that names no account asks every
-// backend at once and says which could not answer. A chat's messages are the exception: list, get
-// and search answer from the store (history.ts), and listings record the accounts and chats they
-// saw so the backfill pages their history in.
+// backend at once and says which could not answer. A chat's messages are the exception while the
+// history is on: list, get and search answer from the store (history.ts), and listings record the
+// accounts and chats they saw so the backfill pages their history in. Off, they all go to the
+// backends and nothing is recorded.
 import { Effect } from "effect";
 import type { Schema } from "effect";
 import type { SqlError } from "effect/sql";
@@ -12,10 +13,10 @@ import { ask, gather } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { attachmentsBucket, fileIn, keep, mostBytes } from "./files.ts";
 import { listHistory } from "./history-away.ts";
-import { availability, stored } from "./history-state.ts";
+import { availability, historyIsOn, stored } from "./history-state.ts";
 import { getFromStore, searchStore } from "./history.ts";
 import { tag } from "./ids.ts";
-import type { Chat } from "./model.ts";
+import type { Chat, Message } from "./model.ts";
 import { namedNow } from "./own-chat.ts";
 import { isOwn, OwnChats } from "./own.ts";
 import { recipientsOf } from "./recipients.ts";
@@ -29,12 +30,17 @@ import { recordAccounts, recordChats } from "./store.ts";
 const remember = <E extends SqlError.SqlError | Schema.SchemaError, R>(
   recording: Effect.Effect<void, E, R>
 ) =>
-  stored(recording).pipe(
-    Effect.matchEffect({
-      onFailure: () => note({ recorded: false }),
-      onSuccess: () => Effect.void,
-    })
-  );
+  Effect.gen(function* recordingIfOn() {
+    if (!(yield* historyIsOn)) {
+      return;
+    }
+    yield* stored(recording).pipe(
+      Effect.matchEffect({
+        onFailure: () => note({ recorded: false }),
+        onSuccess: () => Effect.void,
+      })
+    );
+  });
 
 export const backendsListLive = implement(c.backendsList, () =>
   Effect.gen(function* listing() {
@@ -99,8 +105,48 @@ export const chatsListLive = implement(c.chatsList, (input) =>
   })
 );
 
-// Searches the store: what backends delivered, reads went through for and the backfill paged in.
-export const searchLive = implement(c.search, (input) => searchStore(input));
+/** messages::search through the backends' own search, newest first across them. */
+const searchBackends = (input: typeof c.search.input.Type) =>
+  Effect.gen(function* searching() {
+    const { backends, natives, own, rest } = yield* plan(input, [
+      input.chat,
+      input.account,
+    ]);
+    // The chat's id first when both are named; an account alone otherwise.
+    const [chat, account] =
+      input.chat === undefined ? [undefined, natives[0]] : natives;
+    const gathered = yield* gather((backend) => {
+      const asked = { ...rest, ...own(backend) };
+      const inAccount = account === undefined ? asked : { ...asked, account };
+      return ask(
+        backend,
+        (b) => b.search,
+        chat === undefined ? inAccount : { ...inAccount, chat }
+      );
+    }, backends);
+    const messages: Message[] = gathered.answers
+      .flatMap(({ answer, backend }) =>
+        answer.messages.map(tag(backend).message)
+      )
+      .toSorted((a, b) => newestFirst(a.sent_at, b.sent_at));
+    yield* note({
+      backends: backends.length,
+      found: messages.length,
+      history_off: true,
+      words: input.query !== undefined,
+    });
+    return { messages, ...pageAcross(gathered, own) };
+  });
+
+// Searches the store while the history is on: what backends delivered, reads went through for and
+// the backfill paged in. Off, each backend searches its own.
+export const searchLive = implement(c.search, (input) =>
+  Effect.gen(function* searching() {
+    return (yield* historyIsOn)
+      ? yield* searchStore(input)
+      : yield* searchBackends(input);
+  })
+);
 
 export const chatsGetLive = implement(c.chatsGet, (input) =>
   viaChat(input, (b) => b.chat).pipe(

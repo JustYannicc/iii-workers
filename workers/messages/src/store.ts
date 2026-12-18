@@ -1,10 +1,11 @@
 // The message history: one PostgreSQL database on iii's `database` worker (the connection
-// MESSAGES_DATABASE names, `messages` unless set), reached through Effect's SqlClient. It is the
-// system of record for reads: what backends delivered, what reads went through to a backend for,
-// and what the backfill paged in. Ids are the hub's (`<backend>:<native>`) for accounts and chats;
-// a message is its chat and the network's id within it, as everywhere in the hub. Each message
-// keeps its whole answer (`body`, JSONB) beside the columns reads filter on, and its words in a
-// tsvector with a GIN index for search. A deleted message keeps its row with its content gone.
+// MESSAGES_DATABASE names; with none named the history is off and none of this runs), reached
+// through Effect's SqlClient. It is the system of record for reads: what backends delivered,
+// what reads went through to a backend for, and what the backfill paged in. Ids are the hub's
+// (`<backend>:<native>`) for accounts and chats; a message is its chat and the network's id
+// within it, as everywhere in the hub. Each message keeps its whole answer (`body`, JSONB) beside
+// the columns reads filter on, and its words in a tsvector with a GIN index for search. A deleted
+// message keeps its row with its content gone.
 //
 // What the worker binds: a JSON number as an integer, a string as text, an array or object as
 // JSON. So times are epoch milliseconds in BIGINT columns, bound as numbers (never bigints, Dates

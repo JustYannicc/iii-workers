@@ -5,14 +5,15 @@
 // which keeps what it raised in iii's state, hands it over again (see the events rule in
 // workers/watching/README.md).
 //
-// Before it raises, the hub keeps the change in its store: a new or edited message is fetched once
-// from its backend (`get`) and stored, a deleted one loses its content in the store. While the
-// history is away (its tables not made yet, or the database not answering), the event is raised
-// all the same and the chat gets a gap in iii's state (gaps.ts), which the backfill reads again
-// once the store is back; a gap that cannot be kept, and a store that refuses the row itself, fail
-// the delivery as not raised (`not_stored`, landed no), so the backend hands it over again. A
-// backend that answers its own message as not there or not supported has it raised unstored, since
-// asking again would answer the same.
+// While the history is off (MESSAGES_DATABASE unset), the hub raises the event and keeps nothing:
+// no row, no gap. While it is on, before it raises, the hub keeps the change in its store: a new
+// or edited message is fetched once from its backend (`get`) and stored, a deleted one loses its
+// content in the store. While the history is away (its tables not made yet, or the database not
+// answering), the event is raised all the same and the chat gets a gap in iii's state (gaps.ts),
+// which the backfill reads again once the store is back; a gap that cannot be kept, and a store
+// that refuses the row itself, fail the delivery as not raised (`not_stored`, landed no), so the
+// backend hands it over again. A backend that answers its own message as not there or not
+// supported has it raised unstored, since asking again would answer the same.
 import { Clock, Effect } from "effect";
 import { CurrentInvocation, implement, raise } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
@@ -20,7 +21,12 @@ import type { CallFailed } from "iii-effect/contract";
 import { ask } from "./backends.ts";
 import * as c from "./contracts.ts";
 import { recordGap } from "./gaps.ts";
-import { isHistoryAway, stored, whenUsable } from "./history-state.ts";
+import {
+  historyIsOn,
+  isHistoryAway,
+  stored,
+  whenUsable,
+} from "./history-state.ts";
 import { tag } from "./ids.ts";
 import { BACKEND_NAME, NotRaised, NotSupported, Refused } from "./model.ts";
 import type { MessageEvent } from "./model.ts";
@@ -66,7 +72,7 @@ const notStored = (eventId: string, reason: string) =>
   });
 
 /** What became of an event's change in the store. */
-type Kept = "stored" | "unstored" | "gap";
+type Kept = "stored" | "unstored" | "gap" | "history_off";
 
 /**
  * Keeps what an event says changed. Answers whether the store has it now; fails when asking again
@@ -149,9 +155,11 @@ export const deliverLive = implement(c.deliver, ({ event }) =>
     const backend = yield* callingBackend;
     const tagged = tag(backend).event(event);
     yield* note({ backend, kind: tagged.kind, network: tagged.network });
-    const kept = yield* keep(backend, event, tagged).pipe(
-      Effect.tapError((failed) => note({ not_raised: failed.code }))
-    );
+    const kept = (yield* historyIsOn)
+      ? yield* keep(backend, event, tagged).pipe(
+          Effect.tapError((failed) => note({ not_raised: failed.code }))
+        )
+      : ("history_off" satisfies Kept);
     yield* note({ kept });
     // Through the engine even though the hub hosts it: an answer then means the engine took the
     // event and hands it to observers itself, not that it sits in this process's buffer.

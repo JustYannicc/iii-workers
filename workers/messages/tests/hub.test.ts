@@ -490,7 +490,7 @@ const run = async <A, E>(
   // The message history on a fresh database of the stand-in, migrated.
   const database = postgresInMemory();
   onTestFinished(database.close);
-  const history = historyLayer(Effect.void).pipe(
+  const history = historyLayer("messages", Effect.void).pipe(
     Layer.provideMerge(sqlClient({ dialect: "postgres" })),
     Layer.provideMerge(database.layer)
   );

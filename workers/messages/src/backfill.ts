@@ -6,7 +6,7 @@
 // a run, until a chat has no more or reaches backfillDays. A backend that cannot answer is passed
 // over until the next run. Before all that it reads again the gaps left while the history was
 // away (gaps.ts), newest first down to each gap's time, and clears each it got through. While the
-// history is away, the backfill pauses.
+// history is away, the backfill pauses. While it is off, none of this is served (hub.ts).
 import { Clock, Effect, Result } from "effect";
 import { call, sayingChanges } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";

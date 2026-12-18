@@ -1,13 +1,15 @@
-// Reading the history: messages::list, get and search answer from the store. A chat whose history
-// the store has never read goes through its backend once, and what came back is kept; paging back
-// past what the store holds reads the backend's next page from the chat's cursor and keeps it too.
-// Cursors given out here name a place in the store (a time and a row), never a backend's.
+// Reading the history: messages::list, get and search answer from the store while the history is
+// on; off, get asks the backend alone here, and history-away.ts and reads.ts send list and search
+// to the backends. A chat whose history the store has never read goes through its backend once,
+// and what came back is kept; paging back past what the store holds reads the backend's next page
+// from the chat's cursor and keeps it too. Cursors given out here name a place in the store (a
+// time and a row), never a backend's.
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ask } from "./backends.ts";
 import type * as c from "./contracts.ts";
-import { isHistoryAway, stored } from "./history-state.ts";
+import { historyIsOn, isHistoryAway, stored } from "./history-state.ts";
 import { split, splitSame, tag } from "./ids.ts";
 import { BadId } from "./model.ts";
 import type { Message } from "./model.ts";
@@ -203,17 +205,20 @@ export const listFromStore = (input: typeof c.list.input.Type) =>
 /**
  * messages::get from the store. A message the store lacks, or one still pending, is asked of its
  * backend and kept; when the backend cannot answer, the stored copy stands. While the history is
- * away, the backend answers alone and nothing is kept.
+ * away or off, the backend answers alone and nothing is kept.
  */
 export const getFromStore = (input: typeof c.get.input.Type) =>
   Effect.gen(function* getting() {
     const { backend, native } = yield* split(input.chat);
-    const found = yield* stored(storedMessage(input.chat, input.message)).pipe(
-      Effect.map((held) => ({ away: false, held })),
-      Effect.catchIf(isHistoryAway, () =>
-        Effect.succeed({ away: true, held: undefined })
-      )
-    );
+    const on = yield* historyIsOn;
+    const found = on
+      ? yield* stored(storedMessage(input.chat, input.message)).pipe(
+          Effect.map((held) => ({ away: false, held })),
+          Effect.catchIf(isHistoryAway, () =>
+            Effect.succeed({ away: true, held: undefined })
+          )
+        )
+      : { away: true, held: undefined };
     const { held } = found;
     if (held !== undefined && !held.pending) {
       yield* note({ backend, from: "store" });
@@ -231,7 +236,12 @@ export const getFromStore = (input: typeof c.get.input.Type) =>
       return yield* Effect.fail(asked.failure);
     }
     const message = tag(backend).message(asked.success.message);
-    yield* note({ backend, from: "backend", history_away: found.away });
+    yield* note({
+      backend,
+      from: "backend",
+      history_away: on && found.away,
+      history_off: !on,
+    });
     if (!found.away) {
       // A store that went away in between costs the read nothing: the message is answered.
       yield* stored(keepMessages(backend, [message])).pipe(
@@ -271,44 +281,50 @@ export const searchStore = (input: typeof c.search.input.Type) =>
     if (input.chat !== undefined) {
       yield* readOnce(input.chat);
     }
-    const sql = yield* SqlClient.SqlClient;
+    const after =
+      input.after === undefined ? undefined : yield* timeOr(input.after);
+    const before =
+      input.before === undefined ? undefined : yield* timeOr(input.before);
     const words = wordsOf(input.query ?? "");
-    const where = [sql`NOT deleted`];
-    if (input.chat !== undefined) {
-      where.push(sql`chat = ${input.chat}`);
-    }
-    if (input.account !== undefined) {
-      where.push(sql`account = ${input.account}`);
-    }
-    if (input.after !== undefined) {
-      where.push(sql`sent_ms > ${yield* timeOr(input.after)}`);
-    }
-    if (input.before !== undefined) {
-      where.push(sql`sent_ms < ${yield* timeOr(input.before)}`);
-    }
-    if (input.from === "me") {
-      where.push(sql`from_me`);
-    } else if (input.from === "others") {
-      where.push(sql`NOT from_me`);
-    } else if (input.from !== undefined) {
-      where.push(sql`sender_id = ${input.from}`);
-    }
-    if (input.media === "any") {
-      where.push(sql`media != ''`);
-    } else if (input.media !== undefined) {
-      where.push(sql`media LIKE ${MEDIA_LIKE[input.media]}`);
-    }
-    if (words !== "") {
-      where.push(sql`search @@ plainto_tsquery('simple', ${words}::text)`);
-    }
-    if (place !== undefined) {
-      where.push(sql`(sent_ms, n) < (${place.at}, ${place.n})`);
-    }
     const limit = input.limit ?? 20;
     const rows = yield* stored(
-      sql`SELECT n, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`.pipe(
-        Effect.flatMap(decodeRows)
-      )
+      Effect.gen(function* querying() {
+        const sql = yield* SqlClient.SqlClient;
+        const where = [sql`NOT deleted`];
+        if (input.chat !== undefined) {
+          where.push(sql`chat = ${input.chat}`);
+        }
+        if (input.account !== undefined) {
+          where.push(sql`account = ${input.account}`);
+        }
+        if (after !== undefined) {
+          where.push(sql`sent_ms > ${after}`);
+        }
+        if (before !== undefined) {
+          where.push(sql`sent_ms < ${before}`);
+        }
+        if (input.from === "me") {
+          where.push(sql`from_me`);
+        } else if (input.from === "others") {
+          where.push(sql`NOT from_me`);
+        } else if (input.from !== undefined) {
+          where.push(sql`sender_id = ${input.from}`);
+        }
+        if (input.media === "any") {
+          where.push(sql`media != ''`);
+        } else if (input.media !== undefined) {
+          where.push(sql`media LIKE ${MEDIA_LIKE[input.media]}`);
+        }
+        if (words !== "") {
+          where.push(sql`search @@ plainto_tsquery('simple', ${words}::text)`);
+        }
+        if (place !== undefined) {
+          where.push(sql`(sent_ms, n) < (${place.at}, ${place.n})`);
+        }
+        return yield* decodeRows(
+          yield* sql`SELECT n, sent_ms, body FROM messages WHERE ${sql.and(where)} ORDER BY sent_ms DESC, n DESC LIMIT ${limit + 1}`
+        );
+      })
     );
     const page = rows.slice(0, limit);
     const messages: Message[] = yield* stored(bodies(page));

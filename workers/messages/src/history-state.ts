@@ -1,10 +1,12 @@
-// Whether the message history can be used now. The hub starts and serves without its database:
-// the tables are created in the background, tried again with capped exponential backoff
-// (historyRetrySeconds doubling up to historyRetryMostSeconds, read on every try), and the store is
-// used only once that worked. Every use of the store goes through `stored`, which refuses before
-// the migration worked and remembers the kind of the last failure that says the store is away, so
-// messages::backends::list can say why. Only kinds are kept and said: PostgreSQL's own message can
-// quote a row.
+// Whether the message history is on, and whether it can be used now. It is on only when the hub's
+// environment names a connection (MESSAGES_DATABASE); off, it is never built: no SQL client, no
+// tables, nothing asked of the database worker, and every use of the store refuses as the history
+// off. On, the hub starts and serves without its database: the tables are created in the
+// background, tried again with capped exponential backoff (historyRetrySeconds doubling up to
+// historyRetryMostSeconds, read on every try), and the store is used only once that worked. Every
+// use of the store goes through `stored`, which refuses before the migration worked and remembers
+// the kind of the last failure that says the store is away, so messages::backends::list can say
+// why. Only kinds are kept and said: PostgreSQL's own message can quote a row.
 import {
   Context,
   Deferred,
@@ -15,10 +17,11 @@ import {
   Schedule,
 } from "effect";
 import type { Schema } from "effect";
-import { SqlError } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
 import type { Migrator } from "effect/sql";
 import { sayingChanges } from "iii-effect";
 
+import { DATABASE } from "./environment.ts";
 import { BackendUnavailable } from "./model.ts";
 import { settings } from "./settings.ts";
 import { migrate, whatFailed } from "./store.ts";
@@ -29,14 +32,33 @@ export interface Availability {
   readonly failed: string | undefined;
 }
 
+/** The history on: the connection it is kept in, where it stands, and its client. */
+export interface HistoryOn {
+  readonly on: true;
+  /** The `database` worker's connection, as MESSAGES_DATABASE names it. */
+  readonly connection: string;
+  readonly now: Ref.Ref<Availability>;
+  /** Done once the tables exist. */
+  readonly ready: Deferred.Deferred<true>;
+  /** Only `stored` hands it out, once the tables exist. */
+  readonly sql: SqlClient.SqlClient;
+}
+
+/** The history off: nothing of it was built. */
+export interface HistoryOff {
+  readonly on: false;
+}
+
 export class HistoryState extends Context.Service<
   HistoryState,
-  {
-    readonly now: Ref.Ref<Availability>;
-    /** Done once the tables exist. */
-    readonly ready: Deferred.Deferred<true>;
-  }
+  HistoryOn | HistoryOff
 >()("messages/HistoryState") {}
+
+/** Why the history is off, as messages::backends::list and every refusal say it. */
+export const OFF_REASON = `history is off: ${DATABASE} is not set`;
+
+/** The history's state while it is off. */
+export const historyOffLayer = Layer.succeed(HistoryState, { on: false });
 
 /** The `backend` the history's failures name. */
 export const HISTORY = "history";
@@ -72,42 +94,63 @@ export const historyAway = (reason: string) => {
 export const isHistoryAway = (failed: { readonly _tag: string }): boolean =>
   failed instanceof BackendUnavailable && away.has(failed);
 
+/** The history off: no read or write of the store can be made. */
+export const historyOff = () =>
+  new BackendUnavailable({ backend: HISTORY, reason: OFF_REASON });
+
+/** Whether the hub's environment turned the history on. */
+export const historyIsOn = Effect.gen(function* asking() {
+  const history = yield* HistoryState;
+  return history.on;
+});
+
 const NOT_YET = "its tables are not created yet";
 
-/** Fails as `historyAway` until the tables exist. */
+/** The history once its tables exist; fails as `historyOff`, or as `historyAway` until then. */
 export const whenUsable = Effect.gen(function* checking() {
-  const { now } = yield* HistoryState;
-  const at = yield* Ref.get(now);
+  const history = yield* HistoryState;
+  if (!history.on) {
+    return yield* historyOff();
+  }
+  const at = yield* Ref.get(history.now);
   if (!at.migrated) {
     return yield* historyAway(at.failed ?? NOT_YET);
   }
+  return history;
 });
 
-/** What messages::backends::list says of the history: up, or away and why. */
+/**
+ * What messages::backends::list says of the history: up, off, or away on its connection and why.
+ * The shape stays `{ available, reason? }`: callers read `available: false` with the reason.
+ */
 export const availability = Effect.gen(function* reading() {
-  const { now } = yield* HistoryState;
-  const at = yield* Ref.get(now);
+  const history = yield* HistoryState;
+  if (!history.on) {
+    return { available: false, reason: OFF_REASON };
+  }
+  const at = yield* Ref.get(history.now);
   if (at.migrated && at.failed === undefined) {
     return { available: true };
   }
   return {
     available: false,
-    reason: `history unavailable: ${at.failed ?? NOT_YET}`,
+    reason: `history unavailable on connection "${history.connection}": ${at.failed ?? NOT_YET}`,
   };
 });
 
 /**
- * Runs `effect` on the store once its tables exist. A failure is a `BackendUnavailable` of the
- * history naming only its kind; one that says the store is away is remembered for the status, and
- * the next statement that works forgets it.
+ * Runs `effect` on the store once its tables exist, with the history's SqlClient. A failure is a
+ * `BackendUnavailable` of the history naming only its kind; one that says the store is away is
+ * remembered for the status, and the next statement that works forgets it. Off, it fails as
+ * `historyOff` and runs nothing.
  */
 export const stored = <A, E extends SqlError.SqlError | Schema.SchemaError, R>(
   effect: Effect.Effect<A, E, R>
 ) =>
   Effect.gen(function* using() {
-    yield* whenUsable;
-    const { now } = yield* HistoryState;
+    const { now, sql } = yield* whenUsable;
     return yield* effect.pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
       Effect.tap(() =>
         Ref.update(now, (at) =>
           at.failed === undefined ? at : { ...at, failed: undefined }
@@ -160,13 +203,17 @@ const backoff = Schedule.forever.pipe(
 );
 
 /**
- * The history's state, its tables made in the background. `onReady` runs once they exist (the
- * backfill, to read again what arrived while the store was away); its failure is said and left
- * to the next scheduled run.
+ * The history on `connection`, its tables made in the background on the SqlClient the layer is
+ * given. `onReady` runs once they exist (the backfill, to read again what arrived while the store
+ * was away); its failure is said and left to the next scheduled run.
  */
-export const historyLayer = <E, R>(onReady: Effect.Effect<unknown, E, R>) =>
+export const historyLayer = <E, R>(
+  connection: string,
+  onReady: Effect.Effect<unknown, E, R>
+) =>
   Layer.effect(HistoryState)(
     Effect.gen(function* starting() {
+      const sql = yield* SqlClient.SqlClient;
       const now = yield* Ref.make<Availability>({
         failed: undefined,
         migrated: false,
@@ -198,12 +245,15 @@ export const historyLayer = <E, R>(onReady: Effect.Effect<unknown, E, R>) =>
         ),
         Effect.forkScoped
       );
-      return { now, ready };
+      return { connection, now, on: true, ready, sql } as const;
     })
   );
 
-/** Waits until the history's tables exist. */
+/** Waits until the history's tables exist; fails as `historyOff` when it is off. */
 export const historyReady = Effect.gen(function* waiting() {
-  const { ready } = yield* HistoryState;
-  yield* Deferred.await(ready);
+  const history = yield* HistoryState;
+  if (!history.on) {
+    return yield* historyOff();
+  }
+  yield* Deferred.await(history.ready);
 });
