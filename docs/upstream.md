@@ -571,6 +571,12 @@ Status: **pr** to iii-hq/workers (`llm-router` and the providers).
 
 `ChatRequest` has no `tool_choice` (`llm-router/src/types/router.rs:45-80`), and `provider-gemini` notes it does not send one, so Effect's `toolChoice: "required"` or a named tool cannot be honoured. `auto | none | required | { function_id }`, passed to each provider.
 
+### `harness`: keep a queued message until the transcript append succeeds
+
+Status: **filed** [iii-hq/workers#2349](https://github.com/iii-hq/workers/pull/2349), merged as `32362fdf1`.
+
+In harness 1.23.0 to 1.23.3 the drain removed an acknowledged queued message before appending it to the transcript, so a restart in between could lose it. The message is now kept until the append succeeds.
+
 ### `harness`: let a worker ask the pre-call chain
 
 Status: **pr** to iii-hq/workers (`harness`, with `approval-gate` for holds).
@@ -729,7 +735,7 @@ The console (now the `ade` worker) requires a registered form for every entry an
 
 ### `tailscale`: administer the tailnet through the admin API
 
-Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), open. It carries devices, with the API client and credentials; auth keys, the access policy, DNS/users/settings and `api::get`/`api::call` are on the fork's `tailscale/admin-api`.
+Status: **filed** [iii-hq/workers#2176](https://github.com/iii-hq/workers/pull/2176), merged as `e1fe0cd36`. It carries devices, with the API client and credentials; auth keys, the access policy, DNS/users/settings and `api::get`/`api::call` are on the fork's `tailscale/admin-api`.
 
 Stock `tailscale` drives one node's CLI and does not edit the tailnet policy file; nothing reached the admin API (every device, auth keys, the access policy, DNS, users, settings). The change adds `tailscale::devices::*`, `keys::*`, `policy::*`, `dns::config::*`, `users::*`, `tailnet::settings::*` and `api::get`/`api::call`, with the credential from `auth::get_token` or an OAuth client by `secret://` reference; no function returns a key (`keys::create` stores it and returns `secret://NAME`), and `policy::set` validates first, refuses a stale etag and keeps the replaced version for `policy::rollback`.
 
@@ -807,7 +813,7 @@ Status: **pr** to iii-hq/workers (`github`).
 
 ### `slack`: a person, several workspaces, tokens by reference
 
-Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), open.
+Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), merged as `2a419786a`.
 
 Review (11 December): one maintainer comment (reconnect Socket Mode when a reload changes the default workspace's app token) and four CodeRabbit comments, none answered since 8 December; the branch conflicts with `main`.
 
@@ -829,7 +835,7 @@ Status: **pr** to iii-hq/workers (`web`).
 
 ### `storage`: a bucket another worker serves
 
-Status: **filed** [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114), open.
+Status: **filed** [iii-hq/workers#2114](https://github.com/iii-hq/workers/pull/2114), merged as `d85f170a4`.
 
 Review (11 December): both maintainer comments taken: a put whose reported size disagrees is refused (`93b239bd1`), an oversized body refused before decoding (`6629eb07b`).
 
@@ -869,7 +875,7 @@ Merged on 8 December 2026 as `12cf669`; released in `provider-anthropic` 1.4.0.
 
 ### `provider-anthropic`: honour `response_format` with structured outputs
 
-Status: **filed** [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120), open.
+Status: **filed** [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120), merged as `df20e5202`.
 
 Review (11 December): one maintainer comment, not yet answered: keep the `submit_result` fallback for schema-less harness turns, refuse schema-less JSON only on direct provider calls, and a regression test at the harness/provider boundary.
 
@@ -1134,6 +1140,12 @@ Status: **withdrawn**. Never true: `web` and `browser` block `100.64.0.0/10` (`w
 ### `template/` reads as a worker template
 
 Status: **withdrawn**. Its README now says it downloads templates for local development.
+
+### `slack`: reload windows in Socket Mode, bridge identity and config status
+
+Status: **filed** [iii-hq/workers#2356](https://github.com/iii-hq/workers/pull/2356), open.
+
+Follow-ups to the merged multi-workspace change: Socket Mode picks up reloaded windows, the bridge's identity, and the configuration status.
 
 ### A login per call in `slack` and `github`
 
