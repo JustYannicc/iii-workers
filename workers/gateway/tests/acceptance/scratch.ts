@@ -22,14 +22,15 @@ import {
   readReleases,
   resolveIii,
 } from "../../../../scripts/engine-binary.ts";
-import { offLoopback, poll } from "../../../../scripts/engine-process.ts";
+import { poll } from "../../../../scripts/engine-process.ts";
 import {
-  listenersOn,
   readMarker,
   refusal,
   repoRoot,
+  systemProbes,
 } from "../../../../scripts/scratch-engine.ts";
 import { evidence } from "./privacy.ts";
+import { engineLsof, startupListener } from "./startup-lsof.ts";
 
 const command = (
   bin: string,
@@ -94,17 +95,30 @@ export const scratch = async (
       value: settings,
     })
   );
+  const lsof = engineLsof(cwd);
   const engine = (action: string) =>
-    command(process.execPath, ["scripts/engine.ts", action], cwd, env);
+    command(process.execPath, ["scripts/engine.ts", action], cwd, {
+      ...env,
+      PATH: lsof.path,
+    });
   scope.defer(() => {
     engine("stop");
   });
   engine("start");
+  lsof.verify();
   const marker = readMarker(cwd);
   if (
     !marker ||
     marker.iii !== PINNED_III ||
-    refusal(marker.url, cwd, {}) !== undefined
+    refusal(
+      marker.url,
+      cwd,
+      {},
+      {
+        ...systemProbes,
+        listening: (pid, port) => startupListener(pid, port) === true,
+      }
+    ) !== undefined
   ) {
     throw new Error("Invalid scratch engine");
   }
@@ -132,6 +146,51 @@ export const scratch = async (
 
 export type Scratch = Awaited<ReturnType<typeof scratch>>;
 
+export interface WorkerExit {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly sentTerm: boolean;
+  readonly forced: boolean;
+}
+
+export const registerStop = (
+  scope: AsyncDisposableStack,
+  terminate: () => Promise<WorkerExit>,
+  exitFailure?: (exit: WorkerExit) => string | undefined
+) => {
+  // A caller can stop early. Disposal must see the same result.
+  let stopping: Promise<WorkerExit> | undefined;
+  const stop = async () => {
+    stopping ??= terminate();
+    return await stopping;
+  };
+  scope.defer(async () => {
+    const exit = await stop();
+    const failure = exitFailure?.(exit);
+    if (failure !== undefined) {
+      throw new Error(failure);
+    }
+  });
+  return stop;
+};
+
+export const waitForWorker = async (
+  name: string,
+  inspect: () => boolean | undefined,
+  now = () => performance.now()
+) => {
+  const limit = 20_000;
+  const start = now();
+  const listening = await poll(inspect, 100, Date.now() + limit);
+  // poll returns a match even when the listing itself crossed the deadline.
+  if (now() - start >= limit) {
+    throw new Error(`${name} worker not listening within 20 s`);
+  }
+  if (listening !== true) {
+    throw new Error(`${name} did not open its loopback listener`);
+  }
+};
+
 export const launch = async (
   scope: AsyncDisposableStack,
   scratchEngine: Scratch,
@@ -139,7 +198,9 @@ export const launch = async (
   port: number,
   bin: string,
   args: string[],
-  extra: NodeJS.ProcessEnv = {}
+  extra: NodeJS.ProcessEnv = {},
+  exitFailure?: (exit: WorkerExit) => string | undefined,
+  lifecycle?: { beforeStop: () => void; workerExited: () => void }
 ) => {
   const { cwd, env } = scratchEngine;
   const file = path.join(cwd, `${name}.log`);
@@ -150,41 +211,44 @@ export const launch = async (
     stdio: ["ignore", fd, fd],
   });
   closeSync(fd);
+  if (lifecycle) {
+    child.once("exit", lifecycle.workerExited);
+  }
   const done = once(child, "close");
-  const stop = async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill();
+  const terminate = async (): Promise<WorkerExit> => {
+    const running = child.exitCode === null && child.signalCode === null;
+    if (running) {
+      lifecycle?.beforeStop();
     }
+    const sentTerm = running && child.kill("SIGTERM");
+    let forced = false;
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
+      forced = child.kill("SIGKILL");
     }, 10_000);
     try {
       await done;
+      return {
+        code: child.exitCode,
+        signal: child.signalCode,
+        sentTerm,
+        forced,
+      };
     } finally {
       clearTimeout(timer);
     }
   };
-  scope.defer(stop);
+  const stop = registerStop(scope, terminate, exitFailure);
   await once(child, "spawn");
   const { pid } = child;
-  const listening = await poll(
-    () => {
-      if (
-        pid === undefined ||
-        child.exitCode !== null ||
-        child.signalCode !== null
-      ) {
-        return false;
-      }
-      return listenersOn(port, pid).includes(pid)
-        ? offLoopback([pid]).length === 0
-        : undefined;
-    },
-    100,
-    Date.now() + 20_000
-  );
-  if (listening !== true) {
-    throw new Error(`${name} did not open its loopback listener`);
-  }
+  await waitForWorker(name, () => {
+    if (
+      pid === undefined ||
+      child.exitCode !== null ||
+      child.signalCode !== null
+    ) {
+      return false;
+    }
+    return startupListener(pid, port);
+  });
   return { stop, output: () => readFileSync(file, "utf-8") };
 };
