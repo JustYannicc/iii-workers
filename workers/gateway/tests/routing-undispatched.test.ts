@@ -178,3 +178,83 @@ test("releases all metered holds only for a definite non-send and retains earlie
   }
   assert.deepEqual(recover(crashed, now + 4, 2), crashed);
 });
+
+test("a provisional pin stops steering new turns at its deadline while the hold remains active", () => {
+  const first = admit(empty, other);
+  const deadline = now + options.pinMs;
+  const choose = (state: State, at: number) => {
+    const decision = reserve(
+      options,
+      prune(state, at, options.maxAgeMs),
+      at,
+      [route, other],
+      {
+        principal,
+        verify: Effect.succeed(principal),
+        model: route.model,
+        sessionId: "same",
+        estimate: { requests: 1 },
+      },
+      1
+    );
+    assert.ok(!(decision instanceof RoutingError));
+    return decision.ticket.account;
+  };
+
+  assert.equal(choose(first.state, deadline - 1), other.account);
+  assert.equal(choose(first.state, deadline), route.account);
+  assert.deepEqual(prune(first.state, deadline, options.maxAgeMs), first.state);
+  assert.deepEqual(first.close(neverSent, deadline), empty);
+
+  const done = first.close(completed, deadline + 1);
+  assert.equal(done.settled[0]?.amount, 1);
+  assert.equal(choose(done, deadline + 2), other.account);
+  assert.equal(choose(done, deadline + 1 + options.pinMs), route.account);
+});
+
+test("replacement drops expired provisional pins and accounts for their holds once", () => {
+  const first = admit(empty, route);
+  const deadline = now + options.pinMs;
+  const early = recover(first.state, deadline - 1, 2);
+  assert.equal(early.pins[0]?.until, deadline);
+  assert.equal(early.pins[0]?.pending, undefined);
+
+  const retained = prune(first.state, deadline, options.maxAgeMs);
+  assert.deepEqual(recover(retained, deadline, 1), first.state);
+  const replacement = recover(retained, deadline, 2);
+  assert.deepEqual(replacement.pins, []);
+  assert.deepEqual(replacement.active, []);
+  assert.deepEqual(
+    replacement.settled.map((charge) => charge.amount),
+    [1]
+  );
+  assert.deepEqual(recover(replacement, deadline + 1, 2), replacement);
+});
+
+test("replacement keeps a renewed pin behind an expired overlapping attempt", () => {
+  const first = admit(empty, route);
+  const second = admit(first.state, other, now + 10);
+  const renewed = first.close(completed, now + 50, second.state);
+  const deadline = now + 10 + options.pinMs;
+  const before = recover(renewed, deadline - 1, 2);
+  assert.equal(before.pins.length, 1);
+  assert.equal(before.pins[0]?.account, other.account);
+
+  const replacement = recover(
+    prune(renewed, deadline, options.maxAgeMs),
+    deadline,
+    2
+  );
+  assert.deepEqual(replacement.pins, [
+    {
+      key: renewed.pins[0]?.key,
+      account: route.account,
+      until: now + 50 + options.pinMs,
+    },
+  ]);
+  assert.deepEqual(replacement.active, []);
+  assert.deepEqual(
+    replacement.settled.map((charge) => charge.amount),
+    [2]
+  );
+});
