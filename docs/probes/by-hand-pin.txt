@@ -1,0 +1,1 @@
+A probe of the by-hand CI job: this line reads like a local network name, api.internal, and a new pin exempts it.

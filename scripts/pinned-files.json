@@ -1,4 +1,8 @@
 {
+  "docs/probes/by-hand-pin.txt": {
+    "sha256": "5694be1595b418ff52f859f3b2bc7890cd9e18068c02828b8deeb88f2d3c83ee",
+    "skips": ["local network name"]
+  },
   "packages/console-blocks/registry-source/dashboardblocks/base/forms-01.json": {
     "sha256": "30376651cfff45a28207b750f18426d173234b3c09273c76da93b029cdfdeac9",
     "skips": ["email address"]
