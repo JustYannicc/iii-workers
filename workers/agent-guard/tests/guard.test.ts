@@ -157,6 +157,23 @@ const hookInput = (function_id: string) => {
   return input;
 };
 
+test("an agent's call to connect::request-secret is denied: its answers hold key material", async () => {
+  const { result } = await run(
+    call(preCall, hookInput("connect::request-secret"))
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.decision, "deny");
+  assert.match(
+    result.success.reason ?? "",
+    /agent-guard: connect::request-secret\b/u
+  );
+  // connect::request's own entry does not cover it: the deny is its own.
+  assert.equal(
+    firstMatch(["connect::request"], "connect::request-secret", "default"),
+    undefined
+  );
+});
+
 test("denies a function on the list, with the glob that matched", async () => {
   const { result } = await run(call(preCall, hookInput("shell::exec")));
   assert.ok(result._tag === "Success");
@@ -256,6 +273,7 @@ test("the default list covers every known way around step A", () => {
     "connect::accounts::rename",
     "connect::accounts::set-default",
     "connect::accounts::device",
+    "connect::request-secret",
     "tailscale::state::compare-and-set",
     "harness::state::get",
     "audiobook-feed::feeds::mint",

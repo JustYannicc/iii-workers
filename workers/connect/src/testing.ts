@@ -4,7 +4,8 @@
 // worker to what connect would: a description connect refuses, a path connect would not send,
 // and a 200 the description says is a failure all show in the test as they would on the engine.
 // It refuses one template connect sends, two placeholders side by side, which `pnpm check:worker`
-// refuses too (path-template.ts says why).
+// refuses too (path-template.ts says why). It serves connect::request-secret beside it, holding a
+// request to the door connect would (secret-answers.ts), and marks what came through that door.
 import { Effect, Layer, Option, Schema } from "effect";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
@@ -17,13 +18,14 @@ import {
   withheldFor,
   withhold,
 } from "./api.ts";
-import { getAccount, request } from "./contracts.ts";
+import { getAccount, request, requestSecret } from "./contracts.ts";
 import type { Account, RequestFailure, Service } from "./contracts.ts";
 import { requestRefused } from "./failures.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
 import { knowService, nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
+import { wrongDoor } from "./secret-answers.ts";
 import type { ServiceRefused } from "./service-contract.ts";
 import { whyNot } from "./services.ts";
 import { originFor } from "./signed.ts";
@@ -45,8 +47,11 @@ export interface Answer {
 /** A failure connect itself would answer with, such as a SignInRequired or an AnswerTooLarge. */
 export type ConnectFailure = typeof RequestFailure.Type;
 
-/** One request a function asked connect to send, its path filled in from a template and params. */
-export type Sent = typeof request.input.Type;
+/**
+ * One request a function asked connect to send, its path filled in from a template and params;
+ * `secret: true` when it came through connect::request-secret.
+ */
+export type Sent = typeof request.input.Type & { readonly secret?: true };
 
 /** The in-memory engine's own options: who calls from the test, what each call meets, its wide events. */
 export interface StandInOptions extends Pick<
@@ -192,40 +197,48 @@ export const withConnect = (
           sampleRegion(service)
         );
   const sent: Sent[] = [];
+  // connect::request and connect::request-secret, one stand-in: `secret` is the door it serves.
+  const standIn = (secret: boolean) => (input: typeof request.input.Type) =>
+    Effect.gen(function* standInHandler() {
+      // A templated path is filled in as connect fills it, and refused where connect would
+      // refuse it; what was asked is recorded first, with the path filled in where it can be.
+      const filled = filledIn(input);
+      const asked = filled.ok ? filled.sent : input;
+      const one: Sent = secret ? { ...asked, secret: true } : asked;
+      sent.push(one);
+      if (at !== undefined) {
+        // A path api.secret_answers names goes through connect::request-secret alone.
+        const door = wrongDoor(at, input, secret);
+        if (door !== undefined) {
+          return yield* requestRefused(door);
+        }
+        yield* sendsTo(at, input);
+      }
+      if (!filled.ok) {
+        return yield* requestRefused(filled.said);
+      }
+      const reply = typeof answer === "function" ? answer(one) : answer;
+      if (isFailure(reply)) {
+        return yield* Effect.fail(reply);
+      }
+      return {
+        account: input.account ?? "work",
+        body:
+          at === undefined
+            ? reply.body
+            : withhold(reply.body, withheldFor(at, one.path)),
+        content_type: reply.content_type ?? null,
+        headers: reply.headers ?? {},
+        labels,
+        status:
+          at === undefined
+            ? reply.status
+            : statusOf(at, reply.body, reply.status),
+      };
+    });
   const connect = serve(
-    implement(request, (input) =>
-      Effect.gen(function* standIn() {
-        // A templated path is filled in as connect fills it, and refused where connect would
-        // refuse it; what was asked is recorded first, with the path filled in where it can be.
-        const filled = filledIn(input);
-        const one = filled.ok ? filled.sent : input;
-        sent.push(one);
-        if (at !== undefined) {
-          yield* sendsTo(at, input);
-        }
-        if (!filled.ok) {
-          return yield* requestRefused(filled.said);
-        }
-        const reply = typeof answer === "function" ? answer(one) : answer;
-        if (isFailure(reply)) {
-          return yield* Effect.fail(reply);
-        }
-        return {
-          account: input.account ?? "work",
-          body:
-            at === undefined
-              ? reply.body
-              : withhold(reply.body, withheldFor(at, one.path)),
-          content_type: reply.content_type ?? null,
-          headers: reply.headers ?? {},
-          labels,
-          status:
-            at === undefined
-              ? reply.status
-              : statusOf(at, reply.body, reply.status),
-        };
-      })
-    ),
+    implement(request, standIn(false)),
+    implement(requestSecret, standIn(true)),
     implement(getAccount, (input) =>
       Effect.succeed({
         connected_at: "2026-01-01T00:00:00.000Z",

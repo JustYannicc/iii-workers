@@ -49,6 +49,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::inputs::set` and `connect::inputs::remove` — only the Accounts page may call them: give, replace or forget one of an account's inputs, the secrets a service's requests may carry ({"$input": name} in a request's body).
 - `connect::accounts::remove` — only the Accounts page may call it: forget an account and delete its saved sign-in.
 - `connect::request` — send one HTTP request to a service's API as one of its accounts. For service workers.
+- `connect::request-secret` — not for agents (denied to them): `connect::request` for answers that hold key material, at the paths a service's `api.secret_answers` names; no observer sees it. The kit picks it.
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
 - `connect::services::remove` — forget the description of a service no worker serves; its id stays its worker's. For whoever runs the engine; never for agents.
 - `connect::web-sessions::session` — where a web account's session is kept, as a secret only connect and web-sessions read. For web-sessions; never for agents.

@@ -731,6 +731,12 @@ export const Service = Schema.Struct({
           "Fields removed from answers wherever they appear, for an API that hands out a credential of its own, such as a permanent token in a profile. A name is removed from every answer; { path, fields } only from the answers of the endpoints the path names.",
       })
     ),
+    secret_answers: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "Paths whose answers hold key material only the service's own worker uses, such as a download's voucher: connect::request refuses them and connect::request-secret, which no observer sees, sends only them. Each names its endpoints as a withhold entry's path does (every path that starts with its segments, * for any one segment), starts with / and holds no .., // or %.",
+      })
+    ),
   }),
   auth: Schema.Union([
     OAuth2,
@@ -1593,6 +1599,8 @@ export const accountDevice = defineFunction({
     device_serial_number: Schema.String,
     device_type: Schema.String,
   }),
+  // With a voucher these open a book: no observer sees the answer.
+  observable: false,
   readOnly: true,
 });
 
@@ -2036,6 +2044,27 @@ export const request = defineFunction({
     ),
     status: Schema.Int,
   }),
+});
+
+/**
+ * `connect::request-secret`: `connect::request` for the answers a service's description names in
+ * `api.secret_answers`, which hold key material (an Audible download's voucher). The engine lets no
+ * observer see its input or output, it sends only those paths, and `connect::request` refuses
+ * them, so such an answer never crosses an observable function. Not for agents.
+ */
+export const requestSecret = defineFunction({
+  description:
+    "connect::request for an answer that holds key material, at a path the service's description names in api.secret_answers: the same input and answer, and no observer sees either. connect::request refuses those paths and this refuses every other. For the service's own worker, whose kit chooses it; never for agents.",
+  error: RequestFailure,
+  id: "connect::request-secret",
+  input: request.input,
+  observable: false,
+  // It reads key material of the person's own account, such as a book's voucher, and reaches
+  // nobody else: the paths it sends are only those a description names as such.
+  onBehalf: "nobody_else",
+  output: request.output,
+  returnsCredential:
+    "the service worker that asked, for key material only its own SDK uses, such as an Audible voucher; never an agent",
 });
 
 /** A request's body as iii's http worker hands it over: a stream connect reads once, as text. */

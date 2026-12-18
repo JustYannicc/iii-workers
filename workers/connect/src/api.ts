@@ -28,6 +28,7 @@ import { fillPath, shownTemplate } from "./path-template.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
 import { kindSaid, nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
+import { isSecretPath } from "./secret-answers.ts";
 import { settings } from "./settings.ts";
 import { statusAttributes, traceWithoutUrl } from "./traced.ts";
 
@@ -424,6 +425,26 @@ export const credential = (
     : HttpClientRequest.setHeader(name, Redacted.value(value));
 };
 
+/**
+ * Whether a redirect from `at` to `next` crosses between a path whose answer holds key material
+ * and an ordinary one, each read as a path under the service's base_url as `api.secret_answers`
+ * names them.
+ */
+const crossesSecretDoor = (service: Service, at: URL, next: URL): boolean => {
+  const entries = service.api.secret_answers;
+  if (entries === undefined || entries.length === 0) {
+    return false;
+  }
+  const base = new URL(service.api.base_url).pathname.replace(/\/$/u, "");
+  const under = (url: URL) =>
+    url.pathname.startsWith(`${base}/`)
+      ? url.pathname.slice(base.length)
+      : url.pathname;
+  return (
+    isSecretPath(entries, under(at)) !== isSecretPath(entries, under(next))
+  );
+};
+
 const WITHHELD = "[withheld]";
 
 /**
@@ -642,6 +663,11 @@ const follow = Effect.fnUntraced(function* follow(
       break;
     }
     const next = new URL(location, at);
+    // A redirect never crosses between an answer holding key material and an ordinary one: the
+    // door the request came through was chosen for its first path, so the redirect is the answer.
+    if (crossesSecretDoor(service, at, next)) {
+      break;
+    }
     // Plain HTTP only between addresses on this machine, for a service that is there itself.
     if (
       next.protocol !== "https:" &&
