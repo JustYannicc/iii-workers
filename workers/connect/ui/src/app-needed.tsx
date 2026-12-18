@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import type { ChangeEvent, ComponentType, ReactNode, SubmitEvent } from "react";
 
 import { GetIt } from "./get-it.tsx";
+import { useOneSend } from "./one-send.ts";
 import {
   IDLE_BLANK_MS,
   SECRET_INPUT_CLASS,
@@ -30,6 +31,7 @@ export interface ControlButtonProps {
   readonly type?: "button" | "submit";
   readonly variant?: "default" | "outline";
   readonly onClick?: () => void;
+  readonly disabled?: boolean;
 }
 
 /** What the forms ask of a text field: the kit's Input takes it. */
@@ -80,7 +82,7 @@ const AppForm = ({
   needs: AppNeeds;
   controls: AppControls;
   idleMs: number;
-  onSave: (given: AppInput) => void;
+  onSave: (given: AppInput) => Promise<void>;
   footer?: ReactNode;
 }) => {
   const [clientId, setClientId] = useState("");
@@ -90,8 +92,13 @@ const AppForm = ({
   // that, never the value. A save then asks for it again rather than set the app without it.
   const { clearedRef, fieldRef } = useSecretField(idleMs);
   const id = useId();
+  const { busy, inFlight, send } = useOneSend();
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // A save in flight is answered first: nothing is read or sent again meanwhile.
+    if (inFlight()) {
+      return;
+    }
     const secret = takeSecret(fieldRef.current);
     if (secret === "" && clearedRef.current) {
       setProblem(CLEARED);
@@ -116,7 +123,9 @@ const AppForm = ({
     if (given !== undefined) {
       app.site = given;
     }
-    onSave(app);
+    void send(async () => {
+      await onSave(app);
+    });
     setClientId("");
   };
   return (
@@ -186,7 +195,9 @@ const AppForm = ({
         {footer}
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
-        <SaveButton type="submit">Save the app</SaveButton>
+        <SaveButton disabled={busy} type="submit">
+          Save the app
+        </SaveButton>
       </div>
     </form>
   );
@@ -204,7 +215,7 @@ export const AppNeeded = ({
   controls: AppControls;
   /** How long a pasted secret may sit with nothing typed before it is blanked. */
   idleMs?: number;
-  onSave: (given: AppInput) => void;
+  onSave: (given: AppInput) => Promise<void>;
   /** Drawn under the fields, such as what connect said of the last save. */
   footer?: ReactNode;
 }) =>

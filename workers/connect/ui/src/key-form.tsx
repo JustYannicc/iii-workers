@@ -10,6 +10,7 @@ import type { ReactNode, SubmitEvent } from "react";
 
 import type { AppControls } from "./app-needed.tsx";
 import { GetIt } from "./get-it.tsx";
+import { useOneSend } from "./one-send.ts";
 import {
   IDLE_BLANK_MS,
   SECRET_INPUT_CLASS,
@@ -57,7 +58,7 @@ export const KeyForm = ({
   controls: AppControls;
   /** How long a pasted key may sit with nothing typed before it is blanked. */
   idleMs?: number;
-  onLink: (given: KeyInput) => void;
+  onLink: (given: KeyInput) => Promise<void>;
   /** Drawn under the fields, such as what connect said of the last try. */
   footer?: ReactNode;
 }) => {
@@ -71,8 +72,13 @@ export const KeyForm = ({
   const id = useId();
   const siteName = suite.keyHere?.site;
   const empty = asked.find((each) => (values[each.name] ?? "").trim() === "");
+  const { busy, inFlight, send } = useOneSend();
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // A send in flight is answered first: nothing is read or sent again meanwhile.
+    if (inFlight()) {
+      return;
+    }
     // Taken, as the app's secret is: the field is blank from here on, whatever happens next.
     const key = takeSecret(fieldRef.current).trim();
     if (key === "" && clearedRef.current) {
@@ -102,7 +108,9 @@ export const KeyForm = ({
         asked.map((each) => [each.name, (values[each.name] ?? "").trim()])
       );
     }
-    onLink(input);
+    void send(async () => {
+      await onLink(input);
+    });
   };
 
   return (
@@ -162,7 +170,9 @@ export const KeyForm = ({
         {footer}
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
-        <SendButton type="submit">Connect {suite.name}</SendButton>
+        <SendButton disabled={busy} type="submit">
+          Connect {suite.name}
+        </SendButton>
       </div>
     </form>
   );

@@ -358,24 +358,25 @@ export const AccountsPage = ({
   const pressContinue = useAtomSet(continueSignIn);
   const announcement = useAtomValue(said);
   const start = useAtomSet(startSignIn);
-  const save = useAtomSet(saveApp);
-  const link = useAtomSet(linkKeyHere);
-  const giveOne = useAtomSet(giveInput);
+  // Promises, so a form that sends a credential stays inert until its call settles.
+  const save = useAtomSet(saveApp, { mode: "promise" });
+  const link = useAtomSet(linkKeyHere, { mode: "promise" });
+  const giveOne = useAtomSet(giveInput, { mode: "promise" });
   const forgetOne = useAtomSet(forgetInput);
   const give = useMemo<Give>(
     () => ({
       field: secretField,
       // A pasted key, an input's reference or a file's bytes go in a holder the call empties, as
       // an app's secret does, so the atom keeps nothing of them.
-      linkKey: (suite, { key, ...given }) => {
+      linkKey: async (suite, { key, ...given }) => {
         const service = suite.keyHere?.service ?? suite.id;
-        link(
+        await link(
           key === undefined
             ? { ...given, service, suite }
             : { ...given, key: pastedOnce(key), service, suite }
         );
       },
-      giveInput: (suite, account, input, { fileBase64, secret }) => {
+      giveInput: async (suite, account, input, { fileBase64, secret }) => {
         const given: Mutable<InputGiven> = {
           account,
           input: input.name,
@@ -389,7 +390,7 @@ export const AccountsPage = ({
         if (secret !== undefined) {
           given.secret = pastedOnce(secret);
         }
-        giveOne(given);
+        await giveOne(given);
       },
       forgetInput: (suite, account, input) => {
         forgetOne({
@@ -400,9 +401,9 @@ export const AccountsPage = ({
           suite,
         });
       },
-      saveApp: (suite, { secret, ...app }) => {
+      saveApp: async (suite, { secret, ...app }) => {
         // The secret goes in a holder the call empties, so the atom keeps nothing of it.
-        save(
+        await save(
           secret === undefined
             ? { ...app, suite }
             : { ...app, secret: pastedOnce(secret), suite }

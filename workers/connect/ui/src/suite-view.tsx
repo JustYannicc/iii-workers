@@ -15,6 +15,7 @@ import { AddAccount, KeyAdder } from "./add-account.tsx";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
+import { useOneSend } from "./one-send.ts";
 import { AppSheet } from "./sheets.tsx";
 import type { SuiteRow } from "./suites.ts";
 
@@ -54,6 +55,26 @@ const nextStep = (suite: SuiteRow): string | null => {
     : "No account connected yet. Connect one so your workers can act as it.";
 };
 
+/** Connects the key saved before, once: inert until connect has answered. */
+const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
+  const { busy, inFlight, send } = useOneSend();
+  return (
+    <Button
+      disabled={busy}
+      onClick={() => {
+        if (!inFlight()) {
+          void send(async () => {
+            await give.linkKey(suite, {});
+          });
+        }
+      }}
+      size="sm"
+    >
+      Connect the saved key
+    </Button>
+  );
+};
+
 /** The row's buttons for a suite with no account yet. */
 const FirstActions = ({
   suite,
@@ -85,14 +106,7 @@ const FirstActions = ({
     // One action: the saved key; pasting a new one is the quieter way beside it.
     return (
       <>
-        <Button
-          onClick={() => {
-            give.linkKey(suite, {});
-          }}
-          size="sm"
-        >
-          Connect the saved key
-        </Button>
+        <SavedKeyButton give={give} suite={suite} />
         <KeyAdder give={give} label="paste" problem={problem} suite={suite} />
       </>
     );
@@ -245,8 +259,8 @@ export const SuiteView = ({
       {suite.notYet === undefined && suite.needsApp !== undefined && (
         <AppSheet
           onOpenChange={setSettingUp}
-          onSave={(app) => {
-            give.saveApp(suite, app);
+          onSave={async (app) => {
+            await give.saveApp(suite, app);
           }}
           open={settingUp}
           problem={problem}

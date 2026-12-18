@@ -99,8 +99,9 @@ const render = (idleMs?: number) => {
   const linked: KeyInput[] = [];
   const props: Parameters<typeof KeyForm>[0] = {
     controls,
-    onLink: (given: KeyInput) => {
+    onLink: async (given: KeyInput) => {
       linked.push(given);
+      await Promise.resolve();
     },
     suite: notes,
   };
@@ -211,13 +212,17 @@ test("the key is blanked when the form goes", () => {
   assert.equal(key.value, "");
 });
 
-test("a send with nothing pasted asks for the key and sends nothing", () => {
+test("a send with nothing pasted asks for the key and sends nothing", async () => {
   const { container, key, linked, submit } = render();
   act(() => {
     type(key, MARKER);
   });
   submit();
   assert.deepEqual(linked, [{ key: MARKER }]);
+  // The first send settles, and the form takes a submit again.
+  await act(async () => {
+    await Promise.resolve();
+  });
 
   submit();
 

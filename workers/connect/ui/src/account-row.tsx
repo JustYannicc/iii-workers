@@ -86,8 +86,8 @@ const Inputs = ({
               account={row.account}
               field={give.field}
               input={input}
-              onGive={(value) => {
-                give.giveInput(suite, row.account, input, value);
+              onGive={async (value) => {
+                await give.giveInput(suite, row.account, input, value);
               }}
             />
           </li>

@@ -111,8 +111,9 @@ const render = (suite: SuiteRow, idleMs?: number) => {
   const draw = (next: SuiteRow) => {
     const props: Parameters<typeof AppNeeded>[0] = {
       controls,
-      onSave: (given: AppInput) => {
+      onSave: async (given: AppInput) => {
         saved.push(given);
+        await Promise.resolve();
       },
       suite: next,
     };
