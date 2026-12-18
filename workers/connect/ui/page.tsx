@@ -19,7 +19,11 @@ export default function setup(host: Host) {
     id: "connect-accounts",
     render: (props) => (
       <ConsolePage host={host}>
-        <AccountsPage {...props} secretField={secretField} />
+        <AccountsPage
+          {...props}
+          panels={host.panels}
+          secretField={secretField}
+        />
       </ConsolePage>
     ),
     title: "Connections",

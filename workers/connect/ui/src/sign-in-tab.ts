@@ -1,10 +1,13 @@
 // A sign-in opens in a tab of its own, on connect's published sign-in page, and the console tab
 // stays where it is. The tab opens inside the click, before the link is asked for, so the browser
 // does not block it; it is cut from this page (no opener) before it goes anywhere, and closed
-// again when there is nowhere it can go.
-import type { signIn } from "../../src/contracts.ts";
+// again when there is nowhere it can go. A web account's sign-in opens no tab: it waits in a
+// private tab of iii's Browser app, which the console opens beside this page as a panel.
+import type { Host } from "@iii-dev/console-ui";
+
+import type { signIn, webSignInFn } from "../../src/contracts.ts";
 import { whyNotOpen } from "../../src/sign-in-link.ts";
-import type { Action, SignInInput } from "./suites.ts";
+import type { Action, SignInInput, SuiteRow } from "./suites.ts";
 
 /** What opening a sign-in needs of connect: the link it makes for a sign-in (connect::accounts::sign-in). */
 export interface SignInLinks {
@@ -60,4 +63,54 @@ export const openSignIn = async (
     tab.close();
     throw error;
   }
+};
+
+/** The console's panels (host.panels): the page passes the real one; tests a stand-in. */
+export type Panels = Pick<NonNullable<Host["panels"]>, "open">;
+
+/** iii's Browser app, as a page of the console: it selects the session its context names. */
+export const BROWSER_PAGE = "browser";
+
+/** What connect::accounts::web-sign-in takes and answers. */
+export type WebSignInInput = typeof webSignInFn.input.Type;
+export type WebStarted = typeof webSignInFn.output.Type;
+
+/** What a web account's sign-in needs of connect (connect::accounts::web-sign-in). */
+export interface WebSignIns {
+  readonly signIn: (input: WebSignInInput) => Promise<WebStarted>;
+}
+
+/**
+ * The web account's sign-in a click starts, when its suite is used through a site's own pages: it
+ * opens in iii's Browser panel, never in a tab. Undefined for any other click.
+ */
+export const webSignInOf = (
+  suite: SuiteRow,
+  action: Action
+): WebSignInInput | undefined => {
+  if (suite.takes !== "web" || action.kind !== "sign-in") {
+    return undefined;
+  }
+  const { account, service } = action.input;
+  return account === undefined ? { service } : { account, service };
+};
+
+/**
+ * Starts a web account's sign-in and, while it waits for the person, opens its tab in iii's
+ * Browser panel. A console without panels opens nothing: the person finds the tab in the Browser
+ * app. Rejects with connect's sentence when the sign-in cannot start.
+ */
+export const openWebSignIn = async (
+  input: WebSignInInput,
+  api: WebSignIns,
+  panels: Panels | undefined
+): Promise<WebStarted> => {
+  const started = await api.signIn(input);
+  if (started.state === "signing_in" && started.tab !== undefined) {
+    panels?.open({
+      context: { sessionId: started.tab },
+      pageId: BROWSER_PAGE,
+    });
+  }
+  return started;
 };

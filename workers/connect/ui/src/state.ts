@@ -38,9 +38,19 @@ import {
   setDefaultAccount,
   setInput,
   signIn,
+  webCanSignInFn,
+  webContinueFn,
+  webSignInFn,
 } from "../../src/contracts.ts";
-import { openSignIn } from "./sign-in-tab.ts";
-import type { Opener, SignInLinks } from "./sign-in-tab.ts";
+import { openSignIn, openWebSignIn, webSignInOf } from "./sign-in-tab.ts";
+import type {
+  Opener,
+  Panels,
+  SignInLinks,
+  WebSignInInput,
+  WebSignIns,
+} from "./sign-in-tab.ts";
+import { suitesOf, webServiceOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState } from "./waiting.ts";
@@ -213,12 +223,80 @@ const opening = Atom.make<readonly string[]>([]).pipe(Atom.keepAlive);
 // The sign-in link is built without calling a service; it waits on nothing outside the engine.
 const SIGN_IN_TIMEOUT = "20 seconds";
 
-/** A click that signs in: the suite, what the click does, and this tab's window. */
+/**
+ * A click that signs in: the suite, what the click does, this tab's window (the tab the click
+ * opened; none for a web account's sign-in) and the console's panels, which a web account's
+ * sign-in opens iii's Browser app in.
+ */
 export interface SignInStart {
   readonly suite: SuiteRow;
   readonly action: Action;
-  readonly browser: Opener;
+  readonly browser?: Opener;
+  readonly panels?: Panels;
 }
+
+const NO_TAB =
+  "The browser did not open a new tab. Allow this console to open tabs and try again.";
+
+/**
+ * A web account's sign-in: connect::accounts::web-sign-in keeps the account waiting and answers
+ * the Browser app's tab, which opens in a panel beside this page; the row then waits for Continue.
+ * An account signed in at once ends the wait. Why it could not start is kept for the suite.
+ */
+const signInInPanel = (
+  suite: SuiteRow,
+  input: WebSignInInput,
+  panels: Panels | undefined
+) =>
+  Effect.gen(function* signInPanel() {
+    const registry = yield* AtomRegistry;
+    // openWebSignIn (sign-in-tab.ts) is promise-shaped, tested on its own; its call to connect
+    // runs here, on this atom's engine.
+    const engine = yield* Effect.context<IIIWorker>();
+    const api: WebSignIns = {
+      signIn: async (given) =>
+        await Effect.runPromiseWith(engine)(
+          call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT })
+        ),
+    };
+    yield* Effect.tryPromise({
+      catch: errorMessage,
+      try: async () => await openWebSignIn(input, api, panels),
+    }).pipe(
+      Effect.match({
+        onFailure: (message) => {
+          registry.set(waitState, { suite: suite.id, type: "stop" });
+          registry.set(problems, {
+            ...registry.get(problems),
+            [suite.id]: message,
+          });
+        },
+        onSuccess: ({ account, state }) => {
+          const said =
+            state === "connected"
+              ? `${suite.name}: ${account} is connected.`
+              : `The ${suite.name} sign-in opened in the Browser panel. Sign in there, then press Continue here.`;
+          registry.set(
+            waitState,
+            state === "connected"
+              ? { suite: suite.id, type: "stop" }
+              : {
+                  account,
+                  service: input.service,
+                  suite: suite.id,
+                  type: "in-browser",
+                }
+          );
+          registry.set(
+            announcement,
+            nextAnnouncement(registry.get(announcement), said)
+          );
+        },
+      })
+    );
+    // The account it keeps waiting is new to the lists: they are read again.
+    registry.refresh(snapshot);
+  });
 
 /**
  * Opens a sign-in in a tab of its own: waiting from the click on (so an event that comes before
@@ -227,7 +305,7 @@ export interface SignInStart {
  * while its sign-in opens does nothing; sign-ins of different suites run side by side.
  */
 export const startSignIn = consoleRuntime.fn<SignInStart>()(
-  ({ action: clicked, browser, suite }) =>
+  ({ action: clicked, browser, panels, suite }) =>
     Effect.gen(function* signInTab() {
       const registry = yield* AtomRegistry;
       if (registry.get(opening).includes(suite.id)) {
@@ -242,6 +320,17 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
         entry: { name: suite.name, suite: suite.id, ...accountOf(clicked) },
         type: "start",
       });
+      const done = Effect.sync(() => {
+        registry.set(
+          opening,
+          registry.get(opening).filter((each) => each !== suite.id)
+        );
+      });
+      const web = webSignInOf(suite, clicked);
+      if (web !== undefined) {
+        yield* signInInPanel(suite, web, panels).pipe(Effect.ensuring(done));
+        return;
+      }
       // openSignIn (sign-in-tab.ts) is the page's pure, promise-shaped sign-in flow, tested on its
       // own: it must open the tab before anything awaits, or the browser blocks it. Its one call
       // to connect runs here, on this atom's engine; its failure comes back as words.
@@ -254,7 +343,12 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       };
       yield* Effect.tryPromise({
         catch: errorMessage,
-        try: async () => await openSignIn(clicked, links, browser),
+        try: async () => {
+          if (browser === undefined) {
+            throw new Error(NO_TAB);
+          }
+          return await openSignIn(clicked, links, browser);
+        },
       }).pipe(
         Effect.match({
           onFailure: (message) => {
@@ -281,17 +375,38 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
             );
           },
         }),
-        Effect.ensuring(
-          Effect.sync(() => {
-            registry.set(
-              opening,
-              registry.get(opening).filter((each) => each !== suite.id)
-            );
-          })
-        )
+        Effect.ensuring(done)
       );
     }),
   { concurrent: true }
+);
+
+/**
+ * Why each web suite's sign-in cannot start now, by suite, in connect's words
+ * (connect::accounts::web-can-sign-in), asked again whenever the lists are read. A suite whose
+ * answer did not come is left out, so its row still offers the sign-in, which says why it fails.
+ */
+export const cannotStart = consoleRuntime.atom((get) =>
+  Effect.gen(function* readiness() {
+    const { accounts, clients, services } = yield* get.result(snapshot);
+    const asked = suitesOf(services, accounts, clients).flatMap((suite) => {
+      const service = webServiceOf(suite);
+      return service === undefined ? [] : [{ service, suite: suite.id }];
+    });
+    const answers = yield* Effect.all(
+      asked.map(({ service, suite }) =>
+        call(webCanSignInFn, { service }, READ).pipe(
+          Effect.map(({ ready, reason }): readonly [string, string][] =>
+            ready ? [] : [[suite, reason ?? ""]]
+          ),
+          // Not known is not refused: the sign-in itself says why when it fails.
+          Effect.orElseSucceed((): readonly [string, string][] => [])
+        )
+      ),
+      { concurrency: 4 }
+    );
+    return new Map<string, string>(answers.flat());
+  })
 );
 
 // Setting an app or linking a key reads state only; neither waits on anything outside the engine.
@@ -329,6 +444,53 @@ const forSuite = <A, E, R>(
       })
     );
   });
+
+/** A web account waiting in iii's Browser panel, whose person pressed Continue on its row. */
+export interface ContinueAt {
+  readonly suite: SuiteRow;
+  readonly account: string;
+  readonly service: string;
+}
+
+// Continue saves the session web-sessions holds; it waits on nothing outside the engine's workers.
+const CONTINUE_TIMEOUT = "30 seconds";
+
+/**
+ * Continue on a web account's row (connect::accounts::web-continue), as the banner in its tab: the
+ * account event that follows ends the wait. When no sign-in of it was waiting any more, the wait
+ * ends here and the row says to connect it again.
+ */
+export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
+  ({ account, service, suite }) =>
+    Effect.gen(function* continued() {
+      const registry = yield* AtomRegistry;
+      yield* forSuite(
+        suite,
+        call(
+          webContinueFn,
+          { account, service },
+          { timeout: CONTINUE_TIMEOUT }
+        ).pipe(
+          Effect.flatMap(({ continued: went }) =>
+            went
+              ? Effect.void
+              : Effect.sync(() => {
+                  registry.set(waitState, { suite: suite.id, type: "stop" });
+                }).pipe(
+                  Effect.andThen(
+                    Effect.fail(
+                      `No sign-in of ${account} was waiting any more. Connect it again.`
+                    )
+                  )
+                )
+          )
+        ),
+        `Finishing the ${suite.name} sign-in for ${account}.`
+      );
+      registry.refresh(snapshot);
+    }),
+  { concurrent: true }
+);
 
 /**
  * A client secret as pasted into the page's masked field, handed over once: taking it leaves

@@ -160,7 +160,21 @@ export interface SuiteRow {
    * site is called when apps are per site.
    */
   readonly importHere?: { readonly clientId: string; readonly site?: string };
+  /**
+   * For a suite used through a site's own pages: why its sign-in cannot start now, in connect's
+   * words (connect::accounts::web-can-sign-in). The row offers no sign-in while it is set.
+   */
+  readonly cannotStart?: string;
 }
+
+/**
+ * The service a web suite's sign-in is asked for (connect::accounts::web-sign-in): the one its
+ * Connect starts, or none for a suite of any other kind.
+ */
+export const webServiceOf = (suite: SuiteRow): string | undefined =>
+  suite.takes === "web" && suite.connect.kind === "sign-in"
+    ? suite.connect.input.service
+    : undefined;
 
 /** A writable copy of a read-only shape, filled one field at a time. */
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -183,6 +197,23 @@ const actionFor = (service: ServiceEntry, account?: string): Action => {
   };
 };
 
+/**
+ * Signing an account in again. A key's account picks its key again on the sign-in page, and an MCP
+ * server's account starts mcp-client's sign-in there; a web account signs in again in iii's
+ * Browser panel, from the page itself.
+ */
+const againOf = (account: Account, first: ServiceEntry | undefined): Action => {
+  if (first?.takes === "web" && first.site === undefined) {
+    return {
+      input: { account: account.account, service: first.id },
+      kind: "sign-in",
+    };
+  }
+  return first !== undefined && first.takes !== "sign_in"
+    ? { kind: "page", url: first.sign_in_url }
+    : { account: account.account, kind: "page", url: account.sign_in_url };
+};
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[]
@@ -192,12 +223,7 @@ const accountRow = (
   const note = account.reason ?? account.last_error;
   return {
     account: account.account,
-    // A key's account picks its key again on the sign-in page, and an MCP server's account starts
-    // mcp-client's sign-in there.
-    again:
-      first !== undefined && first.takes !== "sign_in" && first.takes !== "web"
-        ? { kind: "page", url: first.sign_in_url }
-        : { account: account.account, kind: "page", url: account.sign_in_url },
+    again: againOf(account, first),
     isDefault: account.default,
     labels: account.labels,
     needsPerson: account.status === "needs_sign_in",
@@ -320,11 +346,15 @@ const keyHereOf = (first: ServiceEntry): KeyHere => {
   return keyHere;
 };
 
-/** The suites to show, by name, each with its accounts: the default first, then by name. */
+/**
+ * The suites to show, by name, each with its accounts: the default first, then by name. A web
+ * suite named in `cannotStart` says why its sign-in cannot start now.
+ */
 export const suitesOf = (
   services: readonly ServiceEntry[],
   accounts: readonly Account[],
-  clients: readonly ClientEntry[] = []
+  clients: readonly ClientEntry[] = [],
+  cannotStart: ReadonlyMap<string, string> = new Map()
 ): readonly SuiteRow[] => {
   // A service drawn on another's row (connecting.part_of, which connect keeps only for one
   // worker's services) joins that service's suite here.
@@ -400,6 +430,15 @@ export const suitesOf = (
       }
       if (first.sign_in_with !== undefined) {
         row.signInWith = first.sign_in_with;
+      }
+      // A web sign-in that cannot start now: why, and nothing on the row that would start one.
+      const why = cannotStart.get(id);
+      if (first.takes === "web" && why !== undefined) {
+        row.cannotStart = why;
+        row.accounts = row.accounts.map((account) => ({
+          ...account,
+          turnOn: [],
+        }));
       }
       return row;
     })

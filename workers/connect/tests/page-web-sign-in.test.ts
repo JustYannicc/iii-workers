@@ -1,0 +1,333 @@
+// A web account's sign-in on the Connections page (ui/src/state.ts) over an in-memory console:
+// it asks connect for the sign-in, opens iii's Browser panel on the tab connect answers and no tab
+// of the browser's own, waits for Continue on the row, passes Continue to connect, and says why a
+// sign-in cannot start before anyone presses anything. OAuth sign-ins still open a tab.
+import assert from "node:assert/strict";
+
+import * as Effect from "effect/Effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { test } from "vitest";
+
+import type { Account } from "../src/contracts.ts";
+import { sample } from "../ui/fixtures/sample.ts";
+import { webSignInOf } from "../ui/src/sign-in-tab.ts";
+import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
+import {
+  cannotStart,
+  continueSignIn,
+  problems,
+  snapshot,
+  startSignIn,
+  waitState,
+} from "../ui/src/state.ts";
+import { suitesOf } from "../ui/src/suites.ts";
+import type { ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
+
+const BASE = "https://engine.example.com:3111";
+
+const network: ServiceEntry = {
+  accounts: ["home"],
+  id: "network",
+  name: "Network",
+  sign_in_url: `${BASE}/connect#network`,
+  suite: "network",
+  suite_name: "Network",
+  takes: "web",
+};
+
+const home: Account = {
+  account: "home",
+  connected_at: "2026-03-01T09:00:00Z",
+  default: true,
+  identity: { id: "network:home", name: "home" },
+  labels: [],
+  scopes: [],
+  service: "network",
+  services: ["network"],
+  sign_in_url: `${BASE}/connect/start?service=network&account=home`,
+  status: "needs_sign_in",
+};
+
+const services = [...sample.services, network];
+const accounts = [...sample.accounts, home];
+
+/** What connect answers by function, where a test answers differently. */
+type Answers = Partial<Record<string, () => object>>;
+
+/** What connect answers when no test says otherwise: the lists with a web suite, and each call. */
+const ANSWERS = new Map<string, () => object>([
+  ["connect::accounts::list", () => ({ accounts })],
+  [
+    "connect::accounts::sign-in",
+    () => ({
+      account: "main",
+      service: "todoist",
+      url: `${BASE}/connect/start?service=todoist`,
+    }),
+  ],
+  ["connect::accounts::web-can-sign-in", () => ({ ready: true })],
+  ["connect::accounts::web-continue", () => ({ continued: true })],
+  [
+    "connect::accounts::web-sign-in",
+    () => ({
+      account: "home",
+      expires_at: "2026-03-01T09:10:00Z",
+      state: "signing_in",
+      tab: "tab-1",
+    }),
+  ],
+  ["connect::clients::list", () => ({ clients: sample.clients })],
+  ["connect::services::list", () => ({ services })],
+]);
+
+/** Connect as the page reads it, with a web suite, and what a test answers differently. */
+const connect =
+  (answers: Answers = {}): Parameters<typeof fakeConsole>[0] =>
+  (functionId) => {
+    const answer = answers[functionId] ?? ANSWERS.get(functionId);
+    if (answer === undefined) {
+      throw new Error(`not connect's: ${functionId}`);
+    }
+    return answer();
+  };
+
+type Tab = SignInTab & { at: string | null; closed: boolean };
+
+/** A browser that opens stand-in tabs, and counts them. */
+const browser = (): Opener & { readonly tabs: Tab[] } => {
+  const tabs: Tab[] = [];
+  return {
+    host: "console.example.com",
+    open: () => {
+      const tab: Tab = {
+        at: null,
+        close: () => {
+          tab.closed = true;
+        },
+        closed: false,
+        location: {
+          replace: (url: string) => {
+            tab.at = url;
+          },
+        },
+        opener: {},
+      };
+      tabs.push(tab);
+      return tab;
+    },
+    tabs,
+  };
+};
+
+/** The console's panels, as host.panels: what each open asked for. */
+const panelsSeen = (): Panels & { readonly opened: unknown[] } => {
+  const opened: unknown[] = [];
+  return {
+    open: (request) => {
+      opened.push(request);
+    },
+    opened,
+  };
+};
+
+const suite = (id: string): SuiteRow => {
+  const found = suitesOf(services, accounts).find((each) => each.id === id);
+  assert.ok(found, `the lists have a ${id} suite`);
+  return found;
+};
+
+const calledWith = (
+  calls: readonly { readonly functionId: string; readonly payload: unknown }[],
+  functionId: string
+) =>
+  calls.flatMap((each) =>
+    each.functionId === functionId ? [each.payload] : []
+  );
+
+/** Clicks a suite's action and waits until the sign-in started, or failed. */
+const click = async (
+  registry: AtomRegistry.AtomRegistry,
+  row: SuiteRow,
+  action: SuiteRow["connect"],
+  given: { readonly browser?: Opener; readonly panels?: Panels }
+) => {
+  registry.set(startSignIn, { action, suite: row, ...given });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
+  );
+};
+
+test("every sign-in of a web suite's row is one the Browser panel takes; an OAuth suite's is not", () => {
+  const web = suite("network");
+  const [row] = web.accounts;
+  assert.deepEqual(webSignInOf(web, web.connect), { service: "network" });
+  assert.ok(row);
+  assert.deepEqual(webSignInOf(web, row.again), {
+    account: "home",
+    service: "network",
+  });
+  assert.deepEqual(
+    webSignInOf(web, {
+      input: { account: "work", service: "network" },
+      kind: "sign-in",
+    }),
+    { account: "work", service: "network" }
+  );
+  const todoist = suite("todoist");
+  assert.equal(webSignInOf(todoist, todoist.connect), undefined);
+});
+
+test("a web sign-in asks connect, opens the Browser panel on its tab, opens no tab, and waits for Continue", async () => {
+  const console = fakeConsole(connect());
+  const registry = console.registry();
+  registry.mount(waitState);
+  const tabs = browser();
+  const panels = panelsSeen();
+  const web = suite("network");
+  const [row] = web.accounts;
+  assert.ok(row);
+  await click(registry, web, row.again, { browser: tabs, panels });
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::web-sign-in"),
+    [{ account: "home", service: "network" }]
+  );
+  assert.deepEqual(calledWith(console.calls, "connect::accounts::sign-in"), []);
+  assert.deepEqual(panels.opened, [
+    { context: { sessionId: "tab-1" }, pageId: "browser" },
+  ]);
+  assert.equal(tabs.tabs.length, 0);
+  assert.deepEqual(registry.get(waitState).waiting, [
+    {
+      account: "home",
+      inBrowser: { service: "network" },
+      name: "Network",
+      suite: "network",
+    },
+  ]);
+});
+
+test("Continue on the row goes to connect for the waiting account", async () => {
+  const console = fakeConsole(connect());
+  const registry = console.registry();
+  registry.mount(waitState);
+  const web = suite("network");
+  await click(registry, web, web.connect, { panels: panelsSeen() });
+  registry.set(continueSignIn, {
+    account: "home",
+    service: "network",
+    suite: web,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, continueSignIn, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::web-continue"),
+    [{ account: "home", service: "network" }]
+  );
+  // The account event ends the wait, not the press.
+  assert.equal(registry.get(waitState).waiting.length, 1);
+  assert.deepEqual(registry.get(problems), {});
+});
+
+test("Continue with no sign-in waiting any more stops waiting and says to connect again", async () => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::web-continue": () => ({ continued: false }),
+    })
+  );
+  const registry = console.registry();
+  registry.mount(waitState);
+  const web = suite("network");
+  await click(registry, web, web.connect, { panels: panelsSeen() });
+  registry.set(continueSignIn, {
+    account: "home",
+    service: "network",
+    suite: web,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, continueSignIn, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.deepEqual(registry.get(waitState).waiting, []);
+  assert.deepEqual(registry.get(problems), {
+    network: "No sign-in of home was waiting any more. Connect it again.",
+  });
+});
+
+test("a web sign-in connect refuses keeps its sentence for the suite, opens nothing and stops waiting", async () => {
+  const reason =
+    "Network's sign-in could not be started: the worker that keeps web sessions is not running.";
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::web-sign-in": () => {
+        throw typedFailure("connect::accounts::web-sign-in", {
+          _tag: "SignInFailed",
+          kind: "service",
+          reason,
+        });
+      },
+    })
+  );
+  const registry = console.registry();
+  registry.mount(waitState);
+  const tabs = browser();
+  const panels = panelsSeen();
+  const web = suite("network");
+  await click(registry, web, web.connect, { browser: tabs, panels });
+  assert.deepEqual(registry.get(problems), { network: reason });
+  assert.deepEqual(registry.get(waitState).waiting, []);
+  assert.deepEqual(panels.opened, []);
+  assert.equal(tabs.tabs.length, 0);
+});
+
+test("an OAuth sign-in still opens its own tab, and no panel", async () => {
+  const console = fakeConsole(connect());
+  const registry = console.registry();
+  registry.mount(waitState);
+  const tabs = browser();
+  const panels = panelsSeen();
+  const todoist = suite("todoist");
+  await click(registry, todoist, todoist.connect, { browser: tabs, panels });
+  assert.equal(tabs.tabs[0]?.at, `${BASE}/connect/start?service=todoist`);
+  assert.deepEqual(panels.opened, []);
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::web-sign-in"),
+    []
+  );
+});
+
+test("a web suite whose sign-in cannot start says why in connect's words, and offers no sign-in", async () => {
+  const why = "iii's browser does not answer. Start it, then come back.";
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::web-can-sign-in": () => ({
+        ready: false,
+        reason: why,
+        why: "browser_unavailable",
+      }),
+    })
+  );
+  const registry = console.registry();
+  registry.mount(cannotStart);
+  await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
+  const notReady = await Effect.runPromise(
+    AtomRegistry.getResult(registry, cannotStart, { suspendOnWaiting: true })
+  );
+  // Only the web suite is asked.
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::web-can-sign-in"),
+    [{ service: "network" }]
+  );
+  assert.deepEqual([...notReady], [["network", why]]);
+  const rows = suitesOf(services, accounts, sample.clients, notReady);
+  const web = rows.find((each) => each.id === "network");
+  assert.equal(web?.cannotStart, why);
+  assert.equal(
+    rows.find((each) => each.id === "todoist")?.cannotStart,
+    undefined
+  );
+});
