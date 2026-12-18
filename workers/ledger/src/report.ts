@@ -20,6 +20,8 @@ const TotalsSchema = Schema.Struct({
   tokensPerSecond: Amount,
   actualUsd: Amount,
   estimatedUsd: Amount,
+  allFreshUsd: Schema.optionalKey(Amount),
+  cacheSavingsUsd: Schema.optionalKey(Amount),
   stalePrices: Schema.Boolean,
 });
 export { TotalsSchema as Totals };

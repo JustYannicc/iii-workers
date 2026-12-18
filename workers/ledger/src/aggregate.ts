@@ -1,10 +1,13 @@
 import { bounds } from "./contracts.ts";
 import type { Turn } from "./contracts.ts";
+import { comparePrices } from "./prices.ts";
+import type { Cost } from "./prices.ts";
 import type { Totals } from "./report.ts";
 
 export interface Priced {
   readonly turn: Turn;
   readonly estimate: number | null;
+  readonly cost: Cost | null;
   readonly stale: boolean;
 }
 
@@ -23,6 +26,8 @@ export const empty = () => ({
   output: zero(),
   actualUsd: zero(),
   estimatedUsd: zero(),
+  allFreshUsd: zero(),
+  cacheSavingsUsd: zero(),
   peakStreams: zero(),
   generationMs: zero(),
   latency: histogram(),
@@ -46,7 +51,7 @@ const addTime = (counts: number[], ms: Turn["latencyMs"]) => {
 
 export const accumulate = (
   target: Summary,
-  { turn, estimate, stale }: Priced
+  { turn, estimate, stale, cost }: Priced
 ) => {
   target.attempts += 1;
   target.requests += Number(turn.final);
@@ -62,6 +67,13 @@ export const accumulate = (
   target.peakStreams = peak(target.peakStreams, turn.peakStreams);
   target.actualUsd = sum(target.actualUsd, turn.actualUsd);
   target.estimatedUsd = sum(target.estimatedUsd, estimate);
+  const prices = comparePrices(turn, cost);
+  const matched = prices?.estimatedUsd === estimate ? prices : null;
+  target.allFreshUsd = sum(target.allFreshUsd, matched?.allFreshUsd ?? null);
+  target.cacheSavingsUsd = sum(
+    target.cacheSavingsUsd,
+    matched?.cacheSavingsUsd ?? null
+  );
   target.stalePrices ||= stale;
   target.generationMs = sum(target.generationMs, turn.generationMs);
   if (turn.final) {
@@ -88,8 +100,11 @@ export const merge = (target: Summary, part: Summary) => {
     "generationMs",
     "actualUsd",
     "estimatedUsd",
+    "allFreshUsd",
+    "cacheSavingsUsd",
   ] as const) {
-    target[key] = sum(target[key], part[key]);
+    // Older sealed summaries have no cache price comparison.
+    target[key] = sum(target[key], part[key] ?? null);
   }
   target.peakStreams = peak(target.peakStreams, part.peakStreams);
   target.stalePrices ||= part.stalePrices;

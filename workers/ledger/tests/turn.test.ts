@@ -8,7 +8,7 @@ import { accumulate, empty, merge, totals } from "../src/aggregate.ts";
 import { bucketTime, latencyBucket, quarter } from "../src/contracts.ts";
 import type { Turn } from "../src/contracts.ts";
 import { validate } from "../src/ingest.ts";
-import { estimate, snapshot } from "../src/prices.ts";
+import { comparePrices, estimate, snapshot } from "../src/prices.ts";
 
 const turn: Turn = {
   bucket: quarter,
@@ -116,11 +116,12 @@ test("merge histograms and token sums across retries, keeping billed and estimat
   const a = empty();
   const b = empty();
   for (let i = 0; i < 20; i += 1) {
-    accumulate(a, { turn, estimate: 0.25, stale: false });
+    accumulate(a, { turn, estimate: 0.25, cost: null, stale: false });
   }
   accumulate(b, {
     turn: { ...turn, latencyMs: 2000, status: "denied" },
     estimate: 0,
+    cost: null,
     stale: true,
   });
   accumulate(b, {
@@ -132,6 +133,7 @@ test("merge histograms and token sums across retries, keeping billed and estimat
       actualUsd: null,
     },
     estimate: 0.5,
+    cost: null,
     stale: false,
   });
   const result = totals(merge(a, b));
@@ -164,4 +166,80 @@ test("a provider mapping is explicit and stays in the retrieved version", () => 
       JSON.stringify([{ provider: "example", catalog: "other" }])
     )
   );
+});
+
+test("all-fresh cost uses the same context tier, including premium writes", () => {
+  const cost = {
+    ...rates,
+    tiers: [
+      {
+        ...rates,
+        input: 4,
+        cache_write: 10,
+        tier: { type: "context" as const, size: 80 },
+      },
+    ],
+  };
+  assert.deepEqual(comparePrices(turn, cost), {
+    estimatedUsd: 245 / 1_000_000,
+    allFreshUsd: 260 / 1_000_000,
+    cacheSavingsUsd: 15 / 1_000_000,
+  });
+  assert.deepEqual(comparePrices({ ...turn, input: 81, cacheRead: 0 }, cost), {
+    estimatedUsd: 454 / 1_000_000,
+    allFreshUsd: 424 / 1_000_000,
+    cacheSavingsUsd: -30 / 1_000_000,
+  });
+  const premium = { ...rates, input: 5, cache_read: 0, cache_write: 10 };
+  assert.equal(
+    comparePrices(
+      { ...turn, input: 200_001 },
+      { ...rates, context_over_200k: premium }
+    )?.cacheSavingsUsd,
+    100 / 1_000_000
+  );
+  assert.equal(
+    comparePrices(
+      { ...turn, cacheRead: 0, cacheWrite: 0 },
+      { input: 0, output: 0 }
+    )?.cacheSavingsUsd,
+    0
+  );
+  assert.equal(
+    comparePrices(turn, { input: 2, output: 10, cache_read: 1 }),
+    null
+  );
+  assert.equal(comparePrices(turn, { ...rates, reasoning: 20 }), null);
+  assert.equal(comparePrices({ ...turn, cacheWrite: null }, cost), null);
+  assert.equal(comparePrices({ ...turn, cacheWrite: 60 }, cost), null);
+});
+
+test("the pinned comparison aggregates across retries and fails closed for a lost or mismatched rate", () => {
+  const priced = {
+    turn,
+    estimate: estimate(turn, rates),
+    cost: rates,
+    stale: false,
+  };
+  const summary = empty();
+  accumulate(summary, priced);
+  accumulate(summary, {
+    ...priced,
+    turn: { ...turn, final: false },
+    stale: true,
+  });
+  const result = totals(merge(empty(), summary));
+  assert.equal(result.allFreshUsd, 520 / 1_000_000);
+  assert.equal(result.cacheSavingsUsd, 30 / 1_000_000);
+  assert.equal(result.estimatedUsd, 490 / 1_000_000);
+  assert.equal(result.actualUsd, 0.2);
+  assert.equal(result.stalePrices, true);
+  for (const cost of [null, { ...rates, input: 9 }]) {
+    const partial = empty();
+    accumulate(partial, { ...priced, cost });
+    const merged = totals(merge(partial, summary));
+    assert.equal(merged.allFreshUsd, null);
+    assert.equal(merged.cacheSavingsUsd, null);
+    assert.ok(merged.estimatedUsd !== null);
+  }
 });

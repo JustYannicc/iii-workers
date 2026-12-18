@@ -169,3 +169,52 @@ test("a certified subset proves a whole day without certifying new teams or mode
   assert.deepEqual(result.teams, []);
   assert.deepEqual(result.models, []);
 });
+
+test("both cache amounts share the existing disclosure and legacy summaries stay unknown", () => {
+  const matched = {
+    ...twoTeams,
+    cells: twoTeams.cells.map((entry) => ({
+      ...entry,
+      summary: {
+        ...entry.summary,
+        estimatedUsd: 2,
+        allFreshUsd: 1,
+        cacheSavingsUsd: -1,
+      },
+    })),
+  };
+  const combined = read(matched);
+  assert.equal(combined.pool?.allFreshUsd, 2);
+  assert.equal(combined.pool?.cacheSavingsUsd, -2);
+  assert.deepEqual(combined.teams, []);
+  assert.deepEqual(combined.models, []);
+  assert.equal(
+    read({
+      ...matched,
+      certificate: { ...matched.certificate, poolSafe: false },
+    }).pool,
+    null
+  );
+  assert.equal(period(days, new Map([[0, matched]]), null, true).pool, null);
+  const visible = read({
+    ...matched,
+    certificate: {
+      ...matched.certificate,
+      segments: true,
+      cells: [{ team: "one", model: "ordinary", provider: "example" }],
+    },
+    cells: matched.cells.slice(0, 1),
+  });
+  assert.equal(visible.teams[0]?.totals.cacheSavingsUsd, -1);
+  assert.equal(visible.models[0]?.totals.allFreshUsd, 1);
+  const previous = structuredClone(matched);
+  for (const entry of previous.cells) {
+    Reflect.deleteProperty(entry.summary, "cacheSavingsUsd");
+    Reflect.deleteProperty(entry.summary, "allFreshUsd");
+  }
+  const legacy = read(previous);
+  assert.equal(legacy.pool?.estimatedUsd, 4);
+  assert.equal(legacy.pool?.allFreshUsd, null);
+  assert.equal(legacy.pool?.cacheSavingsUsd, null);
+  assert.equal(read(idle).pool?.cacheSavingsUsd, 0);
+});

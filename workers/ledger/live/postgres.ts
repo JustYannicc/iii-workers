@@ -41,7 +41,7 @@ const turn: Turn = {
   input: 80,
   output: 10,
   cacheRead: 25,
-  cacheWrite: 0,
+  cacheWrite: 5,
   actualUsd: 0.1,
   latencyMs: 100,
   generationMs: 500,
@@ -60,7 +60,7 @@ const version = (retrieved: number, input: number) =>
           models: {
             small: {
               id: "small",
-              cost: { input, output: 10, cache_read: 1 },
+              cost: { input, output: 10, cache_read: 1, cache_write: 4 },
             },
           },
         },
@@ -150,13 +150,32 @@ const verify = Effect.gen(function* verifyLedger() {
     yield* sql`SELECT version::text, estimate, stale FROM ledger_attempts`,
     Array.from({ length: 2 }, () => ({
       version: String(bucket - 3 * day),
-      estimate: 235 / 1_000_000,
+      estimate: 245 / 1_000_000,
       stale: true,
     }))
   );
+  // A later import predating this bucket must not reprice existing deliveries.
+  yield* version(bucket - 1, 9);
   const confirmation = { bucket, poolSafe: false, teams: [] };
   assert.deepEqual(yield* seal(confirmation), { duplicate: false });
   assert.deepEqual(yield* seal(confirmation), { duplicate: true });
+  const [comparison] = yield* sql<{
+    fresh: number;
+    savings: number;
+    mixed: number;
+    stale: boolean;
+  }>`
+    SELECT (cells #>> '{0,summary,allFreshUsd}')::float8 AS fresh,
+           (cells #>> '{0,summary,cacheSavingsUsd}')::float8 AS savings,
+           (cells #>> '{0,summary,estimatedUsd}')::float8 AS mixed,
+           (cells #>> '{0,summary,stalePrices}')::boolean AS stale
+    FROM ledger_intervals WHERE bucket=${bucket}`;
+  assert.deepEqual(comparison, {
+    fresh: 520 / 1_000_000,
+    savings: 30 / 1_000_000,
+    mixed: 490 / 1_000_000,
+    stale: true,
+  });
   assert.deepEqual(yield* record(delivery), { duplicate: true });
   assert.equal(
     (yield* Effect.flip(record({ deliveryId: randomUUID(), turn })))._tag,

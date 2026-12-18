@@ -118,7 +118,7 @@ const tierFor = (cost: Cost, input: number): Prices => {
   return input > 200_000 ? (cost.context_over_200k ?? cost) : cost;
 };
 
-export const estimate = (turn: Turn, cost: Cost | null): number | null => {
+export const comparePrices = (turn: Turn, cost: Cost | null) => {
   const { input, output, cacheRead, cacheWrite } = turn;
   if (
     cost === null ||
@@ -143,11 +143,24 @@ export const estimate = (turn: Turn, cost: Cost | null): number | null => {
   if (ordinary < 0) {
     return null;
   }
-  return (
-    (ordinary * prices.input +
-      output * prices.output +
-      cacheRead * (prices.cache_read ?? 0) +
-      cacheWrite * (prices.cache_write ?? 0)) /
-    1_000_000
-  );
+  const read = prices.cache_read ?? 0;
+  const write = prices.cache_write ?? 0;
+  const generated = output * prices.output;
+  return {
+    estimatedUsd:
+      (ordinary * prices.input +
+        generated +
+        cacheRead * read +
+        cacheWrite * write) /
+      1_000_000,
+    allFreshUsd: (input * prices.input + generated) / 1_000_000,
+    // Cancel the common output cost before rounding. A write premium can exceed read savings.
+    cacheSavingsUsd:
+      (cacheRead * (prices.input - read) +
+        cacheWrite * (prices.input - write)) /
+      1_000_000,
+  };
 };
+
+export const estimate = (turn: Turn, cost: Cost | null) =>
+  comparePrices(turn, cost)?.estimatedUsd ?? null;
