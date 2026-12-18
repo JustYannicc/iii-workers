@@ -18,7 +18,38 @@ With no readings there is no exhaustion estimate. Pass a chronological series of
 
 ## Configuration
 
-No settings. The simulation reads only its arguments.
+The simulation reads only its arguments. Monitoring is off unless `POOL_WATCH_CONFIG_FILE` names a private JSON file. The monitor needs the stock cron worker and a PostgreSQL database shared with the gateway. On startup it waits up to two minutes for the gateway to initialize the readings table and acquire this task’s lease. It never acquires the lease itself. If the lease is lost, restart the worker with the new task. Use a separate database or schema per pool.
+
+Use an absolute, separate health path that cannot replace any input. Use a new empty schema with a trusted search path. Reserve the provider name `pool` for aggregate alarms. Before the first capture, give the gateway and monitor the same independent random 32-byte binary file per pool. Set `POOL_WATCH_ALIAS_FILE` to its absolute path. Keep it outside the database and backups, owned by the process user, with mode 0600 and no links. Retain the same bytes across restarts and restores. A missing or different input blocks access. There is no automatic migration or key rotation.
+
+Account and bucket labels become separate provider-scoped aliases before storage. Shared balances retain one alias across slots. The stored price template uses the account alias. Replay uses authenticated, encrypted tie positions to preserve the selector’s ordering. Model, provider and unit names remain visible and must contain no private identifiers. Protect the database, including stable aliases, as private data. Readers need SELECT on `watch_alias_scope` as well as the report tables.
+
+Set `POOL_NAME` to the pool scope, `POOL_OWNER_FILE` to the private task identifier file, and `POOL_DATABASE_URL_FILE` to a private PostgreSQL URL file. Remote connections require `sslmode=verify-full`. Give the monitor a private writable directory for `POOL_WATCH_HEALTH`, the path of its alarm file. The identifier and database files and the JSON configuration must have no group or other permissions.
+
+```json
+{
+  "delivery": null,
+  "policy": {
+    "annualLimit": null,
+    "otherMonthlyUsd": 0,
+    "prices": [],
+    "weekStartsOn": 1,
+    "zone": "UTC"
+  }
+}
+```
+
+Weekdays start at zero for Sunday. Each price row has a `provider`, a `priceAsOf` timestamp in UTC milliseconds, `monthlyUsdPerAccount` and `fixedMonthlyUsd`. Prices older than 36 hours withhold totals. A quota plan can name a verified `equivalentAccount` as the template for additional subscriptions. A shared metered project uses zero per-key cost and projects usage from USD micros, counting the shared project once. Annualized usage assumes 52 weeks. Proposed additions are cumulative and never trigger notifications.
+
+Settings control the capacity reserve, failure threshold, and history retention. Defaults are 20%, 5% over a complete quarter hour and 36 days.
+
+## Private monitoring
+
+A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities)` inside the gateway’s generation-checked transaction each minute and at resets. Use the routing snapshot including outstanding reservations and settled project debits. Disabled or restricted models and inactive slots must be omitted from the available inventory. Only an authenticated administrator service should use `readStatus()` and `readProject({ teamSizes })` from `watch/queries`. Those reads use a private database connection and are unavailable over iii.
+
+The monitor writes only `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. An independent reader must alarm on failed delivery, an unhealthy reading, or a missing or stale file. Warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. Keep `delivery` set to `null`. The monitor records pending incident events and sends no notifications.
+
+Grant simulations compare holding and redeeming a banked offer. The tests use synthetic inventory and an injected redemption boundary. No live grant adapter or redemption function is registered.
 
 ## Functions
 
@@ -30,4 +61,8 @@ The forecast uses the higher observed consumption rate over 15 and 60 minutes an
 
 ## Permissions
 
-Agents can run a simulation. It has no access to stored readings.
+Agents can run a simulation. It has no access to stored readings. Only a scheduled tick can run the optional monitor.
+
+## PostgreSQL check
+
+Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_TEST_PORT` and `WATCH_TEST_PASSWORD` and the private alias inputs above set for an empty disposable PostgreSQL instance on a random loopback port. The check uses the postgres database and role, creates test tables, exercises concurrent claims, lease loss, private reads and crash recovery, and leaves teardown to the test environment.

@@ -1,0 +1,209 @@
+import { Clock, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+// Only the gateway writes these rows, in the transaction that checked its generation.
+// No iii function takes an inventory, a principal, or a credential.
+import { privateSql } from "iii-effect-adapters/private-sql";
+import { consistentBuckets, spendable } from "pool-routing";
+import type { Route, Snapshot } from "pool-routing";
+
+import { aliases, invalidHistory } from "./aliases.ts";
+import type { Aliases } from "./aliases.ts";
+import { RecordedMinute } from "./contracts.ts";
+import { WatchUnavailable } from "./failure.ts";
+import { ranks, withPosition } from "./reading-order.ts";
+
+export { initializeHistory as initialize } from "./aliases.ts";
+
+const serialize = Schema.encodeEffect(Schema.fromJsonString(RecordedMinute));
+const deserialize = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(RecordedMinute)
+);
+
+interface Capability {
+  readonly provider: string;
+  readonly account: string;
+  readonly status: string;
+}
+
+class TimestampConflict extends Schema.TaggedError<TimestampConflict>()(
+  "TimestampConflict",
+  {}
+) {}
+
+const insert = (
+  names: Aliases,
+  at: number,
+  payload: string,
+  order: readonly number[]
+) =>
+  Effect.gen(function* saveReading() {
+    const sql = yield* SqlClient.SqlClient;
+    const proof = names.order.seal(at, payload, order);
+    const inserted =
+      yield* sql`INSERT INTO watch_readings(at_ms, payload, proof) VALUES (${at}, ${payload}, ${proof})
+      ON CONFLICT (at_ms) DO NOTHING RETURNING 1`;
+    if (!inserted.length) {
+      const [prior] = yield* sql<{
+        proof: string;
+      }>`SELECT proof FROM watch_readings WHERE at_ms=${at} AND payload=${payload}`;
+      if (!prior) {
+        return yield* new TimestampConflict();
+      }
+      const previous = yield* Effect.try({
+        try: () => names.order.open(at, payload, prior.proof),
+        catch: invalidHistory,
+      });
+      if (JSON.stringify(previous) !== JSON.stringify(order)) {
+        return yield* new TimestampConflict();
+      }
+    }
+  });
+
+// Unknown or unsupported products must never look like disconnected inventory.
+export const capture = (
+  routes: readonly Route[],
+  snapshot: Snapshot,
+  capabilities: readonly Capability[]
+) =>
+  Effect.gen(function* recordMinute() {
+    const names = yield* aliases;
+    const at = yield* Clock.currentTimeMillis;
+    if (
+      routes.some(
+        (route) =>
+          route.provider === "pool" ||
+          !/^[a-zA-Z0-9._:-]{1,96}$/u.test(route.provider)
+      )
+    ) {
+      return yield* invalidHistory();
+    }
+    const available = routes.flatMap((route) => {
+      if (route.restriction !== null || route.inactive === true) {
+        return [];
+      }
+      const matching = capabilities.filter(
+        (c) => c.provider === route.provider && c.account === route.account
+      );
+      const [capability] = matching;
+      if (
+        matching.length !== 1 ||
+        !capability ||
+        (capability.status !== "connected" &&
+          capability.status !== "disconnected")
+      ) {
+        return [];
+      }
+      const connected = capability.status === "connected" && route.connected;
+      return [{ ...route, connected, healthy: connected && route.healthy }];
+    });
+    // Validate the complete accounting inventory before dropping inactive keys.
+    // Pending project charges stay in the snapshot even after a key retires.
+    const groups = Map.groupBy(routes, (route) => route.provider);
+    const inconsistent = new Set(
+      [...groups].flatMap(([provider, group]) =>
+        consistentBuckets(group) ? [] : [provider]
+      )
+    );
+    const settled: Snapshot = {
+      streams: [],
+      charges: snapshot.charges.filter((charge) => charge.settledAt !== null),
+    };
+    const payload = yield* serialize({
+      at,
+      routes: available.map((route) => {
+        const active = snapshot.streams.find(
+          (row) =>
+            row.provider === route.provider && row.account === route.account
+        );
+        return {
+          account: names.account(route.provider, route.account),
+          billing: route.billing,
+          connected: route.connected,
+          healthy:
+            !inconsistent.has(route.provider) &&
+            route.healthy &&
+            (active?.retryAt ?? 0) <= at,
+          maxStreams: route.maxStreams,
+          model: route.model,
+          observedAt: route.observedAt,
+          provider: route.provider,
+          streams: active?.count ?? 0,
+          windows: route.windows.map((w) => {
+            const remaining = spendable(route.provider, w, settled);
+            const sample = {
+              bucket: names.bucket(route.provider, w.bucket),
+              kind: w.kind,
+              limit: w.limit,
+              observedAt: w.observedAt,
+              periodMs: w.periodMs,
+              remaining,
+              reserved: remaining - spendable(route.provider, w, snapshot),
+              resetAt: w.resetAt,
+              shared: w.shared,
+              unit: w.unit,
+            };
+            const measured =
+              w.cadence === undefined
+                ? sample
+                : { ...sample, cadence: w.cadence };
+            return w.timeZone === undefined
+              ? measured
+              : { ...measured, timeZone: w.timeZone };
+          }),
+        };
+      }),
+    });
+    yield* insert(names, at, payload, ranks(available));
+  }).pipe(
+    privateSql,
+    Effect.mapError(
+      () => new WatchUnavailable({ message: "Quota capture unavailable" })
+    )
+  );
+
+/** A reset can fall between two regular samples. Preserve both sides of it. */
+export const readings = (from: number, through: number) =>
+  Effect.gen(function* readRange() {
+    const sql = yield* SqlClient.SqlClient;
+    const names = yield* aliases;
+    const rows = yield* sql<{
+      readonly at_ms: string | number;
+      readonly proof: string;
+      readonly payload: string;
+    }>`
+      SELECT at_ms, proof, payload FROM watch_readings
+      WHERE at_ms >= ${from} AND at_ms <= ${through} ORDER BY at_ms`;
+    return yield* Effect.all(
+      rows.map((row) =>
+        Effect.gen(function* verifyMinute() {
+          const at = Number(row.at_ms);
+          const order = yield* Effect.try({
+            try: () => names.order.open(at, row.payload, row.proof),
+            catch: invalidHistory,
+          });
+          if (!Number.isSafeInteger(at)) {
+            return yield* invalidHistory();
+          }
+          const sample = yield* deserialize(row.payload);
+          if (sample.at !== at || order.length !== sample.routes.length) {
+            return yield* invalidHistory();
+          }
+          for (const [index, route] of sample.routes.entries()) {
+            const rank = order[index];
+            if (rank === undefined || rank >= order.length) {
+              return yield* invalidHistory();
+            }
+            withPosition(route, rank);
+          }
+          return sample;
+        })
+      )
+    );
+  });
+
+export const expire = (before: number) =>
+  Effect.gen(function* expireBefore() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* aliases;
+    yield* sql`DELETE FROM watch_readings WHERE at_ms < ${before}`;
+  });

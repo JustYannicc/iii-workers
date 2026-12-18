@@ -4,6 +4,7 @@ import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { runwayLive } from "./functions.ts";
+import { monitoring } from "./runtime.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -13,4 +14,10 @@ const worker = layer({
   version: manifest.version,
 });
 
-runMain(serve(runwayLive).pipe(Layer.provide(worker)));
+const config = process.env.POOL_WATCH_CONFIG_FILE;
+runMain(
+  Layer.merge(
+    serve(runwayLive),
+    config === undefined ? Layer.empty : monitoring(config)
+  ).pipe(Layer.provide(worker))
+);

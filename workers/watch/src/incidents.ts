@@ -155,7 +155,7 @@ const writeIncidentEvent = (input: {
       details: input.details,
       eventId: id,
       incidentId: input.incidentId,
-      key: input.key,
+      key: input.kind === "disconnected" ? "" : input.key,
       kind: input.kind,
       openedAt: input.openedAt,
       provider: input.provider,
@@ -242,7 +242,9 @@ const processActiveSignal = (signal: Signal, at: number) =>
 const recordHealthyMinute = (
   provider: string,
   at: number,
-  activeSignals: readonly Signal[]
+  activeSignals: readonly Signal[],
+  paused: ReadonlySet<string>,
+  connected: ReadonlySet<string> | undefined
 ) =>
   Effect.gen(function* recordKnownHealth() {
     const sql = yield* SqlClient.SqlClient;
@@ -254,7 +256,10 @@ const recordHealthyMinute = (
       SignalState
     );
     for (const state of tracked) {
-      if (knownKeys.has(`${state.kind}\u0000${state.signal_key}`)) {
+      if (
+        paused.has(state.kind) ||
+        knownKeys.has(`${state.kind}\u0000${state.signal_key}`)
+      ) {
         continue;
       }
       yield* sql`UPDATE watch_signal_state SET last_at = ${at}, active_streak = 0
@@ -265,7 +270,13 @@ const recordHealthyMinute = (
       IncidentRow
     );
     for (const incident of open) {
-      if (knownKeys.has(`${incident.kind}\u0000${incident.signal_key}`)) {
+      if (
+        (incident.kind === "disconnected" &&
+          connected !== undefined &&
+          !connected.has(incident.signal_key)) ||
+        paused.has(incident.kind) ||
+        knownKeys.has(`${incident.kind}\u0000${incident.signal_key}`)
+      ) {
         continue;
       }
       const healthy = incident.healthy_samples + 1;
@@ -297,7 +308,9 @@ const processProvider = (
   provider: string,
   at: number,
   signals: readonly Signal[],
-  unknown: boolean
+  unknown: boolean,
+  paused: ReadonlySet<string>,
+  connected: ReadonlySet<string> | undefined
 ) =>
   Effect.gen(function* processProviderSample() {
     const sql = yield* SqlClient.SqlClient;
@@ -316,7 +329,7 @@ const processProvider = (
     if (unknown) {
       return;
     }
-    yield* recordHealthyMinute(provider, at, signals);
+    yield* recordHealthyMinute(provider, at, signals, paused, connected);
   });
 
 /**
@@ -330,6 +343,10 @@ export const evaluate = (input: {
   /** Providers with a current inventory reading, including those with no active incident. */
   readonly observedProviders: readonly string[];
   readonly signals: readonly Signal[];
+  /** Missing evidence for one kind must not hide unrelated recoveries. */
+  /** When observing inventory, only confirmed connections can clear a disconnect. */
+  readonly connected?: ReadonlySet<string>;
+  readonly paused?: ReadonlyMap<string, ReadonlySet<string>>;
 }) =>
   Effect.gen(function* evaluateSignals() {
     const unique = new Map<string, Signal>();
@@ -362,7 +379,9 @@ export const evaluate = (input: {
         provider,
         input.at,
         signals,
-        unknownProviders.has(provider)
+        unknownProviders.has(provider),
+        input.paused?.get(provider) ?? new Set<string>(),
+        input.connected
       );
     }
     return yield* openIncidents;

@@ -217,6 +217,32 @@ test("the count of what waits for the person leaves out what the list denies, in
   assert.equal(unclassifiedCount(known({ registry: undefined })), 0);
 });
 
+test("agents may read Watch runway estimates but cannot run the scheduled monitor", () => {
+  const registry = registryOf(
+    fn("watch::sample", "watch"),
+    fn("watch::runway", "watch", { readOnly: true })
+  );
+  for (const mode of ["list", "default_deny"] as const) {
+    const policy = known({
+      mode,
+      reads: ["watch::sample"],
+      registry,
+      reviewedWorkers: ["watch"],
+    });
+    for (const namespace of [undefined, "default", "other"]) {
+      assert.deepEqual(
+        decide(policy, { functionId: "watch::sample", namespace }),
+        {
+          basis: "list",
+          decision: "deny",
+          matched: "watch::sample",
+        }
+      );
+    }
+    assert.equal(at(policy, "watch::runway").decision, "continue");
+  }
+});
+
 test("the guard's own writes are refused in every mode, whatever deny a deployment stored", () => {
   for (const mode of ["list", "default_deny"] as const) {
     for (const id of [

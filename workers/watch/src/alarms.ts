@@ -1,0 +1,177 @@
+import { randomUUID } from "node:crypto";
+import { rename, rm, writeFile } from "node:fs/promises";
+
+import { Effect } from "effect";
+
+import { WatchUnavailable } from "./failure.ts";
+import type { Signal } from "./incidents.ts";
+import type { Projection, Status } from "./report.ts";
+
+interface Flags {
+  readonly checkedAt: number;
+  readonly healthy: boolean;
+  readonly deliveryFailed: boolean;
+}
+
+// Each task has a private directory. A reader sees an entire previous or new
+// heartbeat, and is responsible for alarming independently on an old one.
+export const heartbeat = (file: string, flags: Flags) =>
+  Effect.tryPromise({
+    try: async () => {
+      const pending = `${file}.${randomUUID()}`;
+      try {
+        await writeFile(
+          pending,
+          JSON.stringify({
+            checkedAt: flags.checkedAt,
+            healthy: flags.healthy,
+            deliveryFailed: flags.deliveryFailed,
+          }),
+          { flag: "wx", mode: 0o600 }
+        );
+        await rename(pending, file);
+      } finally {
+        await rm(pending, { force: true });
+      }
+    },
+    catch: () =>
+      new WatchUnavailable({ message: "Cannot publish worker health" }),
+  });
+
+interface Signals {
+  readonly status: Status;
+  readonly projection: Projection;
+  readonly breaches: ReadonlySet<string>;
+  readonly failures: ReadonlyMap<string, boolean> | null;
+  readonly annualLimit: number | null;
+  readonly missing: boolean;
+}
+
+const when = (at: number | null) =>
+  at === null || Math.abs(at) > 8_640_000_000_000_000
+    ? "unknown"
+    : new Date(at).toISOString();
+const count = (n: number | null | undefined) =>
+  n === null || n === undefined ? "unknown" : String(n);
+
+const poolAlerts = (
+  annual: number | null,
+  limit: number | null,
+  missing: boolean,
+  asOf: number | null
+): Signal[] => {
+  const signals: Signal[] = [];
+  if (missing) {
+    signals.push({
+      provider: "pool",
+      kind: "heartbeat",
+      severity: "critical",
+      details: `No recent provider inventory. Last sample ${when(asOf)}.`,
+    });
+  }
+  if (annual !== null && limit !== null && annual > limit) {
+    signals.push({
+      provider: "pool",
+      kind: "budget",
+      severity: "warning",
+      details: `Projected annual spend USD ${annual.toFixed(2)} exceeds USD ${limit.toFixed(2)}.`,
+    });
+  }
+  return signals;
+};
+
+export const pausedRecoveries = ({
+  status,
+  projection,
+  failures,
+  annualLimit,
+}: Signals) => {
+  const paused = new Map<string, ReadonlySet<string>>();
+  const [current] = projection.stages;
+  if (
+    annualLimit === null ||
+    current === undefined ||
+    current.annualUsd === null
+  ) {
+    paused.set("pool", new Set(["budget"]));
+  }
+  for (const row of status.providers) {
+    const kinds = new Set<string>();
+    if (failures === null || !failures.has(row.provider)) {
+      kinds.add("failures");
+    }
+    if (row.state === "learning" || row.state === "disconnected") {
+      kinds.add("capacity");
+    }
+    if (
+      current?.providers.some(
+        (p) => p.provider === row.provider && p.quality === "ready"
+      ) !== true
+    ) {
+      kinds.add("reserve");
+    }
+    paused.set(row.provider, kinds);
+  }
+  return paused;
+};
+
+export const alerts = ({
+  status,
+  projection,
+  breaches,
+  failures,
+  annualLimit,
+  missing,
+}: Signals): readonly Signal[] => {
+  const signals: Signal[] = [];
+  // Only the current enrollment may page. Later stages are what-if scenarios.
+  const [current] = projection.stages;
+  signals.push(
+    ...poolAlerts(current?.annualUsd ?? null, annualLimit, missing, status.asOf)
+  );
+  for (const p of status.providers) {
+    const { provider } = p;
+    const plan = current?.providers.find((row) => row.provider === provider);
+    const common = { provider, severity: "warning" } as const;
+    if (p.state === "stale") {
+      signals.push({
+        ...common,
+        kind: "unknown",
+        state: "unknown",
+        details: "Incomplete evidence.",
+      });
+    }
+    if (p.state === "stale") {
+      signals.push({
+        ...common,
+        kind: "readings",
+        severity: "critical",
+        details: "Quota readings are stale. Check the provider connection.",
+      });
+    }
+    if (p.state === "low" || p.state === "exhausted") {
+      signals.push({
+        ...common,
+        kind: "capacity",
+        severity: p.state === "exhausted" ? "critical" : "warning",
+        details: `Exhaustion ${when(p.exhaustionAt)}. Next reset ${when(p.nextResetAt)}. Shortfall ${count(p.deficit)} ${p.unit ?? "units"}. Additional accounts ${count(plan?.additional)}.`,
+      });
+    }
+    if (failures?.get(provider) === true) {
+      signals.push({
+        ...common,
+        kind: "failures",
+        details:
+          "The provider failure rate exceeded its threshold during a complete 15-minute interval.",
+      });
+    }
+    if (breaches.has(provider) && plan?.quality === "ready") {
+      signals.push({
+        ...common,
+        kind: "reserve",
+        details: `Repeated or projected reserve breach. Limiting interval ${when(plan.bindingAt)}. Additional accounts ${count(plan.additional)}. Incremental monthly USD ${count(plan.monthlyUsd)}.`,
+      });
+    }
+  }
+  return signals;
+};

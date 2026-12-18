@@ -1,0 +1,209 @@
+import { Clock, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { EvlogLogger } from "iii-effect";
+import { check, fenced } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
+import { privateSql } from "iii-effect-adapters/private-sql";
+import { schedule } from "iii-effect-adapters/schedule";
+import { operations } from "ledger/queries";
+
+import { alerts, heartbeat, pausedRecoveries } from "./alarms.ts";
+import { aliases } from "./aliases.ts";
+import { expire } from "./collector.ts";
+import { evaluate, initialize } from "./incidents.ts";
+import type { Signal } from "./incidents.ts";
+import { initializePolicy, savePolicy } from "./policy.ts";
+import type { PolicyValues } from "./policy.ts";
+import { latest, plan } from "./queries.ts";
+import { settings } from "./settings.ts";
+
+const minute = 60_000;
+const day = 1440 * minute;
+const quarter = 15 * minute;
+export interface Monitor {
+  readonly token: Generation;
+  readonly policy: Omit<PolicyValues, "reserve" | "failureRate">;
+  readonly healthFile: string;
+  readonly delivery: null;
+}
+
+export const setup = (config: Monitor) =>
+  fenced(
+    config.token,
+    Effect.gen(function* createTables() {
+      yield* aliases;
+      yield* initialize;
+      yield* initializePolicy;
+    })
+  );
+
+const failuresAt = (now: number, threshold: number) =>
+  Effect.gen(function* failures() {
+    const to = Math.floor(now / quarter) * quarter;
+    const rows = yield* operations({ from: to - quarter, to });
+    return new Map(
+      rows
+        .filter((row) => row.requests > 0)
+        .map(
+          (row) =>
+            [row.provider, row.failures > threshold * row.requests] as const
+        )
+    );
+  });
+
+// Missed captures still advance the heartbeat alarm. A second tick observing
+// the same capture must never advance warning or recovery streaks.
+const advanceCapture = (at: number) =>
+  Effect.gen(function* recordCapture() {
+    const sql = yield* SqlClient.SqlClient;
+    const advanced =
+      yield* sql`INSERT INTO watch_evaluation_clock (provider,at_ms) VALUES ('/capture',${at})
+      ON CONFLICT (provider) DO UPDATE SET at_ms = excluded.at_ms
+      WHERE excluded.at_ms > watch_evaluation_clock.at_ms RETURNING at_ms`;
+    return advanced.length > 0;
+  });
+
+const outstandingFailure = Effect.gen(function* deliveryAlarm() {
+  const sql = yield* SqlClient.SqlClient;
+  const failed =
+    yield* sql`SELECT 1 FROM watch_outbox WHERE status <> 'sent' AND failed_at IS NOT NULL LIMIT 1`;
+  return failed.length > 0;
+});
+
+const emptyPlan = {
+  projection: { asOf: null, enrolled: null, stages: [] },
+  breaches: new Set<string>(),
+};
+
+export const checkMinute = (config: Monitor) =>
+  Effect.gen(function* checkReadings() {
+    const log = yield* EvlogLogger;
+    const { token, healthFile } = config;
+    const names = yield* aliases;
+    const { reserve, failureRate, retentionDays } = yield* settings.get;
+    const now = yield* Clock.currentTimeMillis;
+    const at = Math.floor(now / minute) * minute;
+    const policy = { ...config.policy, reserve, failureRate };
+    yield* fenced(token, savePolicy(policy));
+    const { status, routes } = yield* latest;
+    const missing =
+      status.providers.length === 0 ||
+      status.asOf === null ||
+      now - status.asOf >= 2 * minute;
+    const healthy =
+      !missing &&
+      !status.providers.some(
+        (p) =>
+          p.state === "exhausted" ||
+          p.state === "disconnected" ||
+          p.state === "stale"
+      );
+    const deliveryFailed = yield* outstandingFailure;
+    yield* check(token).pipe(
+      Effect.andThen(
+        heartbeat(healthFile, { checkedAt: now, healthy, deliveryFailed })
+      )
+    );
+
+    const failures = yield* failuresAt(now, failureRate).pipe(
+      Effect.orElseSucceed(() => null)
+    );
+    const forecast = yield* plan({ teamSizes: [] }).pipe(
+      Effect.orElseSucceed(() => emptyPlan)
+    );
+    const evidence = {
+      status,
+      ...forecast,
+      failures,
+      missing,
+      annualLimit: policy.annualLimit,
+    };
+    const signals: Signal[] = [...alerts(evidence)];
+    const connected = new Set<string>();
+    for (const group of Map.groupBy(routes, (r) =>
+      JSON.stringify([r.provider, r.account])
+    ).values()) {
+      const [first] = group;
+      if (
+        !first ||
+        missing ||
+        group.some(
+          (r) => r.observedAt > now || now - r.observedAt >= 2 * minute
+        )
+      ) {
+        continue;
+      }
+      const key = names.incident(first.provider, first.account);
+      if (group.some((r) => r.connected)) {
+        connected.add(key);
+      } else {
+        signals.push({
+          provider: first.provider,
+          kind: "disconnected",
+          key,
+          severity: "critical",
+          details: "Check the account connection in Models.",
+        });
+      }
+    }
+    const observedProviders = [
+      "pool",
+      ...status.providers.map((p) => p.provider),
+    ];
+    const incidents = yield* fenced(
+      token,
+      Effect.gen(function* recordObservations() {
+        yield* aliases;
+        if (missing || status.asOf === null) {
+          return yield* evaluate({
+            at,
+            signals: signals.filter((signal) => signal.kind === "heartbeat"),
+            observedProviders: ["pool"],
+            paused: new Map([["pool", new Set(["budget"])]]),
+            connected,
+          });
+        }
+        if (!(yield* advanceCapture(status.asOf))) {
+          return status.incidents;
+        }
+        return yield* evaluate({
+          connected,
+          at,
+          signals,
+          observedProviders,
+          paused: pausedRecoveries(evidence),
+        });
+      })
+    );
+    log.set({
+      watch: {
+        healthy,
+        open: incidents.length,
+        providers: status.providers.length,
+        planningAvailable: forecast !== emptyPlan,
+      },
+    });
+    yield* fenced(token, expire(now - retentionDays * day));
+  });
+
+class CheckFailed extends Schema.TaggedError<CheckFailed>()(
+  "CheckFailed",
+  {}
+) {}
+export const monitor = (config: Monitor) =>
+  schedule(
+    {
+      id: "watch::sample",
+      cron: "15 * * * * *",
+      manual: "refuse",
+      overlap: "skip",
+      error: CheckFailed,
+      description:
+        "Evaluate private quota readings, publish health and record incidents.",
+    },
+    () =>
+      checkMinute(config).pipe(
+        privateSql,
+        Effect.catchCause(() => Effect.fail(new CheckFailed()))
+      )
+  ).layer;

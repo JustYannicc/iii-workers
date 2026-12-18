@@ -227,3 +227,63 @@ test("a dead opening delivery blocks recovery updates and appears in failure ins
   assert.equal(result.failed.length, 1);
   assert.equal(result.failed[0]?.failure, "permanent");
 });
+
+test("missing planning evidence pauses reserve recovery without suppressing restored connections", async () => {
+  const { run } = harness();
+  const open = await run(
+    Effect.gen(function* recoverIndependently() {
+      yield* initialize;
+      const signals = ["reserve", "disconnected"].map((kind) => ({
+        ...warning,
+        severity: "critical" as const,
+        kind,
+      }));
+      yield* inTransaction(evaluate({ at, observedProviders, signals }));
+      const paused = new Map([["alpha", new Set(["reserve"])]]);
+      for (let tick = 1; tick <= 3; tick += 1) {
+        yield* inTransaction(
+          evaluate({
+            at: at + tick * 60_000,
+            observedProviders,
+            paused,
+            signals: [],
+          })
+        );
+      }
+      return yield* openIncidents;
+    })
+  );
+  assert.deepEqual(
+    open.map((incident) => incident.kind),
+    ["reserve"]
+  );
+});
+
+test("only the matching connection can clear a disconnected account", async () => {
+  const { run } = harness();
+  await run(
+    Effect.gen(function* recoverAccount() {
+      yield* initialize;
+      const signal = {
+        ...warning,
+        kind: "disconnected",
+        severity: "critical" as const,
+        key: "opaque",
+      };
+      yield* inTransaction(
+        evaluate({ at, observedProviders, signals: [signal] })
+      );
+      for (let tick = 1; tick <= 6; tick += 1) {
+        const open = yield* inTransaction(
+          evaluate({
+            at: at + tick * 60_000,
+            observedProviders,
+            signals: [],
+            connected: new Set([tick <= 3 ? "different" : "opaque"]),
+          })
+        );
+        assert.equal(open.length, tick < 6 ? 1 : 0);
+      }
+    })
+  );
+});
