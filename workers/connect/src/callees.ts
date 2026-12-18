@@ -216,3 +216,36 @@ export const browserStop = defineFunction({
   input: Schema.Struct({ session_id: Schema.String }),
   output: Schema.Struct({ ok: Schema.Boolean }),
 });
+
+/**
+ * iii's stock browser: whether it would open a tab with this `allow` for the caller, opening
+ * none. `exception_tabs: 1` says the browser has excepted tabs that `sessions::stop` closes; a
+ * browser without this function, or that does not say so, has not.
+ */
+export const browserCanStart = defineFunction({
+  description: "Whether iii's browser would open a tab with this allow.",
+  id: "browser::sessions::can-start",
+  input: Schema.Struct({ allow: Schema.Array(Schema.String) }),
+  output: Schema.Struct({
+    exception_tabs: Schema.optionalKey(Schema.Int),
+    granted: Schema.Boolean,
+  }),
+});
+
+/** iii's stock browser: its open tabs, as far as connect reads them. */
+export const browserSessions = defineFunction({
+  description: "Lists iii's browser's tabs.",
+  id: "browser::sessions::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    sessions: Schema.Array(
+      Schema.Struct({
+        host_exception: Schema.optionalKey(Schema.Boolean),
+        host_exception_starter: Schema.optionalKey(
+          Schema.NullOr(Schema.String)
+        ),
+        session_id: Schema.String,
+      })
+    ),
+  }),
+});

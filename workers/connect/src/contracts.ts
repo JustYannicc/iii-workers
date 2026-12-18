@@ -1942,13 +1942,16 @@ export const webContinueFn = defineFunction({
 export const NotHere = Schema.Literals([
   "not_oauth",
   "no_pkce",
+  "not_configured",
   "no_browser",
+  "unsupported",
   "not_allowed",
+  "unknown",
   "moved",
   "other",
 ]).annotate({
   description:
-    "not_oauth: the service does not sign in through a consent page that comes back to connect (a key, a code, a site's own pages); no_pkce: the service does not say it checks the PKCE verifier (its description's auth.checks_pkce is false); no_browser: iii's browser does not run; not_allowed: iii's browser refused the tab, as when its operator has not listed connect's path for it; moved: a service the sign-in asks for moved and the person confirms that on connect's own page; other: it cannot start here now.",
+    "not_oauth: the service does not sign in through a consent page that comes back to connect (a key, a code, a site's own pages); no_pkce: the service does not say it checks the PKCE verifier (its description's auth.checks_pkce is false); not_configured: connect's public_url is not an https address it can send the service back to; no_browser: iii's browser does not run; unsupported: iii's browser has no sign-in tabs that connect can close; not_allowed: iii's browser would not open one for connect, as when its operator has not listed connect's path for it; unknown: iii's browser did not say; moved: a service the sign-in asks for moved and the person confirms that on connect's own page; other: it cannot start here now.",
 });
 
 /**
@@ -1958,7 +1961,7 @@ export const NotHere = Schema.Literals([
 export const canSignInHereFn = defineFunction({
   callers: "app",
   description:
-    "Whether a service's sign-in can open in iii's browser from connect's page: it signs in through a consent page and iii's browser runs. If not, why, in connect's words. Changes nothing. For connect's own page.",
+    "Whether a service's sign-in can open in iii's browser from connect's page: it signs in through a consent page, connect's public_url is https, and iii's browser says it would open a sign-in tab for connect's path. If not, why, in connect's words. Changes nothing. For connect's own page.",
   error: UnknownService,
   id: "connect::accounts::can-sign-in-here",
   input: Schema.Struct({ service: ServiceId }),
@@ -2010,18 +2013,18 @@ export const signInHereFn = defineFunction({
       account: AccountLabel,
       expires_at: Schema.String.annotate({
         description:
-          "When the sign-in runs out (ISO 8601): the tab closes then and the sign-in is forgotten.",
+          "When the sign-in runs out (ISO 8601): the tab closes then and the sign-in is forgotten. A connect that restarts forgets it at once.",
       }),
-      state: Schema.Literal("opened"),
+      outcome: Schema.Literal("opened"),
       tab: Schema.String.annotate({
         description: "iii's browser's tab, which the page opens.",
       }),
     }),
     Schema.Struct({
+      outcome: Schema.Literal("elsewhere"),
       reason: SaidReason.annotate({
         description: "Why not here, in connect's words.",
       }),
-      state: Schema.Literal("elsewhere"),
       why: NotHere,
     }),
   ]),

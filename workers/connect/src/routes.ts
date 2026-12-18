@@ -54,9 +54,10 @@ import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
+import { say } from "./said.ts";
 import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
-import { SignInTabs } from "./sign-in-here.ts";
+import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite, placeOf } from "./sites.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
@@ -475,35 +476,56 @@ export const startPageLive = implement(startPage, (request) =>
   })
 );
 
-export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
-  Effect.gen(function* callbackPageHandler() {
-    // Only through the http worker: called as a plain function, the headers mean nothing.
-    const refused = yield* notThroughHttp;
-    if (Option.isSome(refused)) {
-      return refused.value;
-    }
-    const log = yield* EvlogLogger;
-    const base = yield* publicUrl;
-    const finished = yield* (yield* SignIns)
-      .finish(query_params)
-      .pipe(Effect.result);
-    // A sign-in started in iii's browser ends here either way: its tab closes once this page shows.
-    yield* (yield* SignInTabs).release(query_params.state);
-    if (finished._tag === "Failure") {
-      // The reason is written for the person and may name them; the log gets the kind only.
-      log.set({ connect: { refused: finished.failure.kind } });
-      return pages.failedPage(base, 400, finished.failure.reason);
-    }
-    const { record, service, withheld } = finished.success;
-    yield* deliverAll().pipe(Effect.ignore);
-    log.set({ connect: { account: record.account, service: service.id } });
-    return pages.connectedPage(
-      base,
-      suiteName(service),
-      yield* publicAccount(record),
-      withheld
-    );
-  })
+export const callbackPageLive = implement(
+  callbackPage,
+  ({ headers, query_params }) =>
+    Effect.gen(function* callbackPageHandler() {
+      // Only through the http worker: called as a plain function, the headers mean nothing.
+      const refused = yield* notThroughHttp;
+      if (Option.isSome(refused)) {
+        return refused.value;
+      }
+      const log = yield* EvlogLogger;
+      const base = yield* publicUrl;
+      // A sign-in started in iii's browser finishes only from the tab connect opened for it; a
+      // callback from anywhere else leaves the sign-in waiting for its own.
+      if (!(yield* fromItsTab(query_params.state, headers))) {
+        log.set({ connect: { refused: "not_its_tab" } });
+        return pages.failedPage(
+          base,
+          403,
+          say("sign-in-here.why.not-its-tab").text
+        );
+      }
+      const finished = yield* (yield* SignIns)
+        .finish(query_params)
+        .pipe(Effect.result);
+      // A sign-in started in iii's browser ends here either way: its tab closes once this page shows.
+      yield* (yield* SignInTabs).release(query_params.state);
+      if (finished._tag === "Failure") {
+        // The reason is written for the person and may name them; the log gets the kind only.
+        log.set({ connect: { refused: finished.failure.kind } });
+        return pages.failedPage(base, 400, finished.failure.reason);
+      }
+      // The same address again (a reload): it already finished, and nothing is done twice.
+      if (finished.success.again === true) {
+        log.set({ connect: { again: true } });
+        return pages.donePage(
+          base,
+          "Already connected",
+          say("sign-in-here.already-finished").text
+        );
+      }
+      const { record, service, withheld } = finished.success;
+      yield* deliverAll().pipe(Effect.ignore);
+      log.set({ connect: { account: record.account, service: service.id } });
+      return pages.connectedPage(
+        base,
+        suiteName(service),
+        yield* publicAccount(record),
+        withheld
+      );
+    })
 );
 
 // Linking writes an account, so only this page's own form may ask for it, posted from its own

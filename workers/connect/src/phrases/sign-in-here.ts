@@ -6,10 +6,20 @@ export const signInHerePhrases = {
     "This service is not signed in through a consent page.",
   "sign-in-here.why.no-pkce":
     "This service does not say it protects its sign-in code with PKCE, so the sign-in opens in a new tab.",
+  "sign-in-here.why.not-configured":
+    "connect's public address is not an https address the service can send you back to, so the sign-in opens in a new tab.",
+  "sign-in-here.why.unsupported":
+    "iii's browser has no sign-in tabs connect can close, so the sign-in opens in a new tab.",
+  "sign-in-here.why.unknown":
+    "iii's browser did not say whether it can open the sign-in, so it opens in a new tab.",
+  "sign-in-here.why.not-its-tab":
+    "This sign-in finishes only in the tab connect opened for it in iii's browser. Nothing was changed.",
+  "sign-in-here.already-finished":
+    "This sign-in already finished. Close this tab: the accounts page shows the account.",
   "sign-in-here.why.no-browser":
     "iii's browser is not running, so the sign-in opens in a new tab.",
   "sign-in-here.why.not-allowed":
-    "iii's browser did not open the sign-in, so it opens in a new tab. Its operator may not have allowed connect's sign-in path there.",
+    "iii's browser would not open the sign-in for connect, so it opens in a new tab. Its operator may not have allowed connect's sign-in path there.",
   "sign-in-here.why.moved":
     "A service this sign-in asks for has moved, so the sign-in opens in a new tab to confirm it.",
   "sign-in-here.why.other":

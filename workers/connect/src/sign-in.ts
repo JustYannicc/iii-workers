@@ -70,6 +70,8 @@ export interface Finished {
   readonly record: AccountRecord;
   /** Services the person asked for but did not grant what they need. */
   readonly withheld: readonly string[];
+  /** The sign-in had already finished: this is its result again, and nothing was done now. */
+  readonly again?: true;
 }
 
 const union = (lists: readonly (readonly string[])[]): string[] => [
@@ -116,7 +118,12 @@ export interface SignInsShape {
     account: string,
     turnOn?: readonly string[],
     site?: string,
-    named?: boolean
+    named?: boolean,
+    /**
+     * The address the service sends the person back to, checked by the caller once and used for
+     * everything else it does with the sign-in. Left out, connect's public address now.
+     */
+    base?: string
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Forget a sign-in that was started and will not be finished: its consent page never opened. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -182,7 +189,8 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
         account: string,
         turnOn?: readonly string[],
         site?: string,
-        givenNamed?: boolean
+        givenNamed?: boolean,
+        base?: string
       ) {
         const named = givenNamed === true;
         if (!isOAuth(given)) {
@@ -228,7 +236,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
         const scopes = union(asked.map((member) => member.auth.scopes));
         const { app_name: appName, sign_in_minutes: minutes } =
           yield* settings.get;
-        const redirectUri = `${yield* publicUrl}/connect/callback`;
+        const redirectUri = `${base ?? (yield* publicUrl)}/connect/callback`;
         const state = oauth4webapi.generateRandomState();
         const verifier = oauth4webapi.generateRandomCodeVerifier();
         const { clientId, url } = yield* oauth
@@ -295,7 +303,8 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           const state = params.state ?? "";
           const before = finished.get(state);
           if (before !== undefined) {
-            return before.result;
+            const again: Finished = { ...before.result, again: true };
+            return again;
           }
           const attempt = attempts.get(state);
           // One use: whatever happens next, this link cannot finish a sign-in again.
