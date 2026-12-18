@@ -3,7 +3,7 @@
 // never has its words reused, and a reason stored as free text before phrases is never read back.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit, Schema, Struct } from "effect";
 import { call } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
@@ -155,11 +155,14 @@ test("a legacy record's prose is never shown, nor carried on when the account is
       const { record } = yield* connect(provider, "main");
       yield* services.set("tasks", provider.service);
       yield* needsSignIn(record, "Tasks", say("said.generic"));
-      // The record as connect wrote it before phrases: its reasons free text.
+      // The record as connect wrote it before phrases: its reasons free text, no phrase beside them.
       const key = "tasks:main";
-      const stored = Schema.decodeUnknownSync(
-        Schema.Record(Schema.String, Schema.Unknown)
-      )(yield* call(stateGet, { key, scope: "connect.accounts" }));
+      const stored = Struct.omit(
+        Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(
+          yield* call(stateGet, { key, scope: "connect.accounts" })
+        ),
+        ["last_error_said", "reason_said"]
+      );
       yield* call(stateSet, {
         key,
         scope: "connect.accounts",
@@ -196,11 +199,12 @@ test("a legacy record's prose is never shown, nor carried on when the account is
     renamed?.message.endsWith("unknown earlier failure"),
     renamed?.message
   );
-  // What the rename wrote back is the phrase, not the prose it read.
+  // What the rename wrote back is the phrase and its sentence, not the prose it read.
   assert.deepEqual(
-    Schema.decodeUnknownSync(Schema.Struct({ reason: Schema.Unknown }))(moved)
-      .reason,
-    EARLIER
+    Schema.decodeUnknownSync(
+      Schema.Struct({ reason: Schema.Unknown, reason_said: Schema.Unknown })
+    )(moved),
+    { reason: "unknown earlier failure", reason_said: EARLIER }
   );
   for (const text of [JSON.stringify(moved), JSON.stringify(world.events)]) {
     assert.equal(text.includes("739201"), false, text);
@@ -221,18 +225,22 @@ test("a stored phrase naming something never registered says no name, in get, li
       const stored = Schema.decodeUnknownSync(
         Schema.Record(Schema.String, Schema.Unknown)
       )(yield* call(stateGet, { key, scope: "connect.accounts" }));
-      // Written into connect's state by something other than connect: a fitting phrase whose name
-      // argument is text, and one naming an id nothing is registered under.
+      // Written into connect's state by something other than connect, beside the sentences connect
+      // wrote: a phrase whose name argument is text, which does not fit connect's table, and one
+      // naming an id nothing is registered under.
       yield* call(stateSet, {
         key,
         scope: "connect.accounts",
         value: {
           ...stored,
-          last_error: {
+          last_error_said: {
             args: { service: "approval-code-739201" },
             id: "service-owners.named",
           },
-          reason: { args: { service: PLANTED }, id: "service-owners.named" },
+          reason_said: {
+            args: { service: PLANTED },
+            id: "service-owners.named",
+          },
         },
       });
       const shown = yield* getAccountLive.handler({
@@ -251,7 +259,8 @@ test("a stored phrase naming something never registered says no name, in get, li
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { listed, shown } = exit.value;
-  assert.equal(shown.reason, GENERIC);
+  // A stored phrase that does not fit is a reason connect cannot vouch for: one fixed phrase.
+  assert.equal(shown.reason, "unknown earlier failure");
   assert.equal(shown.last_error, "a service");
   for (const text of [
     JSON.stringify(shown),
