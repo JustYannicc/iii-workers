@@ -32,6 +32,8 @@ import {
   updateAccount,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
+import { DeviceGrants } from "./amazon-identity.ts";
+import type { DeviceFacts } from "./amazon-identity.ts";
 import { Amazon, profileOf } from "./amazon.ts";
 import {
   amazonDomain,
@@ -91,9 +93,6 @@ const askedBy = (member: Service): readonly string[] =>
   member.auth.type === "oauth2" || member.auth.type === "aws_identity_center"
     ? member.auth.scopes
     : [];
-
-/** The facts of the device an Amazon device sign-in registered as. */
-export type DeviceFacts = NonNullable<Grant["device"]>;
 
 // The store's own message is iii's secrets worker's text, so only the fact is said.
 const unavailable = (service: string) => () =>
@@ -183,7 +182,7 @@ export class Credentials extends Context.Service<
   CredentialsShape
 >()("connect/Credentials") {}
 
-export const credentialsLive: Layer.Layer<
+const credentialsOnly: Layer.Layer<
   Credentials,
   never,
   OAuth | TokenStore | IdentityCenter | Amazon
@@ -594,8 +593,10 @@ export const credentialsLive: Layer.Layer<
           say("credentials.issuer-moved-detail")
         );
       }
-      const { client_id: clientId } = current.value;
-      if (clientId === undefined) {
+      // An Amazon device's client is the hex of its serial and type, which only its grant keeps
+      // (amazon-identity.ts): it is read from there, below.
+      const amazonDevice = isAmazon(service);
+      if (current.value.client_id === undefined && !amazonDevice) {
         return yield* fail(say("credentials.nothing-to-renew"));
       }
 
@@ -633,6 +634,12 @@ export const credentialsLive: Layer.Layer<
           : Option.some(pending);
       if (Option.isNone(grant)) {
         return yield* fail(say("credentials.no-sign-in"));
+      }
+      const clientId = amazonDevice
+        ? (grant.value.client_id ?? current.value.client_id)
+        : current.value.client_id;
+      if (clientId === undefined) {
+        return yield* fail(say("credentials.nothing-to-renew"));
       }
       // Someone renewed it while this call waited for its turn, or the store was edited.
       if (yield* usable(grant.value, rejected)) {
@@ -945,3 +952,19 @@ export const credentialsLive: Layer.Layer<
     });
   })
 );
+
+/** The device facts an account's grant keeps, as accounts.ts reads them to move them out of a record. */
+const deviceGrants = Layer.effect(
+  DeviceGrants,
+  Effect.gen(function* deviceGrants() {
+    const { device } = yield* Credentials;
+    return DeviceGrants.of({ facts: device });
+  })
+);
+
+/** Connect's credentials, and the device facts read from them. */
+export const credentialsLive: Layer.Layer<
+  Credentials | DeviceGrants,
+  never,
+  OAuth | TokenStore | IdentityCenter | Amazon
+> = deviceGrants.pipe(Layer.provideMerge(credentialsOnly));

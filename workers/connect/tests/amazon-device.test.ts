@@ -7,13 +7,11 @@ import { createHash } from "node:crypto";
 
 import { Effect, Exit, Option, Redacted } from "effect";
 import { createLogger } from "evlog";
-import { CurrentInvocation, EvlogLogger, serve } from "iii-effect";
+import { EvlogLogger, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { accountDeviceLive } from "../src/account-device.ts";
 import { storedAccount, updateAccount } from "../src/accounts.ts";
-import { AmazonSignIns } from "../src/amazon-sign-in.ts";
-import type { AmazonState } from "../src/amazon-sign-in.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   checkAccountLive,
@@ -41,108 +39,22 @@ import {
   REFRESH_TOKEN,
   startAmazonStandIn,
 } from "./amazon-stand-in.ts";
-import type { AmazonStandIn } from "./amazon-stand-in.ts";
-import { makeWorld, open, POSTED } from "./harness.ts";
+import {
+  as,
+  describe,
+  failure,
+  inStandInMode,
+  OWNER,
+  read,
+  SERVICE,
+  setUp,
+  signIn,
+} from "./amazon-world.ts";
+import { POSTED } from "./harness.ts";
 
 /** Why connect refuses a description, as the words it says. */
 const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
   whyNotSaid(service)?.text;
-
-const SERVICE = "audible-app";
-const OWNER = "audible";
-
-/** A description shaped like the audible worker's, at the stand-in: two names for it as stores. */
-const describe = (stand: AmazonStandIn): Service => ({
-  api: { base_url: stand.url, headers: { "X-ADP-SW": "46000856" } },
-  auth: {
-    app_name: "Audible",
-    app_version: "4.60",
-    device_model: "iPhone",
-    device_type: "A2CZJZGLK2JJVM",
-    header: "x-amz-access-token",
-    os_version: "26.2",
-    sites: [stand.host, stand.host.replace("127.0.0.1", "localhost")],
-    software_version: "46000856",
-    type: "amazon_device",
-  },
-  id: SERVICE,
-  name: "Audible",
-});
-
-/** Runs `effect` as if `worker` called it. */
-const as =
-  (worker: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provideService(effect, CurrentInvocation, {
-      caller: { function: undefined, invocation: undefined, worker },
-      functionId: "test",
-      invocationId: "test",
-      within: undefined,
-    });
-
-const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
-  assert.ok(Exit.isFailure(exit), "expected a failure");
-  const [reason] = exit.cause.reasons;
-  assert.ok(reason !== undefined && reason._tag === "Fail");
-  return reason.error;
-};
-
-/** A stand-in Amazon and a world whose Amazon device API is it. */
-/**
- * The operator's stand-in mode for one test: CONNECT_AMAZON_API_URL at the stand-in, which lets a
- * description list stores on this machine. Put back when the test ends.
- */
-const inStandInMode = (stand: AmazonStandIn) => {
-  const before = process.env.CONNECT_AMAZON_API_URL;
-  process.env.CONNECT_AMAZON_API_URL = stand.url;
-  onTestFinished(() => {
-    if (before === undefined) {
-      delete process.env.CONNECT_AMAZON_API_URL;
-    } else {
-      process.env.CONNECT_AMAZON_API_URL = before;
-    }
-  });
-};
-
-const setUp = async () => {
-  const stand = await startAmazonStandIn();
-  inStandInMode(stand);
-  const world = makeWorld({ amazon: () => stand.url });
-  const opened = open(world);
-  onTestFinished(async () => {
-    await opened.close();
-    await stand.close();
-  });
-  return { service: describe(stand), stand, world, ...opened };
-};
-
-/** Wait until the sign-in no longer waits for the person, and say where it ended. */
-const settled = (id: string) =>
-  Effect.gen(function* settle() {
-    const signIns = yield* AmazonSignIns;
-    let state: AmazonState | undefined = yield* signIns.state(id);
-    while (state?._tag === "Waiting") {
-      yield* Effect.yieldNow;
-      state = yield* signIns.state(id);
-    }
-    return state;
-  });
-
-/** Register the service as its worker, then sign `account` in, the person entering the code. */
-const signIn = (service: Service, account = "us") =>
-  Effect.gen(function* signingIn() {
-    yield* registerServiceLive.handler(service).pipe(as(OWNER));
-    const signIns = yield* AmazonSignIns;
-    const id = yield* signIns.begin(service, account);
-    const first = yield* signIns.state(id);
-    return { first, last: yield* settled(id) };
-  });
-
-const read = (path = "/1.0/library") => ({
-  method: "GET" as const,
-  path,
-  service: SERVICE,
-});
 
 test("the description is taken, and refuses stores, a base and a header it cannot hold to", async () => {
   const stand = await startAmazonStandIn();
@@ -291,10 +203,14 @@ test("a sign-in shows Amazon's code and page, waits, and saves the account Amazo
   assert.ok(JSON.stringify(stand.registrations[0]).includes(PRIVATE_CODE));
   assert.ok(Option.isSome(record));
   assert.equal(record.value.status, "connected");
+  // The customer id stays in the grant: the record keeps its opaque id, marked.
   assert.deepEqual(record.value.identity, {
-    id: CUSTOMER_ID,
+    id: createHash("sha256")
+      .update(`connect/account-identity/v1\u0000${CUSTOMER_ID}`)
+      .digest("hex"),
     name: CUSTOMER_NAME,
   });
+  assert.equal(record.value.identity_hashed, true);
   assert.deepEqual(
     record.value.sites,
     service.auth.type === "amazon_device" ? service.auth.sites : []
@@ -662,12 +578,13 @@ test("Amazon's customer id leaves connect only through the owner's device read: 
         };
       });
       const named = yield* everyAnswer;
-      // Amazon gave no name of its own: the name connect keeps is the customer id itself.
+      // Amazon gave no name of its own: the name connect keeps is the customer's opaque id, as a
+      // sign-in keeps it (amazon-identity.ts's hashedIdentity).
       const record = yield* storedAccount({ account: "us", service: SERVICE });
       if (Option.isSome(record)) {
         yield* updateAccount(record.value, (current) => ({
           ...current,
-          identity: { id: CUSTOMER_ID, name: CUSTOMER_ID },
+          identity: { id: opaque, name: opaque },
         }));
       }
       const unnamed = yield* everyAnswer;
@@ -692,10 +609,10 @@ test("Amazon's customer id leaves connect only through the owner's device read: 
   // A name Amazon gave stays; with none, the name is the opaque id too.
   assert.equal(named.got.identity.name, CUSTOMER_NAME);
   assert.equal(unnamed.got.identity.name, opaque);
-  // What is stored is what Amazon said, for an older connect to read; the owner's device read
-  // still answers it.
+  // What is stored is the opaque id too; the owner's device read answers the customer id from
+  // the grant.
   assert.ok(Option.isSome(kept));
-  assert.equal(kept.value.identity.id, CUSTOMER_ID);
+  assert.equal(kept.value.identity.id, opaque);
   assert.equal(device.customer_id, CUSTOMER_ID);
 });
 
@@ -727,11 +644,9 @@ test("connect::accounts::device answers the service's own worker the device fact
   assert.equal(owner.customer_id, CUSTOMER_ID);
   assert.equal(owner.device_type, "A2CZJZGLK2JJVM");
   assert.match(owner.device_serial_number, /^[A-Za-z0-9]{40}$/u);
+  // The facts come from the grant: the record keeps no client_id, the hex of the serial and type.
   assert.ok(Option.isSome(record));
-  assert.equal(
-    record.value.client_id,
-    Buffer.from(`${owner.device_serial_number}#A2CZJZGLK2JJVM`).toString("hex")
-  );
+  assert.equal(record.value.client_id, undefined);
   assert.equal(failure(other)._tag, "NotOwner");
   assert.equal(failure(unnamed)._tag, "NotOwner");
 });

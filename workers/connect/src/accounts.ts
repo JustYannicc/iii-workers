@@ -8,6 +8,7 @@ import {
   Context,
   Effect,
   Option,
+  Result,
   Schema,
   SchemaGetter,
   Struct,
@@ -15,6 +16,15 @@ import {
 import type { Types } from "effect";
 import type { IIIWorker } from "iii-effect";
 
+import {
+  awaitsHashing,
+  customerOf,
+  DeviceGrants,
+  hashedIdentity,
+  hashedRecord,
+  personMatcher,
+} from "./amazon-identity.ts";
+import type { Customer } from "./amazon-identity.ts";
 import {
   Account,
   AccountLabel,
@@ -102,6 +112,11 @@ const RecordFields = {
   // it is next read or written. An older connect ignores it: a connect from before ids that
   // rewrites the account drops it, and a new one is made.
   account_id: Schema.optionalKey(Schema.String),
+  // Set when identity.id holds the opaque id of a vendor's account number rather than the number
+  // (an Amazon device sign-in: amazon-identity.ts). identity.id stays a non-empty string, so an
+  // older connect still reads the record; it ignores the mark, and drops it when it writes the
+  // record back.
+  identity_hashed: Schema.optionalKey(Schema.Literal(true)),
 };
 
 /** A record as connect works with it: why it needs a person, and why its last check failed, as phrases. */
@@ -613,12 +628,12 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
   if (wanted !== undefined) {
     const found = yield* accounts.get(keyOf(service, wanted));
     if (Option.isSome(found)) {
-      return yield* withStoredId(found.value);
+      return yield* readied(found.value);
     }
   }
   const { fallback, records } = yield* accountsAndDefault(service);
   if (account === undefined && Option.isSome(fallback)) {
-    return yield* withStoredId(fallback.value);
+    return yield* readied(fallback.value);
   }
   return yield* new AccountNotFound({
     ...(account === undefined ? {} : { account }),
@@ -731,23 +746,86 @@ export const modifyAccount = (
     Option.map(change(stored), (next) => withAccountId(next, stored))
   );
 
+/** Accounts already warned of this process: a record that cannot be rewritten says so once. */
+const keptWarned = new Set<string>();
+
 /**
- * The record with its account id: one from before ids gets one now, written back, the first time
- * it is read. Whoever writes it first wins; the id read back is the one kept.
+ * The customer an Amazon device account's grant keeps, read back before its record is rewritten
+ * (amazon-identity.ts), or none when the record has nothing to move out. A grant that keeps no
+ * whole device, keeps another customer, or cannot be read leaves the record as it is, with a
+ * warning that names the account and no id, once per account while this process runs; the next
+ * read tries again.
  */
-export const withStoredId = Effect.fnUntraced(function* withStoredId(
+const customerToHash = Effect.fnUntraced(function* customerToHash(
   record: AccountRecord
 ) {
-  if (record.account_id !== undefined) {
+  if (!awaitsHashing(record)) {
+    return Option.none<Customer>();
+  }
+  const read = yield* (yield* DeviceGrants)
+    .facts(record.service, record.account)
+    .pipe(Effect.result);
+  const customer = customerOf(Result.getOrElse(read, () => Option.none()));
+  if (
+    Option.isSome(customer) &&
+    Option.isSome(hashedRecord(record, customer.value))
+  ) {
+    return customer;
+  }
+  const key = keyOf(record.service, record.account);
+  if (!keptWarned.has(key)) {
+    keptWarned.add(key);
+    let why = "holds another customer";
+    if (Result.isFailure(read)) {
+      why = "could not be read";
+    } else if (Option.isNone(customer)) {
+      why = "holds no device";
+    }
+    yield* Effect.logWarning(
+      `connect.accounts ${key}: kept with its customer id, since its sign-in in the token store ${why}`
+    );
+  }
+  return Option.none<Customer>();
+});
+
+/**
+ * What a stored record becomes when it is read for use: an Amazon one with the customer id and the
+ * device moved out, when `customer` was read back from its grant, and one from before ids with its
+ * account id (modifyAccount gives it). None when there is nothing to write.
+ */
+const readiedChange = (
+  current: AccountRecord,
+  customer: Option.Option<Customer>
+): Option.Option<AccountRecord> => {
+  const hashed =
+    Option.isSome(customer) && awaitsHashing(current)
+      ? hashedRecord(current, customer.value)
+      : Option.none();
+  if (Option.isSome(hashed)) {
+    return hashed;
+  }
+  return current.account_id === undefined
+    ? Option.some(current)
+    : Option.none();
+};
+
+/**
+ * A record read for use, written back the first time it is read, in one compare-and-set: an Amazon
+ * one's customer id and device moved out once its grant is read back and holds them, and one from
+ * before ids given its account id. Whoever writes first wins; the record read back is the one kept.
+ */
+const readied = Effect.fnUntraced(function* readied(record: AccountRecord) {
+  const customer = yield* customerToHash(record);
+  if (Option.isNone(readiedChange(record, customer))) {
     return record;
   }
   const written = yield* modifyAccount(record, (current) =>
-    current.account_id === undefined ? Option.some(current) : Option.none()
+    readiedChange(current, customer)
   );
   if (Option.isSome(written)) {
     return written.value.after;
   }
-  // Another write gave it one first, or the account went meanwhile.
+  // Another write did it first, or the account went meanwhile.
   return Option.getOrElse(yield* storedAccount(record), () => record);
 });
 
@@ -788,16 +866,6 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
 export const unnamedId = (secret: string) =>
   `key:${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
 
-/** Keeps an account's opaque id apart from any other hash of the same number. */
-const OPAQUE_PREFIX = "connect/account-identity/v1\u0000";
-
-/**
- * A vendor's account number as it leaves connect: SHA-256 of a fixed prefix and the number, as
- * hex. The same number always gives the same id, so a worker can still tell two people apart.
- */
-export const opaqueId = (id: string): string =>
-  createHash("sha256").update(`${OPAQUE_PREFIX}${id}`).digest("hex");
-
 /**
  * Whether an account's identity id is a vendor's account number, which stays in connect: Amazon's
  * customer id, for an Amazon device sign-in. Told by the suite's registered sign-in, or, with the
@@ -816,15 +884,19 @@ const isVendorNumbered = (
 
 /**
  * An identity as answers show it: one from before that held its key's reference, by its hash; a
- * vendor's account number by its opaque id, and so its name when the vendor gave no other.
+ * vendor's account number by its opaque id, and so its name when the vendor gave no other. One
+ * stored as the opaque id already (`identity_hashed`) is shown as it is, never hashed twice.
  */
-const shownIdentity = (
-  identity: AccountRecord["identity"],
+export const shownIdentity = (
+  record: Pick<AccountRecord, "identity" | "identity_hashed">,
   vendorNumbered: boolean
 ) => {
+  const { identity } = record;
+  if (record.identity_hashed === true) {
+    return identity;
+  }
   if (vendorNumbered) {
-    const id = opaqueId(identity.id);
-    return { id, name: identity.name === identity.id ? id : identity.name };
+    return hashedIdentity(identity, identity.id);
   }
   return identity.id.startsWith("secret://")
     ? {
@@ -866,6 +938,7 @@ const shown = (
       // a listing or the page.
       "account_id",
       "client_id",
+      "identity_hashed",
       "identity_origin",
       "last_error",
       "origin",
@@ -876,10 +949,7 @@ const shown = (
     ]),
     ...reasonsShown(record),
     default: isDefault,
-    identity: shownIdentity(
-      record.identity,
-      isVendorNumbered(record, registered)
-    ),
+    identity: shownIdentity(record, isVendorNumbered(record, registered)),
     labels: record.labels ?? [],
     named: record.named === true,
     services: turnedOn,
@@ -943,17 +1013,22 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
 ) {
   const at = yield* now;
   const url = linkOf(yield* publicUrl, record);
-  const stored = yield* storedAccount(record);
-  if (Option.isNone(stored) || stored.value.status === "needs_sign_in") {
+  // Built on the record as it is stored when it is written, so nothing written meanwhile (an
+  // Amazon record's customer id moved out, an account id given) is put back as it was.
+  const marked = yield* modifyAccount(record, (current) =>
+    current.status === "needs_sign_in"
+      ? Option.none()
+      : Option.some({
+          ...Struct.omit(current, ["last_error"]),
+          checked_at: at,
+          ...(detail === undefined ? {} : { last_error: sayingOf(detail) }),
+          reason: sayingOf(reason),
+          status: "needs_sign_in" as const,
+        })
+  );
+  if (Option.isNone(marked)) {
     return url;
   }
-  yield* saveAccount({
-    ...Struct.omit(stored.value, ["last_error"]),
-    checked_at: at,
-    ...(detail === undefined ? {} : { last_error: sayingOf(detail) }),
-    reason: sayingOf(reason),
-    status: "needs_sign_in",
-  });
   yield* (yield* Announce).send({
     account: record.account,
     at,
@@ -969,7 +1044,8 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
 /**
  * Why a person may not be connected under a name, if they may not: the name is someone else's,
  * or the person already has another name in the suite. The same rules hold for a sign-in, a key
- * and an account rebuilt from the store.
+ * and an account rebuilt from the store. `person` is the id the service gave, which a record that
+ * holds its opaque id is compared by (personMatcher).
  */
 export const personConflict = (
   records: readonly AccountRecord[],
@@ -981,15 +1057,14 @@ export const personConflict = (
   | { readonly kind: "wrong_person"; readonly record: AccountRecord }
   | { readonly kind: "already_connected"; readonly record: AccountRecord }
   | undefined => {
+  const isPerson = personMatcher(person);
   const existing = records.find((record) => record.account === account);
-  if (existing !== undefined && existing.identity.id !== person) {
+  if (existing !== undefined && !isPerson(existing)) {
     return { kind: "wrong_person", record: existing };
   }
   const same = records.find(
     (record) =>
-      record.identity.id === person &&
-      record.account !== account &&
-      record.site === site
+      isPerson(record) && record.account !== account && record.site === site
   );
   return same === undefined
     ? undefined
