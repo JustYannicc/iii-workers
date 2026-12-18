@@ -72,6 +72,8 @@ import {
   throwIfRateLimited,
 } from "./lander-io.ts";
 import type { RateLimitPauseError } from "./lander-io.ts";
+import { parsePullReadResponse, pullReadQuery } from "./lander-query.ts";
+import type { PullRead } from "./lander-query.ts";
 import type { NotedVerdict, Queued, Reread } from "./lander-queue.ts";
 import {
   ACTIONS_LOGIN,
@@ -156,31 +158,6 @@ const decodeComment = Schema.decodeUnknownSync(
   Schema.fromJsonString(CommentSchema)
 );
 
-const ReadCheckSchema = Schema.Struct({
-  completedAt: Schema.optional(Schema.String),
-  conclusion: Schema.optional(Schema.String),
-  context: Schema.optional(Schema.String),
-  name: Schema.optional(Schema.String),
-  state: Schema.optional(Schema.String),
-  startedAt: Schema.optional(Schema.String),
-  status: Schema.optional(Schema.String),
-});
-const PullReadSchema = Schema.Struct({
-  baseRefName: Schema.String,
-  comments: Schema.Array(CommentSchema),
-  commentsHavePrevious: Schema.Boolean,
-  headRefOid: Schema.String,
-  isDraft: Schema.Boolean,
-  number: Schema.Int,
-  state: Schema.String,
-  statusCheckRollup: Schema.Array(ReadCheckSchema),
-  updatedAt: Schema.String,
-});
-type PullRead = typeof PullReadSchema.Type;
-const decodePullRead = Schema.decodeUnknownSync(
-  Schema.fromJsonString(PullReadSchema)
-);
-
 /** What GitHub says someone may do in the repository; undefined when it did not answer. */
 const permissionOf = (login: string): string | undefined => {
   if (!/^[\w-]+(?:\[bot\])?$/u.test(login)) {
@@ -218,83 +195,6 @@ type Permission = (login: string) => string | undefined;
 // Only these can hold write access; anyone else's comment is passed over without a lookup.
 const MAY_WRITE = '["OWNER", "MEMBER", "COLLABORATOR"]';
 
-const pullReadQuery = (since: string): string => `
-  query($endCursor: String) {
-    search(
-      query: "repo:${repo()} is:pr is:open label:${LABEL} updated:>=${since} sort:updated-asc",
-      type: ISSUE,
-      first: 100,
-      after: $endCursor
-    ) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        ... on PullRequest {
-          number
-          updatedAt
-          state
-          baseRefName
-          headRefOid
-          isDraft
-          comments(last: 100, orderBy: { field: UPDATED_AT, direction: ASC }) {
-            pageInfo { hasPreviousPage }
-            nodes {
-              databaseId
-              body
-              createdAt
-              updatedAt
-              authorAssociation
-              author { login }
-            }
-          }
-          statusCheckRollup {
-            contexts(first: 100) {
-              nodes {
-                __typename
-                ... on CheckRun {
-                  name
-                  status
-                  conclusion
-                  startedAt
-                  completedAt
-                }
-                ... on StatusContext { context state }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-`;
-
-const PULL_READ_JQ = `.data.search.nodes[]
-  | select(.__typename == "PullRequest")
-  | {
-      number,
-      updatedAt,
-      state,
-      baseRefName,
-      headRefOid,
-      isDraft,
-      commentsHavePrevious: .comments.pageInfo.hasPreviousPage,
-      comments: ([
-        .comments.nodes[]
-        | select(
-            ((.body | startswith("Queued to land at ")) or (.body | startswith("Not landed at ")))
-            and ((.authorAssociation as $association | ${MAY_WRITE} | index($association)) or .author.login == "${ACTIONS_LOGIN}")
-          )
-        | {id: .databaseId, at: .createdAt, updatedAt, body, by: (.author.login // "")}
-      ] | sort_by(.at)),
-      statusCheckRollup: [
-        (.statusCheckRollup.contexts.nodes // [])[]
-        | if .__typename == "CheckRun"
-          then {name, status, conclusion, startedAt, completedAt}
-          else {context, state}
-          end
-        | with_entries(select(.value != null))
-      ]
-    }`;
-
 interface PickQueue {
   readonly currentByNumber: Map<number, Reread>;
   readonly queued: {
@@ -305,16 +205,15 @@ interface PickQueue {
 }
 
 const listedPulls = (): readonly PullRead[] => {
-  const pulls = lines(
+  const pulls = parsePullReadResponse(
     api([
       "--paginate",
+      "--slurp",
       "graphql",
       "-f",
-      `query=${pullReadQuery(OLDEST.slice(0, 10))}`,
-      "--jq",
-      PULL_READ_JQ,
+      `query=${pullReadQuery(repo(), OLDEST.slice(0, 10))}`,
     ])
-  ).map((line) => decodePullRead(line));
+  );
   const { read, unread } = toRead(
     pulls.map(({ number, state, updatedAt }) => ({
       number,
@@ -998,6 +897,10 @@ const pick = (): void => {
   noted = earlier.verdicts;
   const { queued: initiallyQueued } = pickQueue(pulls);
   if (initiallyQueued.length === 0) {
+    retryLandingComments(earlier.landings);
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
     clearQueueBranches();
     console.log("Nothing is queued.");
     return;

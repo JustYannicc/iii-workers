@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   mkdirSync,
@@ -80,10 +81,13 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
     "pick-pending-landing",
     "pick-pending-landing-forged-open",
     "pick-pending-landing-forged-sha",
+    "pick-invalidated-last-queue",
   ].includes(process.env.FAKE_GH_MODE)
 ) {
   if (joined.includes("graphql")) {
     success(process.env.FAKE_PULLS);
+  } else if (joined.includes("collaborators/owner/permission")) {
+    success("admin");
   } else if (joined.includes("actions/workflows/land.yml/runs?")) {
     success(JSON.stringify({
       id: 76,
@@ -108,7 +112,23 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
       annotationsCount: 1,
     }) + "\n");
   } else if (joined.includes("check-runs/780/annotations")) {
-    success(JSON.stringify({ title: "Lander unsaid landing", message: process.env.FAKE_LANDING_NOTE }) + "\n");
+    const annotations =
+      process.env.FAKE_GH_MODE === "pick-invalidated-last-queue"
+        ? [
+            JSON.stringify({
+              title: "Lander verdict",
+              message: process.env.FAKE_VERDICT_NOTE,
+            }),
+            JSON.stringify({
+              title: "Lander unsaid landing",
+              message: process.env.FAKE_LANDING_NOTE,
+            }),
+          ].join("\n")
+        : JSON.stringify({
+            title: "Lander unsaid landing",
+            message: process.env.FAKE_LANDING_NOTE,
+          });
+    success(annotations + "\n");
   } else if (args[0] === "pr" && joined.includes("view")) {
     success(JSON.stringify({
       state: process.env.FAKE_LANDING_STATE,
@@ -290,6 +310,7 @@ type Scenario =
   | "pick-batch"
   | "pick-empty-history"
   | "pick-queued"
+  | "pick-invalidated-last-queue"
   | "pick-history"
   | "pick-no-prs"
   | "pick-duplicate"
@@ -307,11 +328,95 @@ type Scenario =
   | "finish-unmatched-comment-again-read"
   | "finish-success";
 
-const runLander = (
+const hasQueuedComment = (mode: Scenario, index: number): boolean =>
+  mode === "pick-queued" ||
+  mode === "pick-history" ||
+  (mode === "pick-invalidated-last-queue" && index === 0);
+
+const pullResponse = (mode: Scenario, now: string): string =>
+  JSON.stringify([
+    {
+      data: {
+        search: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: Array.from({ length: 10 }, (_, index) => ({
+            __typename: "PullRequest",
+            baseRefName: "main",
+            comments: {
+              nodes: hasQueuedComment(mode, index)
+                ? [
+                    {
+                      author: { login: "owner" },
+                      authorAssociation: "OWNER",
+                      body: `Queued to land at ${HEAD}.`,
+                      createdAt: now,
+                      databaseId: index + 1,
+                      updatedAt: now,
+                    },
+                  ]
+                : [],
+              pageInfo: { hasPreviousPage: false },
+            },
+            headRefOid: HEAD,
+            isDraft: false,
+            number: index + 1,
+            state: "OPEN",
+            statusCheckRollup: { contexts: { nodes: [] } },
+            updatedAt: now,
+          })),
+        },
+      },
+    },
+  ]);
+
+const eventFor = (mode: Scenario): string => {
+  if (mode === "pick-no-prs") {
+    return JSON.stringify({ workflow_run: { pull_requests: [] } });
+  }
+  if (mode === "pick-duplicate") {
+    return JSON.stringify({ workflow_run: { id: 9001, run_attempt: 2 } });
+  }
+  return "{}";
+};
+
+const runsFor = (mode: Scenario, runs: string, pendingRun: string): string => {
+  if (mode === "pick-history" || mode === "pick-empty-history") {
+    return runs;
+  }
+  return mode.startsWith("pick-pending-landing") ||
+    mode === "pick-invalidated-last-queue"
+    ? pendingRun
+    : "";
+};
+
+const checkRunsFor = (
+  mode: Scenario,
+  pendingCheckRun: string,
+  checkRuns: string
+): string =>
+  mode.startsWith("pick-pending-landing") ||
+  mode === "pick-invalidated-last-queue"
+    ? pendingCheckRun
+    : checkRuns;
+
+const landingStateFor = (mode: Scenario): string =>
+  mode === "pick-pending-landing-forged-open" ? "OPEN" : "MERGED";
+
+const landingShaFor = (mode: Scenario): string =>
+  mode === "pick-pending-landing-forged-sha"
+    ? "f".repeat(40)
+    : PENDING_LANDING.sha;
+
+const workflowEventNameFor = (mode: Scenario): string =>
+  mode === "pick-no-prs" || mode === "pick-duplicate"
+    ? "workflow_run"
+    : "schedule";
+
+const runLander = async (
   step: "pick" | "finish",
   mode: Scenario,
   remaining = "4999"
-): LandRunFixture => {
+): Promise<LandRunFixture> => {
   const directory = mkdtempSync(path.join(tmpdir(), "lander-rate-limit-"));
   const bin = path.join(directory, "bin");
   mkdirSync(bin);
@@ -361,7 +466,7 @@ const runLander = (
     conclusion: "failure",
     startedAt: now,
     completedAt: now,
-    annotationsCount: 1,
+    annotationsCount: mode === "pick-invalidated-last-queue" ? 2 : 1,
   });
   const checkRuns = [
     JSON.stringify({
@@ -383,43 +488,9 @@ const runLander = (
       annotationsCount: 0,
     }),
   ].join("\n");
-  const pulls = Array.from({ length: 10 }, (_, index) =>
-    JSON.stringify({
-      baseRefName: "main",
-      comments:
-        mode === "pick-queued" || mode === "pick-history"
-          ? [
-              {
-                at: now,
-                body: `Queued to land at ${HEAD}.`,
-                by: "owner",
-                id: index + 1,
-                updatedAt: now,
-              },
-            ]
-          : [],
-      commentsHavePrevious: false,
-      headRefOid: HEAD,
-      isDraft: false,
-      number: index + 1,
-      state: "OPEN",
-      statusCheckRollup: [],
-      updatedAt: new Date().toISOString(),
-    })
-  ).join("\n");
-  let event = "{}";
-  if (mode === "pick-no-prs") {
-    event = JSON.stringify({ workflow_run: { pull_requests: [] } });
-  } else if (mode === "pick-duplicate") {
-    event = JSON.stringify({ workflow_run: { id: 9001, run_attempt: 2 } });
-  }
-  writeFileSync(eventPath, event);
-  let fakeRuns = "";
-  if (mode === "pick-history" || mode === "pick-empty-history") {
-    fakeRuns = runs;
-  } else if (mode.startsWith("pick-pending-landing")) {
-    fakeRuns = pendingRun;
-  }
+  const pulls = pullResponse(mode, now);
+  writeFileSync(eventPath, eventFor(mode));
+  const fakeRuns = runsFor(mode, runs, pendingRun);
   writeFileSync(output, "");
   writeFileSync(summary, "");
   writeFileSync(ghLog, "");
@@ -438,23 +509,18 @@ const runLander = (
   ];
   const environment = {
     ...process.env,
-    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+    PATH: bin + path.delimiter + (process.env.PATH ?? ""),
     FAKE_BASE: BASE,
     FAKE_COMMENT_TIME: now,
     FAKE_GH_LOG: ghLog,
     FAKE_GH_MODE: mode,
     FAKE_LANDING_NOTE: PENDING_LANDING_NOTE,
-    FAKE_LANDING_STATE:
-      mode === "pick-pending-landing-forged-open" ? "OPEN" : "MERGED",
-    FAKE_LANDING_MERGE_SHA:
-      mode === "pick-pending-landing-forged-sha"
-        ? "f".repeat(40)
-        : PENDING_LANDING.sha,
+    FAKE_LANDING_STATE: landingStateFor(mode),
+    FAKE_LANDING_MERGE_SHA: landingShaFor(mode),
+    FAKE_VERDICT_NOTE: `#1 at ${HEAD}: an earlier run ended this queue entry`,
     FAKE_GIT_LOG: gitLog,
     FAKE_RUNS: fakeRuns,
-    FAKE_CHECK_RUNS: mode.startsWith("pick-pending-landing")
-      ? pendingCheckRun
-      : checkRuns,
+    FAKE_CHECK_RUNS: checkRunsFor(mode, pendingCheckRun, checkRuns),
     FAKE_PULLS: pulls,
     FAKE_HEAD: HEAD,
     FAKE_MERGE_SHA: MERGE_SHA,
@@ -463,10 +529,7 @@ const runLander = (
     FAKE_RESET_AT: String(RESET_AT),
     FAKE_REMAINING: remaining,
     GITHUB_OUTPUT: output,
-    GITHUB_EVENT_NAME:
-      mode === "pick-no-prs" || mode === "pick-duplicate"
-        ? "workflow_run"
-        : "schedule",
+    GITHUB_EVENT_NAME: workflowEventNameFor(mode),
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_SHA: "",
     GITHUB_REPOSITORY: "owner/repo",
@@ -487,21 +550,46 @@ const runLander = (
       ],
     }),
   };
-  const result = spawnSync(process.execPath, ["scripts/lander.ts", step], {
+
+  const child = spawn(process.execPath, ["scripts/lander.ts", step], {
     cwd: process.cwd(),
-    encoding: "utf-8",
     env: environment,
     timeout: 15_000,
   });
-  return {
-    directory,
-    run: {
-      status: result.status,
-      stderr: result.stderr,
-      stdout: result.stdout,
-    },
-  };
+  let stdout = "";
+  let stderr = "";
+  let processError: string | undefined;
+  child.stdout?.setEncoding("utf-8");
+  child.stdout?.on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr?.setEncoding("utf-8");
+  child.stderr?.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  child.on("error", (error) => {
+    processError = error.message;
+  });
+  await once(child, "close");
+  const status = child.exitCode;
+  const signal = child.signalCode;
+  if (processError !== undefined) {
+    stderr += (stderr.length > 0 ? "\n" : "") + processError;
+  } else if (status === null) {
+    stderr += `${
+      stderr.length > 0 ? "\n" : ""
+    }child process closed without an exit code (${signal ?? "unknown signal"})`;
+  }
+
+  return { directory, run: { status, stderr, stdout } };
 };
+
+interface ScenarioSetup {
+  readonly mode: Scenario;
+  readonly name: Scenario;
+  readonly remaining?: string;
+  readonly step: "pick" | "finish";
+}
 
 const cleanup = (directory: string): void => {
   rmSync(directory, { force: true, recursive: true });
@@ -509,52 +597,84 @@ const cleanup = (directory: string): void => {
 
 const scenarios = new Map<Scenario, LandRunFixture>();
 
-beforeAll(() => {
-  scenarios.set("pick", runLander("pick", "pick"));
-  scenarios.set("pick-zero", runLander("pick", "pick-zero", "0"));
-  scenarios.set("pick-batch", runLander("pick", "pick-batch"));
-  scenarios.set("pick-empty-history", runLander("pick", "pick-empty-history"));
-  scenarios.set("pick-queued", runLander("pick", "pick-queued"));
-  scenarios.set("pick-history", runLander("pick", "pick-history"));
-  scenarios.set("pick-no-prs", runLander("pick", "pick-no-prs"));
-  scenarios.set("pick-duplicate", runLander("pick", "pick-duplicate"));
-  scenarios.set(
-    "pick-pending-landing",
-    runLander("pick", "pick-pending-landing")
+const scenarioSetups: readonly ScenarioSetup[] = [
+  { name: "pick", step: "pick", mode: "pick" },
+  { name: "pick-zero", step: "pick", mode: "pick-zero", remaining: "0" },
+  { name: "pick-batch", step: "pick", mode: "pick-batch" },
+  { name: "pick-empty-history", step: "pick", mode: "pick-empty-history" },
+  { name: "pick-queued", step: "pick", mode: "pick-queued" },
+  {
+    name: "pick-invalidated-last-queue",
+    step: "pick",
+    mode: "pick-invalidated-last-queue",
+  },
+  { name: "pick-history", step: "pick", mode: "pick-history" },
+  { name: "pick-no-prs", step: "pick", mode: "pick-no-prs" },
+  { name: "pick-duplicate", step: "pick", mode: "pick-duplicate" },
+  {
+    name: "pick-pending-landing",
+    step: "pick",
+    mode: "pick-pending-landing",
+  },
+  {
+    name: "pick-pending-landing-forged-open",
+    step: "pick",
+    mode: "pick-pending-landing-forged-open",
+  },
+  {
+    name: "pick-pending-landing-forged-sha",
+    step: "pick",
+    mode: "pick-pending-landing-forged-sha",
+  },
+  { name: "finish-read", step: "finish", mode: "finish-read" },
+  { name: "finish-merge", step: "finish", mode: "finish-merge" },
+  {
+    name: "finish-merge-ci-limit",
+    step: "finish",
+    mode: "finish-merge-ci-limit",
+  },
+  {
+    name: "finish-merge-confirmed-ci-limit",
+    step: "finish",
+    mode: "finish-merge-confirmed-ci-limit",
+  },
+  { name: "finish-again-read", step: "finish", mode: "finish-again-read" },
+  {
+    name: "finish-again-dispatch",
+    step: "finish",
+    mode: "finish-again-dispatch",
+  },
+  {
+    name: "finish-unmatched-comment-again-read",
+    step: "finish",
+    mode: "finish-unmatched-comment-again-read",
+  },
+  {
+    name: "finish-comment-zero",
+    step: "finish",
+    mode: "finish-comment-zero",
+  },
+  { name: "finish-success", step: "finish", mode: "finish-success" },
+  { name: "finish-tree-zero", step: "finish", mode: "finish-tree-zero" },
+];
+
+const setupBatch = async (offset: number): Promise<void> => {
+  const batch = scenarioSetups.slice(offset, offset + 3);
+  if (batch.length === 0) {
+    return;
+  }
+
+  await Promise.all(
+    batch.map(async (setup) => {
+      const fixture = await runLander(setup.step, setup.mode, setup.remaining);
+      scenarios.set(setup.name, fixture);
+    })
   );
-  scenarios.set(
-    "pick-pending-landing-forged-open",
-    runLander("pick", "pick-pending-landing-forged-open")
-  );
-  scenarios.set(
-    "pick-pending-landing-forged-sha",
-    runLander("pick", "pick-pending-landing-forged-sha")
-  );
-  scenarios.set("finish-read", runLander("finish", "finish-read"));
-  scenarios.set("finish-merge", runLander("finish", "finish-merge"));
-  scenarios.set(
-    "finish-merge-ci-limit",
-    runLander("finish", "finish-merge-ci-limit")
-  );
-  scenarios.set(
-    "finish-merge-confirmed-ci-limit",
-    runLander("finish", "finish-merge-confirmed-ci-limit")
-  );
-  scenarios.set("finish-again-read", runLander("finish", "finish-again-read"));
-  scenarios.set(
-    "finish-again-dispatch",
-    runLander("finish", "finish-again-dispatch")
-  );
-  scenarios.set(
-    "finish-unmatched-comment-again-read",
-    runLander("finish", "finish-unmatched-comment-again-read")
-  );
-  scenarios.set(
-    "finish-comment-zero",
-    runLander("finish", "finish-comment-zero")
-  );
-  scenarios.set("finish-success", runLander("finish", "finish-success"));
-  scenarios.set("finish-tree-zero", runLander("finish", "finish-tree-zero"));
+  await setupBatch(offset + batch.length);
+};
+
+beforeAll(async () => {
+  await setupBatch(0);
 }, 30_000);
 
 afterAll(() => {
@@ -744,6 +864,26 @@ test("pick uses GraphQL for discovery and rechecks queued pull requests before s
   assert.equal(
     calls.filter((args) => args[0] === "pr" && args.includes("view")).length,
     10
+  );
+});
+
+test("pick retries pending landing notes when earlier annotations cancel its last queue entry", () => {
+  const { directory, run } = scenario("pick-invalidated-last-queue");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued\./u);
+
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(
+    calls.some(
+      (args) =>
+        args.includes("-f") &&
+        args.some((argument) => argument.includes("/issues/7/comments")) &&
+        args.some((argument) => argument.startsWith("body=Landed as "))
+    ),
+    true
   );
 });
 
