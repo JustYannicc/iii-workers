@@ -12,6 +12,7 @@ import {
   findService,
   findSuite,
   forgetAccount,
+  linkOf,
   modifyAccount,
   now,
   publicAccount,
@@ -312,7 +313,11 @@ export const renameAccountLive = implement(renameAccount, (input) =>
           ? `${name} (${input.to}) is connected.`
           : `${name} (${input.to}) needs you to sign in again. ${record.reason === undefined ? "" : fromSaying(record.reason).text}`.trim(),
       service: suite,
-      sign_in_url: signInUrl(yield* publicUrl, service.id, input.to),
+      // Signing the renamed account in again renews what it has on, whichever service named it.
+      sign_in_url: linkOf(yield* publicUrl, {
+        ...record,
+        account: input.to,
+      }),
       status: record.status,
       // The stored phrase, said again from connect's table; the record moved with it as it was.
       ...(record.reason === undefined

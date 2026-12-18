@@ -345,13 +345,18 @@ export const renewalWidens = (
   return ids.some((id) => !Object.hasOwn(on, id));
 };
 
-/** The link that signs an account in again, through a service it has on. */
-export const linkOf = (base: string, record: AccountRecord): string =>
-  signInUrl(
-    base,
-    Object.keys(onOf(record)).toSorted()[0] ?? record.service,
-    record.account
-  );
+/**
+ * The link that signs an account in again: a renewal (`again`) through a service it has on, at its
+ * site, so it asks for nothing more than the account holds and makes no account once it is gone.
+ * An account with nothing on has nothing to renew: its link is its suite's section of the page,
+ * where turning a service on is a choice of its own.
+ */
+export const linkOf = (base: string, record: AccountRecord): string => {
+  const [renewed] = Object.keys(onOf(record)).toSorted();
+  return renewed === undefined
+    ? signInUrl(base, record.service)
+    : signInUrl(base, renewed, record.account, record.site, false, true);
+};
 
 /** Where a service signs in: its issuer and token endpoint, as the description gives them. */
 export const signedInAt = (service: Service): string | undefined => {

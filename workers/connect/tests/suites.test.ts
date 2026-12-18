@@ -10,6 +10,8 @@ import {
   deleteAccount,
   findAccount,
   findService,
+  linkOf,
+  needsSignIn,
   onOf,
   services,
   signsInAt,
@@ -18,13 +20,19 @@ import {
 import { sendAs } from "../src/api.ts";
 import { checkAccount, recoverKeys } from "../src/check.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
-import { requestLive, signInLive } from "../src/functions.ts";
+import {
+  listAccountsLive,
+  renameAccountLive,
+  requestLive,
+  signInLive,
+} from "../src/functions.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
 import { suites } from "../src/kit.ts";
 import { operatorClients } from "../src/oauth.ts";
-import { startPageLive } from "../src/routes.ts";
+import { homePageLive, startPageLive } from "../src/routes.ts";
+import { say } from "../src/said.ts";
 import {
   listClientsLive,
   registerServiceLive,
@@ -1250,4 +1258,116 @@ test("a renewal whose account is made again while its sign-in is saved leaves th
   assert.equal(exit.value.after.value.account_id, "made-again");
   assert.equal(exit.value.after.value.status, "needs_sign_in");
   assert.equal(world.secrets.has(tokenName("office", "main")), false);
+});
+
+/** A renewal link of the Files service for `account`, as connect makes it. */
+const renewal = (account: string) =>
+  `/connect/start?service=files&account=${account}&again=1`;
+
+/** A link's path and query, or none. */
+const pathOf = (address: string | undefined) => {
+  if (address === undefined) {
+    return;
+  }
+  const url = new URL(address);
+  return `${url.pathname}${url.search}`;
+};
+
+/** The query of a link connect gave, as a browser following it sends it. */
+const followed = (address: string) => ({
+  headers: { "sec-fetch-site": "cross-site" },
+  query_params: Object.fromEntries(new URL(address).searchParams),
+});
+
+test("every link that signs an account in again renews a service it has on, whichever service named it", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* links() {
+      yield* register(mail, files);
+      // Files alone on: Mail, the suite's first service, is not.
+      const { record } = yield* connect(provider, "main", files);
+      const listed = yield* listAccountsLive.handler({});
+      // The account needs the person: announced, and shown on the page with Sign in again.
+      yield* needsSignIn(record, "Office", say("sign-in.expired"));
+      // A call for the account is refused with the same link.
+      const refused = yield* get("files", "main").pipe(Effect.flip);
+      const home = yield* homePageLive.handler({
+        headers: {},
+        query_params: {},
+      });
+      // Renamed through Mail, a service of its suite it does not have on.
+      yield* renameAccountLive.handler({
+        account: "main",
+        service: "mail",
+        to: "work",
+      });
+      return { home, listed, refused };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [listed] = exit.value.listed.accounts;
+  assert.equal(pathOf(listed?.sign_in_url), renewal("main"));
+  const needs = world.events.find((event) => event.status === "needs_sign_in");
+  assert.equal(pathOf(needs?.sign_in_url), renewal("main"));
+  const { refused } = exit.value;
+  assert.ok(refused._tag === "SignInRequired", refused._tag);
+  assert.equal(pathOf(refused.sign_in_url), renewal("main"));
+  assert.ok(
+    exit.value.home.body.includes(renewal("main").replaceAll("&", "&amp;")),
+    "the page's Sign in again is the renewal"
+  );
+  const renamed = world.events.find((event) => event.account === "work");
+  assert.equal(pathOf(renamed?.sign_in_url), renewal("work"));
+});
+
+test("a saved Sign in again link followed after its account was removed makes none", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* afterRemoval() {
+      yield* register(mail, files);
+      const { record } = yield* connect(provider, "main", files);
+      const [saved] = (yield* listAccountsLive.handler({})).accounts;
+      assert.ok(saved !== undefined);
+      yield* deleteAccount(record);
+      const page = yield* startPageLive.handler(followed(saved.sign_in_url));
+      const after = yield* storedAccount({
+        account: "main",
+        service: "office",
+      });
+      return { after, page };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.page.status_code, 400);
+  assert.ok(
+    exit.value.page.body.includes("renews only what"),
+    exit.value.page.body
+  );
+  assert.ok(Option.isNone(exit.value.after), "the account is not made again");
+});
+
+test("an account's link keeps its site, and one with nothing on is its suite's section, not a sign-in", () => {
+  const base = "https://engine.example.com:3111";
+  const record = {
+    account: "work",
+    connected_at: "2026-01-01T00:00:00.000Z",
+    identity: { id: "u-1", name: "Ada" },
+    on: { files: "https://files.example.com" },
+    scopes: [],
+    service: "office",
+    site: "team",
+    status: "connected" as const,
+  };
+  assert.equal(
+    linkOf(base, record),
+    `${base}/connect/start?service=files&account=work&site=team&again=1`
+  );
+  assert.equal(linkOf(base, { ...record, on: {} }), `${base}/connect#office`);
 });

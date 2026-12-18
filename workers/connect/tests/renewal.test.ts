@@ -215,7 +215,8 @@ test("a revoked sign-in fails clearly, is recorded once, and is not asked for ag
   );
   assert.match(
     needs[0]?.sign_in_url ?? "",
-    /\/connect\/start\?service=tasks&account=main$/u
+    // A renewal of what it has on, which asks for nothing more.
+    /\/connect\/start\?service=tasks&account=main&again=1$/u
   );
   // Signing in again clears it.
   const again = open(world);
