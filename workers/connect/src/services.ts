@@ -63,9 +63,12 @@ import {
 import { whyNotSigned } from "./signed.ts";
 import { atSite, isSite, sampleRegion, whyNotSite, placeOf } from "./sites.ts";
 import {
+  madeWithOf,
+  markReplaced,
+  rememberMadeWith,
   replaceableMembers,
   replaceMembers,
-  signInOf,
+  signsInAlike,
 } from "./suite-replaced.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 import { isWebSession } from "./web-accounts.ts";
@@ -589,9 +592,7 @@ const whyNotInSuite = Effect.fnUntraced(function* whyNotInSuite(
   ) {
     return say("services.suite-of-others", { service: nameOf(service) });
   }
-  const differs = others.find(
-    (member) => signInOf(member) !== signInOf(service)
-  );
+  const differs = others.find((member) => !signsInAlike(member, service));
   return differs === undefined
     ? undefined
     : say("services.suite-differs", {
@@ -685,10 +686,20 @@ const stored = (service: Service) =>
       return yield* serviceRejected(suiteReason);
     }
     yield* claim(service.id, nameOf(service));
+    // Nothing refuses it now: accounts whose credential it changes are asked to sign in again
+    // before it is written, so none is used under it with what it was not made with.
+    yield* markReplaced(
+      service,
+      replaced,
+      before,
+      yield* madeWithOf(suiteOf(service))
+    );
     yield* services.set(service.id, service);
+    // What its suite's accounts are made with from now on, kept past a removal.
+    yield* rememberMadeWith(service);
     // Taken: what it names is what stays protected, after a remove too.
     yield* keepSecretAnswers(service);
-    yield* replaceMembers(service, replaced);
+    yield* replaceMembers(replaced);
     return {
       service: service.id,
       sign_in_url: signInUrl(yield* publicUrl, service.id),
