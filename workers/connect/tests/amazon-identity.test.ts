@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 import { Deferred, Effect, Exit, Fiber, Option, Schema, Struct } from "effect";
-import { call, EvlogLogger } from "iii-effect";
+import { call, EvlogLogger, serve } from "iii-effect";
 import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
@@ -17,11 +17,13 @@ import {
   findAccount,
   needsSignIn,
   personConflict,
+  publicAccount,
   services,
   shownIdentity,
   storedAccount,
 } from "../src/accounts.ts";
 import { deviceClientId } from "../src/amazon-identity.ts";
+import { AmazonSignIns } from "../src/amazon-sign-in.ts";
 import { recover } from "../src/check.ts";
 import type { Service } from "../src/contracts.ts";
 import {
@@ -33,17 +35,27 @@ import {
 } from "../src/functions.ts";
 import { decodeGrant, encodeGrant } from "../src/grant.ts";
 import type { Grant } from "../src/grant.ts";
+import { defineService } from "../src/kit.ts";
 import { say } from "../src/said.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { tokenName } from "../src/token-store.ts";
 import { CUSTOMER_ID, CUSTOMER_NAME } from "./amazon-stand-in.ts";
 import type { AmazonStandIn } from "./amazon-stand-in.ts";
-import { as, OWNER, read, SERVICE, setUp, signIn } from "./amazon-world.ts";
+import {
+  as,
+  OWNER,
+  read,
+  SERVICE,
+  settled,
+  setUp,
+  signIn,
+} from "./amazon-world.ts";
 import { OldAccountRecord } from "./fixtures/stored-333cef97.ts";
 import { open, SCOPES } from "./harness.ts";
 import type { Intercept, World } from "./harness.ts";
 
 const DEVICE_TYPE = "A2CZJZGLK2JJVM";
+const AMAZON_ACCOUNT = "Amazon account";
 const OTHER_CUSTOMER = "amzn1.account.ANOTHERCUSTOMER2";
 const keyOf = (account: string) => `${SERVICE}:${account}`;
 const KEY = keyOf("us");
@@ -208,7 +220,9 @@ test("a new sign-in keeps the opaque id, marked, and no client_id; state, events
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { device, last, record, wide } = exit.value;
   assert.equal(last?._tag, "Done");
-  assert.deepEqual(record.identity, { id: OPAQUE, name: CUSTOMER_NAME });
+  // Amazon's name for the customer is never kept: the account was given none, so it is "Amazon
+  // account".
+  assert.deepEqual(record.identity, { id: OPAQUE, name: AMAZON_ACCOUNT });
   assert.equal(record.identity_hashed, true);
   assert.equal("client_id" in record, false);
   // The grant still answers the device's facts to its owner.
@@ -258,9 +272,10 @@ test("a record from before is rewritten on its first read, once its grant holds 
   assert.deepEqual(result.afterFirst, {
     ...Struct.omit(result.before, ["client_id"]),
     account_id: result.afterFirst.account_id,
-    identity: { id: OPAQUE, name: CUSTOMER_NAME },
+    identity: { id: OPAQUE, name: AMAZON_ACCOUNT },
     identity_hashed: true,
   });
+  assert.ok(!stateDump(world).includes(CUSTOMER_NAME), "state holds the name");
   // The rewrite and the account id are one compare-and-set.
   assert.equal(result.writesAfterFirst, result.writesBefore + 1);
   assert.equal(result.first.account_id, result.afterFirst.account_id);
@@ -316,7 +331,11 @@ for (const [why, account, change] of [
       })
     );
     assert.ok(Exit.isSuccess(exit), String(exit));
-    assert.deepEqual(exit.value.kept, signedIn.value);
+    // The customer id stays without a grant to move it to; Amazon's name goes all the same.
+    assert.deepEqual(exit.value.kept, {
+      ...signedIn.value,
+      identity: { id: CUSTOMER_ID, name: AMAZON_ACCOUNT },
+    });
     // Shown hashed all the same.
     assert.equal(exit.value.got.identity.id, OPAQUE);
     const warned = logs.filter((line) =>
@@ -583,92 +602,362 @@ test("after the rewrite, renewal, the device read and removal at Amazon work fro
   assert.equal(stand.deregisters[0]?.token, stand.tokens.at(-1));
 });
 
-test("an identity stored as the opaque id is shown as it is, never hashed twice", () => {
-  const hashed = { id: OPAQUE, name: OPAQUE };
+test("an identity stored as the opaque id is shown as it is, never hashed twice, and never with the name stored", () => {
+  const unnamed = { account: "us" };
   assert.deepEqual(
-    shownIdentity({ identity: hashed, identity_hashed: true }, true),
-    hashed
+    shownIdentity(
+      {
+        ...unnamed,
+        identity: { id: OPAQUE, name: OPAQUE },
+        identity_hashed: true,
+      },
+      true
+    ),
+    { id: OPAQUE, name: AMAZON_ACCOUNT }
   );
-  // One that still holds the customer id is hashed once, the name with it when it is the id.
+  // One that still holds the customer id is hashed once; the name is never the one stored.
   assert.deepEqual(
-    shownIdentity({ identity: { id: CUSTOMER_ID, name: CUSTOMER_ID } }, true),
-    hashed
+    shownIdentity(
+      { ...unnamed, identity: { id: CUSTOMER_ID, name: CUSTOMER_ID } },
+      true
+    ),
+    { id: OPAQUE, name: AMAZON_ACCOUNT }
   );
   assert.deepEqual(
-    shownIdentity({ identity: { id: CUSTOMER_ID, name: CUSTOMER_NAME } }, true),
-    { id: OPAQUE, name: CUSTOMER_NAME }
+    shownIdentity(
+      {
+        account: "books",
+        identity: { id: CUSTOMER_ID, name: CUSTOMER_NAME },
+        named: true,
+      },
+      true
+    ),
+    { id: OPAQUE, name: "books" }
   );
 });
 
-/** A name that holds a private fact, from the device's serial and type, and what it must not keep. */
+/**
+ * Names Amazon might give that hold a private fact in a shape a filter on whole values misses,
+ * from the device's serial: the name, and the pieces no record, answer, event or log may hold.
+ */
 const NAMES: readonly (readonly [
   string,
-  (serial: string, type: string) => string,
+  (serial: string) => {
+    readonly name: string;
+    readonly pieces: readonly string[];
+  },
 ])[] = [
-  ["the customer id", () => `Ada ${CUSTOMER_ID.toUpperCase()}`],
-  ["the serial", (serial) => `Ada ${serial.toLowerCase()}`],
-  ["the device type", (_serial, type) => `Ada ${type.toLowerCase()}`],
   [
-    "the client id",
-    (serial, type) => deviceClientId(serial, type).toUpperCase(),
+    "the customer id split by a space",
+    () => ({
+      name: `Ada ${CUSTOMER_ID.slice(0, 18)} ${CUSTOMER_ID.slice(18)}`,
+      pieces: [CUSTOMER_ID.slice(0, 18), CUSTOMER_ID.slice(18)],
+    }),
   ],
-  ["another id's opaque id", () => opaqueOf("amzn1.account.SOMEONEELSE")],
+  [
+    "the serial split by a dash",
+    (serial) => ({
+      name: `${serial.slice(0, 20)}-${serial.slice(20)}`,
+      pieces: [serial.slice(0, 20), serial.slice(20)],
+    }),
+  ],
+  [
+    "the customer id with a prefix",
+    () => ({ name: `id:${CUSTOMER_ID}`, pieces: [CUSTOMER_ID] }),
+  ],
+  [
+    "the customer id with a suffix",
+    () => ({ name: `${CUSTOMER_ID}x`, pieces: [CUSTOMER_ID] }),
+  ],
 ];
 
 /** Whether a text holds `value`, case aside. */
 const holds = (text: string, value: string) =>
   text.toLowerCase().includes(value.toLowerCase());
 
+/**
+ * Every answer that carries the account: the listing, which is also what the Accounts page reads
+ * (a row's `who` is an account's identity name there), the account's own answer, and the kit's find.
+ */
+const everyAnswer = (service: Service) =>
+  Effect.gen(function* answers() {
+    const listed = yield* listAccountsLive.handler({});
+    return {
+      got: yield* getAccountLive.handler({ service: SERVICE }),
+      kit: yield* defineService(service)
+        .find()
+        .pipe(Effect.provide(serve(getAccountLive))),
+      listed: listed.accounts,
+    };
+  });
+
+type Answers = Effect.Success<ReturnType<typeof everyAnswer>>;
+
+/** Every answer shows `name` beside the opaque id, and the page's row says `name`, never `vendor`. */
+const showsOnly = (answers: Answers, name: string, vendor: string) => {
+  for (const one of [...answers.listed, answers.got, answers.kit]) {
+    assert.deepEqual(one.identity, { id: OPAQUE, name });
+  }
+  const who = answers.listed
+    .filter((one) => one.service === SERVICE)
+    .map((one) => one.identity.name);
+  assert.deepEqual(who, [name]);
+  assert.ok(
+    !who.includes(vendor),
+    "the page's row names the account as Amazon does"
+  );
+};
+
+/** None of `pieces`, case aside, is in `text`. */
+const holdsNone = (text: string, pieces: readonly string[], where: string) => {
+  for (const piece of pieces) {
+    assert.ok(!holds(text, piece), `${where} holds a piece of Amazon's name`);
+  }
+};
+
 for (const [what, nameOf] of NAMES) {
-  test(`a name Amazon gives that holds ${what} is stored as the opaque id`, async () => {
+  test(`a sign-in whose Amazon name holds ${what} stores and shows none of it`, async () => {
     const { logs, run, service, stand, world } = await watched();
-    stand.customerName = ({ serial, type }) => nameOf(serial, type);
+    stand.customerName = ({ serial }) => nameOf(serial).name;
     const exit = await run(
       Effect.gen(function* signingIn() {
         const { last } = yield* signIn(service);
-        const listed = yield* listAccountsLive.handler({});
-        return { last, listed, record: yield* storedNow };
+        const answers = yield* everyAnswer(service);
+        const wide = JSON.stringify((yield* EvlogLogger).getContext());
+        return { answers, last, record: yield* storedNow, wide };
       })
     );
     assert.ok(Exit.isSuccess(exit), String(exit));
-    const { last, listed, record } = exit.value;
+    const { answers, last, record, wide } = exit.value;
     assert.equal(last?._tag, "Done", JSON.stringify(last));
-    assert.deepEqual(record.identity, { id: OPAQUE, name: OPAQUE });
-    assert.deepEqual(
-      listed.accounts.map((one) => one.identity),
-      [{ id: OPAQUE, name: OPAQUE }]
-    );
-    const name = nameOf(serialOf(stand), DEVICE_TYPE);
-    assert.ok(!holds(stateDump(world), name), "state holds the name");
-    assertNone(stateDump(world), private_(stand), "state");
-    assertNone(logs.join("\n"), private_(stand), "a log");
+    const { name, pieces } = nameOf(serialOf(stand));
+    assert.deepEqual(record.identity, { id: OPAQUE, name: AMAZON_ACCOUNT });
+    showsOnly(answers, AMAZON_ACCOUNT, name);
+    for (const [text, where] of [
+      [stateDump(world), "state"],
+      [JSON.stringify(answers), "an answer"],
+      [JSON.stringify(world.events), "an event"],
+      [logs.join("\n"), "a log"],
+      [wide, "the wide event"],
+    ] as const) {
+      holdsNone(text, [name, ...pieces], where);
+      assertNone(text, private_(stand), where);
+    }
   });
 
-  test(`a record from before whose name holds ${what} is shown and rewritten with the opaque id as its name`, async () => {
-    const { run, service, stand, world } = await watched();
+  test(`a record from before whose name holds ${what} is never shown with it, and rewritten without it`, async () => {
+    const { logs, run, service, stand, world } = await watched();
     const exit = await run(
       Effect.gen(function* migrating() {
         yield* signIn(service);
-        const name = nameOf(serialOf(stand), DEVICE_TYPE);
+        const { name } = nameOf(serialOf(stand));
         yield* asBefore(stand, { name });
         // Listed before any read rewrites it: shown without the name already.
         const before = yield* listAccountsLive.handler({});
-        const got = yield* getAccountLive.handler({ service: SERVICE });
-        const after = yield* listAccountsLive.handler({});
-        return { after, before, got, name, record: yield* storedNow };
+        const answers = yield* everyAnswer(service);
+        return { answers, before, record: yield* storedNow };
       })
     );
     assert.ok(Exit.isSuccess(exit), String(exit));
-    const { after, before, got, name, record } = exit.value;
-    assert.deepEqual(record.identity, { id: OPAQUE, name: OPAQUE });
+    const { answers, before, record } = exit.value;
+    const { name, pieces } = nameOf(serialOf(stand));
+    assert.deepEqual(
+      before.accounts.map((one) => one.identity),
+      [{ id: OPAQUE, name: AMAZON_ACCOUNT }]
+    );
+    showsOnly(answers, AMAZON_ACCOUNT, name);
+    assert.deepEqual(record.identity, { id: OPAQUE, name: AMAZON_ACCOUNT });
     assert.equal(record.identity_hashed, true);
-    for (const answer of [...before.accounts, got, ...after.accounts]) {
-      assert.deepEqual(answer.identity, { id: OPAQUE, name: OPAQUE });
-    }
-    assert.ok(!holds(stateDump(world), name), "state holds the name");
+    holdsNone(stateDump(world), [name, ...pieces], "state");
     assertNone(stateDump(world), private_(stand), "state");
+    holdsNone(
+      JSON.stringify([before, answers]),
+      [name, ...pieces],
+      "an answer"
+    );
+    holdsNone(JSON.stringify(world.events), [name, ...pieces], "an event");
+    holdsNone(logs.join("\n"), [name, ...pieces], "a log");
+  });
+
+  test(`a record marked by an earlier connect, with a name holding ${what}, is shown by its label and holds it in state after one use`, async () => {
+    const { logs, run, service, stand, world, writes } = await watched();
+    const exit = await run(
+      Effect.gen(function* marked() {
+        yield* signIn(service);
+        const { name } = nameOf(serialOf(stand));
+        // As 8d8d509af kept it: the opaque id, marked, and the name Amazon gave.
+        const planted: AccountRecord = {
+          ...(yield* storedNow),
+          identity: { id: OPAQUE, name },
+        };
+        yield* plant(planted);
+        // Listed first, which writes nothing: shown by its label all the same.
+        const listed = yield* listAccountsLive.handler({});
+        const writesBefore = writes.length;
+        const answers = yield* everyAnswer(service);
+        const written = writes.length - writesBefore;
+        const kept = yield* storedNow;
+        const dump = stateDump(world);
+        // Used again: nothing more to write.
+        yield* getAccountLive.handler({ service: SERVICE });
+        return {
+          again: writes.length - writesBefore - written,
+          answers,
+          dump,
+          kept,
+          listed,
+          planted,
+          written,
+        };
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const { again, answers, dump, kept, listed, planted, written } = exit.value;
+    const { name, pieces } = nameOf(serialOf(stand));
+    assert.deepEqual(
+      listed.accounts.map((one) => one.identity),
+      [{ id: OPAQUE, name: AMAZON_ACCOUNT }]
+    );
+    showsOnly(answers, AMAZON_ACCOUNT, name);
+    holdsNone(
+      JSON.stringify([listed, answers]),
+      [name, ...pieces],
+      "an answer"
+    );
+    holdsNone(JSON.stringify(world.events), [name, ...pieces], "an event");
+    holdsNone(logs.join("\n"), [name, ...pieces], "a log");
+    // One use sets the stored name to the label, by name alone, in one write; nothing of Amazon's
+    // name is left in state.
+    assert.equal(written, 1);
+    assert.equal(again, 0);
+    assert.deepEqual(kept, {
+      ...planted,
+      identity: { id: OPAQUE, name: AMAZON_ACCOUNT },
+    });
+    holdsNone(dump, [name, ...pieces], "state after one use");
   });
 }
+
+test("a named Amazon account shows its label, an unnamed one Amazon account, and a renamed one its new name before and after its stored name follows", async () => {
+  const { run, service, stand } = await watched();
+  const exit = await run(
+    Effect.gen(function* labels() {
+      yield* signIn(service);
+      const unnamed = yield* getAccountLive.handler({ service: SERVICE });
+      // Another customer, under a name the person gave.
+      stand.customer = OTHER_CUSTOMER;
+      const signIns = yield* AmazonSignIns;
+      const last = yield* settled(yield* signIns.begin(service, "books", true));
+      const books = yield* storedOf("books");
+      // As a connect from before might write it back: Amazon's name in the stored record.
+      yield* plant({
+        ...books,
+        identity: { ...books.identity, name: CUSTOMER_NAME },
+      });
+      const named = yield* getAccountLive.handler({
+        account: "books",
+        service: SERVICE,
+      });
+      yield* renameAccountLive.handler({
+        account: "us",
+        service: SERVICE,
+        to: "kids",
+      });
+      const movedStored = yield* storedOf("kids");
+      const listed = yield* listAccountsLive.handler({});
+      const renamed = yield* getAccountLive.handler({
+        account: "kids",
+        service: SERVICE,
+      });
+      return {
+        books,
+        booksStored: yield* storedOf("books"),
+        last,
+        listed,
+        movedStored,
+        named,
+        renamed,
+        renamedStored: yield* storedOf("kids"),
+        unnamed,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const result = exit.value;
+  assert.equal(result.last?._tag, "Done", JSON.stringify(result.last));
+  assert.equal(result.unnamed.identity.name, AMAZON_ACCOUNT);
+  assert.equal(result.books.identity.name, "books");
+  assert.equal(result.named.identity.name, "books");
+  assert.equal(result.renamed.identity.name, "kids");
+  // The rename moved the record as it was: shown by its new name at once, and stored with it once
+  // it is used. Amazon's name written back is gone from state after one use.
+  assert.equal(result.movedStored.identity.name, AMAZON_ACCOUNT);
+  assert.equal(result.renamedStored.identity.name, "kids");
+  assert.equal(result.booksStored.identity.name, "books");
+  assert.deepEqual(
+    result.listed.accounts.map((one) => [one.account, one.identity.name]),
+    [
+      ["books", "books"],
+      ["kids", "kids"],
+    ]
+  );
+  assert.ok(!JSON.stringify(result.listed).includes(CUSTOMER_NAME));
+});
+
+test("a record marked hashed over a raw id, with no stores, no client id and no description, is listed by its opaque id", async () => {
+  const { run, service, stand, writes } = await watched();
+  const exit = await run(
+    Effect.gen(function* bare() {
+      yield* signIn(service);
+      const before = yield* asBefore(stand, { marked: true });
+      const planted = Struct.omit(before, ["client_id", "sites"]);
+      yield* plant(planted);
+      yield* services.remove(SERVICE);
+      const listed = yield* listAccountsLive.handler({});
+      const writesBefore = writes.length;
+      const found = yield* publicAccount(yield* findAccount(SERVICE, "us"));
+      return {
+        found,
+        listed,
+        planted,
+        stored: yield* storedNow,
+        written: writes.length - writesBefore,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { found, listed, planted, stored, written } = exit.value;
+  for (const one of [...listed.accounts, found]) {
+    assert.deepEqual(one.identity, { id: OPAQUE, name: AMAZON_ACCOUNT });
+  }
+  // Nothing on the record but the mark says it is an Amazon one, so nothing rewrites it.
+  assert.equal(written, 0);
+  assert.deepEqual(stored, planted);
+});
+
+test("a marked record whose description is gone but which keeps its stores has its name set on use", async () => {
+  const { run, service } = await watched();
+  const exit = await run(
+    Effect.gen(function* storesKept() {
+      yield* signIn(service);
+      const planted: AccountRecord = {
+        ...(yield* storedNow),
+        identity: { id: OPAQUE, name: CUSTOMER_NAME },
+      };
+      yield* plant(planted);
+      yield* services.remove(SERVICE);
+      yield* findAccount(SERVICE, "us");
+      return { planted, stored: yield* storedNow };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { planted, stored } = exit.value;
+  assert.ok(planted.sites !== undefined);
+  assert.deepEqual(stored, {
+    ...planted,
+    identity: { id: OPAQUE, name: AMAZON_ACCOUNT },
+  });
+});
 
 test("a record from before is not rewritten while its device is only remembered here, not in the store", async () => {
   const { run, service, stand, world, writes } = await watched();
@@ -676,7 +965,8 @@ test("a record from before is not rewritten while its device is only remembered 
     Effect.gen(function* remembered() {
       // The sign-in leaves its grant, device and all, remembered in this process.
       yield* signIn(service);
-      const before = yield* asBefore(stand);
+      // Under the account's own name, so only the id could be written.
+      const before = yield* asBefore(stand, { name: AMAZON_ACCOUNT });
       // The store's copy has lost the device; this process still remembers it.
       editGrant(world, (grant) => Struct.omit(grant, ["device"]));
       const writesBefore = writes.length;
@@ -702,7 +992,8 @@ test("a record from before whose grant keeps the device but no client id is kept
   const planted = await run(
     Effect.gen(function* planting() {
       yield* signIn(service, account);
-      return yield* asBefore(stand, { account });
+      // Under the account's own name, so only the id could be written.
+      return yield* asBefore(stand, { account, name: AMAZON_ACCOUNT });
     })
   );
   assert.ok(Exit.isSuccess(planted), String(planted));
@@ -765,12 +1056,13 @@ test("a record marked hashed but holding the customer id is shown hashed, rewrit
   assert.deepEqual(
     shownIdentity(
       {
+        account: "us",
         identity: { id: CUSTOMER_ID, name: CUSTOMER_NAME },
         identity_hashed: true,
       },
       true
     ),
-    { id: OPAQUE, name: CUSTOMER_NAME }
+    { id: OPAQUE, name: AMAZON_ACCOUNT }
   );
 });
 
@@ -850,3 +1142,47 @@ test("for every other service, a stored id that is the opaque id of the person's
     "already_connected"
   );
 });
+
+/** A record of a suite with nothing registered, naming no stores and no device of its own. */
+const bareRecord = Struct.omit(notesRecord(CUSTOMER_ID), [
+  "client_id",
+  "sites",
+]);
+
+for (const [what, record] of [
+  ["no client id", bareRecord],
+  [
+    "a client id of another device",
+    { ...bareRecord, client_id: deviceClientId("OTHER", DEVICE_TYPE) },
+  ],
+] as const) {
+  test(`with no description registered, a record with ${what} beside a grant keeping a device is never rewritten`, async () => {
+    const { run, world, writes } = await watched();
+    world.secrets.set(
+      tokenName("notes", "main"),
+      encodeGrant({
+        access_token: "notes-token",
+        client_id: deviceClientId("SERIAL", DEVICE_TYPE),
+        device: {
+          customer_id: CUSTOMER_ID,
+          serial: "SERIAL",
+          type: DEVICE_TYPE,
+        },
+      })
+    );
+    const exit = await run(
+      Effect.gen(function* unregistered() {
+        yield* plant(record);
+        const writesBefore = writes.length;
+        yield* findAccount("notes", "main");
+        return {
+          stored: yield* storedAccount({ account: "main", service: "notes" }),
+          written: writes.length - writesBefore,
+        };
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(exit.value.written, 0);
+    assert.deepEqual(exit.value.stored, Option.some(record));
+  });
+}

@@ -21,7 +21,7 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
-import { deviceClientId, hashedIdentity } from "./amazon-identity.ts";
+import { amazonName, deviceClientId, opaqueId } from "./amazon-identity.ts";
 import { Amazon, profileOf } from "./amazon.ts";
 import type { CodePair, Registered } from "./amazon.ts";
 import { amazonDomain, isAmazon } from "./contracts.ts";
@@ -196,19 +196,21 @@ export const amazonSignInsLive: Layer.Layer<
           )
         );
       const at = yield* now;
+      const naming = namedBy(existing, named);
       // The customer id and the device (client_id is the hex of its serial and type) stay in the
       // grant just saved: the record, which any worker can read, keeps the opaque id, marked, and
-      // the name only when it holds none of them.
+      // the name the person gave the account, or "Amazon account": never a name of Amazon's.
       const fresh: AccountRecord = {
         account,
         checked_at: at,
         connected_at: existing?.connected_at ?? at,
         ...saved,
-        identity: hashedIdentity(customer, customer.id, {
-          device: [registered.serial, registered.type, clientId],
-        }),
+        identity: {
+          id: opaqueId(customer.id),
+          name: amazonName({ account, ...naming }),
+        },
         identity_hashed: true,
-        ...namedBy(existing, named),
+        ...naming,
         on: { [service.id]: originOf(service.api.base_url) },
         renewed_at: at,
         scopes: [],
