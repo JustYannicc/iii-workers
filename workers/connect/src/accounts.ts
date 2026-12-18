@@ -730,6 +730,36 @@ export const saveAccount = Effect.fnUntraced(function* saveAccount(
 });
 
 /**
+ * Whether the account stored now is still the one a renewal was checked against: the same
+ * account (its id, or for a record from before ids its connected_at), with every service the
+ * renewal writes still on.
+ */
+const stillRenewing = (
+  stored: AccountRecord,
+  checked: AccountRecord,
+  record: AccountRecord
+): boolean =>
+  (checked.account_id === undefined
+    ? stored.connected_at === checked.connected_at
+    : stored.account_id === checked.account_id) &&
+  !renewalWidens(stored, Object.keys(onOf(record)));
+
+/**
+ * A renewal's record, written by compare-and-set only while the account is still the one it was
+ * checked against (stillRenewing): whether it was written. One that lost to the account removed,
+ * made again, or with a service turned off meanwhile writes nothing, so a renewal never creates
+ * an account or puts back what was taken off.
+ */
+export const saveRenewal = (record: AccountRecord, checked: AccountRecord) =>
+  accounts
+    .modify(keyOf(record.service, record.account), (stored) =>
+      stillRenewing(stored, checked, record)
+        ? Option.some(withAccountId(record, stored))
+        : Option.none()
+    )
+    .pipe(Effect.map(Option.isSome));
+
+/**
  * A new account's record with its id, made before it is written, so the record a caller keeps is
  * the one stored (and compares equal to it).
  */

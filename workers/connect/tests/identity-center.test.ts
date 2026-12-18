@@ -14,9 +14,11 @@ import { removeAccountLive, requestLive } from "../src/functions.ts";
 import { deviceLink, isAwsLink } from "../src/identity-center.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
+import { narrowedAtTokenWrite, removedAtTokenWrite } from "./account-races.ts";
 import { CLIENT_SECRET, KEYS, startAwsStandIn } from "./aws-stand-in.ts";
 import type { AwsStandIn } from "./aws-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
+import type { World } from "./harness.ts";
 
 /** Why connect refuses a description, as the words it says. */
 const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
@@ -61,12 +63,13 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
 /** A stand-in AWS and a world whose Identity Center OIDC API is it. */
 const setUp = async () => {
   const stand = await startAwsStandIn();
-  const world = open(makeWorld({ oidc: () => stand.url }));
+  const world = makeWorld({ oidc: () => stand.url });
+  const opened = open(world);
   onTestFinished(async () => {
-    await world.close();
+    await opened.close();
     await stand.close();
   });
-  return { aws: describe(stand), stand, ...world };
+  return { aws: describe(stand), stand, world, ...opened };
 };
 
 /** Wait until the device sign-in is no longer waiting for the person, and say where it ended. */
@@ -534,4 +537,63 @@ test("a renewal of a device sign-in whose account is gone by the time AWS answer
     JSON.stringify(exit.value.last)
   );
   assert.ok(Option.isNone(exit.value.after), "the account is not made again");
+});
+
+/** Connect `work`, then sign it in again with `race` set before AWS answers. */
+const renewedWhile = async (
+  race: (world: World) => void,
+  { aws, run, world }: Awaited<ReturnType<typeof setUp>>
+) =>
+  await run(
+    Effect.gen(function* renewal() {
+      yield* signIn(aws);
+      const signIns = yield* DeviceSignIns;
+      const id = yield* signIns.begin(
+        aws,
+        "work",
+        PORTAL_HOST,
+        REGION,
+        false,
+        true
+      );
+      // After the membership check, between the token's write and the record's.
+      race(world);
+      const last = yield* settled(id);
+      const after = yield* storedAccount({ account: "work", service: "aws" });
+      return { after, last };
+    })
+  );
+
+test("a renewal of a device sign-in whose account is removed while it is saved makes none again, and keeps no token", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    removedAtTokenWrite(world, "aws", "work");
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isNone(after), "the account is not made again");
+  assert.equal(set.world.secrets.has(tokenName("aws", "work")), false);
+});
+
+test("a renewal of a device sign-in whose service is turned off while it is saved puts nothing back, and asks for a sign-in", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    narrowedAtTokenWrite(world, "aws", "work", "aws");
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isSome(after));
+  assert.deepEqual(after.value.on, {});
+  assert.equal(after.value.status, "needs_sign_in");
+  assert.equal(set.world.secrets.has(tokenName("aws", "work")), false);
 });

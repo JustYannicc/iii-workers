@@ -16,9 +16,21 @@ import { FetchHttpClient } from "effect/http";
 import { createLogger } from "evlog";
 import { EvlogLogger, memoryState, testLayer } from "iii-effect";
 import type { MemoryState, TestLayerOptions } from "iii-effect";
-import { stateKeys, stateList, stateTake } from "iii-effect/state";
+import {
+  stateGet,
+  stateKeys,
+  stateList,
+  stateSet,
+  stateTake,
+} from "iii-effect/state";
 
-import { Announce, PublicUrl, services } from "../src/accounts.ts";
+import {
+  AccountRecord,
+  Announce,
+  keyOf,
+  PublicUrl,
+  services,
+} from "../src/accounts.ts";
 import { amazonSignInsLive } from "../src/amazon-sign-in.ts";
 import { amazonLayer } from "../src/amazon.ts";
 import type { AccountEvent, Service } from "../src/contracts.ts";
@@ -104,6 +116,15 @@ export interface World {
   readonly records: (scope: Scope) => readonly unknown[];
   /** Drop what connect keeps in these scopes, as an engine that lost its state would. */
   readonly lose: (...scopes: readonly Scope[]) => void;
+  /**
+   * Change a stored account at once and outside any call, as another writer would between two of
+   * connect's writes: what `change` answers is written, and `undefined` removes the account.
+   */
+  readonly changeAccount: (
+    service: string,
+    account: string,
+    change: (stored: AccountRecord) => AccountRecord | undefined
+  ) => void;
   readonly events: AccountEvent[];
   readonly layer: ReturnType<typeof makeLayer>;
 }
@@ -376,6 +397,24 @@ export const makeWorld = (
       changed,
       intercept
     ),
+    changeAccount: (
+      service: string,
+      account: string,
+      change: (stored: AccountRecord) => AccountRecord | undefined
+    ) => {
+      const at = { key: keyOf(service, account), scope: "connect.accounts" };
+      const next = change(
+        Schema.decodeUnknownSync(AccountRecord)(ask(stateGet.id, at))
+      );
+      if (next === undefined) {
+        ask(stateTake.id, at);
+      } else {
+        ask(stateSet.id, {
+          ...at,
+          value: Schema.encodeSync(AccountRecord)(next),
+        });
+      }
+    },
     lose: (...scopes: readonly Scope[]) => {
       for (const scope of scopes) {
         for (const key of Schema.decodeUnknownSync(Keys)(

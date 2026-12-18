@@ -26,7 +26,6 @@ import {
   personConflict,
   renewalWidens,
   publicUrl,
-  saveAccount,
   setDefault,
   signInUrl,
   suiteName,
@@ -49,6 +48,7 @@ import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { at, isNumber, textAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
+import { keepSignIn } from "./keep-renewal.ts";
 import { collection } from "./records.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
@@ -354,7 +354,17 @@ export const pinSignInsLive: Layer.Layer<
         existing?.labels === undefined
           ? fresh
           : { ...fresh, labels: existing.labels };
-      yield* saveAccount(record);
+      // A renewal goes in only while the account is still the one it was checked against.
+      yield* keepSignIn(
+        {
+          existing,
+          forget: credentials.forget(suite, account),
+          lostAs: "not_set_up",
+          renew,
+          service,
+        },
+        record
+      );
       if (others.length === 0) {
         yield* setDefault(suite, account);
       }

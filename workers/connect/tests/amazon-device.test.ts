@@ -34,6 +34,7 @@ import {
   whyNot as whyNotSaid,
 } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
+import { narrowedAtTokenWrite, removedAtTokenWrite } from "./account-races.ts";
 import {
   ADP_TOKEN,
   CUSTOMER_ID,
@@ -57,6 +58,7 @@ import {
   signIn,
 } from "./amazon-world.ts";
 import { POSTED } from "./harness.ts";
+import type { World } from "./harness.ts";
 
 /** Why connect refuses a description, as the words it says. */
 const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
@@ -729,4 +731,59 @@ test("a renewal and a sign-in that may make the account never share a waiting co
     "starting again shows the code already waiting"
   );
   assert.notEqual(renewal, plain);
+});
+
+/** Connect `us`, then sign it in again with `race` set before Amazon registers the device again. */
+const renewedWhile = async (
+  race: (world: World) => void,
+  { run, service, stand, world }: Awaited<ReturnType<typeof setUp>>
+) => {
+  stand.pending = 1;
+  return await run(
+    Effect.gen(function* renewal() {
+      yield* signIn(service);
+      stand.pending = 1;
+      const signIns = yield* AmazonSignIns;
+      const id = yield* signIns.begin(service, "us", false, true);
+      // After the membership check, between the token's write and the record's.
+      race(world);
+      const last = yield* settled(id);
+      const after = yield* storedAccount({ account: "us", service: SERVICE });
+      return { after, last };
+    })
+  );
+};
+
+test("a renewal whose account is removed while its device is saved makes none again, and keeps no token", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    removedAtTokenWrite(world, SERVICE, "us");
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isNone(after), "the account is not made again");
+  assert.equal(set.world.secrets.has(tokenName(SERVICE, "us")), false);
+});
+
+test("a renewal whose account's service is turned off while its device is saved puts nothing back, and asks for a sign-in", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    narrowedAtTokenWrite(world, SERVICE, "us", SERVICE);
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isSome(after));
+  assert.deepEqual(after.value.on, {});
+  assert.equal(after.value.status, "needs_sign_in");
+  assert.equal(set.world.secrets.has(tokenName(SERVICE, "us")), false);
 });

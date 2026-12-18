@@ -16,7 +16,9 @@ import { PinSignIns } from "../src/pin-sign-in.ts";
 import type { PinState } from "../src/pin-sign-in.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
+import { narrowedAtTokenWrite, removedAtTokenWrite } from "./account-races.ts";
 import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
+import type { World } from "./harness.ts";
 import {
   CODE,
   describePin,
@@ -40,15 +42,14 @@ process.env.CONNECT_SERVICE_OWNERS = JSON.stringify({
 const setUp = async () => {
   const stand = await startPinStandIn();
   const logged: string[] = [];
-  const world = open(
-    makeWorld({
-      onLog: (level, message) => {
-        logged.push(`${level} ${message}`);
-      },
-    })
-  );
+  const world = makeWorld({
+    onLog: (level, message) => {
+      logged.push(`${level} ${message}`);
+    },
+  });
+  const opened = open(world);
   onTestFinished(async () => {
-    await world.close();
+    await opened.close();
     await stand.close();
   });
   return {
@@ -56,7 +57,8 @@ const setUp = async () => {
     logged,
     plex: describePin(stand.url),
     stand,
-    ...world,
+    world,
+    ...opened,
   };
 };
 
@@ -602,4 +604,60 @@ test("a renewal and a sign-in that may make the account never share a waiting co
     "starting again shows the code already waiting"
   );
   assert.notEqual(renewal, plain);
+});
+
+/** Connect `home` with plex.tv and Discover on, then sign it in again with `race` set before its code is confirmed. */
+const renewedWhile = async (
+  race: (world: World) => void,
+  { discover, plex, run, stand, world }: Awaited<ReturnType<typeof setUp>>
+) =>
+  await run(
+    Effect.gen(function* renewal() {
+      const { id } = yield* signIn(plex, [discover]);
+      stand.confirmed = true;
+      yield* settled(id);
+      stand.confirmed = false;
+      const signIns = yield* PinSignIns;
+      const again = yield* signIns.begin(plex, "home", false, true);
+      // After the membership check, between the token's write and the record's.
+      race(world);
+      stand.confirmed = true;
+      const last = yield* settled(again);
+      const after = yield* storedAccount({ account: "home", service: "plex" });
+      return { after, last };
+    })
+  );
+
+test("a renewal whose account is removed while its sign-in is saved makes none again, and keeps no token", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    removedAtTokenWrite(world, "plex", "home");
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isNone(after), "the account is not made again");
+  assert.equal(set.world.secrets.has(tokenName("plex", "home")), false);
+});
+
+test("a renewal whose account loses a service while its sign-in is saved puts nothing back, and asks for a sign-in", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    narrowedAtTokenWrite(world, "plex", "home", "plex-discover");
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isSome(after));
+  assert.deepEqual(Object.keys(after.value.on ?? {}), ["plex-tv"]);
+  assert.equal(after.value.status, "needs_sign_in");
+  assert.equal(set.world.secrets.has(tokenName("plex", "home")), false);
 });
