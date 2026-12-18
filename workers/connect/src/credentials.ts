@@ -1230,9 +1230,21 @@ const credentialsOnly: Layer.Layer<
           : key(service, record, undefined, true),
       token: Effect.fnUntraced(function* token(service, record, rejected) {
         const name = tokenName(record.service, record.account);
+        // The account as stored now, not the copy the caller read: one removed, or marked to
+        // sign in again since (its suite's sign-in replaced), hands out nothing, a key or a token
+        // held in memory included.
+        const stored = yield* storedAccount(record);
+        if (Option.isNone(stored)) {
+          return yield* signInRequired({
+            account: record.account,
+            reason: say("credentials.removed"),
+            service: record.service,
+            sign_in_url: linkOf(yield* publicUrl, record),
+          });
+        }
         // Already waiting for a person: asking the service again changes nothing.
-        if (record.status === "needs_sign_in") {
-          return yield* yield* waiting(record);
+        if (stored.value.status === "needs_sign_in") {
+          return yield* yield* waiting(stored.value);
         }
         // The account's address is judged again at every use, by today's rules and where connect
         // is today: a device of connect's tailnet named with a port stops being one when connect

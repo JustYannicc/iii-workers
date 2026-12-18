@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Option, Redacted, Schema } from "effect";
+import { CurrentInvocation } from "iii-effect";
 import { stateGet, stateList, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -25,6 +26,7 @@ import {
 } from "../src/functions.ts";
 import { DISCARDED, extrasOf, Grant } from "../src/grant.ts";
 import { say } from "../src/said.ts";
+import { registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, inScope, makeWorld, open } from "./harness.ts";
@@ -89,6 +91,14 @@ const renewalBegun = Effect.gen(function* begun() {
 interface WorldBox {
   world?: World;
 }
+
+/** The worker that registers the suite's services, as the engine names it calling connect. */
+const asOwner = {
+  caller: { function: undefined, invocation: undefined, worker: "office" },
+  functionId: "connect::services::register",
+  invocationId: "test",
+  within: undefined,
+};
 
 /** Another sign-in's grant under the name: another account's, another write. */
 const theirGrant = Schema.encodeSync(GrantJson)({
@@ -1148,4 +1158,44 @@ test("the accounts are checked when the pending grants cannot be listed", async 
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value.checked, ["office:main"]);
+});
+
+test("a caller holding the account as it was before it was marked gets no token", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* staleCopy() {
+      yield* services.set(files.id, files);
+      const { record } = yield* connect(provider, "main", files);
+      // Read before its suite's sign-in was replaced; marked since.
+      yield* needsSignIn(record, "Office", say("sign-in.expired"));
+      return yield* Effect.flip((yield* Credentials).token(files, record));
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value._tag, "SignInRequired");
+});
+
+test("a service registered again with only checks_pkce changed leaves its accounts connected", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* pkceOff() {
+      yield* registerServiceLive
+        .handler(files)
+        .pipe(Effect.provideService(CurrentInvocation, asOwner));
+      const { record } = yield* connect(provider, "main", files);
+      // Its worker's next version says its service checks no PKCE: the sign-in page opens
+      // elsewhere, and the credential is the same.
+      yield* registerServiceLive
+        .handler({ ...files, auth: { ...files.auth, checks_pkce: false } })
+        .pipe(Effect.provideService(CurrentInvocation, asOwner));
+      return yield* storedAccount(record);
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isSome(exit.value));
+  assert.equal(exit.value.value.status, "connected");
 });

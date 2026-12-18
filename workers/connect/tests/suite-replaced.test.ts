@@ -6,16 +6,23 @@
 // sign-in-by-code services are the two shapes.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Redacted } from "effect";
 import { CallFailed, CurrentInvocation } from "iii-effect";
-import { stateSet } from "iii-effect/state";
+import { stateSet, stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { findAccount, saveAccount, services } from "../src/accounts.ts";
+import {
+  findAccount,
+  needsSignIn,
+  saveAccount,
+  services,
+} from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
+import { Credentials } from "../src/credentials.ts";
 import { confirmDelivery } from "../src/deliver.ts";
-import { PinnedOwners } from "../src/service-owners.ts";
+import { say } from "../src/said.ts";
+import { PinnedOwners, removeServiceLive } from "../src/service-owners.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
 import type { Intercept, World, WorldOptions } from "./harness.ts";
@@ -41,6 +48,12 @@ const OLD_SERVER: Service = {
   name: "Plex",
   site: { example: "plex.example.com", kind: "host", name: "Server address" },
 };
+
+/** The old server's description, its key sent another way. */
+const keySentIn = (where: "header" | "query"): Service => ({
+  ...OLD_SERVER,
+  auth: { in: where, name: "X-Plex-Token", type: "api_key" },
+});
 
 const OLD_ACCOUNT: Service = {
   api: { base_url: "https://discover.example.com" },
@@ -189,10 +202,14 @@ test("a registration its claim refuses leaves the old members and the accounts a
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.match(String(exit.value.refused), /has accounts and no owner yet/u);
   assert.ok(Option.isSome(exit.value.server));
-  assert.equal(exit.value.account.status, "connected");
+  assert.equal(
+    exit.value.account.status,
+    "connected",
+    JSON.stringify(exit.value.account)
+  );
 });
 
-test("a registration whose description cannot be written leaves the old members and the accounts as they were", async () => {
+test("a registration whose description cannot be written leaves the old members, and its accounts asking for a sign-in", async () => {
   let failing = false;
   const { run, byCode } = await world({}, ({ functionId, payload }, proceed) =>
     failing &&
@@ -223,7 +240,9 @@ test("a registration whose description cannot be written leaves the old members 
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.ok(Exit.isFailure(exit.value.refused));
   assert.ok(Option.isSome(exit.value.server));
-  assert.equal(exit.value.account.status, "connected");
+  // Marked before the write, which failed: asked to sign in again, never left connected under a
+  // sign-in it was not made with.
+  assert.equal(exit.value.account.status, "needs_sign_in");
 });
 
 /** A busy engine: every call lets the other registrations run first. */
@@ -266,46 +285,66 @@ test("four registrations of the new shape at once end with the four described an
   assert.equal(marked(made, "second"), 1);
 });
 
-test("a rollback's key service registering while the server replaces the code services is kept", async () => {
-  // The old account service is written while the old server's registration still has the code
-  // services in hand: it must not be forgotten as one of them.
-  const accountWritten = Effect.runSync(Deferred.make<true>());
+test("a rollback's key service registering while the server replaces the code services waits for it, and is kept", async () => {
+  // The old server's registration is held at its description's write, the code services still in
+  // hand, while the old account service registers: that one must write nothing until the server's
+  // registration is done, and must not be forgotten as one of the code services.
+  let armed = false;
+  let accountWrites = 0;
+  const serverHeld = Effect.runSync(Deferred.make<true>());
+  const release = Effect.runSync(Deferred.make<true>());
   const intercept: Intercept = ({ functionId, payload }, proceed) =>
     Effect.gen(function* interleave() {
-      yield* Effect.yieldNow;
-      const described = inScope("connect.services")(payload);
-      const written = yield* proceed;
+      const described =
+        functionId === stateSet.id && inScope("connect.services")(payload);
+      const text = JSON.stringify(payload);
+      if (armed && described && text.includes('"key":"plex"')) {
+        armed = false;
+        yield* Deferred.succeed(serverHeld, true);
+        yield* Deferred.await(release);
+      }
       if (
         described &&
-        functionId === stateSet.id &&
-        JSON.stringify(payload).includes('"type":"api_key"') &&
-        JSON.stringify(payload).includes('"key":"plex-tv"')
+        text.includes('"type":"api_key"') &&
+        text.includes('"key":"plex-tv"')
       ) {
-        yield* Deferred.succeed(accountWritten, true);
+        accountWrites += 1;
       }
-      return written;
+      return yield* proceed;
     });
   const { run, byCode } = await world({}, intercept);
   const exit = await run(
     Effect.gen(function* rollback() {
       yield* registerAll(byCode, "plex");
       yield* saveAccount(KEPT);
-      const server = registerServiceLive
-        .handler(OLD_SERVER)
-        .pipe(asWorker("plex"));
-      const account = registerServiceLive
-        .handler(OLD_ACCOUNT)
-        .pipe(asWorker("plex"));
-      const both = yield* Effect.all(
-        [Effect.exit(server), Effect.exit(account)],
-        {
-          concurrency: "unbounded",
-        }
+      armed = true;
+      const server = yield* Effect.forkChild(
+        Effect.exit(
+          registerServiceLive.handler(OLD_SERVER).pipe(asWorker("plex"))
+        )
       );
-      return { both, tv: yield* services.get("plex-tv") };
+      yield* Deferred.await(serverHeld);
+      const account = yield* Effect.forkChild(
+        Effect.exit(
+          registerServiceLive.handler(OLD_ACCOUNT).pipe(asWorker("plex"))
+        )
+      );
+      // The account's registration runs as far as it can while the server's is held.
+      for (let turn = 0; turn < 20; turn += 1) {
+        yield* Effect.yieldNow;
+      }
+      const whileHeld = accountWrites;
+      yield* Deferred.succeed(release, true);
+      const both = [yield* Fiber.join(server), yield* Fiber.join(account)];
+      return { both, tv: yield* services.get("plex-tv"), whileHeld };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(
+    exit.value.whileHeld,
+    0,
+    "it waited for the server's registration"
+  );
   assert.ok(exit.value.both.every(Exit.isSuccess), String(exit.value.both));
   assert.ok(
     Option.isSome(exit.value.tv),
@@ -445,4 +484,221 @@ test("a description is forgotten only while it is the one that was read", async 
   assert.equal(Option.getOrThrow(exit.value.kept).name, "Plex, again");
   assert.equal(exit.value.again, true);
   assert.ok(Option.isNone(exit.value.after));
+});
+
+test("a service registered again with another way its key is sent asks its accounts to sign in again, before it is written", async () => {
+  const { run } = await world();
+  const exit = await run(
+    Effect.gen(function* keyMoved() {
+      yield* keyServicesWithAccount;
+      yield* registerServiceLive
+        .handler(keySentIn("query"))
+        .pipe(asWorker("plex"));
+      return yield* leftAsItWas;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.account.status, "needs_sign_in");
+  assert.ok(Option.isSome(exit.value.server));
+  assert.ok(
+    exit.value.server.value.auth.type === "api_key" &&
+      exit.value.server.value.auth.in === "query"
+  );
+});
+
+test("a service registered again with a change that does not decide its credential leaves its accounts connected", async () => {
+  const { run } = await world();
+  const exit = await run(
+    Effect.gen(function* checkedElsewhere() {
+      yield* keyServicesWithAccount;
+      yield* registerServiceLive
+        .handler({
+          ...OLD_SERVER,
+          auth: {
+            checked_by: "worker",
+            in: "header",
+            name: "X-Plex-Token",
+            type: "api_key",
+          },
+        })
+        .pipe(asWorker("plex"));
+      return yield* leftAsItWas;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(
+    exit.value.account.status,
+    "connected",
+    JSON.stringify(exit.value.account)
+  );
+});
+
+test("a mark that fails part way leaves the service described as it was, and the accounts marked so far asking for a sign-in", async () => {
+  let failing = false;
+  const { run } = await world({}, ({ functionId, payload }, proceed) =>
+    failing &&
+    functionId === stateSwap.id &&
+    inScope("connect.accounts")(payload) &&
+    JSON.stringify(payload).includes('"key":"plex:second"')
+      ? Effect.fail(
+          new CallFailed({
+            code: "TIMEOUT",
+            functionId,
+            message: "timed out",
+          })
+        )
+      : proceed
+  );
+  const exit = await run(
+    Effect.gen(function* markFails() {
+      yield* keyServicesWithAccount;
+      yield* saveAccount({ ...KEPT, account: "second" });
+      failing = true;
+      const refused = yield* Effect.exit(
+        registerServiceLive.handler(keySentIn("query")).pipe(asWorker("plex"))
+      );
+      failing = false;
+      return {
+        main: yield* findAccount("plex", "main"),
+        refused,
+        second: yield* findAccount("plex", "second"),
+        server: yield* services.get("plex"),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Exit.isFailure(exit.value.refused));
+  assert.equal(exit.value.main.status, "needs_sign_in");
+  assert.equal(exit.value.second.status, "connected");
+  assert.ok(Option.isSome(exit.value.server));
+  assert.ok(
+    exit.value.server.value.auth.type === "api_key" &&
+      exit.value.server.value.auth.in === "header",
+    "the new description was not written"
+  );
+});
+
+test("a service that moves into another suite asks none of that suite's accounts to sign in again", async () => {
+  const { run } = await world();
+  const exit = await run(
+    Effect.gen(function* movedIn() {
+      yield* keyServicesWithAccount;
+      // Another worker's service, in a suite of its own and signed in another way.
+      const mine: Service = {
+        api: { base_url: "https://mine.example.com" },
+        auth: { in: "header", name: "X-Mine-Key", type: "api_key" },
+        id: "mine",
+        name: "Mine",
+      };
+      yield* registerServiceLive.handler(mine).pipe(asWorker("mine"));
+      // Registered again into plex's suite, signing in as plex does.
+      yield* registerServiceLive
+        .handler({
+          ...mine,
+          api: { base_url: "https://{site}" },
+          auth: OLD_SERVER.auth,
+          site: {
+            example: "plex.example.com",
+            kind: "host",
+            name: "Server address",
+          },
+          suite: { id: "plex", name: "Plex" },
+        })
+        .pipe(asWorker("mine"));
+      return yield* leftAsItWas;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.account.status, "connected");
+});
+
+test("a service registered again with only its site's wording changed leaves its accounts connected", async () => {
+  const { run } = await world();
+  const exit = await run(
+    Effect.gen(function* reworded() {
+      yield* keyServicesWithAccount;
+      yield* registerServiceLive
+        .handler({
+          ...OLD_SERVER,
+          site: {
+            example: "my-server.example.com",
+            kind: "host",
+            name: "Your server's address",
+          },
+        })
+        .pipe(asWorker("plex"));
+      return yield* leftAsItWas;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.account.status, "connected");
+});
+
+test("a caller holding a key account as it was before it was marked gets no key", async () => {
+  const { made, run } = await world();
+  made.secrets.set("PLEX_KEY", "the-key");
+  const exit = await run(
+    Effect.gen(function* staleKey() {
+      yield* registerAll([OLD_ACCOUNT], "plex");
+      const linked: AccountRecord = {
+        account: "main",
+        connected_at: "2026-12-01T00:00:00.000Z",
+        identity: { id: "someone", name: "someone" },
+        on: { "plex-tv": "https://discover.example.com" },
+        scopes: [],
+        secret: "secret://PLEX_KEY",
+        service: "plex-tv",
+        status: "connected",
+      };
+      yield* saveAccount(linked);
+      const credentials = yield* Credentials;
+      const before = yield* credentials.token(OLD_ACCOUNT, linked);
+      // Marked since the caller read it.
+      yield* needsSignIn(linked, "Plex", say("sign-in.expired"));
+      const after = yield* Effect.flip(credentials.token(OLD_ACCOUNT, linked));
+      return { after, before: Redacted.value(before) };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.before, "the-key", "it worked before the mark");
+  assert.equal(exit.value.after._tag, "SignInRequired");
+});
+
+test("a service moved to another suite and back with another way its key is sent asks its accounts to sign in again", async () => {
+  const { run } = await world();
+  const exit = await run(
+    Effect.gen(function* roundTrip() {
+      yield* keyServicesWithAccount;
+      yield* registerServiceLive
+        .handler({
+          ...OLD_SERVER,
+          suite: { id: "elsewhere", name: "Elsewhere" },
+        })
+        .pipe(asWorker("plex"));
+      yield* registerServiceLive
+        .handler(keySentIn("query"))
+        .pipe(asWorker("plex"));
+      return yield* leftAsItWas;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.account.status, "needs_sign_in");
+});
+
+test("a service removed and registered again with another way its key is sent asks its accounts to sign in again", async () => {
+  const { run } = await world();
+  const exit = await run(
+    Effect.gen(function* removedAndBack() {
+      yield* keyServicesWithAccount;
+      yield* removeServiceLive
+        .handler({ service: "plex" })
+        .pipe(asWorker("plex"));
+      yield* registerServiceLive
+        .handler(keySentIn("query"))
+        .pipe(asWorker("plex"));
+      return yield* leftAsItWas;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.account.status, "needs_sign_in");
 });
