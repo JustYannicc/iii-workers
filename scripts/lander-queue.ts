@@ -4,7 +4,13 @@
 // the lander never takes it off, so nothing it does can race a person queueing again. Pure, so
 // each answer has a test (lander-queue.test.ts).
 import type { Check } from "./land-decision.ts";
-import { nameOf, newestPerCheck, outcomeOf } from "./land-decision.ts";
+import {
+  byHandState,
+  isByHandCheck,
+  nameOf,
+  newestPerCheck,
+  outcomeOf,
+} from "./land-decision.ts";
 
 /** The label that lists a pull request for the lander to read; it queues nothing by itself. */
 export const LABEL = "land";
@@ -231,7 +237,17 @@ export const readiness = (candidate: Candidate): Readiness => {
     };
   }
   const checks = newestPerCheck(candidate.checks);
-  const failed = checks.filter((check) => outcomeOf(check) === "failed");
+  const hand = byHandState(candidate.checks);
+  if (hand === "missing" || hand === "failed") {
+    return {
+      kind: "bounce",
+      reason:
+        "the by-hand check is missing or did not pass: send it for an independent read and merge it by hand",
+    };
+  }
+  const failed = checks.filter(
+    (check) => outcomeOf(check) === "failed" && !isByHandCheck(nameOf(check))
+  );
   if (failed.length > 0) {
     return {
       kind: "bounce",

@@ -124,6 +124,32 @@ jobs:
       # diagnostics fail, and a TypeScript diagnostic the two report differently warns.
       - run: pnpm typecheck
 
+  # These findings need an independent read, so regular checks leave them to this job. The lander
+  # requires it to pass for every prefix before merging.
+  by-hand:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check pins that need an independent read
+        env:
+          BASE: ${{ github.base_ref || inputs.since || 'main' }}
+        run: pnpm check:public --since "origin/$BASE" --by-hand
+      - name: Check lint configuration that needs an independent read
+        env:
+          BASE: ${{ github.base_ref || inputs.since || 'main' }}
+        run: pnpm lint:counts --since "origin/$BASE" --by-hand
+
   # The tests of the selected packages, side by side in shards, and the tests of scripts/ always.
   test:
     name: test (${{ matrix.shard }})
@@ -267,12 +293,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:templates
 
-  # The one check the rest of the tooling waits on, and the one the lander reads for each prefix of
-  # its train (`prefix-<n> / all-green`): it passes only when every other job of this file passed,
-  # and fails when any failed, was cancelled, or was skipped where it should have run, since a
-  # skipped check would count as passing. A test (scripts/lander.test.ts) holds that `needs` names
-  # every other job. A job may be skipped only where its own `if:` skips it: registry, which runs on
-  # pull requests only.
+  # The one regular check the lander reads for each prefix (`prefix-<n> / all-green`): every other
+  # regular job must pass. The by-hand job is intentionally outside this gate; the lander reads it
+  # separately. A test holds that `needs` names every job except by-hand. Registry may be skipped
+  # only by its own `if:` because it runs on pull requests only.
   all-green:
     if: always()
     needs: [affected, static, test, pack, registry, templates]

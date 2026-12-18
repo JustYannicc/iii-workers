@@ -44,6 +44,9 @@ const PASSED = new Set(["SUCCESS", "SKIPPED", "NEUTRAL"]);
 export const nameOf = (check: Check): string =>
   check.name ?? check.context ?? "a check";
 
+/** The separate CI gate that requires an independent read before hand merging. */
+export const BY_HAND_CHECK = "by-hand";
+
 export const outcomeOf = (check: Check): "passed" | "pending" | "failed" => {
   if (check.state !== undefined) {
     if (check.state === "SUCCESS") {
@@ -87,6 +90,37 @@ export const newestPerCheck = (checks: readonly Check[]): readonly Check[] => {
     }
   }
   return [...newest.values()];
+};
+
+export type ByHandState = "failed" | "missing" | "passed" | "pending";
+
+export const isByHandCheck = (name: string): boolean =>
+  name === BY_HAND_CHECK || name.endsWith(` / ${BY_HAND_CHECK}`);
+
+/** The required gate must be present and finish successfully; skipped is not a pass. */
+export const byHandState = (checks: readonly Check[]): ByHandState => {
+  const found = newestPerCheck(checks).filter((check) =>
+    isByHandCheck(nameOf(check))
+  );
+  if (found.length !== 1) {
+    return "missing";
+  }
+  const [check] = found;
+  if (check === undefined) {
+    return "missing";
+  }
+  if (check.state !== undefined) {
+    if (check.state === "SUCCESS") {
+      return "passed";
+    }
+    return check.state === "PENDING" || check.state === "EXPECTED"
+      ? "pending"
+      : "failed";
+  }
+  if (check.status !== "COMPLETED") {
+    return "pending";
+  }
+  return check.conclusion === "SUCCESS" ? "passed" : "failed";
 };
 
 export interface CheckState {

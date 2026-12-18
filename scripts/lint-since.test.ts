@@ -15,6 +15,7 @@ import {
   blessingsSince,
   countsOf,
   directiveIsBlessable,
+  lintSinceFindings,
 } from "./lint-since.ts";
 import {
   CONFIG_BY_HAND,
@@ -24,7 +25,7 @@ import {
 } from "./oxlint-config.ts";
 import type { Resolved } from "./oxlint-config.ts";
 import { blessableRuleNames, directivesIn } from "./oxlint-directives.ts";
-import { PINS_FILE, PIN_BY_HAND, sha256 } from "./pins.ts";
+import { PINS_FILE, sha256 } from "./pins.ts";
 
 const counts = (entries: Record<string, Record<string, number>>) =>
   `${JSON.stringify(entries, null, 2)}\n`;
@@ -451,6 +452,27 @@ test("lint package lock changes require a hand read, while unrelated lock change
   );
 });
 
+const configTextOnly = since({
+  "oxlint.config.ts": `${base.config}\n// Keep this explanation with the rules.\n`,
+});
+const ordinaryLintChange = since({
+  "src/ordinary.ts": "export const ordinary = true;\n",
+});
+
+test("lint configuration findings belong only to by-hand; weakenings stay in static", () => {
+  assert.deepEqual(lintSinceFindings(configTextOnly, "static"), []);
+  assert.equal(lintSinceFindings(configTextOnly, "by-hand").length, 1);
+  assert.deepEqual(lintSinceFindings(ordinaryLintChange, "static"), []);
+  assert.deepEqual(lintSinceFindings(ordinaryLintChange, "by-hand"), []);
+
+  const weakened = lintSinceFindings(spreadOff, "static");
+  assert.ok(
+    weakened.some((line) => line.includes("is off for every file")),
+    weakened.join("\n")
+  );
+  assert.equal(lintSinceFindings(spreadOff, "by-hand").length, 1);
+});
+
 const only = (found: readonly string[], file: string) =>
   found.filter(
     (line) => line.startsWith(`${file}:`) || line.startsWith(`${file}: `)
@@ -471,10 +493,8 @@ const interHunk = since(
 );
 
 test("case 9: a vendored file's edits, however a diff would join them, hide nothing in the next file", () => {
-  // The vendored file's own comment covers the code it covered, so only its changed pin (an
-  // pull request merged by hand) and the next file's comment are findings.
+  // The changed pin owns the hand-read finding in check:public; lint checks the next file's comment.
   assert.deepEqual(interHunk, [
-    `scripts/pinned-files.json gained or changed an entry for vendor/table.tsx, which lets nothing through until main has it. Fix: take the entry out; or, for vetted third-party bytes, ${PIN_BY_HAND}.`,
     "vendor/zz.test.ts:1: a comment turns no-test-doubles off on the next line here and not at the merge base. Fix the finding instead of turning the rule off.",
   ]);
 });
@@ -598,7 +618,7 @@ const MORE = VENDORED_TEXT.replace(
 const vendorChanged = since({ [VENDORED]: MORE });
 const vendorRepinned = since({ [PINS_FILE]: pinsFor(MORE), [VENDORED]: MORE });
 
-test("case 7, in lint: a new link to code is a finding; a pinned file counts only with its pinned bytes", () => {
+test("case 7, in lint: a new link to code is a finding; head pins cover only their exact bytes", () => {
   assert.match(linkToCode[0] ?? "", /^src\/alias\.tsx: a link to code/u);
   assert.equal(linkToCode.length, 1);
   assert.deepEqual(
@@ -610,19 +630,11 @@ test("case 7, in lint: a new link to code is a finding; a pinned file counts onl
     vendorChanged[0] ?? "",
     /^vendor\/table\.tsx:6: a comment turns no-test-doubles off/u
   );
-  // A pin the branch changes is not trusted on it (finding 2): the comment counts, and the changed
-  // pin is a finding of its own, saying the pull request is merged by hand.
-  assert.match(
-    vendorRepinned.join("\n"),
-    /vendor\/table\.tsx:6: a comment turns no-test-doubles off/u
-  );
-  assert.match(
-    vendorRepinned.join("\n"),
-    /scripts\/pinned-files\.json gained or changed an entry for vendor\/table\.tsx, which lets nothing through/u
-  );
+  // check:public owns the pin-change finding; its exact head bytes suppress the lint directive here.
+  assert.deepEqual(vendorRepinned, []);
 });
 
-// Finding 2, its other half: a pin the branch adds is not trusted either.
+// A new pin's hand-read finding belongs to check:public, not this lint check.
 const NEW_VENDORED = "vendor/new.tsx";
 const addsLintPin = since({
   [NEW_VENDORED]: VENDORED_TEXT,
@@ -638,11 +650,9 @@ const addsLintPin = since({
   })}\n`,
 });
 
-test("finding 2: a pin the branch adds lets nothing through, and says the pull request is merged by hand", () => {
-  assert.deepEqual(addsLintPin, [
-    `scripts/pinned-files.json gained or changed an entry for vendor/new.tsx, which lets nothing through until main has it. Fix: take the entry out; or, for vetted third-party bytes, ${PIN_BY_HAND}.`,
-    "vendor/new.tsx:3: a comment turns no-autofocus off on the next line here and not at the merge base. Fix the finding instead of turning the rule off.",
-  ]);
+test("a new pin is not reported as a lint finding in either lint mode", () => {
+  assert.deepEqual(lintSinceFindings(addsLintPin, "static"), []);
+  assert.deepEqual(lintSinceFindings(addsLintPin, "by-hand"), []);
 });
 
 // Finding 3: a config oxlint would find in a folder turns rules off there.

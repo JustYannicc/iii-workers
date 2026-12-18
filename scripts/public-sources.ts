@@ -188,6 +188,18 @@ const trustedPins = (
   return { ...trusted, from: trusted.adopting ? "adopting" : "merge base" };
 };
 
+/** Candidate pins are read for regular CI only; by-hand mode compares them with the merge base. */
+const pinsForSourceRead = (
+  trustChangedPins: boolean,
+  base: string | null,
+  entries: readonly Entry[],
+  blobs: ReadonlyMap<string, Buffer>,
+  trusted: ReadonlyMap<string, Pin>
+): ReadonlyMap<string, Pin> =>
+  trustChangedPins && base !== null
+    ? readPins(pinsText(entries, blobs) ?? "", BUILT_IN_REASONS)
+    : trusted;
+
 const MARKER = /check-public: allow/gu;
 
 /** One file to read: its entry, its bytes, and the name a report gives it. */
@@ -252,7 +264,8 @@ const sourcesOf = (
 export const fileSources = (
   root: string,
   from: From,
-  base: string | null
+  base: string | null,
+  { trustChangedPins = false }: { readonly trustChangedPins?: boolean } = {}
 ): Files => {
   const tip = "commit" in from ? commitOf(root, from.commit) : undefined;
   const entries =
@@ -285,6 +298,13 @@ export const fileSources = (
     ...pinsEntries.map((entry) => entry.oid),
   ]);
   const trusted = trustedPins(root, baseEntries, base, entries, blobs);
+  const sourcePins = pinsForSourceRead(
+    trustChangedPins,
+    base,
+    entries,
+    blobs,
+    trusted.pins
+  );
   const found: string[] = [...missing];
   if (
     whole ||
@@ -302,7 +322,7 @@ export const fileSources = (
     ...read,
     bytes: blobs.get(read.entry.oid) ?? Buffer.alloc(0),
   }));
-  const sources = reads.flatMap((read) => sourcesOf(read, trusted.pins, found));
+  const sources = reads.flatMap((read) => sourcesOf(read, sourcePins, found));
   if (whole) {
     const names = new Set(
       entries

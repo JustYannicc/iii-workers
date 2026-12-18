@@ -53,7 +53,7 @@ const approved: Queued = {
 
 const candidate = (overrides: Partial<Candidate> = {}): Candidate => ({
   base: "main",
-  checks: [passed("static"), passed("all-green")],
+  checks: [passed("static"), passed("all-green"), passed("CI / by-hand")],
   head: HEAD,
   isDraft: false,
   queued: approved,
@@ -253,12 +253,39 @@ test("a ready pull request has every newest check passed, merges into main and i
   assert.match(based.kind === "bounce" ? based.reason : "", /`release`/u);
 });
 
-test("a running check waits, a failed one gets a verdict, none reported waits", () => {
+test("a running check waits, a failed one gets a verdict, and a missing by-hand check bounces", () => {
   const running: Check = { name: "static", status: "IN_PROGRESS" };
   const failed: Check = { ...passed("static"), conclusion: "FAILURE" };
-  assert.equal(readiness(candidate({ checks: [running] })).kind, "wait");
-  assert.equal(readiness(candidate({ checks: [] })).kind, "wait");
-  assert.equal(readiness(candidate({ checks: [failed] })).kind, "bounce");
+  assert.equal(
+    readiness(candidate({ checks: [running, passed("by-hand")] })).kind,
+    "wait"
+  );
+  assert.equal(
+    readiness(candidate({ checks: [failed, passed("by-hand")] })).kind,
+    "bounce"
+  );
+  const missing = readiness(
+    candidate({ checks: [passed("static"), passed("all-green")] })
+  );
+  assert.equal(missing.kind, "bounce");
+  assert.match(
+    missing.kind === "bounce" ? missing.reason : "",
+    /by-hand check is missing/u
+  );
+  const red = readiness(
+    candidate({
+      checks: [
+        passed("static"),
+        passed("all-green"),
+        { ...passed("by-hand"), conclusion: "FAILURE" },
+      ],
+    })
+  );
+  assert.equal(red.kind, "bounce");
+  assert.match(
+    red.kind === "bounce" ? red.reason : "",
+    /independent read and merge it by hand/u
+  );
 });
 
 test("the queue is oldest approval first, then lowest number", () => {

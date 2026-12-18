@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { test } from "vitest";
 import { parse } from "yaml";
 
+import { BY_HAND_CHECK } from "./land-decision.ts";
 import type { Job, Proof } from "./lander-decision.ts";
 import {
   afterConflict,
@@ -78,6 +79,7 @@ const prefixJobs = (
   job(`prefix-${prefix} / affected`),
   job(`prefix-${prefix} / test (1 of 2)`),
   job(`prefix-${prefix} / registry`, "skipped"),
+  job(`prefix-${prefix} / ${BY_HAND_CHECK}`),
   job(`prefix-${prefix} / ${ALL_GREEN}`, green),
 ];
 
@@ -220,9 +222,31 @@ test("a prefix passed only when its all-green succeeded and the matrix agrees", 
   const timedOut = [
     ...prefixJobs(1),
     job("prefix-2 / static", "timed_out"),
+    job(`prefix-2 / ${BY_HAND_CHECK}`),
     job(`prefix-2 / ${ALL_GREEN}`, "failure"),
   ];
   assert.deepEqual(outcomes(timedOut, 2, "failure"), ["passed", "cancelled"]);
+});
+
+test("a red by-hand job fails its prefix even when all-green succeeded", () => {
+  const jobs = [...prefixJobs(1), ...prefixJobs(2)].map((each) =>
+    each.name === `prefix-1 / ${BY_HAND_CHECK}`
+      ? { ...each, conclusion: "failure" }
+      : each
+  );
+  const reading = prefixOutcomes(jobs, 2, "failure");
+  assert.deepEqual(reading.outcomes, ["failed", "passed"]);
+  assert.equal(trainVerdict(reading.outcomes).merge, 0);
+});
+
+test("a missing by-hand job keeps its prefix unknown, even when the matrix says success", () => {
+  const reading = prefixOutcomes(
+    prefixJobs(1).filter((each) => each.name !== `prefix-1 / ${BY_HAND_CHECK}`),
+    1,
+    "success"
+  );
+  assert.deepEqual(reading.outcomes, ["unknown"]);
+  assert.match(reading.unknown.join(" "), /by-hand is missing/u);
 });
 
 test("an all-green missing, unfinished or listed twice leaves its prefix unknown, never passed", () => {
@@ -265,13 +289,15 @@ test("where the matrix and the prefixes disagree, every prefix is unknown", () =
 });
 
 test("a train of one, and only that, may pass on the matrix when its all-green cannot be read", () => {
-  assert.deepEqual(outcomes([], 1, "success"), ["passed"]);
-  assert.deepEqual(outcomes([], 1, "failure"), ["failed"]);
-  assert.deepEqual(outcomes([], 1, "cancelled"), ["cancelled"]);
+  const hand = job(`prefix-1 / ${BY_HAND_CHECK}`);
+  assert.deepEqual(outcomes([hand], 1, "success"), ["passed"]);
+  assert.deepEqual(outcomes([hand], 1, "failure"), ["failed"]);
+  assert.deepEqual(outcomes([hand], 1, "cancelled"), ["cancelled"]);
+  assert.deepEqual(outcomes([], 1, "success"), ["unknown"]);
   assert.deepEqual(outcomes([], 1, "skipped"), ["unknown"]);
   // Any failure listed for it wins over the matrix.
   assert.deepEqual(
-    outcomes([job("prefix-1 / static", "failure")], 1, "success"),
+    outcomes([job("prefix-1 / static", "failure"), hand], 1, "success"),
     ["failed"]
   );
   // Its all-green, when listed, decides as for a longer train.
@@ -294,15 +320,19 @@ const ciJobs = () =>
     Schema.Struct({ jobs: Schema.Record(Schema.String, CiJob) })
   )(parse(readFileSync(".github/workflows/ci.yml", "utf-8"))).jobs;
 
-test("ci.yml's all-green needs every other job, always runs, and lets skip only a job that skips itself", () => {
+test("ci.yml's all-green needs every job except by-hand, always runs, and permits only intentional skips", () => {
   const jobs = ciJobs();
   const green = jobs[ALL_GREEN];
   assert.ok(green !== undefined, "ci.yml has an all-green job");
   assert.equal(green.if, "always()");
   // `needs:` is one job or a list of them.
   const needs = [green.needs ?? []].flat();
-  const others = Object.keys(jobs).filter((id) => id !== ALL_GREEN);
+  assert.ok(jobs[BY_HAND_CHECK] !== undefined, "ci.yml has a by-hand job");
+  const others = Object.keys(jobs).filter(
+    (id) => id !== ALL_GREEN && id !== BY_HAND_CHECK
+  );
   assert.deepEqual(needs.toSorted(), others.toSorted());
+  assert.ok(!needs.includes(BY_HAND_CHECK), "all-green excludes by-hand");
   const text = readFileSync(".github/workflows/ci.yml", "utf-8");
   const maySkip = /MAY_SKIP: \$\{\{ .*'(?<names>[\w -]+)'/u.exec(text)?.groups
     ?.names;
