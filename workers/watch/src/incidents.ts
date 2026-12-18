@@ -137,10 +137,8 @@ const writeIncidentEvent = (input: {
   readonly action: "opened" | "updated" | "recovered";
   readonly provider: string;
   readonly kind: string;
-  readonly key: string;
   readonly severity: "warning" | "critical";
   readonly details: string;
-  readonly openedAt: number;
   readonly at: number;
 }) => {
   const id = eventId();
@@ -155,9 +153,9 @@ const writeIncidentEvent = (input: {
       details: input.details,
       eventId: id,
       incidentId: input.incidentId,
-      key: input.kind === "disconnected" ? "" : input.key,
+      key: "",
       kind: input.kind,
-      openedAt: input.openedAt,
+      openedAt: input.action === "opened" ? input.at : null,
       provider: input.provider,
       severity: input.severity,
       updatedAt: input.at,
@@ -178,9 +176,7 @@ const createIncident = (signal: Signal, at: number) =>
       at,
       details,
       incidentId,
-      key: signal.key ?? "",
       kind: signal.kind,
-      openedAt: at,
       provider: signal.provider,
       revision: 1,
       severity: signal.severity,
@@ -205,9 +201,7 @@ const updateIncident = (row: IncidentRecord, signal: Signal, at: number) =>
         at,
         details,
         incidentId: row.incident_id,
-        key: signal.key ?? "",
         kind: signal.kind,
-        openedAt: row.opened_at,
         provider: signal.provider,
         revision,
         severity: signal.severity,
@@ -292,11 +286,14 @@ const recordHealthyMinute = (
       yield* writeIncidentEvent({
         action: "recovered",
         at,
-        details: incident.details,
+        // A legacy alarm can include a sample time or a private estimate.
+        // The recovery heading already identifies the condition.
+        details:
+          incident.kind === "heartbeat"
+            ? "Provider inventory is reporting again."
+            : "",
         incidentId: incident.incident_id,
-        key: incident.signal_key,
         kind: incident.kind,
-        openedAt: incident.opened_at,
         provider: incident.provider,
         revision,
         severity: incident.severity,
@@ -379,7 +376,10 @@ export const evaluate = (input: {
         provider,
         input.at,
         signals,
-        unknownProviders.has(provider),
+        // A timer can raise an alarm for a provider we did not observe.
+        // It gives no evidence of recovery for that provider.
+        unknownProviders.has(provider) ||
+          !input.observedProviders.includes(provider),
         input.paused?.get(provider) ?? new Set<string>(),
         input.connected
       );

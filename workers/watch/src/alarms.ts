@@ -57,8 +57,7 @@ const count = (n: number | null | undefined) =>
 const poolAlerts = (
   annual: number | null,
   limit: number | null,
-  missing: boolean,
-  asOf: number | null
+  missing: boolean
 ): Signal[] => {
   const signals: Signal[] = [];
   if (missing) {
@@ -66,7 +65,7 @@ const poolAlerts = (
       provider: "pool",
       kind: "heartbeat",
       severity: "critical",
-      details: `No recent provider inventory. Last sample ${when(asOf)}.`,
+      details: "No recent provider inventory.",
     });
   }
   if (annual !== null && limit !== null && annual > limit) {
@@ -136,9 +135,7 @@ export const alerts = ({
   const signals: Signal[] = [];
   // Only the current enrollment may page. Later stages are what-if scenarios.
   const [current] = projection.stages;
-  signals.push(
-    ...poolAlerts(current?.annualUsd ?? null, annualLimit, missing, status.asOf)
-  );
+  signals.push(...poolAlerts(current?.annualUsd ?? null, annualLimit, missing));
   for (const p of status.providers) {
     const { provider } = p;
     const plan = current?.providers.find((row) => row.provider === provider);
@@ -164,7 +161,7 @@ export const alerts = ({
         ...common,
         kind: "capacity",
         severity: p.state === "exhausted" ? "critical" : "warning",
-        details: `Exhaustion ${when(p.exhaustionAt)}. Next reset ${when(p.nextResetAt)}. Shortfall ${count(p.deficit)} ${p.unit ?? "units"}. Additional accounts ${count(plan?.additional)}.`,
+        details: "Capacity needs attention.",
       });
     }
     if (failures?.get(provider) === true) {

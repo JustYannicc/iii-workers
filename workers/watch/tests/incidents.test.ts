@@ -115,6 +115,59 @@ test("warning incidents need two samples, pause on unknown data, and recover aft
   assert.equal(payload.eventId, result.eventId);
 });
 
+test("recovery never repeats a legacy sample time or key", async () => {
+  const { run } = harness();
+  const events = await run(
+    Effect.gen(function* restoreOldAlarm() {
+      yield* initialize;
+      const sql = yield* SqlClient.SqlClient;
+      yield* inTransaction(
+        evaluate({
+          at,
+          observedProviders: ["pool"],
+          signals: [
+            {
+              provider: "pool",
+              kind: "heartbeat",
+              severity: "critical",
+              details: "No recent inventory.",
+            },
+          ],
+        })
+      );
+      yield* sql`UPDATE watch_incidents SET details='Last sample PRIVATE-TIME', signal_key='PRIVATE-KEY' WHERE kind='heartbeat'`;
+      for (const index of [1, 2, 3]) {
+        yield* inTransaction(
+          evaluate({
+            at: at + index * 60_000,
+            observedProviders: ["pool"],
+            signals: [],
+          })
+        );
+      }
+      return yield* sql<{
+        payload: string;
+      }>`SELECT payload FROM watch_outbox WHERE kind='recovery'`;
+    })
+  );
+  assert.equal(events.length, 1);
+  const [event] = events;
+  assert.ok(event);
+  assert.doesNotMatch(event.payload, /PRIVATE-|Last sample/u);
+  assert.equal(
+    Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          details: Schema.String,
+          openedAt: Schema.Null,
+          key: Schema.Literal(""),
+        })
+      )
+    )(event.payload).details,
+    "Provider inventory is reporting again."
+  );
+});
+
 test("a lost delivery lease is reclaimed with the same id and rejects a stale acknowledgement", async () => {
   const { run } = harness();
   const result = await run(
@@ -284,6 +337,57 @@ test("only the matching connection can clear a disconnected account", async () =
         );
         assert.equal(open.length, tick < 6 ? 1 : 0);
       }
+    })
+  );
+});
+
+test("unobserved alarms and repeated evaluations cannot establish recovery", async () => {
+  const { run } = harness();
+  await run(
+    Effect.gen(function* checkEvidence() {
+      yield* initialize;
+      const sql = yield* SqlClient.SqlClient;
+      const failure = {
+        ...warning,
+        kind: "failures",
+        severity: "critical" as const,
+      };
+      const expiry = { ...failure, kind: "readings" };
+      const progress = sql`SELECT healthy_samples,state FROM watch_incidents WHERE kind='failures'`;
+      yield* inTransaction(
+        evaluate({ at, observedProviders, signals: [failure] })
+      );
+      for (const tick of [1, 2, 3]) {
+        yield* inTransaction(
+          evaluate({
+            at: at + tick * 60_000,
+            observedProviders: ["other"],
+            signals: [expiry],
+          })
+        );
+      }
+      assert.deepEqual(yield* progress, [
+        { healthy_samples: 0, state: "open" },
+      ]);
+      assert.equal((yield* openIncidents).length, 2);
+      for (const tick of [4, 4, 5]) {
+        yield* inTransaction(
+          evaluate({ at: at + tick * 60_000, observedProviders, signals: [] })
+        );
+      }
+      assert.deepEqual(yield* progress, [
+        { healthy_samples: 2, state: "open" },
+      ]);
+      yield* inTransaction(
+        evaluate({ at: at + 360_000, observedProviders, signals: [] })
+      );
+      assert.deepEqual(yield* progress, [
+        { healthy_samples: 3, state: "closed" },
+      ]);
+      assert.deepEqual(
+        yield* sql`SELECT 1 FROM watch_outbox WHERE attempts<>0`,
+        []
+      );
     })
   );
 });

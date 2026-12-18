@@ -45,7 +45,7 @@ export interface IncidentPayload {
   readonly incidentId: string;
   readonly key: string;
   readonly kind: string;
-  readonly openedAt: number;
+  readonly openedAt: number | null;
   readonly provider: string;
   readonly severity: "warning" | "critical";
   readonly updatedAt: number;
