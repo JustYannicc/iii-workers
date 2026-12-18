@@ -60,6 +60,14 @@ On the private listener, a team administrator may use the first 15 minutes of a 
 
 A successful administrator revocation writes the private audit and enqueues `key.revoke` with outcome `applied` in the same database transaction. The shared `events_admin_outbox` receives no user or credential information. A failure to record the change prevents revocation. Reads, logout and refused requests enqueue nothing. Preprovision the table for restricted deployments and grant Access only insertion of `operation` and `outcome` there. The relay delivers pending records to the administrative Events index. The private audit remains the authoritative record.
 
+## Upgrading private verification clients
+
+Upgrade every relay that reads Access replies before a server starts including directory evidence. Rebuild bundled clients and drain old instances. For rollback, stop sending the fields and drain outstanding replies before restoring an older client. An older strict reader can reject a successful reply after Access has consumed a tools key. Treat that upload as uncertain and never repeat it.
+
+The private client accepts replies to `verify`, `verifyTools` and `consumeTools` with either both fields or neither. `directoryRevision` is a nonnegative safe integer and `directoryHistory` is an opaque string of 64 lowercase hexadecimal characters. A partial or malformed pair, unexpected fields or any directory evidence on a session reply makes verification unavailable. This client change leaves server replies unchanged.
+
+Use the pair only for private continuity checks. It grants no permissions. Missing evidence leaves continuity unknown. Never substitute values from another request or include these fields in logs, traces, reports, public responses or provider requests.
+
 ## Provisioning
 
 The separate listener supports SCIM 2.0 core `/scim/v2/Users` and `/scim/v2/Groups` with bearer authentication. Use POST, GET, PUT, PATCH and DELETE. Supply the core schema, immutable `externalId` and either `userName` and boolean `active`, or `displayName` and optional `members` containing user `value` IDs. A user's external ID must equal the issuer's subject exactly. Group names and user names never grant access. Use equality filters on IDs or names, `startIndex` and `count` (up to 200). Patch supports core name, active and member operations, including filtered member removal. Nested groups, profile extensions, bulk, sorting and arbitrary filters are outside this profile.

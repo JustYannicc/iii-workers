@@ -26,6 +26,14 @@ export const EntitlementSchema = Schema.Struct({
 export type Entitlement = typeof EntitlementSchema.Type;
 const PrincipalSchema = Schema.Struct({
   caller: Schema.NonEmptyString,
+  directoryRevision: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
+    )
+  ),
+  directoryHistory: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u))
+  ),
   credential: Schema.NonEmptyString,
   team: Schema.String,
   admin: Schema.Boolean,
@@ -104,6 +112,9 @@ const checkReply = async (
   const principal = decodePrincipal(body, strict);
   if (
     principal.expiresAt <= Date.now() ||
+    (principal.directoryRevision === undefined) !==
+      (principal.directoryHistory === undefined) ||
+    (purpose === "session" && principal.directoryRevision !== undefined) ||
     !(
       Schema.is(Team)(principal.team) ||
       (purpose === "tools" && principal.team === "")
