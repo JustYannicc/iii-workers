@@ -15,6 +15,7 @@ import type { Signal } from "./incidents.ts";
 import { initializePolicy, savePolicy } from "./policy.ts";
 import type { PolicyValues } from "./policy.ts";
 import { latest, plan } from "./queries.ts";
+import { collectReadiness, initializeReadiness } from "./readiness.ts";
 import { settings } from "./settings.ts";
 
 const minute = 60_000;
@@ -24,6 +25,7 @@ export interface Monitor {
   readonly token: Generation;
   readonly policy: Omit<PolicyValues, "reserve" | "failureRate">;
   readonly healthFile: string;
+  readonly availabilityFile?: string | undefined;
   readonly delivery: null;
 }
 
@@ -34,6 +36,7 @@ export const setup = (config: Monitor) =>
       yield* aliases;
       yield* initialize;
       yield* initializePolicy;
+      yield* initializeReadiness(config.token);
     })
   );
 
@@ -83,6 +86,7 @@ export const checkMinute = (config: Monitor) =>
     const { reserve, failureRate, retentionDays } = yield* settings.get;
     const now = yield* Clock.currentTimeMillis;
     const at = Math.floor(now / minute) * minute;
+    yield* collectReadiness(token, config.availabilityFile, retentionDays);
     const policy = { ...config.policy, reserve, failureRate };
     yield* fenced(token, savePolicy(policy));
     const { status, routes } = yield* latest;

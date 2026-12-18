@@ -38,6 +38,7 @@ import { readProject, readStatus } from "../src/queries.ts";
 import { startupGeneration } from "../src/runtime.ts";
 import { settings } from "../src/settings.ts";
 import { verifyRecovery } from "./postgres-grants.ts";
+import { verifyReadiness } from "./postgres-readiness.ts";
 
 const port = Number(process.env.WATCH_TEST_PORT);
 const password = process.env.WATCH_TEST_PASSWORD;
@@ -552,3 +553,5 @@ await Effect.runPromise(
     );
   }).pipe(Effect.provide(db))
 );
+
+await Effect.runPromise(verifyReadiness.pipe(Effect.provide(db)));

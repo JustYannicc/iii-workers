@@ -26,9 +26,9 @@ export const settings = defineSettings({
       Schema.isBetween({ minimum: 15, maximum: 90 })
     )
       .annotate({
-        title: "Quota history (days)",
+        title: "Quota and readiness history (days)",
         description:
-          "Keep this many days of minute readings for capacity replay.",
+          "Keep this many days of quota readings and gateway readiness samples.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(36))),
   }),
