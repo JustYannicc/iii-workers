@@ -13,14 +13,18 @@ import {
   serve,
 } from "iii-effect";
 import { IIIWorker } from "iii-effect/client";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import { accountDeviceLive } from "../src/account-device.ts";
 import { request, requestSecret } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { requestLive, requestSecretLive } from "../src/functions.ts";
 import { defineService } from "../src/kit.ts";
-import { asksSecret, isSecretPath } from "../src/secret-answers.ts";
+import {
+  asksSecret,
+  isSecretPath,
+  PAYLOADS_ON,
+} from "../src/secret-answers.ts";
 import { removeServiceLive } from "../src/service-owners.ts";
 import { registerServiceLive, whyNot } from "../src/services.ts";
 import { withConnect } from "../src/testing.ts";
@@ -37,6 +41,27 @@ const books: OAuthService = {
   api: { ...provider.service.api, secret_answers: [LICENCE] },
   id: "books",
   name: "Books",
+};
+
+/**
+ * The trace payload switch for one test, as a worker's `iii-effect/private` sets it ("1") or a
+ * worker without it leaves it; put back when the test ends.
+ */
+const payloads = (value: "1" | undefined) => {
+  const { env } = process;
+  const before = env.III_DISABLE_TRACE_PAYLOADS;
+  if (value === undefined) {
+    delete env.III_DISABLE_TRACE_PAYLOADS;
+  } else {
+    env.III_DISABLE_TRACE_PAYLOADS = value;
+  }
+  onTestFinished(() => {
+    if (before === undefined) {
+      delete env.III_DISABLE_TRACE_PAYLOADS;
+    } else {
+      env.III_DISABLE_TRACE_PAYLOADS = before;
+    }
+  });
 };
 
 /** The worker that registers books, which alone may call connect::request-secret for it. */
@@ -358,6 +383,7 @@ const licences = serve(
 );
 
 test("the kit sends a path the description names through request-secret, and the stand-in marks it", async () => {
+  payloads("1");
   const { run, sent } = withConnect(
     licences,
     (asked) => ({ body: { secret: asked.secret === true }, status: 200 }),
@@ -378,6 +404,7 @@ test("the kit sends a path the description names through request-secret, and the
 });
 
 test("the stand-in's request-secret answers only the worker that registered the service", async () => {
+  payloads("1");
   const { run, sent } = withConnect(
     licences,
     { body: {}, status: 200 },
@@ -405,6 +432,52 @@ test("the stand-in's request-secret answers only the worker that registered the 
   assert.equal(sent.length, 1);
 });
 
+/**
+ * What a call failed with, said whole: the function under test died, which its caller gets as the
+ * engine reports a defect, a CallFailed with its message.
+ */
+const died = (exit: Exit.Exit<unknown, unknown>) => {
+  assert.ok(Exit.isFailure(exit), "expected a failure");
+  assert.match(String(exit), /CallFailed/u);
+  return String(exit);
+};
+
+test("a worker with payloads on is refused key material before anything is sent, by the kit and the stand-in", async () => {
+  payloads(undefined);
+  const { run, sent } = withConnect(
+    licences,
+    { body: {}, status: 200 },
+    { service: audible.service }
+  );
+  // Through the kit, from the worker's own function.
+  const kit = await run(
+    call(fetchLicence, {
+      asin: "B0BOOK0001",
+      template: "/1.0/content/{asin}/licenserequest",
+    }).pipe(Effect.exit)
+  );
+  assert.ok(kit._tag === "Success");
+  assert.match(died(kit.success), /payloads in traces/u);
+  // Straight to the stand-in, as a worker asking without the kit would.
+  const direct = await run(
+    call(requestSecret, {
+      method: "POST",
+      params: { asin: "B0BOOK0001" },
+      path: "/1.0/content/{asin}/licenserequest",
+      service: audible.id,
+    }).pipe(Effect.exit)
+  );
+  assert.ok(direct._tag === "Success");
+  assert.match(died(direct.success), /payloads in traces/u);
+  assert.deepEqual(sent, [], "nothing was sent");
+  assert.ok(PAYLOADS_ON.includes("iii-effect/private"));
+  // An ordinary path still goes, payloads on or off.
+  const plain = await run(
+    call(fetchLicence, { asin: "B0BOOK0001", template: "/1.0/library/{asin}" })
+  );
+  assert.ok(plain._tag === "Success", String(plain));
+});
+
 test("a template that is no secret answer, filled into one, is refused, not sent through the door observers see", async () => {
   const { run, sent } = withConnect(
     licences,
@@ -426,6 +499,7 @@ test("a template that is no secret answer, filled into one, is refused, not sent
 });
 
 test("the kit's template reaches connect's own request-secret, which sends it", async () => {
+  payloads("1");
   const made = makeWorld();
   const service = defineService(books);
   const asking = defineFunction({

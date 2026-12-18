@@ -12,6 +12,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { EvlogLogger } from "evlog/effect";
 import { call } from "iii-effect/client";
+import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { readAnswerJson } from "./answer-json.ts";
 import {
@@ -25,7 +26,7 @@ import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
 import { at as pointerAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
-import { asksSecret } from "./secret-answers.ts";
+import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
 import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
@@ -198,6 +199,11 @@ export const defineService = (service: Service) => {
     // judged on the template as written; connect judges the path filled in, and refuses where the
     // two disagree.
     const secret = asksSecret(service, input.path, input.params !== undefined);
+    // Key material only for a worker whose traces keep no payload: a fault in the worker, before
+    // anything is sent.
+    if (secret && !payloadsOffTraces()) {
+      return yield* Effect.die(new Error(PAYLOADS_ON));
+    }
     // Only the worker that registered the service may ask for key material: any other is a fault
     // in it.
     const response = yield* (

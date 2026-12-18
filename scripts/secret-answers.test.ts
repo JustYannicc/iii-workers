@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { secretAnswerProblems } from "./secret-answers.ts";
+import { secretAnswerProblems, secretDoorProblems } from "./secret-answers.ts";
 
 const PRIVATE =
   'import "iii-effect/private";\nimport { Layer } from "effect";\n';
@@ -29,4 +29,36 @@ test("a worker naming secret_answers keeps payloads out of traces, with no opt-o
 test("a worker naming no secret_answers, and connect, which defines the field, are not held to it", () => {
   assert.deepEqual(secretAnswerProblems("books", [PLAIN], OPTED_OUT), []);
   assert.deepEqual(secretAnswerProblems("connect", [DECLARING], OPTED_OUT), []);
+});
+
+test("no worker but connect names connect::request-secret: the kit is its one caller", () => {
+  const named = [
+    {
+      path: "src/licence.ts",
+      text: 'import { requestSecret } from "connect/contracts";\ncall(requestSecret, input);\n',
+    },
+    {
+      path: "src/raw.ts",
+      text: 'iii.trigger({ function_id: "connect::request-secret", payload });\n',
+    },
+    { path: "src/aliased.ts", text: "const door = contracts.requestSecret;\n" },
+  ];
+  const problems = secretDoorProblems("books", named);
+  assert.equal(problems.length, 3);
+  for (const [at, problem] of problems.entries()) {
+    assert.match(
+      problem,
+      /names connect::request-secret, which only connect's kit calls/u
+    );
+    assert.ok(problem.startsWith(named[at]?.path ?? "?"));
+  }
+  // A comment, or prose in a string that is not the id, says nothing; nor does connect itself.
+  const quiet = [
+    {
+      path: "src/service.ts",
+      text: '// Licences go through connect::request-secret, which the kit picks.\nconst note = "see connect::request-secret docs";\n/* requestSecret */\n',
+    },
+  ];
+  assert.deepEqual(secretDoorProblems("books", quiet), []);
+  assert.deepEqual(secretDoorProblems("connect", named), []);
 });

@@ -88,7 +88,7 @@ import { RAISE_PENDING } from "./raise-pending.ts";
 import { refusingMarkProblems } from "./refusing-rule.ts";
 import { PENDING_FILE, readPending } from "./request-paths-pending.ts";
 import { requestPathProblems } from "./request-paths.ts";
-import { secretAnswerProblems } from "./secret-answers.ts";
+import { secretAnswerProblems, secretDoorProblems } from "./secret-answers.ts";
 import pendingSettings from "./settings-pending.json" with { type: "json" };
 import { settingsProblems } from "./settings-problems.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
@@ -709,6 +709,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...tracePayloadProblems(sources),
     ...secretAnswerProblems(name, sources, read("src/index.ts")),
+    ...secretDoorProblems(name, sources),
     ...requestPathProblems(name, sources, pending.get(name)),
     ...swallowedLoopProblems(`workers/${folder}`, sources, swallowedListed),
     ...pathTemplateProblems(

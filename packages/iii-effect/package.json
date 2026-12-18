@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./client": "./src/client-entry.ts",
     "./contract": "./src/contract-entry.ts",
+    "./payloads-off": "./src/payloads-off.ts",
     "./private": "./src/private.ts",
     "./refusing-mark": "./src/refusing-mark-entry.ts",
     "./state": "./src/state.ts"
