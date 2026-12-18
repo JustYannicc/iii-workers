@@ -14,10 +14,14 @@ import { getObject, headObject, presignUrl, putObject } from "../src/files.ts";
 /** Objects by `bucket/key`. */
 export type Objects = Map<string, Buffer>;
 
-/** A server on loopback: `files` by path for GET, and PUTs into `objects` under /put/<bucket>/<key>. */
+/**
+ * A server on loopback: `files` by path for GET, and PUTs into `objects` under /put/<bucket>/<key>.
+ * `onPut` runs as each PUT arrives, before it is answered, while the file being sent still exists.
+ */
 export const loopback = async (
   files: Record<string, Buffer>,
-  objects: Objects
+  objects: Objects,
+  onPut?: () => Promise<void>
 ) => {
   const server = createServer((request, response) => {
     const path = decodeURIComponent((request.url ?? "/").split("?")[0] ?? "/");
@@ -28,7 +32,10 @@ export const loopback = async (
       });
       request.on("end", () => {
         objects.set(path.slice("/put/".length), Buffer.concat(chunks));
-        response.writeHead(200).end();
+        const looked = onPut === undefined ? Promise.resolve() : onPut();
+        void looked
+          .then(() => response.writeHead(200).end())
+          .catch(() => response.writeHead(500).end());
       });
       return;
     }
