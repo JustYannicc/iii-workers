@@ -1,186 +1,107 @@
-// One suite: its name and services, a card with each account, its state and what can be done
-// with it, and connecting the first account or another one. Every click hands an Action to the
-// page, which opens the sign-in in a tab of its own; nothing here calls the engine.
-import {
-  Badge,
-  Button,
-  Card,
-  Chip,
-  Input,
-  useConfirm,
-} from "@iii-dev/console-ui";
-import { ExternalLink, Plus } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+// One suite's row, as settings-04's Integrations draws one: its logo, its name and status, the
+// one thing to do next, and under it each account. Every click hands an Action to the page, which
+// opens the sign-in in a tab of its own; a key or an OAuth app is given in a sheet. Nothing here
+// calls the engine.
+import { ConnectionRow } from "console-blocks/blocks/settings";
+import { Button } from "console-blocks/ui/button";
+import { FieldError } from "console-blocks/ui/field";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { ServiceLogo } from "service-logos/react";
 
-import { AppNeeded } from "./app-needed.tsx";
-import type { AppControls, AppInput } from "./app-needed.tsx";
-import { InputForm, KeyForm } from "./give.tsx";
-import type { InputValue, KeyInput, SecretField } from "./give.tsx";
+import { AccountItem, NewTab } from "./account-row.tsx";
+import type { Give, Start } from "./actions.ts";
+import { AddAccount, KeyAdder } from "./add-account.tsx";
 import { ImportAccount } from "./import-account.tsx";
-import { AccountMenu } from "./manage.tsx";
+import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
-import { tidyName } from "./suites.ts";
-import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
+import { AppSheet } from "./sheets.tsx";
+import type { SuiteRow } from "./suites.ts";
 
-export type Start = (suite: SuiteRow, action: Action) => void;
+/** The suite's logo, in settings-04's square; its name is written beside it. */
+const Logo = ({ suite }: { suite: SuiteRow }) => (
+  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
+    <ServiceLogo decorative service={suite.id} size={24} />
+  </span>
+);
 
-/** The console's controls the app form is drawn with. */
-const APP_CONTROLS: AppControls = { Button, Input };
-
-/** What the page does with what a suite still needs, given on the page. */
-export interface Give {
-  readonly field: SecretField;
-  readonly saveApp: (suite: SuiteRow, app: AppInput) => void;
-  readonly linkKey: (suite: SuiteRow, key: KeyInput) => void;
-  readonly giveInput: (
-    suite: SuiteRow,
-    account: string,
-    input: InputRow,
-    value: InputValue
-  ) => void;
-  readonly forgetInput: (
-    suite: SuiteRow,
-    account: string,
-    input: InputRow
-  ) => void;
-}
-
-/** An account's inputs: what each service asks of the person, given or not, with its form. */
-const Inputs = ({
-  row,
-  suite,
-  give,
-}: {
-  row: AccountRow;
-  suite: SuiteRow;
-  give: Give;
-}) => {
-  const { confirm, dialog } = useConfirm();
-  const forget = async (input: InputRow) => {
-    const sure = await confirm({
-      confirmLabel: "Forget",
-      description: `Connect deletes what you gave for ${row.account}. Requests that need it are refused until you give it again.`,
-      title: `Forget ${input.label}?`,
-      tone: "danger",
-    });
-    if (sure) {
-      give.forgetInput(suite, row.account, input);
-    }
-  };
-  return (
-    <>
-      {dialog}
-      <ul className="connect-ui-inputs">
-        {row.inputs.map((input) => (
-          <li
-            className="connect-ui-input"
-            key={`${input.service}:${input.name}`}
-          >
-            <div className="connect-ui-account-head">
-              <span>
-                {input.label}
-                {suite.services.length > 1 ? ` · ${input.serviceName}` : ""}
-              </span>
-              <Badge variant={input.given ? "ok" : "warn"}>
-                {input.given ? "Given" : "Not given"}
-              </Badge>
-              {input.given && (
-                <Button
-                  aria-label={`Forget ${input.label} for ${row.account}`}
-                  onClick={() => {
-                    void forget(input);
-                  }}
-                  size="sm"
-                  variant="secondary"
-                >
-                  Forget
-                </Button>
-              )}
-            </div>
-            {input.once && (
-              <p className="connect-ui-quiet">
-                Used once: connect forgets it after the first request that
-                carries it goes through.
-              </p>
-            )}
-            <InputForm
-              account={row.account}
-              field={give.field}
-              input={input}
-              onGive={(value) => {
-                give.giveInput(suite, row.account, input, value);
-              }}
-            />
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-};
-
-/** The first account of a suite: what to do next, in one sentence, and the way to do it. */
-const NoAccount = ({
-  suite,
-  give,
-  onStart,
-}: {
-  suite: SuiteRow;
-  give: Give;
-  onStart: Start;
-}) => {
-  // Nobody can connect it yet: what it waits for, and no form.
+/** What a suite with no account says it needs next, in one sentence. */
+const nextStep = (suite: SuiteRow): string | null => {
   if (suite.notYet !== undefined) {
-    return (
-      <div className="connect-ui-account connect-ui-account-none">
-        <span className="connect-ui-quiet">
-          Not connectable yet. {suite.notYet}
-        </span>
-      </div>
-    );
+    return suite.notYet;
   }
   if (suite.needsApp !== undefined) {
-    return null;
+    return `Nobody can connect ${suite.name} until this instance has its OAuth app.`;
   }
   if (suite.keyHere !== undefined) {
+    return suite.keyHere.site === undefined
+      ? `No key linked yet. Give a ${suite.name} API key to connect it.`
+      : `No key linked yet. Give the ${suite.keyHere.site} and a ${suite.name} key to connect it.`;
+  }
+  return suite.takes === "key"
+    ? "No key linked yet. Connect opens the form that takes it."
+    : "No account connected yet. Connect one so your workers can act as it.";
+};
+
+/** A key saved on the page before: connected in one step, or to be given again. */
+const SavedKey = ({ suite }: { suite: SuiteRow }) => {
+  if (suite.keyHere?.saved === true) {
     return (
-      <div className="connect-ui-account connect-ui-account-none-key">
-        <span className="connect-ui-quiet">
-          {suite.keyHere.site === undefined
-            ? `No key linked yet. Give a ${suite.name} API key to connect it.`
-            : `No key linked yet. Give the ${suite.keyHere.site} and a ${suite.name} key to connect it.`}
-        </span>
+      <p className={QUIET}>
+        You saved a {suite.name} key here before, and it is not connected yet.
+      </p>
+    );
+  }
+  return suite.keyHere?.savedUnusable === true ? (
+    <p className={QUIET}>
+      You saved a {suite.name} key here before, but it cannot be reused here:
+      connect sends a key only to where it was given. Paste it again.
+    </p>
+  ) : null;
+};
+
+/** The row's buttons for a suite with no account yet. */
+const FirstActions = ({
+  suite,
+  give,
+  manage,
+  onStart,
+  problem,
+  onSetUp,
+}: {
+  suite: SuiteRow;
+  give: Give;
+  manage: Manage;
+  onStart: Start;
+  problem: string | null;
+  onSetUp: () => void;
+}) => {
+  if (suite.notYet !== undefined) {
+    return null;
+  }
+  if (suite.needsApp !== undefined) {
+    return (
+      <Button onClick={onSetUp} size="sm">
+        Set up the app
+      </Button>
+    );
+  }
+  const bringIn = <ImportAccount manage={manage} suite={suite} />;
+  if (suite.keyHere !== undefined) {
+    return (
+      <>
         {suite.keyHere.saved === true && (
-          <div className="connect-ui-add-row">
-            <span className="connect-ui-note">
-              You saved a {suite.name} key here before, and it is not connected
-              yet.
-            </span>
-            <Button
-              onClick={() => {
-                give.linkKey(suite, {});
-              }}
-              size="sm"
-              variant="primary"
-            >
-              Connect the saved key
-            </Button>
-          </div>
+          <Button
+            onClick={() => {
+              give.linkKey(suite, {});
+            }}
+            size="sm"
+          >
+            Connect the saved key
+          </Button>
         )}
-        {suite.keyHere.savedUnusable === true && (
-          <span className="connect-ui-note">
-            You saved a {suite.name} key here before, but it cannot be reused
-            here: connect sends a key only to where it was given. Paste it
-            again.
-          </span>
-        )}
-        <KeyForm
-          onLink={(key) => {
-            give.linkKey(suite, key);
-          }}
-          suite={suite}
-        />
-      </div>
+        <KeyAdder give={give} label="first" problem={problem} suite={suite} />
+      </>
     );
   }
   // A web account's sign-in that cannot start now: why, and no button that cannot work.
@@ -194,300 +115,46 @@ const NoAccount = ({
     );
   }
   return (
-    <div className="connect-ui-account connect-ui-account-none">
-      <span className="connect-ui-quiet">
-        {suite.takes === "key"
-          ? "No key linked yet. Connect opens the form that takes it."
-          : "No account connected yet. Connect one so your workers can act as it."}
-      </span>
+    <>
       <Button
         onClick={() => {
           onStart(suite, suite.connect);
         }}
         size="sm"
-        variant="primary"
       >
         <NewTab />
         {suite.signInWith === undefined
           ? `Connect ${suite.name}`
           : `Sign in with ${suite.signInWith}`}
       </Button>
-    </div>
-  );
-};
-
-const NewTab = () => <ExternalLink aria-hidden="true" size={16} />;
-
-const AccountItem = ({
-  row,
-  suite,
-  onStart,
-  give,
-  manage,
-}: {
-  row: AccountRow;
-  suite: SuiteRow;
-  onStart: Start;
-  give: Give;
-  manage: Manage;
-}) => (
-  <li className="connect-ui-account">
-    <div className="connect-ui-account-head">
-      <div className="connect-ui-account-id">
-        <span className="connect-ui-account-name">{row.account}</span>
-        {row.isDefault && <Badge>Default</Badge>}
-        <Badge variant={row.needsPerson ? "warn" : "ok"}>
-          {row.needsPerson ? "Needs sign-in" : "Connected"}
-        </Badge>
-        {row.labels.map((label) => (
-          <Chip key={label}>{label}</Chip>
-        ))}
-      </div>
-      <div className="connect-ui-actions">
-        {row.turnOn.map((service) => (
-          <Button
-            aria-label={`Turn on ${service.name} for the ${suite.name} account ${row.account}`}
-            key={service.service}
-            onClick={() => {
-              onStart(suite, service.action);
-            }}
-            size="sm"
-            variant="secondary"
-          >
-            <NewTab />
-            Turn on {service.name}
-          </Button>
-        ))}
-        {suite.cannotStart === undefined && (
-          <Button
-            aria-label={`Reconnect the ${suite.name} account ${row.account}`}
-            onClick={() => {
-              onStart(suite, row.again);
-            }}
-            size="sm"
-            variant={row.needsPerson ? "primary" : "secondary"}
-          >
-            <NewTab />
-            {suite.signInWith !== undefined && row.needsPerson
-              ? "Sign in again"
-              : "Reconnect"}
-          </Button>
-        )}
-        <AccountMenu manage={manage} row={row} suite={suite} />
-      </div>
-    </div>
-    {row.details.length > 0 && (
-      <p className="connect-ui-quiet">
-        {row.details
-          .map(({ label, value }) => `${label}: ${value}`)
-          .join(" · ")}
-      </p>
-    )}
-    {suite.readBy !== undefined && (
-      <p className="connect-ui-quiet">
-        Its key is read by its own worker, {suite.readBy}, and by no other.
-      </p>
-    )}
-    <p className="connect-ui-who">
-      {row.who}
-      {suite.services.length > 1 && row.on.length > 0
-        ? ` · ${row.on.join(", ")}`
-        : ""}
-    </p>
-    {row.note !== undefined && <p className="connect-ui-note">{row.note}</p>}
-    {row.inputs.length > 0 && <Inputs give={give} row={row} suite={suite} />}
-  </li>
-);
-
-/** Why a name typed for another account cannot be used, if it cannot. */
-const whyNotName = (suite: SuiteRow, account: string) => {
-  if (account === "") {
-    return "Give it a name, such as work or personal.";
-  }
-  return suite.accounts.some((row) => row.account === account)
-    ? `${account} is here already. Use Reconnect beside it.`
-    : null;
-};
-
-/** Another account of a suite the console can sign in by itself: the person names it first. */
-const NameAnother = ({
-  suite,
-  onStart,
-  beside,
-}: {
-  suite: SuiteRow;
-  onStart: Start;
-  /** What sits beside the button while the form is closed. */
-  beside: ReactNode;
-}) => {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const field = useId();
-  const opener = useRef<HTMLButtonElement | null>(null);
-  const wasOpen = useRef(false);
-  // Closing the form gives focus back to the button that opened it.
-  useEffect(() => {
-    if (wasOpen.current && !open) {
-      opener.current?.focus();
-    }
-    wasOpen.current = open;
-  }, [open]);
-  const [first] = suite.services;
-  if (!open || first === undefined) {
-    return (
-      <div className="connect-ui-add">
-        <Button
-          aria-label={`Add another ${suite.name} account`}
-          onClick={() => {
-            setOpen(true);
-          }}
-          ref={opener}
-          size="sm"
-          variant="secondary"
-        >
-          <Plus aria-hidden="true" size={16} />
-          Add another account
-        </Button>
-        {beside}
-      </div>
-    );
-  }
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const account = tidyName(name);
-    const why = whyNotName(suite, account);
-    setProblem(why);
-    if (why !== null) {
-      return;
-    }
-    setOpen(false);
-    setName("");
-    onStart(suite, {
-      input: { account, service: first.id },
-      kind: "sign-in",
-    });
-  };
-  return (
-    <form className="connect-ui-add connect-ui-add-open" onSubmit={submit}>
-      <label className="connect-ui-label" htmlFor={field}>
-        Name for the new {suite.name} account
-      </label>
-      <div className="connect-ui-add-row">
-        <Input
-          aria-describedby={problem === null ? undefined : `${field}-problem`}
-          aria-invalid={problem !== null}
-          autoFocus
-          id={field}
-          onChange={setName}
-          placeholder="work"
-          value={name}
-        />
-        <Button
-          aria-label={`Connect the new ${suite.name} account`}
-          size="sm"
-          type="submit"
-          variant="primary"
-        >
-          <NewTab />
-          Connect
-        </Button>
-        <Button
-          onClick={() => {
-            setOpen(false);
-            setProblem(null);
-          }}
-          size="sm"
-          variant="secondary"
-        >
-          Cancel
-        </Button>
-      </div>
-      {problem !== null && (
-        <p className="connect-ui-error" id={`${field}-problem`} role="alert">
-          {problem}
-        </p>
-      )}
-    </form>
-  );
-};
-
-/** Another account: named here, or on the sign-in page; or one signed in elsewhere, brought in. */
-/** Another key, given right here on the row: the same one step as the first. */
-const AnotherKey = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
-  const [open, setOpen] = useState(false);
-  if (!open) {
-    return (
-      <div className="connect-ui-add">
-        <Button
-          aria-label={`Add another ${suite.name} account`}
-          onClick={() => {
-            setOpen(true);
-          }}
-          size="sm"
-          variant="secondary"
-        >
-          <Plus aria-hidden="true" size={16} />
-          Add another account
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <div className="connect-ui-add">
-      <KeyForm
-        onLink={(key) => {
-          give.linkKey(suite, key);
-        }}
-        suite={suite}
-      />
-    </div>
-  );
-};
-
-const AddAccount = ({
-  suite,
-  give,
-  manage,
-  onStart,
-}: {
-  suite: SuiteRow;
-  give: Give;
-  manage: Manage;
-  onStart: Start;
-}) => {
-  const bringIn = <ImportAccount manage={manage} suite={suite} />;
-  if (suite.cannotStart !== undefined) {
-    return null;
-  }
-  if (suite.accounts.length === 0) {
-    return suite.importHere === undefined ? null : (
-      <div className="connect-ui-add">{bringIn}</div>
-    );
-  }
-  if (suite.keyHere !== undefined) {
-    return <AnotherKey give={give} suite={suite} />;
-  }
-  if (suite.canName) {
-    return <NameAnother beside={bringIn} onStart={onStart} suite={suite} />;
-  }
-  return (
-    <div className="connect-ui-add">
-      <Button
-        aria-label={`Add another ${suite.name} account`}
-        onClick={() => {
-          onStart(suite, suite.connect);
-        }}
-        size="sm"
-        variant="secondary"
-      >
-        <NewTab />
-        Add another account
-      </Button>
       {bringIn}
-    </div>
+    </>
   );
 };
+
+const Waiting = ({
+  suite,
+  onStopWaiting,
+}: {
+  suite: SuiteRow;
+  onStopWaiting: (suite: SuiteRow) => void;
+}) => (
+  <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
+    <span className="min-w-0 flex-1 basis-48">
+      Finish in the tab that opened. This page updates when you are done.
+    </span>
+    <Button
+      aria-label={`Stop waiting for the ${suite.name} sign-in`}
+      onClick={() => {
+        onStopWaiting(suite);
+      }}
+      size="sm"
+      variant="outline"
+    >
+      Stop waiting
+    </Button>
+  </div>
+);
 
 export const SuiteView = ({
   suite,
@@ -509,98 +176,100 @@ export const SuiteView = ({
   /** For a web account signing in in iii's Browser panel: Continue, as the panel's banner. */
   onContinue?: () => void;
 }) => {
-  const heading = useId();
+  const [settingUp, setSettingUp] = useState(false);
+  // The app was given (here or in another tab): the sheet is done, and stays shut if it is needed again.
+  if (settingUp && suite.needsApp === undefined) {
+    setSettingUp(false);
+  }
+  const look = suiteLook(suite);
   const servicesText = suite.services.map((service) => service.name).join(", ");
-  return (
-    <section aria-labelledby={heading} className="connect-ui-suite">
-      <div className="connect-ui-suite-head">
-        <h3 className="connect-ui-suite-name" id={heading}>
-          {suite.name}
-        </h3>
-        {servicesText !== suite.name && (
-          <span className="connect-ui-quiet">{servicesText}</span>
-        )}
-        {suite.notYet !== undefined && (
-          <Badge variant="default">Not connectable yet</Badge>
-        )}
-        {suite.notYet === undefined && suite.needsApp !== undefined && (
-          <Badge variant="warn">Needs an app</Badge>
-        )}
-      </div>
-      <Card>
-        {suite.notYet === undefined && (
-          <AppNeeded
-            controls={APP_CONTROLS}
-            onSave={(app) => {
-              give.saveApp(suite, app);
+  // A suite with accounts still says when its app is missing.
+  const step =
+    suite.accounts.length === 0 || suite.needsApp !== undefined
+      ? nextStep(suite)
+      : null;
+  let actions: ReactNode = null;
+  if (suite.accounts.length === 0) {
+    actions = (
+      <FirstActions
+        give={give}
+        manage={manage}
+        onSetUp={() => {
+          setSettingUp(true);
+        }}
+        onStart={onStart}
+        problem={problem}
+        suite={suite}
+      />
+    );
+  } else if (suite.notYet === undefined) {
+    actions = (
+      <>
+        {suite.needsApp !== undefined && (
+          <Button
+            onClick={() => {
+              setSettingUp(true);
             }}
-            suite={suite}
-          />
+            size="sm"
+          >
+            Set up the app
+          </Button>
         )}
-        {suite.accounts.length === 0 ? (
-          <NoAccount give={give} onStart={onStart} suite={suite} />
-        ) : (
-          <ul className="connect-ui-account-list">
-            {suite.accounts.map((row) => (
-              <AccountItem
-                give={give}
-                key={row.account}
-                manage={manage}
-                onStart={onStart}
-                row={row}
-                suite={suite}
-              />
-            ))}
-          </ul>
-        )}
-        {suite.cannotStart !== undefined && suite.accounts.length > 0 && (
-          <p className="connect-ui-note connect-ui-inset">
-            Cannot sign in right now. {suite.cannotStart}
-          </p>
-        )}
-        {waiting && (
-          <div className="connect-ui-waiting">
-            <span>
-              {onContinue === undefined
-                ? "Finish in the tab that opened. This page updates when you are done."
-                : "Sign in in the Browser panel, then press Continue."}
-            </span>
-            {onContinue !== undefined && (
-              <Button
-                aria-label={`Continue the ${suite.name} sign-in`}
-                onClick={onContinue}
-                size="sm"
-                variant="primary"
-              >
-                Continue
-              </Button>
-            )}
-            <Button
-              aria-label={`Stop waiting for the ${suite.name} sign-in`}
-              onClick={() => {
-                onStopWaiting(suite);
-              }}
-              size="sm"
-              variant="secondary"
-            >
-              Stop waiting
-            </Button>
-          </div>
-        )}
-        {problem !== null && (
-          <p className="connect-ui-error connect-ui-inset" role="alert">
-            {problem}
-          </p>
-        )}
-        {suite.notYet === undefined && (
-          <AddAccount
-            give={give}
-            manage={manage}
-            onStart={onStart}
-            suite={suite}
-          />
-        )}
-      </Card>
-    </section>
+        <AddAccount
+          give={give}
+          manage={manage}
+          onStart={onStart}
+          problem={problem}
+          suite={suite}
+        />
+      </>
+    );
+  }
+  return (
+    <li>
+      <ConnectionRow
+        actions={actions}
+        className="pt-4 pb-3"
+        description={servicesText === suite.name ? undefined : servicesText}
+        logo={<Logo suite={suite} />}
+        name={<h3 className="inline text-sm font-medium">{suite.name}</h3>}
+        status={look.status}
+        statusLabel={look.label}
+      >
+        {step !== null && <p className={QUIET}>{step}</p>}
+        <SavedKey suite={suite} />
+      </ConnectionRow>
+      {(suite.accounts.length > 0 || waiting || problem !== null) && (
+        <div className="flex flex-col gap-2 pb-4 @md:pl-13">
+          {suite.accounts.length > 0 && (
+            <ul className="flex flex-col divide-y rounded-lg border">
+              {suite.accounts.map((row) => (
+                <AccountItem
+                  give={give}
+                  key={row.account}
+                  manage={manage}
+                  onStart={onStart}
+                  row={row}
+                  suite={suite}
+                />
+              ))}
+            </ul>
+          )}
+          {waiting && <Waiting onStopWaiting={onStopWaiting} suite={suite} />}
+          {problem !== null && <FieldError>{problem}</FieldError>}
+        </div>
+      )}
+      {suite.notYet === undefined && suite.needsApp !== undefined && (
+        <AppSheet
+          onOpenChange={setSettingUp}
+          onSave={(app) => {
+            give.saveApp(suite, app);
+          }}
+          open={settingUp}
+          problem={problem}
+          suite={suite}
+        />
+      )}
+    </li>
   );
 };

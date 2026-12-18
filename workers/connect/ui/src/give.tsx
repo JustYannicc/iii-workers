@@ -1,15 +1,21 @@
-// What a suite still needs before anyone can connect it, given on the page: a key service's key,
-// or an account's inputs (the OAuth app's form is in app-needed.tsx). A key goes through the
-// console's own secrets field (host.components.SecretKeyField), which keeps it in iii's secrets
-// worker for connect and hands this page only its secret://NAME reference.
-import { Button, Input } from "@iii-dev/console-ui";
+// An account's inputs, given on the page: a secret through the console's own secrets field
+// (host.components.SecretKeyField), which keeps it in iii's secrets worker for connect and hands
+// this page only its secret://NAME reference, or a file's bytes. A key service's key is
+// key-form.tsx, and the OAuth app's form app-needed.tsx.
 import type { SecretKeyFieldProps } from "@iii-dev/console-ui";
+import { Button } from "console-blocks/ui/button";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "console-blocks/ui/field";
+import { Input } from "console-blocks/ui/input";
 import { useId, useState } from "react";
 import type { ComponentType, SubmitEvent } from "react";
 
 import { inputSecret } from "../../src/input-names.ts";
-import { GetIt } from "./get-it.tsx";
-import type { InputRow, Mutable, SuiteRow } from "./suites.ts";
+import type { InputRow } from "./suites.ts";
 
 /** The console's secrets field, when this console has one (older ones do not). */
 export type SecretField = ComponentType<SecretKeyFieldProps> | undefined;
@@ -19,176 +25,37 @@ const READERS: readonly string[] = ["connect"];
 
 const REFERENCE = /^secret:\/\/\S+$/u;
 
-/** The secret's reference: from the console's field, or typed as secret://NAME where it has none. */
+/**
+ * The secret's reference, from the console's own secrets field. A console without one cannot take
+ * it here: the page names no secret and asks for none by name.
+ */
 const SecretInput = ({
-  field: Field,
-  id,
+  field: ConsoleField,
   label,
   name,
   value,
   onChange,
-  keysUrl,
 }: {
   field: SecretField;
-  id: string;
   label: string;
   name: string;
   value: string | undefined;
   onChange: (next: string | undefined) => void;
-  /** Where the key is made, which the console's field links to. */
-  keysUrl?: string | undefined;
-}) => {
-  if (Field !== undefined) {
-    return keysUrl === undefined ? (
-      <Field
-        consumers={READERS}
-        label={label}
-        name={name}
-        onChange={onChange}
-        value={value}
-      />
-    ) : (
-      <Field
-        consumers={READERS}
-        keysUrl={keysUrl}
-        label={label}
-        name={name}
-        onChange={onChange}
-        value={value}
-      />
-    );
-  }
-  return (
-    <>
-      <label className="connect-ui-label" htmlFor={id}>
-        {label}, as secret://NAME
-      </label>
-      <Input
-        id={id}
-        onChange={(next) => {
-          onChange(next === "" ? undefined : next);
-        }}
-        placeholder={`secret://${name}`}
-        value={value ?? ""}
-      />
-      <p className="connect-ui-quiet">
-        Keep it in iii&rsquo;s secrets worker, readable by connect, and give its
-        name here.
-      </p>
-    </>
+}) =>
+  ConsoleField === undefined ? (
+    <FieldDescription>
+      This console cannot take {label} here. Update iii&rsquo;s console to give
+      it.
+    </FieldDescription>
+  ) : (
+    <ConsoleField
+      consumers={READERS}
+      label={label}
+      name={name}
+      onChange={onChange}
+      value={value}
+    />
   );
-};
-
-/** What the key form hands the page: the key as pasted, and the site and fields when it asks for them. */
-export interface KeyInput {
-  /** The key as pasted; left out, the key saved on the page before and never connected. */
-  readonly key?: string;
-  readonly site?: string;
-  /** The plain fields beside the key, by name. */
-  readonly fields?: Readonly<Record<string, string>>;
-}
-
-/**
- * A key service's key, given here in one step: paste it and press Connect. Connect keeps it, checks
- * it with the service and names the account for whom the service says it is. The key stays in the
- * field until the account is connected, so a check that fails is tried again without pasting.
- */
-export const KeyForm = ({
-  suite,
-  onLink,
-}: {
-  suite: SuiteRow;
-  onLink: (given: KeyInput) => void;
-}) => {
-  const [key, setKey] = useState("");
-  const [site, setSite] = useState("");
-  const asked = suite.keyHere?.fields ?? [];
-  const [values, setValues] = useState<Readonly<Record<string, string>>>(() =>
-    Object.fromEntries(asked.map((each) => [each.name, each.default ?? ""]))
-  );
-  const [problem, setProblem] = useState<string | null>(null);
-  const id = useId();
-  const siteName = suite.keyHere?.site;
-  const empty = asked.find((each) => (values[each.name] ?? "").trim() === "");
-  const given = site.trim().toLowerCase();
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    let why: string | null = null;
-    if (siteName !== undefined && given === "") {
-      why = `Give the ${siteName}.`;
-    } else if (empty !== undefined) {
-      why = `Give the ${empty.label}.`;
-    } else if (key.trim() === "") {
-      why = `Paste the ${suite.name} key.`;
-    }
-    setProblem(why);
-    if (why !== null) {
-      return;
-    }
-    const input: Mutable<KeyInput> = { key: key.trim() };
-    if (siteName !== undefined) {
-      input.site = given;
-    }
-    if (asked.length > 0) {
-      input.fields = Object.fromEntries(
-        asked.map((each) => [each.name, (values[each.name] ?? "").trim()])
-      );
-    }
-    // The key stays in the field: a check that fails is tried again without pasting it twice.
-    // The form goes once the account is connected.
-    onLink(input);
-  };
-  return (
-    <form className="connect-ui-give" onSubmit={submit}>
-      {siteName !== undefined && (
-        <>
-          <label className="connect-ui-label" htmlFor={`${id}-site`}>
-            {siteName}
-          </label>
-          <Input id={`${id}-site`} onChange={setSite} value={site} />
-          <GetIt from={suite.keyHere?.siteFrom} what="the address" />
-        </>
-      )}
-      {asked.map((each) => (
-        <div className="connect-ui-field" key={each.name}>
-          <label className="connect-ui-label" htmlFor={`${id}-${each.name}`}>
-            {each.label}
-          </label>
-          <Input
-            id={`${id}-${each.name}`}
-            onChange={(next) => {
-              setValues({ ...values, [each.name]: next });
-            }}
-            value={values[each.name] ?? ""}
-          />
-          <GetIt from={each.from} what={`the ${each.label}`} />
-        </div>
-      ))}
-      <label className="connect-ui-label" htmlFor={`${id}-key`}>
-        {suite.name} key
-      </label>
-      <Input
-        autoComplete="off"
-        id={`${id}-key`}
-        onChange={setKey}
-        spellCheck={false}
-        type="password"
-        value={key}
-      />
-      <GetIt from={suite.keyHere?.keyFrom} what="the key" />
-      <div className="connect-ui-add-row">
-        <Button size="sm" type="submit" variant="primary">
-          Connect {suite.name}
-        </Button>
-      </div>
-      {problem !== null && (
-        <p className="connect-ui-error" role="alert">
-          {problem}
-        </p>
-      )}
-    </form>
-  );
-};
 
 /** What the input form hands the page: a text's reference, or a file's bytes in base64. */
 export interface InputValue {
@@ -249,39 +116,34 @@ export const InputForm = ({
     setSecret(undefined);
   };
   return (
-    <form className="connect-ui-give" onSubmit={submit}>
+    <form className="flex flex-col gap-2" noValidate onSubmit={submit}>
       {input.kind === "file" ? (
-        <>
-          <label className="connect-ui-label" htmlFor={`${id}-file`}>
-            {input.label}
-          </label>
-          <input
+        <Field>
+          <FieldLabel htmlFor={`${id}-file`}>{input.label}</FieldLabel>
+          <Input
             id={`${id}-file`}
             onChange={(event) => {
               setFile(event.currentTarget.files?.[0]);
             }}
             type="file"
           />
-        </>
+        </Field>
       ) : (
         <SecretInput
           field={field}
-          id={`${id}-secret`}
           label={input.label}
           name={inputSecret(input.service, account, input.name)}
           onChange={setSecret}
           value={secret}
         />
       )}
-      <div className="connect-ui-add-row">
-        <Button size="sm" type="submit" variant="secondary">
-          {input.given ? "Replace" : "Give it"}
-        </Button>
-      </div>
-      {problem !== null && (
-        <p className="connect-ui-error" role="alert">
-          {problem}
-        </p>
+      {problem !== null && <FieldError>{problem}</FieldError>}
+      {(input.kind === "file" || field !== undefined) && (
+        <div>
+          <Button size="sm" type="submit" variant="outline">
+            {input.given ? "Replace" : "Give it"}
+          </Button>
+        </div>
       )}
     </form>
   );

@@ -1,14 +1,20 @@
 // The OAuth app a suite's instance has not been given, given on the page: where to register it,
 // and its form. The client secret is pasted into a masked field, read from it once when the form is
 // sent and handed to connect, which keeps it. No React state ever holds it: the field is a native
-// input nothing controls, blanked as it is read, whatever the form does next, and blanked again
-// when the tab is hidden, after a while with nothing typed, and when the form goes. The console's Button and Input come in as `controls`, so this module imports
-// nothing of the console at run time and renders as it is in a test.
-import type { Button, Input } from "@iii-dev/console-ui";
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import type { SubmitEvent } from "react";
+// input nothing controls (secret-field.ts), blanked as it is read, whatever the form does next, and
+// blanked again when the tab is hidden, after a while with nothing typed, and when the form goes.
+// The kit's Button and Input come in as `controls`, so this module imports nothing of the kit at
+// run time and renders as it is in a test; the page draws it in a sheet (sheets.tsx).
+import { useId, useState } from "react";
+import type { ChangeEvent, ComponentType, ReactNode, SubmitEvent } from "react";
 
 import { GetIt } from "./get-it.tsx";
+import {
+  IDLE_BLANK_MS,
+  SECRET_INPUT_CLASS,
+  takeSecret,
+  useSecretField,
+} from "./secret-field.ts";
 import type { Mutable, SuiteRow } from "./suites.ts";
 
 /** What the app form takes, the client secret as pasted. */
@@ -18,10 +24,32 @@ export interface AppInput {
   readonly site?: string;
 }
 
-/** The console's controls the form is drawn with. */
+/** What the forms ask of a button: the kit's Button takes it. */
+export interface ControlButtonProps {
+  readonly children?: ReactNode;
+  readonly type?: "button" | "submit";
+  readonly variant?: "default" | "outline";
+  readonly onClick?: () => void;
+}
+
+/** What the forms ask of a text field: the kit's Input takes it. */
+export interface ControlInputProps {
+  readonly id?: string;
+  readonly value?: string;
+  readonly placeholder?: string;
+  readonly autoComplete?: string;
+  readonly onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
+}
+
+/** The controls the forms are drawn with: the kit's on the page, plain elements in a test. */
 export interface AppControls {
-  readonly Button: typeof Button;
-  readonly Input: typeof Input;
+  readonly Button: ComponentType<ControlButtonProps>;
+  readonly Input: ComponentType<ControlInputProps>;
+  /** A button that copies a value, beside the redirect address; left out, the address alone. */
+  readonly Copy?: ComponentType<{
+    readonly value: string;
+    readonly label?: string;
+  }>;
 }
 
 /** What a suite still needs for its app: where it sends people back, and the site when apps are per site. */
@@ -35,72 +63,37 @@ const whyNotApp = (clientId: string, site: string | undefined) => {
   return site === "" ? "Give the site the app was registered at." : null;
 };
 
-/** How long a pasted secret may sit in its field with nothing typed before it is blanked. */
-export const IDLE_BLANK_MS = 120_000;
-
 /** What a save says when the page blanked a pasted secret that was never sent. */
 const CLEARED = "The secret was cleared for safety. Paste it again.";
 
-/** What the secret field holds, read once: the field is blank when this returns. */
-const takeSecret = (field: HTMLInputElement | null) => {
-  if (field === null) {
-    return "";
-  }
-  const { value } = field;
-  field.value = "";
-  return value;
-};
+const LABEL = "text-sm font-medium";
 
 const AppForm = ({
   name,
   needs,
-  controls: { Button: SaveButton, Input: TextInput },
+  controls: { Button: SaveButton, Input: TextInput, Copy },
   idleMs,
   onSave,
+  footer,
 }: {
   name: string;
   needs: AppNeeds;
   controls: AppControls;
   idleMs: number;
   onSave: (given: AppInput) => void;
+  footer?: ReactNode;
 }) => {
   const [clientId, setClientId] = useState("");
   const [site, setSite] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const secretField = useRef<HTMLInputElement>(null);
   // Whether the page blanked what was pasted without sending it, since it was last typed in: only
   // that, never the value. A save then asks for it again rather than set the app without it.
-  const cleared = useRef(false);
+  const { clearedRef, fieldRef } = useSecretField(idleMs);
   const id = useId();
-  // What was pasted and never sent is blanked when the tab is hidden or shown again (any change of
-  // its visibility, so a tab switched away from never comes back holding it), after a while with
-  // nothing typed, and when the form goes (the app set, here or in another tab, or the page closed).
-  useLayoutEffect(() => {
-    const field = secretField.current;
-    let idle: ReturnType<typeof setTimeout> | undefined;
-    const blank = () => {
-      if (takeSecret(field) !== "") {
-        cleared.current = true;
-      }
-    };
-    const typed = () => {
-      cleared.current = false;
-      clearTimeout(idle);
-      idle = setTimeout(blank, idleMs);
-    };
-    document.addEventListener("visibilitychange", blank);
-    field?.addEventListener("input", typed);
-    return () => {
-      clearTimeout(idle);
-      document.removeEventListener("visibilitychange", blank);
-      field?.removeEventListener("input", typed);
-      blank();
-    };
-  }, [idleMs]);
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const secret = takeSecret(secretField.current);
-    if (secret === "" && cleared.current) {
+    const secret = takeSecret(fieldRef.current);
+    if (secret === "" && clearedRef.current) {
       setProblem(CLEARED);
       return;
     }
@@ -108,13 +101,13 @@ const AppForm = ({
     const why = whyNotApp(clientId.trim(), given);
     if (why !== null) {
       // Blanked unsent: the next save asks for it again.
-      cleared.current = secret !== "";
+      clearedRef.current = secret !== "";
       setProblem(
         secret === "" ? why : `${why} Then paste the client secret again.`
       );
       return;
     }
-    cleared.current = false;
+    clearedRef.current = false;
     setProblem(null);
     const app: Mutable<AppInput> = { clientId: clientId.trim() };
     if (secret !== "") {
@@ -127,53 +120,74 @@ const AppForm = ({
     setClientId("");
   };
   return (
-    <form className="connect-ui-give" onSubmit={submit}>
-      <p className="connect-ui-give-why">
-        Nobody can connect {name} until this instance has its OAuth app.
-        Register one at {name} with this redirect address, then give its client
-        ID and secret here.
-      </p>
-      <GetIt from={needs.from} what="the app" />
-      <code className="connect-ui-redirect">{needs.redirect}</code>
-      <label className="connect-ui-label" htmlFor={`${id}-client`}>
-        Client ID
-      </label>
-      <TextInput
-        id={`${id}-client`}
-        onChange={setClientId}
-        placeholder="The app's client ID"
-        value={clientId}
-      />
-      {needs.site !== undefined && (
-        <>
-          <label className="connect-ui-label" htmlFor={`${id}-site`}>
-            {needs.site}
-          </label>
-          <TextInput id={`${id}-site`} onChange={setSite} value={site} />
-        </>
-      )}
-      <label className="connect-ui-label" htmlFor={`${id}-secret`}>
-        Client secret
-      </label>
-      {/* Native and uncontrolled: the console's Input keeps its value in React state. */}
-      <input
-        autoComplete="off"
-        className="connect-ui-secret"
-        id={`${id}-secret`}
-        ref={secretField}
-        spellCheck={false}
-        type="password"
-      />
-      <div className="connect-ui-add-row">
-        <SaveButton size="sm" type="submit" variant="primary">
-          Save the app
-        </SaveButton>
-      </div>
-      {problem !== null && (
-        <p className="connect-ui-error" role="alert">
-          {problem}
+    <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
+        <p className="text-muted-foreground text-sm text-pretty">
+          Nobody can connect {name} until this instance has its OAuth app.
+          Register one at {name} with this redirect address, then give its
+          client ID and secret here.
         </p>
-      )}
+        <GetIt from={needs.from} what="the app" />
+        <div className="bg-muted flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5">
+          <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere]">
+            {needs.redirect}
+          </code>
+          {Copy === undefined ? null : (
+            <Copy label="Copy the redirect address" value={needs.redirect} />
+          )}
+        </div>
+        <div className="flex flex-col gap-2">
+          <label className={LABEL} htmlFor={`${id}-client`}>
+            Client ID
+          </label>
+          <TextInput
+            autoComplete="off"
+            id={`${id}-client`}
+            onChange={(event) => {
+              setClientId(event.currentTarget.value);
+            }}
+            placeholder="The app's client ID"
+            value={clientId}
+          />
+        </div>
+        {needs.site !== undefined && (
+          <div className="flex flex-col gap-2">
+            <label className={LABEL} htmlFor={`${id}-site`}>
+              {needs.site}
+            </label>
+            <TextInput
+              id={`${id}-site`}
+              onChange={(event) => {
+                setSite(event.currentTarget.value);
+              }}
+              value={site}
+            />
+          </div>
+        )}
+        <div className="flex flex-col gap-2">
+          <label className={LABEL} htmlFor={`${id}-secret`}>
+            Client secret
+          </label>
+          {/* Native and uncontrolled: the kit's and the console's Input keep their value in React state. */}
+          <input
+            autoComplete="off"
+            className={`connect-ui-secret ${SECRET_INPUT_CLASS}`}
+            id={`${id}-secret`}
+            ref={fieldRef}
+            spellCheck={false}
+            type="password"
+          />
+        </div>
+        {problem !== null && (
+          <p className="text-destructive text-sm" role="alert">
+            {problem}
+          </p>
+        )}
+        {footer}
+      </div>
+      <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
+        <SaveButton type="submit">Save the app</SaveButton>
+      </div>
     </form>
   );
 };
@@ -184,16 +198,20 @@ export const AppNeeded = ({
   controls,
   idleMs = IDLE_BLANK_MS,
   onSave,
+  footer,
 }: {
   suite: SuiteRow;
   controls: AppControls;
   /** How long a pasted secret may sit with nothing typed before it is blanked. */
   idleMs?: number;
   onSave: (given: AppInput) => void;
+  /** Drawn under the fields, such as what connect said of the last save. */
+  footer?: ReactNode;
 }) =>
   suite.needsApp === undefined ? null : (
     <AppForm
       controls={controls}
+      footer={footer}
       idleMs={idleMs}
       name={suite.name}
       needs={suite.needsApp}

@@ -5,16 +5,33 @@
 // default, renames, labels or removes it, and a suite with an app brings in an account signed in
 // elsewhere. Its state, reads and calls are the atoms in state.ts.
 import {
-  Button,
-  EmptyState,
   LiveRegion,
   PageHeader,
   PageMain,
   PageShell,
-  Skeleton,
-  StatusPanel,
 } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
+import {
+  BlockMessage,
+  BlockStateProvider,
+  BlockStateRows,
+} from "console-blocks/blocks/block-state";
+import { Tag } from "console-blocks/blocks/tag";
+import { Blocks } from "console-blocks/react";
+import { Button } from "console-blocks/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "console-blocks/ui/card";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "console-blocks/ui/tabs";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
@@ -23,13 +40,16 @@ import {
   useAtomSet,
   useAtomValue,
 } from "iii-effect-ui/react";
-import { Plug } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { CircleAlert, Plug, TriangleAlert } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
+import type { Give, Start } from "./actions.ts";
 import type { SecretField } from "./give.tsx";
 import { InstalledView } from "./installed-view.tsx";
 import { installedOf } from "./installed.ts";
+import { needsAttention, suitesUnder } from "./look.ts";
+import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
 import { webSignInOf } from "./sign-in-tab.ts";
@@ -57,7 +77,6 @@ import {
 } from "./state.ts";
 import type { InputGiven } from "./state.ts";
 import { SuiteView } from "./suite-view.tsx";
-import type { Give, Start } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
 import type { Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import type { Waiting } from "./waiting.ts";
@@ -72,6 +91,123 @@ const openedNow = (): Opener => {
     host: window.location.hostname,
     open: () => tab,
   };
+};
+
+/** A warning over the list, in the kit's tones: connect's own, or a read that failed. */
+const Notice = ({
+  tone,
+  headline,
+  detail,
+  action,
+}: {
+  tone: "bad" | "warning";
+  headline: string;
+  detail: string;
+  action?: ReactNode;
+}) => (
+  <div
+    className={
+      tone === "bad"
+        ? "flex flex-wrap items-start gap-3 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-red-800 dark:text-red-300"
+        : "flex flex-wrap items-start gap-3 rounded-lg border border-orange-500/30 bg-orange-500/5 p-3 text-orange-800 dark:text-orange-300"
+    }
+    role={tone === "bad" ? "alert" : "status"}
+  >
+    <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+    <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 text-sm">
+      <span className="font-medium">{headline}</span>
+      <span className="text-pretty opacity-90">{detail}</span>
+    </div>
+    {action}
+  </div>
+);
+
+const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
+  { label: "All", value: "all" },
+  { label: "Connected", value: "connected" },
+  { label: "Available", value: "available" },
+];
+
+/** What a tab with no suite under it says. */
+const EMPTY_TAB: Readonly<Record<Tab, string>> = {
+  all: "Nothing to connect yet.",
+  available: "Everything is connected.",
+  connected: "Nothing connected yet.",
+};
+
+/** The services, by sign-in, under the kit's Integrations tabs. */
+const Services = ({
+  suites,
+  render,
+}: {
+  suites: readonly SuiteRow[];
+  render: (suite: SuiteRow) => ReactNode;
+}) => {
+  const [tab, setTab] = useState<Tab>("all");
+  const under = useMemo(
+    (): Readonly<Record<Tab, readonly SuiteRow[]>> => ({
+      all: suitesUnder(suites, "all"),
+      available: suitesUnder(suites, "available"),
+      connected: suitesUnder(suites, "connected"),
+    }),
+    [suites]
+  );
+  const connected = under.connected.length;
+  const attention = suites.filter(needsAttention).length;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Services</h2>
+        </CardTitle>
+        <CardDescription>
+          {connected} of {suites.length} connected
+          {attention > 0 &&
+            `, ${attention} ${attention === 1 ? "needs" : "need"} attention`}
+          .
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Tabs
+          onValueChange={(value) => {
+            const found = TABS.find((each) => each.value === value);
+            if (found !== undefined) {
+              setTab(found.value);
+            }
+          }}
+          value={tab}
+        >
+          <TabsList>
+            {TABS.map((each) => {
+              const count = under[each.value].length;
+              return (
+                <TabsTrigger key={each.value} value={each.value}>
+                  {each.label}
+                  {each.value !== "all" && count > 0 && <Tag>{count}</Tag>}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+          {TABS.map((each) => {
+            const listed = under[each.value];
+            return (
+              <TabsContent className="mt-2" key={each.value} value={each.value}>
+                {listed.length === 0 ? (
+                  <p className="text-muted-foreground border-t py-8 text-center text-sm">
+                    {EMPTY_TAB[each.value]}
+                  </p>
+                ) : (
+                  <ul className="flex flex-col divide-y border-t">
+                    {listed.map(render)}
+                  </ul>
+                )}
+              </TabsContent>
+            );
+          })}
+        </Tabs>
+      </CardContent>
+    </Card>
+  );
 };
 
 const Body = ({
@@ -106,86 +242,83 @@ const Body = ({
         : suitesOf(data.services, data.accounts, data.clients, notReady),
     [data, notReady]
   );
+  const tryAgain = (
+    <Button onClick={refresh} size="sm" variant="outline">
+      Try again
+    </Button>
+  );
   if (data === null && error !== null) {
     return (
-      <StatusPanel
-        action={
-          <Button onClick={refresh} size="sm" variant="secondary">
-            Try again
-          </Button>
-        }
-        detail={error}
-        headline="Couldn't read connect's accounts."
-        variant="alert"
-      />
+      <Card>
+        <BlockMessage
+          action={tryAgain}
+          description={error}
+          icon={<CircleAlert />}
+          title="Couldn't read connect's accounts."
+          tone="error"
+        />
+      </Card>
     );
   }
   if (data === null) {
     return (
-      <div aria-busy="true" className="connect-ui-loading">
-        <Skeleton className="connect-ui-skeleton-line" />
-        <Skeleton className="connect-ui-skeleton-card" />
-        <Skeleton className="connect-ui-skeleton-card" />
-      </div>
+      <Card aria-busy="true">
+        <CardContent>
+          <BlockStateProvider state="loading">
+            <BlockStateRows rows={4} />
+          </BlockStateProvider>
+        </CardContent>
+      </Card>
     );
   }
   if (suites.length === 0) {
     return (
-      <EmptyState
-        description="Start a worker that registers a service, such as todoist, and it shows here."
-        icon={Plug}
-        title="Nothing to connect yet"
-      />
+      <Card>
+        <BlockMessage
+          description="Start a worker that registers a service, such as todoist, and it shows here."
+          icon={<Plug />}
+          title="Nothing to connect yet"
+        />
+      </Card>
     );
   }
   return (
-    <div className="connect-ui-suites">
+    <>
       {data.warning !== undefined && (
-        <StatusPanel
+        <Notice
           detail={`${data.warning.reason} (${data.warning.code})`}
           headline={
             data.warning.code === "http_exposed"
               ? "Connect's pages can be reached around the address that checks who you are."
               : "Handing sign-ins to other workers is off."
           }
-          variant={data.warning.code === "http_exposed" ? "alert" : "warn"}
+          tone={data.warning.code === "http_exposed" ? "bad" : "warning"}
         />
       )}
       {error !== null && (
-        <StatusPanel
-          action={
-            <Button onClick={refresh} size="sm" variant="secondary">
-              Try again
-            </Button>
-          }
+        <Notice
+          action={tryAgain}
           detail={error}
           headline="This may be out of date: the last read failed."
-          variant="warn"
+          tone="warning"
         />
       )}
-      {suites.map((suite) => {
-        const wait = waiting.find((each) => each.suite === suite.id);
-        return (
+      <Services
+        render={(suite) => (
           <SuiteView
             give={give}
             key={suite.id}
             manage={manage}
-            onContinue={
-              wait?.inBrowser === undefined
-                ? undefined
-                : () => {
-                    onContinue(suite, wait);
-                  }
-            }
             onStart={onStart}
             onStopWaiting={onStopWaiting}
             problem={problems[suite.id] ?? null}
             suite={suite}
-            waiting={wait !== undefined}
+            waiting={waiting.some((each) => each.suite === suite.id)}
           />
-        );
-      })}
-    </div>
+        )}
+        suites={suites}
+      />
+    </>
   );
 };
 
@@ -329,33 +462,33 @@ export const AccountsPage = ({
   );
 
   return (
-    <PageShell className="connect-ui-shell">
+    <PageShell>
       <PageHeader
         description="Outside services your workers act as"
-        icon={<Plug />}
+        icon={<Plug size={16} />}
         onClose={onRequestClose}
         title="Connections"
       />
-      <PageMain className="connect-ui-main">
-        <div className="connect-ui-content">
-          <Body
-            data={data}
-            error={error}
-            onStart={onStart}
-            give={give}
-            manage={manage}
-            notReady={notReady}
-            onContinue={onContinue}
-            onStopWaiting={onStopWaiting}
-            problems={problems}
-            refresh={refresh}
-            waiting={waiting}
-          />
-          <McpClientsView />
-          {declared !== undefined && (
-            <InstalledView installed={installedOf(declared)} />
-          )}
-        </div>
+      <PageMain>
+        <Blocks>
+          <div className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4">
+            <Body
+              data={data}
+              error={error}
+              give={give}
+              manage={manage}
+              onStart={onStart}
+              onStopWaiting={onStopWaiting}
+              problems={problems}
+              refresh={refresh}
+              waiting={waiting}
+            />
+            <McpClientsView />
+            {declared !== undefined && (
+              <InstalledView installed={installedOf(declared)} />
+            )}
+          </div>
+        </Blocks>
       </PageMain>
       <LiveRegion announcement={announcement} />
     </PageShell>

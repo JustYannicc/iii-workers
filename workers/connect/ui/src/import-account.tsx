@@ -1,23 +1,23 @@
 // Bringing in an account another product signed in, by its exported refresh token's reference
 // (connect::accounts::import, only this page may call it). Unlike the account menu, the dialog waits
 // on connect's answers, to show the dry run and a refusal where the person is looking.
-import {
-  Badge,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  Input,
-} from "@iii-dev/console-ui";
 import { errorMessage } from "@iii-dev/console-ui/format";
+import { FormSheet } from "console-blocks/blocks/forms";
+import { Tag } from "console-blocks/blocks/tag";
+import { Button } from "console-blocks/ui/button";
+import {
+  Field as KitField,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "console-blocks/ui/field";
+import { Input } from "console-blocks/ui/input";
 import { Download } from "lucide-react";
 import { useId, useState } from "react";
-import type { SubmitEvent } from "react";
 
 import type { ImportChecked, Manage } from "./manage.tsx";
 import type { ImportGiven } from "./state.ts";
-import { labelsOf, secretName, tidyName } from "./suites.ts";
+import { labelsOf, tidyName } from "./suites.ts";
 import type { Mutable, SuiteRow } from "./suites.ts";
 
 /** One labelled field of the import form. */
@@ -36,47 +36,46 @@ const Field = ({
 }) => {
   const field = useId();
   return (
-    <div className="connect-ui-field">
-      <label className="connect-ui-label" htmlFor={field}>
-        {label}
-      </label>
+    <KitField>
+      <FieldLabel htmlFor={field}>{label}</FieldLabel>
       <Input
         aria-describedby={hint === undefined ? undefined : `${field}-hint`}
+        autoComplete="off"
         id={field}
-        onChange={onChange}
+        onChange={(event) => {
+          onChange(event.currentTarget.value);
+        }}
         placeholder={placeholder}
         value={value}
       />
       {hint !== undefined && (
-        <p className="connect-ui-quiet" id={`${field}-hint`}>
-          {hint}
-        </p>
+        <FieldDescription id={`${field}-hint`}>{hint}</FieldDescription>
       )}
-    </div>
+    </KitField>
   );
 };
 
 /** What the dry run found, check by check, and what the import would do beside. */
 const DryRun = ({ checked }: { checked: ImportChecked }) => (
-  <div className="connect-ui-dry-run">
-    <ul className="connect-ui-checks">
+  <div className="flex flex-col gap-2">
+    <ul className="flex flex-col gap-1.5">
       {checked.checks.map((each) => (
-        <li className="connect-ui-check" key={each.check}>
-          <Badge variant={each.ok ? "ok" : "warn"}>
+        <li className="flex items-start gap-2 text-sm" key={each.check}>
+          <Tag tone={each.ok ? "good" : "warning"}>
             {each.ok ? "Ready" : "Not ready"}
-          </Badge>
-          <span>{each.detail}</span>
+          </Tag>
+          <span className="min-w-0 text-pretty">{each.detail}</span>
         </li>
       ))}
     </ul>
     {checked.replaces && (
-      <p className="connect-ui-note">
+      <p className="text-muted-foreground text-sm text-pretty">
         {checked.account} is connected here already: the import replaces its
         sign-in, only if the same person signed in.
       </p>
     )}
     {checked.rotating && (
-      <p className="connect-ui-note">
+      <p className="text-muted-foreground text-sm text-pretty">
         This service replaces its refresh token at every renewal: the copy the
         other system holds stops working once connect renews it. Stop the other
         system using it first.
@@ -173,7 +172,7 @@ export const ImportAccount = ({
     }
     setBusy(false);
   };
-  const check = (event: SubmitEvent<HTMLFormElement>) => {
+  const check = (event: { readonly preventDefault: () => void }) => {
     event.preventDefault();
     if (typed.reference.trim() === "") {
       setProblem("Give the reference the refresh token was exported to.");
@@ -191,33 +190,45 @@ export const ImportAccount = ({
     });
   };
   return (
-    <Dialog onOpenChange={change} open={open}>
+    <>
       <Button
-        aria-label={`Bring in a ${suite.name} account signed in elsewhere`}
+        aria-label={`Bring in an account at ${suite.name}, signed in elsewhere`}
         onClick={() => {
           change(true);
         }}
         size="sm"
-        variant="secondary"
+        variant="outline"
       >
-        <Download aria-hidden="true" size={16} />
+        <Download aria-hidden data-icon="inline-start" />
         Bring in an account
       </Button>
-      <DialogContent>
-        <DialogTitle>Bring in a {suite.name} account</DialogTitle>
-        <DialogDescription>
-          An account another product signed in, without signing in again. Its
-          refresh token must have been issued to the app set here, and exported
-          into the secret store under a name starting IMPORT_, with connect as
-          its only reader. Connect renews it once, keeps the account as if it
-          had been signed in here, and deletes the export.
-        </DialogDescription>
-        <form className="connect-ui-dialog-form" onSubmit={check}>
+      <FormSheet
+        description="An account another product signed in, without signing in again. Its refresh token must have been issued to the app set here, and exported into the secret store under a name starting IMPORT_, with connect as its only reader. Connect renews it once, keeps the account as if it had been signed in here, and deletes the export."
+        footer={
+          <>
+            <Button disabled={busy || !ready} onClick={bringIn} type="button">
+              Bring in
+            </Button>
+            <Button
+              disabled={busy}
+              type="submit"
+              variant={ready ? "outline" : "default"}
+            >
+              Check
+            </Button>
+          </>
+        }
+        onOpenChange={change}
+        onSubmit={check}
+        open={open}
+        title={`Bring in a ${suite.name} account`}
+      >
+        <div className="flex flex-col gap-4">
           <Field
             hint="The reference, never the token itself."
             label="Exported refresh token"
             onChange={type("reference")}
-            placeholder={`secret://${secretName("IMPORT", suite.id, "work")}`}
+            placeholder="The export's reference"
             value={typed.reference}
           />
           <Field
@@ -243,31 +254,9 @@ export const ImportAccount = ({
           {checked !== null && checked.for === typed && (
             <DryRun checked={checked.answer} />
           )}
-          {problem !== null && (
-            <p className="connect-ui-error" role="alert">
-              {problem}
-            </p>
-          )}
-          <div className="connect-ui-dialog-actions">
-            <Button
-              disabled={busy}
-              size="sm"
-              type="submit"
-              variant={ready ? "secondary" : "primary"}
-            >
-              Check
-            </Button>
-            <Button
-              disabled={busy || !ready}
-              onClick={bringIn}
-              size="sm"
-              variant="primary"
-            >
-              Bring in
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+          {problem !== null && <FieldError>{problem}</FieldError>}
+        </div>
+      </FormSheet>
+    </>
   );
 };

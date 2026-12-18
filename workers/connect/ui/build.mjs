@@ -1,11 +1,13 @@
-// Builds the console page with iii's shared driver: page.tsx and styles.css into dist/page.js and
-// dist/styles.css, scoped to [data-iii-ui="connect"], token-checked and linted strictly. It runs
-// from any folder (pnpm pack-worker runs it from ui/): `root` is this file's folder.
+// Builds the console page on console-blocks with iii's shared driver: page.tsx and styles.css into
+// dist/page.js and dist/styles.css. The kit compiles Tailwind for the class names the page uses,
+// every rule under [data-iii-ui="connect"], ahead of styles.css; iii's checks still run (scoped
+// sheet, known tokens, strict lint). It runs from any folder (pnpm pack-worker runs it from ui/):
+// `root` is this file's folder.
 //   node ui/build.mjs            (from workers/connect; --watch rebuilds on change)
-import { buildWorkerUi } from "@iii-dev/console-ui/build-worker-ui";
+import { buildConsoleBlocksPage } from "console-blocks/build";
 
 // The folder from the module's own URL, without Node's path helpers: the type-aware lint reads
 // this file with the page's browser tsconfig, which has no Node types.
 const root = decodeURIComponent(new URL(".", import.meta.url).pathname);
 
-await buildWorkerUi({ lint: { strict: true }, root, scope: "connect" });
+await buildConsoleBlocksPage({ root, scope: "connect" });

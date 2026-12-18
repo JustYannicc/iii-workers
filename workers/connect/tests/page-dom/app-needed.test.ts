@@ -2,16 +2,10 @@
 // The OAuth app form on the Connections page, rendered with React in a DOM: the client secret is
 // read from its field once and the field blanked in the same tick, whether the form refuses, saves
 // or goes because the app was set in another tab, and nothing React keeps (a component's state or
-// props, the root's) ever reaches what was pasted. The console's Button and Input are drawn here as
+// props, the root's) ever reaches what was pasted. The kit's Button and Input are drawn here as
 // plain elements; the secret's field is the form's own.
 import assert from "node:assert/strict";
 
-import type {
-  ButtonProps,
-  InputProps,
-  Button as ConsoleButton,
-  Input as ConsoleInput,
-} from "@iii-dev/console-ui";
 import * as Predicate from "effect/Predicate";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -19,7 +13,12 @@ import { onTestFinished, test, vi } from "vitest";
 
 import { sample } from "../../ui/fixtures/sample.ts";
 import { AppNeeded } from "../../ui/src/app-needed.tsx";
-import type { AppControls, AppInput } from "../../ui/src/app-needed.tsx";
+import type {
+  AppControls,
+  AppInput,
+  ControlButtonProps,
+  ControlInputProps,
+} from "../../ui/src/app-needed.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { SuiteRow } from "../../ui/src/suites.ts";
 
@@ -31,23 +30,13 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const MARKER = "zd-pasted-secret-7f3a";
 
-const PlainButton = ({ children, type, onClick }: ButtonProps) =>
+const PlainButton = ({ children, type, onClick }: ControlButtonProps) =>
   createElement("button", { onClick, type }, children);
 
-const PlainInput = ({ id, onChange, placeholder, value }: InputProps) =>
-  createElement("input", {
-    id,
-    onChange: (event: { readonly currentTarget: HTMLInputElement }) => {
-      onChange(event.currentTarget.value);
-    },
-    placeholder,
-    value,
-  });
+const PlainInput = ({ id, onChange, placeholder, value }: ControlInputProps) =>
+  createElement("input", { id, onChange, placeholder, value });
 
-const controls: AppControls = {
-  Button: PlainButton satisfies typeof ConsoleButton,
-  Input: PlainInput satisfies typeof ConsoleInput,
-};
+const controls: AppControls = { Button: PlainButton, Input: PlainInput };
 
 const zendesk = (() => {
   const found = suitesOf(sample.services, sample.accounts).find(
