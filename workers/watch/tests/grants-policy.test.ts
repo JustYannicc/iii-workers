@@ -2,7 +2,7 @@
 // connecting to any provider account.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Semaphore } from "effect";
+import { Cause, Effect, Layer, Semaphore } from "effect";
 import type { SqlClient } from "effect/sql";
 import { testLayer } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
@@ -33,6 +33,7 @@ import {
   listGrantAttemptsForRecovery,
   migrateGrantStore,
   prepareGrantAttempt,
+  transitionGrantAttempt,
 } from "../src/grants/store.ts";
 import type { GrantDecisionAudit } from "../src/grants/store.ts";
 
@@ -594,6 +595,45 @@ test("quarantines uncertain provider state durably and reconciles it without ret
   assert.equal(result.success.blocked.kind, "quarantined");
   assert.equal(result.success.recovered[0]?.kind, "confirmed");
   assert.equal(provider.calls, 1);
+});
+
+test("invalid attempt times cannot create or advance a grant", async () => {
+  const input = {
+    accountId: "slot",
+    attemptId: "clock",
+    audit: decisionAudit("decision", "slot", "offer"),
+    before: { remainingGrantCount: 1, windows: [] },
+    createdAt: 0,
+    expected: { remainingGrantCount: 0, windows: [] },
+    grantId: "offer",
+    provider: "synthetic-provider",
+  };
+  const result = await withGrantStore(
+    Effect.gen(function* invalidAttemptTimes() {
+      const start = yield* Effect.exit(
+        prepareGrantAttempt({
+          ...input,
+          createdAt: Number.MAX_SAFE_INTEGER + 1,
+        })
+      );
+      const original = yield* prepareGrantAttempt(input);
+      assert.equal(original.created, true);
+      const advance = yield* Effect.exit(
+        transitionGrantAttempt("clock", ["prepared"], "started", 1.5)
+      );
+      for (const exit of [start, advance]) {
+        assert.equal(exit._tag, "Failure");
+        const error = Cause.squash(exit.cause);
+        assert.ok(error instanceof RangeError);
+        assert.equal(error.message, "Invalid grant attempt timestamp");
+      }
+      assert.deepEqual(
+        yield* findActiveGrantAttempt(input.provider, input.accountId),
+        original.attempt
+      );
+    })
+  );
+  assert.equal(result._tag, "Success");
 });
 
 test("the database allows one in-flight grant per provider account across different offers", async () => {

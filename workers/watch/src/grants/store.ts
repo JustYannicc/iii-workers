@@ -138,28 +138,45 @@ export const recordGrantDecisionAudit = (audit: GrantDecisionAudit) =>
     yield* sql.withTransaction(auditInsert(audit));
   });
 
-const mapAttempt = (row: {
+// PostgreSQL returns BIGINT as bigint. Other drivers can return decimal text
+// or numbers. Never round a stored time into a different recovery boundary.
+const AttemptTime = Schema.Union([Schema.BigInt, Schema.Int, Schema.String]);
+const isAttemptTime = Schema.is(AttemptTime);
+
+const attemptTime = (value: typeof AttemptTime.Type) => {
+  if (isAttemptTime(value)) {
+    const time = Number(value);
+    if (Number.isSafeInteger(time) && String(time) === String(value)) {
+      return time;
+    }
+  }
+  throw new RangeError("Invalid grant attempt timestamp");
+};
+
+interface AttemptRow {
   readonly attempt_id: string;
   readonly account_id: string;
   readonly grant_id: string;
   readonly provider: string;
   readonly state: GrantAttemptState;
-  readonly created_at: number;
-  readonly updated_at: number;
+  readonly created_at: typeof AttemptTime.Type;
+  readonly updated_at: typeof AttemptTime.Type;
   readonly before_state: string;
   readonly expected_state: string;
   readonly quarantine_reason: string | null;
-}): GrantAttempt => ({
+}
+
+const mapAttempt = (row: AttemptRow): GrantAttempt => ({
   accountId: row.account_id,
   attemptId: row.attempt_id,
-  createdAt: row.created_at,
+  createdAt: attemptTime(row.created_at),
   grantId: row.grant_id,
   before: parseSnapshot(JSON.parse(row.before_state)),
   expected: parseSnapshot(JSON.parse(row.expected_state)),
   quarantineReason: row.quarantine_reason,
   provider: row.provider,
   state: row.state,
-  updatedAt: row.updated_at,
+  updatedAt: attemptTime(row.updated_at),
 });
 
 /** Reads the unique attempt for an account and provider grant. */
@@ -170,18 +187,7 @@ export const findGrantAttempt = (
 ) =>
   Effect.gen(function* findGrantAttemptRun() {
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{
-      attempt_id: string;
-      account_id: string;
-      grant_id: string;
-      provider: string;
-      state: GrantAttemptState;
-      created_at: number;
-      updated_at: number;
-      before_state: string;
-      expected_state: string;
-      quarantine_reason: string | null;
-    }>`
+    const rows = yield* sql<AttemptRow>`
       SELECT attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
              before_state, expected_state, quarantine_reason
       FROM watch_grant_attempts
@@ -195,18 +201,7 @@ export const findGrantAttempt = (
 export const findActiveGrantAttempt = (provider: string, accountId: string) =>
   Effect.gen(function* findActiveGrantAttemptRun() {
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{
-      attempt_id: string;
-      account_id: string;
-      grant_id: string;
-      provider: string;
-      state: GrantAttemptState;
-      created_at: number;
-      updated_at: number;
-      before_state: string;
-      expected_state: string;
-      quarantine_reason: string | null;
-    }>`
+    const rows = yield* sql<AttemptRow>`
       SELECT attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
              before_state, expected_state, quarantine_reason
       FROM watch_grant_attempts
@@ -229,25 +224,15 @@ export const prepareGrantAttempt = (input: PrepareGrantAttempt) =>
     const sql = yield* SqlClient.SqlClient;
     return yield* sql.withTransaction(
       Effect.gen(function* prepareInTransaction() {
+        const createdAt = attemptTime(input.createdAt);
         yield* auditInsert(input.audit);
-        const inserted = yield* sql<{
-          attempt_id: string;
-          account_id: string;
-          grant_id: string;
-          provider: string;
-          state: GrantAttemptState;
-          created_at: number;
-          updated_at: number;
-          before_state: string;
-          expected_state: string;
-          quarantine_reason: string | null;
-        }>`
+        const inserted = yield* sql<AttemptRow>`
           INSERT INTO watch_grant_attempts (
             attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
             before_state, expected_state
           ) VALUES (
             ${input.attemptId}, ${input.accountId}, ${input.grantId}, ${input.provider},
-            'prepared', ${input.createdAt}, ${input.createdAt},
+            'prepared', ${createdAt}, ${createdAt},
             ${JSON.stringify(input.before)}, ${JSON.stringify(input.expected)}
           ) ON CONFLICT DO NOTHING
           RETURNING attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
@@ -256,18 +241,7 @@ export const prepareGrantAttempt = (input: PrepareGrantAttempt) =>
         if (inserted[0] !== undefined) {
           return { attempt: mapAttempt(inserted[0]), created: true };
         }
-        const rows = yield* sql<{
-          attempt_id: string;
-          account_id: string;
-          grant_id: string;
-          provider: string;
-          state: GrantAttemptState;
-          created_at: number;
-          updated_at: number;
-          before_state: string;
-          expected_state: string;
-          quarantine_reason: string | null;
-        }>`
+        const rows = yield* sql<AttemptRow>`
           SELECT attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
                  before_state, expected_state, quarantine_reason
           FROM watch_grant_attempts
@@ -302,7 +276,7 @@ export const transitionGrantAttempt = (
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql<{ attempt_id: string }>`
       UPDATE watch_grant_attempts
-      SET state = ${to}, updated_at = ${at},
+      SET state = ${to}, updated_at = ${attemptTime(at)},
           redemption_outcome = COALESCE(${redemptionOutcome}, redemption_outcome),
           reconciliation = COALESCE(${reconciliation}, reconciliation)
           , quarantine_reason = CASE WHEN ${to} = 'quarantined' THEN ${quarantineReason} ELSE NULL END
@@ -328,18 +302,7 @@ export const clearPreparedGrantAttempt = (attemptId: string) =>
 export const listGrantAttemptsForRecovery = Effect.gen(
   function* listGrantAttemptsForRecoveryRun() {
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{
-      attempt_id: string;
-      account_id: string;
-      grant_id: string;
-      provider: string;
-      state: GrantAttemptState;
-      created_at: number;
-      updated_at: number;
-      before_state: string;
-      expected_state: string;
-      quarantine_reason: string | null;
-    }>`
+    const rows = yield* sql<AttemptRow>`
     SELECT attempt_id, account_id, grant_id, provider, state, created_at, updated_at,
            before_state, expected_state, quarantine_reason
     FROM watch_grant_attempts
