@@ -28,17 +28,17 @@ No settings in the console. The operator supplies startup policy and private fil
 | `LEDGER_MAINTENANCE` | Worker | Set to `enabled` to run the retention and pricing job on startup and every quarter hour. |
 | `POOL_DATABASE_URL_FILE` | Worker | Owner-only file containing a PostgreSQL URL. Remote hosts require `sslmode=verify-full`. Other URL options are refused. |
 | `POOL_NAME`, `POOL_OWNER_FILE` | Worker | Lease scope and protected file containing this task's unique owner ID. |
-| `LEDGER_INTERVAL_DAYS` | Worker | Retain interval summaries for 30 to 366 days, default 181 to cover two 90-day periods. |
+| `LEDGER_INTERVAL_DAYS` | Worker | Retain interval summaries for 30 to 366 elapsed days. The default of 181 covers two 90-day periods in UTC. A longer local day can leave the previous period incomplete. |
 | `LEDGER_RATE_PROVIDERS` | Worker | Optional JSON array of provider mappings such as `[{"provider":"hosted","catalog":"example"}]`. A mapping only copies exact model IDs into the next snapshot. It cannot replace an existing catalog provider. |
 | `LEDGER_ZONE` | Report service | IANA business calendar, default UTC. Keep the calendar fixed for the dataset. |
 | `LEDGER_BREAKDOWN` | Report service | Only `enabled` permits independently certified team and model groups. Default pooled only. |
 
-Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused.
+Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused. Recording and closing a quarter share a transaction lock against cleanup and recheck the cutoff after waiting.
 
 ## Functions
 
 - `ledger::status` returns the maintenance state. Waiting means no run has finished. Ready and unavailable describe the last run.
-- `ledger::maintain` runs only on the scheduled tick when enabled. A failed refresh leaves the previous catalog in place.
+- `ledger::maintain` runs only on the scheduled tick when enabled. A failed refresh leaves the previous catalog in place. Agent Guard denies this function by default. If you maintain a custom deny list, include `ledger::maintain`.
 
 ## Recording usage
 

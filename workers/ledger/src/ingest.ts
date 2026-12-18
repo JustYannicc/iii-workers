@@ -66,7 +66,8 @@ export const validate = (value: Delivery) =>
     return delivery;
   });
 
-// Serialize record and seal for just this quarter. The caller also fences the enclosing transaction.
+// Lock the quarter first so queued writers do not hold up retention. Negative
+// keys cannot be quarters. Share the sweep lock through the read and commit.
 const lock = (bucket: number, closing: boolean) =>
   Effect.gen(function* lockQuarter() {
     const sql = yield* SqlClient.SqlClient;
@@ -74,10 +75,11 @@ const lock = (bucket: number, closing: boolean) =>
     if (bucket > bucketTime(now) - (closing ? quarter : 0)) {
       return yield* invalid();
     }
-    if (bucket < now - 30 * day) {
+    yield* sql`SELECT pg_advisory_xact_lock(173045, ${bucket / quarter}::integer)`;
+    yield* sql`SELECT pg_advisory_xact_lock_shared(173045, -1)`;
+    if (bucket < (yield* Clock.currentTimeMillis) - 30 * day) {
       return yield* new LedgerError({ reason: "expired" });
     }
-    yield* sql`SELECT pg_advisory_xact_lock(173045, ${bucket / quarter}::integer)`;
   });
 
 interface Price {
