@@ -16,6 +16,7 @@ import {
   createAccount,
   findAccount,
   membersOf,
+  namedBy,
   modifyAccount,
   now,
   services,
@@ -77,7 +78,9 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
   function* keepWaitingWebAccount(
     service: Service,
     site: string,
-    account: string
+    account: string,
+    /** Whether the person chose the name (`named` on the account), rather than connect. */
+    named: boolean
   ) {
     const suite = suiteOf(service);
     const kept = yield* storedAccount({ account, service: suite });
@@ -95,6 +98,7 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
         at
       ),
       last_error: sayingOf(whyOf("never_signed_in")),
+      ...namedBy(undefined, named),
       reason: sayingOf(reasonOf("never_signed_in")),
       status: "needs_sign_in",
     };

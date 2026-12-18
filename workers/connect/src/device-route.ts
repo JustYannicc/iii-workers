@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { publicAccount, signInUrl } from "./accounts.ts";
+import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
 import type { CenterService } from "./contracts.ts";
 import { DeviceSignIns } from "./device-sign-in.ts";
 import type { DeviceState } from "./device-sign-in.ts";
@@ -88,7 +88,13 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
     return pages.confirmPage(base, service.name, where, query);
   }
   return yield* (yield* DeviceSignIns)
-    .begin(service, account, site, filled(query.region))
+    .begin(
+      service,
+      account,
+      site,
+      filled(query.region),
+      namedIn(query, account)
+    )
     .pipe(
       Effect.map((id) => {
         const url = new URL(signInUrl(base, service.id, account));

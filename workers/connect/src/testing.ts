@@ -231,6 +231,7 @@ export const withConnect = (
         connected_at: "2026-01-01T00:00:00.000Z",
         default: input.account === undefined,
         identity: { id: "1", name: "someone@example.com" },
+        named: false,
         scopes: [],
         service: input.service,
         services: [input.service],

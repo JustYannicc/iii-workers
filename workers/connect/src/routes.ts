@@ -8,6 +8,7 @@ import {
   confirmationOf,
   findService,
   movedSince,
+  namedIn,
   onOf,
   publicAccount,
   publicAccounts,
@@ -251,9 +252,12 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
       : pages.connectWebPage(base, suiteName(service), account, query);
   }
   // Only a keeper is asked, and only connect's own words are shown on this page.
-  const started = yield* startWebSignIn(service, site, account).pipe(
-    Effect.result
-  );
+  const started = yield* startWebSignIn(
+    service,
+    site,
+    account,
+    namedIn(query, account)
+  ).pipe(Effect.result);
   if (Result.isFailure(started)) {
     return pages.failedPage(
       base,
@@ -467,18 +471,20 @@ export const startPageLive = implement(startPage, (request) =>
       ).origin;
       return pages.confirmPage(base, suiteName(service), address, query);
     }
-    return yield* (yield* SignIns).begin(service, account, turnOn, site).pipe(
-      Effect.map(pages.redirect),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.set({ connect: { refused: error.kind } });
-          return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account, site),
-            label: "Try again",
-          });
-        })
-      )
-    );
+    return yield* (yield* SignIns)
+      .begin(service, account, turnOn, site, namedIn(query, account))
+      .pipe(
+        Effect.map(pages.redirect),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            log.set({ connect: { refused: error.kind } });
+            return pages.failedPage(base, 502, error.reason, {
+              href: signInUrl(base, service.id, account, site),
+              label: "Try again",
+            });
+          })
+        )
+      );
   })
 );
 
@@ -549,13 +555,16 @@ export const linkPageLive = implement(linkPage, (request) =>
     }
     const service = found.value;
     log.set({ connect: { account, service: service.id } });
-    return yield* link({
-      account,
-      secret,
-      service: service.id,
-      ...siteField(query.site),
-      ...userField(query.user),
-    }).pipe(
+    return yield* link(
+      {
+        account,
+        secret,
+        service: service.id,
+        ...siteField(query.site),
+        ...userField(query.user),
+      },
+      { named: namedIn(query, account) }
+    ).pipe(
       Effect.map((linked) =>
         pages.connectedPage(base, suiteName(service), linked, [], true, true)
       ),

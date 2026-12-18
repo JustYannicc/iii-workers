@@ -8,6 +8,7 @@ import type { Context as ContextType } from "effect";
 import {
   accountsOf,
   announceConnected,
+  namedBy,
   now,
   originOf,
   personConflict,
@@ -67,7 +68,9 @@ export interface DeviceSignInsCalls {
     service: Service,
     account: string,
     site: string | undefined,
-    region: string | undefined
+    region: string | undefined,
+    /** Whether the name was given rather than made by connect (`named` on a new account). */
+    named?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Where a sign-in is, or none when it is unknown or long finished. */
   readonly state: (id: string) => Effect.Effect<DeviceState | undefined>;
@@ -108,6 +111,7 @@ export const deviceSignInsLive: Layer.Layer<
     const save = Effect.fnUntraced(function* save(
       service: CenterService,
       account: string,
+      named: boolean,
       site: string,
       region: string,
       device: Device,
@@ -148,6 +152,7 @@ export const deviceSignInsLive: Layer.Layer<
         connected_at: existing?.connected_at ?? at,
         ...saved,
         identity: { id: startUrl, name: site },
+        ...namedBy(existing, named),
         on: {
           [service.id]: originOf(atSite(service, site, region).api.base_url),
         },
@@ -178,6 +183,7 @@ export const deviceSignInsLive: Layer.Layer<
       attempt: Attempt,
       service: CenterService,
       account: string,
+      named: boolean,
       site: string,
       region: string,
       device: Device
@@ -199,7 +205,15 @@ export const deviceSignInsLive: Layer.Layer<
             )
           );
         const tokens = yield* ask(device.intervalSeconds);
-        return yield* save(service, account, site, region, device, tokens);
+        return yield* save(
+          service,
+          account,
+          named,
+          site,
+          region,
+          device,
+          tokens
+        );
       }).pipe(
         Effect.timeout(`${device.expiresInSeconds} seconds`),
         Effect.matchEffect({
@@ -219,76 +233,78 @@ export const deviceSignInsLive: Layer.Layer<
       );
 
     return DeviceSignIns.of({
-      begin: Effect.fn("deviceSignIn.begin")(
-        function* begin(given, account, site, region) {
-          if (!isCenter(given)) {
-            return yield* refused(
-              "not_set_up",
-              say("device-sign-in.not-center", { service: nameOf(given) })
-            );
-          }
-          const at = yield* Clock.currentTimeMillis;
-          tidy(at);
-          if (attempts.size >= MOST_ATTEMPTS) {
-            return yield* refused("busy", say("device-sign-in.busy"));
-          }
-          const existing = (yield* accountsOf(given.id)).find(
-            (record) => record.account === account
+      begin: Effect.fn("deviceSignIn.begin")(function* begin(
+        given,
+        account,
+        site,
+        region,
+        named = false
+      ) {
+        if (!isCenter(given)) {
+          return yield* refused(
+            "not_set_up",
+            say("device-sign-in.not-center", { service: nameOf(given) })
           );
-          const chosen = yield* siteOf(
-            given,
-            account,
-            existing,
-            site,
-            placeOf(yield* publicUrl)
-          );
-          const where = existing?.region ?? region?.trim().toLowerCase();
-          if (chosen === undefined || where === undefined || !isRegion(where)) {
-            return yield* refused("site", say("device-sign-in.which-region"));
-          }
-          const { app_name: appName, sign_in_minutes: minutes } =
-            yield* settings.get;
-          const device = yield* center
-            .start({
-              clientName: appName,
-              region: where,
-              scopes: given.auth.scopes,
-              startUrl: `https://${chosen}/start`,
-            })
-            .pipe(
-              Effect.tapError((failure) =>
-                Effect.logWarning(
-                  `device sign-in not started: ${failure.reason}`
-                )
-              ),
-              Effect.mapError(() =>
-                refused(
-                  "service",
-                  // Neither the site nor the region is said: only that both were used.
-                  say("device-sign-in.not-started")
-                )
-              )
-            );
-          const id = crypto.randomUUID();
-          const attempt: Attempt = {
-            // Kept a while past AWS's limit, so a finished one can still be shown.
-            expiresAt:
-              at + Math.max(minutes * 60, device.expiresInSeconds) * 1000,
-            state: {
-              _tag: "Waiting",
-              code: device.userCode,
-              link: device.link,
-              name: given.name,
-            },
-          };
-          attempts.set(id, attempt);
-          yield* wait(attempt, given, account, chosen, where, device).pipe(
-            Effect.provideContext(env),
-            Effect.forkIn(scope)
-          );
-          return id;
         }
-      ),
+        const at = yield* Clock.currentTimeMillis;
+        tidy(at);
+        if (attempts.size >= MOST_ATTEMPTS) {
+          return yield* refused("busy", say("device-sign-in.busy"));
+        }
+        const existing = (yield* accountsOf(given.id)).find(
+          (record) => record.account === account
+        );
+        const chosen = yield* siteOf(
+          given,
+          account,
+          existing,
+          site,
+          placeOf(yield* publicUrl)
+        );
+        const where = existing?.region ?? region?.trim().toLowerCase();
+        if (chosen === undefined || where === undefined || !isRegion(where)) {
+          return yield* refused("site", say("device-sign-in.which-region"));
+        }
+        const { app_name: appName, sign_in_minutes: minutes } =
+          yield* settings.get;
+        const device = yield* center
+          .start({
+            clientName: appName,
+            region: where,
+            scopes: given.auth.scopes,
+            startUrl: `https://${chosen}/start`,
+          })
+          .pipe(
+            Effect.tapError((failure) =>
+              Effect.logWarning(`device sign-in not started: ${failure.reason}`)
+            ),
+            Effect.mapError(() =>
+              refused(
+                "service",
+                // Neither the site nor the region is said: only that both were used.
+                say("device-sign-in.not-started")
+              )
+            )
+          );
+        const id = crypto.randomUUID();
+        const attempt: Attempt = {
+          // Kept a while past AWS's limit, so a finished one can still be shown.
+          expiresAt:
+            at + Math.max(minutes * 60, device.expiresInSeconds) * 1000,
+          state: {
+            _tag: "Waiting",
+            code: device.userCode,
+            link: device.link,
+            name: given.name,
+          },
+        };
+        attempts.set(id, attempt);
+        yield* wait(attempt, given, account, named, chosen, where, device).pipe(
+          Effect.provideContext(env),
+          Effect.forkIn(scope)
+        );
+        return id;
+      }),
       state: (id) =>
         Clock.currentTimeMillis.pipe(
           Effect.map((at) => {

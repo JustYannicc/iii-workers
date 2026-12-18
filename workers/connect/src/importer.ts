@@ -12,6 +12,7 @@ import {
   announceConnected,
   findSuite,
   membersOf,
+  namedBy,
   now,
   originOf,
   personConflict,
@@ -337,6 +338,7 @@ export const importLive = implement(importAccount, (input) =>
         ...identityBinding(first),
         ...signInBinding(service),
         ...labelsOf(input.labels, current),
+        ...namedBy(current, input.account !== undefined),
         on: Object.fromEntries(
           on.map((member) => [member.id, originOf(member.api.base_url)])
         ),

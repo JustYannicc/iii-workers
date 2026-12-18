@@ -258,7 +258,7 @@ const nameField = (suite: SuiteView, more: boolean) => {
     suite.site === undefined
       ? ""
       : `<label for="site-${escape(suite.id)}">${escape(suite.site.name)}, such as ${escape(suite.site.example)}<input id="site-${escape(suite.id)}" name="site" required maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false"></label>${regionField(suite)}`;
-  return `<label for="${id}">${more ? "A name for the next account, such as work" : "A name for this account"}<input id="${id}" name="account" value="${escape(suggestion)}" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>${site}`;
+  return `<label for="${id}">${more ? "A name for the next account, such as work" : "A name for this account"}<input id="${id}" name="account" value="${escape(suggestion)}" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label><input type="hidden" name="suggested" value="${escape(suggestion)}">${site}`;
 };
 
 // A sign-in asks for what the ticked services need, and nothing more.

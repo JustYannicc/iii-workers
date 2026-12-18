@@ -18,6 +18,7 @@ import { sayingChanges } from "iii-effect";
 import {
   accountsOf,
   announceConnected,
+  namedBy,
   membersOf,
   now,
   originOf,
@@ -94,7 +95,9 @@ export interface PinSignInsCalls {
   /** Start a sign-in and return its id, to read its state by. */
   readonly begin: (
     service: Service,
-    account: string
+    account: string,
+    /** Whether the name was given rather than made by connect (`named` on a new account). */
+    named?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Where a sign-in is, or none when it is unknown or long finished. */
   readonly state: (id: string) => Effect.Effect<PinState | undefined>;
@@ -216,6 +219,7 @@ export const pinSignInsLive: Layer.Layer<
     const save = Effect.fnUntraced(function* save(
       service: PinService,
       account: string,
+      named: boolean,
       client: string,
       token: Redacted.Redacted
     ) {
@@ -296,6 +300,7 @@ export const pinSignInsLive: Layer.Layer<
         ...saved,
         identity,
         ...identityBinding(asked),
+        ...namedBy(existing, named),
         // Each service's token goes only to the address it was turned on for.
         on: Object.fromEntries(
           members.map((member) => [member.id, originOf(member.api.base_url)])
@@ -323,6 +328,7 @@ export const pinSignInsLive: Layer.Layer<
       attempt: Attempt,
       service: PinService,
       account: string,
+      named: boolean,
       client: string,
       pin: { readonly id: string; readonly code: string },
       seconds: number
@@ -382,7 +388,13 @@ export const pinSignInsLive: Layer.Layer<
           const token =
             json === undefined ? undefined : textAt(json, auth.token);
           if (status >= 200 && status < 300 && token !== undefined) {
-            return yield* save(service, account, client, Redacted.make(token));
+            return yield* save(
+              service,
+              account,
+              named,
+              client,
+              Redacted.make(token)
+            );
           }
         }
       }).pipe(
@@ -415,7 +427,11 @@ export const pinSignInsLive: Layer.Layer<
       );
 
     return PinSignIns.of({
-      begin: Effect.fn("pinSignIn.begin")(function* begin(given, account) {
+      begin: Effect.fn("pinSignIn.begin")(function* begin(
+        given,
+        account,
+        named = false
+      ) {
         if (!isPin(given)) {
           return yield* refused(
             "not_set_up",
@@ -504,6 +520,7 @@ export const pinSignInsLive: Layer.Layer<
           attempt,
           given,
           account,
+          named,
           client,
           { code, id },
           seconds

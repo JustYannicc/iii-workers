@@ -11,6 +11,7 @@ import type { Context as ContextType } from "effect";
 import {
   accountsOf,
   announceConnected,
+  namedBy,
   now,
   originOf,
   personConflict,
@@ -84,7 +85,9 @@ export interface AmazonSignInsCalls {
   /** Start a sign-in and return its id, to read its state by. */
   readonly begin: (
     service: Service,
-    account: string
+    account: string,
+    /** Whether the name was given rather than made by connect (`named` on a new account). */
+    named?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Where a sign-in is, or none when it is unknown or long finished. */
   readonly state: (id: string) => Effect.Effect<AmazonState | undefined>;
@@ -152,6 +155,7 @@ export const amazonSignInsLive: Layer.Layer<
     const save = Effect.fnUntraced(function* save(
       service: AmazonService,
       account: string,
+      named: boolean,
       registered: Registered
     ) {
       const { customer } = registered;
@@ -195,6 +199,7 @@ export const amazonSignInsLive: Layer.Layer<
         connected_at: existing?.connected_at ?? at,
         ...saved,
         identity: { id: customer.id, name: customer.name },
+        ...namedBy(existing, named),
         on: { [service.id]: originOf(service.api.base_url) },
         renewed_at: at,
         scopes: [],
@@ -224,6 +229,7 @@ export const amazonSignInsLive: Layer.Layer<
       attempt: Attempt,
       service: AmazonService,
       account: string,
+      named: boolean,
       serial: string,
       pair: CodePair,
       seconds: number
@@ -255,7 +261,9 @@ export const amazonSignInsLive: Layer.Layer<
         }
       }).pipe(
         Effect.timeout(`${seconds} seconds`),
-        Effect.flatMap((registered) => save(service, account, registered)),
+        Effect.flatMap((registered) =>
+          save(service, account, named, registered)
+        ),
         Effect.matchEffect({
           onFailure: (failure) =>
             Effect.logWarning(`amazon sign-in ended: ${failure._tag}`).pipe(
@@ -277,7 +285,11 @@ export const amazonSignInsLive: Layer.Layer<
       );
 
     return AmazonSignIns.of({
-      begin: Effect.fn("amazonSignIn.begin")(function* begin(given, account) {
+      begin: Effect.fn("amazonSignIn.begin")(function* begin(
+        given,
+        account,
+        named = false
+      ) {
         if (!isAmazon(given)) {
           return yield* refused(
             "not_set_up",
@@ -327,7 +339,7 @@ export const amazonSignInsLive: Layer.Layer<
           },
         };
         attempts.set(id, attempt);
-        yield* wait(attempt, given, account, serial, pair, seconds).pipe(
+        yield* wait(attempt, given, account, named, serial, pair, seconds).pipe(
           Effect.provideContext(env),
           Effect.forkIn(scope)
         );
