@@ -16,6 +16,21 @@ export const checkCanaries = (
   }
 };
 
+const scanOrder = ["logs", "spans", "postgres", "worker"] as const;
+
+// Each source gets its own disposer so a failed read or leak cannot skip the rest.
+export const registerScans = (
+  scope: AsyncDisposableStack,
+  sources: Readonly<Record<(typeof scanOrder)[number], () => string>>,
+  canaries: Readonly<Record<string, string>>
+) => {
+  for (const source of scanOrder) {
+    scope.defer(() => {
+      checkCanaries(source, sources[source](), canaries);
+    });
+  }
+};
+
 const rows = Schema.NonEmptyArray(Schema.JsonObject);
 const logs = Schema.decodeUnknownOption(
   Schema.fromJsonString(
