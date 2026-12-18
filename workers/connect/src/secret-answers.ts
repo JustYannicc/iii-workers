@@ -154,24 +154,27 @@ export const areSecretEntries = (entries: readonly string[]): boolean =>
   entries.length <= MOST_ENTRIES && entries.every(isSecretEntry);
 
 /**
- * Why a description registered again cannot replace the one stored, if it cannot: it drops or
- * narrows a path the stored one names in `api.secret_answers`, which would let that path's answers
- * through the door observers see. An entry stays covered by one of the new entries with no more
- * segments, each `*` or the same; adding entries is fine. Dropping one deliberately is removing
- * the service and registering it again. Said without the paths.
+ * Whether a description's `api.secret_answers` drops or narrows one of the protected entries (the
+ * stored description's, or the set connect kept after it was removed), which would let that
+ * path's answers through the door observers see. An entry stays covered by one of the new entries
+ * with no more segments, each `*` or the same; adding entries is fine.
  */
-export const whyNarrowed = (
-  stored: Service,
+export const narrows = (
+  protectedEntries: readonly string[],
   given: Service
-): Said | undefined => {
+): boolean => {
   const now = (given.api.secret_answers ?? []).map(wantedOf);
-  const narrowed = (stored.api.secret_answers ?? []).some(
+  return protectedEntries.some(
     (entry) => !now.some((wider) => covers(wider, wantedOf(entry)))
   );
-  return narrowed
-    ? say("secret-answers.narrowed", { service: nameOf(given) })
-    : undefined;
 };
+
+/**
+ * Why a registration that narrows the protected entries is refused while accounts use the
+ * service. Said without the paths.
+ */
+export const narrowedSaid = (given: Service): Said =>
+  say("secret-answers.narrowed", { service: nameOf(given) });
 
 /**
  * Why a request goes through the wrong door, if it does, judged on the path it is sent to:
