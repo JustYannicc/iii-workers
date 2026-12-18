@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -982,6 +982,41 @@ test("blocker 1: a plugin dropped, or a config oxlint cannot resolve, fails; a n
       line.includes("no-fixed-sleep is off")
     ),
     urlProbe.join("\n")
+  );
+});
+
+test("blocker 1: lowering the real satisfies-wrapped allow count passes and its other edits fail", () => {
+  const head = readFileSync(
+    new URL("../oxlint.config.ts", import.meta.url),
+    "utf-8"
+  );
+  const current = '"scripts/check-public.test.ts": 6';
+  assert.equal(head.split(current).length, 2);
+  const baseText = head.replace(current, '"scripts/check-public.test.ts": 7');
+  const raised = baseText.replace(
+    '"scripts/check-public.test.ts": 7',
+    '"scripts/check-public.test.ts": 8'
+  );
+  const added = baseText.replace(
+    '"scripts/check-public.test.ts": 7,',
+    '"scripts/check-public.test.ts": 7,\n        "scripts/another.test.ts": 1,'
+  );
+
+  assert.deepEqual(configTextProblems(baseText, head), []);
+  assert.ok(
+    configTextProblems(baseText, raised).some((line) =>
+      line.includes(CONFIG_BY_HAND)
+    )
+  );
+  assert.ok(
+    configTextProblems(baseText, added).some((line) =>
+      line.includes(CONFIG_BY_HAND)
+    )
+  );
+  assert.ok(
+    configTextProblems(baseText, `${baseText}\n// changed text\n`).some(
+      (line) => line.includes(CONFIG_BY_HAND)
+    )
   );
 });
 

@@ -141,6 +141,31 @@ writeFileSync(
 );
 stagedPin.git("add", "--all");
 const stagedPinRun = check(stagedPin.root, ["--staged", B, PINS_FILE]);
+const stagedTemplate = fresh();
+stagedTemplate.commit(MAIN);
+writeFileSync(path.join(stagedTemplate.root, "README.md"), "Template copy.\n");
+stagedTemplate.git("add", "README.md");
+const stagedFromHeadRun = check(stagedTemplate.root, [
+  "--staged",
+  "--since",
+  "HEAD",
+]);
+const stagedTemplatePin = fresh();
+stagedTemplatePin.commit(MAIN);
+writeFileSync(path.join(stagedTemplatePin.root, B), B_TEXT);
+writeFileSync(
+  path.join(stagedTemplatePin.root, PINS_FILE),
+  pinsOf({
+    [A]: [A_TEXT, ["email address"]],
+    [B]: [B_TEXT, ["email address"]],
+  })
+);
+stagedTemplatePin.git("add", "--all");
+const stagedPinFromHeadRun = check(stagedTemplatePin.root, [
+  "--staged",
+  "--since",
+  "HEAD",
+]);
 const onMain = fresh();
 onMain.commit(MAIN);
 publish(onMain);
@@ -171,6 +196,18 @@ test("finding 2: a pin the branch changes is not trusted for the new bytes", () 
 test("finding 2: the commit hook reads pins from the merge base, not from the index", () => {
   assert.equal(stagedPinRun.status, 1, stagedPinRun.out);
   assert.match(stagedPinRun.out, /vendor\/b\.ts:1: \(email address/u);
+});
+
+test("finding 2: staged copies use source pins when the checkout has no origin/main", () => {
+  assert.equal(stagedFromHeadRun.status, 0, stagedFromHeadRun.out);
+  assert.match(stagedFromHeadRun.out, /pins as the merge base/u);
+  assert.doesNotMatch(stagedFromHeadRun.out, /no merge base/u);
+  assert.equal(stagedPinFromHeadRun.status, 1, stagedPinFromHeadRun.out);
+  assert.match(stagedPinFromHeadRun.out, /vendor\/b\.ts:1: \(email address/u);
+  assert.match(
+    stagedPinFromHeadRun.out,
+    /gained or changed an entry for vendor\/b\.ts/u
+  );
 });
 
 test("finding 2: on main, main's pins hold", () => {

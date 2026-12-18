@@ -6,9 +6,11 @@
 //                                         commit since its merge base with origin/main added (CI)
 //   pnpm check:public --since <ref>       the same, from the merge base with <ref>
 //   pnpm check:public --commit <rev>      the same for that commit
-//   pnpm check:public --staged [<file>…]  every file of the index, or these files of it, as they
+//   pnpm check:public --staged [<file>…] [--since <ref>]
+//                                         every file of the index, or these paths, as they
 //                                         would be committed (the commit hook passes its staged
-//                                         files; a bare list of files means the same)
+//                                         files; a bare list of files means the same). Pins come
+//                                         from the merge base with ref, or origin/main by default.
 //   pnpm check:public --text <file|->     a text: a commit message, a pull request's description
 //   pnpm check:public --commits <range>   the messages, authors and committers of the commits in a
 //                                         git range
@@ -260,14 +262,34 @@ const sources = async (args: readonly string[]): Promise<Files> => {
       tip: "HEAD",
     }));
   }
-  if (mode === "--staged" || args.length > 0) {
+  if (mode === "--staged") {
     // Files named on their own (the commit hook's staged files): their staged bytes.
-    const paths = mode === "--staged" ? args.slice(1) : args;
-    return await fileMode((fromRoot) => ({
-      from:
+    const sinceAt = args.indexOf("--since", 1);
+    const since = sinceAt === -1 ? undefined : args[sinceAt + 1];
+    if (
+      sinceAt !== -1 &&
+      (since === undefined || args.length !== sinceAt + 2)
+    ) {
+      console.error(
+        "Usage: pnpm check:public --staged [<file>…] [--since <ref>]"
+      );
+      process.exit(2);
+    }
+    const paths = args.slice(1, sinceAt === -1 ? undefined : sinceAt);
+    return await fileMode((fromRoot) => {
+      const from: From =
         paths.length === 0
           ? { staged: true }
-          : { paths: paths.map(fromRoot), staged: true },
+          : { paths: paths.map(fromRoot), staged: true };
+      if (since === undefined) {
+        return { from, tip: "HEAD" };
+      }
+      return { from, since, tip: "HEAD" };
+    });
+  }
+  if (args.length > 0) {
+    return await fileMode((fromRoot) => ({
+      from: { paths: args.map(fromRoot), staged: true },
       tip: "HEAD",
     }));
   }

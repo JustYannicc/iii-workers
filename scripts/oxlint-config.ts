@@ -239,6 +239,24 @@ const allowRanges = (landmines: Node): AllowRange[] => {
   });
 };
 
+/** An object literal behind TypeScript's expression-only wrappers. */
+const objectValue = (node: Node | null | undefined): Node | undefined => {
+  if (isObjectExpression(node)) {
+    return node;
+  }
+  if (
+    node !== null &&
+    node !== undefined &&
+    (node.type === "TSAsExpression" ||
+      node.type === "TSSatisfiesExpression" ||
+      node.type === "TSTypeAssertion" ||
+      node.type === "TSNonNullExpression")
+  ) {
+    return objectValue(node.expression);
+  }
+  return undefined;
+};
+
 /** Landmines' statically written numeric `allow` entries, and their source ranges. */
 const allowText = (text: string): AllowText => {
   let ast: ReturnType<typeof parse>;
@@ -254,17 +272,16 @@ const allowText = (text: string): AllowText => {
       (declaration) =>
         isVariableDeclarator(declaration) &&
         isIdentifier(declaration.id) &&
-        declaration.id.name === "landmines" &&
-        isObjectExpression(declaration.init)
+        declaration.id.name === "landmines"
     );
-  if (
-    landmines === undefined ||
-    !isVariableDeclarator(landmines) ||
-    !isObjectExpression(landmines.init)
-  ) {
+  if (landmines === undefined || !isVariableDeclarator(landmines)) {
     return { counts: new Map(), normalized: text, readable: true };
   }
-  const ranges = allowRanges(landmines.init);
+  const value = objectValue(landmines.init);
+  if (value === undefined) {
+    return { counts: new Map(), normalized: text, readable: true };
+  }
+  const ranges = allowRanges(value);
   let normalized = text;
   for (const range of ranges.toReversed()) {
     normalized = `${normalized.slice(0, range.start)}<ALLOW_COUNT>${normalized.slice(range.end)}`;

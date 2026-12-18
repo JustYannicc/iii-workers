@@ -80,8 +80,11 @@ try {
     ["add", "-A", "--", ...RESTORED, `workers/${WORKER}`, `workers/${SERVICE}`],
     { cwd: root, env: staged }
   );
-  console.log("\n$ pnpm check:public --staged");
-  execFileSync("pnpm", ["check:public", "--staged"], {
+  // The template job checks out one commit, so origin/main is absent. Use the source commit's
+  // pins explicitly while checking only the staged template copies; changed pins in the copies
+  // still fail against that source tree.
+  console.log("\n$ pnpm check:public --staged --since HEAD");
+  execFileSync("pnpm", ["check:public", "--staged", "--since", "HEAD"], {
     cwd: root,
     env: staged,
     stdio: "inherit",
