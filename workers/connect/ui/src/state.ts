@@ -40,7 +40,13 @@ import {
   webContinueFn,
   webSignInFn,
 } from "../../src/contracts.ts";
-import { causeWords, GENERIC, inWords, SaidHere } from "./failure-words.ts";
+import {
+  causeWords,
+  GENERIC,
+  inWords,
+  notReadyWords,
+  SaidHere,
+} from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
 import { openSignIn, openWebSignIn, webSignInOf } from "./sign-in-tab.ts";
 import type {
@@ -266,7 +272,10 @@ const signInInPanel = (
     const api: WebSignIns = {
       signIn: async (given) =>
         await Effect.runPromiseWith(engine)(
-          inWords(call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT }))
+          inWords(
+            call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT }),
+            suite.name
+          )
         ),
     };
     yield* Effect.tryPromise({
@@ -399,8 +408,8 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
 );
 
 /**
- * Why each web suite's sign-in cannot start now, by suite, in connect's words
- * (connect::accounts::web-can-sign-in), asked again whenever the lists are read. A suite whose
+ * Why each web suite's sign-in cannot start now, by suite, in the page's words for connect's code
+ * (connect::accounts::web-can-sign-in's `why`), asked again whenever the lists are read. A suite whose
  * answer did not come is left out, so its row still offers the sign-in, which says why it fails.
  */
 export const cannotStart = consoleRuntime.atom((get) =>
@@ -413,8 +422,9 @@ export const cannotStart = consoleRuntime.atom((get) =>
     const answers = yield* Effect.all(
       asked.map(({ service, suite }) =>
         call(webCanSignInFn, { service }, READ).pipe(
-          Effect.map(({ ready, reason }): readonly [string, string][] =>
-            ready ? [] : [[suite, reason ?? ""]]
+          // The page's own sentence for connect's code, never the reason that came with it.
+          Effect.map(({ ready, why }): readonly [string, string][] =>
+            ready ? [] : [[suite, notReadyWords(why)]]
           ),
           // Not known is not refused: the sign-in itself says why when it fails.
           Effect.orElseSucceed((): readonly [string, string][] => [])

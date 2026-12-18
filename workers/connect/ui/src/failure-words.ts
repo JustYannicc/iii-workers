@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import type { WebNotReady } from "../../src/contracts.ts";
 import { SaidSpec } from "../../src/said-spec.ts";
 import type { Saying } from "../../src/said-spec.ts";
 
@@ -183,6 +184,30 @@ const PLAIN = new Map<string, string>([
 
 /** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
+  // A web account's sign-in and its Continue (web-sign-in, web-continue).
+  [
+    "web-sign-in.not-web",
+    (name) => `${name} is not signed in through a site's own pages.`,
+  ],
+  [
+    "web-sign-in.no-keeper",
+    (name) =>
+      `${name}'s sign-in could not be started: the worker that keeps web sessions is not running.`,
+  ],
+  [
+    "web-sign-in.not-kept",
+    (name) =>
+      `${name} was not connected: the account could not be kept. Try again.`,
+  ],
+  [
+    "web-sign-in.not-started",
+    (name) =>
+      `${name}'s sign-in could not be started: web-sessions did not answer, or does not know the site.`,
+  ],
+  [
+    "web-sign-in.not-continued",
+    (name) => `${name}'s sign-in could not go on: web-sessions did not answer.`,
+  ],
   [
     "keys.unreachable",
     (name) =>
@@ -287,6 +312,27 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `Whoever this sign-in is for is already connected as another account of ${name}.`,
   ],
 ]);
+
+/**
+ * Why a web account's sign-in cannot start now, by connect's code for it
+ * (connect::accounts::web-can-sign-in's `why`): the page says its own sentence, never the
+ * `reason` that came with the answer.
+ */
+const NOT_READY = new Map<typeof WebNotReady.Type, string>([
+  [
+    "browser_unavailable",
+    "iii's browser does not answer. Start it, then come back.",
+  ],
+  ["no_keeper", "The worker that keeps web sessions is not running."],
+  ["not_answered", "web-sessions did not answer."],
+  ["other", "web-sessions cannot start a sign-in now."],
+  ["route_unavailable", "The network route this site needs is not up."],
+  ["unknown_site", "No worker has described this site to web-sessions yet."],
+]);
+
+/** Why a web sign-in cannot start, in the page's words, from connect's code; none is `other`. */
+export const notReadyWords = (why: typeof WebNotReady.Type | undefined) =>
+  NOT_READY.get(why ?? "other") ?? "web-sessions cannot start a sign-in now.";
 
 /** connect's failures that carry no phrase, each said in the page's own words. */
 const WITHOUT_PHRASE = new Map<string, string>([

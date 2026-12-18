@@ -26,6 +26,9 @@ import type { ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
 
 const BASE = "https://engine.example.com:3111";
 
+/** A value a failure or an answer carries, which the page must never show. */
+const PLANTED = "k-planted-0123456789abcdef";
+
 const network: ServiceEntry = {
   accounts: ["home"],
   id: "network",
@@ -258,16 +261,18 @@ test("Continue with no sign-in waiting any more stops waiting and says to connec
   });
 });
 
-test("a web sign-in connect refuses keeps its sentence for the suite, opens nothing and stops waiting", async () => {
-  const reason =
-    "Network's sign-in could not be started: the worker that keeps web sessions is not running.";
+test("a web sign-in connect refuses keeps the page's sentence for it, opens nothing and stops waiting", async () => {
   const console = fakeConsole(
     connect({
       "connect::accounts::web-sign-in": () => {
         throw typedFailure("connect::accounts::web-sign-in", {
           _tag: "SignInFailed",
           kind: "service",
-          reason,
+          reason: PLANTED,
+          said: {
+            args: { suite: PLANTED },
+            id: "web-sign-in.no-keeper",
+          },
         });
       },
     })
@@ -278,7 +283,12 @@ test("a web sign-in connect refuses keeps its sentence for the suite, opens noth
   const panels = panelsSeen();
   const web = suite("network");
   await click(registry, web, web.connect, { browser: tabs, panels });
-  assert.deepEqual(registry.get(problems), { network: reason });
+  // The page's sentence for the phrase, named from the row; nothing that came with it.
+  assert.deepEqual(registry.get(problems), {
+    network:
+      "Network's sign-in could not be started: the worker that keeps web sessions is not running.",
+  });
+  assert.equal(JSON.stringify(registry.get(problems)).includes(PLANTED), false);
   assert.deepEqual(registry.get(waitState).waiting, []);
   assert.deepEqual(panels.opened, []);
   assert.equal(tabs.tabs.length, 0);
@@ -300,13 +310,14 @@ test("an OAuth sign-in still opens its own tab, and no panel", async () => {
   );
 });
 
-test("a web suite whose sign-in cannot start says why in connect's words, and offers no sign-in", async () => {
+test("a web suite whose sign-in cannot start says why in the page's words for connect's code, and offers no sign-in", async () => {
   const why = "iii's browser does not answer. Start it, then come back.";
   const console = fakeConsole(
     connect({
       "connect::accounts::web-can-sign-in": () => ({
+        // The reason that comes with the answer is never shown: the page says its own by `why`.
         ready: false,
-        reason: why,
+        reason: PLANTED,
         why: "browser_unavailable",
       }),
     })
@@ -330,4 +341,40 @@ test("a web suite whose sign-in cannot start says why in connect's words, and of
     rows.find((each) => each.id === "todoist")?.cannotStart,
     undefined
   );
+});
+
+test("Continue connect refuses keeps the page's sentence for it, never what came with it", async () => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::web-continue": () => {
+        throw typedFailure("connect::accounts::web-continue", {
+          _tag: "SignInFailed",
+          kind: "service",
+          reason: PLANTED,
+          said: {
+            args: { suite: PLANTED },
+            id: "web-sign-in.not-continued",
+          },
+        });
+      },
+    })
+  );
+  const registry = console.registry();
+  registry.mount(waitState);
+  const web = suite("network");
+  await click(registry, web, web.connect, { panels: panelsSeen() });
+  registry.set(continueSignIn, {
+    account: "home",
+    service: "network",
+    suite: web,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, continueSignIn, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.deepEqual(registry.get(problems), {
+    network: "Network's sign-in could not go on: web-sessions did not answer.",
+  });
+  assert.equal(JSON.stringify(registry.get(problems)).includes(PLANTED), false);
 });

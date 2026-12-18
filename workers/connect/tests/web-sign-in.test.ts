@@ -188,6 +188,8 @@ test("a web sign-in keeps the account waiting and answers the Browser app's tab,
   const [kept] = exit.value.listed.accounts;
   assert.equal(kept?.account, "work");
   assert.equal(kept?.status, "needs_sign_in");
+  // The name was given: the account is the person's to call so.
+  assert.equal(kept?.named, true);
   assert.ok(!seen(exit).includes(PLANTED));
 });
 
@@ -196,14 +198,21 @@ test("a web sign-in without a name signs in the suite's first account as main", 
   const exit = await run(
     Effect.gen(function* signIn() {
       yield* services.set(network.id, network);
-      return yield* webSignInLive
+      const started = yield* webSignInLive
         .handler({ service: "network" })
         .pipe(Effect.provide(keeperAs("web-sessions")));
+      const { accounts } = yield* listAccountsLive.handler({});
+      return { accounts, started };
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.equal(exit.value.account, "main");
+  assert.equal(exit.value.started.account, "main");
+  // connect gave the name: not named.
+  assert.deepEqual(
+    exit.value.accounts.map((each) => [each.account, each.named]),
+    [["main", false]]
+  );
 });
 
 test("a web sign-in web-sessions cannot start takes the waiting account back and says so in connect's words", async () => {
