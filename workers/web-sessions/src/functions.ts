@@ -159,15 +159,19 @@ export const runLive = implement(run, (input) =>
     }).pipe(
       Effect.catchIf(
         (failure) => ran.all && failure._tag !== "MaybeDone",
-        (failure) =>
-          Effect.fail(
+        (failure) => {
+          if (failure._tag === "MaybeDone") {
+            return Effect.fail(failure);
+          }
+          return Effect.fail(
             new MaybeDone({
               cause: failure._tag,
               committed: commit + 1,
               site: site.id,
               step: input.steps.length,
             })
-          )
+          );
+        }
       )
     );
   }).pipe(

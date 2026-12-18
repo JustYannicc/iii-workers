@@ -65,12 +65,15 @@ const byWords = (ask: Ask) =>
 const nearest = (ask: Ask) => {
   const { store, value } = ask;
   if (!value.meaning) {
-    return Effect.fail(new MeaningUnavailable({ reason: MEANING_OFF }));
+    return Effect.fail(
+      new MeaningUnavailable({ category: "meaning_off", reason: MEANING_OFF })
+    );
   }
   const model = store.currentModel(wantedModel(value));
   if (model === null) {
     return Effect.fail(
       new MeaningUnavailable({
+        category: "model_missing",
         reason: "nothing is embedded with the current provider and model yet",
       })
     );
@@ -81,6 +84,7 @@ const nearest = (ask: Ask) => {
         ? Effect.succeed(reply.embeddings[0] ?? [])
         : Effect.fail(
             new MeaningUnavailable({
+              category: "model_mismatch",
               reason: `the router now embeds with ${reply.model} while the index is in ${model}; name the provider and model in the settings (embeddingProvider, embeddingModel) to embed again in one`,
             })
           )

@@ -70,6 +70,8 @@ Where the index lives is the host's business, read once at start: `CHAT_HISTORY_
 
 Search ranks titles and messages that hold every word (titles first); when no single title or message holds them all, it returns those holding some, saying so in `note`. With meaning on, the words and the meaning are ranked together by reciprocal rank fusion. Each answer's `asOf` is when the newest import ran, and `nextOffset` where the next page starts (pass it as `offset`), up to the first 500 hits.
 
+`MeaningUnavailable` includes a finite `category` (`router_failed`, `vector_count_mismatch`, `meaning_off`, `model_missing` or `model_mismatch`) and a `reason` with detail.
+
 ## What a person can do with their chats, and here
 
 Everything the ChatGPT app lets a person do with their conversations, each with the function an agent uses for it and how ChatGPT's source does it: through the route ChatGPT offers (its data export: it has no API for a person's chats), only through another route (named), or not at all. 16 in all: 5 through the export, 11 need another route, none is impossible.

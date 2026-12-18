@@ -242,11 +242,15 @@ const AccountName = Schema.String.check(Schema.isMaxLength(100)).annotate({
 // ---------------------------------------------------------------------------------------------
 // What a source serves
 
+/** The fixed Google Health page a person opens to set up an account. */
+export const GOOGLE_HEALTH_SET_UP_URL = "https://fitbit.google.com/auth/signup";
+
 export class PullRefused extends Schema.TaggedError<PullRefused>()(
   "PullRefused",
   {
     reason: Schema.String,
     sign_in_url: Schema.optionalKey(Schema.String),
+    set_up_url: Schema.optionalKey(Schema.Literal(GOOGLE_HEALTH_SET_UP_URL)),
   }
 ) {
   override get message() {
@@ -871,6 +875,12 @@ export const Pulled = Schema.Struct({
   reason: Schema.optionalKey(Schema.String),
   received: Schema.Int,
   sign_in_url: Schema.optionalKey(Schema.String),
+  set_up_url: Schema.optionalKey(
+    Schema.Literal(GOOGLE_HEALTH_SET_UP_URL).annotate({
+      description:
+        "The fixed Google Health page to set up an account, when that is why its pull failed.",
+    })
+  ),
   status: Schema.Literals(["done", "more", "failed"]).annotate({
     description:
       "done when the source had nothing more; more when the page limit stopped it (the next sync goes on); failed with reason.",

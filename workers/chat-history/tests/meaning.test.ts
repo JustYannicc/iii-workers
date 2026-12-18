@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { call, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
@@ -8,9 +8,11 @@ import { test } from "vitest";
 import {
   embed,
   importConversations,
+  MeaningUnavailable,
   search,
   status,
 } from "../src/contracts.ts";
+import { shouldRetryMeaningFailure } from "../src/embedder.ts";
 import {
   chats,
   dataDir,
@@ -44,6 +46,38 @@ const importAll = call(importConversations, { source: SOURCE });
 const drained = Effect.gen(function* drain() {
   yield* waitFor("every passage embedded", yield* allEmbedded);
   return yield* call(status, {});
+});
+
+test("MeaningUnavailable rejects a category outside its finite set", () => {
+  const decode = Schema.decodeUnknownSync(MeaningUnavailable);
+  assert.throws(() =>
+    decode({
+      _tag: "MeaningUnavailable",
+      category: "router::embed failed",
+      reason: "temporary failure",
+    })
+  );
+});
+
+test("backfill retries by category, regardless of the reason text", () => {
+  assert.equal(
+    shouldRetryMeaningFailure(
+      new MeaningUnavailable({
+        category: "model_missing",
+        reason: "router::embed failed (temporarily unavailable)",
+      })
+    ),
+    false
+  );
+  assert.equal(
+    shouldRetryMeaningFailure(
+      new MeaningUnavailable({
+        category: "router_failed",
+        reason: "The current model is missing from the index.",
+      })
+    ),
+    true
+  );
 });
 
 test("meaning: off refuses mode meaning; on, an import embeds in the background and search finds by meaning", async () => {

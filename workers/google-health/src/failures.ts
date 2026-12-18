@@ -2,8 +2,12 @@
 // What Google Health can answer that connect's kit does not name: an account that never set up
 // Google Health, and a request over Google's rate limit; and a route too large for iii's storage.
 import { Schema } from "effect";
+import { GOOGLE_HEALTH_SET_UP_URL } from "health/contracts";
 
 import { service } from "./service.ts";
+
+export const GOOGLE_HEALTH_NOT_SET_UP_REASON =
+  "This Google account has not set up Google Health, so there is no health data to read. The person opens Google Health's setup page (set_up_url) in a browser signed in to the account, sets it up, and tries again.";
 
 /**
  * The Google account has not set up Google Health (Google answers 400 FAILED_PRECONDITION with
@@ -12,8 +16,8 @@ import { service } from "./service.ts";
 export class HealthNotSetUp extends Schema.TaggedError<HealthNotSetUp>()(
   "HealthNotSetUp",
   {
-    reason: Schema.String,
-    set_up_url: Schema.String.annotate({
+    reason: Schema.Literal(GOOGLE_HEALTH_NOT_SET_UP_REASON),
+    set_up_url: Schema.Literal(GOOGLE_HEALTH_SET_UP_URL).annotate({
       description:
         "Where the person sets up Google Health for this Google account, in a browser signed in to it.",
     }),

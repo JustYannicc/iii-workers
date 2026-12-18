@@ -38,7 +38,19 @@ export class NotFound extends Schema.TaggedError<NotFound>()("NotFound", {
 
 export class MeaningUnavailable extends Schema.TaggedError<MeaningUnavailable>()(
   "MeaningUnavailable",
-  { reason: Schema.String }
+  {
+    category: Schema.Literals([
+      "router_failed",
+      "vector_count_mismatch",
+      "meaning_off",
+      "model_missing",
+      "model_mismatch",
+    ]).annotate({
+      description:
+        "Why vector search could not run: router_failed, vector_count_mismatch, meaning_off, model_missing or model_mismatch.",
+    }),
+    reason: Schema.String,
+  }
 ) {
   override get message() {
     return `Search by meaning is unavailable: ${this.reason}`;

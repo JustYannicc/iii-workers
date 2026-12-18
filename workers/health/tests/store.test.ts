@@ -20,6 +20,7 @@ import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import { test } from "vitest";
 
 import {
+  GOOGLE_HEALTH_SET_UP_URL,
   changed,
   coverage,
   forgetEverything,
@@ -656,6 +657,25 @@ test("sync pulls each source from its kept cursor until it has no more, and says
   assert.deepEqual(cursors, [undefined, "1", "2"]);
   const { sources } = await value(call(listSources, { provider: "withings" }));
   assert.equal(sources[0]?.account, "personal");
+});
+
+test("sync carries Google's fixed setup page separately and keeps the connect link dynamic", async () => {
+  const connectUrl = "https://engine.example.com/connect/start?state=dynamic";
+  const { value } = setup({
+    pulls: {
+      "google-health": () =>
+        Effect.fail(
+          new PullRefused({
+            reason: "Google Health has not been set up",
+            set_up_url: GOOGLE_HEALTH_SET_UP_URL,
+            sign_in_url: connectUrl,
+          })
+        ),
+    },
+  });
+  const result = await value(call(sync, {}));
+  assert.equal(result.pulled[0]?.set_up_url, GOOGLE_HEALTH_SET_UP_URL);
+  assert.equal(result.pulled[0]?.sign_in_url, connectUrl);
 });
 
 test("a source listed but not running is a failed pull with that reason, not a failed sync", async () => {
