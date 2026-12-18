@@ -1,3 +1,5 @@
+import type { DatabaseSync } from "node:sqlite";
+
 const measures = [
   "known",
   "input",
@@ -48,9 +50,20 @@ export const rollUpDays = (where: "" | "WHERE source = ?") => `
   GROUP BY source, day, lab, model, account
 `;
 
+/**
+ * How long a history connection waits for another one's lock before it fails. The reader needs it
+ * as much as the writer: readers opened at once on a file whose WAL must be recovered would
+ * otherwise fail with SQLITE_BUSY_RECOVERY while the first of them recovers it.
+ */
+export const busyTimeoutMs = 5000;
+
+/** A read-only connection to an existing history file, waiting on locks as the writer does. */
+export const openReader = (Database: typeof DatabaseSync, path: string) =>
+  new Database(path, { readOnly: true, timeout: busyTimeoutMs });
+
 // The history schema starts here. The importer hashes private identifiers before the first insert.
 export const init = `
-  PRAGMA busy_timeout = 5000;
+  PRAGMA busy_timeout = ${busyTimeoutMs};
   PRAGMA journal_mode = WAL;
 
   CREATE TABLE IF NOT EXISTS progress (

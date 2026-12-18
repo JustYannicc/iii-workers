@@ -38,6 +38,7 @@ import {
   saveSweepCursor,
   saveSweepPage,
 } from "./history-reconcile-db.ts";
+import { openReader } from "./history-schema.ts";
 
 interface Database {
   readonly write: () => DatabaseSync;
@@ -123,7 +124,7 @@ const runStoreThread = (parent: MessagePort, Database: typeof DatabaseSync) => {
       if (writer !== undefined || !existsSync(path)) {
         return query(writer ?? null);
       }
-      const reader = new Database(path, { readOnly: true });
+      const reader = openReader(Database, path);
       try {
         return query(reader);
       } finally {
