@@ -2,7 +2,14 @@
 // iii's storage on loopback, connect's device facts. The book is a short chaptered M4B encrypted
 // the way Audible serves it, with a voucher sealed for the stand-in device.
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  copyFile,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
@@ -512,6 +519,66 @@ test("a copy in the layout from before accounts and marketplaces were in the key
     "the old file is left where it is"
   );
 });
+
+/** A path's permission bits, in octal. */
+const permissions = async (path: string) => {
+  const { mode } = await stat(path);
+  return mode.toString(8).slice(-3);
+};
+
+// Windows keeps no POSIX modes to assert.
+test.skipIf(process.platform === "win32")(
+  "the folder a copy passes through is the worker's alone (0700), and every file in it (0600)",
+  async ({ onTestFinished }) => {
+    objects.clear();
+    const root = await mkdtemp(nodePath.join(tmpdir(), "audible-modes-"));
+    const before = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    // What is on disk each time a file reaches storage, while the copy's folder still exists:
+    // each entry's permission bits, in octal.
+    const seen = new Map<string, string>();
+    const look = async () => {
+      const folders = await readdir(root);
+      const files = await Promise.all(
+        folders.map(async (folderName) => {
+          const inside = nodePath.join(root, folderName);
+          seen.set(folderName, await permissions(inside));
+          const names = await readdir(inside);
+          return names.map((file) => nodePath.join(inside, file));
+        })
+      );
+      await Promise.all(
+        files.flat().map(async (file) => {
+          seen.set(nodePath.basename(file), await permissions(file));
+        })
+      );
+    };
+    const watched = await loopback({}, objects, look);
+    onTestFinished(async () => {
+      if (before === undefined) {
+        delete process.env.TMPDIR;
+      } else {
+        process.env.TMPDIR = before;
+      }
+      await watched.close();
+      await rm(root, { force: true, recursive: true });
+    });
+
+    const { run } = worker(audible(), DEVICE, { storage: watched.url });
+    const result = await run(
+      call(downloadBook, { asin: ASIN, fresh: true, wait_seconds: 30 })
+    );
+    assert.ok(
+      result._tag === "Success" && result.success.status === "done",
+      String(result._tag === "Failure" && result.failure)
+    );
+    const folders = [...seen].filter(([name]) => name.startsWith("audible-"));
+    assert.equal(folders.length, 1, "one folder for the copy");
+    assert.equal(folders[0]?.[1], "700");
+    assert.equal(seen.get("book"), "600");
+    assert.equal(seen.get("cover.jpg"), "600");
+  }
+);
 
 // After every test: Vitest runs top-level code while it collects the tests, before any runs.
 afterAll(async () => {

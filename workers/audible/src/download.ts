@@ -1,9 +1,7 @@
 // A playable copy of one book: ask Audible for a download licence as the account, fetch the file
 // its licence points at, open the voucher with the account's device facts, decrypt the audio in
 // place (src/aaxc.ts) and put the book, its cover and its description into storage.
-import { createWriteStream } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm } from "node:fs/promises";
 import nodePath from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -20,6 +18,11 @@ import { deviceOf } from "./device.ts";
 import { keysOf, recordCopy, upload } from "./files.ts";
 import type { Place } from "./files.ts";
 import { LIBRARY_GROUPS } from "./library.ts";
+import {
+  privateFolder,
+  privateWriteStream,
+  writePrivateFile,
+} from "./private-files.ts";
 import { at, note, service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { BadVoucherError, openVoucher } from "./voucher.ts";
@@ -167,7 +170,7 @@ const fetchTo = (asin: string, start: string, path: string, most: number) =>
           await pipeline(
             Readable.fromWeb(body),
             count.stream,
-            createWriteStream(path)
+            await privateWriteStream(path)
           );
         },
       });
@@ -215,7 +218,10 @@ const fetchCover = (url: string | undefined, path: string) =>
           answer.bytes_truncated !== true &&
           answer.body !== undefined
             ? Effect.tryPromise(async () => {
-                await writeFile(path, Buffer.from(answer.body ?? "", "base64"));
+                await writePrivateFile(
+                  path,
+                  Buffer.from(answer.body ?? "", "base64")
+                );
                 return true;
               })
             : Effect.succeed(false)
@@ -335,9 +341,7 @@ export const copyBook = (
           : undefined;
 
       const folder = yield* Effect.acquireRelease(
-        Effect.promise(
-          async () => await mkdtemp(nodePath.join(tmpdir(), "audible-"))
-        ),
+        Effect.promise(async () => await privateFolder("audible-")),
         (path) =>
           Effect.promise(async () => {
             await rm(path, { force: true, recursive: true });
