@@ -320,7 +320,8 @@ export const copyBook = (
           account,
           body: LICENCE_BODY,
           method: "POST",
-          path: `/1.0/content/${encodeURIComponent(asin)}/licenserequest`,
+          params: { asin },
+          path: "/1.0/content/{asin}/licenserequest",
           ...at(marketplace),
         })
         .pipe(
