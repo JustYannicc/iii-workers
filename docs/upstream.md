@@ -185,6 +185,24 @@ A channel is pumped after the invocation's result is sent (iii-sdk 0.27.1), so t
 
 ## To iii: the engine
 
+### Bind worker names to authenticated RBAC sessions
+
+Status: **filed** [iii-hq/iii#2763](https://github.com/iii-hq/iii/issues/2763), open.
+
+A worker name is leased to one live connection, but an RBAC auth function can grant namespaces and a function-ID prefix, not names. The issue proposes an optional worker-name constraint in the auth result, checked when `engine::workers::register` grants the lease, unchanged when not configured.
+
+### Give each console page its own realm and connection
+
+Status: **filed** [iii-hq/iii#2783](https://github.com/iii-hq/iii/issues/2783), open.
+
+Every worker page in a console tab shares one engine connection under the browser SDK's default `browser:<random>` name, so a function cannot tell which page called it. The issue proposes a realm and a named connection per page, reserved `page:` and `browser:` prefixes granted through the auth function, a confirm the console renders itself, and loading a page only for allowed worker versions.
+
+### Let a configuration entry name the workers that may write it
+
+Status: **filed** [iii-hq/iii#2784](https://github.com/iii-hq/iii/issues/2784), open.
+
+An optional `writers` list on a configuration entry; while it is set, `configuration::register`, `ensure`, `set` and `migrate` refuse other callers. Builds on the two issues above.
+
 ### Find a log record by what it holds
 
 Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open.
@@ -331,6 +349,12 @@ Status: **pr** to iii-hq/iii (`engine/src/cli/cli_call`).
 
 ## To iii-hq/workers, by worker
 
+### A released worker reports the previous release's version
+
+Status: **filed** [iii-hq/workers#2348](https://github.com/iii-hq/workers/issues/2348), open.
+
+A worker's binary is built from the commit its release tag points at, where its crate version is still the previous release's, so `engine::workers::list` shows one release behind what the registry serves. The issue asks for the manifest to be bumped before the build, or the version stamped at build time.
+
 ### `state`: a durable write on the public functions
 
 Status: **pr** to iii-hq/workers (`state`): smallest piece first, `durable` on the public writes using the flush the private compare-and-set already has; per-key files after.
@@ -471,7 +495,7 @@ Status: **pr** to iii-hq/workers (`web`).
 
 ### Bind PostgreSQL parameters according to the prepared statement
 
-Status: **filed** [iii-hq/workers#2255](https://github.com/iii-hq/workers/pull/2255), open.
+Status: **filed** [iii-hq/workers#2255](https://github.com/iii-hq/workers/pull/2255), merged as `9436d311d`.
 
 On `database` 0.6.8, binding the string `12345678` directly to `$1::bigint` returns `3544952156018063160` because the driver sends its eight text bytes as a binary integer. The PostgreSQL adapter binds strings as text and the live test checks that an explicit cast preserves the value.
 
@@ -519,7 +543,7 @@ Both workers put their error as JSON inside a handler message (`database/src/err
 
 ### Bind PostgreSQL parameters through their text input
 
-Status: **filed** [iii-hq/workers#2255](https://github.com/iii-hq/workers/pull/2255), open.
+Status: **filed** [iii-hq/workers#2255](https://github.com/iii-hq/workers/pull/2255), merged as `9436d311d`.
 
 `database` 0.6.8 sent a string parameter in binary format for whatever type PostgreSQL inferred, so its UTF-8 bytes were read as that type's binary form: `"12345678"` bound as `$1::int8` came back as 3544952156018063160, a base64 string bound to `bytea` was stored as its characters, and timestamp text failed with `22P03`. Every parameter now goes in text format, parsed by the server's own input routine for the type; a `bytea` string is decoded from base64 first. Until a release carries it, our database adapter sends no string where PostgreSQL expects a number, bytes or a time.
 
@@ -605,7 +629,7 @@ A vault that held values but no key check pinned the first key that loaded, so a
 
 ### `secrets`: a store behind the vault
 
-Status: **filed** [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180), open. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) before it was closed.
+Status: **filed** [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180), merged as `4e4acd1f2`. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) before it was closed.
 
 The vault keeps values in its own encrypted file and `Store` is concrete (`store.rs:70`), so people who keep secrets in a password manager or a cloud secret manager copy them in and keep two copies current. The spec proposes backends behind the vault, registered as `llm-router`'s providers are, holding the values while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
 
@@ -791,7 +815,7 @@ Review (11 December): one maintainer comment (reconnect Socket Mode when a reloa
 
 ### `email`: log in with OAuth
 
-Status: **filed** [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112), open.
+Status: **filed** [iii-hq/workers#2112](https://github.com/iii-hq/workers/pull/2112), merged as `37fa10ed7`.
 
 Review (11 December): both maintainer comments taken: OAuth refused without STARTTLS (`1b3b0fa9e`), a refused token retried only with another token (`d411ffa89`).
 
@@ -825,7 +849,7 @@ Merged on 8 December 2026 (`0399dc8`); released in `mcp-client` 0.2.3. What it d
 
 ### `mcp-client`: sign in without pasting the callback
 
-Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113), open.
+Status: **filed** [iii-hq/workers#2113](https://github.com/iii-hq/workers/pull/2113), merged as `d05f4e9ec`.
 
 Review (11 December): the maintainer comment taken: the README says the callback needs a private network, not an exposed port (`0c46c6a53`).
 
@@ -895,7 +919,7 @@ iii has no worker linter: `validate_worker.py` checks a changed worker's manifes
 
 ### `sandbox-libkrun`: accept `repo` in a local worker's manifest
 
-Status: **filed** [iii-hq/workers#2177](https://github.com/iii-hq/workers/pull/2177), open.
+Status: **filed** [iii-hq/workers#2177](https://github.com/iii-hq/workers/pull/2177), merged as `da50e6bcf`.
 
 The Registry's publishing guide puts `repo:` in `iii.worker.yaml`; the strict key check a local (`path://`) worker passes before `sandbox::build`, `prepare` or `start` (`sandbox-libkrun/src/cli/project.rs:255`, `local_worker.rs:1027`) refused it as an unknown key. Every worker of ours sets `repo`, so one run from its folder in a VM would be refused. The pull request accepts it as publish metadata, never read. The manifest reference still leaves it out ("Docs that disagree with the engine").
 
