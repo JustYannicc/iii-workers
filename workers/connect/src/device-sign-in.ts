@@ -12,7 +12,6 @@ import {
   now,
   originOf,
   personConflict,
-  saveAccount,
   setDefault,
   publicUrl,
   renewalWidens,
@@ -25,6 +24,7 @@ import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { IdentityCenter } from "./identity-center.ts";
 import type { Device } from "./identity-center.ts";
+import { keepSignIn } from "./keep-renewal.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
@@ -184,7 +184,17 @@ export const deviceSignInsLive: Layer.Layer<
           : { ...fresh, labels: existing.labels };
       // Keys of roles asked for under an earlier sign-in of this name are not this one's.
       yield* roles.forget(service.id, account);
-      yield* saveAccount(record);
+      // A renewal goes in only while the account is still the one it was checked against.
+      yield* keepSignIn(
+        {
+          existing,
+          forget: credentials.forget(service.id, account),
+          lostAs: "not_set_up",
+          renew,
+          service,
+        },
+        record
+      );
       if (others.length === 0) {
         yield* setDefault(service.id, account);
       }

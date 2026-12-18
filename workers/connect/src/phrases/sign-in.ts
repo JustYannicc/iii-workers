@@ -16,6 +16,8 @@ export const signInPhrases = {
     "{{suite}} could not be reached to start the sign-in. Try again in a moment.",
   "sign-in.renew-widens":
     "Signing in again renews only what this {{suite}} account has on. Turn other services on from its row instead.",
+  "sign-in.renewal-lost":
+    "{{suite}} changed while this account was being signed in again, so nothing of it was kept. Sign in again from its row.",
   "sign-in.expired":
     "This sign-in took too long or was already finished. Start it again from the accounts page.",
   "sign-in.declined":

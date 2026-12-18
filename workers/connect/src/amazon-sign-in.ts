@@ -15,7 +15,6 @@ import {
   now,
   originOf,
   personConflict,
-  saveAccount,
   setDefault,
   signInBinding,
   suiteOf,
@@ -29,6 +28,7 @@ import { amazonDomain, isAmazon } from "./contracts.ts";
 import type { AmazonService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
+import { keepSignIn } from "./keep-renewal.ts";
 import type { Saying } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -238,7 +238,17 @@ export const amazonSignInsLive: Layer.Layer<
         existing?.labels === undefined
           ? fresh
           : { ...fresh, labels: existing.labels };
-      yield* saveAccount(record);
+      // A renewal goes in only while the account is still the one it was checked against.
+      yield* keepSignIn(
+        {
+          existing,
+          forget: credentials.forget(service.id, account),
+          lostAs: "not_set_up",
+          renew,
+          service,
+        },
+        record
+      );
       if (others.length === 0) {
         yield* setDefault(service.id, account);
       }

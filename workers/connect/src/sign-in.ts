@@ -17,7 +17,6 @@ import {
   personConflict,
   originOf,
   publicUrl,
-  saveAccount,
   setDefault,
   signInBinding,
   suiteName,
@@ -30,6 +29,7 @@ import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
+import { keepSignIn } from "./keep-renewal.ts";
 import { OAuth } from "./oauth.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -488,7 +488,17 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
             ...(attempt.site === undefined ? {} : { site: attempt.site }),
             status: "connected",
           };
-          yield* saveAccount(record);
+          // A renewal goes in only while the account is still the one it was checked against.
+          yield* keepSignIn(
+            {
+              existing,
+              forget: credentials.forget(suite, account),
+              lostAs: "expired",
+              renew: attempt.renew,
+              service,
+            },
+            record
+          );
           // The first account of a suite is its default until someone chooses another.
           if (others.length === 0) {
             yield* setDefault(suite, account);

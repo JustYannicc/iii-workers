@@ -13,6 +13,7 @@ import {
   onOf,
   services,
   signsInAt,
+  storedAccount,
 } from "../src/accounts.ts";
 import { sendAs } from "../src/api.ts";
 import { checkAccount, recoverKeys } from "../src/check.ts";
@@ -32,6 +33,11 @@ import {
 import { SignIns } from "../src/sign-in.ts";
 import { atSite } from "../src/sites.ts";
 import { tokenName } from "../src/token-store.ts";
+import {
+  narrowedAtTokenWrite,
+  remadeAtTokenWrite,
+  removedAtTokenWrite,
+} from "./account-races.ts";
 import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -1122,4 +1128,126 @@ test("a renewal whose account was made again with less while its consent page wa
   assert.ok(failed._tag === "SignInFailed");
   assert.equal(failed.said?.id, "sign-in.renew-widens");
   assert.deepEqual(Object.keys(onOf(exit.value.after)), ["files"]);
+});
+
+test("a renewal whose account is removed while its sign-in is saved makes none again, and keeps no token", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* removedAtSave() {
+      yield* register(mail, files);
+      yield* connect(provider, "main", files);
+      const signIns = yield* SignIns;
+      const url = yield* signIns.begin(
+        files,
+        "main",
+        [],
+        undefined,
+        false,
+        true
+      );
+      // Removed after the membership check, between the token's write and the record's.
+      removedAtTokenWrite(world, "office", "main");
+      const finished = yield* Effect.exit(
+        signIns.finish(provider.consent(url))
+      );
+      const after = yield* storedAccount({
+        account: "main",
+        service: "office",
+      });
+      return { after, finished };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const failed = failure(exit.value.finished);
+  assert.ok(failed._tag === "SignInFailed");
+  assert.equal(failed.said?.id, "sign-in.renewal-lost");
+  assert.ok(Option.isNone(exit.value.after), "the account is not made again");
+  assert.equal(world.secrets.has(tokenName("office", "main")), false);
+});
+
+test("a renewal whose account loses a service while its sign-in is saved puts nothing back, and asks for a sign-in", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* narrowedAtSave() {
+      yield* register(mail, files);
+      // Mail and Files on; Files is renewed, which asks for both.
+      yield* connect(provider, "main", mail, ["files"]);
+      const signIns = yield* SignIns;
+      const url = yield* signIns.begin(
+        files,
+        "main",
+        [],
+        undefined,
+        false,
+        true
+      );
+      // Mail is turned off after the membership check, between the token's write and the record's.
+      narrowedAtTokenWrite(world, "office", "main", "mail");
+      const finished = yield* Effect.exit(
+        signIns.finish(provider.consent(url))
+      );
+      const after = yield* storedAccount({
+        account: "main",
+        service: "office",
+      });
+      return { after, finished };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const failed = failure(exit.value.finished);
+  assert.ok(failed._tag === "SignInFailed");
+  assert.equal(failed.said?.id, "sign-in.renewal-lost");
+  assert.ok(Option.isSome(exit.value.after));
+  assert.deepEqual(Object.keys(onOf(exit.value.after.value)), ["files"]);
+  assert.equal(exit.value.after.value.status, "needs_sign_in");
+  assert.equal(world.secrets.has(tokenName("office", "main")), false);
+});
+
+test("a renewal whose account is made again while its sign-in is saved leaves the new account's record alone, and asks it for a sign-in", async () => {
+  provider.person = ADA;
+  provider.withhold = [];
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* remadeAtSave() {
+      yield* register(mail, files);
+      yield* connect(provider, "main", files);
+      const signIns = yield* SignIns;
+      const url = yield* signIns.begin(
+        files,
+        "main",
+        [],
+        undefined,
+        false,
+        true
+      );
+      // Removed and made again under the name, between the token's write and the record's.
+      remadeAtTokenWrite(world, "office", "main");
+      const finished = yield* Effect.exit(
+        signIns.finish(provider.consent(url))
+      );
+      const after = yield* storedAccount({
+        account: "main",
+        service: "office",
+      });
+      return { after, finished };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const failed = failure(exit.value.finished);
+  assert.ok(failed._tag === "SignInFailed");
+  assert.equal(failed.said?.id, "sign-in.renewal-lost");
+  assert.ok(Option.isSome(exit.value.after));
+  assert.equal(exit.value.after.value.account_id, "made-again");
+  assert.equal(exit.value.after.value.status, "needs_sign_in");
+  assert.equal(world.secrets.has(tokenName("office", "main")), false);
 });
