@@ -37,7 +37,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How far back, in days, the backfill pages a chat's history into the store. A caller paging messages::list further back still reads older pages through the backend.",
+          "How far back, in days, the history of each chat is copied into the store. Older messages are still read from the network when someone pages back that far.",
+        title: "History kept (days)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(90))),
     backfillPages: Schema.Int.check(
@@ -45,7 +46,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many pages the backfill asks backends for in one run (every 10 minutes): of an account's chats or of a chat's history. 0 turns the backfill off; reads still store what they read through.",
+          "How many pages of history one run of the background copy reads, across all chats; 0 turns the copy off.",
+        title: "History pages per run",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
     historyGapDeletions: Schema.Int.check(
@@ -53,7 +55,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many deleted messages of one chat the hub remembers (by id) while the history is unavailable, to take their content out of the store once it is back. Past it, a deletion in that chat fails as not raised and its backend hands it over again.",
+          "How many deleted messages are remembered for one chat while the history is unavailable, so they are removed once it is back.",
+        title: "Deletions remembered per gap",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(100))),
     historyGaps: Schema.Int.check(
@@ -61,7 +64,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many chats may wait for their history to be read again because messages arrived while the history was unavailable. Past it, a delivery in another chat fails as not raised and its backend hands it over again.",
+          "How many chats may wait for their history to be read again because messages arrived while the history was unavailable. Past it, a new message in another chat is handed over again later.",
+        title: "Chats waiting while history is down",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(1000))),
     historyRetryMostSeconds: Schema.Int.check(
@@ -69,7 +73,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The longest wait, in seconds, between tries to create the history's tables while the database does not answer.",
+          "The longest wait between tries to reach the history's database while it is unavailable.",
+        title: "Longest wait for the history (seconds)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(300))),
     historyRetrySeconds: Schema.Int.check(
@@ -77,7 +82,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The first wait, in seconds, before trying again to create the history's tables when the database did not answer; it doubles each try up to historyRetryMostSeconds.",
+          "How long to wait before trying the history's database again after it first fails; each later try waits longer, up to the longest wait.",
+        title: "First wait for the history (seconds)",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     historyPage: Schema.Int.check(
@@ -85,7 +91,8 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "How many messages one page of messages::list holds, read from the store.",
+          "How many messages one page of a chat's history holds when it is read from the store.",
+        title: "Messages per history page",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(50))),
     sendsPerHour: Schema.Int.check(
