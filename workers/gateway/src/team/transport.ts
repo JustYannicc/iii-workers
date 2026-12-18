@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
 
@@ -58,6 +60,25 @@ export interface DoorOptions {
   readonly health: (probe: "/livez" | "/readyz") => Promise<boolean>;
   readonly totalMs: number;
 }
+
+// The events that end a turn. A client may send its next create as soon as it
+// sees one, so the door publishes them only after the turn has settled.
+const terminal = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.Literals([
+        "response.completed",
+        "response.failed",
+        "response.incomplete",
+        "error",
+      ]),
+    })
+  )
+);
+// Most events are deltas: only decode one that could name a terminal type.
+const mayEnd = /"(?:response\.(?:completed|failed|incomplete)|error)"/u;
+const isTerminal = (event: string) =>
+  mayEnd.test(event) && Option.isSome(terminal(event));
 
 const refusalBody = ({ code }: Refusal) =>
   JSON.stringify({ error: { code, message: code } });
@@ -260,26 +281,50 @@ const websocket = (
     }
     ws.send(data);
   };
-  const turn = async (data: Buffer) => {
+  // Returns the events that end the turn, held until it has settled.
+  const turn = async (data: Buffer): Promise<readonly string[]> => {
     const request = parseInference("/v1/responses", data, true);
     if (!request) {
-      sendEvent(refusalBody(invalid));
-      return;
+      return [refusalBody(invalid)];
     }
     await auth.recheck(signal);
     signal.throwIfAborted();
+    const held: string[] = [];
+    let heldBytes = 0;
     const failure = await auth.dispatch(request, {
-      sendEvent,
+      sendEvent: (event) => {
+        if (held.length === 0 && !isTerminal(event)) {
+          sendEvent(event);
+          return;
+        }
+        signal.throwIfAborted();
+        heldBytes += Buffer.byteLength(event);
+        if (heldBytes > bodyLimit) {
+          stop.abort();
+          signal.throwIfAborted();
+        }
+        held.push(event);
+      },
       signal,
     });
+    signal.throwIfAborted();
     if (failure) {
-      sendEvent(
+      held.push(
         JSON.stringify({
           type: "error",
           status: failure.status,
           error: { code: failure.code, message: failure.code },
         })
       );
+    }
+    return held;
+  };
+  // The next create is welcome once the client can see the turn has ended.
+  const settle = async (data: Buffer) => {
+    const ending = await turn(data);
+    busy = false;
+    for (const event of ending) {
+      sendEvent(event);
     }
   };
   ws.on("message", (data, binary) => {
@@ -288,11 +333,7 @@ const websocket = (
       return;
     }
     busy = true;
-    turn(data)
-      .finally(() => {
-        busy = false;
-      })
-      .catch(close);
+    settle(data).catch(close);
   });
 };
 
