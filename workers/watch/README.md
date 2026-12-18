@@ -47,7 +47,9 @@ Settings control the capacity reserve, failure threshold, and history retention.
 
 A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities)` inside the gateway’s generation-checked transaction each minute and at resets. Use the routing snapshot including outstanding reservations and settled project debits. Disabled or restricted models and inactive slots must be omitted from the available inventory. Only an authenticated administrator service should use `readStatus()` and `readProject({ teamSizes })` from `watch/queries`. Those reads use a private database connection and are unavailable over iii.
 
-The monitor writes only `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. An independent reader must alarm on failed delivery, an unhealthy reading, or a missing or stale file. Warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. Keep `delivery` set to `null`. The monitor records pending incident events and sends no notifications.
+The monitor writes only `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. An independent reader must alarm on failed delivery, an unhealthy reading, or a missing or stale file.
+
+Watch opens an incident when a provider’s readings are two minutes old, even if the gateway has stopped sampling. An expired inventory also raises the pool heartbeat alarm. Rechecking the same capture cannot advance warning or recovery counts. Warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. Keep `delivery` set to `null`. The monitor records pending incident events and sends no notifications.
 
 Grant simulations compare holding and redeeming a banked offer. The tests use synthetic inventory and an injected redemption boundary. No live grant adapter or redemption function is registered.
 

@@ -332,6 +332,92 @@ await Effect.runPromise(
           }>`SELECT state, healthy_samples FROM watch_incidents WHERE provider='pool' AND kind='heartbeat'`;
           assert.equal(alarm?.state, "open");
           assert.equal(alarm?.healthy_samples, 0);
+
+          // One reading is already a minute old when the inventory arrives.
+          // It becomes stale one tick before the capture itself expires.
+          const providers = ["delayed", "other"];
+          const capturePair = (capturedAt: number, delay: number) =>
+            capture(
+              providers.map((provider, index) => ({
+                provider,
+                account: "disconnected-slot",
+                aliases: [],
+                billing: "quota",
+                connected: true,
+                healthy: true,
+                maxStreams: 2,
+                model: "synthetic-model",
+                observedAt: index === 0 ? capturedAt - delay : capturedAt,
+                restriction: null,
+                windows: [],
+              })),
+              { charges: [], streams: [] },
+              providers.map((provider) => ({
+                account: "disconnected-slot",
+                provider,
+                status: "connected",
+              }))
+            ).pipe(Effect.provideService(Clock.Clock, clock));
+          const staleProviders = sql<{
+            provider: string;
+          }>`SELECT provider FROM watch_incidents
+            WHERE kind='readings' AND state='open' ORDER BY provider`.pipe(
+            Effect.map((rows) => rows.map((row) => row.provider))
+          );
+          const fresh = start + 4 * 60_000;
+          yield* clock.setTime(fresh);
+          yield* capturePair(fresh, 60_000);
+          yield* tick;
+          assert.deepEqual(yield* staleProviders, ["synthetic-provider"]);
+          yield* clock.setTime(fresh + 60_000);
+          yield* tick;
+          assert.deepEqual(yield* staleProviders, [
+            "delayed",
+            "synthetic-provider",
+          ]);
+          yield* clock.setTime(fresh + 120_000);
+          yield* tick;
+          assert.deepEqual(yield* staleProviders, [
+            "delayed",
+            "other",
+            "synthetic-provider",
+          ]);
+          // Three fresh captures across four ticks. The repeated tick must
+          // advance neither the provider nor the pool recovery counter.
+          for (const [offset, count] of [
+            [3, 1],
+            [4, 1],
+            [5, 2],
+            [6, 3],
+          ] as const) {
+            const time = fresh + offset * 60_000;
+            yield* clock.setTime(time);
+            if (offset !== 4) {
+              yield* capturePair(time, 0);
+            }
+            yield* tick;
+            const candidates = yield* sql<{
+              healthy_samples: number;
+            }>`SELECT healthy_samples
+              FROM watch_incidents WHERE state='open' AND (kind='heartbeat' OR (kind='readings' AND provider IN ('delayed','other')))`;
+            assert.deepEqual(
+              candidates.map((row) => row.healthy_samples),
+              count === 3 ? [] : [count, count, count]
+            );
+          }
+          assert.deepEqual(yield* staleProviders, ["synthetic-provider"]);
+          const queued = yield* sql<{
+            payload: string;
+            attempts: number;
+            status: string;
+          }>`SELECT o.payload, o.attempts, o.status
+            FROM watch_outbox o JOIN watch_incidents i USING (incident_id) WHERE i.kind='readings'`;
+          assert.equal(queued.length, 5);
+          for (const event of queued) {
+            assert.equal(event.attempts, 0);
+            assert.equal(event.status, "pending");
+            assert.ok(!event.payload.includes("disconnected-slot"));
+          }
         })
       );
       yield* release(token);

@@ -7,7 +7,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { schedule } from "iii-effect-adapters/schedule";
 import { operations } from "ledger/queries";
 
-import { alerts, heartbeat, pausedRecoveries } from "./alarms.ts";
+import { alerts, heartbeat, pausedRecoveries, timeAlerts } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { expire } from "./collector.ts";
 import { evaluate, initialize } from "./incidents.ts";
@@ -154,17 +154,22 @@ export const checkMinute = (config: Monitor) =>
       token,
       Effect.gen(function* recordObservations() {
         yield* aliases;
-        if (missing || status.asOf === null) {
+        if (
+          missing ||
+          status.asOf === null ||
+          !(yield* advanceCapture(status.asOf))
+        ) {
+          const elapsed = timeAlerts(signals);
+          if (elapsed.length === 0) {
+            return status.incidents;
+          }
           return yield* evaluate({
             at,
-            signals: signals.filter((signal) => signal.kind === "heartbeat"),
-            observedProviders: ["pool"],
+            signals: elapsed,
+            observedProviders: [],
             paused: new Map([["pool", new Set(["budget"])]]),
             connected,
           });
-        }
-        if (!(yield* advanceCapture(status.asOf))) {
-          return status.incidents;
         }
         return yield* evaluate({
           connected,

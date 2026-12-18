@@ -115,6 +115,16 @@ export const pausedRecoveries = ({
   return paused;
 };
 
+// A reading can expire between captures. Keep its unknown marker so
+// checking the clock cannot clear an unrelated incident for that provider.
+export const timeAlerts = (signals: readonly Signal[]) =>
+  signals.filter(
+    (signal) =>
+      signal.kind === "heartbeat" ||
+      signal.kind === "readings" ||
+      signal.state === "unknown"
+  );
+
 export const alerts = ({
   status,
   projection,
@@ -134,20 +144,20 @@ export const alerts = ({
     const plan = current?.providers.find((row) => row.provider === provider);
     const common = { provider, severity: "warning" } as const;
     if (p.state === "stale") {
-      signals.push({
-        ...common,
-        kind: "unknown",
-        state: "unknown",
-        details: "Incomplete evidence.",
-      });
-    }
-    if (p.state === "stale") {
-      signals.push({
-        ...common,
-        kind: "readings",
-        severity: "critical",
-        details: "Quota readings are stale. Check the provider connection.",
-      });
+      signals.push(
+        {
+          ...common,
+          kind: "unknown",
+          state: "unknown",
+          details: "Incomplete evidence.",
+        },
+        {
+          ...common,
+          kind: "readings",
+          severity: "critical",
+          details: "Quota readings are stale. Check the provider connection.",
+        }
+      );
     }
     if (p.state === "low" || p.state === "exhausted") {
       signals.push({

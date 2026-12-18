@@ -6,7 +6,12 @@ import filePath from "node:path";
 import { Effect } from "effect";
 import { test } from "vitest";
 
-import { alerts, heartbeat, pausedRecoveries } from "../src/alarms.ts";
+import {
+  alerts,
+  heartbeat,
+  pausedRecoveries,
+  timeAlerts,
+} from "../src/alarms.ts";
 import type { Status } from "../src/report.ts";
 
 const status: Status = {
@@ -91,5 +96,38 @@ test("only a verdict for the observed provider advances failure recovery", () =>
       .get("alpha")
       ?.has("failures"),
     false
+  );
+});
+
+test("elapsed time can raise stale readings without replaying other warnings", () => {
+  const signals = alerts({
+    status: {
+      ...status,
+      providers: [
+        ...status.providers,
+        ...status.providers.map((row) => ({
+          ...row,
+          provider: "beta",
+          state: "stale" as const,
+        })),
+      ],
+    },
+    breaches: new Set(),
+    annualLimit: null,
+    failures: new Map([["beta", true]]),
+    missing: true,
+    projection: { asOf: null, enrolled: null, stages: [] },
+  });
+  assert.deepEqual(
+    timeAlerts(signals).map(({ provider, kind, state }) => [
+      provider,
+      kind,
+      state,
+    ]),
+    [
+      ["pool", "heartbeat", undefined],
+      ["beta", "unknown", "unknown"],
+      ["beta", "readings", undefined],
+    ]
   );
 });
