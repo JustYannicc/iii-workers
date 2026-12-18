@@ -112,6 +112,9 @@ export const AccountItem = ({
 }) => {
   const look = accountLook(row);
   const on = servicesOn(suite, row);
+  // Default means something only beside another account. connect's name for the account is not
+  // shown: the person renames it from the menu.
+  const showDefault = row.isDefault && suite.accounts.length > 1;
   const again =
     suite.signInWith !== undefined && row.needsPerson
       ? "Sign in again"
@@ -125,13 +128,14 @@ export const AccountItem = ({
           </span>
           <ConnectionStatusLabel label={look.label} status={look.status} />
         </span>
-        <span className="flex flex-wrap items-center gap-1">
-          {row.isDefault && <Tag tone="info">Default</Tag>}
-          <Tag className="font-mono">{row.account}</Tag>
-          {row.labels.map((label) => (
-            <Tag key={label}>{label}</Tag>
-          ))}
-        </span>
+        {(showDefault || row.labels.length > 0) && (
+          <span className="flex flex-wrap items-center gap-1">
+            {showDefault && <Tag tone="info">Default</Tag>}
+            {row.labels.map((label) => (
+              <Tag key={label}>{label}</Tag>
+            ))}
+          </span>
+        )}
         {suite.services.length > 1 && on.length > 0 && (
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {on.map((service) => (
@@ -181,18 +185,31 @@ export const AccountItem = ({
             Turn on {service.name}
           </Button>
         ))}
-        <Button
-          aria-label={`${again} for ${row.who} at ${suite.name}`}
-          onClick={() => {
-            onStart(suite, row.again);
-          }}
-          size="sm"
-          variant={row.needsPerson ? "default" : "outline"}
-        >
-          <NewTab />
-          {again}
-        </Button>
-        <AccountMenu manage={manage} row={row} suite={suite} />
+        {/* The row's button only while the account needs the person; else it waits in the menu. */}
+        {row.needsPerson && (
+          <Button
+            aria-label={`${again} for ${row.who} at ${suite.name}`}
+            onClick={() => {
+              onStart(suite, row.again);
+            }}
+            size="sm"
+          >
+            <NewTab />
+            {again}
+          </Button>
+        )}
+        <AccountMenu
+          manage={manage}
+          onReconnect={
+            row.needsPerson
+              ? undefined
+              : () => {
+                  onStart(suite, row.again);
+                }
+          }
+          row={row}
+          suite={suite}
+        />
       </div>
     </li>
   );

@@ -5,13 +5,14 @@ import { Button } from "console-blocks/ui/button";
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "console-blocks/ui/card";
 import { Field, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
+import { useAtom, useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { Bot } from "lucide-react";
 import { useId, useState } from "react";
 import type { SubmitEvent } from "react";
@@ -21,7 +22,7 @@ import { createMcpClient, mcpClients, revokeMcpClient } from "./state.ts";
 export const McpClientsView = () => {
   const field = useId();
   const shown = useAtomValue(mcpClients);
-  const create = useAtomSet(createMcpClient);
+  const [made, create] = useAtom(createMcpClient);
   const revoke = useAtomSet(revokeMcpClient);
   const [label, setLabel] = useState("");
   const clients = AsyncResult.isSuccess(shown) ? shown.value.clients : [];
@@ -36,8 +37,9 @@ export const McpClientsView = () => {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Coding agents on iii&rsquo;s MCP door</h2>
+          <h2>Coding agents</h2>
         </CardTitle>
+        <CardDescription>Let Claude Code or Codex use iii.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {clients.length > 0 && (
@@ -68,9 +70,7 @@ export const McpClientsView = () => {
           onSubmit={add}
         >
           <Field className="min-w-0 flex-1 basis-48">
-            <FieldLabel htmlFor={field}>
-              A name for the agent, such as laptop
-            </FieldLabel>
+            <FieldLabel htmlFor={field}>Name, such as laptop</FieldLabel>
             <Input
               autoComplete="off"
               id={field}
@@ -82,6 +82,12 @@ export const McpClientsView = () => {
           </Field>
           <Button type="submit">Add an agent</Button>
         </form>
+        {/* Where the key is kept, never its name: showing it once is connect's to add. */}
+        {AsyncResult.isSuccess(made) && (
+          <output className="text-muted-foreground text-sm">
+            Its key is kept in your secret store.
+          </output>
+        )}
       </CardContent>
     </Card>
   );

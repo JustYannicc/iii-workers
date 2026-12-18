@@ -25,39 +25,33 @@ const Logo = ({ suite }: { suite: SuiteRow }) => (
   </span>
 );
 
-/** What a suite with no account says it needs next, in one sentence. */
+/** What a suite says it needs next, in one sentence, or nothing while it works as it is. */
 const nextStep = (suite: SuiteRow): string | null => {
   if (suite.notYet !== undefined) {
     return suite.notYet;
   }
   if (suite.needsApp !== undefined) {
-    return `Nobody can connect ${suite.name} until this instance has its OAuth app.`;
+    return suite.accounts.length === 0
+      ? `Nobody can connect ${suite.name} until this instance has its OAuth app.`
+      : "New sign-ins need the OAuth app.";
+  }
+  if (suite.accounts.length > 0) {
+    return null;
+  }
+  if (suite.keyHere?.saved === true) {
+    return `You saved a ${suite.name} key here before. Connect it, or paste a new one.`;
+  }
+  if (suite.keyHere?.savedUnusable === true) {
+    return `The ${suite.name} key you saved before can't be used here: connect sends a key only where it was given. Paste it again.`;
   }
   if (suite.keyHere !== undefined) {
     return suite.keyHere.site === undefined
-      ? `No key linked yet. Give a ${suite.name} API key to connect it.`
-      : `No key linked yet. Give the ${suite.keyHere.site} and a ${suite.name} key to connect it.`;
+      ? `No key linked yet. Give the ${suite.name} API key.`
+      : `No key linked yet. Give the ${suite.keyHere.site} and the ${suite.name} key.`;
   }
   return suite.takes === "key"
     ? "No key linked yet. Connect opens the form that takes it."
     : "No account connected yet. Connect one so your workers can act as it.";
-};
-
-/** A key saved on the page before: connected in one step, or to be given again. */
-const SavedKey = ({ suite }: { suite: SuiteRow }) => {
-  if (suite.keyHere?.saved === true) {
-    return (
-      <p className={QUIET}>
-        You saved a {suite.name} key here before, and it is not connected yet.
-      </p>
-    );
-  }
-  return suite.keyHere?.savedUnusable === true ? (
-    <p className={QUIET}>
-      You saved a {suite.name} key here before, but it cannot be reused here:
-      connect sends a key only to where it was given. Paste it again.
-    </p>
-  ) : null;
 };
 
 /** The row's buttons for a suite with no account yet. */
@@ -87,31 +81,25 @@ const FirstActions = ({
     );
   }
   const bringIn = <ImportAccount manage={manage} suite={suite} />;
-  if (suite.keyHere !== undefined) {
+  if (suite.keyHere?.saved === true) {
+    // One action: the saved key; pasting a new one is the quieter way beside it.
     return (
       <>
-        {suite.keyHere.saved === true && (
-          <Button
-            onClick={() => {
-              give.linkKey(suite, {});
-            }}
-            size="sm"
-          >
-            Connect the saved key
-          </Button>
-        )}
-        <KeyAdder give={give} label="first" problem={problem} suite={suite} />
+        <Button
+          onClick={() => {
+            give.linkKey(suite, {});
+          }}
+          size="sm"
+        >
+          Connect the saved key
+        </Button>
+        <KeyAdder give={give} label="paste" problem={problem} suite={suite} />
       </>
     );
   }
-  // A web account's sign-in that cannot start now: why, and no button that cannot work.
-  if (suite.cannotStart !== undefined) {
+  if (suite.keyHere !== undefined) {
     return (
-      <div className="connect-ui-account connect-ui-account-none">
-        <span className="connect-ui-quiet">
-          Cannot connect right now. {suite.cannotStart}
-        </span>
-      </div>
+      <KeyAdder give={give} label="first" problem={problem} suite={suite} />
     );
   }
   return (
@@ -184,10 +172,7 @@ export const SuiteView = ({
   const look = suiteLook(suite);
   const servicesText = suite.services.map((service) => service.name).join(", ");
   // A suite with accounts still says when its app is missing.
-  const step =
-    suite.accounts.length === 0 || suite.needsApp !== undefined
-      ? nextStep(suite)
-      : null;
+  const step = nextStep(suite);
   let actions: ReactNode = null;
   if (suite.accounts.length === 0) {
     actions = (
@@ -203,18 +188,9 @@ export const SuiteView = ({
       />
     );
   } else if (suite.notYet === undefined) {
-    actions = (
-      <>
-        {suite.needsApp !== undefined && (
-          <Button
-            onClick={() => {
-              setSettingUp(true);
-            }}
-            size="sm"
-          >
-            Set up the app
-          </Button>
-        )}
+    actions =
+      // Another account can sign in only once the app is set.
+      suite.needsApp === undefined ? (
         <AddAccount
           give={give}
           manage={manage}
@@ -222,8 +198,16 @@ export const SuiteView = ({
           problem={problem}
           suite={suite}
         />
-      </>
-    );
+      ) : (
+        <Button
+          onClick={() => {
+            setSettingUp(true);
+          }}
+          size="sm"
+        >
+          Set up the app
+        </Button>
+      );
   }
   return (
     <li>
@@ -237,7 +221,6 @@ export const SuiteView = ({
         statusLabel={look.label}
       >
         {step !== null && <p className={QUIET}>{step}</p>}
-        <SavedKey suite={suite} />
       </ConnectionRow>
       {(suite.accounts.length > 0 || waiting || problem !== null) && (
         <div className="flex flex-col gap-2 pb-4 @md:pl-13">

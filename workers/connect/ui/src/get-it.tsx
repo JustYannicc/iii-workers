@@ -2,6 +2,8 @@
 // there in the service's own words, and its https page, opened in a new tab. Connect took both at
 // registration (an https page with no user in it, words with no address), and the link is drawn
 // only for an https address, its host written beside it so the person sees where it goes.
+import { ExternalLink } from "lucide-react";
+
 import { QUIET } from "./look.ts";
 import type { GetItRow } from "./suites.ts";
 
@@ -21,20 +23,22 @@ export const GetIt = ({
   }
   const link =
     from.url !== undefined && isHttps(from.url) ? from.url : undefined;
+  // What to do, then where, each on a line of its own: the link is never the tail of a sentence.
   return (
-    <p className={QUIET}>
-      {from.how}
-      {from.how !== undefined && link !== undefined && " "}
+    <div className="flex flex-col gap-1">
+      {from.how !== undefined && <p className={QUIET}>{from.how}</p>}
       {link !== undefined && (
         <a
-          className="text-foreground underline underline-offset-4"
+          className="text-foreground inline-flex w-fit items-center gap-1 text-sm font-medium underline underline-offset-4"
           href={link}
           rel="noopener noreferrer"
           target="_blank"
         >
           Where to get {what} ({new URL(link).host})
+          <ExternalLink aria-hidden className="size-4" />
+          <span className="sr-only"> (opens in a new tab)</span>
         </a>
       )}
-    </p>
+    </div>
   );
 };

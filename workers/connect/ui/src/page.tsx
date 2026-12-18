@@ -48,7 +48,7 @@ import type { Give, Start } from "./actions.ts";
 import type { SecretField } from "./give.tsx";
 import { InstalledView } from "./installed-view.tsx";
 import { installedOf } from "./installed.ts";
-import { needsAttention, suitesUnder } from "./look.ts";
+import { suitesUnder } from "./look.ts";
 import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
@@ -124,6 +124,7 @@ const Notice = ({
 
 const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
   { label: "All", value: "all" },
+  { label: "Needs attention", value: "attention" },
   { label: "Connected", value: "connected" },
   { label: "Available", value: "available" },
 ];
@@ -131,6 +132,7 @@ const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
 /** What a tab with no suite under it says. */
 const EMPTY_TAB: Readonly<Record<Tab, string>> = {
   all: "Nothing to connect yet.",
+  attention: "Nothing needs you.",
   available: "Everything is connected.",
   connected: "Nothing connected yet.",
 };
@@ -147,13 +149,14 @@ const Services = ({
   const under = useMemo(
     (): Readonly<Record<Tab, readonly SuiteRow[]>> => ({
       all: suitesUnder(suites, "all"),
+      attention: suitesUnder(suites, "attention"),
       available: suitesUnder(suites, "available"),
       connected: suitesUnder(suites, "connected"),
     }),
     [suites]
   );
   const connected = under.connected.length;
-  const attention = suites.filter(needsAttention).length;
+  const attention = under.attention.length;
   return (
     <Card>
       <CardHeader>
@@ -183,7 +186,13 @@ const Services = ({
               return (
                 <TabsTrigger key={each.value} value={each.value}>
                   {each.label}
-                  {each.value !== "all" && count > 0 && <Tag>{count}</Tag>}
+                  {each.value !== "all" && count > 0 && (
+                    <Tag
+                      tone={each.value === "attention" ? "warning" : "neutral"}
+                    >
+                      {count}
+                    </Tag>
+                  )}
                 </TabsTrigger>
               );
             })}

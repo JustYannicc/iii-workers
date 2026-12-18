@@ -1,5 +1,6 @@
-// How the Connections page draws a row, from what suitesOf hands it: a suite's status by what it
-// waits for first, the tabs it is under, and a worker named by its service.
+// How the Connections page draws a row, from what suitesOf hands it: a suite is Connected while
+// any account works, else what it waits for; the tabs it is under and where it sorts; and a
+// worker named by its service.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -12,6 +13,7 @@ import {
   suitesUnder,
   workerName,
 } from "../ui/src/look.ts";
+import type { Tab } from "../ui/src/look.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
 
@@ -28,21 +30,40 @@ const googleAccount = (name: string) => {
   return found;
 };
 
-test("a suite shows what it waits for before how its accounts are", () => {
+const idsUnder = (list: readonly SuiteRow[], tab: Tab) =>
+  suitesUnder(list, tab).map((each) => each.id);
+
+test("a suite with a working account is connected, whatever else it waits for", () => {
+  // google has one account that works and one that needs sign-in.
+  assert.deepEqual(suiteLook(suite("google")), { status: "connected" });
+  assert.deepEqual(
+    suiteLook({
+      ...suite("google"),
+      needsApp: { redirect: "https://engine.example.com/connect/callback" },
+    }),
+    { status: "connected" }
+  );
+  assert.deepEqual(suiteLook(suite("todoist")), { status: "connected" });
+});
+
+test("a suite with no working account shows what it waits for", () => {
   assert.deepEqual(suiteLook(suite("zendesk")), {
     label: "Needs an app",
     status: "error",
   });
-  assert.deepEqual(suiteLook(suite("google")), {
-    label: "Needs sign-in",
-    status: "error",
-  });
-  assert.deepEqual(suiteLook(suite("todoist")), { status: "connected" });
   assert.deepEqual(suiteLook(suite("notes")), { status: "disconnected" });
   assert.deepEqual(
     suiteLook({ ...suite("zendesk"), notYet: "It waits for its API." }),
     { label: "Not connectable yet", status: "disconnected" }
   );
+  const signedOut: SuiteRow = {
+    ...suite("google"),
+    accounts: [googleAccount("work")],
+  };
+  assert.deepEqual(suiteLook(signedOut), {
+    label: "Needs sign-in",
+    status: "error",
+  });
 });
 
 test("an account needing the person says so; one that works is connected", () => {
@@ -53,16 +74,29 @@ test("an account needing the person says so; one that works is connected", () =>
   });
 });
 
-test("tabs hold the connected suites and the ones that can be connected now", () => {
-  const ids = (tab: Parameters<typeof suitesUnder>[1]) =>
-    suitesUnder(suites, tab).map((each) => each.id);
-  assert.deepEqual(ids("connected"), ["google", "todoist"]);
-  assert.deepEqual(ids("available"), ["notes", "zendesk"]);
-  assert.equal(ids("all").length, suites.length);
-  const waiting = { ...suite("notes"), notYet: "Not yet." };
-  assert.deepEqual(suitesUnder([waiting], "available"), []);
+test("tabs hold what needs the person, what is connected and what can be connected now", () => {
+  assert.deepEqual(idsUnder(suites, "attention"), ["google", "zendesk"]);
+  assert.deepEqual(idsUnder(suites, "connected"), ["google", "todoist"]);
+  assert.deepEqual(idsUnder(suites, "available"), ["notes", "zendesk"]);
+  const waiting: SuiteRow = { ...suite("notes"), notYet: "Not yet." };
+  assert.deepEqual(idsUnder([waiting], "available"), []);
   assert.equal(needsAttention(waiting), false);
-  assert.equal(needsAttention(suite("zendesk")), true);
+  assert.equal(needsAttention(suite("todoist")), false);
+});
+
+test("under All, what needs the person comes first and what cannot be connected last", () => {
+  const waiting: SuiteRow = {
+    ...suite("notes"),
+    id: "later",
+    notYet: "Not yet.",
+  };
+  assert.deepEqual(idsUnder([waiting, ...suites], "all"), [
+    "google",
+    "zendesk",
+    "notes",
+    "todoist",
+    "later",
+  ]);
 });
 
 test("a worker is named by its service, else by its own name", () => {

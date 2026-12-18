@@ -144,8 +144,11 @@ export const KeyAdder = ({
   suite: SuiteRow;
   give: Give;
   problem: string | null;
-  /** The button's words and look: the first key's, or another one's. */
-  label: "first" | "another";
+  /**
+   * The button's words and look: the first key's, a new key's beside a saved one (a link, so the
+   * saved key stays the one action), or another account's.
+   */
+  label: "first" | "paste" | "another";
 }) => {
   // The number of accounts when the sheet was opened: it closes once one more is connected.
   const [openAt, setOpenAt] = useState<number | null>(null);
@@ -157,19 +160,23 @@ export const KeyAdder = ({
   const open = () => {
     setOpenAt(suite.accounts.length);
   };
+  let button = <AddButton onClick={open} suite={suite} />;
+  if (label === "first") {
+    button = (
+      <Button onClick={open} size="sm">
+        Connect {suite.name}
+      </Button>
+    );
+  } else if (label === "paste") {
+    button = (
+      <Button onClick={open} size="sm" variant="link">
+        Paste a new key
+      </Button>
+    );
+  }
   return (
     <>
-      {label === "first" ? (
-        <Button
-          onClick={open}
-          size="sm"
-          variant={suite.keyHere?.saved === true ? "outline" : "default"}
-        >
-          Connect {suite.name}
-        </Button>
-      ) : (
-        <AddButton onClick={open} suite={suite} />
-      )}
+      {button}
       <KeySheet
         onLink={(key) => {
           give.linkKey(suite, key);

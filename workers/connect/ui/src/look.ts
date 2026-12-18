@@ -20,42 +20,64 @@ const NEEDS_SIGN_IN: Look = { label: "Needs sign-in", status: "error" };
 export const accountLook = (row: AccountRow): Look =>
   row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" };
 
-/** A suite's status: what it waits for first, then whether an account needs the person. */
+/** Whether an account of the suite works now. */
+const works = (suite: SuiteRow): boolean =>
+  suite.accounts.some((row) => !row.needsPerson);
+
+/**
+ * A suite's status: Connected while any account works, even when new sign-ins wait for an app;
+ * otherwise what it waits for.
+ */
 export const suiteLook = (suite: SuiteRow): Look => {
   if (suite.notYet !== undefined) {
     return { label: "Not connectable yet", status: "disconnected" };
   }
+  if (works(suite)) {
+    return { status: "connected" };
+  }
+  if (suite.accounts.length > 0) {
+    return NEEDS_SIGN_IN;
+  }
   if (suite.needsApp !== undefined) {
     return { label: "Needs an app", status: "error" };
   }
-  if (suite.accounts.some((row) => row.needsPerson)) {
-    return NEEDS_SIGN_IN;
-  }
-  return suite.accounts.length > 0
-    ? { status: "connected" }
-    : { status: "disconnected" };
+  return { status: "disconnected" };
 };
 
-/** Whether a suite needs the person before it works: an app to give, or an account to sign in. */
+/** Whether a suite needs the person: an app to give, or an account to sign in again. */
 export const needsAttention = (suite: SuiteRow): boolean =>
-  suiteLook(suite).status === "error";
+  suite.notYet === undefined &&
+  (suite.needsApp !== undefined ||
+    suite.accounts.some((row) => row.needsPerson));
 
 /** The page's tabs, each with the suites under it. */
-export type Tab = "all" | "connected" | "available";
+export type Tab = "all" | "attention" | "connected" | "available";
+
+/** Where a suite sorts under All: what needs the person first, what cannot be connected last. */
+const rank = (suite: SuiteRow): number => {
+  if (needsAttention(suite)) {
+    return 0;
+  }
+  return suite.notYet === undefined ? 1 : 2;
+};
 
 export const suitesUnder = (
   suites: readonly SuiteRow[],
   tab: Tab
 ): readonly SuiteRow[] => {
+  if (tab === "attention") {
+    return suites.filter(needsAttention);
+  }
   if (tab === "connected") {
-    return suites.filter((suite) => suite.accounts.length > 0);
+    return suites.filter(works);
   }
   if (tab === "available") {
     return suites.filter(
       (suite) => suite.accounts.length === 0 && suite.notYet === undefined
     );
   }
-  return suites;
+  // toSorted is stable: within a rank the suites keep suitesOf's order, by name.
+  return suites.toSorted((a, b) => rank(a) - rank(b));
 };
 
 /** The suite's services an account has on, matched by the names suitesOf gives for them. */
