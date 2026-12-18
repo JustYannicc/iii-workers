@@ -67,6 +67,145 @@ class Assembly(unittest.TestCase):
         self.assertEqual(selected["gateway"].count(line), 1)
         self.assertEqual(selected["gateway"].replace(line, b""), baseline["gateway"])
 
+    def test_calendar_and_retention_are_independent(self):
+        from supervise import check_report_zone
+
+        def build(label, **options):
+            out = self.root / label
+            stage(self.workers, self.binary, out, self.digest, "keeper", **options)
+            spec = yaml.safe_load((out / "project/worker-compose.yaml").read_text())
+            return spec, (out / "gateway").read_text()
+
+        default, launcher = build("default")
+        self.assertNotIn("LEDGER_ZONE", launcher)
+        self.assertFalse((self.root / "default/project/report-zone").exists())
+        policy = self.root / "watch.json"
+        policy.write_text('{"policy":{"zone":"UTC"}}')
+        check_report_zone(self.root / "default/project", self.root)
+        policy.write_text('{"policy":{"zone":"Europe/Paris"}}')
+        with self.assertRaisesRegex(ValueError, "must match"):
+            check_report_zone(self.root / "default/project", self.root)
+        for name, key in (("gateway", "LEDGER_ZONE"), ("watch", "LEDGER_ZONE"),
+                          ("ledger", "LEDGER_INTERVAL_DAYS")):
+            with self.assertRaisesRegex(ValueError, "Missing private runtime settings in " + name):
+                build("stale-" + name, ledger_zone="Europe/Paris",
+                      ledger_interval_days=182 if name == "ledger" else None)
+            entry = self.workers / name / "build/dist/index.js"
+            entry.write_bytes(entry.read_bytes() + b" " + key.encode())
+
+        for zone in ("Europe/Paris", "UTC"):
+            for days in (None, 30, 90, 181, 182, 366):
+                label = f"{zone.split('/')[-1]}-{days}"
+                spec, script = build(label, ledger_zone=zone, ledger_interval_days=days)
+                containers = spec["containers"]
+                self.assertEqual(containers["watch"]["environment"].pop("LEDGER_ZONE"), zone)
+                if days is not None:
+                    self.assertEqual(containers["ledger"]["environment"].pop("LEDGER_INTERVAL_DAYS"), str(days))
+                self.assertEqual(spec, default)
+                self.assertIn(f"export LEDGER_ZONE={zone}\n", script)
+                self.assertEqual(script.replace(f"export LEDGER_ZONE={zone}\n", ""), launcher)
+                project = self.root / label / "project"
+                self.assertEqual((project / "report-zone").read_text(), zone)
+                policy.write_text(json.dumps({"policy": {"zone": zone}}))
+                check_report_zone(project, self.root)
+                for bad in ['{"policy":{"zone":"Other"}}', '{"policy":{"zone":"Other","zone":"UTC"}}']:
+                    policy.write_text(bad)
+                    with self.assertRaises(ValueError):
+                        check_report_zone(project, self.root)
+
+        spec, script = build("short", ledger_interval_days=30)
+        self.assertEqual(spec["containers"]["ledger"]["environment"].pop("LEDGER_INTERVAL_DAYS"), "30")
+        self.assertEqual((spec, script), (default, launcher))
+        self.assertFalse((self.root / "short/project/report-zone").exists())
+        for days in (True, 29, 367, 182.0, "182", "181\n"):
+            with self.assertRaises(ValueError):
+                build("bad", ledger_interval_days=days)
+        for zone in ("", "Invalid", "Europe/Paris\n", "';exit", "${HOME}"):
+            with self.assertRaises(ValueError):
+                build("bad", ledger_zone=zone)
+        inherited = {"LEDGER_ZONE": "Other", "LEDGER_INTERVAL_DAYS": "200"}
+        for env in (compose_env(inherited), gateway_env(inherited, self.root)):
+            self.assertFalse(inherited.keys() & env.keys())
+
+    def test_watch_policy_preserves_legacy_utf8_and_large_price_lists(self):
+        from supervise import check_report_zone
+
+        policy = self.root / "watch.json"
+        price = {"provider": "example", "priceAsOf": None, "monthlyUsdPerAccount": 1, "fixedMonthlyUsd": 0}
+        for prices in ([], [price] * 15000):
+            data = {"delivery": None, "policy": {"annualLimit": None, "otherMonthlyUsd": 0,
+                    "prices": prices, "weekStartsOn": 1, "zone": "UTC"}}
+            text = json.dumps(data)
+            if prices:
+                self.assertGreater(len(text), 1_048_576)
+            for prefix in ("", "\ufeff", " \ufeff\u00a0\ufeff"):
+                policy.write_text(prefix + text, encoding="utf-8")
+                policy.chmod(0o600)
+                check_report_zone(self.root, self.root)
+                self.assertEqual(policy.read_text(encoding="utf-8"), prefix + text)
+
+    def test_inherited_gateway_calendar_cannot_change_silently(self):
+        from unittest.mock import patch
+
+        from supervise import check_report_zone, supervise
+
+        policy = self.root / "watch.json"
+        policy.write_text('{"policy":{"zone":"UTC"}}')
+        policy.chmod(0o600)
+        check_report_zone(self.root, self.root, "UTC")
+        for inherited in ("America/New_York", "Etc/UTC", ""):
+            with patch.dict(os.environ, LEDGER_ZONE=inherited):
+                with self.assertRaisesRegex(ValueError, "Inherited"):
+                    supervise("test", self.root, self.root, self.root, [], None, self.root)
+            self.assertFalse((self.root / "owner").exists())
+        self.assertEqual(policy.read_text(), '{"policy":{"zone":"UTC"}}')
+
+    def test_named_zones_must_have_unique_aligned_midnights(self):
+        from supervise import check_report_zone
+
+        for name in ("gateway", "watch"):
+            entry = self.workers / name / "build/dist/index.js"
+            entry.write_bytes(entry.read_bytes() + b" LEDGER_ZONE")
+        policy = self.root / "watch.json"
+        for index, zone in enumerate(("America/New_York", "Asia/Kathmandu", "Australia/Lord_Howe",
+                                      "Etc/GMT+5", "America/Argentina/Buenos_Aires", "GMT", "CET", "Etc/UTC")):
+            out = self.root / f"zone-{index}"
+            stage(self.workers, self.binary, out, self.digest, "keeper", ledger_zone=zone)
+            project = out / "project"
+            policy.write_text(json.dumps({"policy": {"zone": zone}}))
+            check_report_zone(project, self.root)
+            check_report_zone(project, self.root, zone)
+            with self.assertRaisesRegex(ValueError, "Inherited"):
+                check_report_zone(project, self.root, "UTC")
+            spec = yaml.safe_load((project / "worker-compose.yaml").read_text())
+            self.assertEqual(spec["containers"]["watch"]["environment"]["LEDGER_ZONE"], zone)
+            self.assertIn(f"export LEDGER_ZONE={zone}\n", (out / "gateway").read_text())
+            self.assertNotIn("LEDGER_ZONE", spec["containers"]["ledger"]["environment"])
+            self.assertNotIn("LEDGER_INTERVAL_DAYS", spec["containers"]["ledger"]["environment"])
+            policy.write_text('{"policy":{"zone":"UTC"}}')
+            with self.assertRaisesRegex(ValueError, "must match"):
+                check_report_zone(project, self.root)
+
+        for bad in ("America/Not_A_Zone", "Etc/Unknown", "etc/utc", "PDT", "gmt", "America//New_York", "UTC ",
+                    "Europe/Paris\r", "/etc/passwd", "../UTC", "Z", "+05:45", "-02:03", "GMT+5",
+                    "Europe/Paris;false", "Europe/Paris#x", "UTC\x00", 1, ["UTC"], "X/" + "a" * 129):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                stage(self.workers, self.binary, self.pool, self.digest, "keeper", ledger_zone=bad)
+            self.assertFalse(self.pool.exists())
+
+    def test_zone_validation_uses_real_transitions_and_offsets(self):
+        # Keep these cases reproducible when the current year changes.
+        for zone, date, accepted in (("Asia/Kathmandu", "2026-02-01", True),
+                                     ("America/New_York", "2026-02-01", True),
+                                     ("America/Santiago", "2026-09-06", False),
+                                     ("America/Havana", "2026-11-01", False),
+                                     ("Africa/Monrovia", "1970-01-01", False)):
+            code = ("Temporal.Now.plainDateISO = () => Temporal.PlainDate.from(process.argv[1]);"
+                    "await import('./check-zone.mjs');")
+            result = subprocess.run(["node", "--input-type=module", "-e", code, date, zone],
+                                    cwd=HERE, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode == 0, accepted, zone)
+
     def test_catalog_is_an_explicit_ledger_only_build_choice(self):
         ledger = self.workers / "ledger/build/dist/index.js"
         mapping = self.root / "sources.json"

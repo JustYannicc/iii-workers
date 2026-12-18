@@ -251,16 +251,61 @@ def compose_env(env):
 
 def gateway_env(env, state):
     return {
-        **env,
+        **{k: v for k, v in env.items() if k not in ("LEDGER_ZONE", "LEDGER_INTERVAL_DAYS")},
         "EVENTS_ADMIN_KEY_FILE": str(state / "admin.key"),
         "POOL_USAGE_HEALTH": str(state / "usage.json"),
         "POOL_AUDIT_HEALTH": str(state / "audit.json"),
     }
 
 
+def validate_report_zone(directory, zone):
+    # Only named zones safe to embed verbatim in the launcher and Compose.
+    if (not isinstance(zone, str) or len(zone) > 128 or not re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*", zone)):
+        raise ValueError("Expected a named reporting zone")
+    result = subprocess.run(
+        ["node", str(directory / "check-zone.mjs"), zone],
+        env={"PATH": os.environ.get("PATH", os.defpath)}, timeout=10,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    if result.returncode:
+        raise ValueError("Node cannot validate unique quarter-hour midnights for this zone")
+
+
+def watch_zone(path):
+    # Watch reads the whole operator-owned UTF-8 file and trims surrounding
+    # whitespace, including a byte-order mark. Its price list has no size cap.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("Expected a regular Watch configuration")
+        text = source.read().decode("utf-8")
+    # Match String.trim() on the UTF-8 text before decoding JSON.
+    whitespace = (" \t\n\r\v\f\u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff"
+                  + "".join(map(chr, range(0x2000, 0x200b))))
+    config = json.loads(text.strip(whitespace), object_pairs_hook=unique_fields)
+    if not isinstance(config, dict) or not isinstance(config.get("policy"), dict):
+        raise ValueError("Expected a Watch policy")
+    return config["policy"].get("zone")
+
+
+def check_report_zone(project, private, inherited_zone=None):
+    # Omitted zones use Ledger's UTC default in both reporting processes.
+    marker = project / "report-zone"
+    zone = "UTC"
+    if os.path.lexists(marker) or os.path.lexists(project / "check-zone.mjs"):
+        zone = marker.read_bytes().decode("ascii")
+        validate_report_zone(project, zone)
+    # Older launchers let Gateway inherit its own calendar independently.
+    if inherited_zone is not None and inherited_zone != zone:
+        raise ValueError("Inherited Gateway calendar conflicts with the packaged zone")
+    if watch_zone(private / "watch.json") != zone:
+        raise ValueError("Watch policy must match the reporting zone")
+
+
 def supervise(service, state, outbound, project, gateway, stopping, private):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", service):
         raise ValueError("invalid service")
+    check_report_zone(project, private, os.environ.get("LEDGER_ZONE"))
     owner = prepare(state, outbound, private)
     availability = Availability(state, owner)
     # Child stdout/stderr may contain diagnostics. Only numeric health records
