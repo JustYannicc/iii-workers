@@ -901,13 +901,13 @@ export const Account = Schema.Struct({
   last_error: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "Why the last renewal or check did not go through, in connect's own words: one of its phrases, never a service's message. unknown earlier failure for one kept before connect kept phrases.",
+        "Why the last renewal or check did not go through, in connect's own words: one of its phrases, never a service's message. Left out for one kept before connect kept phrases, which connect cannot say.",
     })
   ),
   reason: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "Why the account needs a person, when it does, in connect's own words: one of its phrases, never a service's message, an identity or a label. unknown earlier failure for one kept before connect kept phrases.",
+        "Why the account needs a person, when it does, in connect's own words: one of its phrases, never a service's message, an identity or a label. Left out for one kept before connect kept phrases, which connect cannot say.",
     })
   ),
   labels: Schema.Array(Schema.String).annotate({

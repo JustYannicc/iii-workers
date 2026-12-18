@@ -29,8 +29,6 @@ const provider = await startProvider();
 const TASKS = { id: "tasks", name: "Tasks" };
 knowService(TASKS);
 
-const EARLIER_TEXT = "unknown earlier failure";
-
 /** As records.ts decodes a stored value, at 333cef97 and now. */
 const oldRead = Schema.decodeUnknownOption(OldAccountRecord);
 const newRead = Schema.decodeUnknownOption(AccountRecord);
@@ -147,10 +145,11 @@ test("records the older connects wrote are read here, and none is dropped", asyn
   );
   const named = fromSaying(fitting).text;
   const expected = {
-    legacy: [EARLIER_TEXT, EARLIER_TEXT],
+    // A reason connect cannot say is left out of the answer, not shown as a placeholder.
+    legacy: [undefined, undefined],
     paired: [named, named],
     phrased: [named, named],
-    planted: [EARLIER_TEXT, EARLIER_TEXT],
+    planted: [undefined, undefined],
   };
   for (const [account, [reason, lastError]] of Object.entries(expected)) {
     assert.equal(shown.get(account)?.reason, reason, account);
