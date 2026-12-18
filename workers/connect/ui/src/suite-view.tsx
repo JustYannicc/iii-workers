@@ -183,6 +183,16 @@ const NoAccount = ({
       </div>
     );
   }
+  // A web account's sign-in that cannot start now: why, and no button that cannot work.
+  if (suite.cannotStart !== undefined) {
+    return (
+      <div className="connect-ui-account connect-ui-account-none">
+        <span className="connect-ui-quiet">
+          Cannot connect right now. {suite.cannotStart}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="connect-ui-account connect-ui-account-none">
       <span className="connect-ui-quiet">
@@ -248,19 +258,21 @@ const AccountItem = ({
             Turn on {service.name}
           </Button>
         ))}
-        <Button
-          aria-label={`Reconnect the ${suite.name} account ${row.account}`}
-          onClick={() => {
-            onStart(suite, row.again);
-          }}
-          size="sm"
-          variant={row.needsPerson ? "primary" : "secondary"}
-        >
-          <NewTab />
-          {suite.signInWith !== undefined && row.needsPerson
-            ? "Sign in again"
-            : "Reconnect"}
-        </Button>
+        {suite.cannotStart === undefined && (
+          <Button
+            aria-label={`Reconnect the ${suite.name} account ${row.account}`}
+            onClick={() => {
+              onStart(suite, row.again);
+            }}
+            size="sm"
+            variant={row.needsPerson ? "primary" : "secondary"}
+          >
+            <NewTab />
+            {suite.signInWith !== undefined && row.needsPerson
+              ? "Sign in again"
+              : "Reconnect"}
+          </Button>
+        )}
         <AccountMenu manage={manage} row={row} suite={suite} />
       </div>
     </div>
@@ -445,6 +457,9 @@ const AddAccount = ({
   onStart: Start;
 }) => {
   const bringIn = <ImportAccount manage={manage} suite={suite} />;
+  if (suite.cannotStart !== undefined) {
+    return null;
+  }
   if (suite.accounts.length === 0) {
     return suite.importHere === undefined ? null : (
       <div className="connect-ui-add">{bringIn}</div>
@@ -482,6 +497,7 @@ export const SuiteView = ({
   manage,
   onStart,
   onStopWaiting,
+  onContinue,
 }: {
   suite: SuiteRow;
   waiting: boolean;
@@ -490,6 +506,8 @@ export const SuiteView = ({
   manage: Manage;
   onStart: Start;
   onStopWaiting: (suite: SuiteRow) => void;
+  /** For a web account signing in in iii's Browser panel: Continue, as the panel's banner. */
+  onContinue?: () => void;
 }) => {
   const heading = useId();
   const servicesText = suite.services.map((service) => service.name).join(", ");
@@ -535,12 +553,28 @@ export const SuiteView = ({
             ))}
           </ul>
         )}
+        {suite.cannotStart !== undefined && suite.accounts.length > 0 && (
+          <p className="connect-ui-note connect-ui-inset">
+            Cannot sign in right now. {suite.cannotStart}
+          </p>
+        )}
         {waiting && (
           <div className="connect-ui-waiting">
             <span>
-              Finish in the tab that opened. This page updates when you are
-              done.
+              {onContinue === undefined
+                ? "Finish in the tab that opened. This page updates when you are done."
+                : "Sign in in the Browser panel, then press Continue."}
             </span>
+            {onContinue !== undefined && (
+              <Button
+                aria-label={`Continue the ${suite.name} sign-in`}
+                onClick={onContinue}
+                size="sm"
+                variant="primary"
+              >
+                Continue
+              </Button>
+            )}
             <Button
               aria-label={`Stop waiting for the ${suite.name} sign-in`}
               onClick={() => {
