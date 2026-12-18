@@ -3,12 +3,48 @@
 // catches the other direction, a finding blessed by raising its count in the same change. It
 // compares against the merge base, so a pull request is not blamed for what landed after it
 // branched. A count that moves to another file with its code (`pnpm lint:counts --move`) keeps
-// its rule's total, and passes.
-import { execFileSync, spawnSync } from "node:child_process";
+// its rule's total, and passes. The config is compared as oxlint resolves it (oxlint-config.ts).
+// Besides the counts and the config, it fails on what lets a finding past oxlint without a count:
+// a disable comment over code it did not cover at the merge base, an oxlint config in a folder
+// (oxlint reads it for that folder), an .eslintignore (oxlint's default ignore file), a tracked
+// file a .gitignore hides (oxlint never lints it), a pin the change adds or changes, a lint
+// dependency resolution/override/patch change, or a config text edit other than lowering a numeric
+// landmines allow count (which needs an independent read).
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 
 import { Schema } from "effect";
+import { parseAllDocuments } from "yaml";
 
-import { ADOPTABLE } from "./lint-counts-core.ts";
+import {
+  commitOf,
+  git,
+  GITLINK,
+  pathHasHistory,
+  readBlobs,
+  SYMLINK,
+  treeEntries,
+} from "./git-objects.ts";
+import type { Entry } from "./git-objects.ts";
+import {
+  allowsIn,
+  configProblems,
+  configTextProblems,
+  CONFIG_BY_HAND,
+  configuredPlugins,
+  resolveConfig,
+  rulesForFile,
+} from "./oxlint-config.ts";
+import type { Resolved } from "./oxlint-config.ts";
+import { directivesIn, LINTED } from "./oxlint-directives.ts";
+import type { Directive, Scope } from "./oxlint-directives.ts";
+import { LINT_DIRECTIVES, PINS_FILE, pinOf, pinsSince } from "./pins.ts";
+import { BUILT_IN_REASONS } from "./public-patterns.ts";
+
+const COUNTS = "lint-counts.json";
+const CONFIG = "oxlint.config.ts";
+const LOCKFILE = "pnpm-lock.yaml";
+const MANIFEST = "package.json";
 
 /** `rule` and `file`, as one key. */
 const key = (rule: string, file: string) => `${rule}\u0000${file}`;
@@ -32,47 +68,6 @@ export const countsOf = (json: string): Map<string, number> => {
   )) {
     for (const [file, count] of Object.entries(files)) {
       found.set(key(rule, file), count);
-    }
-  }
-  return found;
-};
-
-const LANDMINES_ALLOW =
-  /"(?<rule>landmines\/[\w-]+)":\s*\[\s*"error",\s*\{\s*allow:\s*\{(?<entries>[^}]*)\}/gu;
-const ENTRY = /"(?<file>[^"]+)":\s*(?<count>\d+)/gu;
-
-/** The landmines rules' `allow` lists in oxlint.config.ts, as `rule + file` to count. */
-export const allowsOf = (config: string): Map<string, number> => {
-  const found = new Map<string, number>();
-  for (const { groups } of config.matchAll(LANDMINES_ALLOW)) {
-    for (const entry of (groups?.entries ?? "").matchAll(ENTRY)) {
-      const file = entry.groups?.file ?? "";
-      found.set(key(groups?.rule ?? "", file), Number(entry.groups?.count));
-    }
-  }
-  return found;
-};
-
-const OVERRIDE =
-  /files:\s*\[(?<files>[^\]]*)\],\s*rules:\s*\{(?<rules>[^}]*)\}/gu;
-const QUOTED = /"(?<text>[^"]+)"/gu;
-const OFF = /"(?<rule>[^"]+)":\s*"off"/gu;
-
-/**
- * Every rule a literal override in oxlint.config.ts turns off, with the file pattern it is off
- * for. Overrides built from data (`countedOff` from lint-counts.json, a preset's own) are not
- * literals and are covered by the counts.
- */
-export const offsOf = (config: string): Set<string> => {
-  const found = new Set<string>();
-  for (const { groups } of config.matchAll(OVERRIDE)) {
-    const files = [...(groups?.files ?? "").matchAll(QUOTED)].map(
-      (match) => match.groups?.text ?? ""
-    );
-    for (const off of (groups?.rules ?? "").matchAll(OFF)) {
-      for (const file of files) {
-        found.add(key(off.groups?.rule ?? "", file));
-      }
     }
   }
   return found;
@@ -113,80 +108,181 @@ export const raisedCounts = (
   return problems;
 };
 
-/** Overrides that turn a rule off for a file and were not there at the merge base. */
-export const addedOffs = (
-  base: ReadonlySet<string>,
-  head: ReadonlySet<string>
+const describe = (rule: string) => (rule === "*" ? "every rule" : rule);
+const ruleName = (rule: string) => rule.slice(rule.lastIndexOf("/") + 1);
+
+/** Whether a directive names a bypassable rule among the plugins active for its file. */
+export const directiveIsBlessable = (
+  rule: string,
+  activeRules: ReadonlySet<string>,
+  configured: ReadonlySet<string>,
+  blessable: (rule: string) => boolean
+): boolean => {
+  const name = ruleName(rule);
+  const slash = rule.lastIndexOf("/");
+  const plugin = slash === -1 ? undefined : rule.slice(0, slash);
+  const configPlugin = plugin === "jsx-a11y" ? "jsx_a11y" : plugin;
+  const isBlessable = (id: string) =>
+    blessable(id.replace(/^jsx_a11y\//u, "jsx-a11y/"));
+  if (plugin !== undefined && configured.has(plugin)) {
+    const exact = `${configPlugin}/${name}`;
+    return activeRules.has(exact) && isBlessable(exact);
+  }
+  return [...activeRules].some(
+    (id) => id.endsWith(`/${name}`) && isBlessable(id)
+  );
+};
+const SCOPE_WORDS: Record<Scope, string> = {
+  file: "from there on",
+  line: "on its line",
+  "next-line": "on the next line",
+};
+
+interface Seen {
+  readonly scope: Scope;
+  readonly rule: string;
+  readonly lines: number[];
+  /** How many cover each piece of code (by its digest). */
+  readonly covers: Map<string, number>;
+}
+
+/** The comments of one kind, by scope and rule, with the lines each is on and what each covers. */
+const tally = (
+  directives: readonly Directive[],
+  kind: Directive["kind"]
+): Map<string, Seen> => {
+  const found = new Map<string, Seen>();
+  for (const directive of directives) {
+    if (directive.kind === kind) {
+      for (const [index, rule] of directive.rules.entries()) {
+        const at = `${directive.scope}\u0000${rule}`;
+        const seen = found.get(at) ?? {
+          covers: new Map<string, number>(),
+          lines: [],
+          rule,
+          scope: directive.scope,
+        };
+        const covers = directive.covers[index] ?? "";
+        seen.lines.push(directive.line);
+        seen.covers.set(covers, (seen.covers.get(covers) ?? 0) + 1);
+        found.set(at, seen);
+      }
+    }
+  }
+  return found;
+};
+
+/** How many of `head`'s disables cover code that as many of `base`'s did not. */
+const beyond = (head: Seen, base: Seen | undefined) => {
+  let more = 0;
+  let elsewhere = 0;
+  for (const [covers, count] of head.covers) {
+    const was = base?.covers.get(covers) ?? 0;
+    if (count > was) {
+      if (was > 0) {
+        more += count - was;
+      } else {
+        elsewhere += count - was;
+      }
+    }
+  }
+  return { elsewhere, more };
+};
+
+/**
+ * What the comments of `file` at the head do that they did not at the merge base: each disable of
+ * a rule `blessable` names (or of every rule), by scope and by the code it covers, beyond as many
+ * as the base had over the same code; and each `enable` taken away while a range disable of that
+ * rule is left, which makes the range reach further. A file with no base (new, renamed or copied)
+ * has none there. The third way to bless a finding, besides a count and an override. Disables of
+ * other rules, given with their reason, are the code's own business.
+ */
+export const addedDirectives = (
+  file: string,
+  base: readonly Directive[],
+  head: readonly Directive[],
+  blessable: (rule: string, file: string) => boolean
 ): string[] => {
+  const counts = (rule: string) => rule === "*" || blessable(rule, file);
   const problems: string[] = [];
-  for (const entry of head) {
-    if (!base.has(entry)) {
-      const [rule, file] = split(entry);
+  const before = tally(base, "disable");
+  const ranges = tally(head, "disable");
+  for (const [at, seen] of ranges) {
+    const was = before.get(at);
+    const { elsewhere, more } = beyond(seen, was);
+    if (counts(seen.rule) && more + elsewhere > 0) {
+      let how = `, ${more} more than at the merge base`;
+      if (was === undefined) {
+        how = " and not at the merge base";
+      } else if (elsewhere > 0) {
+        how = ", over code it did not cover at the merge base";
+      }
       problems.push(
-        `${file}: an override in oxlint.config.ts turns ${rule} off here and not at the merge base. Fix the finding instead of turning the rule off.`
+        `${file}:${seen.lines.join(",")}: a comment turns ${describe(ruleName(seen.rule))} off ${SCOPE_WORDS[seen.scope]} here${how}. Fix the finding instead of turning the rule off.`
+      );
+    }
+  }
+  const enabled = tally(head, "enable");
+  for (const [at, { lines, rule }] of tally(base, "enable")) {
+    // An `enable` of every rule ends every range; one of a rule, that rule's and every rule's.
+    const left = [...ranges.values()].some(
+      (range) =>
+        range.scope === "file" &&
+        counts(range.rule) &&
+        (rule === "*" ||
+          range.rule === "*" ||
+          ruleName(range.rule) === ruleName(rule))
+    );
+    if (
+      counts(rule) &&
+      left &&
+      (enabled.get(at)?.lines.length ?? 0) < lines.length
+    ) {
+      problems.push(
+        `${file}: a comment that turned ${describe(ruleName(rule))} back on is gone, and a range that turns it off is left, so the range reaches further than at the merge base. Fix the finding instead of turning the rule off.`
       );
     }
   }
   return problems;
 };
 
-const DISABLE =
-  /oxlint-disable(?:-next-line|-line)?\s+(?<rules>[^\n]*?)(?:\s+--.*)?$/u;
-const HUNK = /^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,\d+)? @@/u;
-const BLESSABLE = ["landmines/", ...ADOPTABLE];
+/** The counts and the config (as oxlint resolves it) at one commit. */
+export interface CountsAndConfig {
+  readonly counts: string;
+  readonly config: Resolved;
+}
 
 /**
- * Lines a diff adds that turn a landmines rule or a counted preset's rule off in place
- * (`oxlint-disable`, `-next-line`, `-line`): the third way to bless a finding. Disables of other
- * rules, given with their reason, are the code's own business.
+ * Everything the change from `base` to `head` does to bless a finding in the counts and the
+ * config: a count raised or added in lint-counts.json or a landmines `allow`, and whatever the
+ * config turns off, weakens or hides (oxlint-config.ts).
  */
-export const addedDisables = (diff: string): string[] => {
-  const problems: string[] = [];
-  let file = "";
-  let line = 0;
-  for (const text of diff.split("\n")) {
-    if (text.startsWith("+++ ")) {
-      file = text.replace(/^\+\+\+ (?:b\/)?/u, "");
-    } else if (HUNK.test(text)) {
-      line = Number(HUNK.exec(text)?.groups?.start) - 1;
-    } else if (text.startsWith("+")) {
-      line += 1;
-      const rules = DISABLE.exec(text)?.groups?.rules ?? "";
-      const blessed = rules
-        .split(/[\s,]+/u)
-        .filter((rule) => BLESSABLE.some((prefix) => rule.startsWith(prefix)));
-      if (blessed.length > 0) {
-        problems.push(
-          `${file}:${line}: a comment turns ${blessed.join(", ")} off here and not at the merge base. Fix the finding instead of turning the rule off.`
-        );
-      }
-    }
-  }
-  return problems;
+export const blessings = (
+  base: CountsAndConfig,
+  head: CountsAndConfig
+): string[] => {
+  const allowed = allowsIn(head.config);
+  return [
+    ...raisedCounts(
+      countsOf(base.counts),
+      countsOf(head.counts),
+      "lint-counts.json"
+    ),
+    ...raisedCounts(
+      allowsIn(base.config).counts,
+      allowed.counts,
+      "a landmines allow"
+    ),
+    ...allowed.unreadable,
+    ...configProblems(base.config, head.config),
+  ];
 };
 
-// What the shadcn CLI writes from the free Dashboard Blocks, which a test holds byte for byte to
-// its output (packages/console-blocks/regenerate/tests/generated.test.ts): its disables are its
-// authors', given with their reasons, so the diff leaves it out.
-const VENDORED = ["packages/console-blocks/src/generated/"];
-
-/** Everything the change from `base` to `head` does to bless a finding. */
-export const blessings = (
-  base: { readonly counts: string; readonly config: string },
-  head: { readonly counts: string; readonly config: string }
-): string[] => [
-  ...raisedCounts(
-    countsOf(base.counts),
-    countsOf(head.counts),
-    "lint-counts.json"
-  ),
-  ...raisedCounts(
-    allowsOf(base.config),
-    allowsOf(head.config),
-    "a landmines allow"
-  ),
-  ...addedOffs(offsOf(base.config), offsOf(head.config)),
-];
+/** The commit where `head` (HEAD unless given) left `ref`. */
+export const mergeBase = (root: string, ref: string, head = "HEAD"): string =>
+  git(root, ["merge-base", "--end-of-options", head, ref])
+    .toString("latin1")
+    .trim();
 
 /** A file as it is at `commit`, or empty when it did not exist there. */
 export const atCommit = (
@@ -201,55 +297,450 @@ export const atCommit = (
   return shown.status === 0 ? shown.stdout : "";
 };
 
-/** The commit where HEAD left `ref`. */
-export const mergeBase = (root: string, ref: string): string =>
-  execFileSync("git", ["merge-base", "HEAD", ref], {
-    cwd: root,
-    encoding: "utf-8",
-  }).trim();
+// What oxlint reads as a config: `.oxlintrc.json`, `.oxlintrc.jsonc` and `oxlint.config.*`, in any
+// case, since a file system may fold it.
+const OXLINT_CONFIG = /(?:^|\/)(?:\.oxlintrc\.jsonc?|oxlint\.config\.[^/]*)$/iu;
 
-/** `blessings` between the merge base with `ref` and the working tree. */
+/** Every oxlint config at the head but the root's that the merge base does not have as it is. */
+const nestedConfigs = (
+  before: ReadonlyMap<string, Entry>,
+  after: ReadonlyMap<string, Entry>
+): string[] =>
+  [...after.entries()].flatMap(([at, entry]) =>
+    OXLINT_CONFIG.test(entry.name) &&
+    !(entry.exact && entry.name === CONFIG) &&
+    before.get(at)?.oid !== entry.oid
+      ? [
+          `${entry.name}: an oxlint config besides the root's oxlint.config.ts, new or changed since the merge base. oxlint reads it for its folder, where it can turn any rule off. Fix: put what it says in oxlint.config.ts.`,
+        ]
+      : []
+  );
+
+// oxlint's default ignore file. Every lint here gives oxlint `--ignore-path` to an empty file
+// (OXLINT_FLAGS), so it is not read; one new or changed is still reported, in case a lint runs
+// without the flags.
+const ESLINTIGNORE = /(?:^|\/)\.eslintignore$/iu;
+
+/** Every .eslintignore at the head that the merge base does not have as it is. */
+const ignoreFiles = (
+  before: ReadonlyMap<string, Entry>,
+  after: ReadonlyMap<string, Entry>
+): string[] =>
+  [...after.entries()].flatMap(([at, entry]) =>
+    ESLINTIGNORE.test(entry.name) && before.get(at)?.oid !== entry.oid
+      ? [
+          `${entry.name}: an .eslintignore, new or changed since the merge base. oxlint skips every file it names when it runs without --ignore-path. Fix: lint those files, and take it out.`,
+        ]
+      : []
+  );
+
+/**
+ * Every tracked file oxlint lints by its name that a .gitignore (or git's other excludes) names in
+ * the checkout at `root`: oxlint skips ignored files even when they are tracked, and even with
+ * --no-ignore. This reads the checkout, where oxlint runs, not git's objects.
+ */
+export const ignoredLinted = (root: string): string[] =>
+  git(root, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"])
+    .toString("utf-8")
+    .split("\0")
+    .flatMap((file) =>
+      file !== "" && LINTED.test(file)
+        ? [
+            `${file}: tracked, and ignored by a .gitignore, so oxlint never lints it. Fix: take it out of the .gitignore.`,
+          ]
+        : []
+    );
+
+const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json));
+const isList = Schema.is(Schema.Array(Schema.Json));
+const isString = Schema.is(Schema.String);
+const decodeJson = Schema.decodeUnknownSync(Schema.Json);
+
+const LINT_PACKAGES = new Set([
+  "@interfere/landmines",
+  "oxlint",
+  "oxlint-tsgolint",
+  "tsrs",
+  "ultracite",
+]);
+
+const isLintPackage = (name: string): boolean =>
+  LINT_PACKAGES.has(name) ||
+  name.startsWith("@oxlint/") ||
+  name.startsWith("oxlint-");
+
+const packageNameOf = (specifier: string): string | undefined =>
+  packageReferences(specifier).find(isLintPackage);
+
+const packageReferences = (text: string): string[] =>
+  [...text.matchAll(/@[\w.-]+\/(?:[\w.-]+|\*)|[\w.*-]+/gu)].map(
+    ([reference]) => reference
+  );
+
+const hasLintReference = (text: string): boolean =>
+  packageReferences(text).some(isLintPackage);
+
+/** The relevant parts of an overrides or patchedDependencies object, preserving nested selectors. */
+const relevantSubtree = (
+  value: Schema.Json | undefined
+): Schema.Json | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (isList(value)) {
+    const selected = value.flatMap((item) => {
+      const nested = relevantSubtree(item);
+      return nested === undefined ? [] : [nested];
+    });
+    return selected.length === 0 ? undefined : selected;
+  }
+  if (isRecord(value)) {
+    const selected = Object.entries(value).flatMap(([selector, child]) => {
+      if (
+        selector === "*" ||
+        selector === "**" ||
+        selector === "**/*" ||
+        hasLintReference(selector)
+      ) {
+        return [[selector, child] as const];
+      }
+      const nested = relevantSubtree(child);
+      return nested === undefined ? [] : [[selector, nested] as const];
+    });
+    return selected.length === 0 ? undefined : Object.fromEntries(selected);
+  }
+  return isString(value) && hasLintReference(value) ? value : undefined;
+};
+
+const stable = (value: Schema.Json): string =>
+  JSON.stringify(value, (_property, item: Schema.Json) =>
+    isRecord(item)
+      ? Object.fromEntries(
+          Object.entries(item).toSorted(([a], [b]) => a.localeCompare(b))
+        )
+      : item
+  ) ?? "";
+
+const relevantPackages = (
+  value: Schema.Json | undefined
+): Readonly<Record<string, Schema.Json>> =>
+  Object.fromEntries(
+    Object.entries(isRecord(value) ? value : {}).filter(([packageRef]) =>
+      isLintPackage(packageNameOf(packageRef) ?? "")
+    )
+  );
+
+const lockData = (text: string): Schema.Json | undefined => {
+  try {
+    const documents = parseAllDocuments(text);
+    if (documents.some((document) => document.errors.length > 0)) {
+      return undefined;
+    }
+    return documents.map((document): Schema.Json => {
+      const lock = decodeJson(document.toJS());
+      if (!isRecord(lock)) {
+        return {};
+      }
+      const importers = isRecord(lock.importers) ? lock.importers : {};
+      return {
+        importers: relevantSubtree(importers["."]) ?? null,
+        packages: relevantPackages(lock.packages),
+        patchedDependencies: relevantSubtree(lock.patchedDependencies) ?? null,
+        snapshots: relevantPackages(lock.snapshots),
+      };
+    });
+  } catch {
+    return undefined;
+  }
+};
+
+const jsonValue = (text: string): Schema.Json | undefined => {
+  try {
+    return decodeJson(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
+};
+
+const manifestConfig = (text: string): Schema.Json | undefined => {
+  if (text.trim() === "") {
+    return {};
+  }
+  const manifest = jsonValue(text);
+  if (manifest === undefined) {
+    return undefined;
+  }
+  const pnpm =
+    isRecord(manifest) && isRecord(manifest.pnpm) ? manifest.pnpm : {};
+  return {
+    overrides: relevantSubtree(pnpm.overrides) ?? null,
+    patchedDependencies: relevantSubtree(pnpm.patchedDependencies) ?? null,
+  };
+};
+
+const patchPaths = (text: string): string[] => {
+  if (text.trim() === "") {
+    return [];
+  }
+  const manifest = jsonValue(text);
+  if (manifest === undefined) {
+    return [];
+  }
+  const pnpm =
+    isRecord(manifest) && isRecord(manifest.pnpm) ? manifest.pnpm : {};
+  const patched = isRecord(pnpm.patchedDependencies)
+    ? pnpm.patchedDependencies
+    : {};
+  return Object.entries(patched).flatMap(([specifier, setting]) => {
+    if (!isLintPackage(packageNameOf(specifier) ?? "")) {
+      return [];
+    }
+    let settingPath: string | undefined;
+    if (isString(setting)) {
+      settingPath = setting;
+    } else if (isRecord(setting) && isString(setting.path)) {
+      settingPath = setting.path;
+    }
+    if (settingPath === undefined) {
+      return [];
+    }
+    const file = path.posix.normalize(settingPath.replaceAll("\\", "/"));
+    return file.startsWith("patches/") && !file.startsWith("../") ? [file] : [];
+  });
+};
+
+const lintDependencyProblems = (
+  baseLock: string,
+  headLock: string,
+  baseManifest: string,
+  headManifest: string,
+  before: ReadonlyMap<string, Entry>,
+  after: ReadonlyMap<string, Entry>
+): string[] => {
+  const oldLock = lockData(baseLock);
+  const newLock = lockData(headLock);
+  const oldManifest = manifestConfig(baseManifest);
+  const newManifest = manifestConfig(headManifest);
+  const patchFiles = new Set([
+    ...patchPaths(baseManifest),
+    ...patchPaths(headManifest),
+  ]);
+  const patchChanged = [...patchFiles].some(
+    (file) => before.get(file)?.oid !== after.get(file)?.oid
+  );
+  if (
+    oldLock === undefined ||
+    newLock === undefined ||
+    oldManifest === undefined ||
+    newManifest === undefined ||
+    stable(oldLock) !== stable(newLock) ||
+    stable(oldManifest) !== stable(newManifest) ||
+    patchChanged
+  ) {
+    return [
+      `pnpm-lock.yaml or package.json: the resolved version or integrity of a lint package, or its override or patch, changed. Fix: ${CONFIG_BY_HAND}.`,
+    ];
+  }
+  return [];
+};
+
+interface Texts {
+  readonly counts: string;
+  readonly config: string;
+}
+
+/**
+ * `blessings` with each commit's oxlint.config.ts resolved by oxlint. A config oxlint cannot
+ * resolve is a finding: the counts are still compared, and the config is not guessed at.
+ */
+const configBlessings = (
+  { base, head }: { readonly base: Texts; readonly head: Texts },
+  loaded: {
+    readonly base: ReturnType<typeof resolveConfig>;
+    readonly head: ReturnType<typeof resolveConfig>;
+  }
+): string[] => {
+  const before = loaded.base;
+  const after = loaded.head;
+  const textProblems = configTextProblems(base.config, head.config);
+  if ("config" in before && "config" in after) {
+    return [
+      ...textProblems,
+      ...blessings(
+        { config: before.config, counts: base.counts },
+        { config: after.config, counts: head.counts }
+      ),
+    ];
+  }
+  return [
+    ...textProblems,
+    ...raisedCounts(
+      countsOf(base.counts),
+      countsOf(head.counts),
+      "lint-counts.json"
+    ),
+    ...[
+      ["the merge base", before] as const,
+      ["the head", after] as const,
+    ].flatMap(([where, resolved]) =>
+      "unreadable" in resolved
+        ? [
+            `${CONFIG}: oxlint could not resolve it at ${where}, so this check cannot tell what it turns off (${resolved.unreadable}). Fix: make \`oxlint --print-config\` read it.`,
+          ]
+        : []
+    ),
+  ];
+};
+
+/** A path's bytes as a key: latin1 maps every byte to one character and back. */
+const keyOf = (entry: Entry) => entry.path.toString("latin1");
+
+/** The text of the file at exactly `file` among `entries`, or nothing when there is none. */
+const fileAt = (
+  entries: ReadonlyMap<string, Entry>,
+  blobs: ReadonlyMap<string, Buffer>,
+  file: string
+): string | undefined => {
+  const entry = entries.get(Buffer.from(file, "utf-8").toString("latin1"));
+  return entry === undefined || entry.mode === GITLINK
+    ? undefined
+    : (blobs.get(entry.oid) ?? Buffer.alloc(0)).toString("utf-8");
+};
+
+/** The text of the file at exactly `file` among `entries`, or empty when there is none. */
+const textAt = (
+  entries: ReadonlyMap<string, Entry>,
+  blobs: ReadonlyMap<string, Buffer>,
+  file: string
+): string => fileAt(entries, blobs, file) ?? "";
+
+/**
+ * `blessings` between the merge base of `head` with `ref` and `head`, both read from git's
+ * objects: the counts and the config, and the disable comments of every file oxlint lints whose
+ * blob differs, compared by the exact path git records (a renamed or copied file has no base). A
+ * file pinned for `lint directives` is left out only while its path and bytes are the ones the merge
+ * base pins. A link to code is a finding of its own, since oxlint may read through it and this does
+ * not; so are a nested oxlint config, a tracked file a .gitignore hides, and a changed pin.
+ */
 export const blessingsSince = (
   root: string,
   ref: string,
-  read: (file: string) => string
+  {
+    blessable,
+    head = "HEAD",
+  }: { readonly blessable: (rule: string) => boolean; readonly head?: string }
 ) => {
-  const base = mergeBase(root, ref);
-  const counted = atCommit(root, base, "lint-counts.json");
-  // A merge base that counts nothing is before the counts were adopted: nothing to compare.
-  if (counted.trim() === "") {
-    const none: string[] = [];
-    return { adopting: true, base, problems: none };
-  }
+  const tip = commitOf(root, head);
+  const base = mergeBase(root, ref, tip);
+  const before = new Map(treeEntries(root, base).map((e) => [keyOf(e), e]));
+  const after = new Map(treeEntries(root, tip).map((e) => [keyOf(e), e]));
+  const changed = [...after.values()].filter(
+    (entry) =>
+      LINTED.test(entry.name) && before.get(keyOf(entry))?.oid !== entry.oid
+  );
+  const named = [COUNTS, CONFIG, PINS_FILE, LOCKFILE, MANIFEST].map((file) =>
+    Buffer.from(file, "utf-8").toString("latin1")
+  );
+  const blobs = readBlobs(root, [
+    ...changed.flatMap((entry) =>
+      entry.mode === GITLINK
+        ? []
+        : [
+            entry.oid,
+            ...(before.has(keyOf(entry))
+              ? [before.get(keyOf(entry))?.oid ?? ""]
+              : []),
+          ]
+    ),
+    ...[before, after].flatMap((entries) =>
+      named.flatMap((file) => {
+        const entry = entries.get(file);
+        return entry === undefined || entry.mode === GITLINK ? [] : [entry.oid];
+      })
+    ),
+  ]);
+  const counted = textAt(before, blobs, COUNTS);
+  const adopting = counted.trim() === "";
+  // Pins as the merge base has them: one the change adds or changes lets nothing through here.
+  const basePins = fileAt(before, blobs, PINS_FILE);
+  const { changed: pinsChanged, pins } = pinsSince(
+    basePins,
+    textAt(after, blobs, PINS_FILE),
+    BUILT_IN_REASONS,
+    basePins === undefined && pathHasHistory(root, base, PINS_FILE)
+  );
+  const baseConfigText = textAt(before, blobs, CONFIG);
+  const headConfigText = textAt(after, blobs, CONFIG);
+  const loaded = {
+    base: resolveConfig(root, baseConfigText),
+    head: resolveConfig(root, headConfigText),
+  };
+  const blessableForFile = (rule: string, file: string): boolean => {
+    const configs = [loaded.base, loaded.head].flatMap((item) =>
+      "config" in item ? [item.config] : []
+    );
+    if (configs.length === 0) {
+      return blessable(rule);
+    }
+    const activeRules = new Set(
+      configs.flatMap((config) => [...rulesForFile(config, file).rules])
+    );
+    const configured = new Set(
+      configs.flatMap((config) => [...configuredPlugins(config)])
+    );
+    return directiveIsBlessable(rule, activeRules, configured, blessable);
+  };
+  const directives = (entry: Entry | undefined): Directive[] =>
+    entry === undefined || entry.mode === SYMLINK || entry.mode === GITLINK
+      ? []
+      : directivesIn(
+          entry.name,
+          (blobs.get(entry.oid) ?? Buffer.alloc(0)).toString("utf-8")
+        );
+  const comments = changed.flatMap((entry) => {
+    const bytes = blobs.get(entry.oid) ?? Buffer.alloc(0);
+    if (entry.mode === SYMLINK || entry.mode === GITLINK) {
+      return [
+        `${entry.name}: a link to code, new or changed since the merge base. oxlint may read the file it points to under this name, and this check reads only the link. Fix: copy the file, or import it.`,
+      ];
+    }
+    if (pinOf(pins, entry, bytes)?.skips.includes(LINT_DIRECTIVES) === true) {
+      return [];
+    }
+    return addedDirectives(
+      entry.name,
+      directives(before.get(keyOf(entry))),
+      directives(entry),
+      blessableForFile
+    );
+  });
   return {
-    adopting: false,
+    adopting,
     base,
     problems: [
-      ...blessings(
+      ...lintDependencyProblems(
+        textAt(before, blobs, LOCKFILE),
+        textAt(after, blobs, LOCKFILE),
+        textAt(before, blobs, MANIFEST),
+        textAt(after, blobs, MANIFEST),
+        before,
+        after
+      ),
+      ...configBlessings(
         {
-          config: atCommit(root, base, "oxlint.config.ts"),
-          counts: counted,
+          base: { config: baseConfigText, counts: counted },
+          head: {
+            config: headConfigText,
+            counts: textAt(after, blobs, COUNTS),
+          },
         },
-        { config: read("oxlint.config.ts"), counts: read("lint-counts.json") }
+        loaded
       ),
-      ...addedDisables(
-        spawnSync(
-          "git",
-          [
-            "diff",
-            "--no-color",
-            "--unified=0",
-            base,
-            "--",
-            "*.ts",
-            "*.tsx",
-            "*.mjs",
-            "*.js",
-            ...VENDORED.map((folder) => `:(top,exclude)${folder}`),
-          ],
-          { cwd: root, encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 }
-        ).stdout
-      ),
+      ...pinsChanged,
+      ...nestedConfigs(before, after),
+      ...ignoreFiles(before, after),
+      ...ignoredLinted(root),
+      ...comments,
     ],
   };
 };

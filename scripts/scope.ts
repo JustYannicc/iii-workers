@@ -15,6 +15,7 @@ import path from "node:path";
 
 import { pnpmPackages, touchesEverything } from "./affected.ts";
 import type { Package } from "./affected.ts";
+import { OXLINT_FLAGS } from "./lint-counts-core.ts";
 import { runCores, testSplit, VITEST_WORKERS } from "./run-cores.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -175,8 +176,12 @@ const check = (scope: Scope): boolean => {
   const { env, threads } = lintCap();
   if (scope.all) {
     return (
-      run("pnpm", ["exec", "ultracite", "check", ...threads], env) &&
-      run(process.execPath, ["scripts/lint-counts.ts"])
+      // ultracite hands the flags to oxlint: nested configs off.
+      run(
+        "pnpm",
+        ["exec", "ultracite", "check", ...OXLINT_FLAGS, ...threads],
+        env
+      ) && run(process.execPath, ["scripts/lint-counts.ts"])
     );
   }
   const paths = [
@@ -185,7 +190,11 @@ const check = (scope: Scope): boolean => {
   ];
   return (
     paths.length === 0 ||
-    (run("pnpm", ["exec", "ultracite", "check", ...threads, ...paths], env) &&
+    (run(
+      "pnpm",
+      ["exec", "ultracite", "check", ...OXLINT_FLAGS, ...threads, ...paths],
+      env
+    ) &&
       run(process.execPath, ["scripts/lint-counts.ts", "--in", ...paths]))
   );
 };

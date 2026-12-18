@@ -35,9 +35,10 @@ pre-commit:
         - "packages/ui-sdk-effect/**"
       stage_fixed: true
     # This repository is public: refuse a commit that would publish something private, in the
-    # staged files only, so the hook stays fast. CI cannot read the private list; this can.
+    # staged files only, as they would be committed, so the hook stays fast. CI cannot read the
+    # private list; this can.
     - name: public
-      run: node scripts/check-public.ts {staged_files}
+      run: node scripts/check-public.ts --staged {staged_files}
 # Where the message comes from, which git tells this hook only: from -m or -F a `#` line is part
 # of the message, through an editor it is not.
 prepare-commit-msg:

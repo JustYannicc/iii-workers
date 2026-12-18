@@ -107,3 +107,58 @@ export const checkState = (all: readonly Check[]): CheckState => {
       .map(nameOf),
   };
 };
+
+const PinsSchema = Schema.Record(
+  Schema.String,
+  Schema.Struct({ sha256: Schema.String, skips: Schema.Array(Schema.String) })
+);
+const decodePins = Schema.decodeUnknownSync(Schema.fromJsonString(PinsSchema));
+type Pin = (typeof PinsSchema.Type)[string];
+
+/** What a pin says, whatever order its skips are in. */
+const said = (pin: Pin): string =>
+  `${pin.sha256}\0${pin.skips.toSorted().join("\0")}`;
+
+/**
+ * The files whose pin in scripts/pinned-files.json the head adds or changes against main's
+ * (`undefined`: no such file there). A pull request with any is merged by hand after an
+ * independent read (AGENTS.md); one that only removes pins is not.
+ */
+export const pinsAddedOrChanged = (
+  main: string | undefined,
+  head: string | undefined
+): readonly string[] => {
+  const before = main === undefined ? {} : decodePins(main);
+  const after = head === undefined ? {} : decodePins(head);
+  return Object.entries(after)
+    .filter(([file, pin]) => {
+      const was = before[file];
+      return was === undefined || said(was) !== said(pin);
+    })
+    .map(([file]) => file);
+};
+
+/** A successful pin-file response, or a confirmed 404 because that ref has no such file. */
+export const pinsAtResult = (
+  ref: string,
+  result: {
+    readonly status: number | null;
+    readonly stdout: string;
+    readonly stderr: string;
+    readonly error: Error | undefined;
+  }
+): string | undefined => {
+  if (result.status === 0) {
+    return result.stdout.trim();
+  }
+  const message =
+    `${result.stderr}\n${result.stdout}\n${result.error?.message ?? ""}`
+      .trim()
+      .replaceAll(/\s+/gu, " ");
+  if (/\bHTTP 404\b|\b404 Not Found\b/iu.test(message)) {
+    return undefined;
+  }
+  throw new Error(
+    `could not read scripts/pinned-files.json at ${ref}: ${message || "gh api failed without an error message"}`
+  );
+};

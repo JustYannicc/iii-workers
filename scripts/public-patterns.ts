@@ -97,6 +97,32 @@ const PROSE = new Set([
   "with",
 ]);
 
+// What may stand before a match and still be part of the same address or host name.
+const HOST_LABEL = /[a-z0-9.-]/iu;
+const MAILBOX_CHAR = /[\w.!#$%&'*+/=?^`{|}~-]/u;
+
+/**
+ * The words of `match`, widened to the left over the characters `part` takes, so a report names
+ * the whole address or host and not the end of it that the pattern happened to start on.
+ */
+const whole = (
+  line: string,
+  match: RegExpExecArray | RegExpMatchArray | null,
+  part: RegExp
+): string | undefined => {
+  if (match === null) {
+    return undefined;
+  }
+  let start = match.index ?? 0;
+  while (start > 0 && part.test(line[start - 1] ?? "")) {
+    start -= 1;
+  }
+  // The dots of a spread or a property path before the name are not part of it.
+  return line
+    .slice(start, (match.index ?? 0) + match[0].length)
+    .replace(/^[.-]+/u, "");
+};
+
 const RULES: readonly Rule[] = [
   { test: matches(/[a-z0-9-]+\.ts\.net/iu), why: "tailnet name" },
   {
@@ -147,9 +173,15 @@ const RULES: readonly Rule[] = [
     why: "private IPv6 address",
   },
   {
-    test: matches(
-      /\b[a-z0-9-]+\.(?:local|lan|internal|home\.arpa|localdomain)\b(?![\w-]|\.\w)/iu
-    ),
+    // Named whole, every label of it, not only the last two.
+    test: (line) =>
+      whole(
+        line,
+        /\b[a-z0-9-]+\.(?:local|lan|internal|home\.arpa|localdomain)\b(?![\w-]|\.\w)/iu.exec(
+          line
+        ),
+        HOST_LABEL
+      ),
     why: "local network name",
   },
   {
@@ -196,8 +228,8 @@ const RULES: readonly Rule[] = [
     why: "password",
   },
   {
-    test: (line) =>
-      [
+    test: (line) => {
+      const found = [
         ...line.matchAll(
           /\b[\w.+-]+@(?<domain>[\w-]+(?:\.[\w-]+)*\.[a-z]{2,})\b/giu
         ),
@@ -210,17 +242,28 @@ const RULES: readonly Rule[] = [
         return !/^(?:example\.(?:com|org|net)|users\.noreply\.github\.com)$/iu.test(
           domain
         );
-      })?.[0],
+      });
+      // Named whole: the address's every character before the `@` (`d'amara@…`).
+      return found === undefined ? undefined : whole(line, found, MAILBOX_CHAR);
+    },
     why: "email address",
   },
   ...PROCESS_RULES,
 ];
 
+/** The reasons of the built-in rules: what a digest pin may name for a file to be read without. */
+export const BUILT_IN_REASONS: readonly string[] = [
+  ...new Set(RULES.map((rule) => rule.why)),
+];
+
 /**
  * The attribution lines a commit or pull request ends with, allowed as they are: the
- * Co-Authored-By trailer with a no-reply address, and the "Generated with" line.
+ * Co-Authored-By trailer with a no-reply address, and the "Generated with" line; and GitHub's own
+ * identity, the committer of what is merged or edited on its website.
  */
 export const attribution = (line: string): boolean =>
+  // check-public: allow-next-line GitHub's own committer address
+  line.trim() === "GitHub <noreply@github.com>" ||
   // check-public: allow-next-line the attribution trailer's own address
   /^Co-Authored-By: [^<>]+ <(?:noreply@anthropic\.com|[\w.+-]+@users\.noreply\.github\.com)>$/iu.test(
     line.trim()
@@ -240,15 +283,19 @@ const decoded = (line: string): string => {
 /**
  * Why `line` looks private, each reason with the words that matched, or nothing. A URL-encoded
  * line is read decoded too. `text` is a line of a commit message or a pull request's title or
- * description, where a few more rules apply.
+ * description, where a few more rules apply. `skipping` names built-in rules, by their reason, to
+ * leave out; the `extra` rules (the private list) always apply.
  */
 export const problems = (
   line: string,
   extra: readonly Rule[] = [],
-  { text = false }: { readonly text?: boolean } = {}
+  {
+    skipping = [],
+    text = false,
+  }: { readonly skipping?: readonly string[]; readonly text?: boolean } = {}
 ): string[] => {
   const forms = [...new Set([line, decoded(line)])];
-  return [...RULES, ...extra]
+  return [...RULES.filter((rule) => !skipping.includes(rule.why)), ...extra]
     .filter((rule) => text || rule.textOnly !== true)
     .flatMap((rule) => {
       const found = forms
@@ -277,31 +324,47 @@ export interface Source {
   readonly lines: readonly string[];
   /** A commit message or a pull request's title and description, not a file. */
   readonly text: boolean;
+  /** Read with the built-in rules alone, never the private list: a commit's author and committer. */
+  readonly builtInOnly?: boolean;
+  /** Built-in rules, by their reason, this file is read without (a digest pin's). Files only. */
+  readonly skipping?: readonly string[];
+  /**
+   * The file's path, which a private rule's exemptions and `isAllowed` are matched against: `name`
+   * when not given, and none at all for `null` (a path that is not UTF-8). Files only.
+   */
+  readonly exemptName?: string | null;
 }
 
 /**
  * The lines of `source` that look private, as `name:line: (reasons) text`. A marker allows a line
  * of a file only; a title, a description or a commit message is reworded instead. The
- * attribution lines and the lines `isAllowed` names pass. A deny rule's exemptions leave a file
+ * attribution lines and the lines `isAllowed` names (by the file's path) pass. A deny rule's exemptions leave a file
  * (named from the checkout root) alone, never a text.
  */
 export const flaggedLines = (
-  { name, lines, text }: Source,
+  { builtInOnly, exemptName, name, lines, skipping = [], text }: Source,
   extra: readonly Rule[] = [],
   isAllowed: (name: string, line: string) => boolean = () => false
 ): string[] => {
+  const ownRules = builtInOnly === true ? [] : extra;
   const rules = text
-    ? extra
-    : extra.filter((rule) => rule.exempts?.(name) !== true);
+    ? ownRules
+    : ownRules.filter(
+        (rule) =>
+          exemptName === null || rule.exempts?.(exemptName ?? name) !== true
+      );
   return lines.flatMap((line, index) => {
     if (
       (!text && allowedByMarker(lines, index)) ||
       attribution(line) ||
-      isAllowed(name, line.trim())
+      isAllowed(exemptName ?? name, line.trim())
     ) {
       return [];
     }
-    const why = problems(line, rules, { text });
+    const why = problems(line, rules, {
+      skipping: text ? [] : skipping,
+      text,
+    });
     return why.length === 0
       ? []
       : [`${name}:${index + 1}: (${why.join(", ")}) ${line.trim()}`];

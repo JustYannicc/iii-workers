@@ -1,13 +1,30 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { test } from "vitest";
 
 import type { Check } from "./land-decision.ts";
-import { checkState } from "./land-decision.ts";
+import {
+  checkState,
+  pinsAddedOrChanged,
+  pinsAtResult,
+} from "./land-decision.ts";
 import type { LandIo } from "./land.ts";
 import { main } from "./land.ts";
 import type { SeenComment } from "./lander-queue.ts";
 import { LABEL, queueEntry } from "./lander-queue.ts";
+
+test("the by-hand merge rule accounts for its intentionally failing gate", () => {
+  const agents = readFileSync(
+    path.resolve(import.meta.dirname, "../AGENTS.md"),
+    "utf-8"
+  );
+  assert.match(
+    agents,
+    /every check green except the gate whose only finding is the by-hand message, which the independent read covers/u
+  );
+});
 
 const green: readonly Check[] = [
   { conclusion: "SUCCESS", name: "check", status: "COMPLETED" },
@@ -123,7 +140,7 @@ const pullOnGitHub = (head: string) => {
     if (said.includes("--json headRefOid --jq")) {
       return head;
     }
-    if (said.includes("--json headRefName")) {
+    if (said.includes("--json baseRefName")) {
       return JSON.stringify({
         headRefName: "topic",
         headRefOid: head,
@@ -240,5 +257,129 @@ test("a cancel whose calls land after someone queued again leaves the label and 
   assert.deepEqual(
     github.calls.filter((call) => call.includes("--remove-label")),
     []
+  );
+});
+
+const PIN = { sha256: "a".repeat(64), skips: ["email address"] };
+const PINS_FILE = "scripts/pinned-files.json";
+
+test("a pin the head adds or changes is named; one only kept or removed is not", () => {
+  const mainPins = JSON.stringify({ "kept.ts": PIN, "gone.ts": PIN });
+  assert.deepEqual(
+    pinsAddedOrChanged(
+      mainPins,
+      JSON.stringify({
+        "added.ts": PIN,
+        "changed.ts": PIN,
+        "kept.ts": { ...PIN },
+      })
+    ).toSorted(),
+    ["added.ts", "changed.ts"]
+  );
+  assert.deepEqual(
+    pinsAddedOrChanged(mainPins, JSON.stringify({ "kept.ts": PIN })),
+    []
+  );
+  assert.deepEqual(pinsAddedOrChanged(mainPins, undefined), []);
+});
+
+test("only a confirmed 404 means a ref has no pin file", () => {
+  assert.equal(
+    pinsAtResult("main", {
+      error: undefined,
+      status: 0,
+      stderr: "",
+      stdout: '{"one.ts":{}}\n',
+    }),
+    '{"one.ts":{}}'
+  );
+  assert.equal(
+    pinsAtResult("main", {
+      error: undefined,
+      status: 1,
+      stderr: "gh: Not Found (HTTP 404)",
+      stdout: "",
+    }),
+    undefined
+  );
+  assert.throws(
+    () =>
+      pinsAtResult("main", {
+        error: undefined,
+        status: 1,
+        stderr: "gh: API rate limit exceeded (HTTP 403)",
+        stdout: "",
+      }),
+    /could not read scripts\/pinned-files\.json at main/u
+  );
+});
+
+const pinPull = {
+  baseRefName: "main",
+  headRefName: "topic",
+  headRefOid: "b".repeat(40),
+  isDraft: false,
+  state: "OPEN",
+  statusCheckRollup: green,
+};
+const pinRun = (baseError: Error) => {
+  const errors: string[] = [];
+  const calls: string[] = [];
+  const io: LandIo = {
+    error: (message) => {
+      errors.push(message);
+    },
+    log: () => {},
+    run: (_command, args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "rev-parse") {
+        throw new Error("not a branch checkout");
+      }
+      if (args[0] === "pr" && args[1] === "view") {
+        return JSON.stringify(pinPull);
+      }
+      if (args[0] === "pr" && args[1] === "diff") {
+        return PINS_FILE;
+      }
+      if (args[0] === "api" && args.at(-1)?.includes("ref=main") === true) {
+        throw baseError;
+      }
+      if (args[0] === "api") {
+        return JSON.stringify({ "vendor/new.tsx": PIN });
+      }
+      throw new Error(`unexpected command ${args.join(" ")}`);
+    },
+  };
+  return { calls, errors, io };
+};
+
+test("a changed pin is refused; a non-404 pin-file API error fails closed", () => {
+  const absent = Object.assign(new Error("not found"), {
+    status: 1,
+    stderr: Buffer.from("gh: Not Found (HTTP 404)"),
+    stdout: Buffer.alloc(0),
+  });
+  const { calls, errors, io } = pinRun(absent);
+  assert.equal(main(["7"], io), 1);
+  assert.ok(errors.join("\n").includes("vendor/new.tsx"), errors.join("\n"));
+  assert.equal(
+    calls.some((call) => call.startsWith("pr comment")),
+    false
+  );
+  assert.equal(
+    calls.some((call) => call.startsWith("pr edit")),
+    false
+  );
+
+  const denied = Object.assign(new Error("forbidden"), {
+    status: 1,
+    stderr: Buffer.from("gh: API rate limit exceeded (HTTP 403)"),
+    stdout: Buffer.alloc(0),
+  });
+  const failure = pinRun(denied);
+  assert.equal(main(["7"], failure.io), 1);
+  assert.match(
+    failure.errors.join("\n"),
+    /could not read scripts\/pinned-files\.json at main/u
   );
 });
