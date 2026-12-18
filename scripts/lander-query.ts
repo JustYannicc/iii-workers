@@ -77,65 +77,83 @@ const GraphQLNodeSchema = Schema.Struct({
 
 const GraphQLSearchResponseSchema = Schema.Struct({
   data: Schema.Struct({
-    search: Schema.Struct({ nodes: Schema.Array(GraphQLNodeSchema) }),
+    repository: Schema.Struct({
+      pullRequests: Schema.Struct({
+        nodes: Schema.Array(GraphQLNodeSchema),
+        pageInfo: Schema.Struct({
+          endCursor: Schema.NullOr(Schema.String),
+          hasNextPage: Schema.Boolean,
+        }),
+      }),
+    }),
   }),
 });
 
 const decodePullRead = Schema.decodeUnknownSync(PullReadSchema);
 const decodeReadCheck = Schema.decodeUnknownSync(ReadCheckSchema);
 const decodeGraphQLPage = Schema.decodeUnknownSync(GraphQLSearchResponseSchema);
-const decodeGraphQLPages = Schema.decodeUnknownSync(
-  Schema.Array(GraphQLSearchResponseSchema)
-);
 
 export type PullRead = typeof PullReadSchema.Type;
 
+export interface PullReadPage {
+  readonly endCursor: string | null;
+  readonly hasNextPage: boolean;
+  readonly pulls: readonly PullRead[];
+}
+
 const MAY_WRITE = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
-export const pullReadQuery = (repository: string, since: string): string =>
-  [
+/** The repository connection avoids Search's 1,000-result ceiling. */
+export const pullReadQuery = (repository: string): string => {
+  const [owner, name] = repository.split("/");
+  if (owner === undefined || name === undefined) {
+    throw new Error("repository must be owner/name");
+  }
+
+  return [
     "query($endCursor: String) {",
-    "  search(",
-    `    query: "repo:${repository} is:pr is:open label:${LABEL} updated:>=${
-      since
-    } sort:updated-asc",`,
-    "    type: ISSUE,",
-    "    first: 100,",
-    "    after: $endCursor",
-    "  ) {",
-    "    pageInfo { hasNextPage endCursor }",
-    "    nodes {",
-    "      __typename",
-    "      ... on PullRequest {",
-    "        number",
-    "        updatedAt",
-    "        state",
-    "        baseRefName",
-    "        headRefOid",
-    "        isDraft",
-    "        comments(last: 100, orderBy: { field: UPDATED_AT, direction: ASC }) {",
-    "          pageInfo { hasPreviousPage }",
-    "          nodes {",
-    "            databaseId",
-    "            body",
-    "            createdAt",
-    "            updatedAt",
-    "            authorAssociation",
-    "            author { login }",
-    "          }",
-    "        }",
-    "        statusCheckRollup {",
-    "          contexts(first: 100) {",
+    `  repository(owner: "${owner}", name: "${name}") {`,
+    "    pullRequests(",
+    "      first: 100,",
+    "      states: OPEN,",
+    `      labels: ["${LABEL}"],`,
+    "      orderBy: { field: UPDATED_AT, direction: DESC },",
+    "      after: $endCursor",
+    "    ) {",
+    "      pageInfo { hasNextPage endCursor }",
+    "      nodes {",
+    "        __typename",
+    "        ... on PullRequest {",
+    "          number",
+    "          updatedAt",
+    "          state",
+    "          baseRefName",
+    "          headRefOid",
+    "          isDraft",
+    "          comments(last: 100, orderBy: { field: UPDATED_AT, direction: ASC }) {",
+    "            pageInfo { hasPreviousPage }",
     "            nodes {",
-    "              __typename",
-    "              ... on CheckRun {",
-    "                name",
-    "                status",
-    "                conclusion",
-    "                startedAt",
-    "                completedAt",
+    "              databaseId",
+    "              body",
+    "              createdAt",
+    "              updatedAt",
+    "              authorAssociation",
+    "              author { login }",
+    "            }",
+    "          }",
+    "          statusCheckRollup {",
+    "            contexts(first: 100) {",
+    "              nodes {",
+    "                __typename",
+    "                ... on CheckRun {",
+    "                  name",
+    "                  status",
+    "                  conclusion",
+    "                  startedAt",
+    "                  completedAt",
+    "                }",
+    "                ... on StatusContext { context state }",
     "              }",
-    "              ... on StatusContext { context state }",
     "            }",
     "          }",
     "        }",
@@ -144,6 +162,7 @@ export const pullReadQuery = (repository: string, since: string): string =>
     "  }",
     "}",
   ].join("\n");
+};
 
 const readCheck = (
   context: typeof GraphQLCheckContextSchema.Type
@@ -219,18 +238,15 @@ const pullRead = (node: typeof GraphQLNodeSchema.Type): PullRead => {
   });
 };
 
-/** Parse the raw response or the slurped pages returned by gh api graphql. */
-export const parsePullReadResponse = (
-  response: string
-): readonly PullRead[] => {
-  const parsed: unknown = JSON.parse(response);
-  const pages = Array.isArray(parsed)
-    ? decodeGraphQLPages(parsed)
-    : [decodeGraphQLPage(parsed)];
-
-  return pages.flatMap((page) =>
-    page.data.search.nodes.flatMap((node) =>
+/** Parse one raw GraphQL response page returned by gh api graphql. */
+export const parsePullReadPage = (response: string): PullReadPage => {
+  const page = decodeGraphQLPage(JSON.parse(response));
+  const { pullRequests } = page.data.repository;
+  return {
+    endCursor: pullRequests.pageInfo.endCursor,
+    hasNextPage: pullRequests.pageInfo.hasNextPage,
+    pulls: pullRequests.nodes.flatMap((node) =>
       node.__typename === "PullRequest" ? [pullRead(node)] : []
-    )
-  );
+    ),
+  };
 };

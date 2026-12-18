@@ -72,7 +72,7 @@ import {
   throwIfRateLimited,
 } from "./lander-io.ts";
 import type { RateLimitPauseError } from "./lander-io.ts";
-import { parsePullReadResponse, pullReadQuery } from "./lander-query.ts";
+import { parsePullReadPage, pullReadQuery } from "./lander-query.ts";
 import type { PullRead } from "./lander-query.ts";
 import type { NotedVerdict, Queued, Reread } from "./lander-queue.ts";
 import {
@@ -205,15 +205,38 @@ interface PickQueue {
 }
 
 const listedPulls = (): readonly PullRead[] => {
-  const pulls = parsePullReadResponse(
-    api([
-      "--paginate",
-      "--slurp",
-      "graphql",
-      "-f",
-      `query=${pullReadQuery(repo(), OLDEST.slice(0, 10))}`,
-    ])
-  );
+  const query = pullReadQuery(repo());
+  const pulls: PullRead[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+  while (true) {
+    const page = parsePullReadPage(
+      api([
+        "graphql",
+        "-f",
+        `query=${query}`,
+        ...(cursor === undefined ? [] : ["-f", `endCursor=${cursor}`]),
+      ])
+    );
+    // Pull requests are ordered by update time descending, so later pages are older too.
+    const outsideWindow = page.pulls.some((pull) => pull.updatedAt < OLDEST);
+    pulls.push(...page.pulls.filter((pull) => pull.updatedAt >= OLDEST));
+    if (outsideWindow || !page.hasNextPage) {
+      break;
+    }
+    if (
+      page.endCursor === null ||
+      page.endCursor.length === 0 ||
+      seenCursors.has(page.endCursor)
+    ) {
+      throw new Error(
+        "GitHub returned another pull request page without an advancing cursor"
+      );
+    }
+    seenCursors.add(page.endCursor);
+    cursor = page.endCursor;
+  }
+
   const { read, unread } = toRead(
     pulls.map(({ number, state, updatedAt }) => ({
       number,

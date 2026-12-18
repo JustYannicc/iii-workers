@@ -145,12 +145,24 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
   }
 } else if (
   process.env.FAKE_GH_MODE === "pick-batch" ||
+  process.env.FAKE_GH_MODE === "pick-paginated" ||
   process.env.FAKE_GH_MODE === "pick-empty-history" ||
   process.env.FAKE_GH_MODE === "pick-queued" ||
   process.env.FAKE_GH_MODE === "pick-history"
 ) {
   if (joined.includes("graphql")) {
-    success(process.env.FAKE_PULLS);
+    const cursor = args.find((argument) =>
+      argument.startsWith("endCursor=")
+    );
+    const page =
+      cursor === "endCursor=Y3Vyc29yLTE="
+        ? process.env.FAKE_PULLS_NEXT
+        : cursor === "endCursor=Y3Vyc29yLTI="
+          ? process.env.FAKE_PULLS_LAST
+          : cursor === "endCursor=Y3Vyc29yLTM="
+            ? process.env.FAKE_PULLS_EXTRA
+            : process.env.FAKE_PULLS;
+    success(page);
   } else if (joined.includes("collaborators/owner/permission")) {
     success("admin");
   } else if (joined.includes("actions/workflows/land.yml/runs?")) {
@@ -308,6 +320,7 @@ type Scenario =
   | "pick"
   | "pick-zero"
   | "pick-batch"
+  | "pick-paginated"
   | "pick-empty-history"
   | "pick-queued"
   | "pick-invalidated-last-queue"
@@ -333,13 +346,22 @@ const hasQueuedComment = (mode: Scenario, index: number): boolean =>
   mode === "pick-history" ||
   (mode === "pick-invalidated-last-queue" && index === 0);
 
-const pullResponse = (mode: Scenario, now: string): string =>
-  JSON.stringify([
-    {
-      data: {
-        search: {
-          pageInfo: { hasNextPage: false, endCursor: null },
-          nodes: Array.from({ length: 10 }, (_, index) => ({
+const pullResponse = (mode: Scenario, now: string, pageNumber = 0): string => {
+  const hasNextPage = mode === "pick-paginated" && pageNumber < 3;
+  const cursors = ["Y3Vyc29yLTE=", "Y3Vyc29yLTI=", "Y3Vyc29yLTM="];
+  const start = pageNumber * 10;
+  const count = pageNumber === 0 ? 10 : 1;
+  const updatedAt =
+    mode === "pick-paginated" && pageNumber >= 2 ? "2026-12-01T00:00:00Z" : now;
+  return JSON.stringify({
+    data: {
+      repository: {
+        pullRequests: {
+          pageInfo: {
+            endCursor: hasNextPage ? (cursors[pageNumber] ?? null) : null,
+            hasNextPage,
+          },
+          nodes: Array.from({ length: count }, (_, index) => ({
             __typename: "PullRequest",
             baseRefName: "main",
             comments: {
@@ -350,7 +372,7 @@ const pullResponse = (mode: Scenario, now: string): string =>
                       authorAssociation: "OWNER",
                       body: `Queued to land at ${HEAD}.`,
                       createdAt: now,
-                      databaseId: index + 1,
+                      databaseId: start + index + 1,
                       updatedAt: now,
                     },
                   ]
@@ -359,15 +381,16 @@ const pullResponse = (mode: Scenario, now: string): string =>
             },
             headRefOid: HEAD,
             isDraft: false,
-            number: index + 1,
+            number: start + index + 1,
             state: "OPEN",
             statusCheckRollup: { contexts: { nodes: [] } },
-            updatedAt: now,
+            updatedAt,
           })),
         },
       },
     },
-  ]);
+  });
+};
 
 const eventFor = (mode: Scenario): string => {
   if (mode === "pick-no-prs") {
@@ -522,6 +545,9 @@ const runLander = async (
     FAKE_RUNS: fakeRuns,
     FAKE_CHECK_RUNS: checkRunsFor(mode, pendingCheckRun, checkRuns),
     FAKE_PULLS: pulls,
+    FAKE_PULLS_NEXT: pullResponse(mode, now, 1),
+    FAKE_PULLS_LAST: pullResponse(mode, now, 2),
+    FAKE_PULLS_EXTRA: pullResponse(mode, now, 3),
     FAKE_HEAD: HEAD,
     FAKE_MERGE_SHA: MERGE_SHA,
     FAKE_MERGE_TREE: MERGE_TREE,
@@ -601,6 +627,7 @@ const scenarioSetups: readonly ScenarioSetup[] = [
   { name: "pick", step: "pick", mode: "pick" },
   { name: "pick-zero", step: "pick", mode: "pick-zero", remaining: "0" },
   { name: "pick-batch", step: "pick", mode: "pick-batch" },
+  { name: "pick-paginated", step: "pick", mode: "pick-paginated" },
   { name: "pick-empty-history", step: "pick", mode: "pick-empty-history" },
   { name: "pick-queued", step: "pick", mode: "pick-queued" },
   {
@@ -725,7 +752,12 @@ test("pick reads labelled pull requests and comments in one GraphQL call", () =>
   const [query] = calls;
   assert.ok(query !== undefined);
   assert.ok(query.includes("graphql"));
-  assert.match(query.join(" "), /label:land/u);
+  assert.ok(!query.includes("--paginate"));
+  assert.ok(!query.includes("--slurp"));
+  assert.match(query.join(" "), /labels: \["land"\]/u);
+  assert.match(query.join(" "), /repository\(owner: "owner", name: "repo"\)/u);
+  assert.match(query.join(" "), /states: OPEN/u);
+  assert.match(query.join(" "), /direction: DESC/u);
   assert.match(
     query.join(" "),
     /comments\(last: 100, orderBy: \{ field: UPDATED_AT, direction: ASC \}/u
@@ -743,6 +775,21 @@ test("pick reads labelled pull requests and comments in one GraphQL call", () =>
     ),
     true
   );
+});
+
+test("pick follows GraphQL cursors and stops when the old-window boundary is reached", () => {
+  const { directory, run } = scenario("pick-paginated");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  const graphql = calls.filter((args) => args.includes("graphql"));
+  assert.equal(graphql.length, 3);
+  assert.equal(graphql[1]?.includes("endCursor=Y3Vyc29yLTE="), true);
+  assert.equal(graphql[2]?.includes("endCursor=Y3Vyc29yLTI="), true);
+  assert.equal(calls.length, 4);
 });
 
 test("an unapproved queue scans recent runs once to retry deferred landing comments", () => {
@@ -844,7 +891,7 @@ test("pick uses GraphQL for discovery and rechecks queued pull requests before s
   assert.equal(calls.length, 33);
   const query = calls.find((args) => args.includes("graphql"));
   assert.ok(query !== undefined);
-  assert.match(query.join(" "), /label:land/u);
+  assert.match(query.join(" "), /labels: \["land"\]/u);
   assert.match(
     query.join(" "),
     /comments\(last: 100, orderBy: \{ field: UPDATED_AT, direction: ASC \}/u
