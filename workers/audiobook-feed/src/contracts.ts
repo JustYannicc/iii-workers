@@ -216,7 +216,7 @@ export const importBook = defineFunction({
 
 export const sync = defineFunction({
   description:
-    "Copies what is due now: books whose copy is under way, failed ones after an hour, and, when the copy setting is all, every book in the Audible library not in the feeds yet. What the schedule runs. Answers when every copy has started, not finished.",
+    "Copies what is due now: books whose copy is under way and failed ones after an hour, each only for the account and marketplace it was started for, and, when the copy setting is all, every book in the account's Audible library not yet copied for that account and marketplace. What the schedule runs. Answers when every copy has started, not finished.",
   error: Schema.Union([CallFailed, AudibleFailure]),
   id: "audiobook-feed::sync",
   // The person's copy setting is the standing yes for what it copies; an agent's call still

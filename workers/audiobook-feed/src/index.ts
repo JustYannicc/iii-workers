@@ -17,12 +17,12 @@ import {
   NEW_BOOKS_OBSERVER,
   onNewBookLive,
   removeBookLive,
-  syncLive,
 } from "./books.ts";
 import { onNewBook, sync } from "./contracts.ts";
 import { routes } from "./routes.ts";
 import { settings } from "./settings.ts";
 import { entries, SCOPE } from "./store.ts";
+import { syncLive } from "./sync.ts";
 
 const worker = layer({
   connections: manifest.connections,
