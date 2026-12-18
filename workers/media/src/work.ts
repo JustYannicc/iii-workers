@@ -174,12 +174,14 @@ const opened = (given: URL, strict = false) =>
     const host = yield* Host;
     const tools = yield* Tools;
     yield* stage("checking the address", 2);
-    yield* follow(given, host.allowPrivateAddresses && !strict);
+    // One rule for the worker's own check and for the guard every tool goes out through.
+    const allowPrivate = host.allowPrivateAddresses && !strict;
+    yield* follow(given, allowPrivate);
     const url = given;
     yield* stage("starting the media tools");
     const session = yield* step(
       "media tools",
-      tools.session,
+      tools.session(allowPrivate),
       () => "container started"
     );
     yield* stage("asking the site about it", 15);
@@ -400,9 +402,10 @@ export const fileTranscriptWork = (
       (got) => `${Math.round(got.size / 1024)} KB, ${got.contentType}`
     );
     yield* stage("starting the media tools");
+    // A stored file is copied in: nothing in this job has a site to reach.
     const session = yield* step(
       "media tools",
-      tools.session,
+      tools.session(false),
       () => "container started"
     );
     const seconds = Math.max(120, Math.ceil(stored.size / 10_000_000));
