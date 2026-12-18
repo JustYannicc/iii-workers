@@ -160,7 +160,7 @@ const syncSource = (
       history.url,
       history.adminKey
     );
-    const idKey = yield* resolveHistoryIdKey(instance.name, history);
+    const idKey = yield* resolveHistoryIdKey();
     const store = (yield* HistoryStore).withKey(idKey);
     const pricesUrl = yield* HistoryPricesUrl;
     const log = yield* EvlogLogger;

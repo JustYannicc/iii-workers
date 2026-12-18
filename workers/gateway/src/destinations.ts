@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { DestinationNotAllowed } from "./destination-error.ts";
+import { HistoryIdSecretName } from "./environment.ts";
 import type { Instance } from "./settings.ts";
 import { HttpOrigin } from "./usage/history-settings.ts";
 
@@ -62,7 +63,7 @@ export const destinationsCheckLayer = Layer.effectDiscard(
   })
 );
 
-type Destinations = ReadonlyMap<
+export type Destinations = ReadonlyMap<
   string,
   (typeof InstanceDestinations.Type)[string]
 >;
@@ -113,6 +114,14 @@ export const requireKeyDestination = (
 ) =>
   Effect.gen(function* checkDestination() {
     const allowed = (yield* AllowedDestinations).get(instance)?.[kind];
+    // The history id key is local: no destination is ever sent it, whatever the lists say.
+    const local = yield* HistoryIdSecretName;
+    if (local !== undefined && ref === `secret://${local}`) {
+      return yield* new DestinationNotAllowed({
+        instance,
+        field: kind === "management" ? "managementKey" : "history.adminKey",
+      });
+    }
     if (allowed === undefined || !matchesOrigin(url, allowed.origin)) {
       return yield* new DestinationNotAllowed({
         instance,

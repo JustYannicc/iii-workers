@@ -164,7 +164,8 @@ export const harness = (
     readonly history?: Partial<typeof historyDefaults & { timeZone: string }>;
     readonly historyCaFile?: string | undefined;
     readonly historyIdSecretName?: string | undefined;
-    readonly historyIdSecretAllowed?: boolean | undefined;
+    /** Wrongly list the history id secret among the keys the history destination may receive. */
+    readonly historyIdSecretListed?: boolean | undefined;
     readonly historyFile?: string;
     readonly pricesUrl?: string;
     readonly balanceRules?: readonly string[];
@@ -275,10 +276,10 @@ export const harness = (
                 origin: new URL(history.url).origin,
                 secrets: [
                   history.adminKey.slice("secret://".length),
-                  ...(options.historyIdSecretName === undefined ||
-                  options.historyIdSecretAllowed === false
-                    ? []
-                    : [options.historyIdSecretName]),
+                  ...(options.historyIdSecretName !== undefined &&
+                  options.historyIdSecretListed === true
+                    ? [options.historyIdSecretName]
+                    : []),
                 ],
               },
             },

@@ -30,14 +30,14 @@ Set `GATEWAY_INSTANCES` in the worker's environment to a JSON object keyed by in
     },
     "history": {
       "origin": "https://history.example.com",
-      "secrets": ["MANAGER_PLUS_ADMIN_KEY", "HISTORY_ID_HMAC_KEY"]
+      "secrets": ["MANAGER_PLUS_ADMIN_KEY"]
     },
     "trafficOrigin": "https://proxy.example.com"
   }
 }
 ```
 
-The gateway bundle targets Node.js 24. It loads built-in SQLite only when the history store starts. For usage history, set `GATEWAY_HISTORY_ID_SECRET` to the name of a secrets entry containing a random 32-byte key encoded as 64 hexadecimal characters. Add that name to `history.secrets` for every history instance that uses it; the gateway checks `GATEWAY_INSTANCES` before asking the secrets worker to resolve the value. Keep the key stable across restarts and restores so imports match retained rows. The older `GATEWAY_HISTORY_ID_KEY` environment variable still works when `GATEWAY_HISTORY_ID_SECRET` is unset; the secrets-backed value takes precedence when both are set. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes old refusal fingerprints. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
+The gateway bundle targets Node.js 24. It loads built-in SQLite only when the history store starts. For usage history, set `GATEWAY_HISTORY_ID_SECRET` to the name of a secrets entry containing a random 32-byte key encoded as 64 hexadecimal characters. The key never leaves the gateway, so list that name in no instance's `secrets` in `GATEWAY_INSTANCES`: the gateway refuses to resolve a history key that some destination may receive, and never sends it as a management or history key whatever the lists say. Give the secrets entry `gateway` as its only reader. Keep the key stable across restarts and restores so imports match retained rows. The older `GATEWAY_HISTORY_ID_KEY` environment variable still works when `GATEWAY_HISTORY_ID_SECRET` is unset; the secrets-backed value takes precedence when both are set. The worker keeps `history.sqlite` in `GATEWAY_DATA_DIR`, which defaults to `~/.local/share/iii-workers/gateway`. Move an existing file with the worker stopped. During the first sync, the gateway rekeys older rows and removes old refusal fingerprints. Set `GATEWAY_PRICES_URL` in the worker's environment to override the price catalogue at `https://models.dev/api.json`.
 
 The balancer always permits `gateway::balance::shares`. Set `GATEWAY_BALANCE_RULES` to a comma-separated list of additional function IDs the balancer may call.
 
