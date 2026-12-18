@@ -8,7 +8,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
-import { action, changes, consoleRuntime, events, query } from "iii-effect-ui";
+import { changes, consoleRuntime, events } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 import type { CallOptions, IIIWorker } from "iii-effect/client";
 
@@ -40,7 +40,7 @@ import {
   webContinueFn,
   webSignInFn,
 } from "../../src/contracts.ts";
-import { causeWords, GENERIC, SaidHere, wordsFor } from "./failure-words.ts";
+import { causeWords, GENERIC, inWords, SaidHere } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
 import { openSignIn, openWebSignIn, webSignInOf } from "./sign-in-tab.ts";
 import type {
@@ -89,13 +89,15 @@ const READ: CallOptions = { timeout: READ_TIMEOUT };
  */
 export const snapshot = consoleRuntime.atom((get) => {
   get(consoleRuntime.atom(changes(CHANGES)));
-  return Effect.all(
-    {
-      accounts: call(listAccounts, {}, READ),
-      clients: call(listClients, {}, READ),
-      services: call(listServices, {}, READ),
-    },
-    { concurrency: 3 }
+  return inWords(
+    Effect.all(
+      {
+        accounts: call(listAccounts, {}, READ),
+        clients: call(listClients, {}, READ),
+        services: call(listServices, {}, READ),
+      },
+      { concurrency: 3 }
+    )
   ).pipe(
     Effect.map(({ accounts, clients, services }): Snapshot => {
       const shown: Snapshot = {
@@ -112,36 +114,36 @@ export const snapshot = consoleRuntime.atom((get) => {
 
 /** What every installed worker needs to be connected, read when the page opens. */
 export const installed = consoleRuntime.atom(
-  call(listConnections, {}, READ).pipe(Effect.map(({ workers }) => workers))
+  inWords(call(listConnections, {}, READ)).pipe(
+    Effect.map(({ workers }) => workers)
+  )
+);
+
+const mcpClientsChanged = consoleRuntime.atom(
+  changes([mcpClientsCreate, mcpClientsRevoke])
 );
 
 /** The clients of iii's MCP door, read again whenever one is made or taken back. */
-export const mcpClients = query(mcpClientsShown, {}, [
-  mcpClientsCreate,
-  mcpClientsRevoke,
-]);
+export const mcpClients = consoleRuntime.atom((get) => {
+  get(mcpClientsChanged);
+  return inWords(call(mcpClientsShown, {}, READ));
+});
 
 /** Makes a client of the MCP door; its bearer goes straight to the secret store. */
-export const createMcpClient = action(mcpClientsCreate);
+export const createMcpClient = consoleRuntime.fn<
+  typeof mcpClientsCreate.input.Type
+>()((input) => inWords(call(mcpClientsCreate, input)));
 
 /** Takes a client of the MCP door back. */
-export const revokeMcpClient = action(mcpClientsRevoke);
+export const revokeMcpClient = consoleRuntime.fn<
+  typeof mcpClientsRevoke.input.Type
+>()((input) => inWords(call(mcpClientsRevoke, input)));
 
 /** Why a read failed, in connect's words or the page's own (failure-words.ts). */
 const failureText = <A, E extends Failure>(
   result: AsyncResult.AsyncResult<A, E>
 ): string | null =>
   AsyncResult.isFailure(result) ? causeWords(result.cause) : null;
-
-/**
- * A call's failure as the page may show it: connect's own words, the page's own, or the generic
- * sentence, never the text it arrived with. A defect is said the same way; an interruption stays one.
- */
-const inWords = <A, E extends Failure, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError((failure) => new SaidHere({ message: wordsFor(failure) })),
-    Effect.catchDefect(() => Effect.fail(new SaidHere({ message: GENERIC })))
-  );
 
 /** What the page shows: both lists once read (the last good read while one fails), and why the last read failed. */
 export interface Shown {
@@ -347,7 +349,10 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       const links: SignInLinks = {
         signIn: async (input) =>
           await Effect.runPromiseWith(engine)(
-            inWords(call(signIn, input, { timeout: SIGN_IN_TIMEOUT }))
+            inWords(
+              call(signIn, input, { timeout: SIGN_IN_TIMEOUT }),
+              suite.name
+            )
           ),
       };
       yield* Effect.tryPromise({
@@ -443,15 +448,13 @@ const forSuite = <A, E extends Failure, R>(
     if (had !== undefined) {
       registry.set(problems, rest);
     }
-    yield* write.pipe(
+    // A defect is said like any failure, generically; an interruption is left as one.
+    yield* inWords(write, suite.name).pipe(
       Effect.match({
-        onFailure: (failure) => {
+        onFailure: ({ message }) => {
           registry.set(problems, {
             ...registry.get(problems),
-            [suite.id]:
-              next === undefined
-                ? wordsFor(failure)
-                : `${wordsFor(failure)} ${next}`,
+            [suite.id]: next === undefined ? message : `${message} ${next}`,
           });
         },
         onSuccess: () => {
@@ -835,7 +838,7 @@ const IMPORT_TIMEOUT = "60 seconds";
  * renewed or sent. Its result is the atom's value, for the form to show.
  */
 export const checkImportHere = consoleRuntime.fn<ImportGiven>()((given) =>
-  inWords(call(checkImport, importInput(given), READ))
+  inWords(call(checkImport, importInput(given), READ), given.suite.name)
 );
 
 /**
@@ -853,7 +856,8 @@ export const importHere = consoleRuntime.fn<ImportGiven>()(
             ? importInput(given)
             : { ...importInput(given), labels: given.labels },
           { timeout: IMPORT_TIMEOUT }
-        )
+        ),
+        given.suite.name
       );
       registry.set(
         announcement,

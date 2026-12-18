@@ -11,6 +11,7 @@ import { test } from "vitest";
 
 import { ServiceRejected, UnknownService } from "../src/contracts.ts";
 import type { AccountEvent } from "../src/contracts.ts";
+import type { Saying } from "../src/said-spec.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import { GENERIC } from "../ui/src/failure-words.ts";
 import type { Opener, SignInTab } from "../ui/src/sign-in-tab.ts";
@@ -343,7 +344,7 @@ const writes = (answer: Answer) => {
 
 /**
  * Whether anything an atom of the registry holds is `needle` itself or, followed through objects,
- * arrays, maps and sets, a string holding it.
+ * arrays, maps, sets and errors' messages, a string holding it.
  */
 const registryReaches = (
   registry: ReturnType<ReturnType<typeof fakeConsole>["registry"]>,
@@ -376,6 +377,10 @@ const registryReaches = (
           : Object.values(value);
       for (const part of inside) {
         left.push(part);
+      }
+      // An Error's message is its own but not enumerable: read it too.
+      if (value instanceof Error) {
+        left.push(value.message);
       }
     }
   }
@@ -455,10 +460,9 @@ test("an app saved again from a holder already taken asks for the secret again a
   });
 });
 
-test("an app connect refuses keeps connect's sentence for the suite", async () => {
+test("an app connect refuses keeps the page's sentence for connect's phrase", async () => {
   const refusal = new ServiceRejected({
-    reason:
-      "Zendesk's apps belong to one site: give the site this one was registered at",
+    reason: "a reason the page never reads",
     said: { args: { suite: "zendesk" }, id: "services.apps-one-site" },
   });
   const { console } = writes(() => {
@@ -473,8 +477,11 @@ test("an app connect refuses keeps connect's sentence for the suite", async () =
   await Effect.runPromise(
     AtomRegistry.getResult(registry, saveApp, { suspendOnWaiting: true })
   );
-  // connect's phrase, as connect rendered it: the reason alone, without the class's prefix.
-  assert.deepEqual(registry.get(problems), { zendesk: refusal.reason });
+  // The page's own sentence for the phrase's id, named from the suite's row; the reason is not read.
+  assert.deepEqual(registry.get(problems), {
+    zendesk:
+      "Zendesk's apps belong to one site: give the site this one was registered at.",
+  });
 });
 
 test("a key pasted on the page is handed to connect in one step, which names the account", async () => {
@@ -765,12 +772,12 @@ test("a refusal that echoes a pasted key shows the page's words, and the key is 
   );
 });
 
-test("a refusal connect built from its phrase is shown in connect's words", async () => {
+test("a refusal connect built from its phrase is shown in the page's sentence for it", async () => {
   const { console } = writes((functionId) => {
     throw typedFailure(functionId, {
       _tag: "SignInFailed",
       kind: "key",
-      reason: "Notes refused the key (HTTP 401). Check it was copied whole.",
+      reason: "a reason the page never reads",
       said: {
         args: { service: "notes" },
         id: "keys.refused-401",
@@ -791,4 +798,135 @@ test("a refusal connect built from its phrase is shown in connect's words", asyn
     notes:
       "Notes refused the key (HTTP 401). Check it was copied whole. To try again, paste the key again.",
   });
+});
+
+/** A key link connect refuses with `failure`, as the page sees it: its problem and its registry. */
+/** A failure of connect's as it travels: what the page receives, planted values and all. */
+interface Travelled {
+  readonly _tag: string;
+  readonly kind?: string;
+  readonly reason?: string;
+  readonly said?: Saying;
+  readonly service?: string;
+}
+
+const refusedLink = async (failure: Travelled) => {
+  const { console } = writes((functionId) => {
+    throw typedFailure(functionId, failure);
+  });
+  const registry = console.registry();
+  registry.set(linkKeyHere, {
+    key: pastedOnce("k-notes"),
+    service: "notes",
+    suite: suite("notes"),
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  return { registry, said: registry.get(problems).notes };
+};
+
+const PASTE = "To try again, paste the key again.";
+
+test("a phrase connect knows, with a planted value in every string the failure carries, shows only the page's sentence", async () => {
+  const refusals: readonly {
+    readonly failure: Travelled;
+    readonly shown: string;
+  }[] = [
+    {
+      failure: {
+        _tag: "SignInFailed",
+        kind: "key",
+        reason: PLANTED,
+        said: {
+          args: { other: PLANTED, service: PLANTED },
+          id: "keys.refused-401",
+        },
+      },
+      shown: `Notes refused the key (HTTP 401). Check it was copied whole. ${PASTE}`,
+    },
+    {
+      failure: {
+        _tag: "SignInFailed",
+        kind: "key",
+        reason: PLANTED,
+        said: {
+          args: {
+            meant: {
+              args: { status: 503, why: PLANTED },
+              id: "keys.answered-server",
+            },
+            service: PLANTED,
+          },
+          id: "keys.check-answered",
+        },
+      },
+      shown: `Notes had trouble answering (HTTP 503). Try again later. This is the check, not necessarily your key. ${PASTE}`,
+    },
+    {
+      // A status that is not a whole number is not said.
+      failure: {
+        _tag: "SignInFailed",
+        kind: "key",
+        reason: PLANTED,
+        said: {
+          args: {
+            meant: { args: { status: PLANTED }, id: "keys.answered-other" },
+            service: "notes",
+          },
+          id: "keys.check-answered",
+        },
+      },
+      shown: `Notes did not answer as expected when connect asked whose the key is. This is the check, not necessarily your key. ${PASTE}`,
+    },
+  ];
+  await Promise.all(
+    refusals.map(async ({ failure, shown: expected }) => {
+      const { registry, said } = await refusedLink(failure);
+      assert.equal(said, expected);
+      assert.ok(!registryReaches(registry, PLANTED), "an atom holds it");
+    })
+  );
+});
+
+test("a phrase the page has no sentence for, or a failure that only looks like one, shows the generic sentence", async () => {
+  const failures: readonly Travelled[] = [
+    {
+      _tag: "SignInFailed",
+      kind: "key",
+      reason: PLANTED,
+      said: { args: {}, id: "keys.not-a-phrase" },
+    },
+    // A phrase of connect's that the page's calls never fail with.
+    {
+      _tag: "SignInFailed",
+      kind: "key",
+      reason: PLANTED,
+      said: { args: {}, id: "said.generic" },
+    },
+  ];
+  await Promise.all(
+    failures.map(async (failure) => {
+      const { registry, said } = await refusedLink(failure);
+      assert.equal(said, `${GENERIC} ${PASTE}`);
+      assert.ok(!registryReaches(registry, PLANTED), "an atom holds it");
+    })
+  );
+});
+
+test("a read that fails with a planted value keeps none of it, in what is shown or in any atom", async () => {
+  const console = fakeConsole((functionId, payload) => {
+    if (functionId !== "connect::clients::list") {
+      return connect()(functionId, payload);
+    }
+    // The console's client rejects with text that quotes the planted value.
+    throw new Error(`connect::clients::list failed: ${PLANTED}`);
+  });
+  const registry = console.registry();
+  registry.mount(shown);
+  await Effect.runPromise(
+    Effect.flip(AtomRegistry.getResult(registry, snapshot))
+  );
+  assert.equal(registry.get(shown).error, GENERIC);
+  assert.ok(!registryReaches(registry, PLANTED), "an atom holds it");
 });

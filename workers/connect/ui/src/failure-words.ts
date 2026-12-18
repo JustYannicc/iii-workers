@@ -1,24 +1,292 @@
-// What the page says when something it asked of connect did not go through: only connect's own
-// words, never the text a failure arrived with. A failure connect built carries the phrase it said
-// (`said`) beside the sentence rendered from it (`reason`), and only then is that sentence shown.
-// connect's few failures without a phrase get the page's own fixed sentence, and anything else (a
-// call that failed in the console's client, an engine's refusal, a failure of an unknown tag)
-// one generic sentence: their text can echo what the call carried, a pasted key included.
+// What the page says when something it asked of connect did not go through: only sentences written
+// here, never a string that travelled with the failure. A failure connect built carries the id of
+// the phrase it said (`said.id`); the page looks that id up in its own small table below and says
+// its own sentence for it, filling in only what the page itself holds (the name on the suite's
+// row) and, where a sentence has one, an HTTP status that decodes as a whole number. Nothing else
+// of the failure is read: not its `reason`, not its other fields, not the text arguments of its
+// phrase. An id not in the table, a failure without a phrase, a call that failed in the console's
+// client, an engine's refusal or a defect is said in one generic sentence.
 import * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { SaidSpec } from "../../src/said-spec.ts";
+import type { Saying } from "../../src/said-spec.ts";
 
 /** A sentence the page itself says, as a failure: shown as it is. */
 export class SaidHere extends Data.TaggedError("SaidHere")<{
   readonly message: string;
 }> {}
 
-/** What any failure that is none of connect's, or carries no words of its own, is said as. */
+/** What any failure the page has no sentence of its own for is said as. */
 export const GENERIC =
   "It did not go through, for a reason connect cannot repeat here. Try again.";
+
+const Status = Schema.Int;
+const statusOf = (said: Saying | undefined): number | undefined =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Status)(said?.args.status));
+const isSaying = Schema.is(SaidSpec);
+const argSaying = (said: Saying, name: string): Saying | undefined => {
+  const arg = said.args[name];
+  return isSaying(arg) ? arg : undefined;
+};
+
+/** What a key check's answer meant (keys.check-answered's `meant`), in the page's words. */
+const checkMeant = (meant: Saying | undefined): string => {
+  const status = statusOf(meant);
+  switch (meant?.id ?? "") {
+    case "keys.answered-200": {
+      return "answered, but not with whose the key is";
+    }
+    case "keys.answered-402": {
+      return "wants a payment for this key first (HTTP 402)";
+    }
+    case "keys.answered-403": {
+      return "does not let this key ask whose it is (HTTP 403)";
+    }
+    case "keys.answered-404": {
+      return "has nothing where connect asks whose the key is (HTTP 404)";
+    }
+    case "keys.answered-429": {
+      return "is too busy to answer now (HTTP 429). Try again in a minute";
+    }
+    case "keys.answered-server": {
+      return status === undefined
+        ? "had trouble answering. Try again later"
+        : `had trouble answering (HTTP ${status}). Try again later`;
+    }
+    case "keys.answered-other": {
+      return status === undefined
+        ? "did not answer as expected when connect asked whose the key is"
+        : `answered HTTP ${status} when connect asked whose the key is`;
+    }
+    default: {
+      return "did not answer as expected when connect asked whose the key is";
+    }
+  }
+};
+
+// The page's sentence for each phrase the functions it calls can fail with: keep-secret and
+// clients::set, link-new-key and link, inputs set and remove, rename, label, remove, set-default,
+// import and import-check, sign-in, and the MCP door's clients. Kept here, small, rather than
+// connect's whole phrase table, which the page's bundle does not carry.
+
+/** The page's sentence for each phrase that needs nothing of the failure. */
+const PLAIN = new Map<string, string>([
+  // A key given on the page (link-new-key, link).
+  [
+    "keys.not-found",
+    "connect could not find this key in the secret store. Paste it again.",
+  ],
+  ["keys.unreadable", "connect could not read this key."],
+  ["keys.user-colon", "A user cannot hold a colon."],
+  ["keys.client-secret", "This is an OAuth app's client secret, not a key."],
+  [
+    "keys.linked-elsewhere",
+    "This key is already linked to another account. Remove that account first to use the key here.",
+  ],
+  ["keys.is-sign-in", "This is where connect keeps a sign-in, not a key."],
+  [
+    "keys.shared",
+    "This key is not given to connect alone. Paste it here instead.",
+  ],
+  [
+    "keys.wrong-person",
+    "This account is another person's, not the one this key is for.",
+  ],
+  [
+    "keys.meanwhile",
+    "This account was connected or changed while the key was checked. Look at it, then try again.",
+  ],
+  ["keys.not-kept", "The key could not be kept. Try again in a moment."],
+  [
+    "keys.store-refused",
+    "The key could not be kept in the secret store. Try again in a moment.",
+  ],
+  [
+    "key-bindings.nowhere",
+    "connect has no record that this key was given here, so it sends it nowhere. Paste the key again.",
+  ],
+  // An OAuth app given on the page (keep-secret, clients::set).
+  [
+    "client-secrets.kept-for-else",
+    "That secret was kept for something else. Give the client secret again.",
+  ],
+  ["client-secrets.is-key", "That secret is a key, not a client secret."],
+  [
+    "client-secrets.use-field",
+    "Give the client secret in its field on this page.",
+  ],
+  [
+    "services.client-secret-is-sign-in",
+    "That secret is a sign-in, not a client secret.",
+  ],
+  [
+    "services.not-kept",
+    "The client secret could not be kept. Try again in a moment.",
+  ],
+  // An account's inputs (inputs::set, inputs::remove).
+  [
+    "input-functions.store-silent",
+    "The secret store did not answer. Try again in a moment.",
+  ],
+  ["input-functions.not-kept", "The file could not be kept. Give it again."],
+  ["input-functions.file-needed", "This input is a file: choose one."],
+  ["input-functions.given-on-page", "Give this input in its field here."],
+  ["input-functions.not-alone", "That secret is not given to connect alone."],
+  [
+    "functions.not-removed",
+    "It could not be removed: its session could not be deleted. Remove it again.",
+  ],
+  // An account brought in (import, import-check).
+  [
+    "importer.not-export",
+    "This is not an export: name it IMPORT_ and something, a secret made for this import.",
+  ],
+  [
+    "importer.shared",
+    "This export is not given to connect alone: keep it in the secret store with connect as its only reader.",
+  ],
+  [
+    "importer.store-silent",
+    "connect could not read the export: the secret store did not answer.",
+  ],
+  ["importer.not-found", "The export is not in the secret store."],
+  [
+    "importer.renewed-not-kept",
+    "The sign-in was renewed, but its new refresh token could not be kept; it has to be signed in again.",
+  ],
+  [
+    "importer.parked",
+    "The renewed sign-in is kept beside the export, under its name followed by _RENEWED: bring it in from there.",
+  ],
+  [
+    "importer.other-site",
+    "This account is connected to another address now. Give this one a name of its own.",
+  ],
+  [
+    "importer.wrong-person",
+    "This account is another person's, not the one this sign-in is for.",
+  ],
+  [
+    "importer.not-saved",
+    "The sign-in could not be saved here; the export still holds it, so bring it in again.",
+  ],
+  // The MCP door's clients.
+  [
+    "mcp-clients.store-refused",
+    "The secret store did not take the agent's key; nothing was made.",
+  ],
+]);
+
+/** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
+const NAMED = new Map<string, (name: string, said: Saying) => string>([
+  [
+    "keys.unreachable",
+    (name) =>
+      `${name} could not be reached to ask whose the key is. Try again in a moment.`,
+  ],
+  [
+    "keys.withheld",
+    (name) =>
+      `${name} said who the key is for in a form connect will not keep. Try once more.`,
+  ],
+  [
+    "keys.refused-401",
+    (name) => `${name} refused the key (HTTP 401). Check it was copied whole.`,
+  ],
+  [
+    "keys.check-answered",
+    (name, said) =>
+      `${name} ${checkMeant(argSaying(said, "meant"))}. This is the check, not necessarily your key.`,
+  ],
+  [
+    "keys.takes-client",
+    (name) => `${name} takes an OAuth app's client, not a key alone.`,
+  ],
+  [
+    "keys.takes-user",
+    (name) => `${name} takes the key with a user, such as the account's email.`,
+  ],
+  ["keys.no-such-field", (name) => `${name} asks for no field of that name.`],
+  [
+    "keys.field-empty",
+    (name) => `Give every field ${name} asks for beside the key; one is empty.`,
+  ],
+  [
+    "keys.already-linked",
+    (name) => `This key is already linked as another account of ${name}.`,
+  ],
+  [
+    "keys.signs-in",
+    (name) => `${name} is connected by signing in, not with a key.`,
+  ],
+  ["sites.say-which", (name) => `Say which ${name} site to connect.`],
+  ["sites.not-a-site", (name) => `That is not a ${name} site.`],
+  [
+    "sites.kept-elsewhere",
+    (name) =>
+      `This account is connected to another ${name} site. Give an account for another site a name of its own.`,
+  ],
+  [
+    "services.apps-one-site",
+    (name) =>
+      `${name}'s apps belong to one site: give the site this one was registered at.`,
+  ],
+  ["services.takes-key", (name) => `${name} takes a key; it has no OAuth app.`],
+  ["services.no-services", (name) => `${name} has no services.`],
+  [
+    "input-functions.not-declared",
+    (name) => `${name} asks for no input of that name.`,
+  ],
+  // An account's menu (rename, remove).
+  [
+    "functions.inputs-not-moved",
+    (name) =>
+      `${name}'s inputs could not be moved to the new name; it keeps the old one.`,
+  ],
+  [
+    "functions.rename-web",
+    (name) =>
+      `${name} is signed in by web-sessions under this name: remove it and connect it again under the new one.`,
+  ],
+  [
+    "importer.no-longer-accepted",
+    (name) =>
+      `${name} no longer accepts that sign-in; it has to be signed in again.`,
+  ],
+  [
+    "importer.unreachable",
+    (name) =>
+      `${name} could not be reached to check the sign-in. Try again in a moment.`,
+  ],
+  [
+    "importer.no-new-token",
+    (name) =>
+      `${name} renewed the sign-in without a new refresh token, and the one it replaced is spent.`,
+  ],
+  [
+    "importer.takes-key",
+    (name) => `${name} is connected with a key, not a sign-in.`,
+  ],
+  [
+    "importer.set-app",
+    (name) => `Give ${name} the OAuth app this sign-in was issued to first.`,
+  ],
+  [
+    "importer.nothing-granted",
+    (name) =>
+      `That sign-in was not granted what any ${name} service here needs.`,
+  ],
+  ["importer.no-identity", (name) => `${name} would not say who signed in.`],
+  [
+    "importer.already-connected",
+    (name) =>
+      `Whoever this sign-in is for is already connected as another account of ${name}.`,
+  ],
+]);
 
 /** connect's failures that carry no phrase, each said in the page's own words. */
 const WITHOUT_PHRASE = new Map<string, string>([
@@ -33,29 +301,58 @@ const WITHOUT_PHRASE = new Map<string, string>([
   ],
 ]);
 
-const isConnects = Schema.is(
-  Schema.Struct({ reason: Schema.String, said: SaidSpec })
-);
+const carriesSaid = Schema.is(Schema.Struct({ said: SaidSpec }));
 
 /** A failure as a call answers it: one of connect's, the console's CallFailed, or the page's own. */
 export interface Failure {
   readonly _tag: string;
 }
 
-/** A failure, in words the page may show: connect's own, the page's own, or the generic one. */
-export const wordsFor = (failure: Failure): string => {
+/**
+ * A failure, in words the page may show: the page's own sentence for connect's phrase or for a
+ * failure without one, or the generic sentence. `name` is the name on the suite's row the call was
+ * for; a read, for no suite, gives none, and a sentence that needs one is then the generic one.
+ */
+export const wordsFor = (failure: Failure, name?: string): string => {
   if (failure instanceof SaidHere) {
     return failure.message;
   }
-  if (isConnects(failure)) {
-    return failure.reason;
+  if (!carriesSaid(failure)) {
+    return WITHOUT_PHRASE.get(failure._tag) ?? GENERIC;
   }
-  return WITHOUT_PHRASE.get(failure._tag) ?? GENERIC;
+  const { said } = failure;
+  const plain = PLAIN.get(said.id);
+  if (plain !== undefined) {
+    return plain;
+  }
+  const named = NAMED.get(said.id);
+  return named === undefined || name === undefined
+    ? GENERIC
+    : named(name, said);
 };
 
 /** Why a call or a read failed, in words the page may show; a defect is said generically. */
-export const causeWords = <E extends Failure>(cause: Cause.Cause<E>): string =>
+export const causeWords = <E extends Failure>(
+  cause: Cause.Cause<E>,
+  name?: string
+): string =>
   Option.match(Cause.findErrorOption(cause), {
     onNone: () => GENERIC,
-    onSome: wordsFor,
+    onSome: (failure) => wordsFor(failure, name),
   });
+
+/**
+ * A call's failure as the page may show and keep it: the page's own sentence (the tables above),
+ * never anything that travelled with the failure, so no atom holds that either. A defect is said
+ * the same way; an interruption stays one. `name` is the name on the suite's row it was for.
+ */
+export const inWords = <A, E extends Failure, R>(
+  effect: Effect.Effect<A, E, R>,
+  name?: string
+) =>
+  effect.pipe(
+    Effect.mapError(
+      (failure) => new SaidHere({ message: wordsFor(failure, name) })
+    ),
+    Effect.catchDefect(() => Effect.fail(new SaidHere({ message: GENERIC })))
+  );
