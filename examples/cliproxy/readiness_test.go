@@ -8,6 +8,32 @@ import (
 	"time"
 )
 
+func TestReadinessTicket(t *testing.T) {
+	f := setup(t)
+	ticket := strings.Repeat("b", 64)
+	check := func(want int, headers ...string) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/vault-ready", nil)
+		r.Header.Set("Authorization", "Bearer "+f.key)
+		for _, header := range headers {
+			r.Header.Add("X-Pool-Probe", header)
+		}
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		if w.Code != want || strings.Contains(w.Body.String(), ticket) {
+			t.Fatalf("unexpected readiness reply, status %d", w.Code)
+		}
+	}
+	check(200)
+	check(503, ticket) // A refused probe cannot fall back to an ordinary read.
+	f.store.mu.Lock()
+	f.store.wantProbe = ticket
+	f.store.mu.Unlock()
+	check(503)
+	check(503, ticket, ticket)
+	check(200, ticket)
+}
+
 func TestReadiness(t *testing.T) {
 	f := setup(t)
 	ctx := t.Context()

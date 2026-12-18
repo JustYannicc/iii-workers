@@ -57,13 +57,14 @@ type store struct {
 	failAt     int
 	writes     int
 	operations []string
+	wantProbe  string
 }
 
 func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var in map[string]string
-	if json.NewDecoder(r.Body).Decode(&in) != nil || s.denied || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) {
+	if json.NewDecoder(r.Body).Decode(&in) != nil || s.denied || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) || r.Header.Get("X-Pool-Probe") != s.wantProbe {
 		w.WriteHeader(403)
 		return
 	}
@@ -383,6 +384,9 @@ func TestRefresh(t *testing.T) {
 			restarted := &slot{account: a.account, vault: a.vault, transport: a.transport}
 			if restarted.probe(t.Context()).Connected || f.grants.Load() != 3 {
 				t.Fatal("retried uncertain exchange")
+			}
+			if _, err := restarted.start(t.Context(), session); err == nil || restarted.pending != nil {
+				t.Fatal("offered sign-in over an unresolved refresh claim")
 			}
 			f.store.mu.Lock()
 			defer f.store.mu.Unlock()

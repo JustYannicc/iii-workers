@@ -14,8 +14,8 @@ import (
 )
 
 // The gateway knows only encrypted envelopes and a fixed list of slots.
-// A claim replaces the old refresh grant BEFORE any provider request. Losing
-// the answer or restarting with a claim in the vault requires a new sign-in.
+// A claim replaces the old refresh grant BEFORE any provider request.
+// An unresolved claim requires operator reconciliation before a new sign-in.
 type vault struct {
 	client *http.Client
 	key    string
