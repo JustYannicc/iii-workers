@@ -199,6 +199,24 @@ const nextAnnouncement = (
 });
 
 /**
+ * Who an account is, as its row shows it (its identity's name), from the lists the page last read;
+ * undefined when the page has not read that account yet or it has no name.
+ */
+const whoIn = (
+  read: AsyncResult.AsyncResult<Snapshot, unknown>,
+  suite: string,
+  account: string
+): string | undefined => {
+  if (!AsyncResult.isSuccess(read)) {
+    return undefined;
+  }
+  const name = read.value.accounts
+    .find((each) => each.service === suite && each.account === account)
+    ?.identity.name.trim();
+  return name === undefined || name === "" ? undefined : name;
+};
+
+/**
  * Connect's account events, each handed to the waits, for as long as the waits are shown. The
  * stream is folded here rather than held in an atom, which keeps only the last of a burst.
  */
@@ -206,7 +224,13 @@ const accountEvents = consoleRuntime.atom((get) =>
   events(accountChanged).pipe(
     Stream.runForEach((event) =>
       Effect.sync(() => {
-        get.set(waitState, { event, type: "event" });
+        const who = whoIn(get.once(snapshot), event.service, event.account);
+        get.set(
+          waitState,
+          who === undefined
+            ? { event, type: "event" }
+            : { event, type: "event", who }
+        );
       })
     )
   )
@@ -298,9 +322,10 @@ const signInInPanel = (
           });
         },
         onSuccess: ({ account, state }) => {
+          const who = whoIn(registry.get(snapshot), suite.id, account);
           const said =
             state === "connected"
-              ? `${suite.name}: ${account} is connected.`
+              ? `${who === undefined ? suite.name : `${suite.name}: ${who}`} is connected.`
               : `The ${suite.name} sign-in opened in the Browser panel. Sign in there, then press Continue here.`;
           registry.set(
             waitState,

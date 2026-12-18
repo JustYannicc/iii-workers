@@ -62,21 +62,28 @@ export const inBrowserWaiting = (
     each.suite === suite ? { ...each, account, inBrowser: { service } } : each
   );
 
-/** What an event ends, and the sentence to announce for each wait it ends. */
+/**
+ * What an event ends, and the sentence to announce for each wait it ends. The sentence names the
+ * account by `who`, as its row shows it (an email, a login), or only the suite when the page does
+ * not know who it is yet; never connect's name for the account, and nothing the event says in words.
+ */
 export const settle = (
   waiting: readonly Waiting[],
-  event: AccountEvent
+  event: AccountEvent,
+  who?: string
 ): {
   readonly left: readonly Waiting[];
   readonly done: readonly string[];
 } => {
   const over = waiting.filter((each) => matches(each, event));
+  const named = who === undefined || who.trim() === "" ? undefined : who;
   return {
-    done: over.map((each) =>
-      event.status === "connected"
-        ? `${each.name}: ${event.account} is connected.`
-        : `${each.name}: ${event.account} still needs a sign-in. ${event.message}`
-    ),
+    done: over.map((each) => {
+      const whom = named === undefined ? each.name : `${each.name}: ${named}`;
+      return event.status === "connected"
+        ? `${whom} is connected.`
+        : `${whom} still needs a sign-in.`;
+    }),
     left: waiting.filter((each) => !over.includes(each)),
   };
 };
@@ -97,7 +104,12 @@ export type WaitAction =
       readonly service: string;
     }
   | { readonly type: "stop"; readonly suite: string }
-  | { readonly type: "event"; readonly event: AccountEvent };
+  | {
+      readonly type: "event";
+      readonly event: AccountEvent;
+      /** Who the event's account is, as its row shows it, when the page knows. */
+      readonly who?: string;
+    };
 
 export const noWaits: WaitState = { said: null, waiting: [] };
 
@@ -128,7 +140,7 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
       return { ...state, waiting: stopWaiting(state.waiting, action.suite) };
     }
     case "event": {
-      const { done, left } = settle(state.waiting, action.event);
+      const { done, left } = settle(state.waiting, action.event, action.who);
       return done.length === 0
         ? state
         : {
