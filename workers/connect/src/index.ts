@@ -92,6 +92,11 @@ import {
 } from "./services.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
+import {
+  canSignInHereLive,
+  signInHereLive,
+  signInTabsLive,
+} from "./sign-in-here.ts";
 import { signInsLive } from "./sign-in.ts";
 import { rolesLive } from "./signed.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
@@ -211,6 +216,8 @@ const functions = serve(
   webSessionLive,
   webCanSignInLive,
   webSignInLive,
+  canSignInHereLive,
+  signInHereLive,
   webContinueLive,
   authGetTokenLive,
   mcpCallbackPageLive,
@@ -318,6 +325,7 @@ const services = amazonSignInsLive.pipe(
   Layer.provideMerge(deviceSignInsLive),
   Layer.provideMerge(pinSignInsLive),
   Layer.provideMerge(rolesLive),
+  Layer.provideMerge(signInTabsLive),
   Layer.provideMerge(signInsLive),
   Layer.provideMerge(selfFetchLayer),
   Layer.provideMerge(discoveryLive),

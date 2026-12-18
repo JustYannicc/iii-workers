@@ -32,6 +32,7 @@ import { pinSignInsLive } from "../src/pin-sign-in.ts";
 import { SelfFetch } from "../src/self-fetch.ts";
 import { defaults, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { signInTabsLayer } from "../src/sign-in-here.ts";
 import { SignIns, signInsLive } from "../src/sign-in.ts";
 import { rolesLive } from "../src/signed.ts";
 import { TokenStoreFailed } from "../src/token-store-failed.ts";
@@ -267,6 +268,7 @@ const makeLayer = (
     Layer.provideMerge(deviceSignInsLive),
     Layer.provideMerge(pinSignInsLive),
     Layer.provideMerge(rolesLive),
+    Layer.provideMerge(signInTabsLayer(0)),
     Layer.provideMerge(signInsLive),
     Layer.provideMerge(discoveryLive),
     Layer.provideMerge(credentialsLive),

@@ -7,7 +7,7 @@ import {
   accountsOf,
   confirmationOf,
   findService,
-  movedSince,
+  movedAmong,
   namedIn,
   onOf,
   publicAccount,
@@ -20,7 +20,6 @@ import {
   suitesOf,
   takesOf,
 } from "./accounts.ts";
-import type { AccountRecord, Move } from "./accounts.ts";
 import { startAmazonSignIn } from "./amazon-route.ts";
 import {
   mcpLoginComplete,
@@ -57,6 +56,7 @@ import { startPinSignIn } from "./pin-route.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
+import { SignInTabs } from "./sign-in-here.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite, placeOf } from "./sites.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
@@ -287,21 +287,6 @@ const webSignInPage = (
         "A private tab waits for you in iii's Browser app: sign in there and press Continue."
       );
 
-/** Every move of these services, as registered now, since the account was connected. */
-const movedAmong = Effect.fnUntraced(function* movedAmong(
-  ids: readonly string[],
-  record: AccountRecord
-) {
-  const moves: Move[] = [];
-  for (const id of new Set(ids)) {
-    const found = yield* services.get(id);
-    if (Option.isSome(found)) {
-      moves.push(...movedSince(found.value, record));
-    }
-  }
-  return moves;
-});
-
 /**
  * Starts mcp-client's sign-in to an MCP server and sends the browser there: only when mcp-client
  * itself answers, and only to the server's own origin or one its description declares.
@@ -502,6 +487,8 @@ export const callbackPageLive = implement(callbackPage, ({ query_params }) =>
     const finished = yield* (yield* SignIns)
       .finish(query_params)
       .pipe(Effect.result);
+    // A sign-in started in iii's browser ends here either way: its tab closes once this page shows.
+    yield* (yield* SignInTabs).release(query_params.state);
     if (finished._tag === "Failure") {
       // The reason is written for the person and may name them; the log gets the kind only.
       log.set({ connect: { refused: finished.failure.kind } });

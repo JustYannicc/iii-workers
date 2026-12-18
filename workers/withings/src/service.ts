@@ -22,6 +22,9 @@ export const service = defineService({
   auth: {
     authorization_endpoint:
       "https://account.withings.com/oauth2_user/authorize2",
+    // Withings documents no PKCE check for this token endpoint, so its sign-in opens in a new tab,
+    // never in iii's browser (developer.withings.com).
+    checks_pkce: false,
     client: { type: "operator" },
     issuer: "https://account.withings.com",
     // The old refresh token expires once the new access token is used.

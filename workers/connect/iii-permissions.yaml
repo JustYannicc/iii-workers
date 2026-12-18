@@ -56,6 +56,10 @@ rules:
   - "!connect::accounts::web-can-sign-in"
   - "!connect::accounts::web-sign-in"
   - "!connect::accounts::web-continue"
+  # A sign-in in iii's browser from the page: whether it can open there, and opening it. The
+  # page's own; each refuses every caller but connect and its page.
+  - "!connect::accounts::can-sign-in-here"
+  - "!connect::accounts::sign-in-here"
   # The MCP door's clients: made and taken back on the page, read by mcp-server alone.
   - "!connect::mcp-clients::*"
   - "!connect::accounts::label"

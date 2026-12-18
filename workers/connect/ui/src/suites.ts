@@ -181,6 +181,12 @@ export const webServiceOf = (suite: SuiteRow): string | undefined =>
     ? suite.connect.input.service
     : undefined;
 
+/** The service a suite's sign-in through a consent page starts with, when it has one. */
+export const signInServiceOf = (suite: SuiteRow): string | undefined =>
+  suite.takes === "sign_in" && suite.connect.kind === "sign-in"
+    ? suite.connect.input.service
+    : undefined;
+
 /** A writable copy of a read-only shape, filled one field at a time. */
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 

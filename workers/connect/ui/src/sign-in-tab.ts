@@ -5,10 +5,10 @@
 // private tab of iii's Browser app, which the console opens beside this page as a panel.
 import type { Host } from "@iii-dev/console-ui";
 
-import type { signIn, webSignInFn } from "../../src/contracts.ts";
+import type { signIn, signInHereFn, webSignInFn } from "../../src/contracts.ts";
 import { whyNotOpen } from "../../src/sign-in-link.ts";
 import { SaidHere } from "./failure-words.ts";
-import type { Action, SignInInput, SuiteRow } from "./suites.ts";
+import type { Action, Mutable, SignInInput, SuiteRow } from "./suites.ts";
 
 /** What opening a sign-in needs of connect: the link it makes for a sign-in (connect::accounts::sign-in). */
 export interface SignInLinks {
@@ -119,4 +119,57 @@ export const openWebSignIn = async (
     });
   }
   return started;
+};
+
+/** What connect::accounts::sign-in-here takes and answers. */
+export type SignInHereInput = typeof signInHereFn.input.Type;
+export type HereAnswer = typeof signInHereFn.output.Type;
+
+/** What a sign-in in iii's browser needs of connect (connect::accounts::sign-in-here). */
+export interface HereSignIns {
+  readonly signIn: (input: SignInHereInput) => Promise<HereAnswer>;
+}
+
+/**
+ * The sign-in in iii's browser a click starts: a sign-in (not a link to a page) of a suite whose
+ * consent page can open there, as the private tab or not, as the person chose. Undefined for any
+ * other click, which opens a tab of the person's own as before.
+ */
+export const signInHereOf = (
+  action: Action,
+  ready: boolean,
+  privateTab: boolean
+): SignInHereInput | undefined => {
+  if (!ready || action.kind !== "sign-in") {
+    return undefined;
+  }
+  const { account, service, site } = action.input;
+  const input: Mutable<SignInHereInput> = { service };
+  if (account !== undefined) {
+    input.account = account;
+  }
+  if (site !== undefined) {
+    input.site = site;
+  }
+  if (privateTab) {
+    input.private = true;
+  }
+  return input;
+};
+
+/**
+ * Starts a sign-in in iii's browser and opens its tab in the Browser panel beside this page. A
+ * console without panels opens nothing: the person finds the tab in the Browser app. Answers
+ * connect's answer, `elsewhere` included, for the caller to say why.
+ */
+export const openSignInHere = async (
+  input: SignInHereInput,
+  api: HereSignIns,
+  panels: Panels | undefined
+): Promise<HereAnswer> => {
+  const answer = await api.signIn(input);
+  if (answer.state === "opened") {
+    panels?.open({ context: { sessionId: answer.tab }, pageId: BROWSER_PAGE });
+  }
+  return answer;
 };

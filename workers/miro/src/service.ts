@@ -12,6 +12,9 @@ export const service = defineService({
     // Miro publishes no OAuth metadata and registers no apps by itself: whoever runs the engine
     // creates a Miro app once and gives it to connect (connect::clients::set).
     authorization_endpoint: "https://miro.com/oauth/authorize",
+    // Miro's OAuth guide does not mention PKCE, so its sign-in opens in a new tab, never in iii's
+    // browser (developers.miro.com/docs/getting-started-with-oauth).
+    checks_pkce: false,
     client: { type: "operator" },
     issuer: "https://miro.com",
     // With expiring tokens turned on for the app, each renewal hands out a new refresh token and

@@ -41,6 +41,8 @@ import {
   setDefaultAccount,
   setInput,
   signIn,
+  canSignInHereFn,
+  signInHereFn,
   webCanSignInFn,
   webContinueFn,
   webSignInFn,
@@ -50,19 +52,29 @@ import {
   GENERIC,
   inWords,
   NOT_CONNECTED,
+  notHereWords,
   notReadyWords,
   SaidHere,
+  signInExpired,
 } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
-import { openSignIn, openWebSignIn, webSignInOf } from "./sign-in-tab.ts";
+import {
+  openSignIn,
+  openSignInHere,
+  openWebSignIn,
+  signInHereOf,
+  webSignInOf,
+} from "./sign-in-tab.ts";
 import type {
+  HereSignIns,
   Opener,
   Panels,
+  SignInHereInput,
   SignInLinks,
   WebSignInInput,
   WebSignIns,
 } from "./sign-in-tab.ts";
-import { suitesOf, webServiceOf } from "./suites.ts";
+import { signInServiceOf, suitesOf, webServiceOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState } from "./waiting.ts";
@@ -279,6 +291,12 @@ export interface SignInStart {
   readonly action: Action;
   readonly browser?: Opener;
   readonly panels?: Panels;
+  /**
+   * The person's choice for a sign-in that can open in iii's browser (canSignInHere): there, in
+   * their own profile or a private tab. Left out, or where it cannot open there, it opens in a tab
+   * of the person's own browser as before.
+   */
+  readonly inBrowser?: { readonly private: boolean };
 }
 
 const NO_TAB =
@@ -349,6 +367,101 @@ const signInInPanel = (
     registry.refresh(snapshot);
   });
 
+/** Whether a suite's sign-in can open in iii's browser, as canSignInHere last answered. */
+const readyHere = (
+  answered: AsyncResult.AsyncResult<
+    ReadonlyMap<string, HereReadiness>,
+    unknown
+  >,
+  suite: string
+) =>
+  AsyncResult.isSuccess(answered) && answered.value.get(suite)?.ready === true;
+
+/**
+ * A sign-in in iii's browser: connect::accounts::sign-in-here starts it and answers the browser's
+ * tab, which opens in a panel beside this page; the row waits for the account's event as for any
+ * sign-in. A sign-in that runs out first ends the wait and says so. One that cannot open there
+ * says why, for the person to open it in a new tab instead.
+ */
+const signInHerePanel = (
+  suite: SuiteRow,
+  input: SignInHereInput,
+  panels: Panels | undefined
+) =>
+  Effect.gen(function* signInHere() {
+    const registry = yield* AtomRegistry;
+    // openSignInHere (sign-in-tab.ts) is promise-shaped, tested on its own; its call to connect
+    // runs here, on this atom's engine.
+    const engine = yield* Effect.context<IIIWorker>();
+    const api: HereSignIns = {
+      signIn: async (given) =>
+        await Effect.runPromiseWith(engine)(
+          inWords(
+            call(signInHereFn, given, { timeout: SIGN_IN_TIMEOUT }),
+            suite.name
+          )
+        ),
+    };
+    const answer = yield* Effect.tryPromise({
+      catch: (error) => (error instanceof SaidHere ? error.message : GENERIC),
+      try: async () => await openSignInHere(input, api, panels),
+    }).pipe(Effect.result);
+    const refused = (message: string) => {
+      registry.set(waitState, { suite: suite.id, type: "stop" });
+      registry.set(problems, {
+        ...registry.get(problems),
+        [suite.id]: message,
+      });
+    };
+    if (answer._tag === "Failure") {
+      refused(answer.failure);
+      return Option.none<{
+        readonly account: string;
+        readonly until: number;
+      }>();
+    }
+    if (answer.success.state === "elsewhere") {
+      refused(notHereWords(answer.success.why) ?? GENERIC);
+      return Option.none<{
+        readonly account: string;
+        readonly until: number;
+      }>();
+    }
+    const { account, expires_at: expiresAt } = answer.success;
+    registry.set(waitState, { account, suite: suite.id, type: "name" });
+    registry.set(
+      announcement,
+      nextAnnouncement(
+        registry.get(announcement),
+        `The ${suite.name} sign-in opened in the Browser panel. Sign in there; this row updates when you are done.`
+      )
+    );
+    return Option.some({ account, until: Date.parse(expiresAt) });
+  });
+
+/**
+ * After a sign-in in iii's browser runs out: when its wait is still open (no event ended it),
+ * connect has forgotten the sign-in and the browser closed its tab, so the row says it expired.
+ */
+const expireAfter = (suite: SuiteRow, account: string, until: number) =>
+  Effect.gen(function* expire() {
+    const registry = yield* AtomRegistry;
+    yield* Effect.sleep(Math.max(0, until - Date.now()));
+    const still = registry
+      .get(waitState)
+      .waiting.some(
+        (each) => each.suite === suite.id && each.account === account
+      );
+    if (!still) {
+      return;
+    }
+    registry.set(waitState, { suite: suite.id, type: "stop" });
+    registry.set(problems, {
+      ...registry.get(problems),
+      [suite.id]: signInExpired(suite.name),
+    });
+  });
+
 /**
  * Opens a sign-in in a tab of its own: waiting from the click on (so an event that comes before
  * the tab is on its way counts), connect::accounts::sign-in called through its contract when the
@@ -356,7 +469,7 @@ const signInInPanel = (
  * while its sign-in opens does nothing; sign-ins of different suites run side by side.
  */
 export const startSignIn = consoleRuntime.fn<SignInStart>()(
-  ({ action: clicked, browser, panels, suite }) =>
+  ({ action: clicked, browser, inBrowser, panels, suite }) =>
     Effect.gen(function* signInTab() {
       const registry = yield* AtomRegistry;
       if (registry.get(opening).includes(suite.id)) {
@@ -380,6 +493,26 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       const web = webSignInOf(suite, clicked);
       if (web !== undefined) {
         yield* signInInPanel(suite, web, panels).pipe(Effect.ensuring(done));
+        return;
+      }
+      const here = signInHereOf(
+        clicked,
+        inBrowser !== undefined &&
+          readyHere(registry.get(canSignInHere), suite.id),
+        inBrowser?.private === true
+      );
+      if (here !== undefined) {
+        const opened = yield* signInHerePanel(suite, here, panels).pipe(
+          Effect.ensuring(done)
+        );
+        if (Option.isSome(opened)) {
+          // Waits on its own, so the click is done once the tab opened.
+          yield* expireAfter(
+            suite,
+            opened.value.account,
+            opened.value.until
+          ).pipe(Effect.forkDetach);
+        }
         return;
       }
       // openSignIn (sign-in-tab.ts) is the page's pure, promise-shaped sign-in flow, tested on its
@@ -464,6 +597,46 @@ export const cannotStart = consoleRuntime.atom((get) =>
       { concurrency: 4 }
     );
     return new Map<string, string>(answers.flat());
+  })
+);
+
+/** Whether a suite's sign-in can open in iii's browser, and if not why, in the page's words. */
+export interface HereReadiness {
+  readonly ready: boolean;
+  /** Why not, for a sign-in that would otherwise have opened there; none for `not_oauth`. */
+  readonly why?: string;
+}
+
+/**
+ * Whether each suite's sign-in through a consent page can open in iii's browser, by suite
+ * (connect::accounts::can-sign-in-here), asked again whenever the lists are read. Asked before
+ * the click, so a click that cannot opens a tab of the person's own at once, as the browser
+ * requires. A suite whose answer did not come is left out: its sign-in opens in a new tab.
+ */
+export const canSignInHere = consoleRuntime.atom((get) =>
+  Effect.gen(function* hereReadiness() {
+    const { accounts, clients, services } = yield* get.result(snapshot);
+    const asked = suitesOf(services, accounts, clients).flatMap((suite) => {
+      const service = signInServiceOf(suite);
+      return service === undefined ? [] : [{ service, suite: suite.id }];
+    });
+    const answers = yield* Effect.all(
+      asked.map(({ service, suite }) =>
+        call(canSignInHereFn, { service }, READ).pipe(
+          // The page's own sentence for connect's code, never the reason that came with it.
+          Effect.map(({ ready, why }): readonly [string, HereReadiness][] => {
+            const words = ready ? undefined : notHereWords(why);
+            return [
+              [suite, words === undefined ? { ready } : { ready, why: words }],
+            ];
+          }),
+          // Not known is not here: the sign-in opens in a new tab as it always did.
+          Effect.orElseSucceed((): readonly [string, HereReadiness][] => [])
+        )
+      ),
+      { concurrency: 4 }
+    );
+    return new Map<string, HereReadiness>(answers.flat());
   })
 );
 

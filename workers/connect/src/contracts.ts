@@ -123,6 +123,12 @@ const OAuth2 = Schema.Struct({
         "Extra parameters for the service's consent page, for a service that needs them: Google only returns a refresh token with access_type=offline and prompt=consent.",
     })
   ),
+  checks_pkce: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "false when the service's documentation does not say it checks the PKCE verifier connect sends with every sign-in. Its sign-in then opens in a new tab, never in iii's browser, which would otherwise hold a code that works without the verifier.",
+    })
+  ),
   client: OAuthClient,
   issuer: Schema.String.annotate({
     description:
@@ -1926,6 +1932,99 @@ export const webContinueFn = defineFunction({
       description: "False when no sign-in of that account was waiting.",
     }),
   }),
+  visibility: ["app"],
+});
+
+/**
+ * Why a sign-in does not open in iii's browser, by code: the page then opens it in a new tab as
+ * before, and says why unless the code is `not_oauth`, which is no failure.
+ */
+export const NotHere = Schema.Literals([
+  "not_oauth",
+  "no_pkce",
+  "no_browser",
+  "not_allowed",
+  "moved",
+  "other",
+]).annotate({
+  description:
+    "not_oauth: the service does not sign in through a consent page that comes back to connect (a key, a code, a site's own pages); no_pkce: the service does not say it checks the PKCE verifier (its description's auth.checks_pkce is false); no_browser: iii's browser does not run; not_allowed: iii's browser refused the tab, as when its operator has not listed connect's path for it; moved: a service the sign-in asks for moved and the person confirms that on connect's own page; other: it cannot start here now.",
+});
+
+/**
+ * `connect::accounts::can-sign-in-here`: whether the Connections page can open a service's
+ * sign-in in iii's browser, asked before the click, so a click that cannot opens a tab at once.
+ */
+export const canSignInHereFn = defineFunction({
+  callers: "app",
+  description:
+    "Whether a service's sign-in can open in iii's browser from connect's page: it signs in through a consent page and iii's browser runs. If not, why, in connect's words. Changes nothing. For connect's own page.",
+  error: UnknownService,
+  id: "connect::accounts::can-sign-in-here",
+  input: Schema.Struct({ service: ServiceId }),
+  internal: true,
+  output: Schema.Struct({
+    ready: Schema.Boolean,
+    reason: Schema.optionalKey(
+      SaidReason.annotate({ description: "Why not, in connect's words." })
+    ),
+    why: Schema.optionalKey(NotHere),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
+/**
+ * `connect::accounts::sign-in-here`: the Connections page's sign-in in iii's browser. Connect
+ * starts the sign-in itself (its state and PKCE verifier stay in connect) and opens the vendor's
+ * consent page in a tab of iii's browser allowed back to connect's callback only; the callback
+ * finishes the sign-in and closes the tab. The page gets the tab and nothing of the sign-in.
+ */
+export const signInHereFn = defineFunction({
+  callers: "app",
+  description:
+    "Starts signing an account in from connect's page, with the service's consent page in a tab of iii's browser, which the page opens beside it: the person's own browser profile, so their sign-ins there work, or a private tab. Connect finishes the sign-in when the service sends the tab back and then closes it; past expires_at the sign-in is forgotten and the tab closes. For connect's own page.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::sign-in-here",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    private: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "A private tab, which shares no sign-in with the browser's profile: for signing in as another account of the service.",
+      })
+    ),
+    service: ServiceId,
+    site: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For a service whose address is each account's own: the new account's.",
+      })
+    ),
+  }),
+  internal: true,
+  // Starts the person's own sign-in in a tab of their own; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Union([
+    Schema.Struct({
+      account: AccountLabel,
+      expires_at: Schema.String.annotate({
+        description:
+          "When the sign-in runs out (ISO 8601): the tab closes then and the sign-in is forgotten.",
+      }),
+      state: Schema.Literal("opened"),
+      tab: Schema.String.annotate({
+        description: "iii's browser's tab, which the page opens.",
+      }),
+    }),
+    Schema.Struct({
+      reason: SaidReason.annotate({
+        description: "Why not here, in connect's words.",
+      }),
+      state: Schema.Literal("elsewhere"),
+      why: NotHere,
+    }),
+  ]),
   visibility: ["app"],
 });
 

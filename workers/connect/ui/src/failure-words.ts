@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { WebNotReady } from "../../src/contracts.ts";
+import type { NotHere, WebNotReady } from "../../src/contracts.ts";
 import { SaidSpec } from "../../src/said-spec.ts";
 import type { Saying } from "../../src/said-spec.ts";
 
@@ -340,6 +340,44 @@ export const notReadyWords = (why: typeof WebNotReady.Type | undefined) =>
  */
 export const NOT_CONNECTED =
   "iii's console is not connected. Try again once it is.";
+
+/**
+ * Why a sign-in does not open in iii's browser, in the page's words, from connect's code
+ * (connect::accounts::can-sign-in-here's and sign-in-here's `why`). `not_oauth` is no failure: the
+ * sign-in opens in a new tab as it always did, and nothing is said.
+ */
+const NOT_HERE = new Map<typeof NotHere.Type, string>([
+  [
+    "moved",
+    "A service this sign-in asks for has moved. It opens in a new tab, where you confirm the new address.",
+  ],
+  ["no_browser", "iii's browser is not running, so it opens in a new tab."],
+  [
+    "no_pkce",
+    "This service does not say it protects its sign-in code with PKCE, so it opens in a new tab.",
+  ],
+  [
+    "not_allowed",
+    "iii's browser did not open it. Its operator may not have allowed connect's sign-in path there. Open it in a new tab instead.",
+  ],
+  [
+    "other",
+    "It cannot open in iii's browser now. Open it in a new tab instead.",
+  ],
+]);
+
+/** Why a sign-in does not open in iii's browser, in the page's words; nothing for `not_oauth`. */
+export const notHereWords = (
+  why: typeof NotHere.Type | undefined
+): string | undefined =>
+  why === "not_oauth"
+    ? undefined
+    : (NOT_HERE.get(why ?? "other") ??
+      "It cannot open in iii's browser now. Open it in a new tab instead.");
+
+/** A sign-in in iii's browser that ran out before the person finished it (connect forgot it). */
+export const signInExpired = (name: string) =>
+  `The ${name} sign-in expired before it was finished. Start it again.`;
 
 /** connect's failures that carry no phrase, each said in the page's own words. */
 const WITHOUT_PHRASE = new Map<string, string>([
