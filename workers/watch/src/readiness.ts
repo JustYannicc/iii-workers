@@ -151,8 +151,8 @@ export const readinessHours = (
   };
 };
 
-// The read-only reporting role can use a view with the same four columns.
-// A deployment without the optional view still serves the original status.
+// Operational diagnostics only. A view can hide the writer generation
+// without hiding the readiness and freshness changes it caused.
 export const readReadiness = Effect.gen(function* reportReadiness() {
   const sql = yield* SqlClient.SqlClient;
   const [access] = yield* sql<{

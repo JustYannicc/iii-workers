@@ -21,7 +21,7 @@ const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
 
-const reportRole = Effect.gen(function* checkView() {
+const operationsRole = Effect.gen(function* checkView() {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE ROLE watch_reader NOLOGIN`;
   yield* sql`CREATE SCHEMA watch_reports`;
@@ -76,6 +76,7 @@ export const verifyReadiness = Effect.scoped(
     const clock = yield* TestClock.make();
     const timed = Effect.provideService(Clock.Clock, clock);
     const status = readStatus().pipe(timed);
+    const operational = readReadiness.pipe(timed);
     const write = (
       owner: string,
       checkedAt: number,
@@ -100,7 +101,9 @@ export const verifyReadiness = Effect.scoped(
     const end = Math.floor(now / hour) * hour - hour;
     yield* clock.setTime(now - 5 * minute);
     yield* ingest;
-    const empty = (yield* status).readiness;
+    const baseline = yield* status;
+    assert.ok(!Object.hasOwn(baseline, "readiness"));
+    const empty = yield* operational;
     assert.ok(empty);
     assert.equal(empty.fresh, false);
     assert.equal(empty.lastCheckedAt, null);
@@ -115,13 +118,15 @@ export const verifyReadiness = Effect.scoped(
         { at: Math.floor(time / minute) * minute, failed: true },
       ]);
       yield* ingest;
-      assert.equal((yield* status).readiness?.lastCheckedAt, null);
+      assert.equal((yield* operational)?.lastCheckedAt, null);
     }
     // Simulate a stalled publisher with 59 closed minutes and one open failure.
     yield* sql`INSERT INTO watch_availability(at_ms,failed,checked_at,closed,generation)
       SELECT t,t=${end - minute},t+10,t<${end - minute},${first.generation}
       FROM generate_series(${end - hour}::bigint,${end - minute}::bigint,60000) t`;
-    const partial = (yield* status).readiness;
+    const partial = yield* operational;
+    yield* clock.setTime(now - 5 * minute);
+    assert.deepEqual(yield* status, baseline);
     assert.equal(partial?.fresh, false);
     assert.deepEqual(
       partial?.hours.find((slot) => slot.to === end),
@@ -149,15 +154,18 @@ export const verifyReadiness = Effect.scoped(
     yield* ingest;
     const observed = yield* status;
     assert.ok(Schema.is(Status)(observed));
-    assert.equal(observed.readiness?.lastCheckedAt, now);
-    assert.equal(observed.readiness?.fresh, true);
+    assert.deepEqual(observed, baseline);
+    const active = yield* operational;
+    assert.equal(active?.lastCheckedAt, now);
+    assert.equal(active?.fresh, true);
+    assert.equal(active?.hours.find((row) => row.to === end)?.state, "mixed");
     assert.ok(!JSON.stringify(observed).includes(first.owner));
     const pair = sql`SELECT failed, closed FROM watch_availability WHERE at_ms >= ${previous} ORDER BY at_ms`;
     assert.deepEqual(yield* pair, [
       { failed: true, closed: true },
       { failed: true, closed: false },
     ]);
-    yield* reportRole;
+    yield* operationsRole;
 
     // Fast application time cannot evict a recent failure, even with no file.
     const expired = current - 16 * day;
@@ -170,7 +178,7 @@ export const verifyReadiness = Effect.scoped(
       []
     );
     assert.equal((yield* pair).length, 2);
-    assert.equal((yield* status).readiness?.fresh, true);
+    assert.equal((yield* operational)?.fresh, true);
 
     yield* release(first);
     const second = yield* acquire(pool, randomUUID(), 60_000);
@@ -178,10 +186,12 @@ export const verifyReadiness = Effect.scoped(
     assert.equal((yield* Effect.result(ingest))._tag, "Failure");
     const next = collectReadiness(second, file, 15).pipe(timed);
     yield* next;
-    assert.equal((yield* status).readiness?.lastCheckedAt, null);
+    assert.equal((yield* operational)?.lastCheckedAt, null);
+    yield* clock.setTime(now - 5 * minute);
+    assert.deepEqual(yield* status, baseline);
     write(second.owner, now, [{ at: current, failed: false }]);
     yield* next;
-    assert.equal((yield* status).readiness?.fresh, true);
+    assert.equal((yield* operational)?.fresh, true);
     // An unfinished minute shared across generations cannot be closed by
     // the replacement's ring, even when it includes a successful observation.
     yield* sql`UPDATE watch_availability SET closed=false WHERE at_ms=${previous}`;
@@ -195,6 +205,7 @@ export const verifyReadiness = Effect.scoped(
       { failed: true, closed: false },
       { failed: true, closed: false },
     ]);
+    assert.deepEqual(yield* status, baseline);
     yield* release(second);
   })
 );
