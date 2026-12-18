@@ -22,7 +22,7 @@
 // fails so it shows. No code of a pull request runs here: the rebase happens in a throwaway
 // worktree with hooks off, and CI runs it read-only. The decisions are pure, in lander-queue.ts and
 // lander-decision.ts.
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -34,7 +34,6 @@ import {
   afterConflict,
   afterProof,
   breaker,
-  confirmsLanding,
   failedProof,
   finishDeadline,
   mayMergeAnother,
@@ -54,18 +53,25 @@ import {
 } from "./lander-decision.ts";
 import {
   api,
+  apiAfterRateLimit,
+  attemptApi,
   attempt,
   commandText,
+  currentRateLimitPause,
   firstLine,
   git,
   given,
   lines,
   NO_HOOKS,
   output,
+  rateLimitResetAt,
   repo,
   run,
+  runAfterRateLimit,
   SHA,
+  throwIfRateLimited,
 } from "./lander-io.ts";
+import type { RateLimitPauseError } from "./lander-io.ts";
 import type { NotedVerdict, Queued, Reread } from "./lander-queue.ts";
 import {
   ACTIONS_LOGIN,
@@ -83,7 +89,12 @@ import {
   verdictStep,
   windowStart,
 } from "./lander-queue.ts";
-import { earlierRuns } from "./lander-runs.ts";
+import {
+  earlierRuns,
+  LANDING_TITLE,
+  landingNoteMessage,
+} from "./lander-runs.ts";
+import type { LandingNote } from "./lander-runs.ts";
 
 /** What gh said about a failed call: its own `gh:` line, not the command it ran. */
 const ghSaid = (message: string): string => {
@@ -92,8 +103,7 @@ const ghSaid = (message: string): string => {
 };
 
 const comment = (number: number, body: string): boolean =>
-  attempt("gh", [
-    "api",
+  attemptApi([
     `repos/${repo()}/issues/${number}/comments`,
     "-f",
     `body=${body}`,
@@ -158,6 +168,7 @@ const permissionOf = (login: string): string | undefined => {
       ".permission",
     ]);
   } catch (error) {
+    throwIfRateLimited();
     // Someone GitHub does not know as a collaborator; anything else (a rate limit, a 5xx) is no
     // answer, and the pull request waits for one.
     return error instanceof Error && /HTTP 404/u.test(error.message)
@@ -184,6 +195,7 @@ const MAY_WRITE = '["OWNER", "MEMBER", "COLLABORATOR"]';
 
 /** The verdicts earlier runs left as annotations, read once by pick; finish needs none. */
 let noted: ReadonlyMap<number, readonly NotedVerdict[]> = new Map();
+let verdictReads: ReadonlyMap<number, Reread> = new Map();
 
 /**
  * A pull request's queue entry: its approvals and verdicts. An approval or a writer's verdict is
@@ -204,6 +216,7 @@ const entryOf = (
     ).map((line) => decodeComment(line));
     return queueEntry(comments, noted.get(number) ?? [], permission, OLDEST);
   } catch (error) {
+    throwIfRateLimited();
     console.log(
       `#${number}: reading its queue entry failed: ${firstLine(String(error))}`
     );
@@ -236,12 +249,13 @@ const candidateOf = (number: number, queued: Queued): Reread => {
 
 /** Whether anything this run had to say went to an annotation: the run then fails, so it shows. */
 let unsaid = false;
+const unsaidNotes: { readonly title: string; readonly message: string }[] = [];
+const runErrors: { readonly title: string; readonly message: string }[] = [];
 
 /** Leaves what could not be said on the pull request as an error annotation, and fails the run. */
 const unsaidNote = (title: string, message: string): void => {
   unsaid = true;
-  output({ unsaid: "true" });
-  console.log(`::error title=${title}::${commandText(message)}`);
+  unsaidNotes.push({ message, title });
 };
 
 /**
@@ -255,13 +269,16 @@ const verdict = (
   reason: string,
   byReadiness = false
 ): void => {
-  let now: Reread | undefined;
-  try {
-    now = candidateOf(number, entryOf(number, permissionOf));
-  } catch (error) {
-    console.log(
-      `#${number}: reading it again before its verdict failed, so the verdict is left as an annotation: ${firstLine(String(error))}`
-    );
+  let now = verdictReads.get(number);
+  if (now === undefined) {
+    try {
+      now = candidateOf(number, entryOf(number, permissionOf));
+    } catch (error) {
+      throwIfRateLimited();
+      console.log(
+        `#${number}: reading it again before its verdict failed, so the verdict is left as an annotation: ${firstLine(String(error))}`
+      );
+    }
   }
   const step = verdictStep({ byReadiness, head, reason }, now);
   if (step.kind === "drop") {
@@ -432,6 +449,7 @@ const pushed = (
     ]);
     return true;
   } catch (error) {
+    throwIfRateLimited();
     const answer = pushAnswer(
       error instanceof Error ? error.message : String(error)
     );
@@ -503,10 +521,10 @@ const stack = (
 /** Reads one queued pull request and stacks it onto the train if it is ready; what joined. */
 const tryOne = (
   number: number,
-  queued: Queued,
+  current: Reread,
   stacking: Stacking
 ): TrainPull | undefined => {
-  const { candidate } = candidateOf(number, queued);
+  const { candidate } = current;
   const ready = readiness(candidate);
   if (ready.kind === "skip") {
     console.log(`#${number} is listed but not queued at its head`);
@@ -525,11 +543,21 @@ const tryOne = (
 
 /** Starts the lander again while pull requests are listed; one waiting run is all GitHub keeps. */
 const again = (): void => {
+  if (currentRateLimitPause() !== undefined) {
+    return;
+  }
   try {
     if (listedNumbers().length > 0) {
-      attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
+      attemptApi([
+        "-X",
+        "POST",
+        `repos/${repo()}/actions/workflows/land.yml/dispatches`,
+        "-f",
+        "ref=main",
+      ]);
     }
   } catch (error) {
+    throwIfRateLimited();
     // The schedule and the next CI run start the lander anyway.
     console.log(
       `Starting the lander again failed: ${firstLine(String(error))}`
@@ -579,7 +607,149 @@ const clearQueueBranches = (): void => {
   }
 };
 
+const WorkflowRunEventSchema = Schema.Struct({
+  workflow_run: Schema.Struct({
+    id: Schema.Int,
+    run_attempt: Schema.Int,
+  }),
+});
+const decodeWorkflowRunEvent = Schema.decodeUnknownSync(WorkflowRunEventSchema);
+
+type WorkflowRunSource = typeof WorkflowRunEventSchema.Type.workflow_run;
+
+const workflowRunSource = (): WorkflowRunSource | undefined => {
+  if (process.env.GITHUB_EVENT_NAME !== "workflow_run") {
+    return undefined;
+  }
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  if (eventPath === undefined) {
+    return undefined;
+  }
+  try {
+    return decodeWorkflowRunEvent(JSON.parse(readFileSync(eventPath, "utf-8")))
+      .workflow_run;
+  } catch {
+    return undefined;
+  }
+};
+
+/** One small run-list read distinguishes an already handled workflow_run from useful new work. */
+const duplicateWorkflowRun = (source: WorkflowRunSource): boolean => {
+  const title = `Land ${source.id} attempt ${source.run_attempt}`;
+  return (
+    lines(
+      api([
+        `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&per_page=100&event=workflow_run&status=completed`,
+        "--jq",
+        `.workflow_runs[] | select(.display_title == ${JSON.stringify(title)}) | .id`,
+      ])
+    ).length > 0
+  );
+};
+
+const landingCommentExists = (landing: LandingNote): boolean =>
+  lines(
+    api([
+      "--paginate",
+      `repos/${repo()}/issues/${landing.number}/comments?per_page=100`,
+      "--jq",
+      `.[] | select(.user.login == "${ACTIONS_LOGIN}" and (.body | startswith("Landed as ${landing.sha}"))) | .id`,
+    ])
+  ).length > 0;
+
+const landingComment = (landing: LandingNote): string =>
+  `Landed as ${landing.sha}: CI passed on it rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).`;
+
+const PullMergeState = Schema.Struct({
+  mergeCommit: Schema.String,
+  state: Schema.String,
+});
+const decodePullMergeState = Schema.decodeUnknownSync(
+  Schema.fromJsonString(PullMergeState)
+);
+
+const pullMergeState = (
+  number: number,
+  tries = 3
+): typeof PullMergeState.Type => {
+  try {
+    return decodePullMergeState(
+      runAfterRateLimit("gh", [
+        "pr",
+        "view",
+        String(number),
+        "--json",
+        "state,mergeCommit",
+        "--jq",
+        '{state, mergeCommit: (.mergeCommit.oid // "")}',
+      ])
+    );
+  } catch (error) {
+    throwIfRateLimited();
+    if (tries <= 1) {
+      throw error;
+    }
+    return pullMergeState(number, tries - 1);
+  }
+};
+
+/** Retries missing landing comments that an earlier rate-limited finish could not post. */
+const retryLandingComments = (landings: readonly LandingNote[]): void => {
+  for (const landing of landings) {
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
+    try {
+      const pull = pullMergeState(landing.number);
+      if (pull.state !== "MERGED") {
+        console.log(
+          `::notice title=Lander landing replay skipped::#${landing.number} is ${pull.state}; no landing comment was posted.`
+        );
+        continue;
+      }
+      if (pull.mergeCommit !== landing.sha) {
+        console.log(
+          `::notice title=Lander landing replay skipped::#${landing.number} merged as ${pull.mergeCommit}, not the recorded ${landing.sha}; no landing comment was posted.`
+        );
+        continue;
+      }
+      if (landingCommentExists(landing)) {
+        continue;
+      }
+      const tree = api([
+        `repos/${repo()}/git/commits/${landing.sha}`,
+        "--jq",
+        ".tree.sha",
+      ]);
+      if (tree === landing.tree) {
+        if (!comment(landing.number, landingComment(landing))) {
+          unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+        }
+        continue;
+      }
+      const where = `${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}`;
+      const unmatched = `Landed as ${landing.sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged; ${ciOnMain()}. The rest of this train stays queued.`;
+      if (verdictRecord(comment(landing.number, unmatched)) === "annotation") {
+        unsaidNote(UNMATCHED_TITLE, `#${landing.number}: ${unmatched}`);
+      }
+    } catch (error) {
+      throwIfRateLimited();
+      console.log(
+        `Retrying the landing comment for #${landing.number} failed: ${firstLine(String(error))}`
+      );
+      unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+    }
+  }
+};
+
 const pick = (): void => {
+  const source = workflowRunSource();
+  if (source !== undefined && duplicateWorkflowRun(source)) {
+    console.log(
+      `Skipping duplicate workflow_run ${source.id} attempt ${source.run_attempt}; an earlier Land run handled it.`
+    );
+    return;
+  }
   if (!workflowsCurrent()) {
     console.log(
       "Main's workflows changed since this run started; the next run proves with them."
@@ -588,18 +758,22 @@ const pick = (): void => {
     return;
   }
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
-  clearQueueBranches();
   const listed = listedNumbers();
-  if (listed.length === 0) {
-    console.log("Nothing is listed.");
-    return;
-  }
   const earlier = earlierRuns(runId);
   if (earlier === undefined) {
     return;
   }
   noted = earlier.verdicts;
-  const queued = queueOrder(
+  if (listed.length === 0) {
+    retryLandingComments(earlier.landings);
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
+    clearQueueBranches();
+    console.log("Nothing is listed.");
+    return;
+  }
+  const initiallyQueued = queueOrder(
     listed.flatMap((number) => {
       const entry = entryOf(number);
       if (entry.kind === "none") {
@@ -615,6 +789,30 @@ const pick = (): void => {
       ];
     })
   );
+  const currentByNumber = new Map<number, Reread>();
+  for (const { number } of initiallyQueued) {
+    currentByNumber.set(
+      number,
+      candidateOf(number, entryOf(number, permissionOf))
+    );
+  }
+  // Finish every API read before a verdict or a queue-branch push. A rate limit during this pass
+  // leaves the queue for the next scheduled run instead of acting on a partial read.
+  verdictReads = currentByNumber;
+  const queued = initiallyQueued.map(({ number }) => {
+    const current = currentByNumber.get(number);
+    const entry = current?.candidate.queued ?? { kind: "unknown" as const };
+    return {
+      entry,
+      number,
+      queuedAt: entry.kind === "approved" ? entry.at : "",
+    };
+  });
+  retryLandingComments(earlier.landings);
+  if (currentRateLimitPause() !== undefined) {
+    return;
+  }
+  clearQueueBranches();
   // Main as it is after the queue was read, so the train starts from its newest tip.
   git([
     "fetch",
@@ -631,13 +829,17 @@ const pick = (): void => {
   }
   const train = takeTrain(
     queued,
-    ({ entry, number }, ahead: readonly TrainPull[]) => {
+    ({ number }, ahead: readonly TrainPull[]) => {
       let joined: TrainPull | undefined;
       // One pull request that fails in a way nobody foresaw must not hold up the rest of the queue.
       // Each prefix is pushed as it joins, so one GitHub declines leaves the train alone.
       try {
-        joined = tryOne(number, entry, { ahead, base, runId });
+        const current = currentByNumber.get(number);
+        if (current !== undefined) {
+          joined = tryOne(number, current, { ahead, base, runId });
+        }
       } catch (error) {
+        throwIfRateLimited();
         console.log(
           `#${number} is passed over this time: ${firstLine(String(error))}`
         );
@@ -675,22 +877,8 @@ const decodeFinishPull = Schema.decodeUnknownSync(
  * a merge answered with an error, this is how a merge that went through is still told apart.
  */
 const mergedAs = (number: number, tries = 3): string => {
-  try {
-    return run("gh", [
-      "pr",
-      "view",
-      String(number),
-      "--json",
-      "state,mergeCommit",
-      "--jq",
-      'if .state == "MERGED" then .mergeCommit.oid else "" end',
-    ]);
-  } catch (error) {
-    if (tries <= 1) {
-      throw error;
-    }
-    return mergedAs(number, tries - 1);
-  }
+  const pull = pullMergeState(number, tries);
+  return pull.state === "MERGED" ? pull.mergeCommit : "";
 };
 
 /** Merges with GitHub's rebase, pinned to the proved head. */
@@ -728,20 +916,23 @@ const merge = (number: number, head: string): MergeAnswer => {
 };
 
 /** Starts CI on main (workflow_dispatch); GitHub's answer when it took it. */
-const dispatchCi = (details: boolean): string =>
-  api([
+const dispatchCi = (details: boolean, afterRateLimit = false): string => {
+  const args = [
     "-X",
     "POST",
     `repos/${repo()}/actions/workflows/ci.yml/dispatches`,
     "-f",
     "ref=main",
     ...(details ? ["-F", "return_run_details=true"] : []),
-  ]);
+  ];
+  return afterRateLimit ? apiAfterRateLimit(args) : api(args);
+};
 
 /** Whether GitHub took a dispatch of CI on main, and the run's address when it gave one. */
 interface CiStarted {
   readonly taken: boolean;
   readonly url: string;
+  readonly rateLimited: boolean;
 }
 
 const RUN_URL = /"html_url":\s*"(?<url>https:[^"]+)"/u;
@@ -750,16 +941,23 @@ const RUN_URL = /"html_url":\s*"(?<url>https:[^"]+)"/u;
  * Starts CI on main and says whether GitHub took the dispatch, asking for the run's address first
  * and without it when that is refused.
  */
-const startCiOnMain = (): CiStarted => {
+const startCiOnMain = (afterRateLimit = false): CiStarted => {
   for (const details of [true, false]) {
     try {
-      const url = RUN_URL.exec(dispatchCi(details))?.groups?.url ?? "";
-      return { taken: true, url } satisfies CiStarted;
+      const url =
+        RUN_URL.exec(dispatchCi(details, afterRateLimit))?.groups?.url ?? "";
+      return { taken: true, url, rateLimited: false } satisfies CiStarted;
     } catch (error) {
+      if (afterRateLimit && error === currentRateLimitPause()) {
+        return { taken: false, url: "", rateLimited: true } satisfies CiStarted;
+      }
+      if (!afterRateLimit) {
+        throwIfRateLimited();
+      }
       console.log(`Starting CI on main failed: ${firstLine(String(error))}`);
     }
   }
-  return { taken: false, url: "" } satisfies CiStarted;
+  return { taken: false, url: "", rateLimited: false } satisfies CiStarted;
 };
 
 const ciOnMain = (): string => {
@@ -791,6 +989,7 @@ const runJobs = (runId: string): readonly Job[] => {
       ])
     ).map((line) => decodeJob(line));
   } catch (error) {
+    throwIfRateLimited();
     console.log(`Listing this run's jobs failed: ${firstLine(String(error))}`);
     return [];
   }
@@ -844,8 +1043,76 @@ const verdictOn = (
  * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
  * once it has, or undefined when the train stops here.
  */
+const readLandingTree = (landing: LandingNote): string => {
+  try {
+    return api([
+      `repos/${repo()}/git/commits/${landing.sha}`,
+      "--jq",
+      ".tree.sha",
+    ]);
+  } catch {
+    if (currentRateLimitPause() !== undefined) {
+      unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+      currentRateLimitPause()?.addContext(
+        `The merge of #${landing.number} is confirmed as ${landing.sha}; the next pick will verify the landed tree and retry its landing comment.`
+      );
+    }
+    throwIfRateLimited();
+    return "";
+  }
+};
+
+const postLandingComment = (landing: LandingNote): void => {
+  try {
+    if (!comment(landing.number, landingComment(landing))) {
+      unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+    }
+  } catch (error) {
+    const pause = currentRateLimitPause();
+    if (pause !== undefined) {
+      if (
+        !pause.completedWrites.includes(
+          `posted a comment on #${landing.number}`
+        )
+      ) {
+        unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+      }
+      throwIfRateLimited();
+    }
+    throw error;
+  }
+};
+
+const confirmedLanding = (
+  one: InTrain,
+  expected: string,
+  sha: string
+): string | undefined => {
+  output({ landed: "true" });
+  const landing: LandingNote = {
+    base: expected,
+    number: one.pull.number,
+    prefix: one.prefix,
+    runUrl: one.runUrl,
+    sha,
+    tree: one.pull.tree,
+  };
+  const actualTree = readLandingTree(landing);
+  console.log(`#${landing.number} landed as ${sha}`);
+  if (actualTree === landing.tree) {
+    postLandingComment(landing);
+    return sha;
+  }
+  const where = `${quoted(prefixLabel(one.prefix))} of ${one.runUrl}`;
+  const unmatched = `Landed as ${sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged, or GitHub did not answer; ${ciOnMain()}. The rest of this train stays queued.`;
+  if (verdictRecord(comment(landing.number, unmatched)) === "annotation") {
+    unsaidNote(UNMATCHED_TITLE, `#${landing.number}: ${unmatched}`);
+  }
+  return undefined;
+};
+
 const landOne = (one: InTrain, expected: string): string | undefined => {
-  const { number, head, tree } = one.pull;
+  const { number, head } = one.pull;
   const after = verdictOn(one, expected, () =>
     api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"])
   );
@@ -859,15 +1126,76 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
   }
   const answer = merge(number, head);
   if (answer.kind === "uncertain") {
-    // Not said as landed, so the README job does not run: CI on main says what main is now.
+    const pauseOnEntry = currentRateLimitPause();
+    let started: CiStarted;
+    try {
+      started = startCiOnMain(pauseOnEntry !== undefined);
+    } catch (error) {
+      const pause = currentRateLimitPause();
+      if (pause === undefined) {
+        throw error;
+      }
+      pause.addContext(
+        `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`
+      );
+      return undefined;
+    }
+    const pause = currentRateLimitPause();
+    if (pause !== undefined) {
+      let context: string;
+      if (started.taken) {
+        const runUrlSuffix = started.url === "" ? "" : `: ${started.url}`;
+        context = `The merge outcome for #${number} is unresolved. CI was dispatched on main's tip${runUrlSuffix}. Check the pull request's merge state and the CI run.`;
+      } else if (started.rateLimited) {
+        context = `The merge and CI outcomes for #${number} are unresolved because GitHub rate-limited the CI dispatch. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`;
+      } else {
+        context = `The merge outcome for #${number} is unresolved, and CI could not be dispatched. Check the pull request's merge state and start CI with \`gh workflow run ci.yml --ref main\`.`;
+      }
+      pause.addContext(context);
+      return undefined;
+    }
+    process.exitCode = 1;
     console.log(
       `::error::GitHub did not answer whether #${number} merged; the train stops here`
     );
-    process.exitCode = 1;
+    let ci: string;
+    if (started.taken) {
+      ci =
+        started.url === ""
+          ? "GitHub took a CI run on main's tip"
+          : `CI runs on main's tip: ${started.url}`;
+    } else {
+      ci =
+        "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main";
+    }
     comment(
       number,
-      `GitHub did not answer whether this merged (${quoted(prefixLabel(one.prefix))} of ${one.runUrl}); ${ciOnMain()}. If it is still open, it stays queued and the next run tries again.`
+      `GitHub did not answer whether this merged (${quoted(prefixLabel(one.prefix))} of ${one.runUrl}); ${ci}. If it is still open, it stays queued and the next run tries again.`
     );
+    return undefined;
+  }
+  if (currentRateLimitPause() !== undefined) {
+    if (answer.kind === "merged") {
+      const pause = currentRateLimitPause();
+      const started = startCiOnMain(true);
+      if (started.taken) {
+        output({ landed: "true" });
+        return answer.sha;
+      }
+      output({ landed: "false" });
+      const landing: LandingNote = {
+        base: expected,
+        number,
+        prefix: one.prefix,
+        runUrl: one.runUrl,
+        sha: answer.sha,
+        tree: one.pull.tree,
+      };
+      unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
+      pause?.addContext(
+        `#${number} merged as ${answer.sha}, but CI on main was not dispatched${started.rateLimited ? " because GitHub rate-limited the dispatch" : ""}. Check the pull request's merge state and run \`gh workflow run ci.yml --ref main\`.`
+      );
+    }
     return undefined;
   }
   if (answer.kind === "refused") {
@@ -880,35 +1208,7 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
     }
     return undefined;
   }
-  if (confirmsLanding(answer)) {
-    output({ landed: "true" });
-  }
-  let landedTree = "";
-  try {
-    landedTree = api([
-      `repos/${repo()}/git/commits/${answer.sha}`,
-      "--jq",
-      ".tree.sha",
-    ]);
-  } catch {
-    landedTree = "";
-  }
-  console.log(`#${number} landed as ${answer.sha}`);
-  const where = `${quoted(prefixLabel(one.prefix))} of ${one.runUrl}`;
-  if (landedTree === tree) {
-    comment(
-      number,
-      `Landed as ${answer.sha}: CI passed on it rebased onto main's ${short(expected)} (${where}).`
-    );
-    return answer.sha;
-  }
-  // Main moved between the last look and the merge, or its tree could not be read: what landed
-  // may not be what CI ran on, so the rest of the train, proved on top of it, stops here.
-  const unmatched = `Landed as ${answer.sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged, or GitHub did not answer; ${ciOnMain()}. The rest of this train stays queued.`;
-  if (verdictRecord(comment(number, unmatched)) === "annotation") {
-    unsaidNote(UNMATCHED_TITLE, `#${number}: ${unmatched}`);
-  }
-  return undefined;
+  return confirmedLanding(one, expected, answer.sha);
 };
 
 /** The train pick handed over, every commit in it checked to be one. */
@@ -976,8 +1276,7 @@ const finish = (): boolean => {
   const runUrl = given("LAND_RUN_URL", /^https:\/\/github\.com\/[\w./-]+$/u);
   const proved = given("LAND_PROVED", /^[a-z_]+$/u);
   for (const [index] of train.pulls.entries()) {
-    attempt("gh", [
-      "api",
+    attemptApi([
       "-X",
       "DELETE",
       `repos/${repo()}/git/refs/heads/${trainBranch(runId, index + 1)}`,
@@ -992,9 +1291,10 @@ const finish = (): boolean => {
   if (small) {
     // Nothing lands or gets a verdict on a prefix CI gave no complete answer on. The next run that
     // has a train reads this annotation, whatever starts it, and takes a train of one.
-    console.log(
-      `::error title=${SMALL_TRAIN}::${commandText(`CI gave no complete answer on ${unknown.join("; ")}; nothing lands from there on, and the next train takes one pull request`)}`
-    );
+    runErrors.push({
+      message: `CI gave no complete answer on ${unknown.join("; ")}; nothing lands from there on, and the next train takes one pull request`,
+      title: SMALL_TRAIN,
+    });
   }
   console.log(
     `Prefixes: ${outcomes.map((outcome, index) => `${prefixLabel(index + 1)} ${outcome}`).join(", ")}`
@@ -1014,6 +1314,9 @@ const finish = (): boolean => {
   let expected = train.base;
   let landed = 0;
   while (landed < verdictOfTrain.merge) {
+    if (currentRateLimitPause() !== undefined) {
+      break;
+    }
     if (!mayMergeAnother(Date.now(), deadline)) {
       console.log(
         `The time left does not cover another merge: ${pullRef(inTrain(landed)?.pull.number)} and those after it are not landed this run, and stay queued`
@@ -1026,6 +1329,7 @@ const finish = (): boolean => {
     try {
       next = one === undefined ? undefined : landOne(one, expected);
     } catch (error) {
+      throwIfRateLimited();
       console.log(
         `::error::Landing ${pullRef(one?.pull.number)} failed, so the train stops here: ${firstLine(String(error))}`
       );
@@ -1035,6 +1339,9 @@ const finish = (): boolean => {
     }
     expected = next;
     landed += 1;
+  }
+  if (currentRateLimitPause() !== undefined) {
+    return false;
   }
   settleNext(verdictOfTrain, landed, train.base, inTrain);
   if ((small && landed === 0) || unsaid) {
@@ -1046,20 +1353,81 @@ const finish = (): boolean => {
   return !(small && train.pulls.length === 1);
 };
 
+const reportRateLimitPause = (
+  step: string,
+  pause: RateLimitPauseError
+): void => {
+  const resetAt = rateLimitResetAt(pause);
+  const reset =
+    resetAt === undefined
+      ? "GitHub did not return a reset time; the next scheduled run will try again."
+      : `The GitHub API budget resets at ${new Date(resetAt * 1000).toISOString()}.`;
+  const writes =
+    pause.completedWrites.length === 0
+      ? ""
+      : ` Completed before pausing: ${pause.completedWrites.join("; ")}.`;
+  const context =
+    pause.context.length === 0 ? "" : ` ${pause.context.join(" ")}`;
+  const message = `The lander ${step} step paused after GitHub rate-limited an API request. ${reset}${writes}${context} No further changes will be attempted in this run.`;
+  console.log(`::notice title=GitHub API rate limit::${commandText(message)}`);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary !== undefined) {
+    appendFileSync(summary, `## GitHub API rate limit pause\n\n${message}\n`);
+  }
+};
+
+const flushRunAnnotations = (): void => {
+  if (unsaid) {
+    output({ unsaid: "true" });
+  }
+  for (const note of [...runErrors, ...unsaidNotes]) {
+    console.log(`::error title=${note.title}::${commandText(note.message)}`);
+  }
+};
+
+export const runLandStep = (
+  step: "pick" | "finish",
+  action: () => void,
+  report: (
+    step: string,
+    pause: RateLimitPauseError
+  ) => void = reportRateLimitPause
+): void => {
+  try {
+    action();
+  } catch (error) {
+    if (currentRateLimitPause() === undefined) {
+      flushRunAnnotations();
+      throw error;
+    }
+  }
+  const pause = currentRateLimitPause();
+  if (pause !== undefined) {
+    process.exitCode = 0;
+    output({ paused: "true" });
+    report(step, pause);
+    flushRunAnnotations();
+    return;
+  }
+  flushRunAnnotations();
+};
+
 if (import.meta.main) {
   const [step] = process.argv.slice(2);
   if (step === "pick") {
-    pick();
+    runLandStep("pick", pick);
   } else if (step === "finish") {
-    let restart = true;
-    try {
-      restart = finish();
-    } finally {
-      // Whatever happened to this train, the rest of the queue goes on.
-      if (restart) {
-        again();
+    runLandStep("finish", () => {
+      let restart = true;
+      try {
+        restart = finish();
+      } finally {
+        // Whatever happened to this train, the rest of the queue goes on.
+        if (restart && currentRateLimitPause() === undefined) {
+          again();
+        }
       }
-    }
+    });
   } else {
     console.error("Usage: node scripts/lander.ts pick|finish");
     process.exitCode = 2;

@@ -3,23 +3,218 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
+import { Schema } from "effect";
+
 import { GH_TIMEOUT_MS } from "./lander-decision.ts";
 
 // A call to GitHub's API answers in seconds or not at all (GH_TIMEOUT_MS, which finish's budget
 // counts); a fetch or a push moves the repository's objects, and gets longer.
 const GIT_TIMEOUT_MS = 5 * 60 * 1000;
 
+export class RateLimitPauseError extends Error {
+  resetAt: number | undefined;
+  readonly details: string;
+  readonly context: string[] = [];
+  readonly completedWrites: string[] = [];
+
+  constructor(message: string, resetAt?: number) {
+    super("GitHub API rate limit reached");
+    this.name = "RateLimitPauseError";
+    this.details = message;
+    this.resetAt = resetAt;
+  }
+
+  addContext(message: string): void {
+    if (!this.context.includes(message)) {
+      this.context.push(message);
+    }
+  }
+
+  addCompletedWrite(message: string): void {
+    if (!this.completedWrites.includes(message)) {
+      this.completedWrites.push(message);
+    }
+  }
+}
+
+let rateLimitPause: RateLimitPauseError | undefined;
+
+const CommandErrorSchema = Schema.Struct({
+  message: Schema.optional(Schema.String),
+  stdout: Schema.optional(Schema.String),
+  stderr: Schema.optional(Schema.String),
+});
+type CommandError = typeof CommandErrorSchema.Type;
+const decodeCommandError = Schema.decodeUnknownSync(CommandErrorSchema);
+
+const errorText = (error: CommandError): string =>
+  [error.message ?? "", error.stdout ?? "", error.stderr ?? ""].join("\n");
+
+const resetFrom = (text: string): number | undefined => {
+  const reset = /(?:^|\n)\s*x-ratelimit-reset:\s*(?<seconds>\d+)/iu.exec(text)
+    ?.groups?.seconds;
+  if (reset !== undefined) {
+    return Number(reset);
+  }
+  const retry = /(?:^|\n)\s*retry-after:\s*(?<value>[^\r\n]+)/iu
+    .exec(text)
+    ?.groups?.value?.trim();
+  if (retry === undefined) {
+    return undefined;
+  }
+  const seconds = Number(retry);
+  if (Number.isFinite(seconds)) {
+    return Math.floor(Date.now() / 1000) + seconds;
+  }
+  const date = Date.parse(retry);
+  return Number.isFinite(date) ? Math.floor(date / 1000) : undefined;
+};
+
+export const isRateLimitError = (text: string): boolean => {
+  if (/\bRATE_LIMITED\b/iu.test(text)) {
+    return true;
+  }
+  if (/\b(?:API|secondary) rate[ -]limit(?: exceeded)?\b/iu.test(text)) {
+    return true;
+  }
+  if (/(?:HTTP(?:\/[\d.]+)?\s*|status(?:Code)?\s*[:=]?\s*)429\b/iu.test(text)) {
+    return true;
+  }
+  return (
+    /rate[ -]limit/iu.test(text) &&
+    /(?:HTTP(?:\/[\d.]+)?\s*|status(?:Code)?\s*[:=]?\s*)403\b/iu.test(text)
+  );
+};
+
+const rememberRateLimit = (message: string): RateLimitPauseError => {
+  const resetAt = resetFrom(message);
+  if (rateLimitPause === undefined) {
+    rateLimitPause = new RateLimitPauseError(message, resetAt);
+  } else if (rateLimitPause.resetAt === undefined && resetAt !== undefined) {
+    rateLimitPause.resetAt = resetAt;
+  }
+  return rateLimitPause;
+};
+
+export const currentRateLimitPause = (): RateLimitPauseError | undefined =>
+  rateLimitPause;
+
+export const throwIfRateLimited = (): void => {
+  if (rateLimitPause !== undefined) {
+    throw rateLimitPause;
+  }
+};
+
+const execute = (
+  command: string,
+  args: readonly string[],
+  cwd?: string
+): string => {
+  try {
+    return execFileSync(command, args, {
+      cwd,
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: command === "git" ? GIT_TIMEOUT_MS : GH_TIMEOUT_MS,
+    }).trim();
+  } catch (error) {
+    if (command === "gh" || (command === "git" && args.includes("push"))) {
+      const message = errorText(decodeCommandError(error));
+      if (isRateLimitError(message)) {
+        throw rememberRateLimit(message);
+      }
+    }
+    throw error;
+  }
+};
+
 export const run = (
   command: string,
   args: readonly string[],
   cwd?: string
-): string =>
-  execFileSync(command, args, {
-    cwd,
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: command === "git" ? GIT_TIMEOUT_MS : GH_TIMEOUT_MS,
-  }).trim();
+): string => {
+  if (command === "gh" && rateLimitPause !== undefined) {
+    throw rateLimitPause;
+  }
+  return execute(command, args, cwd);
+};
+
+/** Used only to confirm a merge that may have completed before a rate limit response. */
+export const runAfterRateLimit = (
+  command: string,
+  args: readonly string[],
+  cwd?: string
+): string => execute(command, args, cwd);
+
+interface IncludedResponse {
+  readonly body: string;
+  readonly remainingZero: boolean;
+  readonly resetAt: number | undefined;
+}
+
+const includedResponse = (response: string): IncludedResponse => {
+  const body: string[] = [];
+  let headers = false;
+  let remainingZero = false;
+  let resetAt: number | undefined;
+  for (const line of response.split(/\r?\n/u)) {
+    if (/^HTTP\/\S+/u.test(line)) {
+      headers = true;
+      continue;
+    }
+    if (headers) {
+      if (line === "") {
+        headers = false;
+      } else if (/^x-ratelimit-remaining:\s*0\s*$/iu.test(line)) {
+        remainingZero = true;
+      } else if (/^x-ratelimit-reset:\s*\d+\s*$/iu.test(line)) {
+        resetAt = Number(line.split(":")[1]?.trim());
+      } else if (/^retry-after:/iu.test(line)) {
+        resetAt = resetFrom(line);
+      }
+      continue;
+    }
+    body.push(line);
+  }
+  return { body: body.join("\n").trim(), remainingZero, resetAt };
+};
+
+const successfulApiWrite = (args: readonly string[]): string | undefined => {
+  const methodIndex = args.findIndex(
+    (argument) => argument === "-X" || argument === "--method"
+  );
+  let method = "GET";
+  if (methodIndex !== -1) {
+    method = (args[methodIndex + 1] ?? "GET").toUpperCase();
+  } else if (
+    args.some((argument) =>
+      ["-f", "-F", "--field", "--raw-field"].includes(argument)
+    )
+  ) {
+    method = "POST";
+  }
+  if (!["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    return undefined;
+  }
+  const endpoint = args.find((argument) => argument.startsWith("repos/"));
+  if (endpoint === undefined) {
+    return undefined;
+  }
+  const path = endpoint.split("?", 1)[0] ?? endpoint;
+  const comment =
+    /^repos\/[^/]+\/[^/]+\/issues\/(?<number>\d+)\/comments$/u.exec(path)
+      ?.groups?.number;
+  if (method === "POST" && comment !== undefined) {
+    return `posted a comment on #${comment}`;
+  }
+  const merge = /^repos\/[^/]+\/[^/]+\/pulls\/(?<number>\d+)\/merge$/u.exec(
+    path
+  )?.groups?.number;
+  if (method === "PUT" && merge !== undefined) {
+    return `merged pull request #${merge}`;
+  }
+  return `completed a GitHub ${method} request to ${path}`;
+};
 
 /** The first line of what an error said (`String(error)`, so `Error: …` for one). */
 export const firstLine = (said: string): string => said.split("\n")[0] ?? "";
@@ -46,6 +241,7 @@ export const attempt = (command: string, args: readonly string[]): boolean => {
     run(command, args);
     return true;
   } catch {
+    throwIfRateLimited();
     return false;
   }
 };
@@ -58,8 +254,78 @@ export const repo = (): string => {
   return name;
 };
 
-export const api = (args: readonly string[]): string =>
-  run("gh", ["api", ...args]);
+export const api = (args: readonly string[]): string => {
+  const response = includedResponse(run("gh", ["api", "--include", ...args]));
+  if (response.remainingZero) {
+    const pause = rememberRateLimit(
+      `x-ratelimit-remaining: 0\nx-ratelimit-reset: ${response.resetAt ?? ""}`
+    );
+    const write = successfulApiWrite(args);
+    if (write !== undefined) {
+      pause.addCompletedWrite(write);
+    }
+    throw pause;
+  }
+  return response.body;
+};
+
+/** Makes one recovery request after a rate limit, such as CI for an uncertain merge. */
+export const apiAfterRateLimit = (args: readonly string[]): string => {
+  const response = includedResponse(
+    runAfterRateLimit("gh", ["api", "--include", ...args])
+  );
+  if (response.remainingZero) {
+    const pause = rememberRateLimit(
+      `x-ratelimit-remaining: 0\nx-ratelimit-reset: ${response.resetAt ?? ""}`
+    );
+    const write = successfulApiWrite(args);
+    if (write !== undefined) {
+      pause.addCompletedWrite(write);
+    }
+  }
+  return response.body;
+};
+
+/** The primary budget's reset, read after a rate-limited call when its response had no header. */
+export const rateLimitResetAt = (
+  pause: RateLimitPauseError = rateLimitPause ??
+    new RateLimitPauseError("GitHub API rate limit reached")
+): number | undefined => {
+  if (pause.resetAt !== undefined) {
+    return pause.resetAt;
+  }
+  try {
+    const response = includedResponse(
+      runAfterRateLimit("gh", [
+        "api",
+        "--include",
+        "rate_limit",
+        "--jq",
+        "[.resources.core, .resources.graphql] | map(select(.remaining == 0)) | first | .reset",
+      ])
+    );
+    const reset = Number(response.body);
+    return Number.isFinite(reset) && reset > 0 ? reset : response.resetAt;
+  } catch {
+    return rateLimitPause?.resetAt;
+  }
+};
+
+/** A best-effort API write that still stops on exhausted rate-limit responses. */
+export const attemptApi = (args: readonly string[]): boolean => {
+  try {
+    api(args);
+    return true;
+  } catch {
+    throwIfRateLimited();
+    return false;
+  }
+};
+
+/** Clear the remembered response only between isolated invocations in tests. */
+export const resetRateLimitPauseForTests = (): void => {
+  rateLimitPause = undefined;
+};
 
 /** What a paginated `gh api … --jq` printed, a line per value. */
 export const lines = (said: string): string[] =>

@@ -1,4 +1,5 @@
 name: Land
+run-name: Land ${{ github.event.workflow_run.id || github.run_id }} attempt ${{ github.event.workflow_run.run_attempt || github.run_attempt }}
 # The lander: lands queued pull requests in trains, oldest first. Each run takes up to three ready
 # ones (TRAIN_SIZE), stacks them onto main's tip in queue order, each rebased onto the one before,
 # and runs all of CI on every prefix of that stack at once: the first alone, the first two, all
@@ -60,7 +61,7 @@ jobs:
   pick:
     # Only main's own copy of this workflow lands anything: a dispatch from another branch runs that
     # branch's copy, so it does nothing.
-    if: github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     # Every call is bounded too; a stuck job must not hold the queue.
     timeout-minutes: 10

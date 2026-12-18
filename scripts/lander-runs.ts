@@ -6,7 +6,14 @@ import { Schema } from "effect";
 
 import type { PreviousTrain } from "./lander-decision.ts";
 import { finishSettled, previousTrain } from "./lander-decision.ts";
-import { api, firstLine, lines, repo } from "./lander-io.ts";
+import {
+  api,
+  firstLine,
+  lines,
+  repo,
+  SHA,
+  throwIfRateLimited,
+} from "./lander-io.ts";
 import type { NotedVerdict } from "./lander-queue.ts";
 import {
   isLandRun,
@@ -45,6 +52,44 @@ const AnnotationSchema = Schema.Struct({
 const decodeAnnotation = Schema.decodeUnknownSync(
   Schema.fromJsonString(AnnotationSchema)
 );
+
+const LandingNoteSchema = Schema.Struct({
+  base: Schema.String,
+  number: Schema.Int,
+  prefix: Schema.Int,
+  runUrl: Schema.String,
+  sha: Schema.String,
+  tree: Schema.String,
+});
+const decodeLandingNote = Schema.decodeUnknownSync(LandingNoteSchema);
+export type LandingNote = typeof LandingNoteSchema.Type;
+
+/** The annotation that keeps a confirmed merge's missing landing comment retryable. */
+export const LANDING_TITLE = "Lander unsaid landing";
+
+/** The data a later pick needs to finish the comment for a confirmed merge. */
+export const landingNoteMessage = (note: LandingNote): string =>
+  `#${note.number} merged as ${note.sha}; checking the landed tree and posting its landing comment is pending. ${JSON.stringify(note)}`;
+
+const parseLandingNote = (message: string): LandingNote | undefined => {
+  const start = message.indexOf("{");
+  if (start === -1) {
+    return undefined;
+  }
+  try {
+    const note = decodeLandingNote(JSON.parse(message.slice(start)));
+    return note.number > 0 &&
+      note.prefix > 0 &&
+      SHA.test(note.base) &&
+      SHA.test(note.sha) &&
+      SHA.test(note.tree) &&
+      note.runUrl.startsWith("https://")
+      ? note
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** How many of the latest Land runs are read back for the last finish that settled. */
 const RUNS_READ_BACK = 30;
@@ -93,6 +138,8 @@ const annotations = (job: RunJob): (typeof AnnotationSchema.Type)[] =>
 export interface EarlierRuns {
   /** The verdicts left as annotations, by pull request. */
   readonly verdicts: ReadonlyMap<number, readonly NotedVerdict[]>;
+  /** Confirmed merges whose landing comment still needs to be posted. */
+  readonly landings: readonly LandingNote[];
   readonly previous: PreviousTrain;
 }
 
@@ -131,6 +178,7 @@ export const earlierRuns = (runId: string): EarlierRuns | undefined => {
       return known;
     };
     const verdicts = new Map<number, NotedVerdict[]>();
+    const landings = new Map<string, LandingNote>();
     for (const each of runs.filter((one) => one.conclusion !== "success")) {
       for (const job of jobsOf(each.id)) {
         for (const note of annotations(job)) {
@@ -145,11 +193,22 @@ export const earlierRuns = (runId: string): EarlierRuns | undefined => {
               { at: job.completedAt ?? each.updatedAt, head: verdict.head },
             ]);
           }
+          if (note.title === LANDING_TITLE) {
+            const landing = parseLandingNote(note.message);
+            if (landing !== undefined) {
+              landings.set(`${landing.number}:${landing.sha}`, landing);
+            }
+          }
         }
       }
     }
-    return { previous: previousOf(runs, jobsOf), verdicts };
+    return {
+      landings: [...landings.values()],
+      previous: previousOf(runs, jobsOf),
+      verdicts,
+    };
   } catch (error) {
+    throwIfRateLimited();
     console.log(
       `Reading the earlier Land runs failed, so nothing is proved this run: ${firstLine(String(error))}`
     );

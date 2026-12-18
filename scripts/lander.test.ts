@@ -378,25 +378,46 @@ const Permissions = Schema.Record(Schema.String, Schema.String);
 const landJobs = () =>
   Schema.decodeUnknownSync(
     Schema.Struct({
+      "run-name": Schema.String,
+      concurrency: Schema.Struct({
+        "cancel-in-progress": Schema.Boolean,
+        group: Schema.String,
+      }),
       jobs: Schema.Struct({
         finish: Schema.Struct({ permissions: Permissions }),
-        pick: Schema.Struct({ permissions: Permissions }),
+        pick: Schema.Struct({ if: Schema.String, permissions: Permissions }),
         unsaid: Schema.Struct({
           if: Schema.String,
           steps: Schema.Array(Schema.Struct({ run: Schema.String })),
         }),
       }),
     })
-  )(parse(readFileSync(".github/workflows/land.yml", "utf-8"))).jobs;
+  )(parse(readFileSync(".github/workflows/land.yml", "utf-8")));
 
 // Reproduction: finish read a pull request's checks again before its verdict without the
 // permission to, so the read failed and a failed prefix's verdict was never said.
 test("finish may read checks and statuses, read only, as pick may", () => {
-  const { finish, pick } = landJobs();
+  const {
+    jobs: { finish, pick },
+  } = landJobs();
   for (const scope of ["checks", "statuses"]) {
     assert.equal(pick.permissions[scope], "read", `pick ${scope}`);
     assert.equal(finish.permissions[scope], "read", `finish ${scope}`);
   }
+});
+
+test("a cancelled or superseded Land run cannot start pick's API calls", () => {
+  const land = landJobs();
+  assert.match(
+    land["run-name"],
+    /^Land \$\{\{ github\.event\.workflow_run\.id \|\| github\.run_id \}\} attempt \$\{\{ github\.event\.workflow_run\.run_attempt \|\| github\.run_attempt \}\}$/u
+  );
+  assert.equal(land.concurrency.group, "land");
+  assert.equal(land.concurrency["cancel-in-progress"], false);
+  assert.match(
+    land.jobs.pick.if,
+    /!cancelled\(\) && github\.ref == 'refs\/heads\/main'/u
+  );
 });
 
 // Reproduction: when the comment that what landed is not the tree CI passed could not be posted,
@@ -406,7 +427,9 @@ test("a landing note that could not be posted is an annotation that fails the ru
   assert.equal(verdictRecord(false), "annotation");
   assert.doesNotMatch(UNMATCHED_TITLE, /[:,]/u);
   assert.notEqual(UNMATCHED_TITLE, VERDICT_TITLE);
-  const { unsaid } = landJobs();
+  const {
+    jobs: { unsaid },
+  } = landJobs();
   assert.match(unsaid.if, /needs\.finish\.outputs\.unsaid == 'true'/u);
   assert.match(unsaid.if, /needs\.pick\.outputs\.unsaid == 'true'/u);
   assert.match(unsaid.steps.at(-1)?.run ?? "", /exit 1/u);
