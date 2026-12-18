@@ -6,6 +6,7 @@ import { Effect, Schema } from "effect";
 import { test } from "vitest";
 import { WebSocket } from "ws";
 
+import { bodyLimit } from "../src/team/request.ts";
 import { teamDoor } from "../src/team/transport.ts";
 import type { DoorOptions, Refusal } from "../src/team/transport.ts";
 
@@ -47,6 +48,7 @@ interface Settling {
   readonly published: PromiseWithResolvers<undefined>;
   readonly settled: PromiseWithResolvers<undefined>;
   readonly ending?: string;
+  readonly refusal?: Refusal;
 }
 const listen = async (expireAfterAuth = false, settling?: Settling) => {
   const key = randomUUID();
@@ -86,9 +88,10 @@ const listen = async (expireAfterAuth = false, settling?: Settling) => {
             );
             settling?.published.resolve(undefined);
             await settling?.settled.promise;
-          } else {
-            await out.write(Buffer.from("data: ok\n\n"), true);
+            return settling?.refusal;
           }
+          await out.write(Buffer.from("data: ok\n\n"), true);
+
           return undefined;
         },
         recheck,
@@ -319,4 +322,52 @@ test("a create sent before the turn has ended still closes the socket", async ()
   } finally {
     d.close();
   }
+});
+
+// The turn ends after `before` runs; the socket must close with only the
+// streamed event delivered.
+const withheld = async (
+  settling: Settling,
+  before: (door: Awaited<ReturnType<typeof listen>>) => void
+) => {
+  const d = await listen(false, settling);
+  try {
+    const ws = new WebSocket(d.ws, { headers: d.headers });
+    const frames = inbox(ws);
+    await once(ws, "open");
+    ws.send(create("alias"));
+    await settling.published.promise;
+    before(d);
+    const closed = once(ws, "close");
+    settling.settled.resolve(undefined);
+    await closed;
+    assert.equal(await frames.next(), '{"type":"response.created"}');
+    assert.equal(frames.pending(), 0);
+  } finally {
+    d.close();
+  }
+};
+const turnSettling = () => ({
+  published: Promise.withResolvers<undefined>(),
+  settled: Promise.withResolvers<undefined>(),
+});
+
+test("a turn's ending is not published once its authorization has ended", async () => {
+  await withheld(turnSettling(), (d) => {
+    d.revoke();
+  });
+});
+
+test("an ending and a refusal together stay within the held-byte limit", async () => {
+  await withheld(
+    {
+      ...turnSettling(),
+      ending: JSON.stringify({
+        type: "response.completed",
+        padding: "x".repeat(bodyLimit - 64),
+      }),
+      refusal: { code: "upstream_failed", status: 502 },
+    },
+    () => {}
+  );
 });

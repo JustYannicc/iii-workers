@@ -321,8 +321,12 @@ const websocket = (
     return held;
   };
   // The next create is welcome once the client can see the turn has ended.
+  // Held events wait until the turn has settled, so authorization is checked
+  // again before they go out: it may have ended while the turn settled.
   const settle = async (data: Buffer) => {
     const ending = await turn(data);
+    await auth.recheck(signal);
+    signal.throwIfAborted();
     busy = false;
     for (const event of ending) {
       sendEvent(event);
