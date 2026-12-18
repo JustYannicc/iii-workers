@@ -69,14 +69,16 @@ var digest = regexp.MustCompile("^[0-9a-f]{64}$")
 var authCode = regexp.MustCompile("^[A-Za-z0-9._~-]{1,1000}$")
 
 func (a *slot) start(ctx context.Context, session string) (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	if !a.gate.enter(ctx, true) {
+		return "", unavailable
+	}
+	defer a.gate.leave()
 	if a.meter != nil || !a.supported() || !digest.MatchString(session) {
 		return "", unavailable
 	}
-	version, _, err := a.read(ctx)
-	if err != nil {
-		return "", err
+	version, current, err := a.read(ctx)
+	if err != nil || version != "empty" && (current.Access == "" || current.Refresh == "") {
+		return "", unavailable
 	}
 	nonce := make([]byte, 32)
 	rand.Read(nonce)
@@ -119,8 +121,10 @@ func (a *slot) start(ctx context.Context, session string) (string, error) {
 }
 
 func (a *slot) complete(ctx context.Context, session, callback string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	if !a.gate.enter(ctx, true) {
+		return unavailable
+	}
+	defer a.gate.leave()
 	p := a.pending
 	redirect := codex.RedirectURI
 	if a.Provider == "claude" {
@@ -148,6 +152,6 @@ func (a *slot) complete(ctx context.Context, session, callback string) error {
 	if err != nil {
 		return unavailable
 	}
-	_, err = a.commit(ctx, raw, old, fresh)
+	_, err = a.commit(ctx, raw, old, fresh, signIn)
 	return err
 }

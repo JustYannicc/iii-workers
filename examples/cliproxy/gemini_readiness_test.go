@@ -7,6 +7,25 @@ import (
 	"testing"
 )
 
+func geminiActivation(t *testing.T, account *slot) string {
+	t.Helper()
+	raw, record, err := account.read(t.Context())
+	if err != nil || record.Subject == "" {
+		t.Fatal("missing service activation")
+	}
+	return raw
+}
+
+func clearGeminiActivation(t *testing.T, vault *store, account *slot, expected string) {
+	t.Helper()
+	vault.mu.Lock()
+	defer vault.mu.Unlock()
+	if !account.Inactive || expected == "" || expected == "empty" || vault.data[account.Account] != expected {
+		t.Fatal("retirement requires the original activation and an inactive slot")
+	}
+	vault.data[account.Account] = "empty"
+}
+
 func TestGeminiRetirement(t *testing.T) {
 	t.Run("planned", func(t *testing.T) { exerciseGeminiRotation(t, false) })
 	t.Run("unexpected", func(t *testing.T) { exerciseGeminiRotation(t, true) })
@@ -62,15 +81,35 @@ func exerciseGeminiRotation(t *testing.T, unexpected bool) {
 	setGrant(retiring, strings.Repeat("b", 32))
 	call("/vault-ready", "", "", 200)
 	call("/enroll", "slot-a", enrollment, 204)
+	checkCapability := func(method, status string) {
+		t.Helper()
+		var capabilities []capability
+		if json.Unmarshal(call("/capabilities", "", "", 200), &capabilities) != nil || len(capabilities) != 2 ||
+			capabilities[0].Status != "connected" || capabilities[1].Account != "slot-b" ||
+			capabilities[1].Method != method || capabilities[1].Status != status {
+			t.Fatalf("expected healthy sibling and slot-b %s/%s", method, status)
+		}
+	}
+	checkCapability("service", "disconnected")
 	call("/enroll", "slot-b", enrollment, 204)
+	activation := geminiActivation(t, configured.slots["slot-b"])
 	before := configured.accounting()
 	call("/vault-ready", "", "", 200)
+	checkCapability("service", "connected")
 	if unexpected {
 		configured.slots["slot-b"].MaxStreams++
 		call("/vault-ready", "", "", 503)
+		call("/enroll", "slot-b", enrollment, 403)
 		configured = boot(false)
 		setGrant(retiring, strings.Repeat("c", 32))
 		call("/vault-ready", "", "", 503)
+		call("/enroll", "slot-b", enrollment, 403)
+		checkCapability("unavailable", "unavailable")
+		var stale []route
+		if json.Unmarshal(call("/inventory", "", "", 200), &stale) != nil || len(stale) != 2 ||
+			!stale[0].Healthy || stale[1].Healthy || len(stale[1].Windows) != 8 {
+			t.Fatal("stale activation lost ceilings or affected healthy capacity")
+		}
 		call("/v1/chat/completions", "slot-b", geminiChat, 503)
 		setGrant(retiring, "")
 		call("/vault-ready", "", "", 503)
@@ -78,15 +117,10 @@ func exerciseGeminiRotation(t *testing.T, unexpected bool) {
 	initialReads := reads()
 	configured = boot(true)
 	call("/vault-ready", "", "", 503)
-	retiring.store.mu.Lock()
-	if retiring.store.data["slot-b"] == "" || retiring.store.data["slot-b"] == "empty" {
-		retiring.store.mu.Unlock()
-		t.Fatal("readiness modified activation")
-	}
-	retiring.store.data["slot-b"] = "empty"
-	retiring.store.mu.Unlock()
+	clearGeminiActivation(t, retiring.store, configured.slots["slot-b"], activation)
 	configured = boot(true)
 	call("/vault-ready", "", "", 200)
+	checkCapability("unavailable", "inactive")
 	var rows []route
 	if json.Unmarshal(call("/inventory", "", "", 200), &rows) != nil || len(rows) != 2 ||
 		!rows[0].Healthy || !rows[0].Connected || rows[0].Inactive || !rows[1].Inactive || rows[1].Connected || rows[1].Healthy {
@@ -119,18 +153,28 @@ func exerciseGeminiRotation(t *testing.T, unexpected bool) {
 	if reads() != initialReads {
 		t.Fatal("read a retired key")
 	}
-	setGrant(retiring, strings.Repeat("d", 32))
 	configured = boot(false)
+	setGrant(retiring, "")
+	checkCapability("unavailable", "unavailable")
+	setGrant(retiring, strings.Repeat("d", 32))
 	call("/vault-ready", "", "", 200)
 	checkAccounting(false)
+	checkCapability("service", "disconnected")
 	if configured.slots["slot-b"].probe(t.Context()).Connected {
 		t.Fatal("reactivation restored stale approval")
 	}
+	call("/v1/chat/completions", "slot-b", geminiChat, 503)
+	retiring.store.mu.Lock()
+	retiring.store.failAt = retiring.store.writes + 1
+	retiring.store.mu.Unlock()
+	call("/enroll", "slot-b", enrollment, 403)
+	checkCapability("service", "disconnected")
 	call("/v1/chat/completions", "slot-b", geminiChat, 503)
 	call("/enroll", "slot-b", enrollment, 204)
 	configured = boot(false)
 	call("/vault-ready", "", "", 200)
 	checkAccounting(false)
+	checkCapability("service", "connected")
 	if !configured.slots["slot-b"].probe(t.Context()).usable() {
 		t.Fatal("fresh enrollment failed")
 	}

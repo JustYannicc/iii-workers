@@ -43,6 +43,12 @@ func TestReadiness(t *testing.T) {
 	if f.vaultReady(ctx) {
 		t.Fatal("changed grant accepted without re-enrollment")
 	}
+	if s.enroll(ctx, session) == nil {
+		t.Fatal("activation overwritten without retirement")
+	}
+	f.store.mu.Lock()
+	f.store.data["two"] = "empty"
+	f.store.mu.Unlock()
 	if err := s.enroll(ctx, session); err != nil || !f.vaultReady(ctx) {
 		t.Fatal("new enrollment not honored")
 	}
@@ -52,7 +58,7 @@ func TestReadiness(t *testing.T) {
 	}
 	s.MaxStreams--
 	a := f.slots["one"]
-	if _, err := a.swap(ctx, "empty", credential{Access: "expired", Refresh: "grant", Expires: time.Now().Add(-time.Hour)}); err != nil {
+	if _, err := a.swap(ctx, "empty", credential{Access: "expired", Refresh: "grant", Expires: time.Now().Add(-time.Hour)}, refresh); err != nil {
 		t.Fatal(err)
 	}
 	res := request("/vault-ready", f.key)

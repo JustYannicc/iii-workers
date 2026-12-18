@@ -95,8 +95,10 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (a *slot) authorize(ctx context.Context) (credential, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	if !a.gate.enter(ctx, false) {
+		return credential{}, unavailable
+	}
+	defer a.gate.leave()
 	version, c, err := a.current(ctx)
 	if err != nil || version != a.reading.version || !a.reading.usable() {
 		return credential{}, unavailable

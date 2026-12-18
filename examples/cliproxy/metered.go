@@ -56,20 +56,22 @@ func (a *slot) activation(key string) string {
 }
 
 func (a *slot) enroll(ctx context.Context, session string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	if !a.gate.enter(ctx, true) {
+		return unavailable
+	}
+	defer a.gate.leave()
 	if a.Inactive || a.meter == nil || !digest.MatchString(session) {
 		return unavailable
 	}
 	raw, _, err := a.read(ctx)
-	if err != nil {
+	if err != nil || raw != "empty" {
 		return unavailable
 	}
 	key, err := a.vault.request(ctx, a.Account, "", "key")
 	if err != nil || !a.meter.ValidKey(key) {
 		return unavailable
 	}
-	_, err = a.swap(ctx, raw, credential{Subject: a.activation(key)})
+	_, err = a.swap(ctx, raw, credential{Subject: a.activation(key)}, enroll)
 	return err
 }
 
@@ -78,10 +80,13 @@ func (a *slot) serviceKey(ctx context.Context) (string, credential, error) {
 		return "", credential{}, unavailable
 	}
 	raw, c, err := a.read(ctx)
-	if err != nil || c.Subject == "" {
+	if err != nil {
 		return "", credential{}, unavailable
 	}
 	key, err := a.vault.request(ctx, a.Account, "", "key")
+	if err == nil && a.meter.ValidKey(key) && raw == "empty" {
+		return raw, credential{}, unavailable
+	}
 	if err != nil || !a.meter.ValidKey(key) || a.activation(key) != c.Subject {
 		return "", credential{}, unavailable
 	}
