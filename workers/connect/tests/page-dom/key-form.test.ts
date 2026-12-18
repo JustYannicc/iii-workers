@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // A key service's key form on the Connections page, rendered with React in a DOM: the key is read
-// from its field through a ref and handed on, stays in the field after a send so a failed check is
-// tried again without pasting, and is blanked when the tab is hidden, after a while with nothing
-// typed, and when the form goes. Nothing React keeps (a component's state or props, the root's)
-// ever reaches what was pasted. The kit's Button and Input are drawn here as plain elements.
+// from its field through a ref and handed on, the field blanked in the same tick whatever the send
+// does next, and blanked too when the tab is hidden, after a while with nothing typed, and when
+// the form goes. Nothing React keeps (a component's state or props, the root's) ever reaches what
+// was pasted. The kit's Button and Input are drawn here as plain elements.
 import assert from "node:assert/strict";
 
 import * as Predicate from "effect/Predicate";
@@ -141,7 +141,7 @@ const hideTab = () => {
   });
 };
 
-test("a sent key is handed on once, stays in its field for another try, and no fiber holds it", () => {
+test("a sent key is handed on once, blanked in the same tick, and no fiber holds it", () => {
   const { container, key, linked, submit } = render();
   assert.equal(key.autocomplete, "off");
   act(() => {
@@ -151,7 +151,7 @@ test("a sent key is handed on once, stays in its field for another try, and no f
   submit();
 
   assert.deepEqual(linked, [{ key: MARKER }]);
-  assert.equal(key.value, MARKER, "kept for a check that fails");
+  assert.equal(key.value, "", "the field is blank once the key is sent");
   const { reached, walked } = fibersReach(container, MARKER);
   assert.equal(reached, false, "React's tree holds the key");
   assert.ok(walked > 50, `the walk went through React's tree (${walked})`);
@@ -209,4 +209,21 @@ test("the key is blanked when the form goes", () => {
   });
   unmount();
   assert.equal(key.value, "");
+});
+
+test("a send with nothing pasted asks for the key and sends nothing", () => {
+  const { container, key, linked, submit } = render();
+  act(() => {
+    type(key, MARKER);
+  });
+  submit();
+  assert.deepEqual(linked, [{ key: MARKER }]);
+
+  submit();
+
+  assert.deepEqual(linked, [{ key: MARKER }], "nothing more was sent");
+  assert.equal(
+    container.querySelector("[role=alert]")?.textContent,
+    `Paste the ${notes.name} key.`
+  );
 });
