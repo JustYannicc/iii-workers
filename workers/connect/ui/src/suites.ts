@@ -242,7 +242,8 @@ const againOf = (
     }
     return { input, kind: "sign-in" };
   }
-  // Nothing of the suite on: the account's own link, as before.
+  // Nothing of the suite on, so nothing to renew: connect's link is the suite's section of its page,
+  // where turning a service on is a choice of its own.
   return { account: account.account, kind: "page", url: account.sign_in_url };
 };
 

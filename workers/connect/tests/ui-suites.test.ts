@@ -87,7 +87,11 @@ const googleSuite = (
     scopes: [],
     service: "google",
     services: each.services,
-    sign_in_url: `https://engine.example.com:3111/connect/start?service=google&account=${each.account}`,
+    // As connect makes it: a renewal of a service it has on, or with none on its suite's section.
+    sign_in_url:
+      each.services.length === 0
+        ? "https://engine.example.com:3111/connect#google"
+        : `https://engine.example.com:3111/connect/start?service=${each.services.toSorted()[0]}&account=${each.account}&again=1`,
     status: "connected",
   }));
   const [row] = suitesOf(services, rows);
@@ -128,12 +132,12 @@ test("Turn on Gmail still asks for Gmail, as no renewal", () => {
   });
 });
 
-test("an account with nothing of the suite on reconnects through its own link, as before", () => {
+test("an account with nothing of the suite on goes to its suite's section of the page, as connect links it", () => {
   const row = googleSuite([{ account: "none", services: [] }]);
   assert.deepEqual(row.accounts[0]?.again, {
     account: "none",
     kind: "page",
-    url: "https://engine.example.com:3111/connect/start?service=google&account=none",
+    url: "https://engine.example.com:3111/connect#google",
   });
 });
 
