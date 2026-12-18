@@ -27,7 +27,7 @@ import {
   sendAs,
   whoIs,
 } from "./api.ts";
-import { isOAuth } from "./contracts.ts";
+import { isAmazon, isOAuth } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid } from "./failures.ts";
@@ -214,6 +214,14 @@ const storedTrial = Effect.fnUntraced(function* storedTrial(
   // An account nobody has a record of can be made only from a sign-in that names its client,
   // and not for a service whose address is each account's own: the store does not keep it.
   if (known === undefined && members.some(hasSite)) {
+    return Option.none<AccountRecord>();
+  }
+  // An Amazon device account is never connected again from its stored sign-in. Its description
+  // asks nobody who is signed in, and a trial hands back the stored access token without reaching
+  // Amazon, so it would prove nothing: an account marked as waiting for a person on purpose (its
+  // suite's sign-in changed, Amazon refused a renewed token) would come back on its own when its
+  // sign-in moved in the store, as a rename moves it. Signing in again is how it comes back.
+  if (members.some(isAmazon)) {
     return Option.none<AccountRecord>();
   }
   const stored = yield* (yield* Credentials)
