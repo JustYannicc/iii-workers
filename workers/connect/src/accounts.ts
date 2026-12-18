@@ -169,6 +169,22 @@ export const services = {
         })
       )
     ),
+  /** Remove only while the description is still `read`, as it was read: whether it was removed. */
+  takeIf: (read: Service) =>
+    registry
+      .takeIf(
+        read.id,
+        (stored) => JSON.stringify(stored) === JSON.stringify(read)
+      )
+      .pipe(
+        Effect.tap((taken) =>
+          Effect.sync(() => {
+            if (taken) {
+              forgetService(read.id);
+            }
+          })
+        )
+      ),
 };
 const accounts = collection("connect.accounts", AccountRecord);
 const defaults = collection(
