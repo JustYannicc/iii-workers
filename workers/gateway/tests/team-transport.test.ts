@@ -46,6 +46,7 @@ const inbox = (ws: WebSocket) => {
 interface Settling {
   readonly published: PromiseWithResolvers<undefined>;
   readonly settled: PromiseWithResolvers<undefined>;
+  readonly ending?: string;
 }
 const listen = async (expireAfterAuth = false, settling?: Settling) => {
   const key = randomUUID();
@@ -80,7 +81,9 @@ const listen = async (expireAfterAuth = false, settling?: Settling) => {
           }
           if (out.sendEvent) {
             out.sendEvent(JSON.stringify({ type: "response.created" }));
-            out.sendEvent(JSON.stringify({ type: "response.completed" }));
+            out.sendEvent(
+              settling?.ending ?? JSON.stringify({ type: "response.completed" })
+            );
             settling?.published.resolve(undefined);
             await settling?.settled.promise;
           } else {
@@ -260,35 +263,43 @@ test("HTTP authorization is rechecked after reading the body", async () => {
   }
 });
 
-test("a WebSocket turn ends only once it has settled, so the next create can follow at once", async () => {
-  const settling = {
-    published: Promise.withResolvers<undefined>(),
-    settled: Promise.withResolvers<undefined>(),
-  };
-  const d = await listen(false, settling);
-  try {
-    const ws = new WebSocket(d.ws, { headers: d.headers });
-    const frames = inbox(ws);
-    await once(ws, "open");
-    ws.send(create("alias"));
-    await settling.published.promise;
-    // The pong follows every frame the door wrote before the ping arrived.
-    ws.ping();
-    await once(ws, "pong");
-    assert.equal(await frames.next(), '{"type":"response.created"}');
-    assert.equal(frames.pending(), 0);
-    settling.settled.resolve(undefined);
-    assert.equal(await frames.next(), '{"type":"response.completed"}');
-    ws.send(create("alias"));
-    assert.equal(await frames.next(), '{"type":"response.created"}');
-    assert.equal(await frames.next(), '{"type":"response.completed"}');
-    assert.equal(d.seen.length, 2);
-    assert.equal(ws.readyState, ws.OPEN);
-    ws.close();
-  } finally {
-    d.close();
+test.each([
+  JSON.stringify({ type: "response.completed" }),
+  // The same event, its type spelled with a JSON escape.
+  '{"type":"response\\u002ecompleted"}',
+])(
+  "a WebSocket turn ends only once it has settled, so the next create can follow at once (%s)",
+  async (ending) => {
+    const settling = {
+      ending,
+      published: Promise.withResolvers<undefined>(),
+      settled: Promise.withResolvers<undefined>(),
+    };
+    const d = await listen(false, settling);
+    try {
+      const ws = new WebSocket(d.ws, { headers: d.headers });
+      const frames = inbox(ws);
+      await once(ws, "open");
+      ws.send(create("alias"));
+      await settling.published.promise;
+      // The pong follows every frame the door wrote before the ping arrived.
+      ws.ping();
+      await once(ws, "pong");
+      assert.equal(await frames.next(), '{"type":"response.created"}');
+      assert.equal(frames.pending(), 0);
+      settling.settled.resolve(undefined);
+      assert.equal(await frames.next(), ending);
+      ws.send(create("alias"));
+      assert.equal(await frames.next(), '{"type":"response.created"}');
+      assert.equal(await frames.next(), ending);
+      assert.equal(d.seen.length, 2);
+      assert.equal(ws.readyState, ws.OPEN);
+      ws.close();
+    } finally {
+      d.close();
+    }
   }
-});
+);
 
 test("a create sent before the turn has ended still closes the socket", async () => {
   const settling = {

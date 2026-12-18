@@ -75,10 +75,8 @@ const terminal = Schema.decodeUnknownOption(
     })
   )
 );
-// Most events are deltas: only decode one that could name a terminal type.
-const mayEnd = /"(?:response\.(?:completed|failed|incomplete)|error)"/u;
-const isTerminal = (event: string) =>
-  mayEnd.test(event) && Option.isSome(terminal(event));
+// Decoded, not matched: a type may be spelled with JSON escapes.
+const isTerminal = (event: string) => Option.isSome(terminal(event));
 
 const refusalBody = ({ code }: Refusal) =>
   JSON.stringify({ error: { code, message: code } });
@@ -291,25 +289,28 @@ const websocket = (
     signal.throwIfAborted();
     const held: string[] = [];
     let heldBytes = 0;
+    const hold = (event: string) => {
+      signal.throwIfAborted();
+      heldBytes += Buffer.byteLength(event);
+      if (heldBytes > bodyLimit) {
+        stop.abort();
+        signal.throwIfAborted();
+      }
+      held.push(event);
+    };
     const failure = await auth.dispatch(request, {
       sendEvent: (event) => {
         if (held.length === 0 && !isTerminal(event)) {
           sendEvent(event);
           return;
         }
-        signal.throwIfAborted();
-        heldBytes += Buffer.byteLength(event);
-        if (heldBytes > bodyLimit) {
-          stop.abort();
-          signal.throwIfAborted();
-        }
-        held.push(event);
+        hold(event);
       },
       signal,
     });
     signal.throwIfAborted();
     if (failure) {
-      held.push(
+      hold(
         JSON.stringify({
           type: "error",
           status: failure.status,
