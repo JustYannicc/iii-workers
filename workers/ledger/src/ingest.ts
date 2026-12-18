@@ -26,15 +26,21 @@ export const restricted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     )
   );
 
-export const initialize = Effect.gen(function* initializeLedger() {
+export const tables = Effect.gen(function* inspectTables() {
   const sql = yield* SqlClient.SqlClient;
-  // A restricted writer may start on a provisioned schema without owning its tables.
-  const [schema] = yield* sql<{ ready: boolean }>`SELECT
+  const [schema] = yield* sql<{ ready: boolean; leases: boolean }>`SELECT
+    to_regclass('pool_leases') IS NOT NULL AS leases,
     to_regclass('ledger_rates') IS NOT NULL AND
     to_regclass('ledger_attempts') IS NOT NULL AND
     to_regclass('ledger_attempt_bucket') IS NOT NULL AND
     to_regclass('ledger_intervals') IS NOT NULL AS ready`;
-  if (schema?.ready === true) {
+  return schema;
+});
+
+export const initialize = Effect.gen(function* initializeLedger() {
+  const sql = yield* SqlClient.SqlClient;
+  // A restricted writer may start on a provisioned schema without owning its tables.
+  if ((yield* tables)?.ready === true) {
     return;
   }
   yield* sql`CREATE TABLE IF NOT EXISTS ledger_rates (
