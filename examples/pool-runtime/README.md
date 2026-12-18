@@ -36,6 +36,8 @@ Use a fresh output path outside the checkout. The assembler checks the iii binar
 
 The supervisor starts one gateway outside Compose. Its launcher requires team mode and `ws://127.0.0.1:39869`. Set `SecretsBackend` to the same worker name used to assemble the image. The launcher checks it against `POOL_SECRETS_BACKEND`. Compose starts cron, state, secrets, the selected backend, Tailscale, Events, Access, Watch and Ledger. The supervisor waits for the proxy socket and both vault workers to register before launching the gateway. Access waits up to two minutes for `/livez` before checking the task's lease. Keep liveness independent of Access. Readiness and admission must fail when Access is missing or stale. Test both delayed startup and replacement with disposable credentials before use.
 
+The `onepassword` backend needs `dist/core_bg.wasm` beside `dist/index.js`. The assembler accepts only the module shipped in `@1password/sdk-core` 0.5.0 and checks its SHA-256 before staging it read-only. When upgrading the SDK, verify the digest of `nodejs/core_bg.wasm` in the pinned dependency and update the assembler with it. Other backends still supply a self-contained JavaScript bundle.
+
 ### Private Watch history
 
 For Gateway and Watch builds using authenticated quota history, add `--watch-alias` to the assembly command. This sets `POOL_WATCH_ALIAS_FILE=/private/watch-alias.key` in the Gateway launcher and Watch environment only. Legacy builds without this feature omit the option. The builder checks for matching configuration and history markers in both bundles. These checks cannot establish their provenance or guarantee compatibility.

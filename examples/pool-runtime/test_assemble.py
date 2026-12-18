@@ -7,10 +7,11 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
-from assemble import HERE, WORKERS, assemble, stage
+from assemble import HERE, ONEPASSWORD_WASM_SHA256, WORKERS, assemble, stage
 from supervise import compose_env, gateway_env
 
 
@@ -313,6 +314,58 @@ class Assembly(unittest.TestCase):
         (self.workers / "keeper/build/package.json").write_text('{"name":"other","type":"module"}')
         with self.assertRaisesRegex(ValueError, "Wrong bundle"):
             stage(self.workers, self.binary, self.root / "mismatch", self.digest, "keeper")
+
+    def onepassword_build(self):
+        build = self.workers / "onepassword/build"
+        (build / "dist").mkdir(parents=True)
+        (build / "package.json").write_text('{"name":"onepassword","type":"module"}')
+        (build / "dist/index.js").write_text('readFileSync(join(__dirname, "core_bg.wasm"))')
+        return build
+
+    def test_only_the_pinned_backend_asset_is_staged(self):
+        build = self.onepassword_build()
+        module = b"\0asm\x01\0\0\0"
+        (build / "dist/core_bg.wasm").write_bytes(module)
+        (build / "dist/other.wasm").write_bytes(module)
+        (build / "dist/debug.log").write_text("private")
+        (self.workers / "keeper/build/dist/core_bg.wasm").write_bytes(module)
+        with patch("assemble.ONEPASSWORD_WASM_SHA256", hashlib.sha256(module).hexdigest()):
+            stage(self.workers, self.binary, self.pool, self.digest, "onepassword")
+        dist = self.pool / "project/workers/onepassword/dist"
+        self.assertEqual({p.name for p in dist.iterdir()}, {"index.js", "core_bg.wasm"})
+        self.assertEqual((dist / "core_bg.wasm").read_bytes(), module)
+        self.assertEqual((dist / "core_bg.wasm").stat().st_mode & 0o777, 0o444)
+        other = self.root / "other"
+        stage(self.workers, self.binary, other, self.digest, "keeper")
+        self.assertFalse(list(other.rglob("*.wasm")))
+
+    def test_missing_linked_or_unexpected_backend_asset_is_refused(self):
+        build = self.onepassword_build()
+        asset = build / "dist/core_bg.wasm"
+        module = build / asset.name
+        module.write_bytes(b"\0asm\x01\0\0\0")
+        for case in ("missing", "empty", "corrupt", "different", "symlink", "hardlink", "directory", "fifo"):
+            with self.subTest(case=case):
+                if asset.is_dir():
+                    asset.rmdir()
+                else:
+                    asset.unlink(missing_ok=True)
+                if case == "symlink":
+                    asset.symlink_to(module)
+                elif case == "hardlink":
+                    os.link(module, asset)
+                elif case == "directory":
+                    asset.mkdir()
+                elif case == "fifo":
+                    os.mkfifo(asset)
+                elif case != "missing":
+                    asset.write_bytes({"empty": b"", "corrupt": b"private", "different": b"\0asm\x01\0\0\0"}[case])
+                out = self.root / case
+                expected = hashlib.sha256(module.read_bytes()).hexdigest() if case in ("symlink", "hardlink") else None
+                with patch("assemble.ONEPASSWORD_WASM_SHA256", expected or ONEPASSWORD_WASM_SHA256):
+                    with self.assertRaisesRegex(ValueError, "core_bg.wasm"):
+                        stage(self.workers, self.binary, out, self.digest, "onepassword")
+                self.assertFalse((out / "project/workers/onepassword/dist/core_bg.wasm").exists())
 
     def test_wrong_worker_incomplete_bundle_and_link_are_refused(self):
         build = self.workers / "gateway/build"
