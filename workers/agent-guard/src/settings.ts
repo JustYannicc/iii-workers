@@ -4,6 +4,8 @@ import { Effect, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
 import defaultDeny from "./default-deny.json" with { type: "json" };
+import { OWN_SESSION_READS } from "./own-session.ts";
+import type { OwnSessionRead } from "./own-session.ts";
 
 /**
  * The functions an agent on a stock iii engine can use to reach secrets, a shell on the host, the
@@ -51,6 +53,7 @@ export const settings = defineSettings({
       title: "Rules for default_deny mode",
       fields: ["reviewedWorkers", "reads", "asks"],
     },
+    { title: "Chats' own files and messages", fields: ["ownSessionReads"] },
   ],
   schema: Schema.Struct({
     deny: Schema.Array(Schema.String)
@@ -114,6 +117,17 @@ export const settings = defineSettings({
           "list allows calls that pass the blocking and read-only checks, while default_deny also requires permission from your Agent Guard choices, the lists below or a reviewed worker’s marks.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed("list" as const))),
+    ownSessionReads: Schema.Array(Schema.Literals(OWN_SESSION_READS))
+      .annotate({
+        title: "Keep to the chat they are called from",
+        description:
+          "Session reads an agent may use only on the chat it is in: reading another chat's files or messages is refused, telling the agent to open it in that chat or paste it. This only refuses; whether the read is open at all is decided by the other rules.",
+      })
+      .pipe(
+        Schema.withDecodingDefaultKey(
+          Effect.succeed<readonly OwnSessionRead[]>([])
+        )
+      ),
     reviewedWorkers: ids(
       "Reviewed workers",
       "Trust how these workers classify their functions for agents, using name@version to trust only one version."

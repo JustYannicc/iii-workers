@@ -3,12 +3,17 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-/** The part of the harness's pre-call hook input the guard reads. Never a call's arguments. */
+/**
+ * The part of the harness's pre-call hook input the guard reads. Of a call's arguments, only a
+ * `session_id` and an `attachment_id`, for keeping a session's reads to that session; taken as
+ * any JSON, so no call's arguments can fail the hook's input.
+ */
 export const PreCallInput = Schema.Struct({
   call: Schema.Struct({
     function_id: Schema.String,
     namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
     implicit_namespace: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    arguments: Schema.optionalKey(Schema.Json),
   }),
   session_id: Schema.optionalKey(Schema.String),
   agent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),

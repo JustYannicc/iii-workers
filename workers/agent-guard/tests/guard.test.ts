@@ -109,6 +109,7 @@ const run = async <A, E>(
     ),
     Layer.provide(
       settings.of({
+        ownSessionReads: [],
         rateLimits: [],
         asks: [],
         deny,
@@ -337,7 +338,7 @@ test("reads the list at each call: a call off the default list is denied when th
   assert.equal(result.success.decision, "deny");
 });
 
-test("registers one pre-call hook for every function, fail closed, reading only the id and namespaces", async () => {
+test("registers one pre-call hook for every function, fail closed, reading the id, namespaces and only the session fields of the arguments", async () => {
   const { observers, result } = await run(call(status, {}));
   assert.ok(result._tag === "Success");
   assert.equal(result.success.hooked, true);
@@ -351,6 +352,8 @@ test("registers one pre-call hook for every function, fail closed, reading only 
     "call.function_id",
     "call.namespace",
     "call.implicit_namespace",
+    "call.arguments.session_id",
+    "call.arguments.attachment_id",
   ]);
   assert.equal(source.args.sessions, undefined);
 });

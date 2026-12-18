@@ -448,6 +448,7 @@ const runWorker = async <A, E>(
     ),
     Layer.provide(
       settings.of({
+        ownSessionReads: [],
         rateLimits: [],
         asks,
         deny: DEFAULT_DENY,

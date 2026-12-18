@@ -34,6 +34,7 @@ Entry `agent-guard` (under Compose, `<namespace>-agent-guard`):
 | `reviewedWorkers` | `[]` | Workers whose marks the deployment reviewed, as `name` or `name@version` (the version `engine::workers::list` reports; with one, only that version is trusted). In mode `default_deny` their marked functions need no classification. |
 | `reads` | `[]` | Functions of other workers the deployment reviewed as reads, by exact id or `namespace/id`. |
 | `asks` | `[]` | Functions of other workers the deployment reviewed as needing the person's approval of each call, by exact id or `namespace/id`. |
+| `ownSessionReads` | `[]` | Session reads kept to the chat they are called from, in either mode: see [A chat's own files and messages](#a-chats-own-files-and-messages). It only refuses; what opens a read is the rest. |
 
 Every setting is read at each call, so a change applies to the next one. Until the stored settings have been read once at start, the guard refuses every call.
 
@@ -54,7 +55,17 @@ In mode `default_deny` the guard decides each call from what is registered, not 
 
 **Which version.** The version is the string the worker reports when it connects, not the package version a deployment pinned: the guard cannot see Compose's lock. So a choice lapses when that string changes, not on every package move, and a `name@version` entry in `reviewedWorkers` names the reported string; a deployment whose own workers only move through its definition can list them by bare name. iii's stock workers report one release behind the release they ship in (the binary of harness 1.22.0 reports 1.21.0), so a stock worker one release behind in `engine::workers::list` is the current one, not a stale binary.
 
-**Reads that reach any session.** The session manager's reads (`session::read-attachment`, `session::messages-tail`, `session::get` and the rest) take any `session_id`. The guard sees only a call's function and namespaces, never its arguments, so it cannot keep an agent to its own session: classifying one of them `reads` lets an agent read every conversation's entries or attachments through it. The harness tells agents to call `session::read-attachment` for every file a person attaches, and a side chat reads its conversation with `session::messages-tail` and `session::get`, so those three are the ones agents need.
+**Reads that reach any session.** The session manager's reads (`session::read-attachment`, `session::messages-tail`, `session::get` and the rest) take any `session_id`, so classifying one of them `reads` lets an agent read every conversation's entries or attachments through it, unless `ownSessionReads` keeps it to the calling chat. The harness tells agents to call `session::read-attachment` for every file a person attaches, and a side chat reads its conversation with `session::messages-tail` and `session::get`, so those three are the ones agents need.
+
+## A chat's own files and messages
+
+`ownSessionReads` names session reads an agent may use only on the chat it is calling from: `session::read-attachment`, `session::get-attachment`, `session::list-attachments`, `session::messages`, `session::messages-range` and `session::get-message`, the reads whose binding to a session is known here (the setting takes no other id). For a read it names, a call goes on only when its `session_id` argument is the calling session's id, as the harness gives it; any other session, none, or a value that is not a string is refused with "reads another chat's files or messages … Open it in that chat or paste it here.".
+
+- **`session::read-attachment` is checked by its file.** The session manager takes its `session_id` only as a hint and finds a file by its `attachment_id` in any session, so the guard also asks `session::list-attachments` of the calling session whether the file is one of its own. A file of another session is refused; when the session manager does not answer within 2 seconds, the call is refused with "could not check with Session Manager that the file is this chat's".
+- **Own is the calling session only.** A sub-agent or a side chat reading its parent's files or messages is refused: the pre-call hook names the calling session and not its parent. `session::messages-tail` and `session::get`, which a side chat uses on its parent, are not among the reads the setting takes.
+- **It only refuses.** A read it names still needs what opens it (`reads`, the person's choice, or mode `list`); one the list or the person refuses stays refused for the calling chat too.
+
+The hook reads two fields of a call's arguments for this, `session_id` and `attachment_id`, and nothing else of them.
 
 ## Limits on agents' calls
 
@@ -133,14 +144,14 @@ Denying is the floor this worker can give. Where iii's `approval-gate` holds cal
 
 `hooked` is the engine's answer, read at each call from `engine::observers::list`: exactly one active observer of the hook that targets `agent-guard::pre-call`. A second guard, or a disposed observer, shows as not hooked.
 
-The hook is registered with `functions: ["*"]`, no `sessions` glob (every session), `on_error: fail_closed`, a 3-second timeout and priority -1000, so it runs before other pre-call hooks. The harness hands the guard only the three fields it asks for: a call's arguments never reach this worker.
+The hook is registered with `functions: ["*"]`, no `sessions` glob (every session), `on_error: fail_closed`, a 3-second timeout and priority -1000, so it runs before other pre-call hooks. The harness hands the guard only the fields it asks for: the call's function id and namespaces, and of its arguments `session_id` and `attachment_id` (for `ownSessionReads`); nothing else of a call's arguments reaches this worker.
 
 ## What it does not do
 
 - **It guards agents only.** A worker, the console's own pages and anything else connected to the engine call functions directly, not through the harness.
 - **If it is not running, there is no hook.** The harness asks the hooks that are registered; with the guard stopped, calls go through, and a call held by another hook while the guard was away is not checked when it is released. A slow or failing guard denies (`fail_closed`). Run it under a supervisor that restarts it, and check `agent-guard::status`.
 - **In mode `list` it is a list.** A worker added later offers functions the list does not name, and agents may call them. Mode `default_deny` refuses those until the person classifies them.
-- **It sees no arguments.** A function that reaches another session, account or file by an argument (the session manager's reads) is allowed or refused as a whole.
+- **It sees no other arguments.** Apart from the session reads `ownSessionReads` keeps to their chat, a function that reaches another session, account or file by an argument is allowed or refused as a whole.
 
 ## Permissions
 
@@ -148,4 +159,4 @@ Agents may read `agent-guard::status` and `agent-guard::functions`. `agent-guard
 
 ## Observability
 
-Each decision is one wide event: `guard.function`, `guard.decision`, `guard.basis` (what decided: `list`, `starting`, `not_registered`, `person`, `definition`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), `guard.mode`, `guard.matched` (the glob), `guard.gate_holds` when an `asks` was refused because the gate would not hold it, and `guard.session`. Never a call's arguments.
+Each decision is one wide event: `guard.function`, `guard.decision`, `guard.basis` (what decided: `list`, `starting`, `not_registered`, `person`, `definition`, `reviewed_mark`, `reviewed_unmarked`, `unclassified`), `guard.mode`, `guard.matched` (the glob), `guard.gate_holds` when an `asks` was refused because the gate would not hold it, `guard.own_session` (`own` or `refused`) for a read `ownSessionReads` names, and `guard.session`. Never a call's arguments.
