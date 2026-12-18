@@ -49,11 +49,10 @@ test("a suite's accounts: the default first, with their state and why one needs 
   assert.deepEqual(google.accounts[0]?.on, ["Gmail", "Google Drive"]);
 });
 
-test("reconnecting an account opens its own sign-in link on the published page", () => {
+test("reconnecting an account is a sign-in of that account, which connect makes the link for", () => {
   assert.deepEqual(suite("todoist").accounts[0]?.again, {
-    account: "main",
-    kind: "page",
-    url: "https://engine.example.com:3111/connect/start?service=todoist&account=main",
+    input: { account: "main", service: "todoist" },
+    kind: "sign-in",
   });
 });
 
@@ -176,9 +175,8 @@ test("an Amazon device sign-in starts from one button, Sign in with Amazon, with
   assert.equal(audible?.keyHere, undefined);
   assert.equal(audible?.accounts[0]?.needsPerson, true);
   assert.deepEqual(audible?.accounts[0]?.again, {
-    account: "us",
-    kind: "page",
-    url: "https://engine.example.com:3111/connect/start?service=audible-app&account=us",
+    input: { account: "us", service: "audible-app" },
+    kind: "sign-in",
   });
 });
 

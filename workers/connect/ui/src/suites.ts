@@ -220,9 +220,22 @@ const againOf = (account: Account, first: ServiceEntry | undefined): Action => {
       kind: "sign-in",
     };
   }
-  return first !== undefined && first.takes !== "sign_in"
-    ? { kind: "page", url: first.sign_in_url }
-    : { account: account.account, kind: "page", url: account.sign_in_url };
+  if (first !== undefined && first.takes !== "sign_in") {
+    return { kind: "page", url: first.sign_in_url };
+  }
+  // A sign-in the click starts itself, so it may open in iii's browser where connect says it can;
+  // else connect makes the same link, for the account and its site, and a new tab opens on it.
+  if (first !== undefined) {
+    const input: Mutable<SignInInput> = {
+      account: account.account,
+      service: first.id,
+    };
+    if (account.site !== undefined) {
+      input.site = account.site;
+    }
+    return { input, kind: "sign-in" };
+  }
+  return { account: account.account, kind: "page", url: account.sign_in_url };
 };
 
 const accountRow = (
