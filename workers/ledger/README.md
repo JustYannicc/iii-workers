@@ -33,7 +33,7 @@ No settings in the console. The operator supplies startup policy and private fil
 | `LEDGER_ZONE` | Report service | IANA business calendar, default UTC. Keep the calendar fixed for the dataset. |
 | `LEDGER_BREAKDOWN` | Report service | Only `enabled` permits independently certified team and model groups. Default pooled only. |
 
-Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused. Recording and closing a quarter share a transaction lock against cleanup and recheck the cutoff after waiting.
+Raw attempts and their delivery receipts expire together after 30 days. Retention runs on the next successful sweep. Monitor downtime and set independent backup expiry. Replays older than the raw retention window are refused. Recording and closing a quarter share a transaction lock against cleanup and check expiry against PostgreSQL’s clock after waiting, as cleanup does. Keep the database clock accurate.
 
 ## Functions
 

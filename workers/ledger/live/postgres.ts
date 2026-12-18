@@ -69,37 +69,45 @@ const version = (retrieved: number, input: number) =>
   });
 const callback = () => Effect.succeed({ since: 0, intervals: [] });
 
-// A late seal waits for another transaction while the last raw receipt expires.
+// A late seal must wait for cleanup to commit and see that the quarter expired.
 const lateSeal = Effect.scoped(
   Effect.gen(function* verifyLateSeal() {
     const sql = yield* SqlClient.SqlClient;
     const clock = yield* TestClock.make();
-    const expires = bucket + 30 * day;
+    const expired = bucketTime(Date.now()) - 31 * day;
+    const expires = expired + 30 * day;
+    // The writer clock stays behind the database throughout this test.
     yield* clock.setTime(expires);
     const timed = Effect.provideService(Clock.Clock, clock);
-    yield* timed(record({ deliveryId: randomUUID(), turn }));
+    yield* sql`INSERT INTO ledger_attempts(delivery,bucket,turn,stale)
+      VALUES (${randomUUID()},${expired},${JSON.stringify({ ...turn, bucket: expired })}::jsonb,false)`;
     const locked = yield* Deferred.make<undefined>();
     const cleaner = yield* Effect.forkChild(
       sql.withTransaction(
         Effect.gen(function* cleanWhileWaiting() {
-          yield* sql`SELECT pg_advisory_xact_lock(173045, ${bucket / quarter}::integer)`;
+          // Keep the real sweep lock until the second connection is waiting.
+          yield* sweep(181);
           yield* Deferred.succeed(locked, undefined);
           yield* sql`SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted
           AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`.pipe(
             Effect.repeat({ while: (rows) => rows.length === 0 })
           );
-          yield* clock.setTime(expires + 1);
-          yield* sweep(expires + 1, 181);
         })
       )
     );
     yield* Deferred.await(locked);
     const result = yield* Effect.result(
-      timed(seal({ bucket, poolSafe: false, teams: [] }))
+      timed(seal({ bucket: expired, poolSafe: false, teams: [] }))
     );
     yield* Fiber.join(cleaner);
     assert.equal(result._tag, "Failure");
     assert.equal(result.failure.reason, "expired");
+    const retry = yield* Effect.flip(
+      timed(
+        record({ deliveryId: randomUUID(), turn: { ...turn, bucket: expired } })
+      )
+    );
+    assert.equal(retry.reason, "expired");
     assert.deepEqual(yield* sql`SELECT 1 FROM ledger_attempts`, []);
     assert.deepEqual(yield* sql`SELECT 1 FROM ledger_intervals`, []);
   })
@@ -186,13 +194,16 @@ const verify = Effect.gen(function* verifyLedger() {
   const after = yield* report({ days: 90 }, callback);
   assert.equal(after.previous.pool?.requests, 0);
   assert.equal(after.current.state, "suppressed");
-  yield* sweep(bucket + 31 * day, 181);
+  // Age the synthetic rows without changing the database clock.
+  yield* sql`UPDATE ledger_attempts SET bucket = bucket - ${31 * day}::bigint`;
+  yield* sweep(181);
   assert.deepEqual(yield* sql`SELECT 1 FROM ledger_attempts`, []);
   assert.equal(
     (yield* operations({ from: bucket, to: bucket + quarter }))[0]?.requests,
     1
   );
-  yield* sweep(bucket + 184 * day, 181);
+  yield* sql`UPDATE ledger_intervals SET bucket = bucket - ${184 * day}::bigint`;
+  yield* sweep(181);
   assert.deepEqual(yield* sql`SELECT 1 FROM ledger_intervals`, []);
   yield* lateSeal;
 });

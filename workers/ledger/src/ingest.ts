@@ -66,6 +66,18 @@ export const validate = (value: Delivery) =>
     return delivery;
   });
 
+// The writer and maintenance worker can have different local clocks. Read
+// the same database clock after locking, even inside an older transaction.
+export const retentionTime = Effect.gen(function* readDatabaseClock() {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ millis: number }>`SELECT
+    floor(extract(epoch FROM clock_timestamp()) * 1000)::float8 AS millis`;
+  if (!row || !Number.isSafeInteger(row.millis)) {
+    return yield* new LedgerError({ reason: "incomplete" });
+  }
+  return row.millis;
+});
+
 // Lock the quarter first so queued writers do not hold up retention. Negative
 // keys cannot be quarters. Share the sweep lock through the read and commit.
 const lock = (bucket: number, closing: boolean) =>
@@ -77,7 +89,7 @@ const lock = (bucket: number, closing: boolean) =>
     }
     yield* sql`SELECT pg_advisory_xact_lock(173045, ${bucket / quarter}::integer)`;
     yield* sql`SELECT pg_advisory_xact_lock_shared(173045, -1)`;
-    if (bucket < (yield* Clock.currentTimeMillis) - 30 * day) {
+    if (bucket < (yield* retentionTime) - 30 * day) {
       return yield* new LedgerError({ reason: "expired" });
     }
   });

@@ -2,10 +2,10 @@ import { Clock, Effect, Stream } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 
-import { day, LedgerError } from "./ingest.ts";
+import { day, LedgerError, retentionTime } from "./ingest.ts";
 import { snapshot } from "./prices.ts";
 
-const prune = (now: number, intervalDays: number) =>
+const prune = (intervalDays: number) =>
   Effect.gen(function* removeExpired() {
     if (
       !Number.isInteger(intervalDays) ||
@@ -17,6 +17,7 @@ const prune = (now: number, intervalDays: number) =>
     const sql = yield* SqlClient.SqlClient;
     // Record and seal hold the shared side until their transactions finish.
     yield* sql`SELECT pg_advisory_xact_lock(173045, -1)`;
+    const now = yield* retentionTime;
     yield* sql`DELETE FROM ledger_attempts WHERE bucket < ${now - 30 * day}`;
     yield* sql`DELETE FROM ledger_intervals WHERE bucket < ${now - intervalDays * day}`;
     // Preserve the preceding version for late attempts, even during a prolonged outage.
@@ -27,10 +28,8 @@ const prune = (now: number, intervalDays: number) =>
     return recent.length === 0;
   });
 
-export const sweep = (now: number, intervalDays: number) =>
-  SqlClient.SqlClient.use((sql) =>
-    sql.withTransaction(prune(now, intervalDays))
-  );
+export const sweep = (intervalDays: number) =>
+  SqlClient.SqlClient.use((sql) => sql.withTransaction(prune(intervalDays)));
 
 const unavailable = () => new LedgerError({ reason: "incomplete" });
 
