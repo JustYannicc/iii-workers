@@ -3,7 +3,7 @@
 // guard refuses does not count, one that fails after admission does. Each limited glob keeps two
 // keys, `rate/minute/<glob>` and `rate/day/<glob>`, each `<window> <count>`, so a new window starts from one
 // without anything to clean up.
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { call } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
@@ -47,6 +47,16 @@ export const refusal = (
     ? `${functionId} reached its limit of ${limit.perMinute} calls a minute for agents (agent-guard rateLimits: ${limit.functions}); it resets at the start of the next minute.`
     : `${functionId} reached its limit of ${limit.perDay} calls a day for agents (agent-guard rateLimits: ${limit.functions}); it resets at 00:00 UTC.`;
 
+/** A counter whose creation lost the race every time: the guard refuses the call. */
+export class CounterContended extends Schema.TaggedError<CounterContended>()(
+  "CounterContended",
+  { key: Schema.String, attempts: Schema.Int }
+) {
+  override get message() {
+    return `${this.key}: lost the race to create it ${this.attempts} times`;
+  }
+}
+
 /** How often a first use may lose the race to create a counter before the call is refused. */
 const CREATE_ATTEMPTS = 10;
 
@@ -82,7 +92,7 @@ const take = (key: string, window: string, max: number) =>
       }
     }
     return yield* Effect.fail(
-      new Error(`${key}: lost the race to create it ${CREATE_ATTEMPTS} times`)
+      new CounterContended({ attempts: CREATE_ATTEMPTS, key })
     );
   });
 
