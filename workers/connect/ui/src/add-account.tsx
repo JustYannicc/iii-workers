@@ -42,7 +42,11 @@ const AddButton = ({
     size="sm"
     variant="outline"
   >
-    {newTab ? <NewTab /> : <Plus aria-hidden data-icon="inline-start" />}
+    {newTab ? (
+      <NewTab action={suite.connect} suite={suite} />
+    ) : (
+      <Plus aria-hidden data-icon="inline-start" />
+    )}
     Add another account
   </Button>
 );
@@ -77,7 +81,13 @@ const NameAnother = ({
         footer={
           <>
             <Button type="submit">
-              <NewTab />
+              <NewTab
+                action={{
+                  input: { account: tidyName(name), service: first.id },
+                  kind: "sign-in",
+                }}
+                suite={suite}
+              />
               Connect
             </Button>
             <Button

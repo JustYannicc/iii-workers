@@ -149,12 +149,15 @@ export const AccountMenu = ({
   suite,
   manage,
   onReconnect,
+  reconnectOpensTab = true,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   manage: Manage;
   /** Signs a working account in again; left out while the row has the button itself. */
   onReconnect?: (() => void) | undefined;
+  /** Whether that sign-in opens a tab of its own (not a web account's, in iii's Browser panel). */
+  reconnectOpensTab?: boolean;
 }) => {
   const [asking, setAsking] = useState<Asking>(null);
   const closeOr = (which: Exclude<Asking, null>) => (open: boolean) => {
@@ -179,7 +182,9 @@ export const AccountMenu = ({
           {onReconnect !== undefined && (
             <DropdownMenuItem onClick={onReconnect}>
               Reconnect
-              <ExternalLink aria-hidden className="ml-auto" />
+              {reconnectOpensTab && (
+                <ExternalLink aria-hidden className="ml-auto" />
+              )}
             </DropdownMenuItem>
           )}
           {!row.isDefault && (

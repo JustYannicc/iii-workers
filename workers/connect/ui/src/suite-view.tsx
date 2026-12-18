@@ -39,6 +39,10 @@ const nextStep = (suite: SuiteRow): string | null => {
   if (suite.accounts.length > 0) {
     return null;
   }
+  // A web account's sign-in that cannot start now: why, and no button that cannot work.
+  if (suite.cannotStart !== undefined) {
+    return `Cannot connect right now. ${suite.cannotStart}`;
+  }
   if (suite.keyHere?.saved === true) {
     return `You saved a ${suite.name} key here before. Connect it, or paste a new one.`;
   }
@@ -91,7 +95,7 @@ const FirstActions = ({
   problem: string | null;
   onSetUp: () => void;
 }) => {
-  if (suite.notYet !== undefined) {
+  if (suite.notYet !== undefined || suite.cannotStart !== undefined) {
     return null;
   }
   if (suite.needsApp !== undefined) {
@@ -124,7 +128,7 @@ const FirstActions = ({
         }}
         size="sm"
       >
-        <NewTab />
+        <NewTab action={suite.connect} suite={suite} />
         {suite.signInWith === undefined
           ? `Connect ${suite.name}`
           : `Sign in with ${suite.signInWith}`}
@@ -137,14 +141,28 @@ const FirstActions = ({
 const Waiting = ({
   suite,
   onStopWaiting,
+  onContinue,
 }: {
   suite: SuiteRow;
   onStopWaiting: (suite: SuiteRow) => void;
+  /** A web account signing in in iii's Browser panel: Continue once it is done there. */
+  onContinue: (() => void) | undefined;
 }) => (
   <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
     <span className="min-w-0 flex-1 basis-48">
-      Finish in the tab that opened. This page updates when you are done.
+      {onContinue === undefined
+        ? "Finish in the tab that opened. This page updates when you are done."
+        : "Sign in in the Browser panel, then press Continue."}
     </span>
+    {onContinue !== undefined && (
+      <Button
+        aria-label={`Continue the ${suite.name} sign-in`}
+        onClick={onContinue}
+        size="sm"
+      >
+        Continue
+      </Button>
+    )}
     <Button
       aria-label={`Stop waiting for the ${suite.name} sign-in`}
       onClick={() => {
@@ -201,7 +219,7 @@ export const SuiteView = ({
         suite={suite}
       />
     );
-  } else if (suite.notYet === undefined) {
+  } else if (suite.notYet === undefined && suite.cannotStart === undefined) {
     actions =
       // Another account can sign in only once the app is set.
       suite.needsApp === undefined ? (
@@ -252,7 +270,18 @@ export const SuiteView = ({
               ))}
             </ul>
           )}
-          {waiting && <Waiting onStopWaiting={onStopWaiting} suite={suite} />}
+          {suite.cannotStart !== undefined && suite.accounts.length > 0 && (
+            <p className={QUIET}>
+              Cannot sign in right now. {suite.cannotStart}
+            </p>
+          )}
+          {waiting && (
+            <Waiting
+              onContinue={onContinue}
+              onStopWaiting={onStopWaiting}
+              suite={suite}
+            />
+          )}
           {problem !== null && <FieldError>{problem}</FieldError>}
         </div>
       )}

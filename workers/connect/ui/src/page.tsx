@@ -53,7 +53,8 @@ import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
 import { PaneVisible, usePaneVisible } from "./pane-visible.ts";
-import type { Opener } from "./sign-in-tab.ts";
+import { webSignInOf } from "./sign-in-tab.ts";
+import type { Opener, Panels } from "./sign-in-tab.ts";
 import {
   announcement as said,
   cannotStart,
@@ -313,18 +314,28 @@ const Body = ({
         />
       )}
       <Services
-        render={(suite) => (
-          <SuiteView
-            give={give}
-            key={suite.id}
-            manage={manage}
-            onStart={onStart}
-            onStopWaiting={onStopWaiting}
-            problem={problems[suite.id] ?? null}
-            suite={suite}
-            waiting={waiting.some((each) => each.suite === suite.id)}
-          />
-        )}
+        render={(suite) => {
+          const wait = waiting.find((each) => each.suite === suite.id);
+          return (
+            <SuiteView
+              give={give}
+              key={suite.id}
+              manage={manage}
+              onContinue={
+                wait?.inBrowser === undefined
+                  ? undefined
+                  : () => {
+                      onContinue(suite, wait);
+                    }
+              }
+              onStart={onStart}
+              onStopWaiting={onStopWaiting}
+              problem={problems[suite.id] ?? null}
+              suite={suite}
+              waiting={wait !== undefined}
+            />
+          );
+        }}
         suites={suites}
       />
     </>
@@ -493,6 +504,8 @@ export const AccountsPage = ({
                 error={error}
                 give={give}
                 manage={manage}
+                notReady={notReady}
+                onContinue={onContinue}
                 onStart={onStart}
                 onStopWaiting={onStopWaiting}
                 problems={problems}
