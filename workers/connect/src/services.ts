@@ -47,7 +47,11 @@ import { whyNotHeaderLists } from "./request-headers.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
-import { areSecretEntries, whyNarrowed } from "./secret-answers.ts";
+import {
+  keepSecretAnswers,
+  whyDropsSecretAnswers,
+} from "./secret-answers-kept.ts";
+import { areSecretEntries } from "./secret-answers.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import {
   claim,
@@ -664,12 +668,11 @@ export const registerServiceLive = implement(registerService, (service) =>
  */
 const stored = (service: Service) =>
   Effect.gen(function* storedService() {
-    // A path whose answers hold key material stays named while the service is registered: read
-    // under the lock, so no registration between the read and the write can drop it.
+    // A path whose answers hold key material stays named while accounts use the service, its
+    // description removed or not: read under the lock, so no registration between the read and the
+    // write can drop it.
     const before = yield* services.get(service.id);
-    const narrowed = Option.isSome(before)
-      ? whyNarrowed(before.value, service)
-      : undefined;
+    const narrowed = yield* whyDropsSecretAnswers(before, service);
     if (narrowed !== undefined) {
       return yield* serviceRejected(narrowed);
     }
@@ -683,6 +686,8 @@ const stored = (service: Service) =>
     }
     yield* claim(service.id, nameOf(service));
     yield* services.set(service.id, service);
+    // Taken: what it names is what stays protected, after a remove too.
+    yield* keepSecretAnswers(service);
     yield* replaceMembers(service, replaced);
     return {
       service: service.id,

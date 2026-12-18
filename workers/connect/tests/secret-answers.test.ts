@@ -25,7 +25,6 @@ import {
   isSecretPath,
   PAYLOADS_ON,
 } from "../src/secret-answers.ts";
-import { removeServiceLive } from "../src/service-owners.ts";
 import { registerServiceLive, whyNot } from "../src/services.ts";
 import { withConnect } from "../src/testing.ts";
 import { connect, makeWorld } from "./harness.ts";
@@ -151,7 +150,7 @@ const naming = (entries: readonly string[]): OAuthService => ({
   api: { ...books.api, secret_answers: [...entries] },
 });
 
-test("registered again, a description may add or widen secret_answers, never drop or narrow one", async () => {
+test("registered again while accounts use it, a description may add or widen secret_answers, never drop or narrow one", async () => {
   const made = makeWorld();
   const register = (entries: readonly string[]) =>
     registerServiceLive.handler(naming(entries)).pipe(as(OWNER), Effect.exit);
@@ -159,6 +158,12 @@ test("registered again, a description may add or widen secret_answers, never dro
     await Effect.runPromise(register(entries).pipe(Effect.provide(made.layer)));
   const first = await again([LICENCE, "/api/keys"]);
   assert.ok(Exit.isSuccess(first), String(first));
+  const signedIn = await Effect.runPromiseExit(
+    connect(provider, "main", naming([LICENCE, "/api/keys"])).pipe(
+      Effect.provide(made.layer)
+    )
+  );
+  assert.ok(Exit.isSuccess(signedIn), String(signedIn));
   const refusedFor = [
     // One dropped.
     [LICENCE],
@@ -190,15 +195,6 @@ test("registered again, a description may add or widen secret_answers, never dro
   // What is stored is what was last taken: the old entries are covered by it.
   const narrowedAfter = await again(["/api/1.0/content"]);
   assert.equal(failure(narrowedAfter)._tag, "ServiceRejected");
-  // Dropping them on purpose is removing the service and registering it again.
-  const removed = await Effect.runPromiseExit(
-    removeServiceLive
-      .handler({ service: books.id })
-      .pipe(as(OWNER), Effect.provide(made.layer))
-  );
-  assert.ok(Exit.isSuccess(removed), String(removed));
-  const fresh = await again([]);
-  assert.ok(Exit.isSuccess(fresh), String(fresh));
 });
 
 /**

@@ -70,6 +70,7 @@ export const SCOPES = [
   "connect.clients",
   "connect.operator-clients",
   "connect.key-bindings",
+  "connect.secret-answers",
 ] as const;
 type Scope = (typeof SCOPES)[number];
 
