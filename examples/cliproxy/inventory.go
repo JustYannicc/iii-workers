@@ -94,7 +94,8 @@ func (a *slot) probe(ctx context.Context) reading {
 		a.reading = a.serviceReading(ctx, version, c)
 		return a.reading
 	}
-	if version == a.reading.version && time.Now().UnixMilli()-a.reading.ObservedAt < 45000 && a.reading.usable() {
+	now := time.Now().UnixMilli()
+	if version == a.reading.version && now-a.reading.ObservedAt < 45000 && a.reading.fresh(now) {
 		return a.reading
 	}
 	a.reading = reading{version: version, Connected: true, Windows: []window{}}
@@ -128,7 +129,7 @@ func (a *slot) probe(ctx context.Context) reading {
 	if err != nil {
 		return a.reading
 	}
-	now := time.Now().UnixMilli()
+	now = time.Now().UnixMilli()
 	if date := res.Header.Get("Date"); date != "" {
 		at, err := http.ParseTime(date)
 		if err != nil || now-at.UnixMilli() > 15000 || at.UnixMilli() > now+5000 {
@@ -144,17 +145,21 @@ func (a *slot) probe(ctx context.Context) reading {
 	return a.reading
 }
 
-func (r reading) usable() bool {
-	now := time.Now().UnixMilli()
+// Exhaustion is a valid observation. Only admission requires spare capacity.
+func (r reading) fresh(now int64) bool {
 	if !r.Healthy || !r.Connected || len(r.Windows) == 0 || now-r.ObservedAt > 60000 || now < r.ObservedAt {
 		return false
 	}
 	for _, w := range r.Windows {
-		if w.ResetAt <= now || w.Remaining <= 0 {
+		if w.ResetAt <= now || w.Remaining < 0 {
 			return false
 		}
 	}
 	return true
+}
+
+func (r reading) usable() bool {
+	return r.fresh(time.Now().UnixMilli()) && !slices.ContainsFunc(r.Windows, func(w window) bool { return w.Remaining <= 0 })
 }
 
 func (a *slot) windows(data []byte, now int64) []window {
