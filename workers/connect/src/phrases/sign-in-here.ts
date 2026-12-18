@@ -12,8 +12,8 @@ export const signInHerePhrases = {
     "iii's browser has no sign-in tabs connect can close, so the sign-in opens in a new tab.",
   "sign-in-here.why.unknown":
     "iii's browser did not say whether it can open the sign-in, so it opens in a new tab.",
-  "sign-in-here.why.not-its-tab":
-    "This sign-in finishes only in the tab connect opened for it in iii's browser. Nothing was changed.",
+  "sign-in-here.finishing":
+    "connect is finishing this sign-in. This page goes on by itself in a moment.",
   "sign-in-here.already-finished":
     "This sign-in already finished. Close this tab: the accounts page shows the account.",
   "sign-in-here.why.no-browser":

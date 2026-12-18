@@ -53,6 +53,13 @@ const HUB = "https://hub.example.com:3111";
 const LISTED = `${HUB}/connect/`;
 const CONFIGURED: WorldOptions = { public_url: HUB };
 
+/** `base` with a user name in it, as an address may carry one. */
+const withUser = (base: string) => {
+  const url = new URL(base);
+  url.username = "name";
+  return url.href;
+};
+
 /** What the browser writes in words: never to be seen in anything connect answers. */
 const PLANTED = "PLANTED-browser-words-5c1e";
 
@@ -334,17 +341,25 @@ const comesBackFrom = async (from: string | undefined) => {
       assert.ok(asked !== undefined);
       const back = provider.consent(asked.url);
       const refused = yield* cameBack(back, from);
+      // A sign-in connect does not know at all, for the answer to compare with.
+      const unknown = yield* cameBack(
+        { ...back, state: "not-a-sign-in" },
+        from
+      );
       const before = yield* work;
       // The sign-in is still there for its own tab.
       const page = yield* cameBack(back, "tab-1");
-      return { before, page, refused };
+      return { before, page, refused, unknown };
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(exit.value.refused.status_code, 403);
-  assert.equal(exit.value.before, undefined);
-  assert.equal(exit.value.page.status_code, 200);
+  const { before, page, refused, unknown } = exit.value;
+  // One answer for both, so nothing is learned from the difference.
+  assert.equal(refused.status_code, unknown.status_code);
+  assert.equal(refused.body, unknown.body);
+  assert.equal(before, undefined);
+  assert.equal(page.status_code, 200);
 };
 
 test("a callback without the browser's header is refused and leaves the sign-in waiting for its tab", async () => {
@@ -369,7 +384,7 @@ test("a callback from a tab the browser does not list as connect's is refused", 
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(exit.value.status_code, 403);
+  assert.equal(exit.value.status_code, 400);
 });
 
 /** A sign-in whose tab the browser would not open, as `start` says, and its consent coming back anyway. */
@@ -469,6 +484,23 @@ test("not ready without a configured https public_url; http on this machine only
     }),
     "not_configured"
   );
+  // An empty query or fragment parses to none, yet would put connect's path after it; a path of
+  // its own sends the service back where connect does not answer.
+  const odd = [
+    "https://hub.example.com?",
+    "https://hub.example.com#",
+    "https://hub.example.com/?x=1",
+    "https://hub.example.com/iii",
+    // Credentials in the address.
+    withUser(HUB),
+  ];
+  const answers = await Promise.all(
+    odd.map(async (given) => await whyNot(browser(), { public_url: given }))
+  );
+  assert.deepEqual(
+    answers,
+    odd.map(() => "not_configured")
+  );
 });
 
 test("a key service, and one that does not say it checks PKCE, never open in iii's browser", async () => {
@@ -501,4 +533,82 @@ test("a key service, and one that does not say it checks PKCE, never open in iii
   assert.equal(exit.value.pkce.why, "no_pkce");
   assert.equal(exit.value.signIn.outcome, "elsewhere");
   assert.deepEqual(seen.started, []);
+});
+
+test("a callback that waits longer than the browser takes to answer asks again by itself, then finishes and closes the tab", async () => {
+  const answerWhen = Deferred.makeUnsafe<boolean>();
+  const seen = browser({ answerWhen });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  provider.person = { email: "ada@example.com", id: "u-1" };
+  const exit = await run(
+    Effect.gen(function* slow() {
+      yield* services.set(tasks.id, tasks);
+      const opening = yield* signInHereLive
+        .handler({ account: "work", service: tasks.id })
+        .pipe(Effect.forkChild);
+      yield* waitFor("the browser to be asked", () => seen.started.length > 0, {
+        within: "5 seconds",
+      });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      const back = provider.consent(asked.url);
+      // The browser has not answered within the callback's wait: the page asks again by itself.
+      const first = yield* cameBack(back, "tab-1");
+      const meanwhile = yield* work;
+      yield* Deferred.succeed(answerWhen, true);
+      yield* Fiber.join(opening);
+      // Its own retry, now that the browser said which tab it is.
+      const again = yield* cameBack(back, "tab-1");
+      yield* waitFor(
+        "the sign-in's tab to close",
+        () => seen.stopped.length > 0,
+        {
+          within: "5 seconds",
+        }
+      );
+      return { account: yield* work, again, first, meanwhile };
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { account, again, first, meanwhile } = exit.value;
+  assert.equal(first.status_code, 200);
+  assert.equal(first.headers.refresh, "2");
+  assert.ok(JSON.stringify(first.body).includes("Finishing the sign-in"));
+  assert.equal(meanwhile, undefined);
+  assert.equal(again.status_code, 200);
+  assert.equal(account?.status, "connected");
+  assert.deepEqual(seen.stopped, ["tab-1"]);
+});
+
+test("a start that is given up answers a waiting callback at once and forgets the sign-in", async () => {
+  const answerWhen = Deferred.makeUnsafe<boolean>();
+  const seen = browser({ answerWhen });
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* givenUp() {
+      yield* services.set(tasks.id, tasks);
+      const opening = yield* signInHereLive
+        .handler({ account: "work", service: tasks.id })
+        .pipe(Effect.forkChild);
+      yield* waitFor("the browser to be asked", () => seen.started.length > 0, {
+        within: "5 seconds",
+      });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      const back = provider.consent(asked.url);
+      const coming = yield* cameBack(back, "tab-1").pipe(
+        Effect.forkChild({ startImmediately: true })
+      );
+      yield* Fiber.interrupt(opening);
+      const answered = yield* Fiber.join(coming);
+      const unknown = yield* cameBack({ ...back, state: "not-a-sign-in" });
+      return { answered, unknown };
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { answered, unknown } = exit.value;
+  assert.equal(answered.status_code, unknown.status_code);
+  assert.equal(answered.body, unknown.body);
 });

@@ -352,6 +352,14 @@ const hereTabs = Atom.make<Readonly<Record<string, string>>>({}).pipe(
   Atom.keepAlive
 );
 
+/**
+ * Suites whose sign-in iii's browser refused on this page, with why: their readiness says so, and
+ * their sign-in opens in a new tab, until the page is opened again.
+ */
+const hereRefused = Atom.make<Readonly<Record<string, string>>>({}).pipe(
+  Atom.keepAlive
+);
+
 /** A sign-in opened in iii's browser: for whom, in which tab, and until when (epoch ms). */
 interface HereOpened {
   readonly account: string;
@@ -402,6 +410,12 @@ const signInHerePanel = (
       registry.set(waitState, { suite: suite.id, type: "stop" });
       registry.set(problems, {
         ...registry.get(problems),
+        [suite.id]: message,
+      });
+      // Until the page is read again, this suite's sign-in opens in a new tab, and says why: a
+      // button that only refuses is never left on the row. The others are asked again.
+      registry.set(hereRefused, {
+        ...registry.get(hereRefused),
         [suite.id]: message,
       });
     };
@@ -636,7 +650,17 @@ export const canSignInHere = consoleRuntime.atom((get) =>
       ),
       { concurrency: 4 }
     );
-    return new Map<string, HereReadiness>(answers.flat());
+    const refused = get(hereRefused);
+    return new Map<string, HereReadiness>(
+      answers
+        .flat()
+        .map(([suite, readiness]): readonly [string, HereReadiness] => {
+          const why = refused[suite];
+          return why === undefined
+            ? [suite, readiness]
+            : [suite, { ready: false, why }];
+        })
+    );
   })
 );
 
