@@ -2,7 +2,7 @@ import "iii-effect/private";
 import { readFileSync, statSync } from "node:fs";
 
 import { PgClient } from "@effect/sql-pg";
-import { Clock, Effect, Layer, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { EvlogLogger, implement, layer, runMain, serve } from "iii-effect";
 import { fenced, lookup } from "iii-effect-adapters/generation";
@@ -84,8 +84,7 @@ const scheduled = Layer.unwrap(
       Effect.gen(function* bindGeneration() {
         const token = yield* restricted(lookup(pool, task));
         const maintenance = Effect.gen(function* maintain() {
-          const now = yield* Clock.currentTimeMillis;
-          const due = yield* fenced(token, sweep(now, days));
+          const due = yield* fenced(token, sweep(days));
           if (due) {
             const prices = yield* fetchPrices;
             yield* fenced(token, savePrices(prices));
