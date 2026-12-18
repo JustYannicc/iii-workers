@@ -41,6 +41,8 @@ export const credentialsPhrases = {
   "credentials.not-saved-renamed":
     "the sign-in could not be saved under the new name",
   "credentials.not-saved": "the sign-in could not be saved in the token store",
+  "credentials.sign-in-finishing":
+    "a sign-in of this account is still finishing; try again in a moment",
   "credentials.site-not-sent-to":
     "This account's address is not one connect sends {{service}}'s credentials to now.",
 } as const satisfies Phrases<"credentials">;

@@ -241,13 +241,16 @@ export const removeAccountLive = implement(removeAccount, (input) =>
         Effect.logWarning(`its session was not deleted again: ${reason}`)
       )
     );
-    yield* (yield* Credentials)
-      .forget(suite, record.account)
-      .pipe(
-        Effect.catchTag("ServiceUnavailable", ({ reason }) =>
-          Effect.logWarning(`its saved sign-in was not deleted: ${reason}`)
+    yield* (
+      (yield* Credentials)
+        // Its own grant only: a sign-in under the name since keeps the one it wrote.
+        .forget(suite, record.account, record.account_id)
+        .pipe(
+          Effect.catchTag("ServiceUnavailable", ({ reason }) =>
+            Effect.logWarning(`its saved sign-in was not deleted: ${reason}`)
+          )
         )
-      );
+    );
     // The person's inputs go with the account.
     yield* forgetInputs(record);
     // What it delivered to another worker is taken back now, not at the next scheduled check.

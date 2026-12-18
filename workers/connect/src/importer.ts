@@ -8,6 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import {
   accountFor,
+  accountIdOf,
   accountsOf,
   announceConnected,
   findSuite,
@@ -17,11 +18,10 @@ import {
   originOf,
   personConflict,
   publicAccount,
-  saveAccount,
+  publicUrl,
   setDefault,
   signInBinding,
   suiteName,
-  publicUrl,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
@@ -30,6 +30,7 @@ import type { OAuthService, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
+import { keepSignIn } from "./keep-renewal.ts";
 import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
 import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
@@ -310,13 +311,16 @@ export const importLive = implement(importAccount, (input) =>
             : say("importer.already-connected", { suite: suiteNameOf(given) })
         );
       }
-      const saved = yield* (yield* Credentials)
+      const credentials = yield* Credentials;
+      const accountId = yield* accountIdOf(current);
+      const { expiry: saved, written } = yield* credentials
         .save(
           suite,
           account,
           input.client_id,
           { ...kept, scopes },
-          given.auth.rotating_refresh_tokens !== true
+          given.auth.rotating_refresh_tokens !== true,
+          { accountId, existed: current !== undefined }
         )
         .pipe(
           Effect.mapError(() =>
@@ -330,6 +334,7 @@ export const importLive = implement(importAccount, (input) =>
       const at = yield* now;
       const record: AccountRecord = {
         account,
+        account_id: accountId,
         checked_at: at,
         client_id: input.client_id,
         connected_at: current?.connected_at ?? at,
@@ -348,7 +353,18 @@ export const importLive = implement(importAccount, (input) =>
         ...(site === undefined ? {} : { site }),
         status: "connected",
       };
-      yield* saveAccount(record);
+      // Saved as any sign-in is, and its grant accepted once it is.
+      yield* keepSignIn(
+        {
+          existing: current,
+          grants: credentials,
+          lostAs: "expired",
+          renew: false,
+          service: given,
+          written,
+        },
+        record
+      );
       if (latest.every((other) => other.account === account)) {
         yield* setDefault(suite, account);
       }

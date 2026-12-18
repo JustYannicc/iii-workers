@@ -11,6 +11,7 @@ import type { Service } from "../src/contracts.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
+import { DISCARDED } from "../src/grant.ts";
 import { deviceLink, isAwsLink } from "../src/identity-center.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
@@ -577,7 +578,8 @@ test("a renewal of a device sign-in whose account is removed while it is saved m
     /changed while this account was being signed in again/u
   );
   assert.ok(Option.isNone(after), "the account is not made again");
-  assert.equal(set.world.secrets.has(tokenName("aws", "work")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(set.world.secrets.get(tokenName("aws", "work")), DISCARDED);
 });
 
 test("a renewal of a device sign-in whose service is turned off while it is saved puts nothing back, and asks for a sign-in", async () => {
@@ -595,5 +597,6 @@ test("a renewal of a device sign-in whose service is turned off while it is save
   assert.ok(Option.isSome(after));
   assert.deepEqual(after.value.on, {});
   assert.equal(after.value.status, "needs_sign_in");
-  assert.equal(set.world.secrets.has(tokenName("aws", "work")), false);
+  // Its write was taken back, and only that: no grant is left under the name.
+  assert.equal(set.world.secrets.get(tokenName("aws", "work")), DISCARDED);
 });

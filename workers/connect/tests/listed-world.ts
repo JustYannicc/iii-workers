@@ -106,10 +106,13 @@ export const sendToListed = async (
     return answered;
   };
   const credentials = Credentials.of({
+    accept: () => Effect.die("not used"),
     broken: () => Effect.succeed("http://127.0.0.1:3111/connect"),
+    discard: () => Effect.die("not used"),
     device: () => Effect.die("not used"),
     forget: () => Effect.die("not used"),
     move: () => Effect.die("not used"),
+    pendingGrants: Effect.die("not used"),
     save: () => Effect.die("not used"),
     stored: () => Effect.succeed(Option.none()),
     token: () => Effect.succeed(Redacted.make("account-token-of-the-person")),
