@@ -410,6 +410,11 @@ test("a dry run says what an import needs and would do, renews nothing and shows
     !JSON.stringify([noApp, notAnExport, ready]).includes(refreshToken),
     "no value in the answer"
   );
+  // Nor the reference it was given: the dry run names no secret.
+  assert.doesNotMatch(
+    JSON.stringify([noApp, notAnExport, ready]),
+    /secret:\/\/|IMPORT_TASKS_MAIN|TASKS_KEY/u
+  );
   assert.ok(world.secrets.has("IMPORT_TASKS_MAIN"), "the export stays");
 });
 
