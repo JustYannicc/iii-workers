@@ -190,9 +190,10 @@ const ErrorBody = Schema.Struct({
   /** `DRIVER_ERROR`, `TRANSACTION_NOT_FOUND`, `QUERY_TIMEOUT`, `POOL_TIMEOUT`, `UNKNOWN_DB`, … */
   code: Schema.String,
   driver: Schema.optionalKey(Schema.String),
-  /** Postgres SQLSTATE, or on SQLite: rusqlite's error code name, or the worker's own (`READ_ONLY`). */
+  /** PostgreSQL SQLSTATE, MySQL server code, or SQLite error code name. */
   inner_code: Schema.optionalKey(Schema.NullOr(Schema.String)),
   message: Schema.optionalKey(Schema.String),
+  failed_index: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 });
 
 /** The error the worker reported. */
@@ -201,6 +202,7 @@ type WorkerError = typeof ErrorBody.Type;
 const decodeWorkerError = Schema.decodeUnknownOption(
   Schema.fromJsonString(ErrorBody)
 );
+const decodeWorkerErrorBody = Schema.decodeUnknownOption(ErrorBody);
 
 // The worker's error body reaches the caller as JSON inside the message
 // (`handler error: {"code":…}`); failures of the engine itself have none.
@@ -237,16 +239,24 @@ export const toUnknownOutcome = (failed: CallFailed) =>
   });
 
 interface ReasonProps {
-  readonly cause: CallFailed;
+  readonly cause: unknown;
   readonly message: string;
   readonly operation: string;
 }
 type Reason = (props: ReasonProps) => SqlError.SqlErrorReason;
 
-const UNIQUE = "UNIQUE constraint failed:";
 const timedOut: Reason = (props) => new SqlError.StatementTimeoutError(props);
 const unavailable: Reason = (props) => new SqlError.ConnectionError(props);
 const locked: Reason = (props) => new SqlError.LockTimeoutError(props);
+const authentication: Reason = (props) =>
+  new SqlError.AuthenticationError(props);
+const authorization: Reason = (props) => new SqlError.AuthorizationError(props);
+const constraint: Reason = (props) => new SqlError.ConstraintError(props);
+const unique: Reason = (props) =>
+  new SqlError.UniqueViolation({ ...props, constraint: "unknown" });
+const serialization: Reason = (props) => new SqlError.SerializationError(props);
+const deadlock: Reason = (props) => new SqlError.DeadlockError(props);
+const syntax: Reason = (props) => new SqlError.SqlSyntaxError(props);
 
 // The engine's and the worker's error codes. A Map, so a code never reaches Object's prototype.
 const byCode = new Map<string, Reason>([
@@ -266,50 +276,86 @@ const byCode = new Map<string, Reason>([
   ],
 ]);
 
-// PostgreSQL SQLSTATEs and rusqlite names, both reported as inner_code.
-const byDriverCode = new Map<string, Reason>([
-  ["23502", (props) => new SqlError.ConstraintError(props)],
-  ["23503", (props) => new SqlError.ConstraintError(props)],
-  [
-    "23505",
-    (props) =>
-      new SqlError.UniqueViolation({
-        ...props,
-        constraint:
-          /constraint "(?<name>[^"]+)"/u.exec(props.message)?.groups?.name ??
-          "unknown",
-      }),
-  ],
-  ["23514", (props) => new SqlError.ConstraintError(props)],
-  ["28P01", (props) => new SqlError.AuthenticationError(props)],
-  ["40001", (props) => new SqlError.SerializationError(props)],
-  ["40P01", (props) => new SqlError.DeadlockError(props)],
-  ["42501", (props) => new SqlError.AuthorizationError(props)],
-  ["42601", (props) => new SqlError.SqlSyntaxError(props)],
-  ["55P03", locked],
-  ["57014", timedOut],
-  ["CannotOpen", unavailable],
-  [
-    "ConstraintViolation",
-    (props) => {
-      const at = props.message.indexOf(UNIQUE);
-      return at === -1
-        ? new SqlError.ConstraintError(props)
-        : new SqlError.UniqueViolation({
-            ...props,
-            constraint:
-              props.message.slice(at + UNIQUE.length).trim() || "unknown",
-          });
-    },
-  ],
-  ["DatabaseBusy", locked],
-  ["DatabaseLocked", locked],
-  ["PermissionDenied", (props) => new SqlError.AuthorizationError(props)],
+// PostgreSQL's exact states override their two-character class where needed.
+const postgresByCode = new Map<string, Reason>([
+  ["23505", unique],
+  ["40P01", deadlock],
+  ["42501", authorization],
+]);
+const postgresByClass = new Map<string, Reason>([
+  ["23", constraint],
+  ["28", authentication],
+  ["3D", unavailable],
+  ["40", serialization],
+  ["42", syntax],
+  ["55", locked],
+  ["57", timedOut],
 ]);
 
-// Only these calls acquire a fresh connection. In database 0.6.8 a refused
-// connection has no SQLSTATE. The pool supplies a fixed class before running
-// any SQL. Never infer retryability from a substring of a server error.
+// rusqlite error-code names and the worker's read-only refusal.
+const sqliteByCode = new Map<string, Reason>([
+  ["SQLITE_CONSTRAINT_UNIQUE", unique],
+  ["SQLITE_CONSTRAINT_PRIMARYKEY", unique],
+  ["SQLITE_CONSTRAINT_FOREIGNKEY", constraint],
+  ["SQLITE_CONSTRAINT_NOTNULL", constraint],
+  ["SQLITE_CONSTRAINT_CHECK", constraint],
+  ["ConstraintViolation", constraint],
+  ["READ_ONLY", authorization],
+  ["CannotOpen", unavailable],
+  ["DatabaseBusy", locked],
+  ["DatabaseLocked", locked],
+  ["PermissionDenied", authorization],
+]);
+
+// MySQL server error numbers are serialized as decimal strings.
+const mysqlByCode = new Map<string, Reason>([
+  ["1045", authentication],
+  ["1049", unavailable],
+  ["1129", unavailable],
+  ["1130", authorization],
+  ["1156", unavailable],
+  ["1251", authentication],
+  ["1698", authentication],
+]);
+
+const driverCodeReason = (body: WorkerError): Reason | undefined => {
+  const code = body.inner_code;
+  if (code === undefined || code === null) {
+    return undefined;
+  }
+  switch (body.driver) {
+    case "postgres": {
+      return (
+        postgresByCode.get(code) ??
+        (code.length === 5 ? postgresByClass.get(code.slice(0, 2)) : undefined)
+      );
+    }
+    case "sqlite": {
+      return sqliteByCode.get(code);
+    }
+    case "mysql": {
+      return mysqlByCode.get(code);
+    }
+    case undefined: {
+      return (
+        postgresByCode.get(code) ??
+        (code.length === 5
+          ? postgresByClass.get(code.slice(0, 2))
+          : undefined) ??
+        sqliteByCode.get(code) ??
+        mysqlByCode.get(code)
+      );
+    }
+    default: {
+      return undefined;
+    }
+  }
+};
+
+const reasonFromBody = (body: WorkerError): Reason | undefined =>
+  byCode.get(body.code) ?? driverCodeReason(body);
+
+// Only these calls acquire a fresh connection. A PostgreSQL pool refusal has no SQLSTATE.
 const acquires = new Set<string>([query.id, execute.id, beginTransaction.id]);
 
 const reasonOf = (failed: CallFailed): SqlError.SqlErrorReason => {
@@ -319,12 +365,13 @@ const reasonOf = (failed: CallFailed): SqlError.SqlErrorReason => {
     message: body?.message ?? failed.message,
     operation: failed.functionId,
   };
-  const reason =
-    byCode.get(failed.code) ??
-    byCode.get(body?.code ?? "") ??
-    byDriverCode.get(body?.inner_code ?? "");
-  if (reason !== undefined) {
-    return reason(props);
+  const callReason = byCode.get(failed.code);
+  if (callReason !== undefined) {
+    return callReason(props);
+  }
+  const bodyReason = body === undefined ? undefined : reasonFromBody(body);
+  if (bodyReason !== undefined) {
+    return bodyReason(props);
   }
   if (
     failed.code === "invocation_failed" &&
@@ -337,12 +384,39 @@ const reasonOf = (failed: CallFailed): SqlError.SqlErrorReason => {
   ) {
     return unavailable(props);
   }
-  // rusqlite reports a syntax error with no code of its own.
-  return /syntax error|incomplete input/u.test(props.message)
-    ? new SqlError.SqlSyntaxError(props)
-    : new SqlError.UnknownError(props);
+  return new SqlError.UnknownError(props);
 };
 
 /** A failed call as Effect's `SqlError`, the `CallFailed` kept as the reason's cause. */
 export const toSqlError = (failed: CallFailed) =>
   new SqlError.SqlError({ reason: reasonOf(failed) });
+
+/**
+ * An error nested in the result of `database::transaction` or `database::executeBatch`.
+ * The worker returns this envelope instead of throwing when a statement fails.
+ */
+export interface TransactionErrorResult {
+  readonly committed: false;
+  readonly error: unknown;
+  readonly failed_index?: number | undefined;
+}
+
+/** Maps the worker error object returned by an atomic transaction or batch. */
+export const toSqlErrorFromTransactionResult = (
+  result: TransactionErrorResult,
+  operation: string
+) => {
+  const body = Option.getOrUndefined(decodeWorkerErrorBody(result.error));
+  const props = {
+    cause: result,
+    message:
+      body?.message ??
+      "the database worker returned an unrecognized transaction error",
+    operation,
+  };
+  return new SqlError.SqlError({
+    reason:
+      (body === undefined ? undefined : reasonFromBody(body)?.(props)) ??
+      new SqlError.UnknownError(props),
+  });
+};

@@ -526,13 +526,38 @@ export const Sql = sqlClient({ statementTimeout: "10 seconds" });
 
 For PostgreSQL use `sqlClient({ connection: "shop", dialect: "postgres" })` with a named postgres connection in the database worker. The worker owns the pool and credentials. Effect selects its `pg` dialect. Transactions can overlap at SERIALIZABLE isolation. Retry a serialization failure or deadlock at the whole transaction boundary.
 
+Driver error reasons are selected by `inner_code`:
+
+| Driver | `inner_code` | Effect reason |
+| --- | --- | --- |
+| SQLite | `SQLITE_CONSTRAINT_UNIQUE`, `SQLITE_CONSTRAINT_PRIMARYKEY` | `UniqueViolation`, with constraint `unknown` |
+| SQLite | `SQLITE_CONSTRAINT_FOREIGNKEY`, `SQLITE_CONSTRAINT_NOTNULL`, `SQLITE_CONSTRAINT_CHECK`, `ConstraintViolation` | `ConstraintError` |
+| SQLite | `READ_ONLY`, `PermissionDenied` | `AuthorizationError` |
+| SQLite | `CannotOpen` | `ConnectionError` |
+| SQLite | `DatabaseBusy`, `DatabaseLocked` | `LockTimeoutError` |
+| PostgreSQL | `23505` | `UniqueViolation`, with constraint `unknown` |
+| PostgreSQL | SQLSTATE class `23`, except `23505` | `ConstraintError` |
+| PostgreSQL | class `28` | `AuthenticationError` |
+| PostgreSQL | class `3D` | `ConnectionError` |
+| PostgreSQL | `40P01` | `DeadlockError` |
+| PostgreSQL | class `40`, including `40001`, except `40P01` | `SerializationError` |
+| PostgreSQL | `42501` | `AuthorizationError` |
+| PostgreSQL | class `42`, including `42601`, except `42501` | `SqlSyntaxError` |
+| PostgreSQL | class `55` | `LockTimeoutError` |
+| PostgreSQL | class `57` | `StatementTimeoutError` |
+| MySQL | `1045`, `1251`, `1698` | `AuthenticationError` |
+| MySQL | `1049`, `1129`, `1156` | `ConnectionError` |
+| MySQL | `1130` | `AuthorizationError` |
+
+Unrecognized driver codes produce `UnknownError`. A PostgreSQL pool network refusal without an `inner_code` produces `ConnectionError`.
+
 - Tagged parameters bind whole numbers as int8, fractions as float8, booleans as boolean, strings as text, bigint as int8, Date as timestamptz and Uint8Array as bytea. Use bigint for exact integers beyond the JavaScript safe range.
 - **SqlModel and record helpers need matching columns.** A string field needs a text-compatible column. An encoded UUID, timestamp or JSON document string cannot be assigned to a uuid, timestamptz or jsonb column with `sql.insert`, `sql.update` or `sql.in`. Use a tagged statement with an explicit cast, for example ``sql`WHERE id = ${id}::uuid```.
 - For a JSONB column, pass the JavaScript object or array directly to `sql.insert`, for example `sql.insert({ body: document })`. PostgreSQL infers JSONB from the target column. A stringified document binds as text. If you already have encoded JSON, cast it explicitly with ``sql`INSERT INTO documents (body) VALUES (${encoded}::jsonb)```.
 - Raw SQL bypasses those conversions. Number its placeholders as `$1`, `$2` and bind decimal strings as `$1::text::numeric` or `$1::text::bigint`. A string bound directly to a binary type in database 0.6.8 can change value silently.
 - The worker returns bigint (including counts) and numeric as exact strings, JSONB as JSON and bytea as base64 (decoded on reads). Decode a count with `Schema.NumberFromString` only when its range is safe.
 - Run Effect’s `Migrator.make({})({ loader: Migrator.fromRecord(steps), table: "shop_migrations" })` outside a transaction. Use a distinct table per store (the default is `effect_sql_migrations`) and append increasing IDs. PostgreSQL locks the table and commits all pending SQL and IDs together. A failed batch rolls both back. On startup, rerun the migrator to skip committed IDs and retry pending ones. A migration is recorded once and can run more than once, so keep external side effects out of it. Failures in a migration body carry the original error in `MigrationError.cause`.
-- Match `SqlError.reason._tag` for statement errors. PostgreSQL reports duplicate keys as `UniqueViolation` (23505) and syntax errors as `SqlSyntaxError` (42601). For an expected duplicate, target its key with `ON CONFLICT (id) DO NOTHING RETURNING id` so other constraint failures still surface.
+- Match `SqlError.reason._tag` for statement errors. For an expected PostgreSQL duplicate, target its key with `ON CONFLICT (id) DO NOTHING RETURNING id` so other constraint failures still surface.
 - Plain SELECT runs read-only outside a transaction. PostgreSQL SQLSTATE 25006 (for example, `nextval`) fails the read without replaying it. Run locking reads inside a transaction.
 
 Options: `dialect` (default SQLite), `connection` (the worker's `db`; omitted, its sole connection or `primary`), `maxRows`, `statementTimeout`, `transactionTimeout` (30 seconds unless set, at most 5 minutes), `nested` (`"fail"` or `"join"`), `transformQueryNames`, `transformResultNames`.
@@ -541,7 +566,7 @@ Options: `dialect` (default SQLite), `connection` (the worker's `db`; omitted, i
 
 - Reads (`SELECT`, `WITH … SELECT`, `VALUES`, `EXPLAIN`, `PRAGMA`) go to `database::query`, everything else to `database::execute`; only SQLite’s `READ_ONLY` refusal retries a read on `execute`.
 - `withTransaction` is one worker transaction (`BEGIN IMMEDIATE` on SQLite), ended by commit on success and rollback on failure and on interruption; a rollback that fails is sent once more when the transaction's scope closes, and a transaction nothing ended rolls back at the worker's deadline. On an engine, the write after an interrupted transaction took 1 ms. On SQLite this client's transactions take turns.
-- Errors are `SqlError`s with Effect's reasons (`UniqueViolation`, `LockTimeoutError`, `SqlSyntaxError`, `StatementTimeoutError`, `ConnectionError`, …), the `CallFailed` as cause. A plain write or a commit whose call got no answer fails with an `UnknownError` saying it may have been applied, which Effect does not mark retryable: read the data back and check before running it again.
+- Errors are `SqlError`s with Effect's reasons from the driver's `inner_code` (see the mapping above), the `CallFailed` as cause. A plain write or a commit whose call got no answer fails with an `UnknownError` saying it may have been applied, which Effect does not mark retryable: read the data back and check before running it again.
 - `BLOB` columns come back as `Uint8Array`, columns declared `JSON` parsed. On SQLite a `bigint` within 2^53 is sent as a number, a larger one as decimal text; `maxRows` fails a read that would return more rows instead of cutting it. A 10,000-row select was read and decoded in about 20 ms.
 
 **What it does not**
@@ -550,13 +575,13 @@ Options: `dialect` (default SQLite), `connection` (the worker's `db`; omitted, i
 - **SQLite timeouts apply to the call.** `statementTimeout` fails the call here (a read with `StatementTimeoutError`, a write outside a transaction with `UnknownError`), but on SQLite the statement goes on in the worker and holds the write lock, so every writer on that database waits.
 - No cursor: a select arrives as one message, and `.stream` replays it from memory. SQLite integers above 2^53 lose precision on read. Rows arrive as objects, so `.values` fails where columns share a name or a write returns more than one column. SQLite stores `Uint8Array` parameters as base64 text.
 - `reserve` is not one session: temporary tables and `last_insert_rowid()` do not carry over, and a `PRAGMA` stays on whichever pooled connection ran it. `sql.batch` outside a transaction is not atomic.
-- On SQLite only this client's transactions wait for each other. While one is open, plain writes, this client's included, and other clients wait at most SQLite's 5-second busy timeout, then fail with `LockTimeoutError`. `BeginTransaction` is ignored: every transaction is IMMEDIATE. A worker that dies mid-transaction holds the lock until its deadline; if the database worker dies, a commit in flight has an unknown outcome. Error mapping reads the worker's text.
+- On SQLite only this client's transactions wait for each other. While one is open, plain writes, this client's included, and other clients wait at most SQLite's 5-second busy timeout, then fail with `LockTimeoutError`. `BeginTransaction` is ignored: every transaction is IMMEDIATE. A worker that dies mid-transaction holds the lock until its deadline; if the database worker dies, a commit in flight has an unknown outcome. Error messages are retained as details; driver codes determine the reason.
 - **A begin whose answer was lost leaves a transaction nobody can end.** Its id came only in that answer, and the worker neither lists open transactions nor takes an id from the caller. It holds SQLite's write lock until its deadline (`transactionTimeout`, 30 seconds unless set), and every write on that database fails with `LockTimeoutError` until then. The begin fails with `StatementTimeoutError`, which Effect marks retryable; a retry succeeds once the deadline passed.
 
 **What proves it**
 
-- `live/postgres.ts` checks PostgreSQL bindings, migration rollback and retry, duplicate keys, syntax errors and rejection of nested transactions on an isolated engine. It creates and drops two tables with random names.
-- Proven on a real engine: `live/sql-client.ts`, only on a throwaway engine of the same version, since the engine the workers run on has no `database` worker: typed reads and writes, a `UniqueViolation`, commit, rollback, an interrupted transaction, `Migrator`, `PersistedQueue` with a redelivery, and a 10,000-row read.
+- `live/postgres.ts` checks PostgreSQL bindings, migration rollback and retry, `UniqueViolation` with constraint `unknown`, syntax errors and rejection of nested transactions on an isolated engine. It creates and drops two tables with random names.
+- `live/sql-client.ts` checks typed reads and writes, a SQLite `ConstraintError`, commit, rollback, an interrupted transaction, `Migrator`, `PersistedQueue` with a redelivery, and a 10,000-row read on an isolated engine.
 - Proven only in tests: every lost answer (a plain write, a statement in a transaction, a commit, a begin) and a failed rollback; `statementTimeout` on a statement that hangs; `nested: "join"`; `.values` column order; `SqlModel`, `SqlSchema` and `Persistence.layerBackingSql` on the `node:sqlite` stand-in.
 - Not done: MySQL; savepoints; a cursor for large results; stopping a statement in the worker; closing a transaction whose begin answer was lost.
 

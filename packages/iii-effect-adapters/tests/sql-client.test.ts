@@ -304,16 +304,11 @@ test("worker errors become SqlError reasons with the failed call as cause", asyn
   );
   assert.deepEqual(reasonOf(out.unique), {
     cause: "database::execute",
-    tag: "UniqueViolation",
+    tag: "ConstraintError",
   });
-  assert.equal(
-    out.unique.reason._tag === "UniqueViolation" &&
-      out.unique.reason.constraint,
-    "u.name"
-  );
   assert.deepEqual(reasonOf(out.syntax), {
     cause: "database::execute",
-    tag: "SqlSyntaxError",
+    tag: "UnknownError",
   });
   assert.deepEqual(reasonOf(out.busy), {
     cause: "database::execute",
