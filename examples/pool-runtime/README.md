@@ -13,7 +13,19 @@ This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI exec
 
 ## Build inputs
 
-Build the proxy in a clean directory with the executor's license and applicable dependency notices. On a Linux ARM64 builder, compile the executor in its pinned Go module with `CGO_ENABLED=0 go build -mod=readonly -tags timetzdata -trimpath -o /tmp/pool-proxy .`. The embedded timezone database covers daily windows through daylight saving changes. Copy that binary, `CLIProxyAPI-LICENSE`, `start-proxy.sh`, `Proxy.Dockerfile` and the static launcher built with `cc -O2 -static -o restrict restrict.c` into the clean context. Build with `docker build -f Proxy.Dockerfile .`.
+### Build the proxy image
+
+On a Linux ARM64 builder, compile the executor in its pinned Go module with `CGO_ENABLED=0 go build -mod=readonly -tags timetzdata -trimpath -o /tmp/pool-proxy .`. The embedded timezone database covers daily windows through daylight saving changes. Copy that binary, `CLIProxyAPI-LICENSE`, `start-proxy.sh`, `Proxy.Dockerfile` and the static launcher built with `cc -O2 -static -o restrict restrict.c` into a clean directory.
+
+Review the applicable dependency notices for those binaries and save them in that directory as one nonempty regular file named `DEPENDENCY-NOTICES.txt`. Keep symlinks out of the build context. Run the following BuildKit command from that directory.
+
+```sh
+docker build --target with-notices -f Proxy.Dockerfile .
+```
+
+The image keeps `/licenses/CLIProxyAPI-LICENSE` and adds `/licenses/DEPENDENCY-NOTICES.txt` with mode `0444`. The build checks that the document exists and is nonempty. It cannot establish that the notices are complete or that distribution is permitted.
+
+With BuildKit, the default `docker build -f Proxy.Dockerfile .` skips the `with-notices` stage and still accepts the original five files. It omits the dependency notices even if the file is present. Supply applicable dependency notices separately with that image.
 
 ### Assemble the engine image locally
 

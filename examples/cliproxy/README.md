@@ -6,6 +6,8 @@ The caller must authenticate requests, enforce model and account policy, hold a 
 
 ## Build and test
 
+For the Linux ARM64 image, follow the [proxy build instructions](../pool-runtime/README.md#build-the-proxy-image) to include a reviewed dependency notice document with the executor.
+
 Run these commands in this directory with Go 1.26.10 or newer on Linux or macOS.
 
 ```sh
