@@ -13,12 +13,15 @@ import { afterEach, test } from "vitest";
 
 import {
   ahead,
+  checkHostDisk,
+  minimumFreeGB,
   parseArgs,
   POOLS,
   poolDir,
   reclaim,
   slotCount,
   take,
+  waitingLine,
 } from "./heavy-slot.ts";
 
 const made: string[] = [];
@@ -78,6 +81,40 @@ test("the pool size comes from III_HEAVY_SLOTS, 3 when unset or not a whole numb
   assert.equal(slotCount(undefined), 3);
   assert.equal(slotCount("0"), 3);
   assert.equal(slotCount("two"), 3);
+});
+
+test("a host below the free-space floor refuses the named run", () => {
+  const result = checkHostDisk("typecheck:run", 10, {
+    checkout: process.cwd(),
+    temporary: tmpdir(),
+    statfs: () => ({ bavail: 95, bsize: 100_000_000 }),
+  });
+  assert.match(result.refusal ?? "", /typecheck:run/u);
+  assert.match(result.refusal ?? "", /9\.5 GB free/u);
+  assert.match(result.refusal ?? "", /checkout.*volume/u);
+  assert.match(result.refusal ?? "", /10 GB minimum/u);
+});
+
+test("a host above the free-space floor can take a slot", () => {
+  const result = checkHostDisk("check:run", 10, {
+    checkout: process.cwd(),
+    temporary: tmpdir(),
+    statfs: () => ({ bavail: 15, bsize: 1_000_000_000 }),
+  });
+  assert.equal(result.refusal, undefined);
+});
+
+test("a malformed minimum free-space setting falls back to 10 GB", () => {
+  assert.deepEqual(minimumFreeGB(undefined), { gb: 10, malformed: false });
+  assert.deepEqual(minimumFreeGB("ten"), { gb: 10, malformed: true });
+  assert.deepEqual(minimumFreeGB("0"), { gb: 0, malformed: false });
+});
+
+test("the waiting line reports free space on the host", () => {
+  const line = waitingLine("test:run", 2, 3, [
+    { label: "checkout", path: "/work", freeBytes: 7_500_000_000 },
+  ]);
+  assert.match(line, /7\.5 GB free on checkout volume/u);
 });
 
 test("a script takes the heavy pool, and --pool land the land pool's one slot", () => {

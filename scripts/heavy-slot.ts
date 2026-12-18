@@ -17,10 +17,11 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statfsSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism, homedir } from "node:os";
+import { availableParallelism, homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -29,9 +30,151 @@ import { Option, Schema } from "effect";
 import { RUN_CORES, shareOf, VITEST_WORKERS } from "./run-cores.ts";
 
 const DEFAULT_SLOTS = 3;
+const DEFAULT_MIN_FREE_GB = 10;
+const BYTES_PER_GB = 1_000_000_000;
 const POLL_MS = 2000;
 // A slot taken by a process that died before it wrote its owner, after this long, is free again.
 const UNOWNED_GRACE_MS = 30_000;
+
+export interface HostVolumeSpace {
+  readonly label: string;
+  readonly path: string;
+  readonly freeBytes: number;
+}
+
+interface MinimumFreeGB {
+  readonly gb: number;
+  readonly malformed: boolean;
+}
+
+interface HostDiskCheck {
+  readonly refusal: string | undefined;
+  readonly spaces: HostVolumeSpace[];
+}
+
+interface StatfsSpace {
+  readonly bavail: number;
+  readonly bsize: number;
+}
+
+type StatfsProbe = (path: string) => StatfsSpace;
+
+export const minimumFreeGB = (
+  value = process.env.III_HEAVY_MIN_FREE_GB
+): MinimumFreeGB => {
+  if (value === undefined) {
+    return { gb: DEFAULT_MIN_FREE_GB, malformed: false };
+  }
+  const trimmed = value.trim();
+  const parsed = Number(trimmed);
+  if (
+    /^(?:\d+(?:\.\d*)?|\.\d+)$/u.test(trimmed) &&
+    Number.isFinite(parsed) &&
+    (parsed > 0 || trimmed === "0")
+  ) {
+    return { gb: parsed, malformed: false };
+  }
+  return { gb: DEFAULT_MIN_FREE_GB, malformed: true };
+};
+
+const freeSpaceOn = (
+  checkout: string,
+  temporary: string,
+  statfs: StatfsProbe = statfsSync
+): HostVolumeSpace[] => {
+  const byDevice = new Map<number, HostVolumeSpace>();
+  const candidates = [
+    { label: "checkout", path: checkout },
+    { label: "OS temp directory", path: temporary },
+  ];
+  for (const candidate of candidates) {
+    const device = statSync(candidate.path).dev;
+    const existing = byDevice.get(device);
+    if (existing !== undefined) {
+      byDevice.set(device, {
+        ...existing,
+        label: `${existing.label} and ${candidate.label}`,
+      });
+      continue;
+    }
+    const stats = statfs(candidate.path);
+    byDevice.set(device, {
+      freeBytes: stats.bavail * stats.bsize,
+      label: candidate.label,
+      path: candidate.path,
+    });
+  }
+  return [...byDevice.values()];
+};
+
+export const hostFreeSpace = (
+  options: {
+    readonly checkout?: string;
+    readonly temporary?: string;
+    readonly statfs?: StatfsProbe;
+  } = {}
+): HostVolumeSpace[] =>
+  freeSpaceOn(
+    options.checkout ?? process.cwd(),
+    options.temporary ?? tmpdir(),
+    options.statfs
+  );
+
+const formatGB = (bytes: number): string => {
+  const gb = Math.floor((bytes / BYTES_PER_GB) * 100) / 100;
+  return `${gb.toFixed(2).replace(/\.?0+$/u, "")} GB`;
+};
+
+export const checkHostDisk = (
+  script: string,
+  minimumGB: number,
+  options: {
+    readonly checkout?: string;
+    readonly temporary?: string;
+    readonly statfs?: StatfsProbe;
+  } = {}
+): HostDiskCheck => {
+  let spaces: HostVolumeSpace[];
+  try {
+    spaces = hostFreeSpace(options);
+  } catch (error) {
+    return {
+      refusal: `${script}: refusing heavy slot because free space could not be checked: ${error instanceof Error ? error.message : String(error)}`,
+      spaces: [],
+    };
+  }
+  const minimumBytes = minimumGB * BYTES_PER_GB;
+  const belowFloor = spaces.filter((space) => space.freeBytes < minimumBytes);
+  return {
+    refusal:
+      belowFloor.length === 0
+        ? undefined
+        : `${script}: refusing heavy slot: ${belowFloor
+            .map(
+              (space) =>
+                `${formatGB(space.freeBytes)} free on ${space.label} volume (${space.path})`
+            )
+            .join("; ")}; ${formatGB(minimumBytes)} minimum`,
+    spaces,
+  };
+};
+
+export const waitingLine = (
+  script: string,
+  aheadCount: number,
+  slots: number,
+  spaces: readonly HostVolumeSpace[]
+): string =>
+  `${script}: waiting for a slot (${aheadCount} ahead, ${slots} slots on this machine; ${
+    spaces.length === 0
+      ? "host free space unavailable"
+      : spaces
+          .map(
+            (space) =>
+              `${formatGB(space.freeBytes)} free on ${space.label} volume (${space.path})`
+          )
+          .join("; ")
+  })`;
 
 export const slotCount = (value = process.env.III_HEAVY_SLOTS): number => {
   const count = Number(value);
@@ -162,9 +305,14 @@ const waitForSlot = async (
     readonly pool: string;
     readonly slots: number;
     readonly script: string;
+    readonly checkDisk: () => HostDiskCheck;
   },
-  said = -1
+  said = ""
 ): Promise<string> => {
+  const disk = wait.checkDisk();
+  if (disk.refusal !== undefined) {
+    throw new Error(disk.refusal);
+  }
   const before = ahead(wait.queue, wait.me);
   const slot =
     before === 0
@@ -177,13 +325,12 @@ const waitForSlot = async (
   if (slot !== undefined) {
     return slot;
   }
-  if (before !== said) {
-    console.error(
-      `${wait.script}: waiting for a slot (${before} ahead, ${wait.slots} slots on this machine)`
-    );
+  const status = waitingLine(wait.script, before, wait.slots, disk.spaces);
+  if (status !== said) {
+    console.error(status);
   }
   await sleep(POLL_MS);
-  return await waitForSlot(wait, before);
+  return await waitForSlot(wait, status);
 };
 
 /** The pool an invocation names (`--pool <name>` first, else heavy) and what follows it. */
@@ -228,6 +375,19 @@ const main = async (argv: readonly string[]): Promise<number> => {
   ) {
     return await runIt(script, args, process.env);
   }
+  const { gb: minimumGB, malformed } = minimumFreeGB();
+  if (parsed.pool === POOLS.heavy) {
+    if (malformed) {
+      console.error(
+        `${script}: invalid III_HEAVY_MIN_FREE_GB=${JSON.stringify(process.env.III_HEAVY_MIN_FREE_GB)}; using the ${DEFAULT_MIN_FREE_GB} GB default`
+      );
+    }
+    const disk = checkHostDisk(script, minimumGB);
+    if (disk.refusal !== undefined) {
+      console.error(disk.refusal);
+      return 1;
+    }
+  }
   const pool = poolDir(parsed.pool);
   const queue = path.join(pool, "waiting");
   mkdirSync(queue, { recursive: true });
@@ -237,12 +397,25 @@ const main = async (argv: readonly string[]): Promise<number> => {
   let taken: string;
   try {
     taken = await waitForSlot({
+      checkDisk: () => {
+        if (parsed.pool === POOLS.heavy) {
+          return checkHostDisk(script, minimumGB);
+        }
+        try {
+          return { refusal: undefined, spaces: hostFreeSpace() };
+        } catch {
+          return { refusal: undefined, spaces: [] };
+        }
+      },
       me,
       pool,
       queue,
       script,
       slots: parsed.pool.slots(),
     });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
   } finally {
     rmSync(ticket, { force: true });
   }
