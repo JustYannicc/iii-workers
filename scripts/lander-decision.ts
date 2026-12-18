@@ -1,155 +1,125 @@
-// What the lander (.github/workflows/land.yml, scripts/lander.ts) decides from what it found: which
-// queued pull request goes next, whether it is ready, and what to do once CI has run on it rebased
-// onto main. Pure, so each answer has a test (lander.test.ts).
-import type { Check } from "./land-decision.ts";
-import { nameOf, newestPerCheck, outcomeOf, short } from "./land-decision.ts";
+// What the lander (.github/workflows/land.yml, scripts/lander.ts) decides about a train: which
+// queued pull requests make it, what CI said about each prefix, what to do with each pull request
+// once it has, and how much of the train the time left can land. Who is queued is
+// lander-queue.ts's. Pure, so each answer has a test (lander.test.ts).
+import { short } from "./land-decision.ts";
+import { quoted } from "./lander-queue.ts";
 
-/** The label that lists a pull request in the queue. */
-export const LABEL = "land";
+/** How many queued pull requests one run proves together, each prefix of them in parallel. */
+export const TRAIN_SIZE = 3;
 
-/**
- * The comment that queues a pull request at one exact head. Only one from someone who can write to
- * the repository counts, and only while it names the head: a push after it takes the pull request
- * out of the queue, so nobody's later commits land on an earlier approval.
- */
-export const queueComment = (head: string): string =>
-  `Queued to land at ${head}.`;
-
-const QUEUE_COMMENT = /^Queued to land at (?<head>[0-9a-f]{40})\.$/u;
-
-/** The head a comment queues, if it is a queue comment. */
-export const queuedHead = (body: string): string | undefined =>
-  QUEUE_COMMENT.exec(body.trim())?.groups?.head;
-
-/** The branch the lander pushes a rebased head to, so CI can check that exact commit out. */
-export const queueBranch = (number: number): string => `land-queue/${number}`;
-
-/** Repository roles that may queue a pull request: those that can push to it anyway. */
-const WRITERS = new Set(["admin", "maintain", "write"]);
-
-export const canWrite = (permission: string): boolean =>
-  WRITERS.has(permission);
+/** Where every branch the lander pushes lives; a run clears what an earlier one left behind. */
+export const QUEUE_BRANCHES = "land-queue/";
 
 /**
- * A name from GitHub (a check, a file, a login) as it goes into a comment: in code quotes, with
- * nothing that could close them, mention someone or start a new line.
+ * The branch a prefix of a run's train is pushed to (1-based: prefix 2 is the first two pull
+ * requests stacked onto main), so CI can check that exact commit out.
  */
-export const quoted = (text: string): string =>
-  `\`${text.replaceAll(/[`@\r\n]/gu, "").slice(0, 200)}\``;
+export const trainBranch = (runId: string, prefix: number): string =>
+  `${QUEUE_BRANCHES}train-${runId}-${prefix}`;
 
-export interface Queued {
-  readonly number: number;
-  /** When the queue comment was written (ISO 8601). */
-  readonly queuedAt: string;
-}
+/**
+ * The name the proof's matrix gives a prefix's jobs (`name:` of the `prove` job in land.yml): GitHub
+ * names each job of the called ci.yml `<this> / <its job>`, so `prefix-2 / all-green`.
+ */
+export const prefixLabel = (prefix: number): string => `prefix-${prefix}`;
 
-/** Oldest queue comment first, so pull requests land in the order they were queued. */
-export const queueOrder = <T extends Queued>(queued: readonly T[]): T[] =>
-  queued.toSorted(
-    (left, right) =>
-      left.queuedAt.localeCompare(right.queuedAt) || left.number - right.number
-  );
+/**
+ * ci.yml's last job, which passes only when every other job of it did (a test holds that it needs
+ * every one). Its result is the one a prefix is read from.
+ */
+export const ALL_GREEN = "all-green";
 
-export type Readiness =
-  | { readonly kind: "ready" }
-  | { readonly kind: "wait"; readonly reason: string }
-  | { readonly kind: "bounce"; readonly reason: string };
-
-export interface Candidate {
-  readonly isDraft: boolean;
-  readonly checks: readonly Check[];
-  /** The pull request's head now. */
-  readonly head: string;
-  /**
-   * The newest queue comment from someone who can write, if any: the head it names and who wrote
-   * it. `unknown` when GitHub could not say who may write.
-   */
-  readonly queued:
-    | { readonly kind: "by-writer"; readonly head: string; readonly by: string }
-    | {
-        readonly kind: "none";
-        /** The label went on minutes ago: its queue comment may still be on its way. */
-        readonly recent: boolean;
-      }
-    | { readonly kind: "stale" }
-    | { readonly kind: "unknown" };
-}
-
-const withNames = (checks: readonly Check[]): string =>
-  checks.map((check) => quoted(nameOf(check))).join(", ");
-
-/** Whether a queued pull request can be proved now, must wait, or leaves the queue. */
-export const readiness = (candidate: Candidate): Readiness => {
-  const { queued } = candidate;
-  if (queued.kind === "unknown") {
-    return {
-      kind: "wait",
-      reason: "GitHub did not say who may write to the repository",
-    };
+/**
+ * The train: the queue walked in order, each pull request offered to `join` with those already
+ * taken, until `size` have joined. `join` answers what joined, or undefined for one left out
+ * (waiting, bounced, not rebasing onto the rest); nothing after the train is full is read at all.
+ */
+export const takeTrain = <T, R>(
+  ordered: readonly T[],
+  join: (each: T, taken: readonly R[]) => R | undefined,
+  size: number = TRAIN_SIZE
+): R[] => {
+  const taken: R[] = [];
+  for (const each of ordered) {
+    if (taken.length >= size) {
+      break;
+    }
+    const joined = join(each, taken);
+    if (joined !== undefined) {
+      taken.push(joined);
+    }
   }
-  if (queued.kind === "none" && queued.recent) {
-    return {
-      kind: "wait",
-      reason:
-        "the label is new and no queue comment from someone who can write is there yet",
-    };
-  }
-  if (queued.kind === "none") {
-    return {
-      kind: "bounce",
-      reason: `it carries the ${quoted(LABEL)} label but no queue comment from someone who can write to this repository: a comment \`${queueComment("<head>")}\` from them, naming the head, queues it`,
-    };
-  }
-  if (queued.kind === "stale") {
-    return {
-      kind: "bounce",
-      reason: `its queue comment is older than the last time it left the queue, so it no longer counts: a new comment \`${queueComment("<head>")}\` from someone who can write queues it again`,
-    };
-  }
-  if (queued.head !== candidate.head) {
-    return {
-      kind: "bounce",
-      reason: `its head moved from ${short(queued.head)} to ${short(candidate.head)} after it was queued; queue it again once the new head is ready`,
-    };
-  }
-  if (candidate.isDraft) {
-    return {
-      kind: "bounce",
-      reason: "it is a draft: mark it ready for review, then queue it again",
-    };
-  }
-  const checks = newestPerCheck(candidate.checks);
-  const failed = checks.filter((check) => outcomeOf(check) === "failed");
-  if (failed.length > 0) {
-    return {
-      kind: "bounce",
-      reason: `checks that did not pass on its head: ${withNames(failed)}`,
-    };
-  }
-  if (checks.length === 0) {
-    return { kind: "wait", reason: "no check has reported on its head yet" };
-  }
-  const pending = checks.filter((check) => outcomeOf(check) === "pending");
-  return pending.length === 0
-    ? { kind: "ready" }
-    : {
-        kind: "wait",
-        reason: `checks still running on its head: ${withNames(pending)}`,
-      };
+  return taken;
 };
 
+/**
+ * A pull request that does not rebase onto the train so far: it leaves the queue only when it does
+ * not rebase onto main itself. A conflict with those ahead of it is theirs as much as its own, and
+ * whether they land decides it, so it waits for the next train.
+ */
+export const afterConflict = (
+  ahead: number,
+  withMain: "conflict" | "clean"
+): "bounce" | "wait" =>
+  ahead === 0 || withMain === "conflict" ? "bounce" : "wait";
+
+/**
+ * What a push of a prefix's branch said: `refused` when GitHub took it and declined it (a push rule,
+ * push protection, a file too large), which is about the commits that pull request adds; `unreached`
+ * for anything else (a dropped connection, a timeout), which says nothing about it. A refusal is
+ * said in a fixed phrase with GitHub's own codes (GH013: a repository rule, GH001: a file too
+ * large), never the remote's words, which can quote the pull request's own content.
+ */
+export type PushAnswer =
+  | { readonly kind: "refused"; readonly reason: string }
+  | { readonly kind: "unreached" };
+
+const REMOTE_REJECTED = /! \[remote rejected\]/u;
+const GITHUB_CODE = /^remote: (?:error: )?(?<code>GH\d{3})\b/gmu;
+
+export const pushAnswer = (said: string): PushAnswer => {
+  if (!REMOTE_REJECTED.test(said)) {
+    return { kind: "unreached" };
+  }
+  const codes = [
+    ...new Set(
+      [...said.matchAll(GITHUB_CODE)].flatMap((match) =>
+        match.groups?.code === undefined ? [] : [match.groups.code]
+      )
+    ),
+  ].slice(0, 3);
+  return {
+    kind: "refused",
+    reason:
+      codes.length === 0
+        ? "GitHub declined the push"
+        : `GitHub declined the push (${codes.join(", ")})`,
+  };
+};
+
+/** How a pull request of the train is named in a log line, never `#undefined`. */
+export const pullRef = (number: number | undefined): string =>
+  number === undefined ? "a pull request of this train" : `#${number}`;
+
 export interface Proof {
-  /** The result of CI on the rebased head: `success`, `failure`, `cancelled`, `skipped`. */
-  readonly proved: string;
+  /** The result of CI on its prefix: `success`, `failure` or `cancelled`. */
+  readonly proved: "success" | "failure" | "cancelled";
   readonly runUrl: string;
-  /** The head that was rebased, and main's tip it was rebased onto. */
+  /** The prefix of the train that ends with it, 1-based, and the pull requests ahead of it there. */
+  readonly prefix: number;
+  readonly ahead: readonly number[];
+  /** The head that was rebased. */
   readonly head: string;
+  /**
+   * The commit main must be on for it to merge: main's tip the train started from for the first,
+   * the commit the one before it merged as for the rest.
+   */
   readonly base: string;
-  /** The pull request as it is now. */
+  /** The pull request as it is now: open, still queued at `head`, its head and its base branch. */
   readonly open: boolean;
   readonly queued: boolean;
   readonly headNow: string;
-  /** The branch it merges into now: its author can change that during the proof. */
   readonly baseNow: string;
   /** Main's tip as it is now. */
   readonly mainNow: string;
@@ -160,38 +130,51 @@ export type Verdict =
   | { readonly kind: "keep"; readonly reason: string }
   | { readonly kind: "bounce"; readonly reason: string };
 
-/** What to do with a pull request once CI has run on it rebased onto main. */
+/** Where a proof ran, as a comment says it: the train's prefix in the Land run. */
+const provedAt = (
+  proof: Pick<Proof, "ahead" | "base" | "prefix" | "runUrl">
+): string => {
+  const ahead =
+    proof.ahead.length === 0
+      ? ""
+      : ` behind ${proof.ahead.map((number) => `#${number}`).join(", ")}`;
+  return `rebased onto main's ${short(proof.base)}${ahead} (${quoted(prefixLabel(proof.prefix))} of ${proof.runUrl})`;
+};
+
+/**
+ * The verdict on a proof that did not pass, from the proof alone: what finish says when the pull
+ * request cannot be read again to weigh it (afterProof), so it still gets one.
+ */
+export const failedProof = (
+  proof: Pick<Proof, "ahead" | "base" | "prefix" | "runUrl"> & {
+    readonly proved: "failure" | "cancelled";
+  }
+): string =>
+  // A job that runs out of time ends cancelled too: proving it again would hold up the queue.
+  proof.proved === "cancelled"
+    ? `its proof was cancelled or ran out of time, ${provedAt(proof)}. Queue it again once that is understood`
+    : `CI failed on it ${provedAt(proof)}. Rebase on main, fix, push, and queue it again`;
+
+/** What to do with a pull request once CI has run on its prefix of the train. */
 export const afterProof = (proof: Proof): Verdict => {
+  if (!(proof.open && proof.queued && proof.headNow === proof.head)) {
+    // A push, a close or a verdict took it out of the queue, or GitHub did not say: no verdict.
+    return {
+      kind: "keep",
+      reason:
+        "it is no longer queued by a current approval of the head that was proved, or GitHub did not say; the next pick reads it again",
+    };
+  }
   if (proof.baseNow !== "main") {
     return {
       kind: "bounce",
       reason: `it now merges into ${quoted(proof.baseNow)}, and the lander lands into \`main\` only`,
     };
   }
-  if (!(proof.open && proof.queued)) {
-    return {
-      kind: "keep",
-      reason:
-        "it is no longer queued by a current approval of this head, or GitHub did not say; the next pick reads it again",
-    };
-  }
-  if (proof.headNow !== proof.head) {
-    return {
-      kind: "bounce",
-      reason: `its head moved from ${short(proof.head)} to ${short(proof.headNow)} while it was proved; queue it again once the new head is ready`,
-    };
-  }
-  if (proof.proved === "cancelled") {
-    // A job that runs out of time ends cancelled too: proving it again would hold up the queue.
-    return {
-      kind: "bounce",
-      reason: `its proof was cancelled or ran out of time: ${proof.runUrl}. Queue it again once that is understood`,
-    };
-  }
   if (proof.proved !== "success") {
     return {
       kind: "bounce",
-      reason: `CI failed on it rebased onto main's ${short(proof.base)}: ${proof.runUrl}. Rebase on main, fix, push, and queue it again`,
+      reason: failedProof({ ...proof, proved: proof.proved }),
     };
   }
   if (proof.mainNow !== proof.base) {
@@ -207,7 +190,7 @@ export const afterProof = (proof: Proof): Verdict => {
 // the token's allowance ran out. Anything else says something about the pull request.
 const PASSING_REFUSAL =
   /base branch was modified|HTTP 5\d\d|HTTP 429|rate limit/iu;
-const HTTP_STATUS = /HTTP \d{3}/u;
+const HTTP_STATUS = /HTTP (?<status>\d{3})/u;
 
 /**
  * Whether a refused merge keeps the pull request queued, to be proved again, or bounces it. An
@@ -215,3 +198,303 @@ const HTTP_STATUS = /HTTP \d{3}/u;
  */
 export const refusalPasses = (message: string): boolean =>
   PASSING_REFUSAL.test(message) || !HTTP_STATUS.test(message);
+
+/** A refused merge as a verdict says it: a fixed phrase and GitHub's status, nothing it quoted. */
+export const mergeRefusal = (message: string): string => {
+  const status = HTTP_STATUS.exec(message)?.groups?.status;
+  return status === undefined
+    ? "GitHub refused the merge"
+    : `GitHub refused the merge (HTTP ${status})`;
+};
+
+/**
+ * What a merge call came to: `merged` once GitHub said so (its answer, or the pull request read as
+ * merged after an error), `refused` when it said no, `uncertain` when neither answered.
+ */
+export type MergeAnswer =
+  | { readonly kind: "merged"; readonly sha: string }
+  | { readonly kind: "refused"; readonly message: string }
+  | { readonly kind: "uncertain" };
+
+/**
+ * Whether the run says `landed`, which starts the README job: only for a merge GitHub confirmed.
+ * An uncertain one is said on the pull request, and CI is started on main instead.
+ */
+export const confirmsLanding = (answer: MergeAnswer): boolean =>
+  answer.kind === "merged";
+
+/** One job of the Land run, as the Actions API lists it. */
+export interface Job {
+  readonly name: string;
+  /** `queued`, `in_progress`, `completed`, … */
+  readonly status: string;
+  /** `success`, `failure`, `cancelled`, `timed_out`, `skipped`, …; null until completed. */
+  readonly conclusion: string | null;
+}
+
+/**
+ * What CI said about one prefix: `unknown` when there is no complete answer, so nothing is decided
+ * about that prefix: it neither lands nor bounces.
+ */
+export type PrefixOutcome = "passed" | "failed" | "cancelled" | "unknown";
+
+const ENDED_EARLY = new Set(["cancelled", "timed_out"]);
+
+/** Every job of a prefix, `prefix-<n> / …`, and its all-green job if listed once. */
+const ofPrefix = (jobs: readonly Job[], prefix: number) => {
+  const label = `${prefixLabel(prefix)} / `;
+  const own = jobs.filter((job) => job.name.startsWith(label));
+  const green = own.filter((job) => job.name === `${label}${ALL_GREEN}`);
+  return { green: green.length === 1 ? green[0] : undefined, own };
+};
+
+/** A failure decided by the jobs listed for a prefix: cancelled when any of them ended early. */
+const failedAs = (own: readonly Job[]): "failed" | "cancelled" =>
+  own.some((job) => ENDED_EARLY.has(job.conclusion ?? ""))
+    ? "cancelled"
+    : "failed";
+
+/** What all-green of one prefix says on its own: undefined when it is not a finished answer. */
+const greenSays = (
+  green: Job | undefined,
+  own: readonly Job[]
+): PrefixOutcome | undefined => {
+  if (green === undefined || green.status !== "completed") {
+    return undefined;
+  }
+  if (green.conclusion === "success") {
+    return "passed";
+  }
+  if (green.conclusion === "failure") {
+    return failedAs(own);
+  }
+  return ENDED_EARLY.has(green.conclusion ?? "") ? "cancelled" : undefined;
+};
+
+/** Each prefix's outcome, and why each one that is unknown is, a line each for the run's log. */
+export interface PrefixReading {
+  readonly outcomes: readonly PrefixOutcome[];
+  readonly unknown: readonly string[];
+}
+
+/** A train of one whose all-green cannot be read: any listed failure wins, else the matrix. */
+const MATRIX_RESULT = new Map<string, PrefixOutcome>([
+  ["cancelled", "cancelled"],
+  ["failure", "failed"],
+  ["success", "passed"],
+]);
+
+const onlyPrefix = (jobs: readonly Job[], proved: string): PrefixReading => {
+  const { green, own } = ofPrefix(jobs, 1);
+  const says = greenSays(green, own);
+  if (says !== undefined) {
+    return agreeing([says], proved);
+  }
+  const listedFailure = own.some(
+    (job) =>
+      job.status === "completed" &&
+      job.conclusion !== null &&
+      !["success", "skipped", "neutral"].includes(job.conclusion)
+  );
+  if (listedFailure) {
+    return { outcomes: [failedAs(own)], unknown: [] };
+  }
+  const outcome = MATRIX_RESULT.get(proved);
+  return outcome === undefined
+    ? {
+        outcomes: ["unknown"],
+        unknown: [
+          `${prefixLabel(1)}: ${ALL_GREEN} is not listed and the matrix's result is ${quoted(proved)}`,
+        ],
+      }
+    : { outcomes: [outcome], unknown: [] };
+};
+
+/**
+ * The prefixes' outcomes, kept only where the matrix's result (`needs.prove.result`: `success` only
+ * when every job of every prefix succeeded) agrees: it says success while a prefix did not pass, or
+ * says otherwise while every prefix passed, and every prefix is unknown.
+ */
+const agreeing = (
+  outcomes: readonly PrefixOutcome[],
+  proved: string
+): PrefixReading => {
+  const allPassed = outcomes.every((outcome) => outcome === "passed");
+  if ((proved === "success") === allPassed) {
+    return {
+      outcomes,
+      unknown: outcomes.flatMap((outcome, index) =>
+        outcome === "unknown"
+          ? [
+              `${prefixLabel(index + 1)}: ${ALL_GREEN} is not listed once, finished, as a success or a failure`,
+            ]
+          : []
+      ),
+    };
+  }
+  return {
+    outcomes: outcomes.map((): PrefixOutcome => "unknown"),
+    unknown: [
+      `the matrix's result is ${quoted(proved)}, but the prefixes' ${ALL_GREEN} say ${outcomes.join(", ")}`,
+    ],
+  };
+};
+
+/**
+ * Each prefix's outcome. Prefix n passed only when `prefix-<n> / all-green` is listed once,
+ * completed and successful, and the matrix's result agrees; it failed or was cancelled when that
+ * job says so; anything else is unknown. A train of one, and only that, may also be settled when
+ * its all-green cannot be read: a failure listed for it decides it, else the matrix's result, which
+ * is then that one prefix's own.
+ */
+export const prefixOutcomes = (
+  jobs: readonly Job[],
+  count: number,
+  proved: string
+): PrefixReading => {
+  if (count === 1) {
+    return onlyPrefix(jobs, proved);
+  }
+  return agreeing(
+    Array.from({ length: count }, (_, index): PrefixOutcome => {
+      const { green, own } = ofPrefix(jobs, index + 1);
+      return greenSays(green, own) ?? "unknown";
+    }),
+    proved
+  );
+};
+
+/**
+ * The train the run after one with an unknown prefix takes, and the one taken when it is not known
+ * whether the last train had one: a train of one can be settled from the matrix's result alone.
+ */
+export const TRAIN_WHEN_UNREADABLE = 1;
+
+/**
+ * How many pull requests a run's train takes when nothing says otherwise: what its dispatch asked
+ * for (`train`), else TRAIN_SIZE. Anything but a whole number from 1 to TRAIN_SIZE is TRAIN_SIZE.
+ */
+export const trainSize = (asked: string | undefined): number => {
+  const size = Number(asked);
+  return Number.isInteger(size) && size >= 1 && size <= TRAIN_SIZE
+    ? size
+    : TRAIN_SIZE;
+};
+
+/**
+ * The title of the annotation a finish leaves when a prefix of its train was unknown: the next run
+ * that has a train reads it, whatever started that run, and takes a train of one. A workflow
+ * command's title holds no `:` or `,`.
+ */
+export const SMALL_TRAIN = "Lander next train of one";
+
+/** Whether the next train is one pull request: a prefix of this one was unknown. */
+export const wantsSmallTrain = (outcomes: readonly PrefixOutcome[]): boolean =>
+  outcomes.includes("unknown");
+
+/**
+ * Whether an earlier Land run's finish got to say anything: it finished, passing or failing. A run
+ * whose finish was skipped (nothing ready, nothing queued) or cancelled says nothing, and the one
+ * before it is read instead.
+ */
+export const finishSettled = (conclusion: string | null | undefined): boolean =>
+  conclusion === "success" || conclusion === "failure";
+
+/**
+ * What the latest earlier finish that settled asked of the next train: `small` when it left the
+ * annotation, `default` when it did not, `unread` when GitHub did not answer or no finish among
+ * the runs read back settled.
+ */
+export type PreviousTrain = "small" | "default" | "unread";
+
+export const previousTrain = (
+  titles: readonly string[] | undefined
+): PreviousTrain => {
+  if (titles === undefined) {
+    return "unread";
+  }
+  return titles.includes(SMALL_TRAIN) ? "small" : "default";
+};
+
+/**
+ * The size of this run's train: one after a train with an unknown prefix, or when that is not
+ * known (a smaller train is never less safe, only slower), else what the dispatch asked for.
+ */
+export const nextTrainSize = (
+  asked: string | undefined,
+  previous: PreviousTrain
+): number =>
+  previous === "default" ? trainSize(asked) : TRAIN_WHEN_UNREADABLE;
+
+export interface TrainVerdict {
+  /** How many of the train merge, in order: the longest prefix that passed with every shorter one. */
+  readonly merge: number;
+  /** The prefix right after those, and what CI said about it, when there is one. */
+  readonly next?: {
+    readonly index: number;
+    readonly outcome: Exclude<PrefixOutcome, "passed">;
+  };
+}
+
+export const trainVerdict = (
+  outcomes: readonly PrefixOutcome[]
+): TrainVerdict => {
+  const merge = outcomes.findIndex((outcome) => outcome !== "passed");
+  if (merge === -1) {
+    return { merge: outcomes.length };
+  }
+  const outcome = outcomes[merge];
+  return outcome === undefined || outcome === "passed"
+    ? { merge }
+    : { merge, next: { index: merge, outcome } };
+};
+
+/**
+ * The pull request (0-based in the train) that leaves the queue for breaking its prefix: the one
+ * whose prefix failed or was cancelled while the one before passed, once every pull request ahead
+ * of it landed. While one ahead of it did not land, what failed was a stack that will not be main,
+ * so it stays queued and the next train proves it again; one whose result is unknown stays too.
+ */
+export const breaker = (
+  verdict: TrainVerdict,
+  landed: number
+): number | undefined =>
+  verdict.next !== undefined &&
+  verdict.next.outcome !== "unknown" &&
+  landed === verdict.merge
+    ? verdict.next.index
+    : undefined;
+
+// finish's time. Every call it makes is to GitHub's API through gh, each ended after
+// GH_TIMEOUT_MS; counted at that limit, as if each hung:
+//   before any merge  4 calls: delete up to 3 prefix branches, list the run's jobs
+//   each merge       12 calls: read the pull request, main's tip, its comments, its writer's access
+//                              (4); the merge (1); up to 3 reads of whether it merged (3); its tree
+//                              (1); the comment (1); start CI on main, asked again once if refused (2)
+//   after the merges 10 calls: the one after them, read as for a merge (4), its verdict re-read
+//                              (pull request, comments, access: 3) and said (comment or not: 1),
+//                              then is anything queued, and start the lander again (2)
+// The job's timeout is 45 minutes: 5 for checkout and install, 4 + 2 × 12 + 10 = 38 calls at their
+// limit, so two merges even when every call hangs, and 1 to spare for the job's own end; when
+// calls answer as they do, in seconds, the whole train fits. The time is measured from the job's
+// start: before each merge, one starts only when it and what comes after the merges still fit.
+// Those it does not reach are not landed this run, with no verdict: the next run takes them.
+/** finish's `timeout-minutes` in land.yml (a test holds them equal). */
+export const FINISH_TIMEOUT_MINUTES = 45;
+/** What checkout, pnpm and install before the script may take, and what the job's end needs. */
+export const SETUP_MINUTES = 5;
+export const SPARE_MINUTES = 1;
+export const GH_TIMEOUT_MS = 60 * 1000;
+export const CALLS_BEFORE_MERGES = 4;
+export const CALLS_PER_MERGE = 12;
+export const CALLS_AFTER_MERGES = 10;
+
+const MINUTE_MS = 60 * 1000;
+
+/** When finish must be done by, from when its job started (ms since the epoch). */
+export const finishDeadline = (startedMs: number): number =>
+  startedMs + (FINISH_TIMEOUT_MINUTES - SPARE_MINUTES) * MINUTE_MS;
+
+/** Whether one more merge, with its checks and what follows the merges, fits in the time left. */
+export const mayMergeAnother = (nowMs: number, deadlineMs: number): boolean =>
+  deadlineMs - nowMs >= (CALLS_PER_MERGE + CALLS_AFTER_MERGES) * GH_TIMEOUT_MS;

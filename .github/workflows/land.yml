@@ -1,26 +1,48 @@
 name: Land
-# The lander: lands the pull requests queued with the `land` label and a writer's queue comment one
-# at a time, oldest first. Each run takes the next ready one, rebases it onto main's tip, runs all of CI
-# on that exact commit, and merges it with GitHub's rebase, pinned to the head it proved, only if
-# main has not moved meanwhile; otherwise it says on the pull request why not. scripts/lander.ts
-# does the work and says who may queue.
+# The lander: lands queued pull requests in trains, oldest first. Each run takes up to three ready
+# ones (TRAIN_SIZE), stacks them onto main's tip in queue order, each rebased onto the one before,
+# and runs all of CI on every prefix of that stack at once: the first alone, the first two, all
+# three. It then merges, in order, the pull requests of the longest prefix that passed with every
+# shorter one, each with GitHub's rebase pinned to the head it proved, only while main is the
+# commit the one before left it on and while the job's time left covers one more merge; the pull
+# request whose prefix failed after that gets its verdict with the run's link, and those after it
+# stay queued. One that conflicts only with a pull request ahead of it waits for the next train; one
+# that conflicts with main, or whose push GitHub declines, gets its verdict alone, and the train
+# goes on without it. scripts/lander.ts does the work.
 #
 # Who runs what with which token: pick and finish run main's own code (pick refuses to run from any
 # other branch) and are the only jobs that can write; the pull request's code runs only in CI's
 # jobs, which are read-only and may only read the dependency cache, never write it. pick and finish
 # use no cache and install without scripts, so nothing a proof leaves behind reaches them.
 #
-# A queue entry is a writer's comment naming the exact head (scripts/lander-decision.ts); a push
-# after it takes the pull request out of the queue.
+# The queue is comments, only ever added (scripts/lander-queue.ts): a writer's `Queued to land at
+# <head>.`, never edited, queues that exact head until a verdict on it, `Not landed at <head>: …`,
+# follows, or it lapses after QUEUE_WINDOW_DAYS. The `land` label only lists where to look, and
+# nothing takes it off; a pick reads only open pull requests active inside that window, at most
+# MOST_READ of them. Every verdict goes out only once the pull request and its queue entry, read
+# again, still say so. A verdict that cannot be posted, or whose pull request cannot be read again,
+# is left as an annotation of pick or finish, which the next runs read (only from this workflow's
+# own runs on main), and the `unsaid` job fails the run so it shows; so is a comment that what
+# landed is not the tree CI passed, when it cannot be posted.
 #
 # The proof runs main's ci.yml (`uses: ./` resolves to this workflow's own commit), never the pull
-# request's. A pull request that changes a workflow is not landed here at all: this job's token can
-# neither push nor merge one, so the lander says so and the maintainer merges it.
+# request's, once per prefix. A pull request that changes a workflow is not landed here at all: this
+# job's token can neither push nor merge one, so the lander says so and the maintainer merges it.
 #
 # The proof's checks are reported on the Land run, whose commit is main's tip: a red mark there
-# from a Land run is a queued pull request that failed, not main.
+# from a Land run is a queued pull request that failed, not main. A prefix passed only when its
+# `prefix-<n> / all-green` (ci.yml's last job, which needs every other) succeeded and the matrix's
+# result agrees. On a prefix with no complete answer nothing lands from there on and nobody gets a
+# verdict, and finish leaves an annotation (SMALL_TRAIN) that the next run with a train reads,
+# however it was started: that train takes one pull request, which the matrix's result alone can
+# settle. When no earlier finish can be read, the next train takes one too.
 on:
   workflow_dispatch:
+    inputs:
+      train:
+        description: At most how many queued pull requests this run's train takes, 1 to 3. One after a train CI gave no complete answer on, or when that is not known, whatever this says.
+        type: string
+        default: "3"
   # A pull request's checks finishing can make a queued one ready.
   workflow_run:
     workflows: [CI, Public]
@@ -44,22 +66,23 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     permissions:
-      # Push the rebased head to land-queue/<number>, for CI to check out.
+      # Push each prefix to land-queue/train-<run>-<n>, for CI to check out, and clear old ones.
       contents: write
-      # Comment, and take the label off, when one leaves the queue.
+      # Comment a verdict.
       pull-requests: write
       issues: write
-      # Read the checks on a head.
+      # Read the checks on a head, and the annotations of earlier runs' pick and finish.
       checks: read
       statuses: read
-      # Start the lander again when main's workflows changed under this run.
+      # Start the lander again when main's workflows changed under this run; read earlier Land runs.
       actions: write
     outputs:
-      number: ${{ steps.pick.outputs.number }}
-      head: ${{ steps.pick.outputs.head }}
-      base: ${{ steps.pick.outputs.base }}
-      rebased: ${{ steps.pick.outputs.rebased }}
-      tree: ${{ steps.pick.outputs.tree }}
+      # The train for finish: main's tip, and each pull request's head, prefix commit and tree.
+      train: ${{ steps.pick.outputs.train }}
+      # The matrix: [{prefix, ref}], one entry per prefix.
+      prefixes: ${{ steps.pick.outputs.prefixes }}
+      # `true` when a verdict could only be left as an annotation.
+      unsaid: ${{ steps.pick.outputs.unsaid }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -74,38 +97,62 @@ jobs:
       - id: pick
         env:
           GH_TOKEN: ${{ github.token }}
+          # Empty for a run started by the schedule or a workflow_run, which takes the default. pick
+          # takes one anyway after a train CI gave no complete answer on, or when that is not known.
+          LAND_TRAIN_SIZE: ${{ inputs.train }}
         run: node scripts/lander.ts pick
 
   prove:
     needs: pick
-    if: needs.pick.outputs.number != ''
+    if: needs.pick.outputs.prefixes != ''
+    # finish finds each prefix's all-green by this name: GitHub calls it `prefix-<n> / all-green`.
+    name: prefix-${{ matrix.prefix }}
+    strategy:
+      # Every prefix reports, so the longest green one is known.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pick.outputs.prefixes) }}
     permissions:
       contents: read
     # The pull request's code runs here: it may restore main's cache, never save to it.
     cache-mode: read
     uses: ./.github/workflows/ci.yml
     with:
-      ref: ${{ needs.pick.outputs.rebased }}
+      ref: ${{ matrix.ref }}
       # The lists that only shrink are held against main, as on a pull request.
       since: main
 
   finish:
     needs: [pick, prove]
-    if: ${{ !cancelled() && needs.pick.outputs.number != '' }}
+    if: ${{ !cancelled() && needs.pick.outputs.train != '' }}
     runs-on: ubuntu-latest
-    # Every call is bounded too; a stuck job must not hold the queue.
-    timeout-minutes: 10
+    # Every call is bounded too; a stuck job must not hold the queue. finish calls GitHub's API only,
+    # each call ended after 60 s. 45 minutes: 5 for setup, 38 calls at their limit (4 before the
+    # merges, 12 for each of two merges, 10 after them), 1 to spare; FINISH_TIMEOUT_MINUTES in
+    # scripts/lander-decision.ts counts them, a test holds the two equal, and finish merges another
+    # only while the time left since the clock step covers it.
+    timeout-minutes: 45
     cache-mode: none
     permissions:
-      # Merge, and delete the queue branch.
+      # Merge, and delete the queue branches.
       contents: write
       pull-requests: write
       issues: write
-      # Start CI on main when what merged is not what CI ran on, and the lander again.
+      # Read a pull request's checks again before its verdict, as pick does: without them that read
+      # fails, and the verdict is only an annotation.
+      checks: read
+      statuses: read
+      # Read each prefix's jobs; start CI on main when what merged is not what CI ran on, and the
+      # lander again.
       actions: write
     outputs:
+      # `true` only for a merge GitHub confirmed.
       landed: ${{ steps.finish.outputs.landed }}
+      unsaid: ${{ steps.finish.outputs.unsaid }}
     steps:
+      # When the job started, so finish knows the time it has left.
+      - id: clock
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: main
@@ -118,18 +165,34 @@ jobs:
       - id: finish
         env:
           GH_TOKEN: ${{ github.token }}
-          LAND_NUMBER: ${{ needs.pick.outputs.number }}
-          LAND_HEAD: ${{ needs.pick.outputs.head }}
-          LAND_BASE: ${{ needs.pick.outputs.base }}
-          LAND_TREE: ${{ needs.pick.outputs.tree }}
+          LAND_FINISH_STARTED: ${{ steps.clock.outputs.at }}
+          LAND_TRAIN: ${{ needs.pick.outputs.train }}
+          # The matrix as a whole: `success` only when every job of every prefix succeeded, `failure`
+          # when any failed. A prefix passes only when its all-green and this agree; in a train of
+          # one whose all-green cannot be read, this is that prefix's own result.
           LAND_PROVED: ${{ needs.prove.result }}
           LAND_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/lander.ts finish
 
-  # Main's code, once merged: the README's tables.
+  # A verdict, or a note that what landed is not what CI passed, that could not be posted is an
+  # annotation of pick or finish: this fails the run, so it shows, and so the next runs, which read
+  # verdicts' annotations only from runs that did not succeed, find it.
+  unsaid:
+    needs: [pick, finish]
+    if: ${{ always() && (needs.pick.outputs.unsaid == 'true' || needs.finish.outputs.unsaid == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::Something the lander had to say could not be posted on its pull request; it is an annotation of this run's pick or finish."
+          exit 1
+
+  # Main's code, once merged: the README's tables. Only after a merge GitHub confirmed, also when
+  # finish failed after one, since it says `landed` the moment GitHub confirms.
   readme:
     needs: finish
-    if: needs.finish.outputs.landed == 'true'
+    if: ${{ !cancelled() && needs.finish.outputs.landed == 'true' }}
     permissions:
       contents: write
     cache-mode: none

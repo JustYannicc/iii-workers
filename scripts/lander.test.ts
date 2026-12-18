@@ -1,179 +1,135 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
+import { Schema } from "effect";
 import { test } from "vitest";
+import { parse } from "yaml";
 
-import type { Check } from "./land-decision.ts";
-import type { Candidate, Proof } from "./lander-decision.ts";
+import type { Job, Proof } from "./lander-decision.ts";
 import {
+  afterConflict,
   afterProof,
-  canWrite,
-  queueBranch,
-  queueComment,
-  queuedHead,
-  queueOrder,
-  quoted,
-  readiness,
+  ALL_GREEN,
+  breaker,
+  CALLS_AFTER_MERGES,
+  CALLS_BEFORE_MERGES,
+  CALLS_PER_MERGE,
+  confirmsLanding,
+  FINISH_TIMEOUT_MINUTES,
+  finishDeadline,
+  finishSettled,
+  GH_TIMEOUT_MS,
+  mayMergeAnother,
+  mergeRefusal,
+  nextTrainSize,
+  prefixLabel,
+  prefixOutcomes,
+  previousTrain,
+  pullRef,
+  pushAnswer,
   refusalPasses,
+  SETUP_MINUTES,
+  SMALL_TRAIN,
+  SPARE_MINUTES,
+  TRAIN_SIZE,
+  TRAIN_WHEN_UNREADABLE,
+  takeTrain,
+  trainBranch,
+  trainSize,
+  trainVerdict,
+  wantsSmallTrain,
 } from "./lander-decision.ts";
+import {
+  UNMATCHED_TITLE,
+  VERDICT_TITLE,
+  verdictRecord,
+} from "./lander-queue.ts";
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 const RUN = "https://github.com/owner/repo/actions/runs/1";
 
-const passed = (name: string): Check => ({
-  completedAt: "2026-12-15T10:00:00Z",
-  conclusion: "SUCCESS",
-  name,
-  status: "COMPLETED",
-});
-
-const candidate = (overrides: Partial<Candidate> = {}): Candidate => ({
-  checks: [passed("static"), passed("check")],
-  head: HEAD,
-  isDraft: false,
-  queued: { by: "writer", head: HEAD, kind: "by-writer" },
-  ...overrides,
-});
-
 const proof = (overrides: Partial<Proof> = {}): Proof => ({
+  ahead: [],
   base: BASE,
   baseNow: "main",
   head: HEAD,
   headNow: HEAD,
   mainNow: BASE,
   open: true,
+  prefix: 1,
   proved: "success",
   queued: true,
   runUrl: RUN,
   ...overrides,
 });
 
-test("only someone who can write to the repository queues a pull request", () => {
-  assert.equal(canWrite("admin"), true);
-  assert.equal(canWrite("maintain"), true);
-  assert.equal(canWrite("write"), true);
-  assert.equal(canWrite("triage"), false);
-  assert.equal(canWrite("read"), false);
-  assert.equal(canWrite("none"), false);
-  // A label with no queue comment from a writer is not a queue entry.
-  assert.equal(
-    readiness(candidate({ queued: { kind: "none", recent: false } })).kind,
-    "bounce"
-  );
-});
+const job = (
+  name: string,
+  conclusion: string | null = "success",
+  status = "completed"
+): Job => ({ conclusion, name, status });
 
-test("a queue comment holds the exact head, and nothing else reads as one", () => {
-  assert.equal(queuedHead(queueComment(HEAD)), HEAD);
-  assert.equal(queuedHead(`${queueComment(HEAD)}\n`), HEAD);
-  assert.equal(queuedHead(`${queueComment(HEAD)} please`), undefined);
-  assert.equal(queuedHead("Queued to land at main."), undefined);
-  assert.equal(queuedHead(`Queued to land at ${"A".repeat(40)}.`), undefined);
-});
+/** A prefix's jobs as GitHub lists them, all-green last; `green` is all-green's conclusion. */
+const prefixJobs = (
+  prefix: number,
+  green: string | null = "success"
+): Job[] => [
+  job(`prefix-${prefix} / affected`),
+  job(`prefix-${prefix} / test (1 of 2)`),
+  job(`prefix-${prefix} / registry`, "skipped"),
+  job(`prefix-${prefix} / ${ALL_GREEN}`, green),
+];
 
-test("a head pushed after it was queued leaves the queue: an approval is for one head", () => {
-  const moved = readiness(candidate({ head: "c".repeat(40) }));
-  assert.equal(moved.kind, "bounce");
-  assert.match(
-    moved.kind === "bounce" ? moved.reason : "",
-    /moved from aaaaaaaa to cccccccc/u
-  );
-});
-
-test("a new label waits a while for its queue comment before it leaves the queue", () => {
-  assert.equal(
-    readiness(candidate({ queued: { kind: "none", recent: true } })).kind,
-    "wait"
-  );
-});
-
-test("a queue comment from before the label last came off no longer queues it", () => {
-  const stale = readiness(candidate({ queued: { kind: "stale" } }));
-  assert.equal(stale.kind, "bounce");
-  assert.match(
-    stale.kind === "bounce" ? stale.reason : "",
-    /no longer counts/u
-  );
-});
-
-test("when GitHub does not say who may write, it waits instead of bouncing", () => {
-  assert.equal(
-    readiness(candidate({ queued: { kind: "unknown" } })).kind,
-    "wait"
-  );
-});
-
-test("names from GitHub go into comments quoted, unable to mention anyone or break out", () => {
-  assert.equal(quoted("static"), "`static`");
-  assert.equal(quoted("evil`@someone\n# heading"), "`evilsomeone# heading`");
-  assert.equal(quoted("x".repeat(500)).length, 202);
-});
-
-test("a ready pull request has every newest check passed and is no draft", () => {
-  assert.deepEqual(readiness(candidate()), { kind: "ready" });
-  assert.equal(readiness(candidate({ isDraft: true })).kind, "bounce");
-});
-
-test("a running check waits, a failed one bounces, none reported waits", () => {
-  const running: Check = { name: "test", status: "IN_PROGRESS" };
-  const failed: Check = {
-    completedAt: "2026-12-15T10:00:00Z",
-    conclusion: "FAILURE",
-    name: "test",
-    status: "COMPLETED",
-  };
-  assert.equal(readiness(candidate({ checks: [running] })).kind, "wait");
-  assert.equal(readiness(candidate({ checks: [failed] })).kind, "bounce");
-  assert.equal(readiness(candidate({ checks: [] })).kind, "wait");
-  // A failure and a run still going on the same head: it is already known not to pass.
-  assert.equal(
-    readiness(candidate({ checks: [running, { ...failed, name: "static" }] }))
-      .kind,
-    "bounce"
-  );
-});
-
-test("the queue is oldest queue comment first, then lowest number", () => {
-  const order = queueOrder([
-    { number: 3, queuedAt: "2026-12-15T10:05:00Z" },
-    { number: 9, queuedAt: "2026-12-15T10:00:00Z" },
-    { number: 2, queuedAt: "2026-12-15T10:05:00Z" },
-  ]).map((each) => each.number);
-  assert.deepEqual(order, [9, 2, 3]);
-});
+const outcomes = (jobs: readonly Job[], count: number, proved: string) =>
+  prefixOutcomes(jobs, count, proved).outcomes;
 
 test("it merges only when CI passed on the head it proved, onto the main it proved on", () => {
   assert.deepEqual(afterProof(proof()), { kind: "merge" });
+  const merged = "d".repeat(40);
+  assert.deepEqual(afterProof(proof({ base: merged, mainNow: merged })), {
+    kind: "merge",
+  });
+  assert.equal(afterProof(proof({ mainNow: merged })).kind, "keep");
 });
 
-test("a failed, cancelled or timed-out proof bounces with the run, never loops", () => {
-  const failed = afterProof(proof({ proved: "failure" }));
+test("a failed or cancelled proof gets a verdict naming its prefix, the run and those ahead", () => {
+  const failed = afterProof(
+    proof({ ahead: [7, 8], prefix: 3, proved: "failure" })
+  );
   assert.equal(failed.kind, "bounce");
+  const reason = failed.kind === "bounce" ? failed.reason : "";
+  assert.match(reason, /behind #7, #8/u);
   assert.match(
-    failed.kind === "bounce" ? failed.reason : "",
-    /actions\/runs\/1/u
+    reason,
+    /`prefix-3` of https:\/\/github\.com\/owner\/repo\/actions\/runs\/1/u
   );
-  assert.equal(afterProof(proof({ proved: "cancelled" })).kind, "bounce");
+  const cancelled = afterProof(proof({ prefix: 2, proved: "cancelled" }));
+  assert.match(
+    cancelled.kind === "bounce" ? cancelled.reason : "",
+    /ran out of time.*`prefix-2`/u
+  );
 });
 
-test("a head that moved while it was proved leaves the queue; a main that moved keeps it", () => {
-  assert.equal(afterProof(proof({ headNow: "c".repeat(40) })).kind, "bounce");
-  assert.equal(
-    afterProof(proof({ headNow: "c".repeat(40), proved: "cancelled" })).kind,
-    "bounce"
-  );
-  assert.equal(afterProof(proof({ mainNow: "c".repeat(40) })).kind, "keep");
-});
-
-test("a pull request that left the queue or closed while proved is left alone", () => {
+test("a pull request no longer queued at the proved head is left alone, with no verdict", () => {
   assert.equal(afterProof(proof({ queued: false })).kind, "keep");
   assert.equal(afterProof(proof({ open: false })).kind, "keep");
+  assert.equal(afterProof(proof({ headNow: "c".repeat(40) })).kind, "keep");
+  assert.equal(
+    afterProof(proof({ headNow: "c".repeat(40), proved: "failure" })).kind,
+    "keep"
+  );
+  const moved = afterProof(proof({ baseNow: "release" }));
+  assert.match(moved.kind === "bounce" ? moved.reason : "", /`release`/u);
 });
 
-test("each pull request is proved on a branch of its own", () => {
-  assert.equal(queueBranch(42), "land-queue/42");
+test("each prefix of a run's train is proved on a branch of its own", () => {
+  assert.equal(trainBranch("123", 1), "land-queue/train-123-1");
+  assert.equal(trainBranch("123", 3), "land-queue/train-123-3");
+  assert.equal(prefixLabel(2), "prefix-2");
 });
 
-test("a merge refused while main moved or GitHub failed stays queued; any other refusal bounces", () => {
+test("a merge refused while main moved or GitHub failed stays queued; any other refusal gets a verdict", () => {
   assert.equal(
     refusalPasses(
       "gh: Base branch was modified. Review and try the merge again. (HTTP 405)"
@@ -187,22 +143,326 @@ test("a merge refused while main moved or GitHub failed stays queued; any other 
     false
   );
   assert.equal(
-    refusalPasses("gh: Pull Request is not mergeable (HTTP 405)"),
-    false
-  );
-});
-
-test("a base changed to another branch during the proof bounces instead of merging there", () => {
-  const moved = afterProof(proof({ baseNow: "release" }));
-  assert.equal(moved.kind, "bounce");
-  assert.match(moved.kind === "bounce" ? moved.reason : "", /`release`/u);
-});
-
-test("a refusal that never reached GitHub's decision stays queued", () => {
-  assert.equal(
-    refusalPasses(
-      'Put "https://api.github.com/x": net/http: TLS handshake timeout'
-    ),
+    refusalPasses('Put "https://api.github.com/x": net/http: TLS timeout'),
     true
   );
+});
+
+test("a refusal is said in a fixed phrase with GitHub's codes, never the remote's words", () => {
+  const declined = pushAnswer(
+    [
+      "remote: error: GH013: Repository rule violations found for refs/heads/land-queue/train-1-2.",
+      "remote: - GITHUB PUSH PROTECTION",
+      "remote:   Secret found in path/to/@someone's file `like this`",
+      "To https://github.com/owner/repo",
+      " ! [remote rejected] 0123abc -> land-queue/train-1-2 (push declined: @someone was here)",
+      "error: failed to push some refs to 'https://github.com/owner/repo'",
+    ].join("\n")
+  );
+  assert.deepEqual(declined, {
+    kind: "refused",
+    reason: "GitHub declined the push (GH013)",
+  });
+  assert.deepEqual(
+    pushAnswer(
+      " ! [remote rejected] 0123abc -> land-queue/train-1-1 (pre-receive hook declined: anything)"
+    ),
+    { kind: "refused", reason: "GitHub declined the push" }
+  );
+  // Nothing GitHub decided: the pull request is passed over this time and the train goes on.
+  assert.deepEqual(
+    pushAnswer(
+      "fatal: unable to access 'https://github.com/owner/repo/': Could not resolve host"
+    ),
+    { kind: "unreached" }
+  );
+  assert.equal(
+    mergeRefusal("gh: Pull Request is not mergeable: @someone `x` (HTTP 405)"),
+    "GitHub refused the merge (HTTP 405)"
+  );
+  assert.equal(mergeRefusal("no status at all"), "GitHub refused the merge");
+});
+
+test("a train takes the oldest ready pull requests in queue order, and reads no further once full", () => {
+  const read: number[] = [];
+  const train = takeTrain([1, 2, 3, 4, 5], (number: number) => {
+    read.push(number);
+    return number === 2 ? undefined : number;
+  });
+  assert.equal(TRAIN_SIZE, 3);
+  assert.deepEqual(train, [1, 3, 4]);
+  assert.deepEqual(read, [1, 2, 3, 4]);
+  assert.deepEqual(
+    takeTrain([1, 2], () => {}),
+    []
+  );
+});
+
+test("a prefix passed only when its all-green succeeded and the matrix agrees", () => {
+  const green = [...prefixJobs(1), ...prefixJobs(2), ...prefixJobs(3)];
+  assert.deepEqual(outcomes(green, 3, "success"), [
+    "passed",
+    "passed",
+    "passed",
+  ]);
+  // A job that failed makes all-green fail; a shard missing from the list says nothing on its own.
+  const third = [
+    ...prefixJobs(1),
+    ...prefixJobs(2),
+    ...prefixJobs(3, "failure").filter((each) => !each.name.includes("test")),
+  ];
+  assert.deepEqual(outcomes(third, 3, "failure"), [
+    "passed",
+    "passed",
+    "failed",
+  ]);
+  // A job that ran out of time ends all-green as a failure, read as cancelled.
+  const timedOut = [
+    ...prefixJobs(1),
+    job("prefix-2 / static", "timed_out"),
+    job(`prefix-2 / ${ALL_GREEN}`, "failure"),
+  ];
+  assert.deepEqual(outcomes(timedOut, 2, "failure"), ["passed", "cancelled"]);
+});
+
+test("an all-green missing, unfinished or listed twice leaves its prefix unknown, never passed", () => {
+  const missing = [
+    ...prefixJobs(1),
+    ...prefixJobs(2).filter((each) => !each.name.endsWith(ALL_GREEN)),
+  ];
+  const reading = prefixOutcomes(missing, 2, "failure");
+  assert.deepEqual(reading.outcomes, ["passed", "unknown"]);
+  assert.match(reading.unknown.join(" "), /prefix-2/u);
+  const running = [
+    ...prefixJobs(1),
+    job(`prefix-2 / ${ALL_GREEN}`, null, "in_progress"),
+  ];
+  assert.deepEqual(outcomes(running, 2, "failure"), ["passed", "unknown"]);
+  const twice = [
+    ...prefixJobs(1),
+    ...prefixJobs(2),
+    job(`prefix-2 / ${ALL_GREEN}`),
+  ];
+  assert.deepEqual(outcomes(twice, 2, "failure"), ["passed", "unknown"]);
+  // Only the exact name counts: a nested call's job of that name is not the prefix's own.
+  const nested = [...prefixJobs(1), job(`prefix-2 / inner / ${ALL_GREEN}`)];
+  assert.deepEqual(outcomes(nested, 2, "failure"), ["passed", "unknown"]);
+});
+
+test("where the matrix and the prefixes disagree, every prefix is unknown", () => {
+  const failing = [...prefixJobs(1), ...prefixJobs(2, "failure")];
+  assert.deepEqual(outcomes(failing, 2, "success"), ["unknown", "unknown"]);
+  const green = [...prefixJobs(1), ...prefixJobs(2)];
+  assert.deepEqual(outcomes(green, 2, "failure"), ["unknown", "unknown"]);
+  assert.deepEqual(outcomes(green, 2, "cancelled"), ["unknown", "unknown"]);
+  // A longer train never falls back on the matrix alone.
+  assert.deepEqual(outcomes([], 2, "success"), ["unknown", "unknown"]);
+  assert.deepEqual(outcomes([], 3, "failure"), [
+    "unknown",
+    "unknown",
+    "unknown",
+  ]);
+});
+
+test("a train of one, and only that, may pass on the matrix when its all-green cannot be read", () => {
+  assert.deepEqual(outcomes([], 1, "success"), ["passed"]);
+  assert.deepEqual(outcomes([], 1, "failure"), ["failed"]);
+  assert.deepEqual(outcomes([], 1, "cancelled"), ["cancelled"]);
+  assert.deepEqual(outcomes([], 1, "skipped"), ["unknown"]);
+  // Any failure listed for it wins over the matrix.
+  assert.deepEqual(
+    outcomes([job("prefix-1 / static", "failure")], 1, "success"),
+    ["failed"]
+  );
+  // Its all-green, when listed, decides as for a longer train.
+  assert.deepEqual(outcomes(prefixJobs(1), 1, "success"), ["passed"]);
+  assert.deepEqual(outcomes(prefixJobs(1, "failure"), 1, "failure"), [
+    "failed",
+  ]);
+  assert.deepEqual(outcomes(prefixJobs(1), 1, "failure"), ["unknown"]);
+});
+
+const CiJob = Schema.Struct({
+  if: Schema.optional(Schema.String),
+  needs: Schema.optional(
+    Schema.Union([Schema.String, Schema.Array(Schema.String)])
+  ),
+});
+
+const ciJobs = () =>
+  Schema.decodeUnknownSync(
+    Schema.Struct({ jobs: Schema.Record(Schema.String, CiJob) })
+  )(parse(readFileSync(".github/workflows/ci.yml", "utf-8"))).jobs;
+
+test("ci.yml's all-green needs every other job, always runs, and lets skip only a job that skips itself", () => {
+  const jobs = ciJobs();
+  const green = jobs[ALL_GREEN];
+  assert.ok(green !== undefined, "ci.yml has an all-green job");
+  assert.equal(green.if, "always()");
+  // `needs:` is one job or a list of them.
+  const needs = [green.needs ?? []].flat();
+  const others = Object.keys(jobs).filter((id) => id !== ALL_GREEN);
+  assert.deepEqual(needs.toSorted(), others.toSorted());
+  const text = readFileSync(".github/workflows/ci.yml", "utf-8");
+  const maySkip = /MAY_SKIP: \$\{\{ .*'(?<names>[\w -]+)'/u.exec(text)?.groups
+    ?.names;
+  for (const name of (maySkip ?? "").split(" ").filter((each) => each !== "")) {
+    assert.ok(
+      jobs[name]?.if !== undefined,
+      `${name} skips only by its own if:`
+    );
+  }
+});
+
+test("land.yml names each prefix so its all-green reads `prefix-<n> / all-green`", () => {
+  const land = Schema.decodeUnknownSync(
+    Schema.Struct({
+      jobs: Schema.Struct({
+        finish: Schema.Struct({ "timeout-minutes": Schema.Int }),
+        prove: Schema.Struct({ name: Schema.String, uses: Schema.String }),
+      }),
+    })
+  )(parse(readFileSync(".github/workflows/land.yml", "utf-8")));
+  assert.match(land.jobs.prove.name, /^prefix-\$\{\{ matrix\.prefix \}\}$/u);
+  assert.equal(land.jobs.prove.uses, "./.github/workflows/ci.yml");
+  assert.equal(land.jobs.finish["timeout-minutes"], FINISH_TIMEOUT_MINUTES);
+});
+
+const Permissions = Schema.Record(Schema.String, Schema.String);
+const landJobs = () =>
+  Schema.decodeUnknownSync(
+    Schema.Struct({
+      jobs: Schema.Struct({
+        finish: Schema.Struct({ permissions: Permissions }),
+        pick: Schema.Struct({ permissions: Permissions }),
+        unsaid: Schema.Struct({
+          if: Schema.String,
+          steps: Schema.Array(Schema.Struct({ run: Schema.String })),
+        }),
+      }),
+    })
+  )(parse(readFileSync(".github/workflows/land.yml", "utf-8"))).jobs;
+
+// Reproduction: finish read a pull request's checks again before its verdict without the
+// permission to, so the read failed and a failed prefix's verdict was never said.
+test("finish may read checks and statuses, read only, as pick may", () => {
+  const { finish, pick } = landJobs();
+  for (const scope of ["checks", "statuses"]) {
+    assert.equal(pick.permissions[scope], "read", `pick ${scope}`);
+    assert.equal(finish.permissions[scope], "read", `finish ${scope}`);
+  }
+});
+
+// Reproduction: when the comment that what landed is not the tree CI passed could not be posted,
+// nothing said so. It is now an annotation of its own title, never read back as a verdict, and
+// fails the run through the `unsaid` job, as an unsaid verdict does.
+test("a landing note that could not be posted is an annotation that fails the run", () => {
+  assert.equal(verdictRecord(false), "annotation");
+  assert.doesNotMatch(UNMATCHED_TITLE, /[:,]/u);
+  assert.notEqual(UNMATCHED_TITLE, VERDICT_TITLE);
+  const { unsaid } = landJobs();
+  assert.match(unsaid.if, /needs\.finish\.outputs\.unsaid == 'true'/u);
+  assert.match(unsaid.if, /needs\.pick\.outputs\.unsaid == 'true'/u);
+  assert.match(unsaid.steps.at(-1)?.run ?? "", /exit 1/u);
+});
+
+test("finish's timeout covers two merges at every call's limit, and it stops merging when time runs short", () => {
+  const minutes =
+    SETUP_MINUTES +
+    ((CALLS_BEFORE_MERGES + 2 * CALLS_PER_MERGE + CALLS_AFTER_MERGES) *
+      GH_TIMEOUT_MS) /
+      60_000 +
+    SPARE_MINUTES;
+  assert.ok(minutes <= FINISH_TIMEOUT_MINUTES, `${minutes} minutes`);
+  const started = Date.parse("2026-12-15T10:00:00Z");
+  const deadline = finishDeadline(started);
+  assert.equal(
+    deadline - started,
+    (FINISH_TIMEOUT_MINUTES - SPARE_MINUTES) * 60_000
+  );
+  const oneMore = (CALLS_PER_MERGE + CALLS_AFTER_MERGES) * GH_TIMEOUT_MS;
+  assert.equal(mayMergeAnother(started, deadline), true);
+  assert.equal(mayMergeAnother(deadline - oneMore, deadline), true);
+  assert.equal(mayMergeAnother(deadline - oneMore + 1, deadline), false);
+  assert.equal(mayMergeAnother(deadline, deadline), false);
+});
+
+test("only a merge GitHub confirmed says landed; an uncertain one does not start the README job", () => {
+  assert.equal(confirmsLanding({ kind: "merged", sha: HEAD }), true);
+  assert.equal(confirmsLanding({ kind: "uncertain" }), false);
+  assert.equal(
+    confirmsLanding({ kind: "refused", message: "x (HTTP 405)" }),
+    false
+  );
+  const land = readFileSync(".github/workflows/land.yml", "utf-8");
+  assert.match(land, /needs\.finish\.outputs\.landed == 'true'/u);
+});
+
+test("a train with an unknown prefix, or none known, makes the next run's train one", () => {
+  assert.equal(wantsSmallTrain(["passed", "unknown"]), true);
+  assert.equal(wantsSmallTrain(["passed", "failed"]), false);
+  assert.equal(previousTrain(["", SMALL_TRAIN]), "small");
+  assert.equal(
+    previousTrain(["Process completed with exit code 1."]),
+    "default"
+  );
+  // No finish settled in the runs read back: not known, so one.
+  assert.equal(previousTrain(undefined), "unread");
+  assert.equal(
+    nextTrainSize("3", previousTrain(undefined)),
+    TRAIN_WHEN_UNREADABLE
+  );
+  assert.equal(nextTrainSize(undefined, "small"), TRAIN_WHEN_UNREADABLE);
+  assert.equal(nextTrainSize(undefined, "default"), TRAIN_SIZE);
+  assert.equal(nextTrainSize("2", "default"), 2);
+  assert.equal(finishSettled("success"), true);
+  assert.equal(finishSettled("failure"), true);
+  assert.equal(finishSettled("skipped"), false);
+  assert.equal(finishSettled(null), false);
+  // A workflow command's title holds neither of the characters that end it.
+  assert.doesNotMatch(SMALL_TRAIN, /[:,]/u);
+  assert.doesNotMatch(VERDICT_TITLE, /[:,]/u);
+});
+
+test("a run takes the train its dispatch asked for, else the default", () => {
+  assert.equal(trainSize("1"), 1);
+  assert.equal(trainSize("2"), 2);
+  assert.equal(trainSize(undefined), TRAIN_SIZE);
+  for (const asked of ["0", "-1", "4", "1.5", "one", " 1x"]) {
+    assert.equal(trainSize(asked), TRAIN_SIZE, asked);
+  }
+});
+
+test("the train merges its longest prefix that passed with every shorter one", () => {
+  assert.deepEqual(trainVerdict(["passed", "passed", "passed"]), { merge: 3 });
+  assert.deepEqual(trainVerdict(["passed", "failed", "passed"]), {
+    merge: 1,
+    next: { index: 1, outcome: "failed" },
+  });
+  assert.deepEqual(trainVerdict(["passed", "passed", "unknown"]), {
+    merge: 2,
+    next: { index: 2, outcome: "unknown" },
+  });
+  assert.deepEqual(trainVerdict([]), { merge: 0 });
+});
+
+test("the pull request that broke its prefix gets a verdict once every one ahead of it landed", () => {
+  assert.equal(breaker(trainVerdict(["failed", "passed"]), 0), 0);
+  assert.equal(breaker(trainVerdict(["passed", "failed", "failed"]), 1), 1);
+  assert.equal(breaker(trainVerdict(["passed", "cancelled"]), 1), 1);
+  // One ahead of it did not land (refused, or the time ran short): a stack that will not be main.
+  assert.equal(breaker(trainVerdict(["passed", "failed"]), 0), undefined);
+  assert.equal(breaker(trainVerdict(["passed", "passed"]), 2), undefined);
+  assert.equal(breaker(trainVerdict(["passed", "unknown"]), 1), undefined);
+});
+
+test("a conflict with a pull request ahead in the train waits; only a conflict with main gets a verdict", () => {
+  assert.equal(afterConflict(0, "conflict"), "bounce");
+  assert.equal(afterConflict(1, "conflict"), "bounce");
+  assert.equal(afterConflict(1, "clean"), "wait");
+});
+
+test("a log line never names #undefined", () => {
+  assert.equal(pullRef(undefined), "a pull request of this train");
+  assert.equal(pullRef(4), "#4");
 });

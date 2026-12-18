@@ -38,7 +38,7 @@ export const decodePullRequest = Schema.decodeUnknownSync(
 );
 
 // A job a pull request skips by design (one that only runs on main) neither passes nor fails: the
-// final `check` job is what fails when a job it needs was skipped.
+// final `all-green` job is what fails when a job it needs was skipped.
 const PASSED = new Set(["SUCCESS", "SKIPPED", "NEUTRAL"]);
 
 export const nameOf = (check: Check): string =>

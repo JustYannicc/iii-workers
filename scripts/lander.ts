@@ -1,146 +1,149 @@
-// The lander: lands queued pull requests one at a time, in GitHub Actions (.github/workflows/land.yml),
-// so main only ever moves to a tree CI passed on. The `land` label lists a pull request in the queue;
-// what queues it is a comment `Queued to land at <head>.` from someone who can write to the
-// repository, naming its exact head. A push after that takes it out of the queue.
-//   node scripts/lander.ts pick     the oldest ready pull request, rebased onto main's tip and pushed
-//                                   to land-queue/<number> for CI; its facts go to $GITHUB_OUTPUT
-//   node scripts/lander.ts finish   after CI on that commit: merge with GitHub's rebase pinned to the
-//                                   proved head, or say on the pull request why not
-// Both run from main's checkout with a token that can write. No code of the pull request runs here:
-// the rebase happens in a throwaway worktree with hooks off, and CI runs it read-only.
-import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+// The lander: lands queued pull requests in trains, in GitHub Actions (.github/workflows/land.yml),
+// so main only ever moves to a tree CI passed on. What is queued is read from comments, which are
+// only added (lander-queue.ts): a writer's `Queued to land at <head>.`, never edited, queues that
+// exact head until the lander's verdict on it, `Not landed at <head>: …`, follows, or until it lapses
+// (QUEUE_WINDOW_DAYS). The `land` label only lists where to look; nothing takes it off, so a pick
+// reads only open pull requests active inside that window, at most MOST_READ (toRead).
+//   node scripts/lander.ts pick     up to TRAIN_SIZE of the oldest ready pull requests (one after a
+//                                   train CI gave no complete answer on, or when that is not known),
+//                                   stacked onto main's tip in queue order, each rebased onto the one
+//                                   before and its prefix's top commit pushed to
+//                                   land-queue/train-<run>-<n> as it joins, for CI to prove, all in
+//                                   parallel; the train goes to $GITHUB_OUTPUT
+//   node scripts/lander.ts finish   after CI on every prefix: reads each prefix's all-green from this
+//                                   run, merges the pull requests of the longest prefix that passed
+//                                   with every shorter one, in order, while the time left covers one
+//                                   more, each with GitHub's rebase pinned to its proved head and
+//                                   only while main is the commit the one before left it on; gives
+//                                   the one whose prefix failed after them its verdict
+// Every verdict, whatever found it, goes out only once the pull request and its queue entry, read
+// again, still say so; a verdict that cannot be posted, or whose pull request cannot be read again,
+// is left as an annotation of the run, which the next picks read (lander-runs.ts), and the run
+// fails so it shows. No code of a pull request runs here: the rebase happens in a throwaway
+// worktree with hooks off, and CI runs it read-only. The decisions are pure, in lander-queue.ts and
+// lander-decision.ts.
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Schema } from "effect";
 
 import { decodePullRequest, short } from "./land-decision.ts";
-import type { Candidate } from "./lander-decision.ts";
+import type { Job, MergeAnswer, TrainVerdict } from "./lander-decision.ts";
 import {
+  afterConflict,
   afterProof,
-  canWrite,
+  breaker,
+  confirmsLanding,
+  failedProof,
+  finishDeadline,
+  mayMergeAnother,
+  mergeRefusal,
+  nextTrainSize,
+  prefixLabel,
+  prefixOutcomes,
+  pullRef,
+  pushAnswer,
+  QUEUE_BRANCHES,
+  refusalPasses,
+  SMALL_TRAIN,
+  takeTrain,
+  trainBranch,
+  trainVerdict,
+  wantsSmallTrain,
+} from "./lander-decision.ts";
+import {
+  api,
+  attempt,
+  commandText,
+  firstLine,
+  git,
+  given,
+  lines,
+  NO_HOOKS,
+  output,
+  repo,
+  run,
+  SHA,
+} from "./lander-io.ts";
+import type { NotedVerdict, Queued, Reread } from "./lander-queue.ts";
+import {
+  ACTIONS_LOGIN,
   LABEL,
-  queueBranch,
-  queuedHead,
+  queueEntry,
   queueOrder,
   quoted,
   readiness,
-  refusalPasses,
-} from "./lander-decision.ts";
-
-// No one call may hold the queue: a stalled fetch, push or API call is ended after this long.
-const CALL_TIMEOUT_MS = 5 * 60 * 1000;
-
-const run = (command: string, args: readonly string[], cwd?: string): string =>
-  execFileSync(command, args, {
-    cwd,
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: CALL_TIMEOUT_MS,
-  }).trim();
+  toRead,
+  UNMATCHED_TITLE,
+  VERDICT_TITLE,
+  verdictComment,
+  verdictNote,
+  verdictRecord,
+  verdictStep,
+  windowStart,
+} from "./lander-queue.ts";
+import { earlierRuns } from "./lander-runs.ts";
 
 /** What gh said about a failed call: its own `gh:` line, not the command it ran. */
 const ghSaid = (message: string): string => {
-  const lines = message.split("\n").filter((line) => line.trim() !== "");
-  return lines.findLast((line) => line.startsWith("gh:")) ?? lines.at(-1) ?? "";
+  const said = lines(message).filter((line) => line.trim() !== "");
+  return said.findLast((line) => line.startsWith("gh:")) ?? said.at(-1) ?? "";
 };
 
-// Every git call runs with hooks and filters off: a hook in the pull request's tree (core.hooksPath
-// is a path inside the working tree) would otherwise run its code with this job's token, and a
-// git-lfs filter would act on the pull request's .gitattributes.
-const NO_HOOKS = [
-  "-c",
-  "core.hooksPath=/dev/null",
-  "-c",
-  "filter.lfs.process=",
-  "-c",
-  "filter.lfs.smudge=",
-  "-c",
-  "filter.lfs.required=false",
-] as const;
-
-const git = (args: readonly string[], cwd?: string): string =>
-  run("git", [...NO_HOOKS, ...args], cwd);
-
-const attempt = (command: string, args: readonly string[]): boolean => {
-  try {
-    run(command, args);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const repo = (): string => {
-  const name = process.env.GITHUB_REPOSITORY;
-  if (name === undefined || !/^[\w.-]+\/[\w.-]+$/u.test(name)) {
-    throw new Error("GITHUB_REPOSITORY is not set to owner/name");
-  }
-  return name;
-};
-
-const api = (args: readonly string[]): string => run("gh", ["api", ...args]);
-
-const output = (values: Readonly<Record<string, string>>): void => {
-  const file = process.env.GITHUB_OUTPUT;
-  const lines = Object.entries(values).map(
-    ([key, value]) => `${key}=${value}\n`
-  );
-  if (file === undefined) {
-    process.stdout.write(lines.join(""));
-    return;
-  }
-  appendFileSync(file, lines.join(""));
-};
-
-const comment = (number: number, body: string): void => {
+const comment = (number: number, body: string): boolean =>
   attempt("gh", [
     "api",
     `repos/${repo()}/issues/${number}/comments`,
     "-f",
     `body=${body}`,
   ]);
-};
 
-const unqueue = (number: number): boolean =>
-  attempt("gh", [
-    "api",
-    "-X",
-    "DELETE",
-    `repos/${repo()}/issues/${number}/labels/${LABEL}`,
-  ]);
+const ListedSchema = Schema.Struct({
+  number: Schema.Int,
+  state: Schema.String,
+  updatedAt: Schema.String,
+});
+const decodeListed = Schema.decodeUnknownSync(
+  Schema.fromJsonString(ListedSchema)
+);
 
-const bounce = (number: number, reason: string): void => {
-  console.log(`#${number} leaves the queue: ${reason}`);
-  // Said once: when the label would not come off, the next run tries again and says it then.
-  if (unqueue(number)) {
-    comment(number, `Not landed: ${reason}.`);
+/** The window's start for this run: approvals before it have lapsed (queueEntry). */
+const OLDEST = windowStart(Date.now());
+
+/**
+ * The labelled pull requests this run reads (toRead): open, active inside the window, the least
+ * recently active first, at most MOST_READ. GitHub lists only those active since the window began.
+ */
+const listedNumbers = (): readonly number[] => {
+  const { read, unread } = toRead(
+    lines(
+      api([
+        "--paginate",
+        `repos/${repo()}/issues?labels=${LABEL}&state=open&sort=updated&direction=asc&since=${OLDEST}&per_page=100`,
+        "--jq",
+        ".[] | select(.pull_request != null) | {number, state, updatedAt: .updated_at}",
+      ])
+    ).map((line) => decodeListed(line)),
+    OLDEST
+  );
+  if (unread > 0) {
+    console.log(
+      `${unread} more listed pull requests are read by a later run: one reads at most ${read.length}`
+    );
   }
+  return read;
 };
 
-const Numbers = Schema.fromJsonString(Schema.Int);
-const decodeNumber = Schema.decodeUnknownSync(Numbers);
-
-/** The open pull requests with the label, every page of them. */
-const queuedNumbers = (): number[] =>
-  api([
-    "--paginate",
-    `repos/${repo()}/issues?labels=${LABEL}&state=open&per_page=100`,
-    "--jq",
-    ".[] | select(.pull_request != null) | .number",
-  ])
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => decodeNumber(line));
-
-const QueueCommentSchema = Schema.Struct({
+const CommentSchema = Schema.Struct({
   at: Schema.String,
   body: Schema.String,
   by: Schema.String,
+  id: Schema.Int,
+  updatedAt: Schema.String,
 });
-const decodeQueueComment = Schema.decodeUnknownSync(
-  Schema.fromJsonString(QueueCommentSchema)
+const decodeComment = Schema.decodeUnknownSync(
+  Schema.fromJsonString(CommentSchema)
 );
 
 /** What GitHub says someone may do in the repository; undefined when it did not answer. */
@@ -163,51 +166,9 @@ const permissionOf = (login: string): string | undefined => {
   }
 };
 
-/** The newest queue comment on a pull request from someone who can write, and when it was written. */
-interface QueueEntry {
-  readonly queued: Candidate["queued"];
-  readonly at: string;
-}
-
-/** When the label was last taken off: a queue comment from before that no longer counts. */
-const LabelEventSchema = Schema.Struct({
-  at: Schema.String,
-  event: Schema.String,
-});
-const decodeLabelEvent = Schema.decodeUnknownSync(
-  Schema.fromJsonString(LabelEventSchema)
-);
-
-/** When the label was last added and last taken off ("" for never). */
-interface LabelTimes {
-  readonly labeled: string;
-  readonly unlabeled: string;
-}
-
-const labelTimes = (number: number): LabelTimes => {
-  const events = api([
-    "--paginate",
-    `repos/${repo()}/issues/${number}/events?per_page=100`,
-    "--jq",
-    `.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "${LABEL}") | {at: .created_at, event: .event}`,
-  ])
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => decodeLabelEvent(line));
-  const latest = (event: string): string =>
-    events
-      .filter((each) => each.event === event)
-      .map((each) => each.at)
-      .toSorted()
-      .at(-1) ?? "";
-  return { labeled: latest("labeled"), unlabeled: latest("unlabeled") };
-};
-
-/** How long a label may wait for its queue comment before it leaves the queue. */
-const COMMENT_GRACE_MS = 10 * 60 * 1000;
-
-// One lookup per login per run: anyone can post comments, and each lookup spends the token's
-// hourly allowance.
+// One lookup per login per pick: anyone can post comments, and each lookup spends the token's
+// hourly allowance. finish asks again before each merge (permissionOf), since access can be taken
+// away while a train is proved.
 const permissions = new Map<string, string | undefined>();
 const cachedPermission = (login: string): string | undefined => {
   if (!permissions.has(login)) {
@@ -216,37 +177,108 @@ const cachedPermission = (login: string): string | undefined => {
   return permissions.get(login);
 };
 
+type Permission = (login: string) => string | undefined;
+
 // Only these can hold write access; anyone else's comment is passed over without a lookup.
 const MAY_WRITE = '["OWNER", "MEMBER", "COLLABORATOR"]';
 
-const queueOf = (number: number): QueueEntry => {
-  const { labeled, unlabeled } = labelTimes(number);
-  const comments = api([
-    "--paginate",
-    `repos/${repo()}/issues/${number}/comments?per_page=100`,
-    "--jq",
-    `.[] | select((.body | startswith("Queued to land at ")) and (.author_association as $a | ${MAY_WRITE} | index($a))) | {at: .created_at, body: .body, by: (.user.login // "")}`,
-  ])
-    .split("\n")
-    .filter((line) => line !== "")
-    .map((line) => decodeQueueComment(line))
-    .toReversed();
-  for (const each of comments) {
-    const head = queuedHead(each.body);
-    const permission = head === undefined ? "none" : cachedPermission(each.by);
-    if (permission === undefined) {
-      return { at: each.at, queued: { kind: "unknown" } };
-    }
-    if (head !== undefined && canWrite(permission)) {
-      // Taken out of the queue after this comment (bounced, cancelled): a new one queues it again.
-      return each.at <= unlabeled
-        ? { at: each.at, queued: { kind: "stale" } }
-        : { at: each.at, queued: { by: each.by, head, kind: "by-writer" } };
-    }
+/** The verdicts earlier runs left as annotations, read once by pick; finish needs none. */
+let noted: ReadonlyMap<number, readonly NotedVerdict[]> = new Map();
+
+/**
+ * A pull request's queue entry: its approvals and verdicts. An approval or a writer's verdict is
+ * read only from someone who may write; the lander's verdicts from GitHub Actions' login.
+ */
+const entryOf = (
+  number: number,
+  permission: Permission = cachedPermission
+): Queued => {
+  try {
+    const comments = lines(
+      api([
+        "--paginate",
+        `repos/${repo()}/issues/${number}/comments?per_page=100`,
+        "--jq",
+        `.[] | select(((.body | startswith("Queued to land at ")) or (.body | startswith("Not landed at "))) and ((.author_association as $a | ${MAY_WRITE} | index($a)) or .user.login == "${ACTIONS_LOGIN}")) | {id, at: .created_at, updatedAt: .updated_at, body: .body, by: (.user.login // "")}`,
+      ])
+    ).map((line) => decodeComment(line));
+    return queueEntry(comments, noted.get(number) ?? [], permission, OLDEST);
+  } catch (error) {
+    console.log(
+      `#${number}: reading its queue entry failed: ${firstLine(String(error))}`
+    );
+    return { kind: "unknown" };
   }
-  const recent =
-    labeled !== "" && Date.now() - Date.parse(labeled) < COMMENT_GRACE_MS;
-  return { at: "", queued: { kind: "none", recent } };
+};
+
+/** A listed pull request as it is now: its checks, head, base and queue entry. */
+const candidateOf = (number: number, queued: Queued): Reread => {
+  const pull = decodePullRequest(
+    run("gh", [
+      "pr",
+      "view",
+      String(number),
+      "--json",
+      "baseRefName,headRefOid,isDraft,state,statusCheckRollup",
+    ])
+  );
+  return {
+    candidate: {
+      base: pull.baseRefName ?? "",
+      checks: pull.statusCheckRollup,
+      head: pull.headRefOid,
+      isDraft: pull.isDraft,
+      queued,
+    },
+    open: pull.state === "OPEN",
+  };
+};
+
+/** Whether anything this run had to say went to an annotation: the run then fails, so it shows. */
+let unsaid = false;
+
+/** Leaves what could not be said on the pull request as an error annotation, and fails the run. */
+const unsaidNote = (title: string, message: string): void => {
+  unsaid = true;
+  output({ unsaid: "true" });
+  console.log(`::error title=${title}::${commandText(message)}`);
+};
+
+/**
+ * Gives a pull request its verdict on `head`, once it is read again (verdictStep): as a comment,
+ * else as an annotation of this run that the next picks read. A read that failed notes it as an
+ * annotation, never drops it.
+ */
+const verdict = (
+  number: number,
+  head: string,
+  reason: string,
+  byReadiness = false
+): void => {
+  let now: Reread | undefined;
+  try {
+    now = candidateOf(number, entryOf(number, permissionOf));
+  } catch (error) {
+    console.log(
+      `#${number}: reading it again before its verdict failed, so the verdict is left as an annotation: ${firstLine(String(error))}`
+    );
+  }
+  const step = verdictStep({ byReadiness, head, reason }, now);
+  if (step.kind === "drop") {
+    console.log(
+      `#${number}: no verdict, since it changed once read again; the next run reads it: ${reason}`
+    );
+    return;
+  }
+  const record = verdictRecord(
+    step.kind === "post" && comment(number, verdictComment(head, step.reason))
+  );
+  if (record === "annotation") {
+    unsaidNote(VERDICT_TITLE, verdictNote(number, head, step.reason));
+  }
+  console.log(
+    `#${number} is not landed at ${short(head)} (said as ${record === "comment" ? "a comment" : "an annotation of this run"}): ${step.reason}`
+  );
 };
 
 type Rebased =
@@ -256,8 +288,8 @@ type Rebased =
   | { readonly kind: "moved" }
   | { readonly kind: "workflows"; readonly files: readonly string[] };
 
-/** The head rebased onto main's tip in a throwaway worktree, with hooks off. */
-const rebase = (number: number, head: string, base: string): Rebased => {
+/** The head rebased onto `onto` (main's tip, or the train so far) in a throwaway worktree, hooks off. */
+const rebase = (number: number, head: string, onto: string): Rebased => {
   git([
     "fetch",
     "--quiet",
@@ -282,29 +314,28 @@ const rebase = (number: number, head: string, base: string): Rebased => {
   try {
     git(["worktree", "add", "--quiet", "--detach", folder, head]);
     try {
-      there(["rebase", "--quiet", base]);
+      there(["rebase", "--quiet", onto]);
     } catch {
-      const files = there(["diff", "--name-only", "--diff-filter=U"])
-        .split("\n")
-        .filter((file) => file !== "");
+      const files = lines(there(["diff", "--name-only", "--diff-filter=U"]));
       there(["rebase", "--abort"]);
       return { files, kind: "conflict" };
     }
     // GitHub refuses a push or a merge that changes a workflow made with the token this job has,
     // and a token that may is one whose pushes start workflows, the pull request's among them.
-    // Every commit, not only the net change: GitHub refuses a push in which any commit touches one.
+    // Every commit of this pull request, not only the net change: GitHub refuses a push in which
+    // any commit touches one.
     const workflows = [
       ...new Set(
-        there([
-          "log",
-          "--format=",
-          "--name-only",
-          `${base}..HEAD`,
-          "--",
-          ".github/workflows",
-        ])
-          .split("\n")
-          .filter((file) => file !== "")
+        lines(
+          there([
+            "log",
+            "--format=",
+            "--name-only",
+            `${onto}..HEAD`,
+            "--",
+            ".github/workflows",
+          ])
+        )
       ),
     ];
     if (workflows.length > 0) {
@@ -312,7 +343,7 @@ const rebase = (number: number, head: string, base: string): Rebased => {
     }
     const commit = there(["rev-parse", "HEAD"]);
     const tree = there(["rev-parse", "HEAD^{tree}"]);
-    return tree === there(["rev-parse", `${base}^{tree}`])
+    return tree === there(["rev-parse", `${onto}^{tree}`])
       ? { kind: "empty" }
       : { commit, kind: "rebased", tree };
   } finally {
@@ -321,111 +352,187 @@ const rebase = (number: number, head: string, base: string): Rebased => {
   }
 };
 
-/** Proves one ready pull request, or none; returns whether it handed one to CI. */
-const prove = (number: number, head: string): boolean => {
-  git([
-    "fetch",
-    "--quiet",
-    "origin",
-    "+refs/heads/main:refs/remotes/origin/main",
-  ]);
-  const base = git(["rev-parse", "origin/main"]);
-  const rebased = rebase(number, head, base);
-  if (rebased.kind === "moved") {
-    console.log(`#${number} waits: its head moved since it was read`);
-    return false;
-  }
-  if (rebased.kind === "conflict") {
-    bounce(
-      number,
-      `it does not rebase onto main's ${short(base)} cleanly (${rebased.files.map(quoted).join(", ")}): rebase on main, resolve, push, and queue it again`
-    );
-    return false;
-  }
-  if (rebased.kind === "workflows") {
-    bounce(
-      number,
-      `it changes GitHub workflows (${rebased.files.map(quoted).join(", ")}), which the lander's token can neither push nor merge: the maintainer merges it`
-    );
-    return false;
-  }
-  if (rebased.kind === "empty") {
-    bounce(number, `every change of it is already on main's ${short(base)}`);
-    return false;
-  }
-  git([
-    "push",
-    "--quiet",
-    "--force",
-    "origin",
-    `${rebased.commit}:refs/heads/${queueBranch(number)}`,
-  ]);
-  console.log(
-    `#${number}: ${short(head)} rebased onto main's ${short(base)} as ${short(rebased.commit)}; CI runs on it next`
+/** One pull request of a train: its proved head, and the top commit and tree of its prefix. */
+const TrainPullSchema = Schema.Struct({
+  head: Schema.String,
+  number: Schema.Int,
+  rebased: Schema.String,
+  tree: Schema.String,
+});
+type TrainPull = typeof TrainPullSchema.Type;
+
+/** What pick hands finish: main's tip the train starts from, and its pull requests in order. */
+const Train = Schema.Struct({
+  base: Schema.String,
+  pulls: Schema.Array(TrainPullSchema),
+});
+const decodeTrain = Schema.decodeUnknownSync(Schema.fromJsonString(Train));
+
+/** What stacking a pull request onto the train needs: main's tip, the train so far, and this run. */
+interface Stacking {
+  readonly base: string;
+  readonly ahead: readonly TrainPull[];
+  readonly runId: string;
+}
+
+const behind = (ahead: readonly TrainPull[]): string =>
+  ahead.length === 0
+    ? ""
+    : ` with ${ahead.map((each) => `#${each.number}`).join(", ")} ahead of it in this train`;
+
+/**
+ * A pull request that does not rebase onto the train so far: its verdict comes when it does not
+ * rebase onto main itself, and otherwise it waits for those ahead of it to land or not.
+ */
+const conflicted = (
+  number: number,
+  head: string,
+  { ahead, base }: Stacking,
+  files: readonly string[]
+): void => {
+  const withMain = ahead.length === 0 ? undefined : rebase(number, head, base);
+  const after = afterConflict(
+    ahead.length,
+    withMain === undefined || withMain.kind === "conflict"
+      ? "conflict"
+      : "clean"
   );
-  output({
-    base,
+  if (after === "wait") {
+    console.log(
+      `#${number} waits: it does not rebase onto main's ${short(base)}${behind(ahead)} (${files.map(quoted).join(", ")}), but does onto main itself; whether those land decides it`
+    );
+    return;
+  }
+  const own = withMain?.kind === "conflict" ? withMain.files : files;
+  verdict(
+    number,
     head,
-    number: String(number),
-    rebased: rebased.commit,
-    tree: rebased.tree,
-  });
-  return true;
+    `it does not rebase cleanly onto main's ${short(base)} (${own.map(quoted).join(", ")}): rebase on main, resolve, push, and queue it again`
+  );
 };
 
-/** Reads one queued pull request and proves it if it is ready; whether it went to CI. */
-const tryOne = (number: number, queued: Candidate["queued"]): boolean => {
-  const pull = decodePullRequest(
-    run("gh", [
-      "pr",
-      "view",
-      String(number),
-      "--json",
-      "baseRefName,headRefOid,isDraft,state,statusCheckRollup",
-    ])
-  );
-  if (pull.baseRefName !== "main") {
-    bounce(
-      number,
-      `it merges into ${quoted(pull.baseRefName ?? "")}, and the lander lands into \`main\` only`
+/**
+ * Pushes a prefix's top commit to its branch for CI. A push GitHub declined is about the commits
+ * this pull request adds (those ahead of it were pushed already), so it gets a verdict naming
+ * GitHub's codes only; one that never reached GitHub is passed over until the next run.
+ */
+const pushed = (
+  number: number,
+  head: string,
+  commit: string,
+  branch: string
+): boolean => {
+  try {
+    git([
+      "push",
+      "--quiet",
+      "--force",
+      "origin",
+      `${commit}:refs/heads/${branch}`,
+    ]);
+    return true;
+  } catch (error) {
+    const answer = pushAnswer(
+      error instanceof Error ? error.message : String(error)
     );
+    if (answer.kind === "refused") {
+      verdict(
+        number,
+        head,
+        `${answer.reason} of it rebased onto main: fix what that names, push, and queue it again`
+      );
+    } else {
+      console.log(
+        `#${number} is passed over this time: pushing it for CI did not reach GitHub`
+      );
+    }
     return false;
   }
-  const ready = readiness({
-    checks: pull.statusCheckRollup,
-    head: pull.headRefOid,
-    isDraft: pull.isDraft,
-    queued,
-  });
-  if (ready.kind === "bounce") {
-    bounce(number, ready.reason);
-    return false;
+};
+
+/** Stacks one ready pull request onto the train so far and pushes its prefix; what joined, or undefined. */
+const stack = (
+  number: number,
+  head: string,
+  stacking: Stacking
+): TrainPull | undefined => {
+  const { ahead, base, runId } = stacking;
+  const onto = ahead.at(-1)?.rebased ?? base;
+  const rebased = rebase(number, head, onto);
+  if (rebased.kind === "moved") {
+    console.log(`#${number} waits: its head moved since it was read`);
+    return undefined;
+  }
+  if (rebased.kind === "conflict") {
+    conflicted(number, head, stacking, rebased.files);
+    return undefined;
+  }
+  if (rebased.kind === "workflows") {
+    verdict(
+      number,
+      head,
+      `it changes GitHub workflows (${rebased.files.map(quoted).join(", ")}), which the lander's token can neither push nor merge: the maintainer merges it`
+    );
+    return undefined;
+  }
+  if (rebased.kind === "empty") {
+    if (ahead.length === 0) {
+      verdict(
+        number,
+        head,
+        `every change of it is already on main's ${short(base)}`
+      );
+    } else {
+      // Its changes are in the pull requests ahead of it: whether they land decides what it adds.
+      console.log(
+        `#${number} waits: it adds nothing to main's ${short(base)}${behind(ahead)}`
+      );
+    }
+    return undefined;
+  }
+  const prefix = ahead.length + 1;
+  if (!pushed(number, head, rebased.commit, trainBranch(runId, prefix))) {
+    return undefined;
+  }
+  console.log(
+    `#${number}: ${short(head)} rebased onto main's ${short(base)}${behind(ahead)} as ${short(rebased.commit)}, ${prefixLabel(prefix)}`
+  );
+  return { head, number, rebased: rebased.commit, tree: rebased.tree };
+};
+
+/** Reads one queued pull request and stacks it onto the train if it is ready; what joined. */
+const tryOne = (
+  number: number,
+  queued: Queued,
+  stacking: Stacking
+): TrainPull | undefined => {
+  const { candidate } = candidateOf(number, queued);
+  const ready = readiness(candidate);
+  if (ready.kind === "skip") {
+    console.log(`#${number} is listed but not queued at its head`);
+    return undefined;
   }
   if (ready.kind === "wait") {
     console.log(`#${number} waits: ${ready.reason}`);
-    return false;
+    return undefined;
   }
-  return prove(number, pull.headRefOid);
+  if (ready.kind === "bounce") {
+    verdict(number, candidate.head, ready.reason, true);
+    return undefined;
+  }
+  return stack(number, candidate.head, stacking);
 };
 
-const entryOf = (number: number): QueueEntry => {
-  try {
-    return queueOf(number);
-  } catch {
-    return { at: "", queued: { kind: "unknown" } };
-  }
-};
-
-/** Starts the lander again while pull requests are queued; one waiting run is all GitHub keeps. */
+/** Starts the lander again while pull requests are listed; one waiting run is all GitHub keeps. */
 const again = (): void => {
   try {
-    if (queuedNumbers().length > 0) {
+    if (listedNumbers().length > 0) {
       attempt("gh", ["workflow", "run", "land.yml", "--ref", "main"]);
     }
   } catch (error) {
     // The schedule and the next CI run start the lander anyway.
     console.log(
-      `Starting the lander again failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`
+      `Starting the lander again failed: ${firstLine(String(error))}`
     );
   }
 };
@@ -437,7 +544,7 @@ const again = (): void => {
  */
 const workflowsCurrent = (): boolean => {
   const started = process.env.GITHUB_SHA ?? "";
-  if (!/^[0-9a-f]{40}$/u.test(started)) {
+  if (!SHA.test(started)) {
     return true;
   }
   git([
@@ -451,6 +558,27 @@ const workflowsCurrent = (): boolean => {
   );
 };
 
+/**
+ * The branches earlier runs left under land-queue/: a run's finish deletes its own, but a cancelled
+ * run never reaches it. Only one Land run goes at a time, so none of them is in use.
+ */
+const clearQueueBranches = (): void => {
+  try {
+    const left = lines(
+      git(["ls-remote", "--heads", "origin", `refs/heads/${QUEUE_BRANCHES}*`])
+    )
+      .map((line) => line.split("\t")[1] ?? "")
+      .filter((ref) => ref.startsWith(`refs/heads/${QUEUE_BRANCHES}`));
+    if (left.length > 0) {
+      git(["push", "--quiet", "origin", "--delete", ...left]);
+    }
+  } catch (error) {
+    console.log(
+      `Clearing old queue branches failed: ${firstLine(String(error))}`
+    );
+  }
+};
+
 const pick = (): void => {
   if (!workflowsCurrent()) {
     console.log(
@@ -459,45 +587,83 @@ const pick = (): void => {
     again();
     return;
   }
-  const queued = queueOrder(
-    queuedNumbers().map((number) => {
-      const { at, queued: by } = entryOf(number);
-      return { by, number, queuedAt: at };
-    })
-  );
-  if (queued.length === 0) {
-    console.log("Nothing is queued.");
+  const runId = given("GITHUB_RUN_ID", /^\d+$/u);
+  clearQueueBranches();
+  const listed = listedNumbers();
+  if (listed.length === 0) {
+    console.log("Nothing is listed.");
     return;
   }
-  for (const { by, number } of queued) {
-    // One pull request that fails in a way nobody foresaw must not hold up the rest of the queue.
-    try {
-      if (tryOne(number, by)) {
-        return;
+  const earlier = earlierRuns(runId);
+  if (earlier === undefined) {
+    return;
+  }
+  noted = earlier.verdicts;
+  const queued = queueOrder(
+    listed.flatMap((number) => {
+      const entry = entryOf(number);
+      if (entry.kind === "none") {
+        console.log(`#${number} is listed but not queued`);
+        return [];
       }
-    } catch (error) {
-      console.log(
-        `#${number} is passed over this time: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`
-      );
-    }
+      return [
+        {
+          entry,
+          number,
+          queuedAt: entry.kind === "approved" ? entry.at : "",
+        },
+      ];
+    })
+  );
+  // Main as it is after the queue was read, so the train starts from its newest tip.
+  git([
+    "fetch",
+    "--quiet",
+    "origin",
+    "+refs/heads/main:refs/remotes/origin/main",
+  ]);
+  const base = git(["rev-parse", "origin/main"]);
+  const size = nextTrainSize(process.env.LAND_TRAIN_SIZE, earlier.previous);
+  if (earlier.previous !== "default") {
+    console.log(
+      `This train takes one pull request: ${earlier.previous === "small" ? "the last train's prefixes could not all be read" : "whether the last train's could be read is not known"}`
+    );
   }
-  console.log("No queued pull request is ready yet.");
-};
-
-const SHA = /^[0-9a-f]{40}$/u;
-
-const given = (name: string, pattern: RegExp): string => {
-  const value = process.env[name] ?? "";
-  if (!pattern.test(value)) {
-    throw new Error(`${name} is not set as expected`);
+  const train = takeTrain(
+    queued,
+    ({ entry, number }, ahead: readonly TrainPull[]) => {
+      let joined: TrainPull | undefined;
+      // One pull request that fails in a way nobody foresaw must not hold up the rest of the queue.
+      // Each prefix is pushed as it joins, so one GitHub declines leaves the train alone.
+      try {
+        joined = tryOne(number, entry, { ahead, base, runId });
+      } catch (error) {
+        console.log(
+          `#${number} is passed over this time: ${firstLine(String(error))}`
+        );
+      }
+      return joined;
+    },
+    size
+  );
+  if (train.length === 0) {
+    console.log("No queued pull request is ready yet.");
+    return;
   }
-  return value;
+  console.log(
+    `Train onto main's ${short(base)}: ${train.map((each) => `#${each.number}`).join(", ")}; CI runs on each prefix next`
+  );
+  output({
+    prefixes: JSON.stringify(
+      train.map((each, index) => ({ prefix: index + 1, ref: each.rebased }))
+    ),
+    train: JSON.stringify({ base, pulls: train }),
+  });
 };
 
 const FinishPull = Schema.Struct({
   baseRefName: Schema.String,
   headRefOid: Schema.String,
-  labels: Schema.Array(Schema.Struct({ name: Schema.String })),
   state: Schema.String,
 });
 const decodeFinishPull = Schema.decodeUnknownSync(
@@ -527,145 +693,357 @@ const mergedAs = (number: number, tries = 3): string => {
   }
 };
 
-/** Merges with GitHub's rebase, pinned to the proved head; the new tip of main, or the refusal. */
-const merge = (
-  number: number,
-  head: string
-): { readonly sha: string } | { readonly refused: string } => {
+/** Merges with GitHub's rebase, pinned to the proved head. */
+const merge = (number: number, head: string): MergeAnswer => {
   try {
-    return {
-      sha: api([
-        "-X",
-        "PUT",
-        `repos/${repo()}/pulls/${number}/merge`,
-        "-f",
-        "merge_method=rebase",
-        "-f",
-        `sha=${head}`,
-        "--jq",
-        ".sha",
-      ]),
-    };
+    const sha = api([
+      "-X",
+      "PUT",
+      `repos/${repo()}/pulls/${number}/merge`,
+      "-f",
+      "merge_method=rebase",
+      "-f",
+      `sha=${head}`,
+      "--jq",
+      ".sha",
+    ]);
+    return SHA.test(sha) ? { kind: "merged", sha } : { kind: "uncertain" };
   } catch (error) {
     // GitHub can carry a merge out and still answer with an error: trust the pull request's state.
-    const state = mergedAs(number);
+    let state: string;
+    try {
+      state = mergedAs(number);
+    } catch {
+      return { kind: "uncertain" };
+    }
     return state === ""
       ? {
-          refused: ghSaid(
+          kind: "refused",
+          message: ghSaid(
             error instanceof Error ? error.message : String(error)
           ),
         }
-      : { sha: state };
+      : { kind: "merged", sha: state };
   }
 };
 
-const startCiOnMain = (): boolean =>
-  attempt("gh", ["workflow", "run", "ci.yml", "--ref", "main"]);
+/** Starts CI on main (workflow_dispatch); GitHub's answer when it took it. */
+const dispatchCi = (details: boolean): string =>
+  api([
+    "-X",
+    "POST",
+    `repos/${repo()}/actions/workflows/ci.yml/dispatches`,
+    "-f",
+    "ref=main",
+    ...(details ? ["-F", "return_run_details=true"] : []),
+  ]);
 
-/** Whether a queue entry is a writer's current approval of exactly this head. */
-const approves = (queued: Candidate["queued"], head: string): boolean =>
-  queued.kind === "by-writer" && queued.head === head;
+/** Whether GitHub took a dispatch of CI on main, and the run's address when it gave one. */
+interface CiStarted {
+  readonly taken: boolean;
+  readonly url: string;
+}
 
-const finish = (): void => {
-  const number = Number(given("LAND_NUMBER", /^\d+$/u));
-  const head = given("LAND_HEAD", SHA);
-  const base = given("LAND_BASE", SHA);
-  const tree = given("LAND_TREE", SHA);
-  const runUrl = given("LAND_RUN_URL", /^https:\/\/github\.com\/[\w./-]+$/u);
-  const proved = given("LAND_PROVED", /^[a-z_]+$/u);
-  const pull = decodeFinishPull(
+const RUN_URL = /"html_url":\s*"(?<url>https:[^"]+)"/u;
+
+/**
+ * Starts CI on main and says whether GitHub took the dispatch, asking for the run's address first
+ * and without it when that is refused.
+ */
+const startCiOnMain = (): CiStarted => {
+  for (const details of [true, false]) {
+    try {
+      const url = RUN_URL.exec(dispatchCi(details))?.groups?.url ?? "";
+      return { taken: true, url } satisfies CiStarted;
+    } catch (error) {
+      console.log(`Starting CI on main failed: ${firstLine(String(error))}`);
+    }
+  }
+  return { taken: false, url: "" } satisfies CiStarted;
+};
+
+const ciOnMain = (): string => {
+  const started = startCiOnMain();
+  if (!started.taken) {
+    return "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main";
+  }
+  return started.url === ""
+    ? "GitHub took a CI run on main's tip"
+    : `CI runs on main's tip: ${started.url}`;
+};
+
+const JobSchema = Schema.Struct({
+  conclusion: Schema.NullOr(Schema.String),
+  name: Schema.String,
+  status: Schema.String,
+});
+const decodeJob = Schema.decodeUnknownSync(Schema.fromJsonString(JobSchema));
+
+/** The newest attempt of every job of this run; empty when GitHub did not list them. */
+const runJobs = (runId: string): readonly Job[] => {
+  try {
+    return lines(
+      api([
+        "--paginate",
+        `repos/${repo()}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
+        "--jq",
+        ".jobs[] | {name, status, conclusion}",
+      ])
+    ).map((line) => decodeJob(line));
+  } catch (error) {
+    console.log(`Listing this run's jobs failed: ${firstLine(String(error))}`);
+    return [];
+  }
+};
+
+/** A pull request of the train as finish weighs it: where it stands in the train, and what proved it. */
+interface InTrain {
+  readonly pull: TrainPull;
+  readonly prefix: number;
+  readonly ahead: readonly number[];
+  readonly runUrl: string;
+}
+
+/**
+ * afterProof on a pull request whose prefix passed, as it is now. `base` is the commit main must be
+ * on for it.
+ */
+const verdictOn = (
+  { ahead, prefix, pull, runUrl }: InTrain,
+  base: string,
+  mainNow: () => string
+): ReturnType<typeof afterProof> => {
+  const now = decodeFinishPull(
     run("gh", [
       "pr",
       "view",
-      String(number),
+      String(pull.number),
       "--json",
-      "baseRefName,headRefOid,labels,state",
+      "baseRefName,headRefOid,state",
     ])
   );
-  const verdict = afterProof({
+  // Still queued by an approval of the head that was proved, its writer's access asked again, not
+  // taken from what pick learned.
+  const entry = entryOf(pull.number, permissionOf);
+  return afterProof({
+    ahead,
     base,
-    head,
-    baseNow: pull.baseRefName,
-    headNow: pull.headRefOid,
-    mainNow: api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"]),
-    open: pull.state === "OPEN",
-    proved,
-    // Still queued by the approval the proof started from: the label alone can be put back by
-    // anyone who may label, so the writer's comment for this head is read again.
-    queued:
-      pull.labels.some((label) => label.name === LABEL) &&
-      approves(entryOf(number).queued, head),
+    baseNow: now.baseRefName,
+    head: pull.head,
+    headNow: now.headRefOid,
+    mainNow: mainNow(),
+    open: now.state === "OPEN",
+    prefix,
+    proved: "success",
+    queued: entry.kind === "approved" && entry.head === pull.head,
     runUrl,
   });
-  attempt("gh", [
-    "api",
-    "-X",
-    "DELETE",
-    `repos/${repo()}/git/refs/heads/${queueBranch(number)}`,
-  ]);
-  if (verdict.kind === "keep") {
-    console.log(`#${number} stays queued: ${verdict.reason}`);
-    output({ landed: "false" });
-    return;
+};
+
+/**
+ * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
+ * once it has, or undefined when the train stops here.
+ */
+const landOne = (one: InTrain, expected: string): string | undefined => {
+  const { number, head, tree } = one.pull;
+  const after = verdictOn(one, expected, () =>
+    api([`repos/${repo()}/git/ref/heads/main`, "--jq", ".object.sha"])
+  );
+  if (after.kind === "keep") {
+    console.log(`#${number} stays as it is: ${after.reason}`);
+    return undefined;
   }
-  if (verdict.kind === "bounce") {
-    bounce(number, verdict.reason);
-    output({ landed: "false" });
-    return;
+  if (after.kind === "bounce") {
+    verdict(number, head, after.reason);
+    return undefined;
   }
-  let merged: ReturnType<typeof merge>;
-  try {
-    merged = merge(number, head);
-  } catch {
-    // Neither the merge nor three reads of the pull request answered: it may have landed.
-    startCiOnMain();
+  const answer = merge(number, head);
+  if (answer.kind === "uncertain") {
+    // Not said as landed, so the README job does not run: CI on main says what main is now.
+    console.log(
+      `::error::GitHub did not answer whether #${number} merged; the train stops here`
+    );
+    process.exitCode = 1;
     comment(
       number,
-      `GitHub did not answer whether this merged; CI runs on main's tip (${runUrl}). If it is still open, queue it again.`
+      `GitHub did not answer whether this merged (${quoted(prefixLabel(one.prefix))} of ${one.runUrl}); ${ciOnMain()}. If it is still open, it stays queued and the next run tries again.`
     );
-    output({ landed: "false" });
-    return;
+    return undefined;
   }
-  if ("refused" in merged) {
-    if (refusalPasses(merged.refused)) {
+  if (answer.kind === "refused") {
+    if (refusalPasses(answer.message)) {
       console.log(
-        `#${number} stays queued: GitHub refused the merge for now (${merged.refused.split("\n")[0]}); it is proved again`
+        `#${number} stays queued: GitHub refused the merge for now (${mergeRefusal(answer.message)}); it is proved again`
       );
     } else {
-      bounce(number, `GitHub refused the merge: ${quoted(merged.refused)}`);
+      verdict(number, head, mergeRefusal(answer.message));
     }
-    output({ landed: "false" });
-    return;
+    return undefined;
   }
-  unqueue(number);
-  // From here on it has landed: whatever fails, it is said, CI is started when in doubt, and the
-  // README job still runs.
-  output({ landed: "true" });
+  if (confirmsLanding(answer)) {
+    output({ landed: "true" });
+  }
   let landedTree = "";
   try {
     landedTree = api([
-      `repos/${repo()}/git/commits/${merged.sha}`,
+      `repos/${repo()}/git/commits/${answer.sha}`,
       "--jq",
       ".tree.sha",
     ]);
   } catch {
     landedTree = "";
   }
+  console.log(`#${number} landed as ${answer.sha}`);
+  const where = `${quoted(prefixLabel(one.prefix))} of ${one.runUrl}`;
   if (landedTree === tree) {
     comment(
       number,
-      `Landed as ${merged.sha}: CI passed on it rebased onto main's ${short(base)} (${runUrl}).`
+      `Landed as ${answer.sha}: CI passed on it rebased onto main's ${short(expected)} (${where}).`
     );
-  } else {
-    // Main moved between the last look and the merge, or its tree could not be read: what landed
-    // may not be what CI ran on.
-    const started = startCiOnMain();
-    comment(
-      number,
-      `Landed as ${merged.sha}, but its tree could not be matched to the one CI passed (${runUrl}): main moved while it merged, or GitHub did not answer; ${started ? "CI runs on main's tip now" : "starting CI on main's tip failed, so start it by hand: gh workflow run ci.yml --ref main"}.`
+    return answer.sha;
+  }
+  // Main moved between the last look and the merge, or its tree could not be read: what landed
+  // may not be what CI ran on, so the rest of the train, proved on top of it, stops here.
+  const unmatched = `Landed as ${answer.sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged, or GitHub did not answer; ${ciOnMain()}. The rest of this train stays queued.`;
+  if (verdictRecord(comment(number, unmatched)) === "annotation") {
+    unsaidNote(UNMATCHED_TITLE, `#${number}: ${unmatched}`);
+  }
+  return undefined;
+};
+
+/** The train pick handed over, every commit in it checked to be one. */
+const givenTrain = (): typeof Train.Type => {
+  const train = decodeTrain(given("LAND_TRAIN", /^\{.*\}$/u));
+  const commits = [
+    train.base,
+    ...train.pulls.flatMap((each) => [each.head, each.rebased, each.tree]),
+  ];
+  if (!commits.every((sha) => SHA.test(sha))) {
+    throw new Error("LAND_TRAIN is not set as expected");
+  }
+  return train;
+};
+
+/**
+ * What becomes of the pull request right after those that merged: its verdict when it broke its
+ * prefix (breaker), and otherwise it stays, said on the run.
+ */
+const settleNext = (
+  train: TrainVerdict,
+  landed: number,
+  base: string,
+  inTrain: (index: number) => InTrain | undefined
+): void => {
+  const { next } = train;
+  if (next === undefined) {
+    return;
+  }
+  const one = inTrain(next.index);
+  if (next.outcome === "unknown") {
+    console.log(
+      `${pullRef(one?.pull.number)} and those after it stay queued: CI gave no complete answer on ${prefixLabel(next.index + 1)}`
+    );
+    return;
+  }
+  if (breaker(train, landed) === undefined || one === undefined) {
+    console.log(
+      `${pullRef(one?.pull.number)} stays queued: its prefix did not pass, but not every pull request ahead of it landed, so the next train proves it again`
+    );
+    return;
+  }
+  // Proved on main's tip the train started from with those ahead of it. Its verdict goes through
+  // verdict() alone, which reads it again: one that cannot be read gets it as an annotation.
+  verdict(
+    one.pull.number,
+    one.pull.head,
+    failedProof({
+      ahead: one.ahead,
+      base,
+      prefix: one.prefix,
+      proved: next.outcome === "cancelled" ? "cancelled" : "failure",
+      runUrl: one.runUrl,
+    })
+  );
+};
+
+/** Lands what the train proved; whether the lander should start again. */
+const finish = (): boolean => {
+  const deadline = finishDeadline(
+    Number(given("LAND_FINISH_STARTED", /^\d+$/u)) * 1000
+  );
+  const train = givenTrain();
+  const runId = given("GITHUB_RUN_ID", /^\d+$/u);
+  const runUrl = given("LAND_RUN_URL", /^https:\/\/github\.com\/[\w./-]+$/u);
+  const proved = given("LAND_PROVED", /^[a-z_]+$/u);
+  for (const [index] of train.pulls.entries()) {
+    attempt("gh", [
+      "api",
+      "-X",
+      "DELETE",
+      `repos/${repo()}/git/refs/heads/${trainBranch(runId, index + 1)}`,
+    ]);
+  }
+  const { outcomes, unknown } = prefixOutcomes(
+    runJobs(runId),
+    train.pulls.length,
+    proved
+  );
+  const small = wantsSmallTrain(outcomes);
+  if (small) {
+    // Nothing lands or gets a verdict on a prefix CI gave no complete answer on. The next run that
+    // has a train reads this annotation, whatever starts it, and takes a train of one.
+    console.log(
+      `::error title=${SMALL_TRAIN}::${commandText(`CI gave no complete answer on ${unknown.join("; ")}; nothing lands from there on, and the next train takes one pull request`)}`
     );
   }
-  console.log(`#${number} landed as ${merged.sha}`);
+  console.log(
+    `Prefixes: ${outcomes.map((outcome, index) => `${prefixLabel(index + 1)} ${outcome}`).join(", ")}`
+  );
+  const verdictOfTrain = trainVerdict(outcomes);
+  const inTrain = (index: number): InTrain | undefined => {
+    const pull = train.pulls[index];
+    return pull === undefined
+      ? undefined
+      : {
+          ahead: train.pulls.slice(0, index).map((each) => each.number),
+          prefix: index + 1,
+          pull,
+          runUrl,
+        };
+  };
+  let expected = train.base;
+  let landed = 0;
+  while (landed < verdictOfTrain.merge) {
+    if (!mayMergeAnother(Date.now(), deadline)) {
+      console.log(
+        `The time left does not cover another merge: ${pullRef(inTrain(landed)?.pull.number)} and those after it are not landed this run, and stay queued`
+      );
+      break;
+    }
+    const one = inTrain(landed);
+    let next: string | undefined;
+    // An error here must not lose what landed before it: the train stops and the rest stays queued.
+    try {
+      next = one === undefined ? undefined : landOne(one, expected);
+    } catch (error) {
+      console.log(
+        `::error::Landing ${pullRef(one?.pull.number)} failed, so the train stops here: ${firstLine(String(error))}`
+      );
+    }
+    if (next === undefined) {
+      break;
+    }
+    expected = next;
+    landed += 1;
+  }
+  settleNext(verdictOfTrain, landed, train.base, inTrain);
+  if ((small && landed === 0) || unsaid) {
+    // Said on the run as a failure, so it shows.
+    process.exitCode = 1;
+  }
+  // A train of one that CI gave no answer on would only be proved again the same way: the
+  // schedule tries again later instead of a run started at once.
+  return !(small && train.pulls.length === 1);
 };
 
 if (import.meta.main) {
@@ -673,11 +1051,14 @@ if (import.meta.main) {
   if (step === "pick") {
     pick();
   } else if (step === "finish") {
+    let restart = true;
     try {
-      finish();
+      restart = finish();
     } finally {
-      // Whatever happened to this one, the rest of the queue goes on.
-      again();
+      // Whatever happened to this train, the rest of the queue goes on.
+      if (restart) {
+        again();
+      }
     }
   } else {
     console.error("Usage: node scripts/lander.ts pick|finish");
