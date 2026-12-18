@@ -751,10 +751,105 @@ const sameAccount = (stored: AccountRecord, checked: AccountRecord) =>
 const stillRenewing = (
   stored: AccountRecord,
   checked: AccountRecord,
-  record: AccountRecord
+  record: AccountRecord,
+  renewed: Renewed
 ): boolean =>
   sameAccount(stored, checked) &&
-  !renewalWidens(stored, Object.keys(onOf(record)));
+  !renewalWidens(stored, Object.keys(onOf(record))) &&
+  // Nothing on that it did not renew: its grant replaces the account's, and would not reach a
+  // service another sign-in turned on meanwhile.
+  Object.keys(onOf(stored)).every((id) => renewed.services.includes(id)) &&
+  // An Amazon device account keeps at least one of its stores (renewalInto).
+  !noStoreLeft(stored.sites, record.sites);
+
+/**
+ * The stores an Amazon device account keeps through a renewal: those it was connected for that
+ * its description still lists. A renewal never adds one; a description that lists none of them
+ * is no renewal of the account, which signs in afresh instead.
+ */
+const keptSites = (
+  stored: readonly string[] | undefined,
+  offered: readonly string[] | undefined
+) =>
+  (stored ?? []).filter(
+    (site) => offered === undefined || offered.includes(site)
+  );
+
+/**
+ * Whether an Amazon device account has none of its stores left in what its description offers
+ * now: a renewal cannot keep any, and the account is connected afresh instead.
+ */
+export const noStoreLeft = (
+  stored: readonly string[] | undefined,
+  offered: readonly string[] | undefined
+) => stored !== undefined && keptSites(stored, offered).length === 0;
+
+/** The fields of an account a renewal brings, where it has them (renewalInto). */
+const RENEWAL_OWNS = [
+  "checked_at",
+  "client_id",
+  "expires_at",
+  "grant_generation",
+  "identity_hashed",
+  "identity_origin",
+  "renewed_at",
+  "signed_in_at",
+] as const;
+
+/** What a renewal renewed: the services it asked for again, and any it turns off. */
+export interface Renewed {
+  readonly services: readonly string[];
+}
+
+/**
+ * A renewal's record merged into the account as stored now: the renewal brings only what it owns,
+ * its grant's write, client, expiry, the times it checked and renewed, the identity it was told
+ * and how it is bound, the account working again, and, of the services it renewed, which stay on
+ * (one whose scopes were withheld goes off) at which address, with their scopes. Everything else is
+ * the account's as it is now: a service turned on since, a label, a name given, its site.
+ */
+export const renewalInto = (
+  stored: AccountRecord,
+  record: AccountRecord,
+  renewed: Renewed
+): AccountRecord => {
+  const {
+    checked_at: _checked,
+    client_id: _client,
+    expires_at: _expires,
+    grant_generation: _generation,
+    identity_hashed: _hashed,
+    identity_origin: _origin,
+    last_error: _lastError,
+    reason: _reason,
+    renewed_at: _renewed,
+    signed_in_at: _signedIn,
+    ...kept
+  } = stored;
+  // What it renewed is everything the account has on (stillRenewing): on, at the address it was
+  // renewed for, is what its grant was granted; a service withheld, or no longer registered, goes
+  // off. Its scopes are the grant's.
+  const renewedOn = onOf(record);
+  const on = Object.fromEntries(
+    renewed.services.flatMap((id) => {
+      const origin = renewedOn[id];
+      return origin === undefined ? [] : [[id, origin] as const];
+    })
+  );
+  const { scopes } = record;
+  const merged: Types.Mutable<AccountRecord> = {
+    ...kept,
+    ...Struct.pick(record, RENEWAL_OWNS),
+    identity: record.identity,
+    on,
+    scopes,
+    status: "connected",
+  };
+  if (stored.sites !== undefined) {
+    merged.sites = keptSites(stored.sites, record.sites);
+  }
+  return merged;
+};
 
 /**
  * A renewal's record, written by compare-and-set only while the account is still the one it was
@@ -762,11 +857,15 @@ const stillRenewing = (
  * made again, or with a service turned off meanwhile writes nothing, so a renewal never creates
  * an account or puts back what was taken off.
  */
-export const saveRenewal = (record: AccountRecord, checked: AccountRecord) =>
+export const saveRenewal = (
+  record: AccountRecord,
+  checked: AccountRecord,
+  renewed: Renewed
+) =>
   accounts
     .modify(keyOf(record.service, record.account), (stored) =>
-      stillRenewing(stored, checked, record)
-        ? Option.some(withAccountId(record, stored))
+      stillRenewing(stored, checked, record, renewed)
+        ? Option.some(renewalInto(stored, record, renewed))
         : Option.none()
     )
     .pipe(Effect.map(Option.isSome));

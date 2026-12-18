@@ -11,7 +11,7 @@ import type { Service } from "../src/contracts.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
 import { removeAccountLive, requestLive } from "../src/functions.ts";
-import { DISCARDED } from "../src/grant.ts";
+import { DISCARDED, Grant } from "../src/grant.ts";
 import { deviceLink, isAwsLink } from "../src/identity-center.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
@@ -599,4 +599,61 @@ test("a renewal of a device sign-in whose service is turned off while it is save
   assert.equal(after.value.status, "needs_sign_in");
   // Its write was taken back, and only that: no grant is left under the name.
   assert.equal(set.world.secrets.get(tokenName("aws", "work")), DISCARDED);
+});
+
+/** The account removed and made again under its name by another sign-in, with its own grant. */
+const madeAgainUnder = (world: World, service: string, account: string) => {
+  world.changeAccount(service, account, (record) => ({
+    ...record,
+    account_id: "made-again",
+    connected_at: "2026-01-01T00:00:00.000Z",
+  }));
+  const name = tokenName(service, account);
+  const GrantJson = Schema.fromJsonString(Grant);
+  const grant = Schema.decodeUnknownSync(GrantJson)(world.secrets.get(name));
+  world.secrets.set(
+    name,
+    Schema.encodeSync(GrantJson)({ ...grant, account_id: "made-again" })
+  );
+};
+
+test("a renewal of a device sign-in whose account is made again while its code waits renews none", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    madeAgainUnder(world, "aws", "work");
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isSome(after));
+  assert.equal(after.value.account_id, "made-again");
+});
+
+test("a device sign-in account from before ids is given its id when a renewal of it begins", async () => {
+  const { aws, run, world } = await setUp();
+  const exit = await run(
+    Effect.gen(function* olderAccount() {
+      yield* signIn(aws);
+      world.changeAccount("aws", "work", (record) => {
+        const { account_id: _id, ...older } = record;
+        return older;
+      });
+      yield* (yield* DeviceSignIns).begin(
+        aws,
+        "work",
+        PORTAL_HOST,
+        REGION,
+        false,
+        true
+      );
+      return yield* storedAccount({ account: "work", service: "aws" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isSome(exit.value));
+  assert.ok(exit.value.value.account_id !== undefined);
 });

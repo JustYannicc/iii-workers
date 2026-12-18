@@ -4,14 +4,14 @@
 // token asking the person to sign in again.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option, Redacted } from "effect";
+import { Effect, Exit, Option, Redacted, Schema } from "effect";
 import { waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { deleteAccount, services, storedAccount } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
-import { DISCARDED } from "../src/grant.ts";
+import { DISCARDED, Grant } from "../src/grant.ts";
 import { startPinSignIn } from "../src/pin-route.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import type { PinState } from "../src/pin-sign-in.ts";
@@ -27,6 +27,8 @@ import {
   startPinStandIn,
   TOKEN,
 } from "./pin-stand-in.ts";
+
+const GrantJson = Schema.fromJsonString(Grant);
 
 /** Why connect refuses a description, as the words it says. */
 const whyNot = (service: Parameters<typeof whyNotSaid>[0]) =>
@@ -663,4 +665,52 @@ test("a renewal whose account loses a service while its sign-in is saved puts no
   assert.equal(after.value.status, "needs_sign_in");
   // Its write was taken back, and only that: no grant is left under the name.
   assert.equal(set.world.secrets.get(tokenName("plex", "home")), DISCARDED);
+});
+
+test("a renewal by code whose account is made again while its code waits renews none", async () => {
+  const set = await setUp();
+  const exit = await renewedWhile((world) => {
+    // Made again by another sign-in, with its own grant.
+    world.changeAccount("plex", "home", (record) => ({
+      ...record,
+      account_id: "made-again",
+      connected_at: "2026-01-01T00:00:00.000Z",
+    }));
+    const name = tokenName("plex", "home");
+    const grant = Schema.decodeUnknownSync(GrantJson)(world.secrets.get(name));
+    world.secrets.set(
+      name,
+      Schema.encodeSync(GrantJson)({ ...grant, account_id: "made-again" })
+    );
+  }, set);
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, last } = exit.value;
+  assert.ok(last?._tag === "Failed", JSON.stringify(last));
+  assert.match(
+    last.reason,
+    /changed while this account was being signed in again/u
+  );
+  assert.ok(Option.isSome(after));
+  assert.equal(after.value.account_id, "made-again");
+});
+
+test("a code account from before ids is given its id when a renewal of it begins", async () => {
+  const { plex, run, stand, world } = await setUp();
+  const exit = await run(
+    Effect.gen(function* olderAccount() {
+      const { id } = yield* signIn(plex, []);
+      stand.confirmed = true;
+      yield* settled(id);
+      world.changeAccount("plex", "home", (record) => {
+        const { account_id: _id, ...older } = record;
+        return older;
+      });
+      stand.confirmed = false;
+      yield* (yield* PinSignIns).begin(plex, "home", false, true);
+      return yield* storedAccount({ account: "home", service: "plex" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isSome(exit.value));
+  assert.ok(exit.value.value.account_id !== undefined);
 });

@@ -5,7 +5,7 @@
 // keys go to the token store and nowhere else. Removing the account removes this device at Amazon.
 import { randomInt } from "node:crypto";
 
-import { Clock, Context, Effect, Layer, Redacted } from "effect";
+import { Clock, Context, Effect, Layer, Option, Redacted } from "effect";
 import type { Context as ContextType } from "effect";
 
 import {
@@ -13,12 +13,14 @@ import {
   accountsOf,
   announceConnected,
   namedBy,
+  noStoreLeft,
   now,
   originOf,
   personConflict,
   renewalWidens,
   setDefault,
   signInBinding,
+  storedAccount,
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
@@ -29,7 +31,7 @@ import { amazonDomain, isAmazon } from "./contracts.ts";
 import type { AmazonService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
-import { keepSignIn } from "./keep-renewal.ts";
+import { accountStartedOn, changedSince, keepSignIn } from "./keep-renewal.ts";
 import type { Saying } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -57,6 +59,8 @@ interface Attempt {
   readonly renew: boolean;
   /** The suite and account it signs in, so one account has one code waiting at a time. */
   readonly key: string;
+  /** The account id of the account under the name when it started, if one was. */
+  readonly startedOn: string | undefined;
   state: AmazonState;
 }
 
@@ -160,11 +164,30 @@ export const amazonSignInsLive: Layer.Layer<
       account: string,
       named: boolean,
       registered: Registered,
-      renew: boolean
+      renew: boolean,
+      /** The account id of the account under the name when it started, if one was. */
+      startedOn: string | undefined
     ) {
       const { customer } = registered;
       const others = yield* accountsOf(service.id);
       const existing = others.find((record) => record.account === account);
+      // The account under the name is no longer the one it started on.
+      if (changedSince(startedOn, existing)) {
+        return yield* refused(
+          "not_set_up",
+          say(renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
+            suite: suiteNameOf(service),
+          })
+        );
+      }
+      // A renewal keeps only stores the description still offers: with none left there is
+      // nothing it may keep.
+      if (renew && noStoreLeft(existing?.sites, service.auth.sites)) {
+        return yield* refused(
+          "not_set_up",
+          say("sign-in.renew-no-store", { suite: suiteNameOf(service) })
+        );
+      }
       // A renewal keeps to what the account has on, and needs the account: it may have been
       // removed while the code waited.
       if (renew && renewalWidens(existing, [service.id])) {
@@ -305,7 +328,14 @@ export const amazonSignInsLive: Layer.Layer<
       }).pipe(
         Effect.timeout(`${seconds} seconds`),
         Effect.flatMap((registered) =>
-          save(service, account, named, registered, attempt.renew)
+          save(
+            service,
+            account,
+            named,
+            registered,
+            attempt.renew,
+            attempt.startedOn
+          )
         ),
         Effect.matchEffect({
           onFailure: (failure) =>
@@ -345,6 +375,23 @@ export const amazonSignInsLive: Layer.Layer<
         // One code waits per account: starting again shows the one already waiting, and asks
         // Amazon for no new device. A renewal and a sign-in that may make the account never share
         // one: each saves by its own rule.
+        // A renewal keeps only stores the description still offers: with none left there is
+        // nothing to renew, and Amazon is asked for nothing.
+        if (renew) {
+          const had = yield* storedAccount({
+            account,
+            service: suiteOf(given),
+          });
+          if (
+            Option.isSome(had) &&
+            noStoreLeft(had.value.sites, given.auth.sites)
+          ) {
+            return yield* refused(
+              "not_set_up",
+              say("sign-in.renew-no-store", { suite: suiteNameOf(given) })
+            );
+          }
+        }
         const key = `${suiteOf(given)}\u0000${account}\u0000${renew ? "again" : "new"}`;
         for (const [id, waiting] of attempts) {
           if (waiting.key === key && waiting.state._tag === "Waiting") {
@@ -372,7 +419,10 @@ export const amazonSignInsLive: Layer.Layer<
         const { sign_in_minutes: minutes } = yield* settings.get;
         const seconds = Math.min(minutes * 60, pair.expiresInSeconds);
         const id = crypto.randomUUID();
+        // The account it starts on: a consent for it never signs in another made since.
+        const startedOn = yield* accountStartedOn(suiteOf(given), account);
         const attempt: Attempt = {
+          startedOn,
           // Kept a while past the code's time, so a finished one can still be shown.
           expiresAt: at + minutes * 60 * 1000,
           key,

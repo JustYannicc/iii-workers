@@ -49,7 +49,7 @@ import { Credentials } from "./credentials.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { at, isNumber, textAt } from "./json-pointer.ts";
 import type { Json } from "./json-pointer.ts";
-import { keepSignIn } from "./keep-renewal.ts";
+import { accountStartedOn, changedSince, keepSignIn } from "./keep-renewal.ts";
 import { collection } from "./records.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
@@ -102,12 +102,36 @@ const renewalGone = (
   service: string
 ) => renew && renewalWidens(existing, [service]);
 
+/**
+ * Why a sign-in by code can no longer save for the account it started on, if it cannot: a renewal
+ * finds its account gone or the service off (renewalGone), or the account under the name is no
+ * longer the one it started on (changedSince).
+ */
+const lostSince = (
+  renew: boolean,
+  startedOn: string | undefined,
+  existing: AccountRecord | undefined,
+  service: string,
+  suite: ReturnType<typeof suiteNameOf>
+) => {
+  if (renewalGone(renew, existing, service)) {
+    return say("sign-in.renew-widens", { suite });
+  }
+  return changedSince(startedOn, existing)
+    ? say(renew ? "sign-in.renewal-lost" : "sign-in.account-changed", {
+        suite,
+      })
+    : undefined;
+};
+
 interface Attempt {
   readonly expiresAt: number;
   /** A renewal: what is saved keeps to what the account has on (save). */
   readonly renew: boolean;
   /** The suite and account it signs in, so one account has one code waiting at a time. */
   readonly key: string;
+  /** The account id of the account under the name when it started, if one was. */
+  readonly startedOn: string | undefined;
   state: PinState;
 }
 
@@ -255,7 +279,9 @@ export const pinSignInsLive: Layer.Layer<
       named: boolean,
       client: string,
       token: Redacted.Redacted,
-      renew: boolean
+      renew: boolean,
+      /** The account id of the account under the name when it started, if one was. */
+      startedOn: string | undefined
     ) {
       const suite = suiteOf(service);
       const name = suiteNameOf(service);
@@ -297,11 +323,9 @@ export const pinSignInsLive: Layer.Layer<
       const existing = others.find((record) => record.account === account);
       // A renewal keeps to what the account has on, and needs the account: it may have been
       // removed while the code waited.
-      if (renewalGone(renew, existing, service.id)) {
-        return yield* refused(
-          "not_set_up",
-          say("sign-in.renew-widens", { suite: name })
-        );
+      const lost = lostSince(renew, startedOn, existing, service.id, name);
+      if (lost !== undefined) {
+        return yield* refused("not_set_up", lost);
       }
       const conflict = personConflict(others, account, identity.id, undefined);
       if (conflict?.kind === "wrong_person") {
@@ -448,7 +472,8 @@ export const pinSignInsLive: Layer.Layer<
               named,
               client,
               Redacted.make(token),
-              attempt.renew
+              attempt.renew,
+              attempt.startedOn
             );
           }
         }
@@ -564,7 +589,10 @@ export const pinSignInsLive: Layer.Layer<
           )
         );
         back.searchParams.set("pin", attemptId);
+        // The account it starts on: a consent for it never signs in another made since.
+        const startedOn = yield* accountStartedOn(suiteOf(given), account);
         const attempt: Attempt = {
+          startedOn,
           // Kept a while past the code's time, so a finished one can still be shown.
           expiresAt: moment + Math.max(minutes * 60, seconds) * 1000,
           renew,
