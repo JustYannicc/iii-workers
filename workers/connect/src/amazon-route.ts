@@ -4,7 +4,7 @@
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { publicAccount, signInUrl } from "./accounts.ts";
+import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
 import { AmazonSignIns, codeLink } from "./amazon-sign-in.ts";
 import type { AmazonState } from "./amazon-sign-in.ts";
 import { amazonDomain } from "./contracts.ts";
@@ -77,20 +77,22 @@ export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
     const where = new URL(codeLink(amazonDomain(service))).origin;
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* AmazonSignIns).begin(service, account).pipe(
-    Effect.map((id) => {
-      const url = new URL(signInUrl(base, service.id, account));
-      url.searchParams.set("amazon", id);
-      return pages.redirect(url.href);
-    }),
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        log.set({ connect: { refused: error.kind } });
-        return pages.failedPage(base, 502, error.reason, {
-          href: signInUrl(base, service.id, account),
-          label: "Try again",
-        });
-      })
-    )
-  );
+  return yield* (yield* AmazonSignIns)
+    .begin(service, account, namedIn(query, account))
+    .pipe(
+      Effect.map((id) => {
+        const url = new URL(signInUrl(base, service.id, account));
+        url.searchParams.set("amazon", id);
+        return pages.redirect(url.href);
+      }),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          log.set({ connect: { refused: error.kind } });
+          return pages.failedPage(base, 502, error.reason, {
+            href: signInUrl(base, service.id, account),
+            label: "Try again",
+          });
+        })
+      )
+    );
 });

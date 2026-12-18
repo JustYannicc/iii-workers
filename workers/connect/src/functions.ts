@@ -117,7 +117,14 @@ export const signInLive = implement(signIn, (input) =>
     return {
       account,
       service: service.id,
-      url: signInUrl(yield* publicUrl, service.id, account, input.site),
+      // A name the caller gave is the person's: the account keeps it as chosen once signed in.
+      url: signInUrl(
+        yield* publicUrl,
+        service.id,
+        account,
+        input.site,
+        input.account !== undefined
+      ),
     };
   })
 );
@@ -285,7 +292,8 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       )
     );
     yield* (yield* Credentials).move(suite, record.account, input.to);
-    yield* saveAccount({ ...record, account: input.to });
+    // The person gave this name: the page shows it from now on.
+    yield* saveAccount({ ...record, account: input.to, named: true });
     if (wasDefault) {
       yield* setDefault(suite, input.to);
     }

@@ -18,6 +18,7 @@ const account = (over: Partial<Account>): Account => ({
   default: true,
   identity: { id: "1", name: "ada@example.com" },
   labels: [],
+  named: false,
   scopes: [],
   service: "tasks",
   services: ["tasks"],

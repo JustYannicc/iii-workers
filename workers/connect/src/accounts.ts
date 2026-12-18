@@ -84,7 +84,11 @@ export const AccountRecord = Schema.Struct({
     "labels",
     "last_error",
     "reason",
+    "named",
   ]),
+  // Set once the person chose the account's name; a record from before, or one under the name
+  // connect gave it, has none.
+  named: Schema.optionalKey(Schema.Literal(true)),
   // Why it needs a person, and why its last renewal or check failed: connect's phrases, by id and
   // arguments. A record from before held free text, which reads back as one fixed phrase.
   last_error: Schema.optionalKey(StoredSaid),
@@ -112,6 +116,19 @@ export const AccountRecord = Schema.Struct({
   web_session_at: Schema.optionalKey(Schema.String),
 });
 export type AccountRecord = typeof AccountRecord.Type;
+
+/**
+ * Whether a record's name is the person's, for a record written now: a name once chosen stays
+ * chosen through every sign-in again, and a new account's is chosen when whoever started it gave
+ * the name, rather than connect (main, or a label taken from the identity).
+ */
+export const namedBy = (
+  existing: Pick<AccountRecord, "named"> | undefined,
+  given: boolean
+): Pick<AccountRecord, "named"> =>
+  existing?.named === true || (existing === undefined && given)
+    ? { named: true }
+    : {};
 
 /** The suite a service signs in with: the one it names, or itself. */
 export const suiteOf = (service: Service): string =>
@@ -199,12 +216,17 @@ export const now = Clock.currentTimeMillis.pipe(
   Effect.map((millis) => new Date(millis).toISOString())
 );
 
-/** The link that signs one account in, or, with no account, the page's section for the service. */
+/**
+ * The link that signs one account in, or, with no account, the page's section for the service.
+ * `named` says the name was given rather than made by connect: a new account signed in through
+ * the link keeps it as the person's (`named` on its record).
+ */
 export const signInUrl = (
   base: string,
   service: string,
   account?: string,
-  site?: string
+  site?: string,
+  named = false
 ) => {
   if (account === undefined) {
     return `${base}/connect#${service}`;
@@ -215,8 +237,23 @@ export const signInUrl = (
   if (site !== undefined) {
     url.searchParams.set("site", site);
   }
+  if (named) {
+    url.searchParams.set("named", "1");
+  }
   return url.href;
 };
+
+/**
+ * Whether a sign-in's link or form gave its name, rather than connect: a link made for a name a
+ * caller gave says so (`named`), and connect's own form carries the name it suggested
+ * (`suggested`), which the person either kept or changed.
+ */
+export const namedIn = (
+  query: Readonly<Record<string, string>>,
+  account: string
+) =>
+  query.named === "1" ||
+  (query.suggested !== undefined && query.suggested !== account);
 
 /** The link that signs an account in again, through a service it has on. */
 export const linkOf = (base: string, record: AccountRecord): string =>
@@ -635,6 +672,7 @@ const shown = (record: AccountRecord, base: string, isDefault: boolean) => {
     default: isDefault,
     identity: shownIdentity(record.identity),
     labels: record.labels ?? [],
+    named: record.named === true,
     services: turnedOn,
     // The link signs the account in again for what it has on.
     sign_in_url: linkOf(base, record),

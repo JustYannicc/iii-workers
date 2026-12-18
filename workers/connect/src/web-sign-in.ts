@@ -49,7 +49,13 @@ export interface WebStarted {
  * Refuses in connect's words: `store` when the account could not be kept, `service` otherwise.
  */
 export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
-  function* startWebSignIn(service: Service, site: string, account: string) {
+  function* startWebSignIn(
+    service: Service,
+    site: string,
+    account: string,
+    /** Whether the person gave the name (`named` on a new account), rather than connect. */
+    named: boolean
+  ) {
     const suite = suiteNameOf(service);
     if (!(yield* servedByKeeper(webSignIn.id))) {
       return yield* signInFailed(
@@ -57,7 +63,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
         say("web-sign-in.no-keeper", { suite })
       );
     }
-    const made = yield* keepWaitingWebAccount(service, site, account);
+    const made = yield* keepWaitingWebAccount(service, site, account, named);
     if (Option.isNone(made.kept)) {
       return yield* signInFailed(
         "store",
@@ -138,7 +144,16 @@ export const webSignInLive = implement(webSignInFn, (input) =>
     const site = yield* siteOf(service);
     const account = yield* accountFor(suiteOf(service), input.account);
     log.set({ connect: { account, service: service.id, site } });
-    return { account, ...(yield* startWebSignIn(service, site, account)) };
+    // A name the caller gave is the person's: the account keeps it as chosen.
+    return {
+      account,
+      ...(yield* startWebSignIn(
+        service,
+        site,
+        account,
+        input.account !== undefined
+      )),
+    };
   })
 );
 

@@ -85,7 +85,7 @@ const swapped = Schema.decodeUnknownOption(
 
 /** A person asking to connect an account on connect's page: the only way a web account is made. */
 const keepWaiting = (account: string) =>
-  keepWaitingWebAccount(network, "network", account);
+  keepWaitingWebAccount(network, "network", account, false);
 
 /** web-sessions asking where an account's session is kept, as a sign-in's first save does. */
 const sessionOf = (account: string) =>

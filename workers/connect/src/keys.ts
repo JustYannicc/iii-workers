@@ -11,6 +11,7 @@ import {
   findService,
   membersOf,
   modifyAccount,
+  namedBy,
   now,
   onOf,
   originOf,
@@ -242,6 +243,11 @@ interface LinkOptions {
   readonly nameByIdentity?: boolean;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
+  /**
+   * Whether the person chose the name (`named` on a new account): by default, when the caller
+   * gave one. Connect's own form passes whether the person changed the name it suggested.
+   */
+  readonly named?: boolean;
 }
 
 /** A label for an account, from whom the service says it is: an email or a login, as a label is spelled. */
@@ -447,6 +453,10 @@ export const link = (
       },
       ...identityBinding(service),
       ...(existing?.labels === undefined ? {} : { labels: existing.labels }),
+      ...namedBy(
+        existing,
+        !byIdentity && (options.named ?? input.account !== undefined)
+      ),
       on: {
         ...(existing === undefined ? {} : onOf(existing)),
         ...Object.fromEntries(

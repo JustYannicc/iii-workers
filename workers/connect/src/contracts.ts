@@ -914,6 +914,14 @@ export const Account = Schema.Struct({
     description:
       "Words a person put on the account, such as personal or work, for rules that treat accounts alike across services.",
   }),
+  // Optional so that accounts built elsewhere (other workers' stand-ins, a connect from before)
+  // still fit: connect itself always says it, and absent reads as false.
+  named: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Whether the person chose the account's name: signing it in under a name they gave, renaming it, or importing it under one. False while it has the name connect gave it, such as main or one taken from the identity; absent, from a connect that does not say, it means false.",
+    })
+  ),
   renewed_at: Schema.optionalKey(Schema.String),
   scopes: Schema.Array(Schema.String),
   secret: Schema.optionalKey(

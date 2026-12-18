@@ -55,6 +55,11 @@ export interface TurnOn {
 
 export interface AccountRow {
   readonly account: string;
+  /**
+   * Whether the person chose the name: until then it is connect's tag (main, or a label taken from
+   * whom the service says it is), which the page does not show as a name.
+   */
+  readonly named: boolean;
   /** Words the person put on it, such as personal or work. */
   readonly labels: readonly string[];
   /** The plain fields given with its key, each with what the form called it. */
@@ -226,6 +231,7 @@ const accountRow = (
     again: againOf(account, first),
     isDefault: account.default,
     labels: account.labels,
+    named: account.named === true,
     needsPerson: account.status === "needs_sign_in",
     ...(note === undefined ? {} : { note }),
     on: on.map((member) => member.name),

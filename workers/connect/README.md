@@ -107,6 +107,8 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 
 **Which account a call means.** Accounts belong to a suite: a call to `gmail::…` with `account: "work"` uses the Google account `work`. The account functions take the suite (`google`) or any of its services (`gmail`). Without a name a call uses the suite's default, which is the first account connected until `connect::accounts::set-default` chooses another. If the default is removed, nothing is promoted: a suite with one account left uses it, and one with several fails with `AccountNotFound`, which lists the names. A call for a service the account has not turned on fails with `SignInRequired`, whose link turns it on.
 
+**Names.** An account answers with `named`: whether the person chose its name, by signing it in, linking its key or bringing it in under a name they gave, by changing the name connect's own page suggested, or by renaming it. A name connect gave (`main`, or one taken from whom the service says a key is) is not chosen, and the Accounts page does not show it as a name. Once chosen, a name stays chosen through every sign-in again; an account kept before connect said so answers `false`.
+
 **Labels.** `connect::accounts::label` puts words such as `personal` or `work` on an account, the same across services, for rules that treat accounts alike wherever they are. `connect::request` answers with the labels of the account it used; `connect::accounts::get` gives them before a call, which is when a rule decides.
 
 ## Run

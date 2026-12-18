@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { publicAccount, signInUrl } from "./accounts.ts";
+import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
 import type { PinService } from "./contracts.ts";
 import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
@@ -79,20 +79,22 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
       .origin;
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* PinSignIns).begin(service, account).pipe(
-    Effect.map((id) => {
-      const url = new URL(signInUrl(base, service.id, account));
-      url.searchParams.set("pin", id);
-      return pages.redirect(url.href);
-    }),
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        log.set({ connect: { refused: error.kind } });
-        return pages.failedPage(base, 502, error.reason, {
-          href: signInUrl(base, service.id, account),
-          label: "Try again",
-        });
-      })
-    )
-  );
+  return yield* (yield* PinSignIns)
+    .begin(service, account, namedIn(query, account))
+    .pipe(
+      Effect.map((id) => {
+        const url = new URL(signInUrl(base, service.id, account));
+        url.searchParams.set("pin", id);
+        return pages.redirect(url.href);
+      }),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          log.set({ connect: { refused: error.kind } });
+          return pages.failedPage(base, 502, error.reason, {
+            href: signInUrl(base, service.id, account),
+            label: "Try again",
+          });
+        })
+      )
+    );
 });
