@@ -410,6 +410,21 @@ export const movedSince = (
   return moves;
 };
 
+/** Every move of these services, as registered now, since the account was connected. */
+export const movedAmong = Effect.fnUntraced(function* movedAmong(
+  ids: readonly string[],
+  record: AccountRecord
+) {
+  const moves: Move[] = [];
+  for (const id of new Set(ids)) {
+    const found = yield* services.get(id);
+    if (Option.isSome(found)) {
+      moves.push(...movedSince(found.value, record));
+    }
+  }
+  return moves;
+});
+
 /**
  * What a person confirms for a set of moves: a digest of every new address, so one value covers
  * them all and travels in a form unchanged.

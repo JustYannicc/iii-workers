@@ -43,6 +43,7 @@ import { requestHeadersPhrases } from "./phrases/request-headers.ts";
 import { secretAnswersPhrases } from "./phrases/secret-answers.ts";
 import { serviceOwnersPhrases } from "./phrases/service-owners.ts";
 import { servicesPhrases } from "./phrases/services.ts";
+import { signInHerePhrases } from "./phrases/sign-in-here.ts";
 import { signInPhrases } from "./phrases/sign-in.ts";
 import { signedPhrases } from "./phrases/signed.ts";
 import { sitesPhrases } from "./phrases/sites.ts";
@@ -167,6 +168,7 @@ const PHRASES = {
   ...serviceOwnersPhrases,
   ...servicesPhrases,
   ...signInPhrases,
+  ...signInHerePhrases,
   ...signedPhrases,
   ...sitesPhrases,
   ...webAccountsPhrases,

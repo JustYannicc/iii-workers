@@ -186,3 +186,33 @@ export const webForget = defineFunction({
   input: Schema.Struct({ account: Schema.String, site: Schema.String }),
   output: Schema.Struct({ forgotten: Schema.Boolean }),
 });
+
+/**
+ * iii's stock browser: open a tab. Connect opens a sign-in's consent page in it with `allow`, the
+ * one path of the hub its operator lists for connect (`host_exceptions`), so the vendor can send
+ * the tab back to connect's callback; the browser refuses an `allow` its operator did not list for
+ * the caller. Only what connect sends and reads is declared (browser/src/functions/sessions.rs).
+ */
+export const browserStart = defineFunction({
+  description: "Opens a tab in iii's browser.",
+  id: "browser::sessions::start",
+  input: Schema.Struct({
+    allow: Schema.Array(Schema.String),
+    incognito: Schema.Boolean,
+    preview: Schema.Boolean,
+    ttl_ms: Schema.Int,
+    url: Schema.String,
+  }),
+  output: Schema.Struct({
+    error: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    session_id: Schema.String,
+  }),
+});
+
+/** iii's stock browser: close a tab. The profile and its cookies stay. */
+export const browserStop = defineFunction({
+  description: "Closes a tab in iii's browser.",
+  id: "browser::sessions::stop",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});

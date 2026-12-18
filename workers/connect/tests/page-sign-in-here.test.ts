@@ -1,0 +1,291 @@
+// A sign-in in iii's browser on the Connections page (ui/src/state.ts) over an in-memory console:
+// the page asks before the click whether a suite's sign-in can open there; a click that can asks
+// connect, opens the Browser panel on the tab connect answers and no tab of the browser's own, and
+// waits for the account's event; one that cannot opens a new tab as before; connect's own words
+// never reach the row, and a sign-in that runs out says so.
+import assert from "node:assert/strict";
+
+import * as Effect from "effect/Effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { waitFor } from "iii-effect";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { test } from "vitest";
+
+import { sample } from "../ui/fixtures/sample.ts";
+import { signInExpired } from "../ui/src/failure-words.ts";
+import { openSignInHere, signInHereOf } from "../ui/src/sign-in-tab.ts";
+import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
+import {
+  canSignInHere,
+  problems,
+  snapshot,
+  startSignIn,
+  waitState,
+} from "../ui/src/state.ts";
+import { suitesOf } from "../ui/src/suites.ts";
+import type { SuiteRow } from "../ui/src/suites.ts";
+
+const BASE = "https://engine.example.com:3111";
+
+/** What connect writes in words, which the page must never show. */
+const PLANTED = "planted-connect-words-9b2d";
+
+type Answers = Partial<Record<string, () => object>>;
+
+const ANSWERS = new Map<string, () => object>([
+  ["connect::accounts::list", () => ({ accounts: sample.accounts })],
+  [
+    "connect::accounts::sign-in",
+    () => ({
+      account: "main",
+      service: "todoist",
+      url: `${BASE}/connect/start?service=todoist`,
+    }),
+  ],
+  ["connect::accounts::can-sign-in-here", () => ({ ready: true })],
+  [
+    "connect::accounts::sign-in-here",
+    () => ({
+      account: "work",
+      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+      state: "opened",
+      tab: "tab-7",
+    }),
+  ],
+  ["connect::clients::list", () => ({ clients: sample.clients })],
+  ["connect::services::list", () => ({ services: sample.services })],
+]);
+
+const connect =
+  (answers: Answers = {}): Parameters<typeof fakeConsole>[0] =>
+  (functionId) => {
+    const answer = answers[functionId] ?? ANSWERS.get(functionId);
+    if (answer === undefined) {
+      throw new Error(`not connect's: ${functionId}`);
+    }
+    return answer();
+  };
+
+/** A browser that opens stand-in tabs, and counts them. */
+const browser = (): Opener & { readonly tabs: SignInTab[] } => {
+  const tabs: SignInTab[] = [];
+  return {
+    host: "console.example.com",
+    open: () => {
+      const tab: SignInTab = {
+        close: () => {},
+        closed: false,
+        location: { replace: () => {} },
+        opener: {},
+      };
+      tabs.push(tab);
+      return tab;
+    },
+    tabs,
+  };
+};
+
+const panelsSeen = (): Panels & { readonly opened: unknown[] } => {
+  const opened: unknown[] = [];
+  return {
+    open: (request) => {
+      opened.push(request);
+    },
+    opened,
+  };
+};
+
+const todoist = (): SuiteRow => {
+  const found = suitesOf(sample.services, sample.accounts).find(
+    (each) => each.id === "todoist"
+  );
+  assert.ok(found);
+  return found;
+};
+
+const calledWith = (
+  calls: readonly { readonly functionId: string; readonly payload: unknown }[],
+  functionId: string
+) =>
+  calls.flatMap((each) =>
+    each.functionId === functionId ? [each.payload] : []
+  );
+
+/** A registry whose readiness was read, as the page reads it before anyone clicks. */
+const ready = async (console: ReturnType<typeof fakeConsole>) => {
+  const registry = console.registry();
+  registry.mount(waitState);
+  registry.mount(snapshot);
+  registry.mount(canSignInHere);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, canSignInHere, { suspendOnWaiting: true })
+  );
+  return registry;
+};
+
+const click = async (
+  registry: AtomRegistry.AtomRegistry,
+  given: {
+    readonly browser?: Opener;
+    readonly panels?: Panels;
+    readonly inBrowser?: { readonly private: boolean };
+  }
+) => {
+  const row = todoist();
+  registry.set(startSignIn, {
+    action: { input: { account: "work", service: "todoist" }, kind: "sign-in" },
+    suite: row,
+    ...given,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
+  );
+};
+
+test("a click asks connect for the sign-in here, opens the Browser panel on its tab, opens no tab, and waits", async () => {
+  const console = fakeConsole(connect());
+  const registry = await ready(console);
+  const tabs = browser();
+  const panels = panelsSeen();
+  await click(registry, {
+    browser: tabs,
+    inBrowser: { private: false },
+    panels,
+  });
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::sign-in-here"),
+    [{ account: "work", service: "todoist" }]
+  );
+  assert.deepEqual(calledWith(console.calls, "connect::accounts::sign-in"), []);
+  assert.deepEqual(panels.opened, [
+    { context: { sessionId: "tab-7" }, pageId: "browser" },
+  ]);
+  assert.equal(tabs.tabs.length, 0);
+  assert.deepEqual(registry.get(waitState).waiting, [
+    { account: "work", name: "Todoist", suite: "todoist" },
+  ]);
+  assert.deepEqual(registry.get(problems), {});
+});
+
+test("the private tab is asked for when the person chose it", async () => {
+  const console = fakeConsole(connect());
+  const registry = await ready(console);
+  await click(registry, { inBrowser: { private: true }, panels: panelsSeen() });
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::sign-in-here"),
+    [{ account: "work", private: true, service: "todoist" }]
+  );
+});
+
+test("a suite whose sign-in cannot open in iii's browser opens a new tab at the click, and says why on the row", async () => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::can-sign-in-here": () => ({
+        ready: false,
+        reason: PLANTED,
+        why: "no_browser",
+      }),
+    })
+  );
+  const registry = await ready(console);
+  const tabs = browser();
+  await click(registry, {
+    browser: tabs,
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::sign-in-here"),
+    []
+  );
+  assert.equal(tabs.tabs.length, 1);
+  const read = registry.get(canSignInHere);
+  assert.ok(read._tag === "Success");
+  assert.deepEqual(read.value.get("todoist"), {
+    ready: false,
+    why: "iii's browser is not running, so it opens in a new tab.",
+  });
+  assert.equal(JSON.stringify([...read.value]).includes(PLANTED), false);
+});
+
+test("a sign-in the browser would not open says why in the page's words, never connect's", async () => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::sign-in-here": () => ({
+        reason: PLANTED,
+        state: "elsewhere",
+        why: "not_allowed",
+      }),
+    })
+  );
+  const registry = await ready(console);
+  const panels = panelsSeen();
+  await click(registry, { inBrowser: { private: false }, panels });
+  assert.deepEqual(panels.opened, []);
+  assert.deepEqual(registry.get(waitState).waiting, []);
+  const said = registry.get(problems).todoist;
+  assert.ok(said !== undefined);
+  assert.ok(said.startsWith("iii's browser did not open it."), said);
+  assert.equal(said.includes(PLANTED), false);
+});
+
+test("a sign-in that runs out before its account's event ends the wait and says it expired", async () => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::sign-in-here": () => ({
+        account: "work",
+        expires_at: new Date(Date.now() + 50).toISOString(),
+        state: "opened",
+        tab: "tab-7",
+      }),
+    })
+  );
+  const registry = await ready(console);
+  registry.set(startSignIn, {
+    action: { input: { account: "work", service: "todoist" }, kind: "sign-in" },
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+    suite: todoist(),
+  });
+  await Effect.runPromise(
+    waitFor(
+      "the sign-in to expire on the row",
+      () => registry.get(problems).todoist !== undefined,
+      { within: "5 seconds" }
+    )
+  );
+  assert.equal(registry.get(problems).todoist, signInExpired("Todoist"));
+  assert.deepEqual(registry.get(waitState).waiting, []);
+});
+
+test("signInHereOf and openSignInHere: only a sign-in click that can open there, and the panel only for a tab", async () => {
+  const action = {
+    input: { account: "work", service: "todoist" },
+    kind: "sign-in" as const,
+  };
+  assert.equal(signInHereOf(action, false, false), undefined);
+  assert.equal(
+    signInHereOf({ kind: "page", url: `${BASE}/connect` }, true, false),
+    undefined
+  );
+  assert.deepEqual(signInHereOf(action, true, true), {
+    account: "work",
+    private: true,
+    service: "todoist",
+  });
+  const panels = panelsSeen();
+  const elsewhere = await openSignInHere(
+    { service: "todoist" },
+    {
+      signIn: async () =>
+        await Promise.resolve({
+          reason: PLANTED,
+          state: "elsewhere" as const,
+          why: "other" as const,
+        }),
+    },
+    panels
+  );
+  assert.equal(elsewhere.state, "elsewhere");
+  assert.deepEqual(panels.opened, []);
+});

@@ -11,6 +11,9 @@ export const patreon = {
     // engine registers one client at patreon.com/portal/registration/register-clients and gives it
     // to connect once (connect::clients::set).
     authorization_endpoint: "https://www.patreon.com/oauth2/authorize",
+    // Patreon's docs do not mention PKCE, so its sign-in opens in a new tab, never in iii's browser
+    // (docs.patreon.com).
+    checks_pkce: false,
     client: { type: "operator" },
     issuer: "https://www.patreon.com",
     // A patron's view and nothing more. Adding a scope later means every connected account signs
