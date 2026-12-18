@@ -1,8 +1,9 @@
 // A key service's key, given here in one step: paste it and press Connect. Connect keeps it, checks
 // it with the service and names the account for whom the service says it is. The key's field is a
-// native input nothing controls (secret-field.ts), read through its ref, never React state: it
-// keeps what was pasted after a save, so a check that fails is tried again without pasting, and is
-// blanked when the tab is hidden, after a while with nothing typed, and when the form goes. The
+// native input nothing controls (secret-field.ts), read through its ref, never React state, and
+// blanked as it is read, whatever the send does next: a check that fails means pasting it again.
+// It is blanked too when the tab is hidden, after a while with nothing typed, and when the form
+// goes. The
 // kit's Button and Input come in as `controls`, as the app form's do, so it renders in a test.
 import { useId, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
@@ -12,6 +13,7 @@ import { GetIt } from "./get-it.tsx";
 import {
   IDLE_BLANK_MS,
   SECRET_INPUT_CLASS,
+  takeSecret,
   useSecretField,
 } from "./secret-field.ts";
 import type { Mutable, SuiteRow } from "./suites.ts";
@@ -27,35 +29,21 @@ export interface KeyInput {
 
 const LABEL = "text-sm font-medium";
 
+/** What a send says when the page blanked a pasted key that was never sent. */
+const CLEARED = "The key was cleared for safety. Paste it again.";
+
 /** Why the form cannot be sent as it is, if it cannot. */
-const whyNotKey = (
+const whyNotFields = (
   suite: SuiteRow,
-  {
-    site,
-    empty,
-    key,
-    cleared,
-  }: {
-    readonly site: string;
-    /** The label of a plain field left empty, if one is. */
-    readonly empty: string | undefined;
-    readonly key: string;
-    readonly cleared: boolean;
-  }
+  site: string,
+  /** The label of a plain field left empty, if one is. */
+  empty: string | undefined
 ) => {
   const siteName = suite.keyHere?.site;
   if (siteName !== undefined && site === "") {
     return `Give the ${siteName}.`;
   }
-  if (empty !== undefined) {
-    return `Give the ${empty}.`;
-  }
-  if (key !== "") {
-    return null;
-  }
-  return cleared
-    ? "The key was cleared for safety. Paste it again."
-    : `Paste the ${suite.name} key.`;
+  return empty === undefined ? null : `Give the ${empty}.`;
 };
 
 export const KeyForm = ({
@@ -85,19 +73,26 @@ export const KeyForm = ({
   const empty = asked.find((each) => (values[each.name] ?? "").trim() === "");
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // Read, not taken: the key stays in its field until the account is connected and the form goes.
-    const key = (fieldRef.current?.value ?? "").trim();
-    const given = site.trim().toLowerCase();
-    const why = whyNotKey(suite, {
-      cleared: clearedRef.current,
-      empty: empty?.label,
-      key,
-      site: given,
-    });
-    setProblem(why);
-    if (why !== null) {
+    // Taken, as the app's secret is: the field is blank from here on, whatever happens next.
+    const key = takeSecret(fieldRef.current).trim();
+    if (key === "" && clearedRef.current) {
+      setProblem(CLEARED);
       return;
     }
+    const given = site.trim().toLowerCase();
+    const why = whyNotFields(suite, given, empty?.label);
+    if (why !== null) {
+      // Blanked unsent: the next send asks for it again.
+      clearedRef.current = key !== "";
+      setProblem(key === "" ? why : `${why} Then paste the key again.`);
+      return;
+    }
+    if (key === "") {
+      setProblem(`Paste the ${suite.name} key.`);
+      return;
+    }
+    clearedRef.current = false;
+    setProblem(null);
     const input: Mutable<KeyInput> = { key };
     if (siteName !== undefined) {
       input.site = given;
@@ -109,6 +104,7 @@ export const KeyForm = ({
     }
     onLink(input);
   };
+
   return (
     <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">

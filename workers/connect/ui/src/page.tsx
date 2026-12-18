@@ -52,8 +52,8 @@ import { suitesUnder } from "./look.ts";
 import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
-import { webSignInOf } from "./sign-in-tab.ts";
-import type { Opener, Panels } from "./sign-in-tab.ts";
+import { PaneVisible, usePaneVisible } from "./pane-visible.ts";
+import type { Opener } from "./sign-in-tab.ts";
 import {
   announcement as said,
   cannotStart,
@@ -342,6 +342,8 @@ export const AccountsPage = ({
   secretField?: SecretField;
 }) => {
   const { data, error } = useAtomValue(shown);
+  // Whether this page's pane is on screen: a sheet holding a secret closes when it is not.
+  const { rootRef, visible: paneVisible } = usePaneVisible();
   // Every installed worker and what it needs, shown once read; a failed read shows nothing of it.
   const declared = Option.getOrUndefined(
     AsyncResult.value(useAtomValue(installed))
@@ -480,22 +482,27 @@ export const AccountsPage = ({
       />
       <PageMain>
         <Blocks>
-          <div className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4">
-            <Body
-              data={data}
-              error={error}
-              give={give}
-              manage={manage}
-              onStart={onStart}
-              onStopWaiting={onStopWaiting}
-              problems={problems}
-              refresh={refresh}
-              waiting={waiting}
-            />
-            <McpClientsView />
-            {declared !== undefined && (
-              <InstalledView installed={installedOf(declared)} />
-            )}
+          <div
+            className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"
+            ref={rootRef}
+          >
+            <PaneVisible value={paneVisible}>
+              <Body
+                data={data}
+                error={error}
+                give={give}
+                manage={manage}
+                onStart={onStart}
+                onStopWaiting={onStopWaiting}
+                problems={problems}
+                refresh={refresh}
+                waiting={waiting}
+              />
+              <McpClientsView />
+              {declared !== undefined && (
+                <InstalledView installed={installedOf(declared)} />
+              )}
+            </PaneVisible>
           </div>
         </Blocks>
       </PageMain>

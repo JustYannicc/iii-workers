@@ -26,36 +26,57 @@ const READERS: readonly string[] = ["connect"];
 const REFERENCE = /^secret:\/\/\S+$/u;
 
 /**
- * The secret's reference, from the console's own secrets field. A console without one cannot take
- * it here: the page names no secret and asks for none by name.
+ * The secret's reference: from the console's own secrets field, or, on a console without one, typed
+ * as a reference to a secret kept in iii's secrets worker. Either way the page holds only the
+ * reference, and names no secret.
  */
 const SecretInput = ({
   field: ConsoleField,
+  id,
   label,
   name,
   value,
   onChange,
 }: {
   field: SecretField;
+  id: string;
   label: string;
   name: string;
   value: string | undefined;
   onChange: (next: string | undefined) => void;
-}) =>
-  ConsoleField === undefined ? (
-    <FieldDescription>
-      This console cannot take {label} here. Update iii&rsquo;s console to give
-      it.
-    </FieldDescription>
-  ) : (
-    <ConsoleField
-      consumers={READERS}
-      label={label}
-      name={name}
-      onChange={onChange}
-      value={value}
-    />
+}) => {
+  if (ConsoleField !== undefined) {
+    return (
+      <ConsoleField
+        consumers={READERS}
+        label={label}
+        name={name}
+        onChange={onChange}
+        value={value}
+      />
+    );
+  }
+  // A reference, never the secret itself, so a field that keeps it in state is fine.
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}, as a secret reference</FieldLabel>
+      <Input
+        autoComplete="off"
+        id={id}
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          onChange(next === "" ? undefined : next);
+        }}
+        placeholder="secret://…"
+        value={value ?? ""}
+      />
+      <FieldDescription>
+        Keep it in iii&rsquo;s secrets worker, readable by connect, and give its
+        reference here.
+      </FieldDescription>
+    </Field>
   );
+};
 
 /** What the input form hands the page: a text's reference, or a file's bytes in base64. */
 export interface InputValue {
@@ -136,6 +157,7 @@ export const InputForm = ({
       ) : (
         <SecretInput
           field={field}
+          id={`${id}-secret`}
           label={input.label}
           name={inputSecret(input.service, account, input.name)}
           onChange={setSecret}
@@ -143,13 +165,11 @@ export const InputForm = ({
         />
       )}
       {problem !== null && <FieldError>{problem}</FieldError>}
-      {(input.kind === "file" || field !== undefined) && (
-        <div>
-          <Button size="sm" type="submit" variant="outline">
-            {input.given ? "Replace" : "Give it"}
-          </Button>
-        </div>
-      )}
+      <div>
+        <Button size="sm" type="submit" variant="outline">
+          {input.given ? "Replace" : "Give it"}
+        </Button>
+      </div>
     </form>
   );
 };

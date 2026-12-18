@@ -1,7 +1,6 @@
 // The sheets a suite's forms open in: the OAuth app's and a key's, each the kit's form in a sheet
 // (forms-02's FormSheet, with the form its own: both forms keep their secret's field out of React,
-// so they draw their own <form> and the sheet only frames it). A sheet's content goes when it
-// closes, and the form's secret field with it, blanked.
+// so they draw their own <form> and the sheet only frames it).
 import { CopyButton } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
 import { FieldError } from "console-blocks/ui/field";
@@ -13,12 +12,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "console-blocks/ui/sheet";
+import { useContext, useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AppNeeded } from "./app-needed.tsx";
 import type { AppControls, AppInput } from "./app-needed.tsx";
 import { KeyForm } from "./key-form.tsx";
 import type { KeyInput } from "./key-form.tsx";
+import { PaneVisible } from "./pane-visible.ts";
 import type { SuiteRow } from "./suites.ts";
 
 /** The kit's controls the forms are drawn with. */
@@ -28,8 +29,14 @@ export const KIT_CONTROLS: AppControls = {
   Input,
 };
 
-/** A sheet around a form that draws its own <form>. */
-const FormFrame = ({
+/**
+ * A sheet around a form that draws its own <form>, holding a secret's field. The form is drawn
+ * only while the sheet is open and the page's pane is on screen: closing the sheet unmounts it at
+ * once, which blanks the field (secret-field.ts), rather than keeping it through the sheet's exit
+ * transition, where reopening it quickly would bring back the same filled field. A pane taken off
+ * screen closes the sheet.
+ */
+export const FormFrame = ({
   open,
   onOpenChange,
   title,
@@ -41,19 +48,28 @@ const FormFrame = ({
   title: string;
   description?: string;
   children: ReactNode;
-}) => (
-  <Sheet onOpenChange={onOpenChange} open={open}>
-    <SheetContent className="sm:max-w-md">
-      <SheetHeader>
-        <SheetTitle>{title}</SheetTitle>
-        {description === undefined ? null : (
-          <SheetDescription>{description}</SheetDescription>
-        )}
-      </SheetHeader>
-      {children}
-    </SheetContent>
-  </Sheet>
-);
+}) => {
+  const paneVisible = useContext(PaneVisible);
+  const shown = open && paneVisible;
+  useEffect(() => {
+    if (open && !paneVisible) {
+      onOpenChange(false);
+    }
+  }, [onOpenChange, open, paneVisible]);
+  return (
+    <Sheet onOpenChange={onOpenChange} open={shown}>
+      <SheetContent className="sm:max-w-md">
+        <SheetHeader>
+          <SheetTitle>{title}</SheetTitle>
+          {description === undefined ? null : (
+            <SheetDescription>{description}</SheetDescription>
+          )}
+        </SheetHeader>
+        {shown ? children : null}
+      </SheetContent>
+    </Sheet>
+  );
+};
 
 /** What connect said of the suite's last try, under the form's fields. */
 const Said = ({ problem }: { problem: string | null }) =>
@@ -108,7 +124,11 @@ export const KeySheet = ({
   >
     <KeyForm
       controls={KIT_CONTROLS}
-      footer={<Said problem={problem} />}
+      footer={
+        problem === null ? null : (
+          <FieldError>{problem} Paste the key again.</FieldError>
+        )
+      }
       onLink={onLink}
       suite={suite}
     />
