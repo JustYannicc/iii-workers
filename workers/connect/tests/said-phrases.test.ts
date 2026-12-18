@@ -191,8 +191,10 @@ test("a legacy record's prose is never shown, nor carried on when the account is
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { moved, shown } = exit.value;
-  assert.equal(shown.reason, "unknown earlier failure");
-  assert.equal(shown.last_error, "unknown earlier failure");
+  // Answers leave out a reason connect cannot say; the account's status still says it needs a person.
+  assert.equal(shown.reason, undefined);
+  assert.equal(shown.last_error, undefined);
+  assert.equal(shown.status, "needs_sign_in");
   const renamed = world.events.find((event) => event.account === "personal");
   assert.equal(renamed?.reason, "unknown earlier failure");
   assert.ok(
@@ -259,8 +261,8 @@ test("a stored phrase naming something never registered says no name, in get, li
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { listed, shown } = exit.value;
-  // A stored phrase that does not fit is a reason connect cannot vouch for: one fixed phrase.
-  assert.equal(shown.reason, "unknown earlier failure");
+  // A stored phrase that does not fit is a reason connect cannot vouch for: left out of the answer.
+  assert.equal(shown.reason, undefined);
   assert.equal(shown.last_error, "a service");
   for (const text of [
     JSON.stringify(shown),

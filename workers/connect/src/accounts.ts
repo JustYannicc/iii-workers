@@ -29,6 +29,7 @@ import type { AccountEvent } from "./contracts.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import {
+  EARLIER,
   forgetService,
   fromSaying,
   knowService,
@@ -820,13 +821,17 @@ const shownIdentity = (
     : identity;
 };
 
-/** A record's stored reasons, said again from connect's table: never text it read back. */
+/**
+ * A record's stored reasons, said again from connect's table: never text it read back. One kept
+ * before connect kept phrases is left out: connect cannot say what it was, and the account's status
+ * already says whether it needs a person.
+ */
 const reasonsShown = (record: AccountRecord) => {
   const reasons: Types.Mutable<Pick<Account, "last_error" | "reason">> = {};
-  if (record.last_error !== undefined) {
+  if (record.last_error !== undefined && record.last_error.id !== EARLIER.id) {
     reasons.last_error = fromSaying(record.last_error).text;
   }
-  if (record.reason !== undefined) {
+  if (record.reason !== undefined && record.reason.id !== EARLIER.id) {
     reasons.reason = fromSaying(record.reason).text;
   }
   return reasons;
