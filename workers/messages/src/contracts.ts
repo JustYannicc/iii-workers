@@ -137,12 +137,12 @@ export const backendsList = defineFunction({
       available: Schema.Boolean,
       reason: optional(
         said(
-          "Why the history is unavailable, by the kind of failure only. Meanwhile list and get answer through the backends, search fails, and what arrives is read again once it is back."
+          "Why the history is unavailable: off (MESSAGES_DATABASE not set; list, get and search then go to the backends and nothing is stored), or unavailable on its connection by the kind of failure only (list and get answer through the backends, search fails, and what arrives is read again once it is back)."
         )
       ),
     }).annotate({
       description:
-        "Whether the hub's store of message history can be used now.",
+        "Whether the hub's store of message history can be used now. Always { available, reason? }: available false with a reason while it is off or unavailable.",
     }),
     unanswered: Unanswered,
   }),

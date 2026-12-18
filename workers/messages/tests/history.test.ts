@@ -158,7 +158,7 @@ const setup = (
     ),
     backfill.layer
   ).pipe(
-    Layer.provideMerge(historyLayer(fillGapsNow)),
+    Layer.provideMerge(historyLayer("messages", fillGapsNow)),
     Layer.provideMerge(sqlClient({ dialect: "postgres" })),
     Layer.provideMerge(database.layer),
     Layer.provide(settings.of(chosen)),

@@ -1,4 +1,4 @@
-// messages::list while the history is away: the chat's backend answers, and nothing is kept. Its
+// messages::list while the history is away or off: the chat's backend answers, and nothing is kept. Its
 // cursors are the backend's own, wrapped so that a later call tells them from a place in the store;
 // a page begun through the backend goes on through it after the store is back. A cursor of the
 // store cannot be followed while the store is away, so that call fails as the history away.
@@ -6,9 +6,10 @@ import { Effect, Option, Schema } from "effect";
 
 import { ask } from "./backends.ts";
 import type * as c from "./contracts.ts";
-import { isHistoryAway } from "./history-state.ts";
+import { historyIsOn, isHistoryAway } from "./history-state.ts";
 import { listFromStore } from "./history.ts";
 import { split, tag } from "./ids.ts";
+import { BadId } from "./model.ts";
 import { note } from "./route.ts";
 
 const ThroughJson = Schema.fromJsonString(
@@ -54,22 +55,35 @@ const listFromBackend = (input: Input, cursor: string | undefined) =>
   });
 
 /**
- * messages::list: from the store (history.ts); from the backend while the history is away, or
- * for a cursor the backend's page gave.
+ * messages::list: from the store (history.ts); from the backend while the history is off or away,
+ * or for a cursor the backend's page gave. Off, a cursor is the backend's or refused, never one
+ * of the store's.
  */
-export const listHistory = (input: Input) => {
-  const through =
-    input.cursor === undefined ? Option.none() : unwrapped(input.cursor);
-  if (Option.isSome(through)) {
-    return listFromBackend(input, through.value);
-  }
-  return listFromStore(input).pipe(
-    Effect.catchIf(isHistoryAway, (away) =>
-      input.cursor === undefined
-        ? note({ history_away: true }).pipe(
-            Effect.andThen(listFromBackend(input, undefined))
-          )
-        : Effect.fail(away)
-    )
-  );
-};
+export const listHistory = (input: Input) =>
+  Effect.gen(function* listing() {
+    const through =
+      input.cursor === undefined ? Option.none() : unwrapped(input.cursor);
+    if (Option.isSome(through)) {
+      return yield* listFromBackend(input, through.value);
+    }
+    if (!(yield* historyIsOn)) {
+      yield* note({ history_off: true });
+      if (input.cursor !== undefined) {
+        return yield* new BadId({
+          id: input.cursor,
+          reason:
+            "not a cursor this function gave out while the history is off",
+        });
+      }
+      return yield* listFromBackend(input, undefined);
+    }
+    return yield* listFromStore(input).pipe(
+      Effect.catchIf(isHistoryAway, (away) =>
+        input.cursor === undefined
+          ? note({ history_away: true }).pipe(
+              Effect.andThen(listFromBackend(input, undefined))
+            )
+          : Effect.fail(away)
+      )
+    );
+  });

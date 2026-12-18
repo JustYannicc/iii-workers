@@ -14,7 +14,7 @@ One door to a person's own chats on every network: accounts, chats, messages, pe
 iii call compose::add worker=messages worker=messages-beeper worker=connect
 ```
 
-It needs iii's `storage` worker for files, `cron` for the hourly sweep of received files and the backfill, and iii's [`database`](https://github.com/iii-hq/workers/tree/main/database) worker for the message history, with a PostgreSQL connection named `messages` (or the name `MESSAGES_DATABASE` gives) in the deployment's `database` configuration. The hub creates its tables in that database's search path once the database answers; it starts and serves without it ([When the history is unavailable](#when-the-history-is-unavailable)):
+It needs iii's `storage` worker for files and `cron` for the hourly sweep of received files. The message history is **off unless `MESSAGES_DATABASE` names a connection** in the hub's environment ([Message history](#message-history)); off, nothing reaches the `database` worker. To turn it on, it needs iii's [`database`](https://github.com/iii-hq/workers/tree/main/database) worker with a PostgreSQL connection of that name in the deployment's `database` configuration, and `cron` for the backfill. The hub creates its tables in that database's search path once the database answers; it starts and serves without it ([When the history is unavailable](#when-the-history-is-unavailable)):
 
 ```yaml
 databases:
@@ -22,7 +22,7 @@ databases:
     url: ${MESSAGES_POSTGRES_URL:postgres://messages@localhost:5432/messages}
 ```
 
-Start the `database` worker with `III_DISABLE_TRACE_PAYLOADS=1` in its environment: every message the hub stores passes through its calls as a parameter, and without it iii's SDK copies them into the engine's traces ([Message history](#message-history)).
+With the history on, start the `database` worker with `III_DISABLE_TRACE_PAYLOADS=1` in its environment: every message the hub stores passes through its calls as a parameter, and without it iii's SDK copies them into the engine's traces ([Message history](#message-history)).
 
 ## Quickstart
 
@@ -55,7 +55,7 @@ The hub's environment, set by whoever runs the engine where the hub starts. Any 
 | `MESSAGES_OWN_CHATS` | no chat | The chats named as the person's own, chat ids separated by commas ([below](#writes-show-what-they-do)) |
 | `MESSAGES_FILE_BUCKETS` | no bucket: every write with a file is refused, naming the variable | The buckets in iii's [`storage`](https://github.com/iii-hq/workers/tree/main/storage) worker a write may send a file from, separated by commas. A file elsewhere is refused, so an agent cannot send whatever storage holds |
 | `MESSAGES_ATTACHMENTS_BUCKET` | no bucket: `messages::attachments::get` is refused, naming the variable | The bucket `messages::attachments::get` puts received files into. It must exist in `storage`. Name it in `MESSAGES_FILE_BUCKETS` too for a received file to be sent on |
-| `MESSAGES_DATABASE` | `messages` | The `database` worker's connection the message history is kept in. The hub starts without it, and uses it once it answers |
+| `MESSAGES_DATABASE` | unset: history off | The `database` worker's connection the message history is kept in. Unset, empty or only spaces, the history is off and the hub never calls the `database` worker. Set, the hub starts without the database and uses it once it answers; a name the worker has no connection for leaves the history unavailable, never another connection |
 
 A typical hub runs with `MESSAGES_ATTACHMENTS_BUCKET=messages` and `MESSAGES_FILE_BUCKETS=messages`.
 
@@ -149,11 +149,25 @@ Writes another person sees are in the table as what the route can do; each runs 
 
 **Ids.** Accounts, chats and attachments carry their backend: `beeper:whatsapp`, `beeper:!abc:beeper.com`. Messages are named with their chat and people with their account, so theirs are the network's own. A call that names no account asks every backend at once; one that cannot answer is listed under `unanswered` with why, and with the cursor that asks it again where it was. `has_more` speaks only for those that answered.
 
-**Paging.** `older` pages back until no backend that answered has anything more; a chat's history also gives `newer`, and its `has_more` is about the direction paged. A cursor of `messages::chats::list` holds each asked backend's own cursor; one that holds no page of the backend a call names is refused with `BadId`. There `limit` counts per backend asked, and order by time holds within a page. `messages::list` and `messages::search` page the store instead: their cursors name a place in it (a time and a row), `limit` counts in all, and the order by time holds across pages.
+**Paging.** `older` pages back until no backend that answered has anything more; a chat's history also gives `newer`, and its `has_more` is about the direction paged. A cursor of `messages::chats::list` holds each asked backend's own cursor; one that holds no page of the backend a call names is refused with `BadId`. There `limit` counts per backend asked, and order by time holds within a page. With the history on, `messages::list` and `messages::search` page the store instead: their cursors name a place in it (a time and a row), `limit` counts in all, and the order by time holds across pages.
 
 ## Message history
 
-The hub keeps the history of every chat in its own store, a PostgreSQL database on iii's `database` worker, and that store is what `messages::list`, `messages::get` and `messages::search` answer from. It is filled three ways:
+**The history is off unless the hub's environment sets `MESSAGES_DATABASE` to a connection name.** It is environment, never a setting: a setting could turn it on or point it at another database. Off, the hub builds none of it: no SQL client, no tables, no backfill on `cron`, and not one call to the `database` worker, so no search words, sender, account or chat id is ever bound into a statement. Off, each function does this:
+
+| Function | While the history is off |
+| --- | --- |
+| `messages::list` | Answers through the chat's backend and keeps nothing. Its cursors are the backend's, wrapped; any other cursor is refused with `BadId` |
+| `messages::get` | Answers through the backend and keeps nothing |
+| `messages::search` | Asks each backend's own search (one when an account or chat is named) and joins their answers, newest first; a backend that cannot answer is listed under `unanswered`, and the cursor holds each backend's own |
+| `messages::backends::deliver` | Raises `messages::on-message` as always, and keeps nothing: no row, no gap |
+| `messages::chats::list`, `messages::accounts::list` | Answer as always and record nothing |
+| `messages::history::backfill` | No cron trigger runs it; a call fails as `BackendUnavailable` (`backend: "history"`, reason `history is off: MESSAGES_DATABASE is not set`) without touching the database |
+| `messages::backends::list` | `history` is `{ "available": false, "reason": "history is off: MESSAGES_DATABASE is not set" }` |
+
+`history` in `messages::backends::list` keeps one shape, `{ available: boolean, reason?: string }`, on, off and unavailable alike, so a check can read `available: false` and its reason.
+
+With `MESSAGES_DATABASE` set, the hub keeps the history of every chat in its own store, a PostgreSQL database on iii's `database` worker, and that store is what `messages::list`, `messages::get` and `messages::search` answer from. It is filled three ways:
 
 - **What arrives.** Before it raises `messages::on-message` for a new or edited message a backend handed over, the hub fetches that message once from the backend (its `get`) and stores it; a deleted message keeps its row with its text, reply, reactions and attachments gone. PostgreSQL keeps an edited or deleted text's old row version until vacuum reclaims it, and its bytes can stay in the data files and the write-ahead log until they are overwritten. A row the store refuses fails the delivery as `NotRaised` (`code: "not_stored"`, `landed: "no"`), so the backend hands it over again; a store that is unavailable leaves a gap instead ([below](#when-the-history-is-unavailable)). A message its backend refuses to give (`Refused`, `NotSupported`) is raised unstored, since asking again would answer the same. The event itself stays ids only.
 - **What is read.** A chat the store has never read goes through its backend once, at the first `messages::list`, or `messages::search` naming that chat, and what came back is kept. Paging `messages::list` back past what the store holds reads the backend's next pages (three at most a call) from the cursor the store keeps, and keeps them. `messages::get` asks the backend only for a message the store lacks or holds as pending, and keeps the answer; when the backend cannot answer, the stored copy stands.
@@ -167,7 +181,7 @@ What that means for a caller: **search finds only what the store has**, the mess
 
 ### When the history is unavailable
 
-The hub starts and serves whether or not its database answers: down, slow to come up after a reboot, or mid-restore. It creates its tables in the background, trying again after `historyRetrySeconds`, doubling each try up to `historyRetryMostSeconds`, and uses the store only once that worked. The history counts as unavailable until then, and again whenever a statement fails because the database cannot be reached or used (no connection, a timeout, a lock wait, a refused login or permission, a write with no answer); the next statement that works makes it available again. `messages::backends::list` says which in `history`: `{ "available": true }`, or `available: false` with a `reason` naming the kind of failure only (`history unavailable: the database refused it (ConnectionError)`), never PostgreSQL's own words, which can quote a row. The same holds for every failure, log line and wide event below.
+The hub starts and serves whether or not its database answers: down, slow to come up after a reboot, or mid-restore. It creates its tables in the background, trying again after `historyRetrySeconds`, doubling each try up to `historyRetryMostSeconds`, and uses the store only once that worked. The history counts as unavailable until then, and again whenever a statement fails because the database cannot be reached or used (no connection, a timeout, a lock wait, a refused login or permission, a write with no answer); the next statement that works makes it available again. `messages::backends::list` says which in `history`: `{ "available": true }`, or `available: false` with a `reason` naming the connection and the kind of failure only (`history unavailable on connection "messages": the database refused it (ConnectionError)`), never PostgreSQL's own words, which can quote a row. A connection name the `database` worker does not have is unavailable the same way, tried again with the same backoff; the hub never falls back to another connection. The same holds for every failure, log line and wide event below.
 
 What each function does meanwhile:
 

@@ -175,7 +175,7 @@ const setup = (
     ),
     backfill.layer
   ).pipe(
-    Layer.provideMerge(historyLayer(fillGapsNow)),
+    Layer.provideMerge(historyLayer("messages", fillGapsNow)),
     Layer.provideMerge(sqlClient({ dialect: "postgres" })),
     Layer.provideMerge(database.layer),
     Layer.provide(settings.of({ ...defaults, ...chosen })),
@@ -212,8 +212,15 @@ const setup = (
 };
 
 /** Waits until the first try to make the tables has failed and said so. */
+/** The history's state; these tests turn it on. */
+const historyOn = Effect.gen(function* reading() {
+  const history = yield* HistoryState;
+  assert.ok(history.on);
+  return history;
+});
+
 const firstTryFailed = Effect.gen(function* waiting() {
-  const { now } = yield* HistoryState;
+  const { now } = yield* historyOn;
   while ((yield* Ref.get(now)).failed === undefined) {
     yield* Effect.yieldNow;
   }
@@ -221,7 +228,7 @@ const firstTryFailed = Effect.gen(function* waiting() {
 
 /** Moves the test clock on until the tables exist: the backoff's wait passes, whenever it began. */
 const untilReady = Effect.gen(function* waiting() {
-  const { ready } = yield* HistoryState;
+  const { ready } = yield* historyOn;
   while (!(yield* Deferred.isDone(ready))) {
     yield* TestClock.adjust("1 minute");
   }
@@ -243,7 +250,7 @@ test("without its database the hub serves: status says why, list and get read th
       assert.equal(status.history.available, false);
       assert.match(
         status.history.reason ?? "",
-        /^history unavailable: the database refused it \((?:UnknownError|ConnectionError)\)$/u
+        /^history unavailable on connection "messages": the database refused it \((?:UnknownError|ConnectionError)\)$/u
       );
       // Reads go to the backend; nothing is kept.
       const page = yield* call(list, { chat: "alpha:room" });
