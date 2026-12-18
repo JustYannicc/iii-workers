@@ -80,38 +80,38 @@ const scheduled = Layer.unwrap(
         idle_in_transaction_session_timeout: "20000",
       },
     });
-    return Layer.unwrap(
-      Effect.gen(function* bindGeneration() {
-        const token = yield* restricted(lookup(pool, task));
-        const maintenance = Effect.gen(function* maintain() {
-          const due = yield* fenced(token, sweep(days));
-          if (due) {
-            const prices = yield* fetchPrices;
-            yield* fenced(token, savePrices(prices));
-          }
-        }).pipe(Effect.provide(FetchHttpClient.layer), restricted);
-        const run = Effect.gen(function* refresh() {
-          state = (yield* Effect.isSuccess(maintenance))
-            ? "ready"
-            : "unavailable";
-        });
-        yield* run;
-        const tick = schedule(
-          {
-            id: `${manifest.name}::maintain`,
-            description:
-              "Remove expired records and refresh the public price catalog when due.",
-            cron: "0 */15 * * * *",
-          },
-          () =>
-            Effect.gen(function* runTick() {
-              yield* run;
-              (yield* EvlogLogger).set({ ledger: { state } });
-            })
-        );
-        return tick.layer;
-      })
-    ).pipe(Layer.provide(database));
+    const token = yield* lookup(pool, task).pipe(
+      Effect.provide(database),
+      restricted
+    );
+    const maintenance = Effect.gen(function* maintain() {
+      const due = yield* fenced(token, sweep(days));
+      if (due) {
+        const prices = yield* fetchPrices;
+        yield* fenced(token, savePrices(prices));
+      }
+    }).pipe(
+      Effect.provide(Layer.merge(FetchHttpClient.layer, database)),
+      restricted
+    );
+    const run = Effect.gen(function* refresh() {
+      state = (yield* Effect.isSuccess(maintenance)) ? "ready" : "unavailable";
+    });
+    yield* run;
+    const tick = schedule(
+      {
+        id: `${manifest.name}::maintain`,
+        description:
+          "Remove expired records and refresh the public price catalog when due.",
+        cron: "0 */15 * * * *",
+      },
+      () =>
+        Effect.gen(function* runTick() {
+          yield* run;
+          (yield* EvlogLogger).set({ ledger: { state } });
+        })
+    );
+    return tick.layer;
   })
 ).pipe(
   Layer.catchCause(() =>

@@ -1,5 +1,6 @@
 import { Clock, Data, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { accumulate, empty } from "./aggregate.ts";
 import type { Priced, Summary } from "./aggregate.ts";
@@ -17,7 +18,7 @@ export class LedgerError extends Data.TaggedError("LedgerError")<{
 // Only bounded domain failures can cross the private storage boundary.
 export const restricted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
-    Effect.withTracerEnabled(false),
+    privateSql,
     Effect.mapError((failure) =>
       failure instanceof LedgerError
         ? failure
