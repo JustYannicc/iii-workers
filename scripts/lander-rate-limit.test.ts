@@ -67,13 +67,26 @@ const comment = JSON.stringify({
   by: "owner",
 });
 
-if (["pick", "pick-zero", "pick-pending-landing", "pick-duplicate"].includes(process.env.FAKE_GH_MODE)) {
+if ([
+  "pick",
+  "pick-zero",
+  "pick-pending-landing",
+  "pick-pending-landing-forged-open",
+  "pick-pending-landing-forged-sha",
+  "pick-duplicate",
+].includes(process.env.FAKE_GH_MODE)) {
   if (joined.includes("rate_limit")) {
     success(process.env.FAKE_RESET_AT);
   } else if (joined.includes("actions/workflows/land.yml/runs?branch=main&per_page=100")) {
     success(JSON.stringify({ id: 76, displayTitle: "Land 9001 attempt 2", status: "completed" }) + "\n");
   } else if (joined.includes("actions/workflows/land.yml/runs?branch=main&status=completed")) {
-    if (process.env.FAKE_GH_MODE === "pick-pending-landing") {
+    if (
+      [
+        "pick-pending-landing",
+        "pick-pending-landing-forged-open",
+        "pick-pending-landing-forged-sha",
+      ].includes(process.env.FAKE_GH_MODE)
+    ) {
       success(JSON.stringify({
         id: 76,
         conclusion: "failure",
@@ -92,7 +105,12 @@ if (["pick", "pick-zero", "pick-pending-landing", "pick-duplicate"].includes(pro
   } else if (joined.includes("check-runs/760/annotations")) {
     success(JSON.stringify({ title: "Lander unsaid landing", message: process.env.FAKE_LANDING_NOTE }) + "\n");
   } else if (joined.includes("issues?labels=")) {
-    if (["pick-pending-landing", "pick-duplicate"].includes(process.env.FAKE_GH_MODE)) {
+    if ([
+      "pick-pending-landing",
+      "pick-pending-landing-forged-open",
+      "pick-pending-landing-forged-sha",
+      "pick-duplicate",
+    ].includes(process.env.FAKE_GH_MODE)) {
       success("");
     } else {
       success(JSON.stringify({ number: 1, state: "open", updatedAt: process.env.FAKE_COMMENT_TIME }) + "\n");
@@ -110,7 +128,14 @@ if (["pick", "pick-zero", "pick-pending-landing", "pick-duplicate"].includes(pro
   } else if (joined.includes("collaborators/owner/permission")) {
     success("admin");
   } else if (args[0] === "pr" && joined.includes("view")) {
-    limited(false);
+    if (process.env.FAKE_GH_MODE.startsWith("pick-pending-landing")) {
+      success(JSON.stringify({
+        state: process.env.FAKE_LANDING_STATE,
+        mergeCommit: process.env.FAKE_LANDING_MERGE_SHA,
+      }));
+    } else {
+      limited(false);
+    }
   } else {
     success("");
   }
@@ -144,7 +169,10 @@ if (["pick", "pick-zero", "pick-pending-landing", "pick-duplicate"].includes(pro
     if (process.env.FAKE_GH_MODE === "finish-merge-ci-limit") {
       unavailable();
     } else if (process.env.FAKE_GH_MODE === "finish-merge-confirmed-ci-limit") {
-      success(process.env.FAKE_MERGE_SHA);
+      success(JSON.stringify({
+        state: "MERGED",
+        mergeCommit: process.env.FAKE_MERGE_SHA,
+      }));
     } else {
       limited(false);
     }
@@ -208,6 +236,8 @@ type Scenario =
   | "pick"
   | "pick-zero"
   | "pick-pending-landing"
+  | "pick-pending-landing-forged-open"
+  | "pick-pending-landing-forged-sha"
   | "pick-duplicate"
   | "finish-read"
   | "finish-merge"
@@ -270,6 +300,12 @@ const runLander = (
     FAKE_GH_LOG: ghLog,
     FAKE_GH_MODE: mode,
     FAKE_LANDING_NOTE: PENDING_LANDING_NOTE,
+    FAKE_LANDING_STATE:
+      mode === "pick-pending-landing-forged-open" ? "OPEN" : "MERGED",
+    FAKE_LANDING_MERGE_SHA:
+      mode === "pick-pending-landing-forged-sha"
+        ? "f".repeat(40)
+        : PENDING_LANDING.sha,
     FAKE_GIT_LOG: gitLog,
     FAKE_HEAD: HEAD,
     FAKE_JOBS: jobs.map((job) => JSON.stringify(job)).join("\n"),
@@ -326,6 +362,14 @@ beforeAll(() => {
   scenarios.set(
     "pick-pending-landing",
     runLander("pick", "pick-pending-landing")
+  );
+  scenarios.set(
+    "pick-pending-landing-forged-open",
+    runLander("pick", "pick-pending-landing-forged-open")
+  );
+  scenarios.set(
+    "pick-pending-landing-forged-sha",
+    runLander("pick", "pick-pending-landing-forged-sha")
   );
   scenarios.set("pick-duplicate", runLander("pick", "pick-duplicate"));
   scenarios.set("finish-read", runLander("finish", "finish-read"));
@@ -416,9 +460,40 @@ test("pick retries a landing comment left by an earlier rate-limited finish", ()
   const { directory, run } = scenario("pick-pending-landing");
   assert.equal(run.status, 0, run.stderr);
   const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /state,mergeCommit/u);
   assert.match(calls, /check-runs\/760\/annotations/u);
   assert.match(calls, /git\/commits\/e{40}/u);
   assert.match(calls, /issues\/7\/comments.*body=Landed as e{40}/u);
+});
+
+test("pick skips a forged landing note for a pull request that is still open", () => {
+  const { directory, run } = scenario("pick-pending-landing-forged-open");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /::notice title=Lander landing replay skipped::#7 is OPEN/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /state,mergeCommit/u);
+  assert.doesNotMatch(
+    calls,
+    /git\/commits\/e{40}|issues\/7\/comments.*body=Landed as/u
+  );
+});
+
+test("pick skips a landing note whose SHA differs from the merged pull request", () => {
+  const { directory, run } = scenario("pick-pending-landing-forged-sha");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /::notice title=Lander landing replay skipped::#7 merged as f{40}, not the recorded e{40}/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /state,mergeCommit/u);
+  assert.doesNotMatch(
+    calls,
+    /git\/commits\/e{40}|issues\/7\/comments.*body=Landed as/u
+  );
 });
 
 test("finish pauses on a rate limit while reading proof jobs", () => {
@@ -518,7 +593,13 @@ test("a confirmed merge with a rate-limited CI dispatch stays out of the README 
   assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
   const output = readFileSync(path.join(directory, "output"), "utf-8");
   assert.match(output, /paused=true/u);
+  assert.match(output, /landed=false/u);
+  assert.match(output, /unsaid=true/u);
   assert.doesNotMatch(output, /landed=true/u);
+  assert.match(
+    run.stdout,
+    /::error title=Lander unsaid landing::#7 merged as e{40}/u
+  );
   const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
   assert.match(calls, /pulls\/7\/merge/u);
   assert.match(calls, /state,mergeCommit/u);

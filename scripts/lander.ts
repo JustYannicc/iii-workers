@@ -660,6 +660,39 @@ const landingCommentExists = (landing: LandingNote): boolean =>
 const landingComment = (landing: LandingNote): string =>
   `Landed as ${landing.sha}: CI passed on it rebased onto main's ${short(landing.base)} (${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}).`;
 
+const PullMergeState = Schema.Struct({
+  mergeCommit: Schema.String,
+  state: Schema.String,
+});
+const decodePullMergeState = Schema.decodeUnknownSync(
+  Schema.fromJsonString(PullMergeState)
+);
+
+const pullMergeState = (
+  number: number,
+  tries = 3
+): typeof PullMergeState.Type => {
+  try {
+    return decodePullMergeState(
+      runAfterRateLimit("gh", [
+        "pr",
+        "view",
+        String(number),
+        "--json",
+        "state,mergeCommit",
+        "--jq",
+        '{state, mergeCommit: (.mergeCommit.oid // "")}',
+      ])
+    );
+  } catch (error) {
+    throwIfRateLimited();
+    if (tries <= 1) {
+      throw error;
+    }
+    return pullMergeState(number, tries - 1);
+  }
+};
+
 /** Retries missing landing comments that an earlier rate-limited finish could not post. */
 const retryLandingComments = (landings: readonly LandingNote[]): void => {
   for (const landing of landings) {
@@ -667,6 +700,19 @@ const retryLandingComments = (landings: readonly LandingNote[]): void => {
       return;
     }
     try {
+      const pull = pullMergeState(landing.number);
+      if (pull.state !== "MERGED") {
+        console.log(
+          `::notice title=Lander landing replay skipped::#${landing.number} is ${pull.state}; no landing comment was posted.`
+        );
+        continue;
+      }
+      if (pull.mergeCommit !== landing.sha) {
+        console.log(
+          `::notice title=Lander landing replay skipped::#${landing.number} merged as ${pull.mergeCommit}, not the recorded ${landing.sha}; no landing comment was posted.`
+        );
+        continue;
+      }
       if (landingCommentExists(landing)) {
         continue;
       }
@@ -831,23 +877,8 @@ const decodeFinishPull = Schema.decodeUnknownSync(
  * a merge answered with an error, this is how a merge that went through is still told apart.
  */
 const mergedAs = (number: number, tries = 3): string => {
-  try {
-    return runAfterRateLimit("gh", [
-      "pr",
-      "view",
-      String(number),
-      "--json",
-      "state,mergeCommit",
-      "--jq",
-      'if .state == "MERGED" then .mergeCommit.oid else "" end',
-    ]);
-  } catch (error) {
-    throwIfRateLimited();
-    if (tries <= 1) {
-      throw error;
-    }
-    return mergedAs(number, tries - 1);
-  }
+  const pull = pullMergeState(number, tries);
+  return pull.state === "MERGED" ? pull.mergeCommit : "";
 };
 
 /** Merges with GitHub's rebase, pinned to the proved head. */
@@ -1152,6 +1183,15 @@ const landOne = (one: InTrain, expected: string): string | undefined => {
         return answer.sha;
       }
       output({ landed: "false" });
+      const landing: LandingNote = {
+        base: expected,
+        number,
+        prefix: one.prefix,
+        runUrl: one.runUrl,
+        sha: answer.sha,
+        tree: one.pull.tree,
+      };
+      unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
       pause?.addContext(
         `#${number} merged as ${answer.sha}, but CI on main was not dispatched${started.rateLimited ? " because GitHub rate-limited the dispatch" : ""}. Check the pull request's merge state and run \`gh workflow run ci.yml --ref main\`.`
       );
