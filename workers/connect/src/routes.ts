@@ -476,6 +476,9 @@ export const startPageLive = implement(startPage, (request) =>
   })
 );
 
+/** How soon a callback that waits for its tab's browser asks again. */
+const AGAIN_SECONDS = 2;
+
 export const callbackPageLive = implement(
   callbackPage,
   ({ headers, query_params }) =>
@@ -489,13 +492,22 @@ export const callbackPageLive = implement(
       const base = yield* publicUrl;
       // A sign-in started in iii's browser finishes only from the tab connect opened for it; a
       // callback from anywhere else leaves the sign-in waiting for its own.
-      if (!(yield* fromItsTab(query_params.state, headers))) {
-        log.set({ connect: { refused: "not_its_tab" } });
-        return pages.failedPage(
-          base,
-          403,
-          say("sign-in-here.why.not-its-tab").text
+      const fromTab = yield* fromItsTab(query_params.state, headers);
+      if (fromTab === "not_yet") {
+        // The browser has not said which tab it opened yet: this page asks again by itself, and
+        // the sign-in waits, not used up.
+        log.set({ connect: { waiting: "tab" } });
+        return pages.page(
+          200,
+          "Finishing the sign-in",
+          `<h1>Finishing the sign-in</h1><p>${pages.escape(say("sign-in-here.finishing").text)}</p>`,
+          { "cache-control": "no-store", refresh: String(AGAIN_SECONDS) }
         );
+      }
+      if (fromTab === "no") {
+        // Said exactly as a sign-in connect does not know: nothing tells the two apart.
+        log.set({ connect: { refused: "not_its_tab" } });
+        return pages.failedPage(base, 400, say("sign-in.expired").text);
       }
       const finished = yield* (yield* SignIns)
         .finish(query_params)

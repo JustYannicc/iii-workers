@@ -369,3 +369,48 @@ test("an earlier attempt's expiry never ends a later wait of the same account", 
     ["work"]
   );
 });
+
+test("after the browser refuses, the row offers a new tab with the reason, and the next click opens one", async () => {
+  const console = fakeConsole(
+    connect({
+      "connect::accounts::sign-in-here": () => ({
+        outcome: "elsewhere",
+        reason: PLANTED,
+        why: "not_allowed",
+      }),
+    })
+  );
+  const registry = await ready(console);
+  await click(registry, {
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  // Readiness is read again, and the refused suite now says it opens in a new tab, and why.
+  await Effect.runPromise(
+    waitFor(
+      "readiness to say the refusal",
+      () => {
+        const read = registry.get(canSignInHere);
+        return (
+          read._tag === "Success" && read.value.get("todoist")?.ready === false
+        );
+      },
+      { within: "5 seconds" }
+    )
+  );
+  const read = registry.get(canSignInHere);
+  assert.ok(read._tag === "Success");
+  const why = read.value.get("todoist")?.why ?? "";
+  assert.ok(why.startsWith("iii's browser would not open it for connect"), why);
+  const tabs = browser();
+  await click(registry, {
+    browser: tabs,
+    inBrowser: { private: false },
+    panels: panelsSeen(),
+  });
+  assert.equal(tabs.tabs.length, 1);
+  assert.equal(
+    calledWith(console.calls, "connect::accounts::sign-in-here").length,
+    1
+  );
+});

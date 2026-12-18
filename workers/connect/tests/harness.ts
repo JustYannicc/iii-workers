@@ -44,6 +44,9 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 export const PUBLIC_URL = "http://127.0.0.1:3111";
 
+/** How long a callback waits for its tab's browser in tests: short, so a slow browser is quick to show. */
+export const TAB_ARRIVES_TEST_MS = 300;
+
 /** The page's own form as a browser sends it: a POST carrying connect's exact Origin. */
 export const POSTED = {
   headers: {
@@ -269,7 +272,7 @@ const makeLayer = (
     Layer.provideMerge(deviceSignInsLive),
     Layer.provideMerge(pinSignInsLive),
     Layer.provideMerge(rolesLive),
-    Layer.provideMerge(signInTabsLayer(0)),
+    Layer.provideMerge(signInTabsLayer(0, TAB_ARRIVES_TEST_MS)),
     Layer.provideMerge(signInsLive),
     Layer.provideMerge(discoveryLive),
     Layer.provideMerge(credentialsLive),

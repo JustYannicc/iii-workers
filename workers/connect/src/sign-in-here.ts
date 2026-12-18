@@ -85,13 +85,18 @@ export const hereBase = Effect.gen(function* hereBase() {
   const { public_url: configured } = yield* settings.get;
   const { signInHereLoopback } = yield* Operator;
   const given = configured.trim().replace(/\/+$/u, "");
-  if (!URL.canParse(given)) {
+  // Judged on the text as written: an empty query or fragment (a trailing `?`) parses to
+  // none, yet would put connect's path after it.
+  if (given.includes("?") || given.includes("#") || !URL.canParse(given)) {
     return Option.none<string>();
   }
   const url = new URL(given);
+  // connect's pages answer at /connect on the hub's root: a public_url with a path of its own
+  // would send the service back somewhere connect does not answer.
   const plain =
     url.username === "" &&
     url.password === "" &&
+    url.pathname === "/" &&
     url.search === "" &&
     url.hash === "";
   const https = url.protocol === "https:";
@@ -157,6 +162,13 @@ const connectsTab = Effect.fnUntraced(function* connectsTab(tab: string) {
 });
 
 /** A sign-in started here: its tab once the browser said which, and whether it already ended. */
+/** Which tab a callback should come from, as far as connect knows now. */
+type Expected =
+  | { readonly kind: "not_here" }
+  | { readonly kind: "tab"; readonly tab: string }
+  | { readonly kind: "waiting" }
+  | { readonly kind: "gone" };
+
 interface Pending {
   tab: string | undefined;
   ended: boolean;
@@ -175,13 +187,11 @@ interface Tabs {
   /** A sign-in whose tab never opened: forgotten. */
   readonly forget: (state: string) => Effect.Effect<void>;
   /**
-   * For a sign-in started here, the tab it is in, waiting briefly for the browser's answer when
-   * the callback came first: `none` for a sign-in not started here, `some(undefined)` when the tab
-   * is not known in time.
+   * For a sign-in, the tab connect opened for it, waiting briefly for the browser's answer when
+   * the callback came first: `not_here` for a sign-in not started here, `waiting` while the
+   * browser has not answered, `gone` once its tab will not open.
    */
-  readonly tabOf: (
-    state: string | undefined
-  ) => Effect.Effect<Option.Option<string | undefined>>;
+  readonly tabOf: (state: string | undefined) => Effect.Effect<Expected>;
   /**
    * The sign-in with this state ended at its callback: its tab closes once the person has seen
    * connect's page, or as soon as the browser says which it is.
@@ -194,9 +204,13 @@ export class SignInTabs extends Context.Service<SignInTabs, Tabs>()(
   "connect/SignInTabs"
 ) {}
 
-/** The sign-ins' tabs, each closed `closeAfterMs` after its sign-in ended (tests close at once). */
+/**
+ * The sign-ins' tabs, each closed `closeAfterMs` after its sign-in ended, a callback waiting at
+ * most `tabArrivesMs` for the browser to say which tab it opened (tests wait less).
+ */
 export const signInTabsLayer = (
-  closeAfterMs: number
+  closeAfterMs: number,
+  tabArrivesMs: number = TAB_ARRIVES_MS
 ): Layer.Layer<SignInTabs, never, IIIWorker> =>
   Layer.effect(
     SignInTabs,
@@ -277,15 +291,20 @@ export const signInTabsLayer = (
           Effect.gen(function* tabOf() {
             const held = state === undefined ? undefined : pending.get(state);
             if (held === undefined) {
-              return Option.none<string | undefined>();
+              return { kind: "not_here" } satisfies Expected;
             }
             if (held.tab !== undefined) {
-              return Option.some<string | undefined>(held.tab);
+              return { kind: "tab", tab: held.tab } satisfies Expected;
             }
             const arrived = yield* Deferred.await(held.arrived).pipe(
-              Effect.timeoutOption(TAB_ARRIVES_MS)
+              Effect.timeoutOption(tabArrivesMs)
             );
-            return Option.some(Option.getOrUndefined(arrived));
+            if (Option.isNone(arrived)) {
+              return { kind: "waiting" } satisfies Expected;
+            }
+            return arrived.value === undefined
+              ? ({ kind: "gone" } satisfies Expected)
+              : ({ kind: "tab", tab: arrived.value } satisfies Expected);
           }),
       });
     })
@@ -296,7 +315,8 @@ export const signInTabsLive = signInTabsLayer(DONE_PAGE_MS);
 /**
  * Whether a callback came from the tab connect opened for its sign-in: the browser's own header
  * names that tab, and the browser lists it open, on its excepted path, started by connect. A
- * sign-in not started here is not asked. Only the browser sets the header on a tab's excepted
+ * sign-in not started here is not asked. `not_yet` while the browser has not said which tab it
+ * opened: the callback's page then asks again by itself, and the sign-in is not used up. Only the browser sets the header on a tab's excepted
  * requests (it drops one a page sends), but anything else that reaches the hub could send one, so
  * the browser's list decides.
  */
@@ -305,17 +325,27 @@ export const fromItsTab = Effect.fnUntraced(function* fromItsTab(
   headers: Readonly<Record<string, string>>
 ) {
   const expected = yield* (yield* SignInTabs).tabOf(state);
-  if (Option.isNone(expected)) {
-    return true;
+  switch (expected.kind) {
+    case "not_here": {
+      return "yes" as const;
+    }
+    case "waiting": {
+      return "not_yet" as const;
+    }
+    case "gone": {
+      return "no" as const;
+    }
+    case "tab": {
+      return headers[SESSION_HEADER] === expected.tab &&
+        (yield* connectsTab(expected.tab))
+        ? ("yes" as const)
+        : ("no" as const);
+    }
+    default: {
+      return expected satisfies never;
+    }
   }
-  const tab = expected.value;
-  return (
-    tab !== undefined &&
-    headers[SESSION_HEADER] === tab &&
-    (yield* connectsTab(tab))
-  );
 });
-
 export const canSignInHereLive = implement(canSignInHereFn, (input) =>
   Effect.gen(function* canSignInHereHandler() {
     const log = yield* EvlogLogger;
@@ -381,7 +411,16 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       preview: true,
       ttl_ms: Math.max(1, Math.ceil(started.expiresAt - at)),
       url: started.url,
-    }).pipe(Effect.option);
+    }).pipe(
+      Effect.option,
+      // Asked no more (the page went away, the call timed out): nothing will open, so a callback
+      // waiting for its tab is answered now, and the sign-in is forgotten.
+      Effect.onInterrupt(() =>
+        tabs
+          .forget(started.state)
+          .pipe(Effect.andThen(signIns.forget(started.state)))
+      )
+    );
     // The browser's own words (its error) are never read: only whether a tab opened.
     const failed = Option.isSome(opened)
       ? Option.fromNullishOr(opened.value.error)
