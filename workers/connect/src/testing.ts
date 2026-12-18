@@ -7,6 +7,8 @@
 // refuses too (path-template.ts says why). It serves connect::request-secret beside it, holding a
 // request to the door connect would (secret-answers.ts), answering only the worker that registered
 // the service (`owner`) as connect does, and marks what came through that door.
+import { createHash } from "node:crypto";
+
 import { Effect, Layer, Option, Schema } from "effect";
 import { CurrentInvocation, implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
@@ -21,7 +23,7 @@ import {
   withhold,
 } from "./api.ts";
 import { getAccount, request, requestSecret } from "./contracts.ts";
-import type { Account, RequestFailure, Service } from "./contracts.ts";
+import type { AccountWithId, RequestFailure, Service } from "./contracts.ts";
 import { notOwner, requestRefused } from "./failures.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
@@ -64,8 +66,11 @@ export interface StandInOptions extends Pick<
   readonly service?: Service;
   /** The labels every account has, such as ["personal"]. None unless given. */
   readonly labels?: readonly string[];
-  /** What the account looks like to connect::accounts::get, such as its site or status. */
-  readonly account?: Partial<Account>;
+  /**
+   * What the account looks like to connect::accounts::get, such as its site, status or
+   * `account_id` (else one made from the account's name, the same in every run).
+   */
+  readonly account?: Partial<AccountWithId>;
   /**
    * The worker that registered the service, the only one connect::request-secret answers:
    * the functions under test (`test-worker`) unless given.
@@ -171,6 +176,10 @@ export const wentTo = ({ method, path, query }: Sent): string => {
     ? `${method} ${path}`
     : `${method} ${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams(sorted).toString()}`;
 };
+
+/** The stand-in's account id for an account name: shaped as connect's, the same in every run. */
+const standInId = (account: string): string =>
+  `00000000-0000-4000-8000-${createHash("sha256").update(account).digest("hex").slice(0, 12)}`;
 
 const isFailure = (reply: Answer | ConnectFailure): reply is ConnectFailure =>
   reply instanceof Error;
@@ -279,6 +288,9 @@ export const withConnect = (
         status: "connected" as const,
         ...account,
         account: input.account ?? account.account ?? "work",
+        account_id:
+          account.account_id ??
+          standInId(input.account ?? account.account ?? "work"),
         labels: account.labels ?? labels,
       })
     )

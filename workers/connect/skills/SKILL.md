@@ -34,7 +34,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `auth::get_token` — not for agents (denied to them): iii's credential slot, which stock workers such as `email` ask for a sign-in; it answers only a worker a person allowed an account to on the Accounts page, and `null` to anyone else.
 - `connect::services::list` — the services an account can be connected for, each with the link that starts a sign-in.
 - `connect::accounts::list` — the connected accounts with their state; `needs_person: true` returns only those waiting for someone.
-- `connect::accounts::get` — which account a call for a service would use, the one named or the default, with its labels and state. For a worker that has to know before it acts.
+- `connect::accounts::get` — which account a call for a service would use, the one named or the default, with its labels, state and `account_id` (kept through renames). For a worker that has to know before it acts.
 - `connect::accounts::sign-in` — not for agents (denied to them): the link a person opens to connect an account, for service workers and the Accounts page.
 - `connect::accounts::link` — not for agents (only the Accounts page may call it): connect an account of a service that uses an API key, from a key given to connect alone.
 - `connect::accounts::import` — only the Accounts page may call it (its **Bring in an account**), never an agent: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
