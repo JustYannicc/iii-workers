@@ -159,6 +159,7 @@ func TestGeminiBoundary(t *testing.T) {
 
 func TestGeminiDispatch(t *testing.T) {
 	var hits, status atomic.Int32
+	var truncate atomic.Bool
 	var expected atomic.Value
 	scopes := make(map[string]bool)
 	fixture := setupWithHandler(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -183,7 +184,12 @@ func TestGeminiDispatch(t *testing.T) {
 			io.WriteString(writer, result)
 		case "/v1beta/models/gemini-3.6-flash:streamGenerateContent?alt=sse":
 			writer.Header().Set("Content-Type", "text/event-stream")
-			io.WriteString(writer, "data: "+result+"\n\n")
+			const first = `{"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"a"}]}}],"modelVersion":"gemini-3.6-flash"}`
+			io.WriteString(writer, "data: "+first+"\n\n")
+			http.NewResponseController(writer).Flush()
+			if !truncate.Load() {
+				io.WriteString(writer, "data: "+strings.Replace(result, "answer", "b", 1)+"\n\n")
+			}
 		default:
 			t.Error("unexpected API method")
 		}
@@ -220,7 +226,11 @@ func TestGeminiDispatch(t *testing.T) {
 		request.Header.Set("X-Pool-Provider", "gemini-api")
 		request.Header.Set("X-Pool-Model", geminiModel)
 		response := httptest.NewRecorder()
-		configured.ServeHTTP(response, request)
+		if truncate.Load() {
+			expectGeminiAbort(t, configured, response, request)
+		} else {
+			configured.ServeHTTP(response, request)
+		}
 		result := response.Body.String()
 		if got := hits.Load() - before; response.Code != want || got != attempts || strings.Contains(result, "private rejection") || strings.Contains(result, strings.Repeat("k", 20)) {
 			t.Fatalf("%s: status %d, attempts %d", path, response.Code, got)
@@ -253,11 +263,22 @@ func TestGeminiDispatch(t *testing.T) {
 			if path == chat {
 				output = `"completion_tokens":7`
 			}
-			if !strings.Contains(result, "answer") || !strings.Contains(result, output) {
+			if prefix != "" {
+				verifyStream(t, path, []byte(result))
+			} else if !strings.Contains(result, "answer") {
+				t.Fatal("missing translated answer", path)
+			}
+			if !strings.Contains(result, output) {
 				t.Fatal("missing translated result or incorrect billed output", path, prefix)
 			}
 		}
 	}
+	truncate.Store(true)
+	partial := call(chat, `{"stream":true,`+geminiChat[1:], 200, 1)
+	if !strings.Contains(partial, `"content":"a"`) || strings.Contains(partial, "[DONE]") {
+		t.Fatal("truncated Chat must retain the first delta without a terminal event")
+	}
+	truncate.Store(false)
 	for _, code := range []int32{429, 307, 503} {
 		status.Store(code)
 		want := 502
@@ -276,4 +297,14 @@ func TestGeminiDispatch(t *testing.T) {
 	call(chat, geminiChat, 502, 0)
 	grant("")
 	call(chat, geminiChat, 503, 0)
+}
+
+func expectGeminiAbort(t *testing.T, handler http.Handler, response http.ResponseWriter, request *http.Request) {
+	t.Helper()
+	defer func() {
+		if recover() != http.ErrAbortHandler {
+			t.Fatal("expected an aborted stream")
+		}
+	}()
+	handler.ServeHTTP(response, request)
 }
