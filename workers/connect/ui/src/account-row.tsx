@@ -11,7 +11,7 @@ import { ServiceLogo } from "service-logos/react";
 
 import type { Give, Start } from "./actions.ts";
 import { InputForm } from "./give.tsx";
-import { QUIET, accountLook, servicesOn } from "./look.ts";
+import { QUIET, accountLook, accountTags, servicesOn } from "./look.ts";
 import { AccountMenu } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
@@ -112,9 +112,7 @@ export const AccountItem = ({
 }) => {
   const look = accountLook(row);
   const on = servicesOn(suite, row);
-  // Default means something only beside another account. connect's name for the account is not
-  // shown: the person renames it from the menu.
-  const showDefault = row.isDefault && suite.accounts.length > 1;
+  const tags = accountTags(suite, row);
   const again =
     suite.signInWith !== undefined && row.needsPerson
       ? "Sign in again"
@@ -126,12 +124,17 @@ export const AccountItem = ({
           <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
             {row.who}
           </span>
-          <ConnectionStatusLabel label={look.label} status={look.status} />
+          <ConnectionStatusLabel {...look} />
         </span>
-        {(showDefault || row.labels.length > 0) && (
+        {(tags.isDefault ||
+          tags.name !== undefined ||
+          tags.labels.length > 0) && (
           <span className="flex flex-wrap items-center gap-1">
-            {showDefault && <Tag tone="info">Default</Tag>}
-            {row.labels.map((label) => (
+            {tags.isDefault && <Tag tone="info">Default</Tag>}
+            {tags.name !== undefined && (
+              <Tag className="font-mono">{tags.name}</Tag>
+            )}
+            {tags.labels.map((label) => (
               <Tag key={label}>{label}</Tag>
             ))}
           </span>

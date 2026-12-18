@@ -8,6 +8,7 @@ import { test } from "vitest";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
   accountLook,
+  accountTags,
   needsAttention,
   suiteLook,
   suitesUnder,
@@ -97,6 +98,23 @@ test("under All, what needs the person comes first and what cannot be connected 
     "todoist",
     "later",
   ]);
+});
+
+test("connect's name for an account shows only once the person chose it", () => {
+  const work = googleAccount("work");
+  const google = suite("google");
+  assert.equal(accountTags(google, { ...work, named: false }).name, undefined);
+  assert.equal(accountTags(google, { ...work, named: true }).name, "work");
+});
+
+test("Default shows only beside another account", () => {
+  const main = googleAccount("main");
+  assert.equal(main.isDefault, true);
+  assert.equal(accountTags(suite("google"), main).isDefault, true);
+  assert.equal(
+    accountTags({ ...suite("google"), accounts: [main] }, main).isDefault,
+    false
+  );
 });
 
 test("a worker is named by its service, else by its own name", () => {

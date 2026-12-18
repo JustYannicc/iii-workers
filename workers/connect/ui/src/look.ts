@@ -17,6 +17,23 @@ export interface Look {
 
 const NEEDS_SIGN_IN: Look = { label: "Needs sign-in", status: "error" };
 
+/**
+ * The tags beside an account's identity: Default only beside another account, connect's name for
+ * it only once the person chose that name (a name connect made up is no name of theirs), then its
+ * labels.
+ */
+export interface AccountTags {
+  readonly isDefault: boolean;
+  readonly name: string | undefined;
+  readonly labels: readonly string[];
+}
+
+export const accountTags = (suite: SuiteRow, row: AccountRow): AccountTags => ({
+  isDefault: row.isDefault && suite.accounts.length > 1,
+  labels: row.labels,
+  name: row.named ? row.account : undefined,
+});
+
 export const accountLook = (row: AccountRow): Look =>
   row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" };
 
