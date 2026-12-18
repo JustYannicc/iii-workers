@@ -93,8 +93,8 @@ const tablesAndTyping = Effect.gen(function* tablesAndTyping() {
     sql`INSERT INTO ${sql(items)} (name, size) VALUES ('ada', 1)`
   );
   check(
-    "a duplicate name is a UniqueViolation",
-    duplicate.reason._tag === "UniqueViolation",
+    "a generic SQLite constraint code is a ConstraintError",
+    duplicate.reason._tag === "ConstraintError",
     `${duplicate.reason._tag}: ${duplicate.message}`
   );
 });

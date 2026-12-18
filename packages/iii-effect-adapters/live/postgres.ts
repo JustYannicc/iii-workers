@@ -47,6 +47,11 @@ const migrations = Effect.gen(function* migrations() {
   assert.equal(failed.kind, "Failed");
   assert.ok(SqlError.isSqlError(failed.cause));
   assert.equal(failed.cause.reason._tag, "UniqueViolation");
+  assert.equal(
+    failed.cause.reason._tag === "UniqueViolation" &&
+      failed.cause.reason.constraint,
+    "unknown"
+  );
   assert.deepEqual(yield* sql`SELECT migration_id FROM ${ledger}`, []);
   assert.deepEqual(yield* migrate(insert), [
     [1, "create"],

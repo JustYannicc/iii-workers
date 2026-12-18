@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+
+import { CallFailed } from "iii-effect";
+import { test } from "vitest";
+
+import * as Database from "../src/database.ts";
+
+const mappings = [
+  ["sqlite", "SQLITE_CONSTRAINT_UNIQUE", "UniqueViolation"],
+  ["sqlite", "SQLITE_CONSTRAINT_PRIMARYKEY", "UniqueViolation"],
+  ["sqlite", "SQLITE_CONSTRAINT_FOREIGNKEY", "ConstraintError"],
+  ["sqlite", "SQLITE_CONSTRAINT_NOTNULL", "ConstraintError"],
+  ["sqlite", "SQLITE_CONSTRAINT_CHECK", "ConstraintError"],
+  ["sqlite", "ConstraintViolation", "ConstraintError"],
+  ["sqlite", "READ_ONLY", "AuthorizationError"],
+  ["sqlite", "CannotOpen", "ConnectionError"],
+  ["sqlite", "DatabaseBusy", "LockTimeoutError"],
+  ["sqlite", "DatabaseLocked", "LockTimeoutError"],
+  ["sqlite", "PermissionDenied", "AuthorizationError"],
+  ["postgres", "23502", "ConstraintError"],
+  ["postgres", "23503", "ConstraintError"],
+  ["postgres", "23505", "UniqueViolation"],
+  ["postgres", "23514", "ConstraintError"],
+  ["postgres", "28P01", "AuthenticationError"],
+  ["postgres", "3D000", "ConnectionError"],
+  ["postgres", "40001", "SerializationError"],
+  ["postgres", "40P01", "DeadlockError"],
+  ["postgres", "42501", "AuthorizationError"],
+  ["postgres", "42601", "SqlSyntaxError"],
+  ["postgres", "55P03", "LockTimeoutError"],
+  ["postgres", "57014", "StatementTimeoutError"],
+  ["postgres", "42P01", "SqlSyntaxError"],
+  ["mysql", "1045", "AuthenticationError"],
+  ["mysql", "1049", "ConnectionError"],
+  ["mysql", "1129", "ConnectionError"],
+  ["mysql", "1130", "AuthorizationError"],
+  ["mysql", "1156", "ConnectionError"],
+  ["mysql", "1251", "AuthenticationError"],
+  ["mysql", "1698", "AuthenticationError"],
+] as const;
+
+const driverError = (driver: string, inner_code: string, message: string) => ({
+  code: "DRIVER_ERROR",
+  driver,
+  inner_code,
+  message,
+});
+
+const thrown = (body: ReturnType<typeof driverError>) =>
+  new CallFailed({
+    code: "invocation_failed",
+    functionId: "database::execute",
+    message: `handler error: ${JSON.stringify(body)}`,
+  });
+
+test("driver codes map the same through thrown and transaction or batch errors", () => {
+  for (const [driver, inner_code, expected] of mappings) {
+    const body = driverError(
+      driver,
+      inner_code,
+      `failure with driver code ${inner_code}`
+    );
+    const callFailed = thrown(body);
+    const direct = Database.toSqlError(callFailed);
+    assert.equal(direct.reason._tag, expected, `${driver} ${inner_code}`);
+    assert.equal(direct.reason.cause, callFailed);
+
+    const result: Database.TransactionErrorResult = {
+      committed: false,
+      error: { ...body, failed_index: 2 },
+      failed_index: 2,
+    };
+    const batched = Database.toSqlErrorFromTransactionResult(
+      result,
+      "database::executeBatch"
+    );
+    assert.equal(batched.reason._tag, expected, `${driver} ${inner_code}`);
+    assert.equal(batched.reason.cause, result);
+
+    if (expected === "UniqueViolation") {
+      assert.equal(
+        direct.reason._tag === "UniqueViolation" && direct.reason.constraint,
+        "unknown"
+      );
+      assert.equal(
+        batched.reason._tag === "UniqueViolation" && batched.reason.constraint,
+        "unknown"
+      );
+    }
+  }
+});
+
+test("unrecognized inner codes become UnknownError on both paths", () => {
+  for (const [driver, inner_code] of [
+    ["sqlite", "SQLITE_IOERR"],
+    ["postgres", "99999"],
+    ["mysql", "9999"],
+  ] as const) {
+    const body = driverError(
+      driver,
+      inner_code,
+      "duplicate key violates unique constraint"
+    );
+    assert.equal(Database.toSqlError(thrown(body)).reason._tag, "UnknownError");
+    assert.equal(
+      Database.toSqlErrorFromTransactionResult(
+        {
+          committed: false,
+          error: { ...body, failed_index: 0 },
+          failed_index: 0,
+        },
+        "database::transaction"
+      ).reason._tag,
+      "UnknownError"
+    );
+  }
+});
+
+test("message text does not override a driver code", () => {
+  const constraint = Database.toSqlError(
+    thrown(
+      driverError(
+        "sqlite",
+        "ConstraintViolation",
+        "UNIQUE constraint failed: records.id"
+      )
+    )
+  );
+  assert.equal(constraint.reason._tag, "ConstraintError");
+
+  const unknown = Database.toSqlError(
+    thrown(
+      driverError(
+        "postgres",
+        "99999",
+        "duplicate key violates unique constraint"
+      )
+    )
+  );
+  assert.equal(unknown.reason._tag, "UnknownError");
+});
