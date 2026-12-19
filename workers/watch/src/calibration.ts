@@ -10,6 +10,7 @@ import {
 } from "./planning.ts";
 import type { Evidence } from "./planning.ts";
 import type { PolicyValues } from "./policy.ts";
+import { reserveGap, usageOf } from "./projection.ts";
 import type { Reading, WindowReading } from "./readings.ts";
 import { observedReplay, routeKey } from "./replay.ts";
 
@@ -239,8 +240,12 @@ const comparison =
       }
       actualPeakGap = Math.max(
         actualPeakGap,
-        peak.demand -
-          peak.capacityPerAccount * expected.accounts * (1 - reserve)
+        reserveGap(
+          usageOf(peak),
+          peak.capacityPerAccount,
+          expected.accounts,
+          reserve
+        )
       );
     }
     return {

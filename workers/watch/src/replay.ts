@@ -2,7 +2,14 @@ import { select } from "pool-routing";
 import type { Route, Snapshot, Window } from "pool-routing";
 
 import { nextBoundary } from "./calendar.ts";
+import {
+  reserveGap,
+  reserveUnits,
+  scaledBalance,
+  usageOf,
+} from "./projection.ts";
 import type {
+  Balance,
   ProjectionProvider,
   ProjectionReplay,
   ProjectionReplayRequest,
@@ -183,8 +190,7 @@ const timeline = (
   return steps.length > 1 ? steps : undefined;
 };
 
-interface Credit {
-  remaining: number;
+interface Credit extends Balance {
   resetAt: number;
 }
 
@@ -265,7 +271,8 @@ const minuteSupply = (
       if (!balance || balance.resetAt <= step.at) {
         const opening = balance ? w.limit : w.remaining;
         balances.set(w.bucket, {
-          remaining: Math.max(0, opening - Math.ceil(w.limit * reserve)),
+          remaining: Math.max(0, opening - reserveUnits(w.limit, reserve)),
+          enrolled: 1,
           resetAt: w.resetAt,
         });
       }
@@ -332,9 +339,7 @@ const admits = (
           windows: route.windows.map((w) => ({
             ...w,
             limit: w.limit * step.enrolled,
-            remaining: Math.floor(
-              (balances.get(w.bucket)?.remaining ?? 0) * step.enrolled + 1e-8
-            ),
+            remaining: scaledBalance(balances.get(w.bucket), step.enrolled),
           })),
         }));
         const selected = select({
@@ -364,7 +369,7 @@ const admits = (
           if (!b) {
             return step.at;
           }
-          b.remaining -= (estimate[w.unit] ?? 0) / step.enrolled;
+          b.remaining -= estimate[w.unit] ?? 0;
         }
         members -= share;
       }
@@ -493,17 +498,20 @@ const replayFor =
       if (adding && (reference === undefined || request.sharedCapacity)) {
         return { feasible: false, weeklyGap: 0, peakGap: 0, bindingAt: null };
       }
-      const usable =
-        (request.sharedCapacity ? 1 : request.accountCount) *
-        (1 - request.reserve);
+      const accounts = request.sharedCapacity ? 1 : request.accountCount;
       const weeklyGap =
         weekly === null
           ? 0
-          : Math.max(0, request.weeklyDemand - weekly * usable);
+          : reserveGap(usageOf(request), weekly, accounts, request.reserve);
       let peakGap = 0;
       let bindingAt: number | null = null;
       for (const peak of request.peaks) {
-        const gap = peak.demand - peak.capacityPerAccount * usable;
+        const gap = reserveGap(
+          usageOf(peak),
+          peak.capacityPerAccount,
+          accounts,
+          request.reserve
+        );
         if (gap > peakGap) {
           peakGap = gap;
           bindingAt = peak.at;

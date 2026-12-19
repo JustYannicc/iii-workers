@@ -371,3 +371,16 @@ test("a later policy cannot borrow an older catalog timestamp", () => {
     assert.equal(predictWeek(past, provider, from, later), undefined);
   }
 });
+
+test("the held-out peak distinguishes a decimal tie from a strict shortage", () => {
+  for (const reserve of [0.05, 0.05000000000000001]) {
+    const prediction = predictWeek(past, provider, from, {
+      ...snapshot,
+      reserve,
+    });
+    assert.equal(
+      prediction?.compare(actual)?.actualPeakGap,
+      reserve === 0.05 ? 0 : 1e-15
+    );
+  }
+});
