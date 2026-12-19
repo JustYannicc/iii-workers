@@ -33,9 +33,9 @@ export interface ProjectionProvider {
   readonly blockedWorkUnquantified: boolean;
 }
 
-const costRate = Symbol("costRate");
+const exactRate = Symbol("exactRate");
 export interface ProjectionWeek {
-  readonly [costRate]?: Rational.Rational;
+  readonly [exactRate]?: Rational.Rational;
   readonly complete: boolean;
   /** Healthy accounts at the close of this week. Older inputs may omit it. */
   readonly healthy?: number | undefined;
@@ -93,6 +93,7 @@ export interface GrowthAssessment {
 }
 
 interface Forecast {
+  readonly trend: ReturnType<typeof growthRate>;
   readonly baseline: number | null;
   readonly demand: number | null;
   readonly peaks: readonly ProjectionReplayRequest["peaks"][number][];
@@ -126,10 +127,11 @@ const zero = amount(0);
 const months = amount(12);
 const annualPerMicro = Rational.makeUnsafe(52n, 1_000_000n);
 
-// Preserve partial local days and debits crossing a week boundary for
-// pricing alone. Capacity replay and reported history keep their own units.
-export const weightedCostTotal = () => {
-  let total = zero;
+// Retain the exact shares of a local day or a debit crossing a boundary.
+// The ordinary numeric fields stay available to history and replay.
+export const weightedTotal = () => {
+  let units = 0n;
+  let fractions = zero;
   return {
     add(value: number, part: number, whole: number) {
       if (
@@ -139,8 +141,14 @@ export const weightedCostTotal = () => {
         Number.isFinite(part) &&
         Number.isFinite(whole)
       ) {
-        total = Rational.sum(
-          total,
+        // Most debits fall entirely inside one week. Accumulate whole
+        // units without constructing a fraction for every minute.
+        if (part === whole && Number.isSafeInteger(value)) {
+          units += BigInt(value);
+          return;
+        }
+        fractions = Rational.sum(
+          fractions,
           Rational.multiply(
             amount(value),
             Rational.divideUnsafe(amount(part), amount(whole))
@@ -149,22 +157,23 @@ export const weightedCostTotal = () => {
       }
     },
     get total() {
-      return total;
+      return Rational.sum(Rational.fromBigInt(units), fractions);
     },
   };
 };
-export type CostTotal = ReturnType<typeof weightedCostTotal>;
+export type WeightedTotal = ReturnType<typeof weightedTotal>;
 
-export const priceWeek = (
+export const withWeeklyRate = (
   week: ProjectionWeek,
-  cost: { days: CostTotal; micros: CostTotal } | undefined
+  totals: { days: WeightedTotal; burn: WeightedTotal } | undefined
 ) => {
-  if (week.complete && cost && Rational.isPositive(cost.days.total)) {
+  const days = totals?.days.total;
+  if (week.complete && totals && days && Rational.isPositive(days)) {
     const rate = Rational.divideUnsafe(
-      Rational.multiply(cost.micros.total, amount(7)),
-      cost.days.total
+      Rational.multiply(totals.burn.total, amount(7)),
+      days
     );
-    Object.defineProperty(week, costRate, { value: rate });
+    Object.defineProperty(week, exactRate, { value: rate });
   }
   return week;
 };
@@ -175,35 +184,6 @@ const usd = (value: Rational.Rational) => {
 };
 const monthly = (annual: Rational.Rational) =>
   usd(Rational.divideUnsafe(annual, months));
-
-// Price the same peak rate and sustained-growth increment as the forecast.
-// Reusing rounded demand would turn e.g. 7 / 25 * 25 into a budget overage.
-const usageRate = (provider: ProjectionProvider) => {
-  if (provider.metered !== true) {
-    return zero;
-  }
-  const rates = provider.periods.map(
-    (p) =>
-      p[costRate] ??
-      Rational.divideUnsafe(amount(p.burn), amount(p.personWeeks))
-  );
-  let peak = zero;
-  for (const rate of rates) {
-    peak = Rational.max(peak, rate);
-  }
-  const recent = rates.slice(-4);
-  const last = recent.at(-1);
-  // Follow the forecast's growth decision even when the exact rates tie.
-  // Reclassifying the trend here could price a different demand.
-  if (!last || !growthRate(provider.periods).sustainedGrowth) {
-    return peak;
-  }
-  const increases = recent
-    .slice(1)
-    .map((rate, i) => Rational.subtract(rate, recent[i] ?? zero));
-  const [, middle] = increases.toSorted(Rational.Order);
-  return middle ? Rational.max(peak, Rational.sum(last, middle)) : peak;
-};
 
 // The monitor compares before report rounding. Keep the exact value local
 // to this stage and out of the serialized projection.
@@ -251,7 +231,10 @@ const projectionStage = (
           amount(provider.monthlyUsdPerAccount),
           months
         );
-        const usage = Rational.multiply(annualPerMicro, usageRate(provider));
+        const usage =
+          provider.metered === true && forecast.trend.projectedRate
+            ? Rational.multiply(annualPerMicro, forecast.trend.projectedRate)
+            : zero;
         const extra = Rational.sum(
           Rational.multiply(account, amount(additional)),
           Rational.multiply(
@@ -328,57 +311,57 @@ const runProjectionReplay = (
     peaks,
   });
 
-const median = (values: readonly number[]): number | null => {
-  if (values.length === 0) {
-    return null;
-  }
-  const ordered = values.toSorted((left, right) => left - right);
-  const middle = Math.floor(ordered.length / 2);
-  const lower = ordered[middle - 1];
-  const upper = ordered[middle];
-  if (ordered.length % 2 === 1) {
-    return upper ?? null;
-  }
-  if (lower === undefined || upper === undefined) {
-    return null;
-  }
-  return (lower + upper) / 2;
-};
+const comparable = (period: ProjectionWeek) =>
+  period.complete &&
+  finiteNonNegative(period.burn) &&
+  Number.isFinite(period.personWeeks) &&
+  period.personWeeks > 0;
 
 const completedPeriods = (provider: ProjectionProvider) =>
-  provider.periods.filter(
-    (period) =>
-      period.complete &&
-      finiteNonNegative(period.burn) &&
-      Number.isFinite(period.personWeeks) &&
-      period.personWeeks > 0
-  );
+  provider.periods.filter(comparable);
 
+// Keep gaps in position. Four complete weeks separated by a missing week
+// cannot establish three consecutive increases. Plain inputs have only the
+// supplied decimal totals, while history retains the original fractions.
 const growthRate = (periods: readonly ProjectionWeek[]) => {
-  const rates = periods.map((period) => period.burn / period.personWeeks);
+  const rates = periods.map((period) =>
+    comparable(period)
+      ? (period[exactRate] ??
+        Rational.divideUnsafe(amount(period.burn), amount(period.personWeeks)))
+      : null
+  );
   const recent = rates.slice(-4);
-  const increases = recent
-    .slice(1)
-    .map((rate, index) => rate - (recent[index] ?? rate));
-  const sustainedGrowth =
-    recent.length === 4 &&
-    increases.length === 3 &&
-    increases.every((increase) => increase > 0);
-  const increase = sustainedGrowth ? median(increases) : null;
-  const last = rates.at(-1);
-  const ordinaryRate =
-    periods.length === 0
-      ? null
-      : Math.max(...periods.map((period) => period.burn / period.personWeeks));
+  const increases: Rational.Rational[] = [];
+  for (const [index, rate] of recent.entries()) {
+    const previous = recent[index - 1];
+    if (rate && previous && Rational.isGreaterThan(rate, previous)) {
+      increases.push(Rational.subtract(rate, previous));
+    }
+  }
+  const median =
+    increases.length === 3 ? increases.toSorted(Rational.Order)[1] : undefined;
+  const last = recent.at(-1);
+  // The same trend feeds pricing and replay. Preserve replay's numeric
+  // maximum even when two historical rates tie as exact fractions.
+  let projectedRate = last && median ? Rational.sum(last, median) : null;
+  let replayRate = projectedRate
+    ? Rational.toNumberUnsafe(projectedRate)
+    : null;
+  for (const [index, rate] of rates.entries()) {
+    const period = periods[index];
+    if (period && rate) {
+      projectedRate = Rational.max(projectedRate ?? zero, rate);
+      replayRate = Math.max(replayRate ?? 0, period.burn / period.personWeeks);
+    }
+  }
   return {
-    increases,
-    increase,
-    ordinaryRate,
-    projectedRate:
-      ordinaryRate === null || last === undefined
-        ? null
-        : Math.max(ordinaryRate, last + (increase ?? 0)),
-    sustainedGrowth,
+    projectedRate,
+    replayRate,
+    assessment: {
+      increasingPeriods: increases.length,
+      medianPerPersonIncrease: median ? Rational.toNumberUnsafe(median) : null,
+      sustainedGrowth: median !== undefined,
+    },
   };
 };
 
@@ -497,7 +480,7 @@ const forecastFor = (
 ): Forecast => {
   const periods = completedPeriods(provider);
   const reason = learningReason(provider);
-  const rates = growthRate(periods);
+  const trend = growthRate(provider.periods);
   let totalBurn = 0;
   let totalPersonWeeks = 0;
   for (const period of periods) {
@@ -508,7 +491,7 @@ const forecastFor = (
     periods.length === 0 ? null : totalBurn / totalPersonWeeks;
   const baseline = baselineRate === null ? null : baselineRate * headcount;
   const demand =
-    rates.projectedRate === null ? null : rates.projectedRate * headcount;
+    trend.replayRate === null ? null : trend.replayRate * headcount;
   const weeklyCapacity =
     provider.weeklyCapacityPerAccount === null
       ? null
@@ -522,6 +505,7 @@ const forecastFor = (
       : Math.max(0, totalWeeklyDemand - weeklyCapacity);
   const projected = projectedPeaks(provider, headcount, reserve);
   return {
+    trend,
     baseline,
     demand,
     peaks: projected.peaks,
@@ -540,7 +524,7 @@ const assessGrowth = (
   headcount: number
 ): GrowthAssessment => {
   const periods = completedPeriods(provider);
-  const trend = growthRate(periods);
+  const trend = forecast.trend.assessment;
   const missedReservePeriods = periods.slice(-2).filter((period) => {
     const availableAccounts = provider.sharedCapacity ? 1 : period.healthy;
     // Today's inventory cannot establish a historical reserve miss.
@@ -576,10 +560,7 @@ const assessGrowth = (
   );
   return {
     provider: provider.provider,
-    increasingPeriods: trend.increases.filter((increase) => increase > 0)
-      .length,
-    medianPerPersonIncrease: trend.increase,
-    sustainedGrowth: trend.sustainedGrowth,
+    ...trend,
     missedReservePeriods,
     breach:
       learningReason(provider) === null &&
@@ -824,13 +805,10 @@ export const growthBreach = (
     };
   }
   if (learningReason(provider) !== null || provider.healthy < provider.paid) {
-    const trend = growthRate(completedPeriods(provider));
+    const trend = growthRate(provider.periods).assessment;
     return {
       provider: provider.provider,
-      increasingPeriods: trend.increases.filter((increase) => increase > 0)
-        .length,
-      medianPerPersonIncrease: trend.increase,
-      sustainedGrowth: trend.sustainedGrowth,
+      ...trend,
       missedReservePeriods: 0,
       breach: false,
     };
