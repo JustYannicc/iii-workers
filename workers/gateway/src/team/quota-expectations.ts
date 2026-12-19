@@ -157,6 +157,9 @@ const project = (
       provider,
       account,
       method: method(entry),
+      binding: service
+        ? { billing: "metered", quotaScope: bucket }
+        : { billing: "quota", shared },
       models: entry.models.map(({ model, restricted }) => {
         const id = target({ provider, model });
         known.add(id);

@@ -16,6 +16,11 @@ export interface ExpectedQuotaSlot {
   readonly provider: string;
   readonly account: string;
   readonly method: "service" | "loopback" | "inactive";
+  // The checked host always supplies this. Bucket IDs alone cannot
+  // identify the project or say whether a subscription balance is shared.
+  readonly binding?:
+    | { readonly billing: "metered"; readonly quotaScope: string }
+    | { readonly billing: "quota"; readonly shared: boolean };
   readonly models: readonly {
     readonly model: string;
     readonly billing: Route["billing"];
@@ -77,13 +82,45 @@ const slotMatches = (slot: ExpectedQuotaSlot, row: Capability) => {
   return row.status !== "inactive" && row.method === slot.method;
 };
 
+const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
+const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
+
+// Check raw balances before reservation arithmetic can clamp them to zero.
+// Invalid observations must take the failed-read path before Watch encodes
+// the reading. Check every supplied window, even on a disabled model.
+const matchesBinding = (
+  binding: NonNullable<ExpectedQuotaSlot["binding"]>,
+  route: Route
+) =>
+  route.billing === binding.billing &&
+  (binding.billing !== "metered" || route.quotaScope === binding.quotaScope) &&
+  positive(route.maxStreams) &&
+  count(route.observedAt) &&
+  route.windows.every(
+    (w) =>
+      (binding.billing !== "quota" || w.shared === binding.shared) &&
+      positive(w.limit) &&
+      count(w.remaining) &&
+      w.remaining <= w.limit &&
+      positive(w.periodMs) &&
+      count(w.observedAt) &&
+      count(w.resetAt) &&
+      (w.timeZone === undefined ||
+        (w.timeZone.length > 0 && w.timeZone.length <= 128))
+  );
+
 type Model = ExpectedQuotaSlot["models"][number];
 const modelMatches =
-  (row: Capability, enabled: ReadonlySet<Route>) =>
+  (
+    row: Capability,
+    enabled: ReadonlySet<Route>,
+    binding: ExpectedQuotaSlot["binding"]
+  ) =>
   (want: Model, route: Route) => {
     if (
       route.provider !== row.provider ||
       route.billing !== want.billing ||
+      (binding !== undefined && !matchesBinding(binding, route)) ||
       (route.inactive === true) !== (row.status === "inactive") ||
       enabled.has(route) !== want.eligible
     ) {
@@ -140,7 +177,7 @@ export const completeInventory = (
           accounts.get(slot.account) ?? [],
           (model) => model.model,
           (route) => route.model,
-          modelMatches(row, selected)
+          modelMatches(row, selected, slot.binding)
         )
     )
   );
