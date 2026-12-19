@@ -52,6 +52,11 @@ test("a QR code with its expiry, the next one when the bridge rotates it, then d
   assert.ok("show" in first && first.show === "qr");
   assert.equal(first.data, "QR-1-1");
   assert.ok(Math.abs(secondsFromNow(first.expires_at) - 60) < 5);
+  // A code typed on the phone is offered beside it, as connect's contract says, by input alone.
+  assert.deepEqual(first.instead, {
+    input: { use: "code" },
+    label: "Use a code instead",
+  });
   const id = first.sign_in_id;
 
   // Asked again before anything changed: the same code, while the bridge waits in the background.
@@ -462,4 +467,77 @@ test("a network's module may refuse a field before it is shown, ending the sign-
       sign_in_id: "id",
     },
   });
+});
+
+test("forget leaves a login another of connect's names still keeps: the same person signed in twice", async () => {
+  const w = await world();
+  const signIn = async (account: string) => {
+    const first = await fromConnect(w, { account, service: WHATSAPP });
+    assert.ok("sign_in_id" in first);
+    await fromConnect(w, {
+      account,
+      service: WHATSAPP,
+      sign_in_id: first.sign_in_id,
+    });
+    w.wa.scan(await heldAtBridge(w));
+    await fromConnect(w, {
+      account,
+      service: WHATSAPP,
+      sign_in_id: first.sign_in_id,
+    });
+  };
+  await signIn("work");
+  await signIn("second");
+  // The network names the person's login the same both times.
+  assert.deepEqual([...new Set(w.wa.logins.map((each) => each.id))], [LOGIN]);
+  const kept = await w.run(
+    call(forget, { account: "second", service: WHATSAPP }),
+    "connect"
+  );
+  assert.ok(kept._tag === "Success");
+  assert.deepEqual(kept.success, { forgotten: false });
+  assert.equal(
+    w.wa.recorded.some((each) => each.path === `/logout/${LOGIN}`),
+    false
+  );
+  const gone = await w.run(
+    call(forget, { account: "work", service: WHATSAPP }),
+    "connect"
+  );
+  assert.ok(gone._tag === "Success");
+  assert.deepEqual(gone.success, { forgotten: true });
+  assert.ok(w.wa.recorded.some((each) => each.path === `/logout/${LOGIN}`));
+});
+
+test("a code asked for while a step waits at the bridge for the QR goes on; the waiting step does not end the sign-in", async () => {
+  const w = await world();
+  const first = await fromConnect(w, {
+    account: "personal",
+    service: WHATSAPP,
+  });
+  assert.ok("show" in first && first.show === "qr");
+  const id = first.sign_in_id;
+  // A step that waits at the bridge for what the QR leads to, still on its way.
+  const waiting = fromConnect(w, {
+    account: "personal",
+    service: WHATSAPP,
+    sign_in_id: id,
+  });
+  await heldAtBridge(w);
+  const asked = await fromConnect(w, {
+    account: "personal",
+    input: { use: "code" },
+    service: WHATSAPP,
+    sign_in_id: id,
+  });
+  assert.ok("ask" in asked, JSON.stringify(asked));
+  const stale = await waiting;
+  assert.equal("refused" in stale, false, JSON.stringify(stale));
+  const shown = await fromConnect(w, {
+    account: "personal",
+    input: { "phone-number": PHONE },
+    service: WHATSAPP,
+    sign_in_id: id,
+  });
+  assert.ok("show" in shown && shown.show === "code", JSON.stringify(shown));
 });

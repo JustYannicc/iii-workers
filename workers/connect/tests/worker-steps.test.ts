@@ -63,7 +63,7 @@ test("a worker's step functions are its own, hidden, unobservable, and change on
   }
 });
 
-test("a step shows a QR code or a code, asks a few fields, is done, or is refused", () => {
+test("a step shows a QR code or a code, offers another way, asks a few fields, names a tab of iii's browser, is done, or is refused", () => {
   for (const each of [
     { data: "2@abc", expires_at: SOON, show: "qr", sign_in_id: "s1" },
     {
@@ -82,6 +82,14 @@ test("a step shows a QR code or a code, asks a few fields, is done, or is refuse
     },
     { done: { id: "@me:example", name: "Me" } },
     { refused: { why: "The code was wrong three times." } },
+    { browser: { tab: "tab_1-a" }, sign_in_id: "s1" },
+    {
+      data: "2@abc",
+      expires_at: SOON,
+      instead: { input: { use: "code" }, label: "Use a code instead" },
+      show: "qr",
+      sign_in_id: "s1",
+    },
   ]) {
     assert.ok(Exit.isSuccess(answer(each)), JSON.stringify(each));
   }
@@ -105,6 +113,15 @@ test("a step that asks too much, shows too much, or names a time badly is refuse
     { data: "2@abc", expires_at: "in a minute", show: "qr", sign_in_id: "s1" },
     { data: "2@abc", expires_at: SOON, show: "qr", sign_in_id: "a/b" },
     { refused: { why: "" } },
+    { browser: { tab: "https://example.com/" }, sign_in_id: "s1" },
+    { browser: {}, sign_in_id: "s1" },
+    {
+      data: "2@abc",
+      expires_at: SOON,
+      instead: { input: {}, label: "Another way" },
+      show: "qr",
+      sign_in_id: "s1",
+    },
   ]) {
     assert.ok(Exit.isFailure(answer(each)), JSON.stringify(each));
   }

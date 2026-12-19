@@ -1,13 +1,13 @@
-// Registering with connect, on TestClock: one service per described network, asked again every
-// 5 seconds while connect is not there and every 10 minutes while it refuses the description,
-// which today's connect does (its schema has no worker_steps sign-in). What it answers is said
-// once per change, never on every try, and the worker serves its functions meanwhile.
+// Registering with connect, on TestClock: one service per described network, taken by connect's
+// own contract at once, asked again every 5 seconds while connect is not there and every 10
+// minutes while a connect from before worker_steps refuses the description. What it answers is
+// said once per change, never on every try, and the worker serves its functions meanwhile.
 import assert from "node:assert/strict";
 
 import { registerService } from "connect/contracts";
-import { Effect, Fiber, Layer, Logger } from "effect";
+import { Effect, Fiber, Layer, Logger, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { call, implement, serve, testLayer } from "iii-effect";
+import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { forget } from "../src/contracts.ts";
@@ -29,15 +29,34 @@ const machine = {
   user: "@iii:chats.example.org",
 };
 
-/** connect as it is today: its own contract, whose schema refuses a worker_steps description. */
-const todaysConnect = implement(registerService, () =>
+/** connect as it is: its own contract, which takes a worker_steps description. */
+const todaysConnect = implement(registerService, (given) =>
   Effect.succeed({
-    service: "never",
+    service: given.id,
     sign_in_url: "https://example.org/sign-in",
   })
 );
 
-const run = async (withConnect: boolean, minutes: number) => {
+/** A connect from before worker_steps: its schema asks every description for an API. */
+const olderConnect = implement(
+  defineFunction({
+    ...registerService,
+    input: Schema.Struct({
+      api: Schema.Struct({ base_url: Schema.String }),
+      id: Schema.String,
+      name: Schema.String,
+    }),
+  }),
+  (given) =>
+    Effect.succeed({
+      service: given.id,
+      sign_in_url: "https://example.org/sign-in",
+    })
+);
+
+const CONNECTS = { none: undefined, older: olderConnect, today: todaysConnect };
+
+const run = async (which: keyof typeof CONNECTS, minutes: number) => {
   const lines: string[] = [];
   const attempts: string[] = [];
   const capture = Logger.layer([
@@ -45,9 +64,9 @@ const run = async (withConnect: boolean, minutes: number) => {
       lines.push(`${logLevel}: ${String(message)}`);
     }),
   ]);
-  const served = withConnect
-    ? serve(todaysConnect, forgetLive)
-    : serve(forgetLive);
+  const connect = CONNECTS[which];
+  const served =
+    connect === undefined ? serve(forgetLive) : serve(connect, forgetLive);
   const layer = served.pipe(
     Layer.provideMerge(Layer.succeed(Machine, machine)),
     Layer.provideMerge(
@@ -90,8 +109,17 @@ test("one service per network a module describes, named for the worker", () => {
   ]);
 });
 
-test("today's connect refuses the description: said once, asked again every 10 minutes, serving meanwhile", async () => {
-  const { attempts, forgotten, lines } = await run(true, 20);
+test("connect takes the description at once, and nothing is said", async () => {
+  const { attempts, lines } = await run("today", 20);
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(
+    lines.filter((line) => line.includes("registration")),
+    []
+  );
+});
+
+test("a connect from before worker_steps refuses the description: said once, asked again every 10 minutes, serving meanwhile", async () => {
+  const { attempts, forgotten, lines } = await run("older", 20);
   assert.equal(attempts.length, 3);
   assert.deepEqual(JSON.parse(attempts[0] ?? "{}"), {
     auth: { kept: "on_machine", type: "worker_steps" },
@@ -106,7 +134,7 @@ test("today's connect refuses the description: said once, asked again every 10 m
 });
 
 test("connect not there yet: asked again every 5 seconds, said once", async () => {
-  const { attempts, lines } = await run(false, 1);
+  const { attempts, lines } = await run("none", 1);
   assert.equal(attempts.length, 13);
   assert.deepEqual(
     lines.filter((line) => line.includes("registration")),

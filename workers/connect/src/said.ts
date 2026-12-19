@@ -47,6 +47,7 @@ import { signInHerePhrases } from "./phrases/sign-in-here.ts";
 import { signInPhrases } from "./phrases/sign-in.ts";
 import { signedPhrases } from "./phrases/signed.ts";
 import { sitesPhrases } from "./phrases/sites.ts";
+import { stepsPhrases } from "./phrases/steps.ts";
 import { suiteReplacedPhrases } from "./phrases/suite-replaced.ts";
 import { testingPhrases } from "./phrases/testing.ts";
 import { tokenStorePhrases } from "./phrases/token-store.ts";
@@ -171,6 +172,7 @@ const PHRASES = {
   ...signInHerePhrases,
   ...signedPhrases,
   ...sitesPhrases,
+  ...stepsPhrases,
   ...webAccountsPhrases,
   ...webSessionCustodyPhrases,
   ...webSignInPhrases,

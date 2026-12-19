@@ -1,0 +1,246 @@
+// A worker that signs its accounts in itself, step by step, as connect/worker-steps describes:
+// a QR code first, a code typed on the phone instead when asked, a password asked once the code is
+// confirmed, or a tab of iii's browser. It knows nothing of connect beyond that contract, and it
+// keeps its sign-ins in memory, so a test can restart it (`restart`), take it away (`down`) and
+// read what connect asked of it. Served on connect's own stand-in engine beside the engine's lists
+// that say it runs.
+import { Deferred, Effect } from "effect";
+import type { Layer } from "effect";
+import { implement, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+
+import { browserSessions, functionsList, workersList } from "../src/callees.ts";
+import {
+  fromConnect,
+  StepUnavailable,
+  workerSteps,
+} from "../src/worker-steps.ts";
+
+export const WORKER = "chat-bridge";
+export const SERVICE = "chat-bridge-chat";
+export const NAME = "Chat";
+/** What the stand-in's QR code holds, and the code it shows: values no record may ever hold. */
+export const QR = "QR-PLANTED-5e2f9a1c7d40b";
+export const CODE = "PAIR-7Q3X-PL4N";
+/** A password a person types into an asked field: it too may reach no record. */
+export const PASSWORD = "pw-planted-91b0c3";
+/** Words of the stand-in's own failures, which connect must never repeat. */
+export const OWN_WORDS = "bridge-words-planted-2d8e";
+export const IDENTITY = { id: "chat:+41790000001", name: "+41 79 000 00 01" };
+
+const { cancel, forget, step } = workerSteps(WORKER);
+
+type Mode = "qr" | "browser";
+
+interface SignIn {
+  readonly account: string;
+  readonly service: string;
+  stage: "qr" | "phone" | "code" | "password" | "browser";
+}
+
+export interface StandIn {
+  /** What the first step shows. */
+  mode: Mode;
+  /** The person scanned the code, or confirmed it on their phone, or signed in in the tab. */
+  confirmed: boolean;
+  /** The worker answers every call as unavailable while this is set. */
+  down: boolean;
+  /** Whether the engine lists it as running and serving its steps. */
+  running: boolean;
+  /** The engine cannot list functions while this is set. */
+  listsDown: boolean;
+  /** A new sign-in's first step waits for this before it answers, when set. */
+  firstStepWaits: Deferred.Deferred<boolean> | undefined;
+  /** A step that only asks what is shown now waits for this before it answers, when set. */
+  pollWaits: Deferred.Deferred<boolean> | undefined;
+  /** Tabs iii's browser has open. */
+  readonly tabs: Set<string>;
+  /** A refusal the next step answers with, in the worker's words. */
+  refuseWith: string | undefined;
+  /** Who a finished sign-in is. */
+  identity: { readonly id: string; readonly name: string };
+  /** The words the worker labels its phone field and its other way with. */
+  words: { phone: string; instead: string };
+  readonly signIns: Map<string, SignIn>;
+  readonly asked: { readonly input?: Readonly<Record<string, string>> }[];
+  readonly cancelled: string[];
+  readonly forgotten: string[];
+  /** The worker restarts: it forgets every sign-in in progress. */
+  readonly restart: () => void;
+}
+
+export const standIn = (mode: Mode = "qr"): StandIn => {
+  const signIns = new Map<string, SignIn>();
+  return {
+    asked: [],
+    cancelled: [],
+    confirmed: false,
+    down: false,
+    forgotten: [],
+    mode,
+    refuseWith: undefined,
+    identity: IDENTITY,
+    words: { instead: "Use a code instead", phone: "Phone number" },
+    restart: () => {
+      signIns.clear();
+    },
+    running: true,
+    listsDown: false,
+    firstStepWaits: undefined,
+    pollWaits: undefined,
+    signIns,
+    tabs: new Set(),
+  };
+};
+
+const SOON = () => new Date(Date.now() + 60_000).toISOString();
+
+let made = 0;
+const nextId = () => {
+  made += 1;
+  return `si-${made}`;
+};
+
+const asked = (id: string, kind: "phone" | "password", label: string) => ({
+  ask: [{ kind, label, name: kind }],
+  sign_in_id: id,
+});
+
+/** What a sign-in at its stage shows: once confirmed, a QR code or a tab is done, a code asks on. */
+const shown = (world: StandIn, id: string, sign: SignIn) => {
+  if (world.confirmed && (sign.stage === "qr" || sign.stage === "browser")) {
+    world.signIns.delete(id);
+    return { done: world.identity };
+  }
+  if (world.confirmed && sign.stage === "code") {
+    sign.stage = "password";
+  }
+  if (sign.stage === "browser") {
+    return { browser: { tab: "tab-sign-in" }, sign_in_id: id };
+  }
+  if (sign.stage === "phone") {
+    return asked(id, "phone", world.words.phone);
+  }
+  if (sign.stage === "password") {
+    return asked(id, "password", "Two-step password");
+  }
+  if (sign.stage === "code") {
+    return {
+      code: CODE,
+      expires_at: SOON(),
+      link: "https://chat.example.com/link",
+      show: "code" as const,
+      sign_in_id: id,
+    };
+  }
+  return {
+    data: QR,
+    expires_at: SOON(),
+    instead: { input: { use: "code" }, label: world.words.instead },
+    show: "qr" as const,
+    sign_in_id: id,
+  };
+};
+
+const unavailable = () =>
+  Effect.fail(new StepUnavailable({ reason: `${OWN_WORDS} at ${QR}` }));
+
+/** The stand-in's steps, and the engine's lists that say whether it runs. */
+export const standInLayer = (
+  world: StandIn
+): Layer.Layer<never, never, IIIWorker> =>
+  serve(
+    implement(step, (input) =>
+      Effect.gen(function* stepping() {
+        yield* fromConnect;
+        world.asked.push(
+          input.input === undefined ? {} : { input: input.input }
+        );
+        if (
+          world.pollWaits !== undefined &&
+          input.sign_in_id !== undefined &&
+          input.input === undefined
+        ) {
+          yield* Deferred.await(world.pollWaits);
+        }
+        if (world.down) {
+          return yield* unavailable();
+        }
+        if (world.refuseWith !== undefined) {
+          return { refused: { why: world.refuseWith } };
+        }
+        if (input.sign_in_id === undefined) {
+          if (world.firstStepWaits !== undefined) {
+            yield* Deferred.await(world.firstStepWaits);
+          }
+          const id = nextId();
+          const sign: SignIn = {
+            account: input.account,
+            service: input.service,
+            stage: world.mode === "browser" ? "browser" : "qr",
+          };
+          if (sign.stage === "browser") {
+            world.tabs.add("tab-sign-in");
+          }
+          world.signIns.set(id, sign);
+          return shown(world, id, sign);
+        }
+        const sign = world.signIns.get(input.sign_in_id);
+        if (sign?.account !== input.account || sign.service !== input.service) {
+          return { refused: { why: "This sign-in ended; start again." } };
+        }
+        const given = input.input ?? {};
+        if (given.use === "code") {
+          sign.stage = "phone";
+        } else if (sign.stage === "phone" && given.phone !== undefined) {
+          sign.stage = "code";
+        } else if (sign.stage === "password" && given.password !== undefined) {
+          world.signIns.delete(input.sign_in_id);
+          return { done: world.identity };
+        }
+        return shown(world, input.sign_in_id, sign);
+      })
+    ),
+    implement(cancel, (input) =>
+      Effect.gen(function* cancelling() {
+        yield* fromConnect;
+        if (world.down) {
+          return yield* unavailable();
+        }
+        world.cancelled.push(input.sign_in_id);
+        return { cancelled: world.signIns.delete(input.sign_in_id) };
+      })
+    ),
+    implement(forget, (input) =>
+      Effect.gen(function* forgetting() {
+        yield* fromConnect;
+        if (world.down) {
+          return yield* unavailable();
+        }
+        world.forgotten.push(`${input.service}/${input.account}`);
+        return { forgotten: true };
+      })
+    ),
+    implement(functionsList, () =>
+      world.listsDown
+        ? Effect.die(new Error("the engine did not answer"))
+        : Effect.sync(() => ({
+            functions: world.running
+              ? [step, cancel, forget].map(({ id }) => ({
+                  function_id: id,
+                  worker_name: WORKER,
+                }))
+              : [],
+          }))
+    ),
+    implement(workersList, () =>
+      Effect.sync(() => ({
+        workers: world.running ? [{ name: WORKER, status: "connected" }] : [],
+      }))
+    ),
+    implement(browserSessions, () =>
+      Effect.sync(() => ({
+        sessions: [...world.tabs].map((tab) => ({ session_id: tab })),
+      }))
+    )
+  );

@@ -1,0 +1,396 @@
+// The rows of services whose own worker signs them in, as connect's page drives them (ui/src/
+// steps-state.ts) over an in-memory console: what a step shows is held only for this page and only
+// while it works, the page asks again by itself while something is shown, a step that was not
+// answered is never drawn as connected or gone, what a person types is handed over once and kept
+// by no atom, and Cancel and Remove do what they say once.
+import assert from "node:assert/strict";
+
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { test } from "vitest";
+
+import { stepsWorkersChanged } from "../src/contracts.ts";
+import type { StepShown } from "../src/contracts.ts";
+import {
+  answersOnce,
+  cancelOf,
+  driveOf,
+  forgetProblems,
+  forgetStepAccount,
+  PAGE,
+  phases,
+  stepRows,
+} from "../ui/src/steps-state.ts";
+import type { Drive } from "../ui/src/steps-state.ts";
+import { IDLE } from "../ui/src/steps.ts";
+
+const SERVICE = "chat-bridge-chat";
+const QR = "QR-PLANTED-page-41b7";
+const SOON = "2099-01-01T00:00:00Z";
+
+const qr: StepShown = {
+  account: "main",
+  data: QR,
+  expires_at: SOON,
+  instead: { input: { use: "code" }, label: "Use a code instead" },
+  show: "qr",
+  sign_in_id: "si-1",
+};
+
+const steps = (...answers: (StepShown | Error)[]) => {
+  const queue = [...answers];
+  return fakeConsole((functionId) => {
+    if (functionId === "connect::steps::step") {
+      const next = queue.shift();
+      if (next === undefined) {
+        throw new Error("asked once too often");
+      }
+      if (next instanceof Error) {
+        throw next;
+      }
+      return next;
+    }
+    if (functionId === "connect::steps::cancel") {
+      return { cancelled: true };
+    }
+    if (functionId === "connect::steps::forget") {
+      return { removed: false, why: "Chat did not answer." };
+    }
+    if (functionId === "connect::steps::list") {
+      return { services: [] };
+    }
+    throw new Error(`not connect's: ${functionId}`);
+  });
+};
+
+const asked = (console: ReturnType<typeof steps>, functionId: string) =>
+  console.calls.flatMap((each) =>
+    each.functionId === functionId ? [each.payload] : []
+  );
+
+/** Sets a row's drive and waits until it needs the person again. */
+const drive = async (registry: AtomRegistry.AtomRegistry, given: Drive) => {
+  registry.set(driveOf(SERVICE), given);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, driveOf(SERVICE), {
+      suspendOnWaiting: true,
+    })
+  );
+};
+
+const phaseIn = (registry: AtomRegistry.AtomRegistry) =>
+  registry.get(phases)[SERVICE] ?? IDLE;
+
+test("a QR code is held for this page while it is shown; the page asks again by itself until done", async () => {
+  const console = steps(qr, {
+    account: "main",
+    done: { name: "+41 79 000 00 01" },
+  });
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { kind: "start" });
+  // Done after asking again on its own: nothing of the code is left on the page.
+  assert.deepEqual(phaseIn(registry), IDLE);
+  assert.deepEqual(asked(console, "connect::steps::step"), [
+    { page: PAGE, service: SERVICE },
+    { page: PAGE, service: SERVICE, sign_in_id: "si-1" },
+  ]);
+  assert.equal(JSON.stringify(registry.get(phases)).includes(QR), false);
+});
+
+test("a step that was not answered is drawn as away, never as connected or gone; Try again goes on with the same sign-in", async () => {
+  const ask: StepShown = {
+    account: "main",
+    ask: [{ kind: "phone", label: "Phone number", name: "phone" }],
+    sign_in_id: "si-1",
+  };
+  const console = steps(ask, new Error("engine away"), ask);
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { kind: "start" });
+  assert.equal(phaseIn(registry).kind, "ask");
+  await drive(registry, {
+    answers: answersOnce({ phone: "+41795550199" }),
+    kind: "answer",
+  });
+  const away = phaseIn(registry);
+  assert.ok(away.kind === "away" && away.signInId === "si-1");
+  await drive(registry, { kind: "retry" });
+  assert.deepEqual(asked(console, "connect::steps::step").at(-1), {
+    page: PAGE,
+    service: SERVICE,
+    sign_in_id: "si-1",
+  });
+  assert.equal(phaseIn(registry).kind, "ask");
+});
+
+test("answers are handed over once: the holder is empty after, and no atom keeps them", async () => {
+  const ask: StepShown = {
+    account: "main",
+    ask: [{ kind: "password", label: "Password", name: "password" }],
+    sign_in_id: "si-2",
+  };
+  const console = steps(ask, { account: "main", done: { name: "me" } });
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { kind: "start" });
+  const holder = answersOnce({ password: "pw-planted-page-7c" });
+  await drive(registry, { answers: holder, kind: "answer" });
+  assert.equal(holder.values, undefined);
+  assert.deepEqual(asked(console, "connect::steps::step").at(-1), {
+    input: { password: "pw-planted-page-7c" },
+    page: PAGE,
+    service: SERVICE,
+    sign_in_id: "si-2",
+  });
+  assert.equal(
+    JSON.stringify(registry.get(phases)).includes("pw-planted"),
+    false
+  );
+});
+
+test("answers are not sent while the console is not connected, and the person is told", async () => {
+  const ask: StepShown = {
+    account: "main",
+    ask: [{ kind: "password", label: "Password", name: "password" }],
+    sign_in_id: "si-3",
+  };
+  const console = steps(ask);
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { kind: "start" });
+  console.connection("reconnecting");
+  const holder = answersOnce({ password: "pw-planted-late" });
+  await drive(registry, { answers: holder, kind: "answer" });
+  assert.equal(holder.values, undefined);
+  assert.equal(asked(console, "connect::steps::step").length, 1);
+  assert.equal(phaseIn(registry).kind, "away");
+});
+
+test("another page's sign-in is a refusal; Start here instead asks to take it over", async () => {
+  const console = steps(
+    { elsewhere: { why: "Chat is being signed in on another page." } },
+    {
+      account: "main",
+      code: "AB12",
+      expires_at: SOON,
+      show: "code",
+      sign_in_id: "si-5",
+    }
+  );
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { kind: "start" });
+  assert.deepEqual(phaseIn(registry), {
+    kind: "elsewhere",
+    why: "Chat is being signed in on another page.",
+  });
+  assert.deepEqual(asked(console, "connect::steps::step"), [
+    { page: PAGE, service: SERVICE },
+  ]);
+  registry.set(driveOf(SERVICE), { kind: "start", replace: true });
+  // The code it then shows is asked for again until Cancel: stop it here.
+  registry.set(cancelOf(SERVICE), null);
+  assert.deepEqual(asked(console, "connect::steps::step")[1], {
+    page: PAGE,
+    replace: true,
+    service: SERVICE,
+  });
+});
+
+test("Cancel stops the asking, tells connect once, and leaves the row idle; a second Cancel tells nobody", async () => {
+  const ask: StepShown = {
+    account: "main",
+    ask: [{ kind: "phone", label: "Phone number", name: "phone" }],
+    sign_in_id: "si-4",
+  };
+  const console = steps(ask);
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { kind: "start" });
+  const cancel = async () => {
+    registry.set(cancelOf(SERVICE), null);
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, cancelOf(SERVICE), {
+        suspendOnWaiting: true,
+      })
+    );
+  };
+  await cancel();
+  await cancel();
+  assert.deepEqual(asked(console, "connect::steps::cancel"), [
+    { page: PAGE, service: SERVICE, sign_in_id: "si-4" },
+  ]);
+  assert.deepEqual(phaseIn(registry), IDLE);
+});
+
+test("Remove that its worker could not do keeps the account and says why; anyway is asked for by name", async () => {
+  const console = steps();
+  const registry = console.registry();
+  registry.mount(forgetProblems);
+  registry.set(forgetStepAccount, { account: "main", service: SERVICE });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, forgetStepAccount, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.deepEqual(registry.get(forgetProblems), {
+    [`${SERVICE}/main`]: "Chat did not answer.",
+  });
+  registry.set(forgetStepAccount, {
+    account: "main",
+    anyway: true,
+    service: SERVICE,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, forgetStepAccount, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.deepEqual(asked(console, "connect::steps::forget").at(-1), {
+    account: "main",
+    anyway: true,
+    service: SERVICE,
+  });
+});
+
+test("an account event settles a row that only said another page had it; this page's own sign-in goes on", async () => {
+  const console = steps({
+    elsewhere: { why: "Chat is being signed in on another page." },
+  });
+  const registry = console.registry();
+  registry.mount(phases);
+  registry.mount(stepRows);
+  await drive(registry, { kind: "start" });
+  assert.equal(phaseIn(registry).kind, "elsewhere");
+  await console.fire("connect::accounts::on-changed", {
+    account: "main",
+    at: "2026-12-19T00:00:00.000Z",
+    message: "Chat is connected.",
+    service: SERVICE,
+    status: "connected",
+  });
+  assert.deepEqual(phaseIn(registry), IDLE);
+});
+
+test("an answer that nothing was decided keeps the sign-in it asked about, so Try again goes on with it", async () => {
+  const console = steps(qr, {
+    unavailable: { why: "Chat did not answer, so nothing changed. Try again." },
+  });
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { kind: "start" });
+  const away = phaseIn(registry);
+  assert.ok(away.kind === "away", JSON.stringify(away));
+  assert.equal(away.signInId, "si-1");
+  assert.equal(away.account, "main");
+});
+
+test("Cancel while the first step is on its way asks connect to stop this page's sign-in, which has no id yet", async () => {
+  // The first step stays on its way for the whole test.
+  const never = Effect.runSync(Deferred.make<StepShown>());
+  const console = fakeConsole(async (functionId) => {
+    if (functionId === "connect::steps::step") {
+      return await Effect.runPromise(Deferred.await(never));
+    }
+    return functionId === "connect::steps::cancel"
+      ? { cancelled: true }
+      : { services: [] };
+  });
+  const registry = console.registry();
+  registry.mount(phases);
+  registry.set(driveOf(SERVICE), { kind: "start" });
+  assert.equal(phaseIn(registry).kind, "asking");
+  registry.set(cancelOf(SERVICE), null);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, cancelOf(SERVICE), {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.deepEqual(
+    console.calls.flatMap((each) =>
+      each.functionId === "connect::steps::cancel" ? [each.payload] : []
+    ),
+    [{ page: PAGE, service: SERVICE }]
+  );
+  assert.deepEqual(phaseIn(registry), IDLE);
+});
+
+test("Start here instead asks again for the account this page asked to sign in again", async () => {
+  const console = steps(
+    { elsewhere: { why: "Chat is being signed in on another page." } },
+    { account: "work", done: { name: "me" } }
+  );
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { account: "work", kind: "start" });
+  const phase = phaseIn(registry);
+  assert.ok(phase.kind === "elsewhere" && phase.account === "work");
+  await drive(registry, {
+    account: phase.account,
+    kind: "start",
+    replace: true,
+  });
+  assert.deepEqual(asked(console, "connect::steps::step").at(-1), {
+    account: "work",
+    page: PAGE,
+    replace: true,
+    service: SERVICE,
+  });
+});
+
+test("a row whose worker went stops offering a sign-in as soon as the engine says so, or a step finds it gone", async () => {
+  let ready = true;
+  const console = fakeConsole((functionId) => {
+    if (functionId === "connect::steps::list") {
+      return {
+        services: [
+          {
+            accounts: [
+              {
+                account: "main",
+                name: "+41 79 000 00 01",
+                status: "connected",
+              },
+            ],
+            id: SERVICE,
+            name: "Chat",
+            ready,
+          },
+        ],
+      };
+    }
+    if (functionId === "connect::steps::step") {
+      return {
+        unavailable: {
+          why: "Chat cannot sign in right now: it is not running here. Try again once it is.",
+        },
+      };
+    }
+    throw new Error(`not connect's: ${functionId}`);
+  });
+  const registry = console.registry();
+  registry.mount(stepRows);
+  const readyNow = async () => {
+    const rows = await Effect.runPromise(
+      AtomRegistry.getResult(registry, stepRows, { suspendOnWaiting: true })
+    );
+    return rows.services[0]?.ready;
+  };
+  assert.equal(await readyNow(), true);
+  // The worker goes: the engine says so, and the row reads again.
+  ready = false;
+  await console.fire(stepsWorkersChanged.id, {});
+  assert.equal(await readyNow(), false);
+  // A page that missed it learns it from the step it asked for.
+  ready = true;
+  await readyNow();
+  ready = false;
+  const lists = asked(console, "connect::steps::list").length;
+  registry.mount(phases);
+  await drive(registry, { kind: "start" });
+  assert.ok(asked(console, "connect::steps::list").length > lists);
+  assert.equal(await readyNow(), false);
+});

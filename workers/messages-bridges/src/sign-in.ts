@@ -132,7 +132,10 @@ const begin = (id: string, sign: SignIn, bridge: Bridge, code: boolean) =>
     sign.bridge = bridge;
     sign.codes = 0;
     const network = networkOf(bridge.network);
-    const flow = network.flow(yield* flowsOf(bridge), { code });
+    const flows = yield* flowsOf(bridge);
+    const flow = network.flow(flows, { code });
+    sign.offersCode =
+      !code && network.flow(flows, { code: true }) !== undefined;
     if (flow === undefined) {
       return yield* end(
         id,
@@ -155,11 +158,17 @@ const waitFor = (id: string, sign: SignIn, bridge: Bridge, current: Step) =>
         submitStep(bridge, { user, where }, current, {}, WAIT_SECONDS)
       );
     }
-    const ended = yield* Fiber.await(sign.waiting).pipe(
+    const awaited = sign.waiting;
+    const ended = yield* Fiber.await(awaited).pipe(
       Effect.timeoutOption(`${stepWaitSeconds} seconds`)
     );
     if (Option.isNone(ended)) {
       return sign.shown ?? (yield* end(id, sign, ENDED));
+    }
+    if (sign.waiting !== awaited) {
+      // Another step of this sign-in stopped the wait to go on another way (a code in place of
+      // the QR): the sign-in is that step's now, and this one answers what was shown.
+      return sign.shown ?? refused(ENDED);
     }
     sign.waiting = undefined;
     if (Exit.isSuccess(ended.value)) {
@@ -247,9 +256,11 @@ export const stepLive = implement(step, (input) =>
     const current = sign.step;
     if (wantsCode || current === undefined) {
       // A code in place of the QR: the QR's login stops, and one by phone number starts.
-      if (sign.waiting !== undefined) {
-        yield* Fiber.interrupt(sign.waiting);
-        sign.waiting = undefined;
+      // Let go of the wait before stopping it, so a step still waiting on it sees it was let go.
+      const { waiting } = sign;
+      sign.waiting = undefined;
+      if (waiting !== undefined) {
+        yield* Fiber.interrupt(waiting);
       }
       if (current !== undefined) {
         yield* stopProcess(bridge, current.login_id);

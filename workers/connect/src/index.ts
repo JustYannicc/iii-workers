@@ -37,6 +37,7 @@ import {
   deliverPage,
   pickPage,
   startPage,
+  stepsWorkersChanged,
   webAccountChanged,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
@@ -100,6 +101,14 @@ import {
 } from "./sign-in-here.ts";
 import { signInsLive } from "./sign-in.ts";
 import { rolesLive } from "./signed.ts";
+import {
+  stepsCancelLive,
+  stepsForgetLive,
+  stepsListLive,
+  stepsWorkersChangedLive,
+} from "./steps-manage.ts";
+import { stepSignInsLayer } from "./steps-sign-ins.ts";
+import { stepsStepLive } from "./steps.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import {
   syncWebSessions,
@@ -226,7 +235,12 @@ const functions = serve(
   pickPageLive,
   deliverPageLive,
   deliverAllowPageLive,
-  markerPageLive
+  markerPageLive,
+  stepsListLive,
+  stepsStepLive,
+  stepsCancelLive,
+  stepsForgetLive,
+  stepsWorkersChangedLive
 );
 
 const route = (path: string, method = "GET") => ({
@@ -290,6 +304,17 @@ const observers = Layer.effectDiscard(
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );
+    // A worker connected or went: the page reads its rows of sign-ins workers drive again. Waits
+    // on a fiber of its own, as the engine answers it when it can.
+    yield* observe(
+      { function_id: "engine::on-workers-changed" },
+      stepsWorkersChanged
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("the engine's worker changes are not observed", cause)
+      ),
+      Effect.forkScoped
+    );
     // Every ten minutes; which accounts are due is the check_every_hours setting.
     yield* observe(
       { args: { expression: "0 */10 * * * *" }, function_id: "cron::on-tick" },
@@ -336,7 +361,13 @@ const services = amazonSignInsLive.pipe(
   Layer.provideMerge(amazonLayer(amazonApiOf)),
   Layer.provideMerge(oauthLive),
   Layer.provideMerge(
-    Layer.mergeAll(engineTokenStore, announce, publicUrl, operatorLayer())
+    Layer.mergeAll(
+      engineTokenStore,
+      announce,
+      publicUrl,
+      operatorLayer(),
+      stepSignInsLayer
+    )
   ),
   Layer.provideMerge(settings.layer),
   Layer.provideMerge(FetchHttpClient.layer)

@@ -90,6 +90,9 @@ import {
   waitState,
 } from "./state.ts";
 import type { InputGiven, SignInStart } from "./state.ts";
+import { StepRowView, useStepRows } from "./step-rows.tsx";
+import { stepsUnder } from "./steps.ts";
+import type { StepRow } from "./steps.ts";
 import { SuiteView } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
@@ -154,10 +157,15 @@ const EMPTY_TAB: Readonly<Record<Tab, string>> = {
 /** The services, by sign-in, under the kit's Integrations tabs. */
 const Services = ({
   suites,
+  steps,
   render,
+  renderStep,
 }: {
   suites: readonly SuiteRow[];
+  /** The services whose own worker signs them in, drawn beside the suites. */
+  steps: readonly StepRow[];
   render: (suite: SuiteRow) => ReactNode;
+  renderStep: (row: StepRow) => ReactNode;
 }) => {
   const [tab, setTab] = useState<Tab>("all");
   const under = useMemo(
@@ -169,8 +177,18 @@ const Services = ({
     }),
     [suites]
   );
-  const connected = under.connected.length;
-  const attention = under.attention.length;
+  const stepsIn = useMemo(
+    (): Readonly<Record<Tab, readonly StepRow[]>> => ({
+      all: stepsUnder(steps, "all"),
+      attention: stepsUnder(steps, "attention"),
+      available: stepsUnder(steps, "available"),
+      connected: stepsUnder(steps, "connected"),
+    }),
+    [steps]
+  );
+  const countOf = (each: Tab) => under[each].length + stepsIn[each].length;
+  const connected = countOf("connected");
+  const attention = countOf("attention");
   return (
     <Card>
       <CardHeader>
@@ -178,7 +196,7 @@ const Services = ({
           <h2>Services</h2>
         </CardTitle>
         <CardDescription>
-          {connected} of {suites.length} connected
+          {connected} of {suites.length + steps.length} connected
           {attention > 0 &&
             `, ${attention} ${attention === 1 ? "needs" : "need"} attention`}
           .
@@ -196,7 +214,7 @@ const Services = ({
         >
           <TabsList className="max-w-full justify-start overflow-x-auto">
             {TABS.map((each) => {
-              const count = under[each.value].length;
+              const count = countOf(each.value);
               return (
                 <TabsTrigger key={each.value} value={each.value}>
                   {each.label}
@@ -213,14 +231,16 @@ const Services = ({
           </TabsList>
           {TABS.map((each) => {
             const listed = under[each.value];
+            const stepRows = stepsIn[each.value];
             return (
               <TabsContent className="mt-2" key={each.value} value={each.value}>
-                {listed.length === 0 ? (
+                {listed.length + stepRows.length === 0 ? (
                   <p className="text-muted-foreground border-t py-8 text-center text-sm">
                     {EMPTY_TAB[each.value]}
                   </p>
                 ) : (
                   <ul className="flex flex-col divide-y border-t">
+                    {stepRows.map(renderStep)}
                     {listed.map(render)}
                   </ul>
                 )}
@@ -236,6 +256,8 @@ const Services = ({
 const Body = ({
   data,
   error,
+  steps,
+  panels,
   refresh,
   waiting,
   problems,
@@ -250,6 +272,9 @@ const Body = ({
 }: {
   data: Snapshot | null;
   error: string | null;
+  /** The services whose own worker signs them in, and why their last read failed. */
+  steps: { readonly rows: readonly StepRow[]; readonly error: string | null };
+  panels: Panels | undefined;
   refresh: () => void;
   waiting: readonly Waiting[];
   problems: Readonly<Record<string, string>>;
@@ -300,7 +325,7 @@ const Body = ({
       </Card>
     );
   }
-  if (suites.length === 0) {
+  if (suites.length === 0 && steps.rows.length === 0) {
     return (
       <Card>
         <BlockMessage
@@ -332,7 +357,18 @@ const Body = ({
           tone="warning"
         />
       )}
+      {steps.error !== null && (
+        <Notice
+          detail="Accounts signed in on this machine may be missing below until it reads again."
+          headline={steps.error}
+          tone="warning"
+        />
+      )}
       <Services
+        renderStep={(row) => (
+          <StepRowView key={row.id} panels={panels} row={row} />
+        )}
+        steps={steps.rows}
         render={(suite) => {
           const wait = waiting.find((each) => each.suite === suite.id);
           return (
@@ -374,6 +410,7 @@ export const AccountsPage = ({
   secretField?: SecretField;
 }) => {
   const { data, error } = useAtomValue(shown);
+  const steps = useStepRows();
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
   const { pane, rootRef } = usePane();
   // Every installed worker and what it needs, shown once read; a failed read shows nothing of it.
@@ -573,6 +610,8 @@ export const AccountsPage = ({
                 <Body
                   clickedHere={clickedHere}
                   data={data}
+                  panels={panels}
+                  steps={steps}
                   fallen={fallen}
                   error={error}
                   give={give}

@@ -4,9 +4,9 @@
 // sessions kept on this machine. Each id is `messages-bridges-<network>`: an id connect has not
 // seen goes to the first worker that registers it, and this worker's name and a dash is the form
 // connect gives a worker named for it; each is a suite of its own.
-// Connect does not take this registration yet: it answers the description as invalid input. The
-// worker goes on serving everything else, says so once per change of what connect answers, and
-// asks again now and then, so a connect that takes it later registers it without a restart.
+// A connect from before `worker_steps` answers the description as invalid input. The worker goes
+// on serving everything else, says so once per change of what connect answers, and asks again now
+// and then, so a connect that takes it later registers it without a restart.
 import { ServiceRejected } from "connect/contracts";
 import { Duration, Effect, Layer, Schema } from "effect";
 import { call, defineFunction, sayOnChange } from "iii-effect";
@@ -15,8 +15,9 @@ import { Machine } from "./machine.ts";
 import { networkOf, serviceIdOf } from "./networks/index.ts";
 
 /**
- * Connect's `connect::services::register`, with the description this worker gives: the contract
- * connect's worker-steps.ts describes, which connect's own schema does not take yet.
+ * Connect's `connect::services::register`, with the description this worker gives: its id, its
+ * name and `auth: { type: "worker_steps", kept: "on_machine" }`, and nothing else, as connect asks
+ * of a service whose worker signs it in.
  */
 export const register = defineFunction({
   description:

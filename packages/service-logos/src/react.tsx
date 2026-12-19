@@ -15,16 +15,19 @@ const MONOGRAM_FONT = [13, 11, 8.5] as const;
  */
 export interface ServiceLogoProps {
   readonly service: string;
+  /** The name it registered under: titles, and lends a monogram its letters, for an id not known here. */
+  readonly name?: string;
   readonly size?: number;
   readonly decorative?: boolean;
 }
 
 export const ServiceLogo = ({
   decorative = false,
+  name,
   service,
   size = 24,
 }: ServiceLogoProps) => {
-  const logo = logoOf(service);
+  const logo = logoOf(service, name);
   const named = decorative ? { "aria-hidden": true } : { role: "img" };
   const title = decorative ? null : <title>{logo.title}</title>;
   if (logo.kind === "icon") {

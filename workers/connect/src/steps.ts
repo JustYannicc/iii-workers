@@ -1,0 +1,255 @@
+// connect::steps::step: connect's page drives a sign-in its worker runs, one step per call. Connect
+// holds which page started the service's sign-in and the worker's id for it, calls the worker's own
+// `<worker>::sign-in::step` (connect/worker-steps) and hands its answer to that page alone. What a
+// step shows (a QR code, a code) and what a person types pass through this one call and are never
+// kept, logged, raised or put in a failure: the wide event says only which service, which account
+// and what kind of step, and a failure of the worker's is said in connect's words, never its own.
+import { Effect, Option } from "effect";
+import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+
+import { browserSessions } from "./callees.ts";
+import { stepsStep, UnknownService } from "./contracts.ts";
+import type { StepShown } from "./contracts.ts";
+import { say } from "./said.ts";
+import { finished } from "./steps-done.ts";
+import {
+  accountsOfStep,
+  findStepService,
+  freeLabel,
+  saidOf,
+  servingSteps,
+} from "./steps-records.ts";
+import type { ServicePhrase, StepService } from "./steps-records.ts";
+import { StepSignIns } from "./steps-sign-ins.ts";
+import type { Held } from "./steps-sign-ins.ts";
+import { fieldsShown, insteadShown, refusalWords } from "./steps-words.ts";
+import { workerSteps } from "./worker-steps.ts";
+import type { StepAnswer } from "./worker-steps.ts";
+
+/** A writable copy of a read-only shape, filled one field at a time. */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** How long one step may take: a worker may wait at its network for what a shown code leads to. */
+export const STEP_TIMEOUT = "60 seconds";
+
+const why = (phrase: ServicePhrase, service: StepService) =>
+  saidOf(phrase, service).text;
+
+/** The page asking: the engine's name for its connection, and the id it made when it loaded. */
+export const ownerOf = (page: string) =>
+  Effect.gen(function* owner() {
+    const invocation = yield* CurrentInvocation;
+    return `${invocation?.caller?.worker ?? "unnamed"}|${page}`;
+  });
+
+/** Tells the worker a sign-in stopped; it forgets one nobody finishes anyway. */
+const cancelId = (service: StepService, account: string, signInId: string) =>
+  call(workerSteps(service.worker).cancel, {
+    account,
+    service: service.id,
+    sign_in_id: signInId,
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning("a stopped sign-in was not cancelled at its worker")
+    ),
+    // Swallowed on purpose: the worker drops a sign-in nobody finishes when it runs out.
+    Effect.ignore
+  );
+
+/**
+ * Tells the worker a held sign-in stopped. One whose first step has not answered yet has no id to
+ * name: the step that answers later finds it no longer held and stops what it started.
+ */
+export const cancelAtWorker = (service: StepService, held: Held) =>
+  held.signInId === undefined || held.account === undefined
+    ? Effect.void
+    : cancelId(service, held.account, held.signInId);
+
+/** Whether iii's browser has the tab a step names open now; none when the browser did not say. */
+const tabIsOpen = (tab: string) =>
+  call(browserSessions, {}).pipe(
+    Effect.map(({ sessions }) =>
+      Option.some(sessions.some((session) => session.session_id === tab))
+    ),
+    Effect.catch(() => Effect.succeed(Option.none<boolean>()))
+  );
+
+/** What the worker's answer comes to on the page, holding on to the sign-in while it goes on. */
+const shownFor = (
+  service: StepService,
+  held: Held,
+  account: string,
+  answer: typeof StepAnswer.Type,
+  /** Which of the sign-in's steps this answers. */
+  mine: number
+) =>
+  Effect.gen(function* shown() {
+    const signIns = yield* StepSignIns;
+    const log = yield* EvlogLogger;
+    if (held.asked !== mine && !("done" in answer)) {
+      // A later step was asked meanwhile (another way picked while this one waited): this answer
+      // moves nothing, and the page that asked has moved on.
+      log.set({ connect: { step: "overtaken" } });
+      return { ended: { why: say("steps.ended").text } };
+    }
+    if ("done" in answer) {
+      yield* signIns.release(held);
+      log.set({ connect: { step: "done" } });
+      return yield* finished(service, account, answer.done);
+    }
+    if ("refused" in answer) {
+      yield* signIns.release(held);
+      log.set({ connect: { step: "refused" } });
+      return { refused: { why: refusalWords(answer.refused.why, service) } };
+    }
+    const still = yield* signIns.isHeld(held);
+    if (
+      !still ||
+      (held.signInId !== undefined && held.signInId !== answer.sign_in_id)
+    ) {
+      // Stopped or taken over while the worker answered, or an answer for another sign-in than
+      // the one held: what the worker has going stops, and this one is over.
+      yield* signIns.release(held);
+      yield* cancelAtWorker(service, held);
+      if (answer.sign_in_id !== held.signInId) {
+        yield* cancelId(service, account, answer.sign_in_id);
+      }
+      log.set({ connect: { step: still ? "mismatched" : "let-go" } });
+      return { ended: { why: say("steps.ended").text } };
+    }
+    held.signInId = answer.sign_in_id;
+    if ("browser" in answer) {
+      log.set({ connect: { step: "browser" } });
+      const open = yield* tabIsOpen(answer.browser.tab);
+      if (Option.isNone(open)) {
+        return { unavailable: { why: why("steps.not-answering", service) } };
+      }
+      if (!open.value) {
+        yield* signIns.release(held);
+        yield* cancelAtWorker(service, held);
+        return { ended: { why: say("steps.tab-gone").text } };
+      }
+      return { account, ...answer };
+    }
+    if ("ask" in answer) {
+      log.set({ connect: { asked: answer.ask.length, step: "ask" } });
+      return {
+        account,
+        ask: fieldsShown(answer.ask, service),
+        sign_in_id: answer.sign_in_id,
+      };
+    }
+    log.set({ connect: { step: answer.show } });
+    if (answer.show === "qr") {
+      const { instead, ...qr } = answer;
+      return instead === undefined
+        ? { ...qr, account }
+        : { ...qr, account, instead: insteadShown(instead, service) };
+    }
+    // A code's link is never drawn: nothing a step shows travels in an address.
+    const { instead, link: _link, ...code } = answer;
+    return instead === undefined
+      ? { ...code, account }
+      : { ...code, account, instead: insteadShown(instead, service) };
+  });
+
+/** Calls the worker's step for a held sign-in and says what it answered, in connect's words when it failed. */
+const advance = (
+  service: StepService,
+  held: Held,
+  account: string,
+  input: Readonly<Record<string, string>> | undefined
+) =>
+  Effect.gen(function* advancing() {
+    const signIns = yield* StepSignIns;
+    const serving = yield* servingSteps;
+    const unavailable = (phrase: ServicePhrase) =>
+      Effect.gen(function* notNow() {
+        // A sign-in that never started has nothing to go back to.
+        if (held.signInId === undefined) {
+          yield* signIns.release(held);
+        }
+        return { unavailable: { why: why(phrase, service) } };
+      });
+    const ready = serving(service.worker);
+    if (ready === undefined) {
+      return yield* unavailable("steps.not-answering");
+    }
+    if (!ready) {
+      return yield* unavailable("steps.not-running");
+    }
+    const { step } = workerSteps(service.worker);
+    const payload: Mutable<typeof step.input.Type> = {
+      account,
+      service: service.id,
+    };
+    if (held.signInId !== undefined) {
+      payload.sign_in_id = held.signInId;
+    }
+    if (input !== undefined) {
+      payload.input = input;
+    }
+    held.asked += 1;
+    const mine = held.asked;
+    const asked = yield* call(step, payload, { timeout: STEP_TIMEOUT }).pipe(
+      Effect.option
+    );
+    if (Option.isNone(asked)) {
+      return yield* unavailable("steps.not-answering");
+    }
+    return yield* shownFor(service, held, account, asked.value, mine);
+  });
+
+export const stepsStepLive = implement(stepsStep, (input) =>
+  Effect.gen(function* stepping() {
+    const log = yield* EvlogLogger;
+    const found = yield* findStepService(input.service);
+    if (Option.isNone(found)) {
+      return yield* new UnknownService({ known: [], service: input.service });
+    }
+    const service = found.value;
+    const signIns = yield* StepSignIns;
+    const owner = yield* ownerOf(input.page);
+    const held = yield* signIns.get(service.id);
+    log.set({
+      connect: {
+        answers: Object.keys(input.input ?? {}).length,
+        service: service.id,
+        starts: input.sign_in_id === undefined,
+      },
+    });
+    if (input.sign_in_id !== undefined) {
+      if (held?.signInId !== input.sign_in_id || held.account === undefined) {
+        return { ended: { why: say("steps.ended").text } };
+      }
+      if (held.owner !== owner) {
+        return { ended: { why: say("steps.ended-elsewhere").text } };
+      }
+      return yield* advance(service, held, held.account, input.input);
+    }
+    if (held !== undefined && held.owner !== owner && input.replace !== true) {
+      return { elsewhere: { why: why("steps.elsewhere", service) } };
+    }
+    const fresh = yield* signIns.hold({
+      owner,
+      service: service.id,
+      worker: service.worker,
+    });
+    if (held !== undefined) {
+      yield* cancelAtWorker(service, held);
+    }
+    const taken = new Set(
+      (yield* accountsOfStep(service.id)).map((record) => record.account)
+    );
+    const account = input.account ?? freeLabel(taken);
+    fresh.account = account;
+    log.set({ connect: { account } });
+    const shown: StepShown = yield* advance(
+      service,
+      fresh,
+      account,
+      input.input
+    );
+    return shown;
+  })
+);

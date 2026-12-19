@@ -36,6 +36,8 @@ export interface SignIn {
   >;
   shown: Answer | undefined;
   codes: number;
+  /** Whether the network signs in with a code typed on the phone too, offered beside a QR code. */
+  offersCode?: boolean;
   waiting: Fiber.Fiber<Step, Failed> | undefined;
 }
 
@@ -66,6 +68,12 @@ const KINDS = new Map<string, AskKind>([
   ["token", "password"],
 ]);
 
+/** The way to a code typed on the phone, offered beside a QR code: the next step takes `use: code`. */
+const CODE_INSTEAD = {
+  input: { use: "code" },
+  label: "Use a code instead",
+} as const;
+
 const expiry = (seconds: number) =>
   new Date(Date.now() + seconds * 1000).toISOString();
 
@@ -80,12 +88,14 @@ const display = (
   if (kind === "qr" && data !== "") {
     sign.codes += 1;
     const lasts = sign.codes === 1 ? network.lasts.first : network.lasts.next;
-    sign.shown = {
+    const qr: Extract<Answer, { show: "qr" }> = {
       data,
       expires_at: expiry(lasts),
       show: "qr",
       sign_in_id: id,
     };
+    sign.shown =
+      sign.offersCode === true ? { ...qr, instead: CODE_INSTEAD } : qr;
     return { answer: sign.shown };
   }
   if (kind === "code" && data !== "") {

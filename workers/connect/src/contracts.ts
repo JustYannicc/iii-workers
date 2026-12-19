@@ -15,6 +15,20 @@ import {
   SignInRequired,
   slug,
 } from "./service-contract.ts";
+import {
+  Answers,
+  AskedField,
+  ExpiresAt,
+  Instead,
+  MOST_ASKED,
+  MOST_CODE,
+  MOST_QR,
+  MOST_TEXT,
+  MOST_WHY,
+  SignInId,
+  TabId,
+  Text,
+} from "./step-shapes.ts";
 
 export {
   AccountLabel,
@@ -858,6 +872,36 @@ export const Service = Schema.Struct({
   ),
 });
 export type Service = typeof Service.Type;
+
+/**
+ * A sign-in its own worker drives step by step (`connect/worker-steps`), for a network connect
+ * cannot reach itself, such as a chat bridge on the machine. The session stays where the worker
+ * keeps it; connect keeps the account's name, identity and state, and nothing else. The steps are
+ * always the registering worker's own (`<worker>::sign-in::step`, `::cancel`, `::forget`).
+ */
+export const WorkerStepsAuth = Schema.Struct({
+  kept: Schema.Literal("on_machine").annotate({
+    description:
+      "Where the session is kept: on the machine the worker runs on, never in connect.",
+  }),
+  type: Schema.Literal("worker_steps"),
+});
+
+/**
+ * What a worker registers: a service as Service describes it, or one whose sign-in its own steps
+ * drive, which names only its id, its name and that auth, and no API, secret or address.
+ */
+export const ServiceDescription = Schema.Struct({
+  ...Service.fields,
+  api: Schema.optionalKey(
+    Service.fields.api.annotate({
+      description:
+        "Where the service's API lives. Required for every sign-in but worker_steps, which takes none.",
+    })
+  ),
+  auth: Schema.Union([...Service.fields.auth.members, WorkerStepsAuth]),
+});
+export type ServiceDescription = typeof ServiceDescription.Type;
 /** A service people sign in to, as against one that takes a key. */
 export type OAuthService = Service & { readonly auth: typeof OAuth2.Type };
 export const isOAuth = (service: Service): service is OAuthService =>
@@ -1087,12 +1131,12 @@ const AccountRef = Schema.Struct({
 
 export const registerService = defineFunction({
   description:
-    "Registers or updates a service: how people sign in to it and where its API lives. Service workers call it when they start. Not for agents.",
+    "Registers or updates a service: how people sign in to it and where its API lives, or, with auth.type worker_steps, that the registering worker signs its accounts in itself, step by step, and keeps their sessions. Service workers call it when they start. Not for agents.",
   error: ServiceRejected,
   id: "connect::services::register",
   // Service workers call it as they start; agents are denied it.
   onBehalf: "nobody_else",
-  input: Service,
+  input: ServiceDescription,
   output: Schema.Struct({ service: ServiceId, sign_in_url: Schema.String }),
 });
 
@@ -1634,7 +1678,7 @@ export const accountDevice = defineFunction({
 
 export const reportAccount = defineFunction({
   description:
-    "A service's own worker says whether one of its accounts works, for a key only it can test (auth.checked_by: worker): not ok sets the account to needs a sign-in, which the Accounts page shows in connect's words; ok sets it connected. Only the worker that registered the service may call it.",
+    "A service's own worker says whether one of its accounts works, for a key only it can test (auth.checked_by: worker) or an account its own steps signed in (auth.type: worker_steps): not ok sets the account to needs a sign-in, which the Accounts page shows in connect's words; ok sets it connected. Only the worker that registered the service may call it.",
   error: Schema.Union([UnknownService, AccountNotFound, NotOwner]),
   id: "connect::accounts::report",
   onBehalf: "nobody_else",
@@ -2418,4 +2462,221 @@ export const storeChanged = defineFunction({
   // The change as an observer's target receives it; only the name is read.
   input: Schema.Struct({ input: Schema.Struct({ name: Schema.String }) }),
   output: Schema.Struct({}),
+});
+
+/**
+ * One page of connect's for as long as it is open: an id it makes at random when it loads and
+ * keeps only in memory. A sign-in its worker drives is the page's that started it.
+ */
+const PageId = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]{16,64}$/u)
+).annotate({
+  description:
+    "The page asking, by the id it made at random when it loaded: a sign-in in progress is the page's that started it, and no other page sees what it shows.",
+});
+
+const Why = (description: string) => Text(MOST_WHY, description);
+
+/**
+ * What connect's page draws for one step of a sign-in a worker drives: something to show, fields
+ * to ask, a tab of iii's browser to sign in in, done, or why it stopped. What a step shows exists
+ * only in this answer and on the page that asked.
+ */
+export const StepShown = Schema.Union([
+  Schema.Struct({
+    account: AccountLabel,
+    data: Text(MOST_QR, "What the QR code holds."),
+    expires_at: ExpiresAt,
+    instead: Schema.optionalKey(Instead),
+    show: Schema.Literal("qr"),
+    sign_in_id: SignInId,
+  }),
+  Schema.Struct({
+    account: AccountLabel,
+    code: Text(MOST_CODE, "The code the person types at the network."),
+    expires_at: ExpiresAt,
+    instead: Schema.optionalKey(Instead),
+    show: Schema.Literal("code"),
+    sign_in_id: SignInId,
+  }),
+  Schema.Struct({
+    account: AccountLabel,
+    ask: Schema.Array(AskedField).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MOST_ASKED)
+    ),
+    sign_in_id: SignInId,
+  }),
+  Schema.Struct({
+    account: AccountLabel,
+    browser: Schema.Struct({ tab: TabId }),
+    sign_in_id: SignInId,
+  }),
+  Schema.Struct({
+    account: AccountLabel,
+    done: Schema.Struct({
+      name: Text(MOST_TEXT, "Who signed in, as the person knows them."),
+    }),
+  }),
+  Schema.Struct({
+    refused: Schema.Struct({
+      why: Why("Why the sign-in stopped, in plain words."),
+    }),
+  }),
+  Schema.Struct({
+    ended: Schema.Struct({
+      why: Why(
+        "Why connect has no such sign-in for this page any more, in connect's words."
+      ),
+    }),
+  }),
+  Schema.Struct({
+    elsewhere: Schema.Struct({
+      why: Why(
+        "This service's sign-in is in progress on another page; replace: true starts one here and stops that one."
+      ),
+    }),
+  }),
+  Schema.Struct({
+    unavailable: Schema.Struct({
+      why: Why(
+        "Nothing was decided: the sign-in's worker could not be reached. Ask again."
+      ),
+    }),
+  }),
+]);
+export type StepShown = typeof StepShown.Type;
+
+export const stepsList = defineFunction({
+  callers: "app",
+  description:
+    "The services whose own worker signs their accounts in step by step, each with its accounts as the person knows them and their state. For connect's own page.",
+  id: "connect::steps::list",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({
+    services: Schema.Array(
+      Schema.Struct({
+        accounts: Schema.Array(
+          Schema.Struct({
+            account: AccountLabel,
+            name: Schema.String.annotate({
+              description:
+                "Who it is, as the network named them when they signed in, such as a phone number.",
+            }),
+            reason: Schema.optionalKey(
+              SaidReason.annotate({
+                description:
+                  "Why it needs signing in again, in connect's words.",
+              })
+            ),
+            status: AccountStatus,
+          })
+        ),
+        id: ServiceId,
+        name: Schema.String,
+        ready: Schema.Boolean.annotate({
+          description:
+            "Whether its worker runs now and serves its steps: a sign-in can start.",
+        }),
+      })
+    ),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
+export const stepsStep = defineFunction({
+  callers: "app",
+  description:
+    "The next step of signing an account in through the service's own worker, for connect's page: something to show, fields to ask, a tab of iii's browser, done, or why it stopped. Without sign_in_id it starts one; with input it answers the fields asked. What it shows reaches only the page that asked. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::step",
+  input: Schema.Struct({
+    account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "Signing this account in again. Without it, a new account of the service.",
+      })
+    ),
+    input: Schema.optionalKey(Answers),
+    page: PageId,
+    replace: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Start here and stop the sign-in another page has in progress for this service.",
+      })
+    ),
+    service: ServiceId,
+    sign_in_id: Schema.optionalKey(SignInId),
+  }),
+  internal: true,
+  // An answer can hold a password, and what a step shows works as a sign-in while it lives.
+  observable: false,
+  // The person's own sign-in, on the machine; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: StepShown,
+  visibility: ["app"],
+});
+
+/**
+ * `connect::steps::on-workers-changed`: connect's observer of the engine's worker changes. It
+ * changes nothing; the Connections page observes its calls and reads its rows again, so a row whose
+ * worker went stops offering a sign-in at once. The page carries only connect's own ids.
+ */
+export const stepsWorkersChanged = defineFunction({
+  description:
+    "Told by connect's observer of the engine's worker changes that a worker connected or went; changes nothing. The Connections page observes it to read its rows again. Not for agents.",
+  id: "connect::steps::on-workers-changed",
+  // An observer's target: default listings leave it out.
+  internal: true,
+  // Nothing of the change is read: it only says the rows may have changed.
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+  readOnly: true,
+});
+
+export const stepsCancel = defineFunction({
+  callers: "app",
+  description:
+    "Stops this page's sign-in in progress for a service; its worker forgets it. Without sign_in_id, this page's sign-in whose first step has not answered yet. Cancelling one that is gone answers cancelled: false. For connect's own page.",
+  id: "connect::steps::cancel",
+  input: Schema.Struct({
+    page: PageId,
+    service: ServiceId,
+    sign_in_id: Schema.optionalKey(SignInId),
+  }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ cancelled: Schema.Boolean }),
+  visibility: ["app"],
+});
+
+export const stepsForget = defineFunction({
+  callers: "app",
+  description:
+    "Removes an account whose worker signs it in, once that worker has signed it out where it keeps it. While the worker does not answer, the account stays and why is said; anyway: true removes it here all the same. Removing one that is gone answers removed: true. For connect's own page.",
+  error: UnknownService,
+  id: "connect::steps::forget",
+  input: Schema.Struct({
+    account: AccountLabel,
+    anyway: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Remove it here even though its worker could not sign it out.",
+      })
+    ),
+    service: ServiceId,
+  }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    removed: Schema.Boolean,
+    why: Schema.optionalKey(
+      SaidReason.annotate({
+        description: "Why it was not removed, in connect's words.",
+      })
+    ),
+  }),
+  visibility: ["app"],
 });
