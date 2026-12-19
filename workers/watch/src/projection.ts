@@ -169,6 +169,16 @@ type ProjectionStage = Projection["stages"][number];
 const amount = (value: number) =>
   Rational.fromBigDecimal(BigDecimal.fromNumberUnsafe(value));
 
+// Compare integer counts without rounding either side of the threshold.
+export const exceedsFailureRate = (
+  failures: number,
+  requests: number,
+  threshold: number
+) => {
+  const { numerator, denominator } = amount(threshold);
+  return BigInt(failures) * denominator > BigInt(requests) * numerator;
+};
+
 const exactUsage = Symbol("usage");
 type Usage = (
   | { readonly demand: number }
