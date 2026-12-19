@@ -57,7 +57,12 @@ const harness = (
         stdout.push(line);
       },
     });
-  return { printed, result };
+  return {
+    printed,
+    result,
+    stderr: () => stderr.join("\n"),
+    stdout: () => stdout.join("\n"),
+  };
 };
 
 test("a secrets::set call prints payload keys, including nested paths, but no values", async () => {
@@ -216,6 +221,8 @@ test("--show-payload shows the full payload on TTY stdout and keeps the trace li
     0
   );
   assert.ok(output.printed().includes(SENTINEL));
+  assert.ok(output.stdout().includes(SENTINEL));
+  assert.equal(output.stderr().includes(SENTINEL), false);
   assert.ok(output.printed().includes(`trace ${TRACE_ID}`));
 
   const result = harness({
@@ -227,6 +234,16 @@ test("--show-payload shows the full payload on TTY stdout and keeps the trace li
     0
   );
   assert.ok(result.printed().includes(SENTINEL));
+
+  const failed = harness({
+    call: async () => await Promise.reject(new Error(SENTINEL)),
+    stdoutIsTTY: true,
+  });
+  assert.equal(
+    await failed.result(["secrets::get", "{}", "--show-payload"]),
+    1
+  );
+  assert.equal(failed.printed().includes(SENTINEL), false);
 });
 
 test("a non-secret function still prints its full result", async () => {

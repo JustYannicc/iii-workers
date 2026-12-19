@@ -251,7 +251,12 @@ export const runParsedCall = async (
     const renderedPayload = showPayload
       ? inlineJson(payload)
       : keySummary(payload);
-    runtime.writeStderr(`$ iii call ${functionId} ${renderedPayload}`);
+    const commandLine = `$ iii call ${functionId} ${renderedPayload}`;
+    if (showPayload) {
+      runtime.writeStdout(commandLine);
+    } else {
+      runtime.writeStderr(commandLine);
+    }
     runtime.writeStderr(
       `trace ${traceId}\n  wide events: pnpm call engine::logs::list '{"trace_id":"${traceId}"}'`
     );
@@ -265,7 +270,7 @@ export const runParsedCall = async (
       return 0;
     } catch (error) {
       runtime.writeStderr(
-        protectedResult && !showPayload
+        protectedResult
           ? "call failed; error values hidden"
           : readable(error instanceof Error ? error : new Error(String(error)))
       );

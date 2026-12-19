@@ -8,7 +8,10 @@ import { served } from "../../src/served.ts";
 
 export interface Case {
   /** The contract, as `google-admin/contracts` exports it. */
-  readonly contract: { readonly id: string };
+  readonly contract: {
+    readonly id: string;
+    readonly returnsCredential?: string | undefined;
+  };
   readonly input: object;
   /** Google's answer, in its documented shape; an empty answer unless given. */
   readonly answer?: unknown;
