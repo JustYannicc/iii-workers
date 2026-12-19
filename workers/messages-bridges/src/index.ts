@@ -9,6 +9,7 @@ import { functions } from "./functions.ts";
 import { machineLayer } from "./machine.ts";
 import { registered } from "./registration.ts";
 import { settings } from "./settings.ts";
+import { sweeping } from "./sign-in.ts";
 
 // It reaches the homeserver and the bridges on this machine's loopback, with the tokens named in
 // its environment and resolved through iii's secrets; the bridges keep the networks' sessions.
@@ -21,7 +22,7 @@ const worker = layer({
 });
 
 runMain(
-  Layer.mergeAll(serve(...functions), events, registered).pipe(
+  Layer.mergeAll(serve(...functions), events, sweeping, registered).pipe(
     Layer.provide(settings.layer),
     Layer.provide(machineLayer),
     Layer.provide(worker)

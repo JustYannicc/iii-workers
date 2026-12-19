@@ -78,6 +78,11 @@ const SEARCHED = ok({
   ],
 });
 
+/** What a logout answers while the bridge is in trouble: its status, or none for a working bridge. */
+interface LogoutFailure {
+  status: number | undefined;
+}
+
 export const bridge = (secret: string) => {
   const recorded: Recorded[] = [];
   const processes = new Map<string, Process>();
@@ -98,16 +103,22 @@ export const bridge = (secret: string) => {
     [...processes.entries()].flatMap(([id, each]) =>
       each.release === undefined ? [] : [id]
     );
-  const scan = (process: string) => {
+  /** The person scans the code: the login, by default the one LOGIN names, is made. */
+  const scan = (process: string, login = LOGIN, name = PHONE) => {
+    // The same account signing in again is the same login, connected anew: never a second one.
+    const again = logins.findIndex((each) => each.id === login);
+    if (again !== -1) {
+      logins.splice(again, 1);
+    }
     logins.push({
-      id: LOGIN,
-      name: PHONE,
+      id: login,
+      name,
       state: { state_event: "CONNECTED" },
     });
     settle(
       process,
       ok({
-        complete: { user_login_id: LOGIN },
+        complete: { user_login_id: login },
         login_id: process,
         step_id: "fi.mau.whatsapp.login.complete",
         type: "complete",
@@ -171,6 +182,24 @@ export const bridge = (secret: string) => {
     return promise;
   };
 
+  /** While `on`, a stop waits until the test lets it go (`letStopsGo`), as a slow bridge. */
+  const holdStops = { on: false };
+  const heldStops: (() => void)[] = [];
+  const letStopsGo = () => {
+    for (const release of heldStops.splice(0)) {
+      release();
+    }
+  };
+  const stopping = async (process: string): Promise<Answered> => {
+    if (holdStops.on) {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      heldStops.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    }
+    return stop(process);
+  };
   const stop = (process: string): Answered => {
     settle(process, {
       body: { errcode: "FI.MAU.BRIDGE.LOGIN_CANCELLED", error: "cancelled" },
@@ -179,7 +208,39 @@ export const bridge = (secret: string) => {
     return processes.delete(process) ? ok({}) : notFound;
   };
 
+  /** While `now`, the bridge's list of logins answers 503, as a provisioning API that is down. */
+  const whoamiFails = { now: false };
+  /** While `status` is set, a logout answers it and ends nothing, as a bridge in trouble. */
+  const logoutFails: LogoutFailure = { status: undefined };
+  /** While `on`, a logout waits until the test lets it go (`letLogoutsGo`). */
+  const holdLogouts = { on: false };
+  const heldLogouts: (() => void)[] = [];
+  const letLogoutsGo = () => {
+    for (const release of heldLogouts.splice(0)) {
+      release();
+    }
+  };
+  const loggingOut = async (login: string): Promise<Answered> => {
+    if (holdLogouts.on) {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      heldLogouts.push(() => {
+        resolve(undefined);
+      });
+      await promise;
+    }
+    return logout(login);
+  };
   const logout = (login: string): Answered => {
+    if (logoutFails.status !== undefined) {
+      // A 404 here is mautrix's answer to a route it does not know, not to a login it lacks.
+      return {
+        body:
+          logoutFails.status === 404
+            ? { errcode: "M_UNRECOGNIZED", error: "Unrecognized request" }
+            : { errcode: "M_UNKNOWN", error: "not now" },
+        status: logoutFails.status,
+      };
+    }
     const at = logins.findIndex((each) => each.id === login);
     if (at === -1) {
       return notFound;
@@ -196,7 +257,14 @@ export const bridge = (secret: string) => {
   });
 
   const routes: readonly (readonly [string, RegExp, Route])[] = [
-    ["GET", /^\/whoami$/u, () => ok({ logins })],
+    [
+      "GET",
+      /^\/whoami$/u,
+      () =>
+        whoamiFails.now
+          ? { body: { errcode: "M_UNKNOWN", error: "not now" }, status: 503 }
+          : ok({ logins }),
+    ],
     ["GET", /^\/login\/flows$/u, () => flows],
     [
       "POST",
@@ -212,12 +280,12 @@ export const bridge = (secret: string) => {
     [
       "POST",
       /^\/login\/cancel\/(?<process>[^/]+)$/u,
-      (found) => stop(found.process ?? ""),
+      async (found) => await stopping(found.process ?? ""),
     ],
     [
       "POST",
       /^\/logout\/(?<login>[^/]+)$/u,
-      (found) => logout(found.login ?? ""),
+      async (found) => await loggingOut(found.login ?? ""),
     ],
     ["POST", /^\/search_users$/u, () => SEARCHED],
   ];
@@ -270,7 +338,15 @@ export const bridge = (secret: string) => {
   return {
     handle,
     held,
+    heldLogouts,
+    heldStops,
+    holdLogouts,
+    holdStops,
+    letLogoutsGo,
+    letStopsGo,
+    whoamiFails,
     logins,
+    logoutFails,
     processes,
     recorded,
     rotate,

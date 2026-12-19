@@ -6,6 +6,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
+import { reportAccount } from "connect/contracts";
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import {
@@ -16,8 +17,7 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
-import { stateGet } from "iii-effect/state";
+import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { deliver, NotRaised } from "messages/backend";
 import type { BackendEvent } from "messages/backend";
 import { onTestFinished } from "vitest";
@@ -28,8 +28,9 @@ import { Machine } from "../src/machine.ts";
 import { KEY, SCOPE } from "../src/raising.ts";
 import { Followed } from "../src/record.ts";
 import { settings } from "../src/settings.ts";
-import { bridge } from "./bridge.ts";
+import { bridge, LOGIN } from "./bridge.ts";
 import { homeserver, USER } from "./homeserver.ts";
+import type { Timer } from "./homeserver.ts";
 
 export const MATRIX_TOKEN = "hs-token-never-logged";
 export const BRIDGE_SECRET = "bridge-secret-never-logged";
@@ -81,44 +82,100 @@ const listen = async (server: Server) => {
 
 type Event = typeof BackendEvent.Type;
 
+/** A bridge that takes each request and never answers it: the request is kept, not served. */
+const stalledRequests: ServerResponse[] = [];
+const keepWaiting = (
+  _request: IncomingMessage,
+  _raw: Buffer,
+  response: ServerResponse
+) => {
+  stalledRequests.push(response);
+};
+
 export const world = async (
   given: {
-    readonly secondBridge?: boolean;
+    /** A second network's bridge: `refused` takes no connection, `stalled` takes it and never answers. */
+    readonly secondBridge?: boolean | "stalled";
     readonly raiseAttempts?: number;
     readonly hub?: "takes" | "refuses";
+    /** How the homeserver's held syncs run out; its own timer when not given. */
+    readonly timer?: Timer;
+    /** Settings in place of the usual test ones. */
+    readonly settings?: Partial<Parameters<typeof settings.of>[0]>;
     /** The environment is incomplete: why, as the machine says it. */
     readonly unset?: string;
     /** The token the homeserver takes, when not the one iii's secrets hand the worker. */
     readonly accepts?: string;
   } = {}
 ) => {
-  const hs = homeserver(given.accepts ?? MATRIX_TOKEN);
+  const hs = homeserver(
+    given.accepts ?? MATRIX_TOKEN,
+    given.timer === undefined ? {} : { timer: given.timer }
+  );
   const wa = bridge(BRIDGE_SECRET);
   const whatsapp = {
     network: "whatsapp",
     secret: "secret://WA_PROVISIONING",
     url: await listen(serving(wa.handle)),
   };
-  // A second network's bridge, for a worker with more than one: nothing answers there.
+  // A second network's bridge, for a worker with more than one: nothing answers there, or it
+  // takes each request and never answers it.
   const second = {
     network: "signal",
     secret: "secret://SIGNAL",
-    url: "http://127.0.0.1:9",
+    url:
+      given.secondBridge === "stalled"
+        ? await listen(serving(keepWaiting))
+        : "http://127.0.0.1:9",
   };
   const complete: MachineEnvironment = {
-    bridges: given.secondBridge === true ? [whatsapp, second] : [whatsapp],
+    bridges:
+      given.secondBridge === undefined || given.secondBridge === false
+        ? [whatsapp]
+        : [whatsapp, second],
     homeserver: await listen(serving(hs.handle)),
     token: "secret://MATRIX_TOKEN",
     user: USER,
   };
   const machine: MachineEnvironment =
     given.unset === undefined ? complete : { ...complete, unset: given.unset };
-  const state = memoryState();
+  const memory = memoryState();
+  /** State functions that fail while named here, as iii's state worker not answering. */
+  const stateDown = new Set<string>();
+  /** While `on`, each compare-and-set waits until the test lets it go (`letSwapsGo`). */
+  const holdSwaps = { on: false };
+  const heldSwaps: (() => void)[] = [];
+  const letSwapsGo = () => {
+    for (const release of heldSwaps.splice(0)) {
+      release();
+    }
+  };
+  const state: typeof memory = (id, payload) =>
+    stateDown.has(id) ? undefined : memory(id, payload);
   const events: WideEvent[] = [];
   const handed: Event[] = [];
   const hub = { answer: given.hub ?? "takes" };
   /** The tries the record held for each event as the hub was asked to take it. */
   const claimed: number[] = [];
+  /** What connect was told of each account's health, in order. */
+  const reports: (typeof reportAccount.input.Type)[] = [];
+  const standInConnect = implement(reportAccount, (report) =>
+    Effect.sync(() => {
+      reports.push(report);
+      return {
+        account: report.account,
+        connected_at: "2026-12-01T10:00:00.000Z",
+        default: false,
+        identity: { id: LOGIN, name: "kept" },
+        labels: [],
+        scopes: [],
+        service: report.service,
+        services: [report.service],
+        sign_in_url: "https://example.org/sign-in",
+        status: report.ok ? ("connected" as const) : ("needs_sign_in" as const),
+      };
+    })
+  );
   const standInHub = implement(deliver, ({ event }) =>
     Effect.gen(function* answering() {
       const stored = yield* call(stateGet, { key: KEY, scope: SCOPE }).pipe(
@@ -150,23 +207,41 @@ export const world = async (
     return Effect.succeed({ event_id: `bridges:${event.event_id}` });
   };
   const layerFor = (caller: string) =>
-    serve(...functions, secrets, standInHub).pipe(
-      Layer.provide(
+    serve(...functions, secrets, standInHub, standInConnect).pipe(
+      // Settings and the machine are the effect's too, so a test can run the look loop itself.
+      Layer.provideMerge(
         settings.of({
           events: false,
+          foundSeconds: 1,
+          logoutSeconds: 10,
+          lookGapSeconds: 1,
           mostAttachmentMegabytes: 1,
           mostWaiting: 100,
           raiseAttempts: given.raiseAttempts ?? 3,
           raisesPerLook: 25,
+          reportMinutes: 60,
           retrySeconds: 15,
           stepWaitSeconds: 1,
+          sweepMinutes: 30,
           syncSeconds: 1,
+          ...given.settings,
         })
       ),
-      Layer.provide(Layer.succeed(Machine, machine)),
+      Layer.provideMerge(Layer.succeed(Machine, machine)),
       Layer.provideMerge(
         testLayer({
           caller: { worker: caller },
+          intercept: (sent, proceed) =>
+            holdSwaps.on && sent.functionId === stateSwap.id
+              ? Effect.promise(async () => {
+                  const { promise, resolve: release } =
+                    Promise.withResolvers<undefined>();
+                  heldSwaps.push(() => {
+                    release(undefined);
+                  });
+                  await promise;
+                }).pipe(Effect.andThen(proceed))
+              : proceed,
           onEvent: (event) => {
             events.push(event);
           },
@@ -176,13 +251,44 @@ export const world = async (
     );
   /** Runs `effect` on a fresh worker, as a call from `caller` (the hub, unless said). */
   const run = async <A, E>(
-    effect: Effect.Effect<A, E, IIIWorker>,
+    effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof layerFor>>>,
     caller = "messages"
   ) =>
     await Effect.runPromise(
       Effect.result(effect.pipe(Effect.provide(layerFor(caller))))
     );
-  return { claimed, events, handed, hs, hub, machine, run, state, wa };
+  /** Keeps `login` for connect's name `account`, as a finished sign-in does. */
+  const keep = async (account: string, login = LOGIN, network = "whatsapp") => {
+    const kept = await run(
+      call(stateSet, {
+        key: `messages-bridges-${network}/${account}`,
+        scope: "messages-bridges-accounts",
+        value: { login, network },
+      })
+    );
+    if (kept._tag !== "Success") {
+      throw new Error("the stand-in state did not keep the account");
+    }
+  };
+  return {
+    claimed,
+    keep,
+    /** The worker's layer, as `run` builds it, for a test that provides more around it. */
+    layer: layerFor,
+    reports,
+    events,
+    handed,
+    hs,
+    hub,
+    machine,
+    heldSwaps,
+    holdSwaps,
+    letSwapsGo,
+    run,
+    state,
+    stateDown,
+    wa,
+  };
 };
 
 export type World = Awaited<ReturnType<typeof world>>;

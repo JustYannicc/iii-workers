@@ -1,0 +1,136 @@
+// How each kept account's login is, told to connect (`connect::accounts::report`), whose row for it
+// otherwise stays as the sign-in left it. A login the bridge reports as needing the person (logged
+// out, bad credentials) or no longer has is not ok, `sign_in_again`, and the row asks for a sign-in;
+// any other state is ok. Each account is told once per change of that, from what a status read of
+// the bridges' logins saw (the hub's accounts list, and each sweep), and told again every
+// `reportMinutes`; never per message. A bridge that does not answer has nothing told of its
+// accounts, so connect's row is left as it is. A report connect did not take is said once per
+// change and told again on the next read. Nothing of who the login is goes with
+// it: connect keeps its own words for the row.
+import { reportAccount } from "connect/contracts";
+import { Clock, Duration, Effect, Option } from "effect";
+import { call, saidOnce } from "iii-effect";
+
+import { loginsOf } from "./bridges.ts";
+import type { BridgeLogin } from "./bridges.ts";
+import type { Bridge } from "./environment.ts";
+import { Machine } from "./machine.ts";
+import { accountOf } from "./portals.ts";
+import { settings } from "./settings.ts";
+import { keptAccounts } from "./sign-in-state.ts";
+
+/**
+ * What connect last showed of each account, by bridge, row and name, as far as this worker knows:
+ * what it told, or what a sign-in it finished made connect show (connected), and when. A change
+ * from that is told at once.
+ */
+const told = new Map<string, { readonly ok: boolean; readonly at: number }>();
+
+const keyOf = (bridge: Bridge, service: string, account: string) =>
+  `${bridge.url} ${service}/${account}`;
+
+/**
+ * Connect shows the account connected now, without a report: a sign-in this worker finished kept
+ * a login for it. A later change is told at once, not after reportMinutes.
+ */
+export const shownConnected = (
+  bridge: Bridge,
+  service: string,
+  account: string
+) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) =>
+      Effect.sync(() => {
+        told.set(keyOf(bridge, service, account), { at: now, ok: true });
+      })
+    )
+  );
+
+/** Connect no longer has the account (forgotten): what it was told goes, and it is told afresh. */
+export const shownNothing = (
+  bridge: Bridge,
+  service: string,
+  account: string
+) =>
+  Effect.sync(() => {
+    told.delete(keyOf(bridge, service, account));
+  });
+
+/** Each bridge's logins as a status read saw them. */
+type Seen = readonly {
+  readonly bridge: Bridge;
+  readonly logins: readonly BridgeLogin[];
+}[];
+
+/**
+ * Tells connect how each kept account's login is: where that changed since it was last told, or
+ * it was last told more than reportMinutes ago. Only what a bridge answered is told.
+ */
+export const reportHealthOf = (seen: Seen) =>
+  Effect.gen(function* reporting() {
+    const { reportMinutes } = yield* settings.get;
+    const now = yield* Clock.currentTimeMillis;
+    const kept = yield* keptAccounts.pipe(
+      saidOnce("messages-bridges account health", { say: "kind" })
+    );
+    if (Option.isNone(kept)) {
+      return;
+    }
+    for (const { bridge, logins } of seen) {
+      for (const each of kept.value) {
+        if (each.kept.network === bridge.network) {
+          const login = logins.find((one) => one.id === each.kept.login);
+          const ok =
+            login !== undefined &&
+            accountOf(bridge.network, login).status !== "needs_person";
+          const key = keyOf(bridge, each.service, each.account);
+          const last = told.get(key);
+          const due =
+            last === undefined ||
+            last.ok !== ok ||
+            now - last.at >= reportMinutes * 60 * 1000;
+          if (due) {
+            const sent = yield* call(
+              reportAccount,
+              ok
+                ? { account: each.account, ok: true, service: each.service }
+                : {
+                    account: each.account,
+                    kind: "sign_in_again",
+                    ok: false,
+                    service: each.service,
+                  }
+            ).pipe(
+              saidOnce("messages-bridges account report", { say: "kind" })
+            );
+            if (Option.isSome(sent)) {
+              told.set(key, { at: now, ok });
+            }
+          }
+        }
+      }
+    }
+  });
+
+/** Reads each bridge's logins, each at most foundSeconds, and tells connect what changed. */
+export const reportHealth = Effect.gen(function* reading() {
+  const { bridges } = yield* Machine;
+  const { foundSeconds } = yield* settings.get;
+  const seen: {
+    readonly bridge: Bridge;
+    readonly logins: readonly BridgeLogin[];
+  }[] = [];
+  for (const bridge of bridges) {
+    // A bridge that does not answer in time is told about on a later read.
+    const logins = yield* loginsOf(bridge).pipe(
+      Effect.timeout(Duration.seconds(foundSeconds)),
+      saidOnce(`messages-bridges ${bridge.network} account health`, {
+        say: "kind",
+      })
+    );
+    if (Option.isSome(logins)) {
+      seen.push({ bridge, logins: logins.value });
+    }
+  }
+  yield* reportHealthOf(seen);
+});

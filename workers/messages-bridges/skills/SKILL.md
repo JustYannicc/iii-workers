@@ -16,6 +16,8 @@ This worker sits behind `messages`: it answers `messages::*` calls for the netwo
 ## Boundaries
 
 - Each account is signed in on connect's page by the person (a QR code or a pairing code); an agent cannot sign one in or out.
+- A login one of this worker's sign-ins started and abandoned is ended by its id in that same flow, while no other sign-in is at that bridge; any other login at a bridge that no account keeps is reported (`found` on the account check), never ended. One messages-bridges runs per engine.
+- Only accounts signed in through connect are offered: a login at a bridge that no account keeps is no account of `messages::*`, and nothing of it can be read or sent through it.
 - A `BackendUnavailable` failure means a bridge or the server behind it is not answering on this machine; tell the person.
 - A `NotSupported` failure names the route: most things beyond sending, replying, editing, unsending, reacting and marking read are done in the network's own app.
 
@@ -23,4 +25,4 @@ This worker sits behind `messages`: it answers `messages::*` calls for the netwo
 
 None for agents: every function of this worker is internal. Use `messages::*`.
 
-- `messages-bridges::account::check` — internal, for the machine's verify from the command line, denied to agents: whether the homeserver still accepts the worker's own token for the account `MESSAGES_BRIDGES_USER` names (`{ user_id, ok }`); `BackendUnavailable` when the homeserver does not answer or the worker is not set up.
+- `messages-bridges::account::check` — internal, for the machine's verify from the command line, denied to agents: whether the homeserver still accepts the worker's own token for the account `MESSAGES_BRIDGES_USER` names (`{ user_id, ok }`), and, apart from `ok`, `found`: logins at the bridges no account keeps and no sign-in in the worker's memory holds (`{ count, logins: [{ network, login, identity }], unchecked }`), which the worker reports and never ends; `BackendUnavailable` when the homeserver does not answer or the worker is not set up.

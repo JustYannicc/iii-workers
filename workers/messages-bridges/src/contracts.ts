@@ -60,9 +60,10 @@ export const LookCode = Schema.Literals([
   "gave_up",
   "full",
   "cut_short",
+  "accounts_unread",
 ]).annotate({
   description:
-    "state_unavailable: iii's state could not be read, so nothing was taken or raised; record_unreadable: the record is not one this worker wrote, so a new one starts from now and nothing that waited in it is raised; record_failed: a write of the record failed, so the look ended there and the next one carries on from the record as stored; record_conflict: another copy wrote the record first, so the look ended without raising more; homeserver_unavailable: the homeserver did not answer the sync, so nothing new was taken and what waited was raised; not_raised: the engine did not take an event, which stays waiting with its try given back; gave_up: events tried raiseAttempts times without the engine taking them are raised no more; full: mostWaiting events already wait, so the sync token stays where it is until there is room; cut_short: a room had more new messages than one sync answers (100), and the homeserver left the older ones out.",
+    "state_unavailable: iii's state could not be read, so nothing was taken or raised; record_unreadable: the record is not one this worker wrote, so a new one starts from now and nothing that waited in it is raised; record_failed: a write of the record failed, so the look ended there and the next one carries on from the record as stored; record_conflict: another copy wrote the record first, so the look ended without raising more; homeserver_unavailable: the homeserver did not answer the sync, so nothing new was taken and what waited was raised; not_raised: the engine did not take an event, which stays waiting with its try given back; gave_up: events tried raiseAttempts times without the engine taking them are raised no more; full: mostWaiting events already wait, so the sync token stays where it is until there is room; cut_short: a room had more new messages than one sync answers (100), and the homeserver left the older ones out; accounts_unread: which accounts are kept here could not be read, so nothing new was taken and the sync token stays where it is (a found login's messages are never taken).",
 });
 
 /** One look for new messages; the worker calls it itself, one after another. */
@@ -109,7 +110,7 @@ export const accountCheck = defineFunction({
   // worker may then call it too. Agents are kept out by agent-guard and iii-permissions.yaml.
   callers: "any",
   description:
-    "Asks the homeserver whose token this worker holds (Matrix whoami) and answers whether it is the account MESSAGES_BRIDGES_USER names. For the machine's verify, not for agents.",
+    "Asks the homeserver whose token this worker holds (Matrix whoami) and answers whether it is the account MESSAGES_BRIDGES_USER names, and lists, apart from that, the logins at the bridges that no account keeps and no sign-in in this worker's memory holds. For the machine's verify, not for agents.",
   error: BackendUnavailable,
   guard: { facts: () => ({ effect: "read" as const }) },
   id: "messages-bridges::account::check",
@@ -123,6 +124,30 @@ export const accountCheck = defineFunction({
     user_id: Schema.NullOr(Schema.String).annotate({
       description:
         "The account the homeserver says the token belongs to; null when it refused the token.",
+    }),
+    found: Schema.Struct({
+      count: Schema.Int.annotate({ description: "How many were found." }),
+      logins: Schema.Array(
+        Schema.Struct({
+          identity: Schema.String.annotate({
+            description:
+              "Who it is, as the bridge names the login (its remote name, such as a phone number), else its id.",
+          }),
+          login: Schema.String.annotate({
+            description: "The bridge's id for the login.",
+          }),
+          network: Schema.String.annotate({
+            description: "The network whose bridge holds it.",
+          }),
+        })
+      ),
+      unchecked: Schema.Array(Schema.String).annotate({
+        description:
+          "Networks whose bridge, or iii's state, did not answer, so their logins were not looked at.",
+      }),
+    }).annotate({
+      description:
+        "Logins at the bridges that no account keeps and no sign-in in this worker's memory holds: found, never ended by this worker. Apart from ok, which says only whether the homeserver accepts the token.",
     }),
   }),
   readOnly: true,

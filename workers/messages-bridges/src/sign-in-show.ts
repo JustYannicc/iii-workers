@@ -4,12 +4,13 @@
 // network's module refuses. Pure: the sign-in remembers what is shown and asked, and sign-in.ts
 // talks to the bridge.
 import type { StepAnswer } from "connect/worker-steps";
-import type { Fiber } from "effect";
+import type { Fiber, Option } from "effect";
 import type { BackendUnavailable, Refused } from "messages/backend";
 
 import type { Step } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import type { AskKind, Network } from "./networks/network.ts";
+import type { KeptLogin } from "./sign-in-state.ts";
 
 export type Answer = typeof StepAnswer.Type;
 export type Failed = BackendUnavailable | Refused;
@@ -27,6 +28,10 @@ export interface SignIn {
   /** connect's row: the service of the network it signs in. */
   readonly service: string;
   readonly startedAt: number;
+  /** The name's record as the sign-in started: done may replace exactly that. */
+  readonly atStart: Option.Option<KeptLogin>;
+  /** The ids of the logins the bridge finished for this sign-in, held in memory until it settles. */
+  readonly made: Set<string>;
   bridge: Bridge | undefined;
   step: Step | undefined;
   /** For each field asked now, by connect's name: the bridge's field id, and its choices if any. */
@@ -85,6 +90,9 @@ const display = (
 ): Shown => {
   const data = next.display_and_wait?.data ?? "";
   const kind = next.display_and_wait?.type;
+  // The QR code goes as the bridge gave it, with the code flow offered beside it where the network
+  // has one: connect checks it against what its page draws, and takes `instead` for one too long,
+  // or refuses it in its own words.
   if (kind === "qr" && data !== "") {
     sign.codes += 1;
     const lasts = sign.codes === 1 ? network.lasts.first : network.lasts.next;
@@ -108,7 +116,7 @@ const display = (
     return { answer: sign.shown };
   }
   return {
-    end: `${network.label} wants the person to confirm in a way this page cannot show; sign in again with a QR code or a code`,
+    end: `${network.label} wants the person to confirm in a way this page cannot show; sign in again with a QR code or a code.`,
   };
 };
 
@@ -126,7 +134,7 @@ const input = (
   const fields = next.user_input?.fields ?? [];
   if (fields.length === 0 || fields.length > MOST_ASKED) {
     return {
-      end: `${network.label} asks for more than this page can ask at once`,
+      end: `${network.label} asks for more than this page can ask at once.`,
     };
   }
   for (const field of fields) {
@@ -178,11 +186,11 @@ export const shownFor = (
     // The seam for a browser sign-in: connect's `{ browser: { site, account } }` and
     // web-sessions' hand-over of the cookies to the bridge, neither of which exists yet.
     return {
-      end: `${network.label} signs in in a browser, which this page cannot hand to its bridge yet`,
+      end: `${network.label} signs in in a browser, which this page cannot hand to its bridge yet.`,
     };
   }
   return {
-    end: `${network.label} signs in with a browser here, which this page does not carry`,
+    end: `${network.label} signs in with a browser here, which this page does not carry.`,
   };
 };
 

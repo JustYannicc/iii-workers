@@ -33,6 +33,7 @@ test("a token the homeserver takes for the configured account is ok", async () =
   const w = await world();
   const result = await check(w);
   assert.deepEqual(result._tag === "Success" && result.success, {
+    found: { count: 0, logins: [], unchecked: [] },
     ok: true,
     user_id: USER,
   });
@@ -49,6 +50,7 @@ test("a token of another account is not ok, and names that account", async () =>
   w.hs.account.user = other;
   const result = await check(w);
   assert.deepEqual(result._tag === "Success" && result.success, {
+    found: { count: 0, logins: [], unchecked: [] },
     ok: false,
     user_id: other,
   });
@@ -59,6 +61,7 @@ test("a token the homeserver refuses is null and not ok", async () => {
   const w = await world({ accepts: "another-token" });
   const result = await check(w);
   assert.deepEqual(result._tag === "Success" && result.success, {
+    found: { count: 0, logins: [], unchecked: [] },
     ok: false,
     user_id: null,
   });
@@ -93,4 +96,16 @@ test("a machine that is not set up is BackendUnavailable, reaching nothing", asy
   );
   assert.deepEqual(w.hs.recorded, []);
   tokenStaysIn(w, result);
+});
+
+test("a bridge that never answers keeps nothing back: ok comes back, and that network is named as not looked at", async () => {
+  const w = await world({ secondBridge: "stalled" });
+  const result = await check(w);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.ok, true);
+  assert.deepEqual(result.success.found, {
+    count: 0,
+    logins: [],
+    unchecked: ["signal"],
+  });
 });

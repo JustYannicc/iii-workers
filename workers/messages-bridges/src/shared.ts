@@ -2,7 +2,7 @@
 import type { Schema } from "effect";
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
-import { notSupported, Refused } from "messages/backend";
+import { BackendUnavailable, notSupported, Refused } from "messages/backend";
 import type { ROUTE_LEAD } from "messages/backend";
 
 import type { BridgeLogin } from "./bridges.ts";
@@ -10,8 +10,16 @@ import { BACKEND } from "./http.ts";
 import { Machine } from "./machine.ts";
 import { sync } from "./matrix.ts";
 import type { Joined } from "./matrix.ts";
-import { accountOfPortal, everyLogin, portalInfo, selfOf } from "./portals.ts";
+import {
+  accountId,
+  accountOfPortal,
+  accountParts,
+  everyLogin,
+  portalInfo,
+  selfOf,
+} from "./portals.ts";
 import type { PortalInfo } from "./portals.ts";
+import { keptLogins } from "./sign-in-state.ts";
 
 /** Counts, networks and flags only: message text, names and numbers never go on a wide event. */
 type Noted = Readonly<
@@ -69,8 +77,57 @@ export const snapshot = (rooms?: readonly string[]) =>
     since: undefined,
   }).pipe(Effect.map((answer) => answer.rooms?.join ?? {}));
 
-/** What reads need of the bridges' logins: the logins of each network, by network. */
-export const loginsByNetwork = everyLogin.pipe(
+/**
+ * The bridges' logins that an account here keeps, by bridge: all the hub is ever offered. A login
+ * no account keeps (made some other way, or whose record was lost) is found, listed only by
+ * messages-bridges::account::check, and nothing of it reaches the hub. When iii's state cannot say
+ * which are kept, none is offered. `all` is every login each bridge answered, for status reads.
+ */
+export const everyKeptLogin = Effect.gen(function* keptOnly() {
+  const every = yield* everyLogin;
+  const kept = yield* keptLogins.pipe(
+    Effect.mapError(
+      () =>
+        new BackendUnavailable({
+          backend: BACKEND,
+          reason: "iii's state did not say which accounts are kept here",
+        })
+    )
+  );
+  return {
+    all: every.answered,
+    answered: every.answered.map(({ bridge, logins }) => ({
+      bridge,
+      logins: logins.filter((login) =>
+        kept.has(`${bridge.network}/${login.id}`)
+      ),
+    })),
+    unanswered: every.unanswered,
+  };
+});
+
+/**
+ * The kept logins of each network, by network, from iii's state alone: no bridge is asked. What
+ * the look needs to tell a kept login's portal from a found one's, so a bridge that is slow or
+ * away for a pass never costs its network's messages.
+ */
+export const keptLoginsByNetwork = keptLogins.pipe(
+  Effect.map((kept) => {
+    const byNetwork = new Map<string, BridgeLogin[]>();
+    for (const each of kept) {
+      const at = each.indexOf("/");
+      const network = each.slice(0, at);
+      byNetwork.set(network, [
+        ...(byNetwork.get(network) ?? []),
+        { id: each.slice(at + 1) },
+      ]);
+    }
+    return byNetwork;
+  })
+);
+
+/** What reads need of the bridges' logins: the kept logins of each network, by network. */
+export const loginsByNetwork = everyKeptLogin.pipe(
   Effect.map(
     ({ answered }) =>
       new Map(answered.map(({ bridge, logins }) => [bridge.network, logins]))
@@ -102,6 +159,13 @@ export const portalOf = (
     return undefined;
   }
   const account = accountOfPortal(info, logins);
+  // Only a portal of a login an account here keeps is the hub's: one of a found login is none.
+  const kept = logins
+    .get(info.network)
+    ?.some((login) => accountId(info.network, login.id) === account);
+  if (kept !== true) {
+    return undefined;
+  }
   return {
     account,
     bot: botOf(info.network),
@@ -112,16 +176,20 @@ export const portalOf = (
   };
 };
 
-/** One room as a portal; a room the account is not in, or no bridge's, is `Refused`. */
-export const onePortal = (id: string) =>
+/**
+ * One room as a portal, judged against `logins` (the kept logins by network); a room the account
+ * is not in, no bridge's, or a portal of a login no account keeps, is `Refused`.
+ */
+export const onePortalWith = (
+  id: string,
+  logins: ReadonlyMap<string, readonly BridgeLogin[]>
+) =>
   Effect.gen(function* finding() {
     const { user } = yield* Machine;
     const rooms = yield* snapshot([id]);
     const joined = rooms[id];
     const portal =
-      joined === undefined
-        ? undefined
-        : portalOf(id, joined, yield* loginsByNetwork, user);
+      joined === undefined ? undefined : portalOf(id, joined, logins, user);
     return (
       portal ??
       (yield* new Refused({
@@ -130,4 +198,30 @@ export const onePortal = (id: string) =>
         status: 404,
       }))
     );
+  });
+
+/** One room as a portal; a room the account is not in, no bridge's, or a found login's, is `Refused`. */
+export const onePortal = (id: string) =>
+  loginsByNetwork.pipe(Effect.flatMap((logins) => onePortalWith(id, logins)));
+
+/**
+ * An account id the hub named, as its network and login, when an account here keeps it; else
+ * `Refused` as an account this backend never gave out, as a found login's is.
+ */
+export const keptAccount = (account: string) =>
+  Effect.gen(function* keptOnly() {
+    const parts = accountParts(account);
+    const logins = yield* loginsByNetwork;
+    if (
+      parts === undefined ||
+      logins.get(parts.network)?.some((login) => login.id === parts.login) !==
+        true
+    ) {
+      return yield* new Refused({
+        backend: BACKEND,
+        reason: "that is not an account this backend gave out",
+        status: 404,
+      });
+    }
+    return parts;
   });

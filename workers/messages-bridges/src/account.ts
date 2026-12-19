@@ -2,6 +2,8 @@
 // worker resolves for every request, through the same `homeserver` path every other request takes.
 // It answers the account the token belongs to and whether it is the one the environment names. A
 // failure names only its kind: never the token, a header, the address or the homeserver's words.
+// Apart from that, and never changing ok, it lists the logins found at the bridges that no account
+// keeps and no sign-in in this worker's memory holds (sweep.ts), with who each is; its wide event counts them.
 import { Effect, Option, Schema } from "effect";
 import { implement } from "iii-effect";
 import { BackendUnavailable } from "messages/backend";
@@ -10,6 +12,8 @@ import { accountCheck } from "./contracts.ts";
 import { BACKEND, json } from "./http.ts";
 import { homeserver, Machine, notSetUp } from "./machine.ts";
 import { note } from "./shared.ts";
+import { heldInMemory } from "./sign-in.ts";
+import { foundLogins } from "./sweep.ts";
 
 const WHOAMI = "/_matrix/client/v3/account/whoami";
 /** How long the check waits for the homeserver. */
@@ -45,6 +49,7 @@ export const accountCheckLive = implement(accountCheck, () =>
       )
     );
     const { user } = yield* Machine;
+    // The token first, so a bridge that stalls never keeps ok from coming back.
     const where = yield* homeserver.pipe(
       Effect.catchTag("BackendUnavailable", () =>
         unavailable("token unreadable")
@@ -64,16 +69,23 @@ export const accountCheckLive = implement(accountCheck, () =>
             : unavailable("unexpected answer"),
       })
     );
-    if (Option.isNone(answer)) {
-      yield* note({ check: "token refused" });
-      return { ok: false, user_id: null };
-    }
-    const said = Schema.decodeUnknownOption(Whoami)(answer.value);
-    if (Option.isNone(said)) {
+    // None when the homeserver refused the token; else whose it says the token is.
+    const said = Option.isNone(answer)
+      ? undefined
+      : Schema.decodeUnknownOption(Whoami)(answer.value);
+    if (said !== undefined && Option.isNone(said)) {
       return yield* unavailable("unexpected answer");
+    }
+    // Apart from whether the token is accepted: the logins found that no account keeps, each bridge
+    // asked for at most foundSeconds, by count alone on the wide event, since each names a person.
+    const found = yield* foundLogins(heldInMemory);
+    yield* note({ found: found.count });
+    if (said === undefined) {
+      yield* note({ check: "token refused" });
+      return { found, ok: false, user_id: null };
     }
     const ok = said.value.user_id === user;
     yield* note({ check: ok ? "accepted" : "another account" });
-    return { ok, user_id: said.value.user_id };
+    return { found, ok, user_id: said.value.user_id };
   })
 );

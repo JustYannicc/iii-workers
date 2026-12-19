@@ -29,8 +29,7 @@ import {
 } from "./contracts.ts";
 import { networkOf } from "./networks/index.ts";
 import type { Operation } from "./networks/network.ts";
-import { accountParts } from "./portals.ts";
-import { onePortal, refuse } from "./shared.ts";
+import { keptAccount, onePortal, refuse } from "./shared.ts";
 
 const ROUTE = "the network's own app does it; this backend does not carry it";
 
@@ -61,12 +60,15 @@ const forChat = (
     refuseOn(spec, portal.info.network, operation)
   );
 
-/** A refusal for an account's network, read from the account's id. */
+/** A refusal for an account's network; an account no one keeps here is refused as unknown. */
 const forAccount = (
   spec: { readonly id: string },
   account: string,
   operation: Operation
-) => refuseOn(spec, accountParts(account)?.network ?? "", operation);
+) =>
+  Effect.flatMap(keptAccount(account), (parts) =>
+    refuseOn(spec, parts.network, operation)
+  );
 
 export const startLive = implement(start, (input) =>
   Effect.gen(function* refusing() {

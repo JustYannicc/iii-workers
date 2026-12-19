@@ -31,6 +31,8 @@ const signedIn = async () => {
     name: PHONE,
     state: { state_event: "CONNECTED" },
   });
+  // Signed in through connect: an account here keeps the login.
+  await w.keep("personal");
   return w;
 };
 
@@ -47,6 +49,8 @@ test("accounts are the bridge's logins, in the model's words", async () => {
     name: "+41 79 000 00 08",
     state: { state_event: "BAD_CREDENTIALS" },
   });
+  // Kept under a second name, as two names were kept before one network kept one account.
+  await w.keep("old", "41790000008");
   const { accounts } = await ok(w, call(c.accounts, {}));
   assert.deepEqual(
     accounts.map((each) => [each.id, each.network, each.status]),

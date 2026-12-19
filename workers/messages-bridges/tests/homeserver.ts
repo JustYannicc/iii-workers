@@ -1,6 +1,8 @@
 // A stand-in homeserver on loopback: the client-server API the backend uses, over rooms held in
 // memory, answering only the token it was given. Every request is recorded without its token.
-// Events carry a running number; a sync token is the number of the last event it covered.
+// Events carry a running number; a sync token is the number of the last event it covered. A sync
+// since a token with nothing new waits, as a homeserver's long-poll does, until something arrives
+// or its `timeout` runs out on the timer the test gives (`longPoll.on = false`: it answers at once).
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Option, Schema } from "effect";
@@ -163,8 +165,37 @@ const send = (response: ServerResponse, status: number, answer: Json) => {
   response.end(JSON.stringify(answer));
 };
 
-export const homeserver = (token: string) => {
+/** Calls `fire` after `ms`, unless the function it returns is called first. */
+export type Timer = (ms: number, fire: () => void) => () => void;
+
+/** The timer a homeserver holds its long-polls with when a test gives none. */
+const onTheClock: Timer = (ms, fire) => {
+  const timer = setTimeout(fire, ms);
+  return () => {
+    clearTimeout(timer);
+  };
+};
+
+const SYNC = "/_matrix/client/v3/sync";
+
+/** A held sync: how to stop its timer once something new answered it first. */
+interface Hold {
+  stop: (() => void) | undefined;
+}
+
+export const homeserver = (
+  token: string,
+  options: {
+    /** How a held sync's timeout runs out. */
+    readonly timer?: Timer;
+  } = {}
+) => {
+  const timer = options.timer ?? onTheClock;
   let seq = 0;
+  /** The syncs held until something new arrives or their timeout runs out. */
+  const waiting = new Set<() => void>();
+  /** Whether a sync since a token with nothing new waits up to its timeout, as a homeserver does. */
+  const longPoll = { on: true };
   const state = new Map<string, Event[]>();
   const timeline = new Map<string, Event[]>();
   const media = new Map<string, File>();
@@ -179,6 +210,11 @@ export const homeserver = (token: string) => {
     seq += 1;
     const event = { ...each, seq };
     where.set(room, [...(where.get(room) ?? []), event]);
+    if (where === timeline) {
+      for (const release of waiting) {
+        release();
+      }
+    }
     return event;
   };
   for (const [room, direct, others, name] of PEOPLE) {
@@ -245,7 +281,7 @@ export const homeserver = (token: string) => {
     };
   };
 
-  const syncOf = ({ query }: Asked): Answer => {
+  const syncAnswer = ({ query }: Pick<Asked, "query">) => {
     const filter = Option.getOrUndefined(
       Schema.decodeUnknownOption(Filter)(query.filter ?? "{}")
     )?.room;
@@ -268,6 +304,20 @@ export const homeserver = (token: string) => {
     }
     return { next_batch: String(seq), rooms: { join } };
   };
+  const syncOf = (asked: Asked): Answer => syncAnswer(asked);
+
+  /** Whether a sync waits: one since a token, asking to wait, with nothing new for it yet. */
+  const holds = (
+    method: string | undefined,
+    path: string,
+    query: Asked["query"]
+  ) =>
+    longPoll.on &&
+    method === "GET" &&
+    path === SYNC &&
+    query.since !== undefined &&
+    Number(query.timeout ?? "0") > 0 &&
+    Object.keys(syncAnswer({ query }).rooms.join).length === 0;
 
   const historyOf = ({ found, query }: Asked): Answer => {
     const room = found.room ?? "";
@@ -359,7 +409,7 @@ export const homeserver = (token: string) => {
     RegExp,
     (asked: Asked) => Answer,
   ])[] = [
-    ["GET", /^\/_matrix\/client\/v3\/sync$/u, syncOf],
+    ["GET", new RegExp(`^${SYNC}$`, "u"), syncOf],
     [
       "GET",
       /^\/_matrix\/client\/v3\/account\/whoami$/u,
@@ -412,6 +462,9 @@ export const homeserver = (token: string) => {
     return MISSING;
   };
 
+  /** While `now` is true, the homeserver answers every request 503, as one that is down. */
+  const down = { now: false };
+
   const handle = (
     request: IncomingMessage,
     raw: Buffer,
@@ -434,6 +487,10 @@ export const homeserver = (token: string) => {
       response.destroy();
       return;
     }
+    if (down.now) {
+      send(response, 503, { errcode: "M_UNKNOWN", error: "Not now" });
+      return;
+    }
     if (request.headers.authorization !== `Bearer ${token}`) {
       send(response, 401, {
         errcode: "M_UNKNOWN_TOKEN",
@@ -441,19 +498,35 @@ export const homeserver = (token: string) => {
       });
       return;
     }
-    const answer = answerTo(
-      request.method,
-      { body, query, raw, type },
-      url.pathname
-    );
-    if (answer === MISSING) {
-      send(response, 404, { errcode: "M_NOT_FOUND", error: "Not found" });
-    } else if (answer instanceof File) {
-      response.writeHead(200, { "content-type": answer.type });
-      response.end(answer.data);
-    } else {
-      send(response, 200, answer);
+    const respond = () => {
+      const answer = answerTo(
+        request.method,
+        { body, query, raw, type },
+        url.pathname
+      );
+      if (answer === MISSING) {
+        send(response, 404, { errcode: "M_NOT_FOUND", error: "Not found" });
+      } else if (answer instanceof File) {
+        response.writeHead(200, { "content-type": answer.type });
+        response.end(answer.data);
+      } else {
+        send(response, 200, answer);
+      }
+    };
+    if (!holds(request.method, url.pathname, query)) {
+      respond();
+      return;
     }
+    // Held until something new arrives or the sync's own timeout runs out, then answered.
+    const hold: Hold = { stop: undefined };
+    const release = () => {
+      if (waiting.delete(release)) {
+        hold.stop?.();
+        respond();
+      }
+    };
+    waiting.add(release);
+    hold.stop = timer(Number(query.timeout), release);
   };
 
   /** Puts a file into the media store, as an upload would. */
@@ -461,7 +534,22 @@ export const homeserver = (token: string) => {
     media.set(id, new File(data, type));
   };
 
-  return { account, all, arrive, find, handle, media, recorded, store };
+  /** How many syncs are held now. */
+  const held = () => waiting.size;
+
+  return {
+    account,
+    all,
+    arrive,
+    down,
+    find,
+    handle,
+    held,
+    longPoll,
+    media,
+    recorded,
+    store,
+  };
 };
 
 export type Homeserver = ReturnType<typeof homeserver>;
