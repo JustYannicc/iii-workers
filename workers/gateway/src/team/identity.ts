@@ -112,7 +112,8 @@ type ToolPayload = typeof Schema.Json.Type;
 type ToolAcceptor = (
   key: string,
   payload: ToolPayload,
-  signal: AbortSignal
+  signal: AbortSignal,
+  until?: number
 ) => Promise<boolean>;
 interface InvalidRequest {
   readonly status: 400 | 413;
@@ -120,7 +121,8 @@ interface InvalidRequest {
 
 const readJson = async (
   req: IncomingMessage,
-  limit: number
+  limit: number,
+  signal?: AbortSignal
 ): Promise<JsonRequest | InvalidRequest> => {
   const lengths = headersFor(req, "content-length");
   if (lengths === undefined || lengths.length > 1) {
@@ -163,9 +165,11 @@ const readJson = async (
   };
   req.on("data", onData);
   try {
-    await finished(req, { cleanup: true });
+    await finished(req, { cleanup: true, signal });
   } catch {
     return { status: 400 };
+  } finally {
+    req.off("data", onData);
   }
   if (tooLarge) {
     return { status: 413 };
@@ -253,12 +257,69 @@ const endpointSession = (req: IncomingMessage, path: string) => {
 const clientClosed = (res: ServerResponse) =>
   res.destroyed || res.writableEnded;
 
+// The listener and a delayed access callback must share the same deadline.
+// Keep the stopped entry for late callbacks, only as long as the request lives.
+const startUpload = (req: IncomingMessage, res: ServerResponse) => {
+  const until = performance.now() + UPSTREAM_TIMEOUT_MS;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stop = () => {
+    clearTimeout(timer);
+    req.off("aborted", stop);
+    res.off("close", stop);
+    res.off("finish", stop);
+    controller.abort();
+  };
+  const expire = () => {
+    stop();
+    if (!clientClosed(res)) {
+      sendJson(res, 503, { error: "unavailable" });
+    }
+  };
+  const timer = setTimeout(expire, UPSTREAM_TIMEOUT_MS);
+  req.once("aborted", stop);
+  res.once("close", stop);
+  res.once("finish", stop);
+  const active = () => {
+    if (
+      signal.aborted ||
+      clientClosed(res) ||
+      (req.destroyed && !req.complete)
+    ) {
+      return false;
+    }
+    // A promise can settle after the deadline before its timer runs.
+    if (performance.now() >= until) {
+      expire();
+      return false;
+    }
+    return true;
+  };
+  return { active, signal, stop, until };
+};
+
+type Upload = ReturnType<typeof startUpload>;
+const uploads = new WeakMap<IncomingMessage, Upload>();
+
+export const toolUpload = (req: IncomingMessage, res: ServerResponse) => {
+  if (req.method !== "POST" || req.url !== TOOLS_PATH) {
+    return;
+  }
+  const upload = uploads.get(req) ?? startUpload(req, res);
+  uploads.set(req, upload);
+  return upload;
+};
+
 const readRequest = async (
   req: IncomingMessage,
   res: ServerResponse,
-  limit: number
+  limit: number,
+  upload?: Upload
 ) => {
-  const body = await readJson(req, limit);
+  const body = await readJson(req, limit, upload?.signal);
+  if (upload && !upload.active()) {
+    return;
+  }
   if ("status" in body) {
     sendJson(
       res,
@@ -275,42 +336,30 @@ const readRequest = async (
 const handleTools = async (
   req: IncomingMessage,
   res: ServerResponse,
-  acceptTools: ToolAcceptor | undefined
+  acceptTools: ToolAcceptor | undefined,
+  upload: Upload
 ) => {
-  if (acceptTools === undefined) {
-    sendJson(res, 503, { error: "tools_unavailable" });
-    return;
-  }
-  const key = inferenceKey(req);
-  if (key === undefined) {
-    sendJson(res, 401, { error: "unauthorized" });
-    return;
-  }
-  const parsed = await readRequest(req, res, MAX_TOOLS_REQUEST_BYTES);
-  if (parsed === undefined) {
-    return;
-  }
-
-  const controller = new AbortController();
-  const signal = AbortSignal.any([
-    controller.signal,
-    AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-  ]);
-  req.once("aborted", () => {
-    controller.abort();
-  });
-  res.once("close", () => {
-    controller.abort();
-  });
-  const aborted = once(signal, "abort").then(() => {
-    throw new Error("request_aborted");
-  });
+  const { signal, active, until } = upload;
   try {
+    if (acceptTools === undefined) {
+      sendJson(res, 503, { error: "tools_unavailable" });
+      return;
+    }
+    const key = inferenceKey(req);
+    if (key === undefined) {
+      sendJson(res, 401, { error: "unauthorized" });
+      return;
+    }
+    const parsed = await readRequest(req, res, MAX_TOOLS_REQUEST_BYTES, upload);
+    if (!parsed || !active()) {
+      return;
+    }
+    const cancelled = once(signal, "abort").then(() => false);
     const accepted = await Promise.race([
-      acceptTools(key, parsed.value, signal),
-      aborted,
+      acceptTools(key, parsed.value, signal, until),
+      cancelled,
     ]);
-    if (!clientClosed(res)) {
+    if (active()) {
       if (accepted) {
         res.writeHead(204, {
           "cache-control": "no-store",
@@ -323,12 +372,12 @@ const handleTools = async (
       }
     }
   } catch (error) {
-    if (!clientClosed(res)) {
+    if (active()) {
       const failure = verificationFailure(error);
       sendJson(res, failure.status, { error: failure.code });
     }
   } finally {
-    controller.abort();
+    upload.stop();
   }
 };
 
@@ -435,12 +484,18 @@ export const accessRoute = async (
     sendJson(res, 404, { error: "not_found" });
     return;
   }
+  const upload = toolUpload(req, res);
+  if (upload && !upload.active()) {
+    upload.stop();
+    return;
+  }
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    upload?.stop();
     sendJson(res, 503, { error: "access_unavailable" });
     return;
   }
-  if (path === TOOLS_PATH) {
-    await handleTools(req, res, acceptTools);
+  if (upload) {
+    await handleTools(req, res, acceptTools, upload);
     return;
   }
   await relayAccess(req, res, port, path);
