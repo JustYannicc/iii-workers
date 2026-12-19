@@ -48,18 +48,22 @@ export const tabRoute = (site: Site, account: string) =>
     const { route, socks } = leave;
     if (socks === undefined) {
       return yield* new RouteUnavailable({
+        egress: route,
         reason: "the route's SOCKS gate is not held by the tailscale worker",
         route: `egress route ${route}`,
         site: site.id,
+        state: "starting",
       });
     }
     const browser = yield* Browser;
     if (!(yield* browser.takesProxy.pipe(Effect.orElseSucceed(() => false)))) {
       return yield* new RouteUnavailable({
+        egress: route,
         reason:
           "iii's browser here takes no proxy per tab, so the tab would leave from the engine; nothing was opened",
         route: `egress route ${route}`,
         site: site.id,
+        state: "browser_takes_no_proxy",
       });
     }
     return { route, socks, via: "route" as const };
@@ -89,10 +93,12 @@ const httpProxyOf = (site: Site, account: string) =>
       return leave.http === undefined
         ? Effect.fail(
             new RouteUnavailable({
+              egress: leave.route,
               reason:
                 "the route offers no HTTP proxy, so a request cannot leave through it; nothing was sent",
               route: `egress route ${leave.route}`,
               site: site.id,
+              state: "starting",
             })
           )
         : Effect.succeed(leave.http);

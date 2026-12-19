@@ -97,6 +97,12 @@ interface Route {
   omitExpectedBy?: boolean;
   socksProxy?: string;
   httpProxy?: string;
+  /**
+   * The status of a route that is not up, shaped from the tailscale worker's real answers: an
+   * exit node it reports offline, or none at all when the route's node has not joined.
+   */
+  exitNode?: { name: string; online: boolean; in_use: boolean } | null;
+  downReason?: string;
 }
 
 interface StatusAnswer {
@@ -117,7 +123,16 @@ const tailscale = (route: Route) =>
     implement(egressStatus, () =>
       Effect.sync(() => {
         if (!route.up) {
-          return { reason: "its exit node is offline", up: false };
+          return route.exitNode === undefined
+            ? {
+                reason: route.downReason ?? "its exit node is offline",
+                up: false,
+              }
+            : {
+                exit_node: route.exitNode,
+                reason: route.downReason ?? "its exit node is offline",
+                up: false,
+              };
         }
         const status: StatusAnswer = {
           proxy: route.socksProxy ?? "socks5h://127.0.0.1:1055",
@@ -328,6 +343,116 @@ for (const [what, route, says] of [
     );
   });
 }
+
+for (const [what, route, routes, takesProxy, state] of [
+  [
+    "has not joined (no exit node reported)",
+    {
+      downReason:
+        "the route's node has not joined and its auth key is not available: nothing is started",
+      exitNode: null,
+      http: true,
+      proves: true,
+      up: false,
+      verified: 0,
+    },
+    { "stand-in": { egress: "home-s1", runs_on: "engine" } },
+    true,
+    "down",
+  ],
+  [
+    "has its exit node offline",
+    {
+      exitNode: { in_use: false, name: "exit-1", online: false },
+      http: true,
+      proves: true,
+      up: false,
+      verified: 0,
+    },
+    { "stand-in": { egress: "home-s2", runs_on: "engine" } },
+    true,
+    "exit_offline",
+  ],
+  [
+    "is up without its SOCKS gate held yet",
+    {
+      http: true,
+      listening: { http: true, socks: false },
+      proves: true,
+      up: true,
+      verified: 0,
+    },
+    { "stand-in": { egress: "home-s3", runs_on: "engine" } },
+    true,
+    "starting",
+  ],
+  [
+    "cannot prove where it leaves",
+    { http: true, proves: false, up: true, verified: 0 },
+    { "stand-in": { egress: "home-s4", runs_on: "engine" } },
+    true,
+    "down",
+  ],
+  [
+    "is fine but the browser takes no proxy per tab",
+    { http: true, proves: true, up: true, verified: 0 },
+    { "stand-in": { egress: "home-s5", runs_on: "engine" } },
+    false,
+    "browser_takes_no_proxy",
+  ],
+] as const) {
+  test(`can-sign-in names the route and says why as a code when it ${what}`, async () => {
+    const h = onRoute(routes, { ...route });
+    h.browser.takesProxy = takesProxy;
+    const result = await h.run(
+      Effect.gen(function* flow() {
+        yield* call(register, describeStandIn(site.origin));
+        return yield* call(canSignIn, as);
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    const ready = result.success;
+    assert.equal(ready.ready, false);
+    assert.equal(ready.why, "route_unavailable");
+    assert.equal(ready.route_state, state);
+    assert.equal(ready.route, routes["stand-in"].egress);
+  });
+}
+
+test("can-sign-in says no_tailscale, naming the route, when the tailscale worker does not answer", async () => {
+  const h = harness({
+    settings: {
+      routes: { "stand-in": { egress: "home-s6", runs_on: "engine" } },
+    },
+  });
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      return yield* call(canSignIn, as);
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.why, "route_unavailable");
+  assert.equal(result.success.route_state, "no_tailscale");
+  assert.equal(result.success.route, "home-s6");
+});
+
+test("can-sign-in says elsewhere, with no egress name, for a route on another device", async () => {
+  const h = onRoute(
+    { "stand-in": { runs_on: "device" } },
+    { http: true, proves: true, up: true, verified: 0 }
+  );
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* call(register, describeStandIn(site.origin));
+      return yield* call(canSignIn, as);
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.why, "route_unavailable");
+  assert.equal(result.success.route_state, "elsewhere");
+  assert.equal(result.success.route, undefined);
+});
 
 test("a route with no HTTP proxy refuses a request, naming the route", async () => {
   const route = { http: false, proves: true, up: true, verified: 0 };
