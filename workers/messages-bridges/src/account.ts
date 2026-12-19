@@ -4,9 +4,12 @@
 // failure names only its kind: never the token, a header, the address or the homeserver's words.
 // Apart from that, and never changing ok, it lists the logins found at the bridges that no account
 // keeps and no sign-in in this worker's memory holds (sweep.ts), with who each is; its wide event counts them.
+// Since those name people, only the command line may ask: the handler admits the caller the engine
+// names `iii-cli:call` (`iii call`, and `pnpm call`, which runs it) and refuses every other worker
+// before it reads anything.
 import { Effect, Option, Schema } from "effect";
-import { implement } from "iii-effect";
-import { BackendUnavailable } from "messages/backend";
+import { CurrentInvocation, implement } from "iii-effect";
+import { BackendUnavailable, Refused } from "messages/backend";
 
 import { accountCheck } from "./contracts.ts";
 import { BACKEND, json } from "./http.ts";
@@ -41,8 +44,31 @@ const unavailable = (kind: Kind) =>
     )
   );
 
+/**
+ * The name the engine gives a call from the command line: the iii CLI connects as `iii-cli:` and
+ * its command, so `iii call` (and `pnpm call`, which runs it) is `iii-cli:call` (iii 0.28.0,
+ * measured on a scratch engine). The name is a claim, as every worker name is: this keeps other
+ * workers out, not a process that registers as the CLI.
+ */
+const COMMAND_LINE = "iii-cli:call";
+
+/** Refuses every caller but the command line, saying only that it may not call. */
+const fromCommandLine = Effect.gen(function* commandLineOnly() {
+  if ((yield* CurrentInvocation)?.caller?.worker === COMMAND_LINE) {
+    return;
+  }
+  yield* note({ check: "caller refused" });
+  return yield* new Refused({
+    backend: BACKEND,
+    reason: "only the command line (iii call) may run the account check",
+    status: 403,
+  });
+});
+
 export const accountCheckLive = implement(accountCheck, () =>
   Effect.gen(function* checking() {
+    // Before anything is read: the answer names the logins found at the bridges and who they are.
+    yield* fromCommandLine;
     yield* notSetUp.pipe(
       Effect.catchTag("BackendUnavailable", () =>
         unavailable("not set up on this machine")

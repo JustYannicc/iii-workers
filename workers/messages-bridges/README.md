@@ -98,7 +98,7 @@ The intended flow opens X's own sign-in page in iii Browser. After the hand-over
 
 ## Checking the worker's own account
 
-`messages-bridges::account::check` tells whoever runs the machine whether the homeserver still accepts the token this worker holds. The token is a secret only this worker resolves, so a check from outside cannot use it; this function asks for it. It is internal, any caller but an agent may call it (`callers: "any"`, so `iii call` reaches it), and agent-guard and `iii-permissions.yaml` deny it to agents.
+`messages-bridges::account::check` tells whoever runs the machine whether the homeserver still accepts the token this worker holds. The token is a secret only this worker resolves, so a check from outside cannot use it; this function asks for it. It is internal and answers the command line alone: the caller the engine names `iii-cli:call`, which is how `iii call` (and `pnpm call`, which runs it) arrives at iii 0.28.0. Every other caller, another worker included, is refused before anything is read (`Refused`, 403, saying only that the command line alone may run it), since the answer names the logins found at the bridges and who they are. The contract says `callers: "any"` because `"app"` would refuse the command line; the handler does the refusing. agent-guard and `iii-permissions.yaml` deny it to agents as well. The name is a claim, as every worker name is: this keeps other workers out, not a process that registers as the CLI.
 
 ```sh
 iii call messages-bridges::account::check

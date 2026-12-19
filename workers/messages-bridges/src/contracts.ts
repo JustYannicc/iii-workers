@@ -8,6 +8,7 @@ import {
   BackendFailure,
   BackendUnavailable,
   backendContracts,
+  Refused,
 } from "messages/backend";
 
 const backend = backendContracts("bridges");
@@ -103,15 +104,17 @@ export const look = defineFunction({
 /**
  * Whether the homeserver still accepts this worker's own token, for the machine's verify: a
  * person's `iii call` or a deployment's check from the command line. It reads the account the
- * token belongs to and nothing more; the token itself never leaves the worker.
+ * token belongs to and nothing more; the token itself never leaves the worker. Its handler admits
+ * the command line alone (the caller the engine names `iii-cli:call`) and refuses every worker.
  */
 export const accountCheck = defineFunction({
-  // A command-line caller (`iii-cli:call`) must reach it, which `callers: "app"` refuses; any
-  // worker may then call it too. Agents are kept out by agent-guard and iii-permissions.yaml.
+  // The command line (`iii-cli:call`) must reach it, which `callers: "app"` refuses, so `serve`
+  // lets any caller through and the handler itself refuses every caller but the command line,
+  // before it reads anything. Agents are also kept out by agent-guard and iii-permissions.yaml.
   callers: "any",
   description:
-    "Asks the homeserver whose token this worker holds (Matrix whoami) and answers whether it is the account MESSAGES_BRIDGES_USER names, and lists, apart from that, the logins at the bridges that no account keeps and no sign-in in this worker's memory holds. For the machine's verify, not for agents.",
-  error: BackendUnavailable,
+    "Asks the homeserver whose token this worker holds (Matrix whoami) and answers whether it is the account MESSAGES_BRIDGES_USER names, and lists, apart from that, the logins at the bridges that no account keeps and no sign-in in this worker's memory holds. For the machine's verify from the command line (iii call) alone: any other caller is Refused, 403, before anything is read.",
+  error: Schema.Union([BackendUnavailable, Refused]),
   guard: { facts: () => ({ effect: "read" as const }) },
   id: "messages-bridges::account::check",
   input: Schema.Struct({}),

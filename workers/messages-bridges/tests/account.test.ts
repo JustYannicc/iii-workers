@@ -1,13 +1,16 @@
 // The account check as the machine's verify calls it from the command line: whoami against the
 // stand-in homeserver with the worker's own token, answering whose token it is and whether that is
 // the configured account. Its failures name only their kind, and the token is never in what it
-// answers, what it fails with or its wide event.
+// answers, what it fails with or its wide event. Only the command line may ask: any other worker is
+// refused before anything is read, since the answer names the logins found and who they are.
 import assert from "node:assert/strict";
 
 import { call, eventText } from "iii-effect";
+import { Refused } from "messages/backend";
 import { test } from "vitest";
 
 import { accountCheck } from "../src/contracts.ts";
+import { LOGIN, PHONE } from "./bridge.ts";
 import { SERVER, USER } from "./homeserver.ts";
 import { MATRIX_TOKEN, world } from "./world.ts";
 import type { World } from "./world.ts";
@@ -108,4 +111,56 @@ test("a bridge that never answers keeps nothing back: ok comes back, and that ne
     logins: [],
     unchecked: ["signal"],
   });
+});
+
+/** A world whose bridge has a login no account keeps: what the check would name, phone and all. */
+const withFoundLogin = async () => {
+  const w = await world();
+  w.wa.logins.push({
+    id: LOGIN,
+    name: PHONE,
+    state: { state_event: "CONNECTED" },
+  });
+  return w;
+};
+
+/** Each caller but the command line, as the engine names them: workers, and near misses. */
+const OTHERS = ["messages", "connect", "harness", "iii-cli:call-copy", ""];
+
+test("every caller but the command line is refused before the homeserver or a bridge is asked, naming nobody", async () => {
+  const w = await withFoundLogin();
+  const results = await Promise.all(
+    OTHERS.map(async (caller) => await w.run(call(accountCheck, {}), caller))
+  );
+  assert.deepEqual(
+    results.map((result) =>
+      result._tag === "Failure" && result.failure instanceof Refused
+        ? [result.failure.status, result.failure.reason]
+        : JSON.stringify(result)
+    ),
+    OTHERS.map(() => [
+      403,
+      "only the command line (iii call) may run the account check",
+    ])
+  );
+  assert.ok(!JSON.stringify(results).includes(PHONE));
+  assert.ok(!JSON.stringify(results).includes(LOGIN));
+  assert.deepEqual(w.hs.recorded, []);
+  assert.deepEqual(w.wa.recorded, []);
+  assert.ok(!eventText(w.events).includes(PHONE));
+});
+
+test("the command line gets the answer, found logins and all, where another worker in the same world is refused", async () => {
+  const w = await withFoundLogin();
+  const fromWorker = await w.run(call(accountCheck, {}), "messages");
+  assert.ok(fromWorker._tag === "Failure", JSON.stringify(fromWorker));
+  const fromCommandLine = await check(w);
+  assert.ok(
+    fromCommandLine._tag === "Success",
+    JSON.stringify(fromCommandLine)
+  );
+  assert.equal(fromCommandLine.success.ok, true);
+  assert.deepEqual(fromCommandLine.success.found.logins, [
+    { identity: PHONE, login: LOGIN, network: "whatsapp" },
+  ]);
 });
