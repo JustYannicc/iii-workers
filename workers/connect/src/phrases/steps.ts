@@ -39,9 +39,11 @@ export const stepsPhrases = {
   "steps.wrong-person":
     "{{service}} signed in as someone other than this account. Sign it in again as the same person.",
   "steps.wrong-person-unanswered":
-    "{{service}} signed in as someone other than this account, and did not answer when asked to sign that out, so it may still be on. Remove it, or sign it in again as the same person.",
+    "{{service}} signed in as someone other than this account, and did not answer when asked to sign that out, so it may still be on. Remove it, then sign it in again as the same person.",
   "steps.still-connected":
-    "{{service}} is still connected as this account, so it is not signed in again. To sign in as someone else, remove it first, then connect again.",
+    "{{service}} is already connected. To use a different account, remove this one first, then connect again.",
+  "steps.use-another-account":
+    "To use a different account, remove this one first, then connect again.",
   "steps.qr-too-large":
     "{{service}} sent a QR code too large to scan here, so the sign-in stopped. Start again.",
   "steps.field.phone": "Phone number",

@@ -9,7 +9,13 @@ import { publicUrl, signInUrl } from "./accounts.ts";
 import { AccountNotFound, NotOwner } from "./contracts.ts";
 import type { Account, reportAccount } from "./contracts.ts";
 import { sayingOf } from "./said.ts";
-import { accountKey, announce, saidOf, stepAccounts } from "./steps-records.ts";
+import {
+  accountKey,
+  announce,
+  heldUnanswered,
+  saidOf,
+  stepAccounts,
+} from "./steps-records.ts";
 import type {
   ServicePhrase,
   StepAccount,
@@ -51,6 +57,9 @@ export const reportStep = (input: Report, service: StepService) =>
     const key = accountKey(service.id, input.account);
     const reason = saidOf(REASONS[input.kind ?? "none"], service);
     const changed = yield* stepAccounts.modify(key, (record) => {
+      if (heldUnanswered(record)) {
+        return Option.none();
+      }
       if (input.ok) {
         const { reason: was, ...rest } = record;
         return record.status === "connected" && was === undefined

@@ -290,7 +290,17 @@ export const stepsStepLive = implement(stepsStep, (input) =>
       );
       if (Option.isSome(kept) && kept.value.status === "connected") {
         log.set({ connect: { refused: "still_connected" } });
-        return { refused: { why: why("steps.still-connected", service) } };
+        // Who it is connected as is the person's own, shown on the row already; it reaches only
+        // this answer, never a Said, a log or a failure.
+        const { name } = kept.value.identity;
+        return {
+          refused: {
+            why:
+              name === ""
+                ? why("steps.still-connected", service)
+                : `${service.name} is already connected as ${name}. ${say("steps.use-another-account").text}`,
+          },
+        };
       }
     }
     if (held !== undefined && held.owner !== owner && input.replace !== true) {

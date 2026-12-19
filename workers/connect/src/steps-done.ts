@@ -12,6 +12,7 @@ import {
   accountKey,
   accountsOfStep,
   announce,
+  heldUnanswered,
   saidOf,
   stepAccounts,
 } from "./steps-records.ts";
@@ -40,7 +41,10 @@ export const stepConflict = (
     return "wrong_person";
   }
   return records.some(
-    (record) => record.account !== account && record.identity.id === person
+    (record) =>
+      record.account !== account &&
+      record.identity.id === person &&
+      !heldUnanswered(record)
   )
     ? "already_connected"
     : undefined;
