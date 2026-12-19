@@ -172,6 +172,7 @@ interface ProviderWindowFacts {
   readonly weeklyKeys: ReadonlySet<string>;
   readonly sharedWeekly: boolean;
   readonly weeklyCapacity: number | null;
+  readonly inferred?: boolean | undefined;
   readonly unknownLimit: boolean;
   readonly ambiguous: boolean;
 }
@@ -1100,40 +1101,65 @@ const latestWindowSamples = (
     : [];
 };
 
-const median = (values: readonly number[]): number | null => {
-  if (values.length === 0) {
-    return null;
+// Use exactly the counters selected for weekly burn. A bucket can
+// appear on several models, but contributes only once per account.
+// Keep individual limits until the exact reserve comparison.
+const weeklyInventory = (
+  routes: readonly RouteReading[],
+  facts: ProviderWindowFacts
+) => {
+  if (facts.inferred !== true) {
+    return;
   }
-  const ordered = [...values].toSorted((left, right) => left - right);
-  const middle = Math.floor(ordered.length / 2);
-  if (ordered.length % 2 === 1) {
-    return ordered[middle] ?? null;
+  const seen = new Set<string>();
+  const accounts = new Map<string, number[]>();
+  for (const route of routes) {
+    for (const window of route.windows) {
+      const key = logicalWindowKey(route, window);
+      if (
+        !facts.weeklyKeys.has(key) ||
+        seen.has(key) ||
+        window.limit === null
+      ) {
+        continue;
+      }
+      seen.add(key);
+      const limits = accounts.get(route.account) ?? [];
+      limits.push(window.limit);
+      accounts.set(route.account, limits);
+    }
   }
-  const lower = ordered[middle - 1];
-  const upper = ordered[middle];
-  return lower === undefined || upper === undefined
-    ? null
-    : (lower + upper) / 2;
+  return accounts;
 };
 
-const inferredWeeklyCapacity = (
-  samples: readonly WindowSample[],
+// Keep the last observed common limit available even for stale input.
+// Unequal allowances have no single representative account.
+const weeklyTerms = (
+  declared: number | null | undefined,
+  latest: readonly WindowSample[],
   shared: boolean
-): number | null => {
-  if (samples.length === 0 || samples.some((sample) => sample.limit === null)) {
-    return null;
+) => {
+  if (declared !== undefined) {
+    return {
+      weeklyCapacity: declared,
+      missing: declared === null || !Number.isFinite(declared) || declared < 0,
+    };
   }
-  if (shared) {
-    return samples.reduce((total, sample) => total + (sample.limit ?? 0), 0);
+  const totals = new Map<string, number>();
+  for (const sample of latest) {
+    if (sample.limit === null) {
+      return { weeklyCapacity: null, missing: true };
+    }
+    const key = shared ? "shared" : sample.account;
+    totals.set(key, (totals.get(key) ?? 0) + sample.limit);
   }
-  const perAccount = new Map<string, number>();
-  for (const sample of samples) {
-    perAccount.set(
-      sample.account,
-      (perAccount.get(sample.account) ?? 0) + (sample.limit ?? 0)
-    );
-  }
-  return median([...perAccount.values()]);
+  const unique = new Set(totals.values());
+  const [first] = unique;
+  return {
+    weeklyCapacity: unique.size === 1 ? (first ?? null) : null,
+    inferred: !shared,
+    missing: !latest.length,
+  };
 };
 
 const providerFacts = (
@@ -1179,11 +1205,11 @@ const providerFacts = (
   const sharedWeekly =
     terms?.sharedCapacity === true || relevant.some((sample) => sample.shared);
   const latest = latestWindowSamples(provider, chosen, samples, readings, now);
-  const derivedCapacity = inferredWeeklyCapacity(latest, sharedWeekly);
-  const weeklyCapacity =
-    terms?.weeklyCapacityPerAccount === undefined
-      ? derivedCapacity
-      : terms.weeklyCapacityPerAccount;
+  const { weeklyCapacity, inferred, missing } = weeklyTerms(
+    terms?.weeklyCapacityPerAccount,
+    latest,
+    sharedWeekly
+  );
   const ambiguous =
     relevant.some(
       (sample) =>
@@ -1199,6 +1225,7 @@ const providerFacts = (
     weeklyKeys: chosen,
     sharedWeekly,
     weeklyCapacity,
+    inferred,
     unknownLimit:
       unit === null ||
       units.length > 1 ||
@@ -1206,9 +1233,7 @@ const providerFacts = (
         (sample) => sample.kind === "quota" && sample.unit !== unit
       ) ||
       observed.some((sample) => sample.limit === null) ||
-      weeklyCapacity === null ||
-      !Number.isFinite(weeklyCapacity) ||
-      weeklyCapacity < 0,
+      missing,
     ambiguous,
   };
 };
@@ -1571,6 +1596,7 @@ const weeklyMetrics = (
 };
 
 const currentInventory = (
+  facts: ProviderWindowFacts,
   readings: readonly Reading[],
   provider: string,
   now: number,
@@ -1579,7 +1605,12 @@ const currentInventory = (
   const accounts = latestRoutes(readings, provider, now, maxSampleGapMs);
   const healthy = accounts.filter((account) => account.healthy);
   const routes = healthy.flatMap((account) => account.routes);
+  const weeklyByAccount = weeklyInventory(routes, facts);
   return {
+    weeklyByAccount,
+    weeklyLimits: weeklyByAccount && [...weeklyByAccount.values()].flat(),
+    missingWeekly:
+      weeklyByAccount !== undefined && weeklyByAccount.size !== healthy.length,
     paid: accounts.length,
     healthy: healthy.length,
     limits: fixedLimits(routes),
@@ -1734,6 +1765,7 @@ export const aggregateHistory = (
         throw new Error(`No quota facts for provider ${provider}`);
       }
       const inventory = currentInventory(
+        facts,
         readings.filter((reading) => reading.at < range.to),
         provider,
         range.to - 1,
@@ -1772,10 +1804,11 @@ export const aggregateHistory = (
         paid: inventory.paid,
         healthy: inventory.healthy,
         healthyModels: inventory.healthyModels,
+        weeklyLimits: inventory.weeklyLimits,
         limits: inventory.limits,
         incomparable: inventory.incomparable,
         resetsAmbiguous,
-        unknownLimit: facts.unknownLimit,
+        unknownLimit: facts.unknownLimit || inventory.missingWeekly,
         blockedWorkUnquantified:
           !opsComplete || operationHasBlocked(relevantOps, provider),
         readings: providerReadings,
@@ -1819,7 +1852,7 @@ export const aggregateHistory = (
         throw new Error(`No quota facts for provider ${provider}`);
       }
       const terms = termsByProvider.get(provider);
-      const inventory = currentInventory(readings, provider, asOf, gap);
+      const inventory = currentInventory(facts, readings, provider, asOf, gap);
       const stale =
         latest === undefined || !sampleFresh(latest, provider, asOf, gap);
       const monthlyUsdPerAccount =
@@ -1851,6 +1884,7 @@ export const aggregateHistory = (
             complete: record?.complete ?? false,
             healthy: record?.healthy,
             healthyModels: record?.healthyModels,
+            weeklyLimits: record?.weeklyLimits,
             limits: record?.limits,
             incomparable: record?.incomparable,
             boundaries: record?.boundaries,
@@ -1874,17 +1908,24 @@ export const aggregateHistory = (
         paid: inventory.paid,
         healthy: inventory.healthy,
         healthyModels: inventory.healthyModels,
+        weeklyLimits: inventory.weeklyLimits,
         limits: inventory.limits,
         incomparable: inventory.incomparable,
         monthlyUsdPerAccount,
         fixedMonthlyUsd,
         sharedCapacity: facts.sharedWeekly,
         metered: meteredProject(facts),
+        weeklyByAccount: inventory.weeklyByAccount,
         weeklyCapacityPerAccount: facts.weeklyCapacity,
         periods: providerPeriods,
         stale,
         resetsAmbiguous,
-        unknownLimit: facts.unknownLimit,
+        unknownLimit:
+          facts.unknownLimit ||
+          inventory.missingWeekly ||
+          eligiblePeriods.some(
+            (period) => period.providers[provider]?.unknownLimit === true
+          ),
         blockedWorkUnquantified,
       };
     }

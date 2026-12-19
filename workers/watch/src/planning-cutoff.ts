@@ -15,10 +15,28 @@ export const freshAtClose = (provider: string, end: Reading, cutoff: number) =>
       observedInTime(route, end.at, cutoff - 1, freshness - 1)
   );
 
+// Account-local bucket names can differ on an equivalent subscription.
+// Keep which models draw on each balance so replay cannot replace one
+// common allowance with a separate allowance for each model.
+const bucketModels = (routes: readonly RouteReading[]) => {
+  const models = new Map<string, string[]>();
+  for (const route of routes) {
+    for (const window of route.windows) {
+      if (!window.shared) {
+        const group = models.get(window.bucket) ?? [];
+        group.push(route.model);
+        models.set(window.bucket, group);
+      }
+    }
+  }
+  return models;
+};
+
 // A later purchase fills a historical slot only when the template
 // describes its actual models, stream limits and quota windows.
-export const planSignature = (routes: readonly RouteReading[]) =>
-  JSON.stringify(
+export const planSignature = (routes: readonly RouteReading[]) => {
+  const models = routes.length > 1 ? bucketModels(routes) : undefined;
+  return JSON.stringify(
     routes
       .map((route) =>
         JSON.stringify([
@@ -28,7 +46,7 @@ export const planSignature = (routes: readonly RouteReading[]) =>
           route.windows
             .map((w) =>
               JSON.stringify([
-                w.shared ? w.bucket : null,
+                w.shared ? w.bucket : models?.get(w.bucket)?.toSorted(),
                 w.kind,
                 w.unit,
                 w.limit,
@@ -42,6 +60,7 @@ export const planSignature = (routes: readonly RouteReading[]) =>
       )
       .toSorted()
   );
+};
 
 // Only the reset schedule crosses the cutoff. Opening balances can
 // change in just one unit and need not form a replayable historical load.
