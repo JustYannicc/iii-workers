@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   mkdirSync,
@@ -18,16 +19,18 @@ import { ALL_GREEN } from "./lander-decision.ts";
 
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
+const MERGE_SHA = "c".repeat(40);
+const MERGE_TREE = "d".repeat(40);
 const RESET_AT = Math.floor(Date.parse("2026-12-18T15:30:00Z") / 1000);
 const PENDING_LANDING = {
   base: BASE,
   number: 7,
   prefix: 1,
   runUrl: "https://github.com/owner/repo/actions/runs/77",
-  sha: "e".repeat(40),
-  tree: "d".repeat(40),
+  sha: MERGE_SHA,
+  tree: MERGE_TREE,
 };
-const PENDING_LANDING_NOTE = `#7 merged as ${PENDING_LANDING.sha}; checking the landed tree and posting its landing comment is pending. ${JSON.stringify(PENDING_LANDING)}`;
+const PENDING_LANDING_NOTE = `#7 merged as ${MERGE_SHA}; checking the landed tree and posting its landing comment is pending. ${JSON.stringify(PENDING_LANDING)}`;
 
 const fakeGh = String.raw`#!/usr/bin/env node
 const fs = require("node:fs");
@@ -67,75 +70,139 @@ const comment = JSON.stringify({
   by: "owner",
 });
 
-if ([
-  "pick",
-  "pick-zero",
-  "pick-pending-landing",
-  "pick-pending-landing-forged-open",
-  "pick-pending-landing-forged-sha",
-  "pick-duplicate",
-].includes(process.env.FAKE_GH_MODE)) {
+if (process.env.FAKE_GH_MODE === "pick-duplicate") {
+  if (joined.includes("actions/workflows/land.yml/runs?branch=main&per_page=100")) {
+    success(JSON.stringify({ id: 76, displayTitle: "Land 9001 attempt 2" }) + "\n");
+  } else {
+    success("");
+  }
+} else if (
+  [
+    "pick-pending-landing",
+    "pick-pending-landing-forged-open",
+    "pick-pending-landing-forged-sha",
+    "pick-invalidated-last-queue",
+  ].includes(process.env.FAKE_GH_MODE)
+) {
+  if (joined.includes("graphql")) {
+    success(process.env.FAKE_PULLS);
+  } else if (joined.includes("collaborators/owner/permission")) {
+    success("admin");
+  } else if (joined.includes("actions/workflows/land.yml/runs?")) {
+    success(JSON.stringify({
+      id: 76,
+      conclusion: "failure",
+      event: "schedule",
+      path: ".github/workflows/land.yml",
+      headBranch: "main",
+      headRepository: "owner/repo",
+      repository: "owner/repo",
+      checkSuiteId: 770,
+      runStartedAt: process.env.FAKE_COMMENT_TIME,
+      updatedAt: process.env.FAKE_COMMENT_TIME,
+    }) + "\n");
+  } else if (joined.includes("check-suites/770/check-runs")) {
+    success(JSON.stringify({
+      id: 780,
+      name: "finish",
+      status: "completed",
+      conclusion: "failure",
+      startedAt: process.env.FAKE_COMMENT_TIME,
+      completedAt: process.env.FAKE_COMMENT_TIME,
+      annotationsCount: 1,
+    }) + "\n");
+  } else if (joined.includes("check-runs/780/annotations")) {
+    const annotations =
+      process.env.FAKE_GH_MODE === "pick-invalidated-last-queue"
+        ? [
+            JSON.stringify({
+              title: "Lander verdict",
+              message: process.env.FAKE_VERDICT_NOTE,
+            }),
+            JSON.stringify({
+              title: "Lander unsaid landing",
+              message: process.env.FAKE_LANDING_NOTE,
+            }),
+          ].join("\n")
+        : JSON.stringify({
+            title: "Lander unsaid landing",
+            message: process.env.FAKE_LANDING_NOTE,
+          });
+    success(annotations + "\n");
+  } else if (args[0] === "pr" && joined.includes("view")) {
+    success(JSON.stringify({
+      state: process.env.FAKE_LANDING_STATE,
+      mergeCommit: process.env.FAKE_LANDING_MERGE_SHA,
+    }));
+  } else if (joined.includes("/issues/7/comments?")) {
+    success("");
+  } else if (joined.includes("git/commits/" + process.env.FAKE_MERGE_SHA)) {
+    success(process.env.FAKE_MERGE_TREE);
+  } else if (joined.includes("/issues/7/comments") && args.includes("-f")) {
+    success("");
+  } else {
+    success("");
+  }
+} else if (
+  process.env.FAKE_GH_MODE === "pick-batch" ||
+  process.env.FAKE_GH_MODE === "pick-paginated" ||
+  process.env.FAKE_GH_MODE === "pick-empty-history" ||
+  process.env.FAKE_GH_MODE === "pick-queued" ||
+  process.env.FAKE_GH_MODE === "pick-history"
+) {
+  if (joined.includes("graphql")) {
+    const cursor = args.find((argument) =>
+      argument.startsWith("endCursor=")
+    );
+    const page =
+      cursor === "endCursor=Y3Vyc29yLTE="
+        ? process.env.FAKE_PULLS_NEXT
+        : cursor === "endCursor=Y3Vyc29yLTI="
+          ? process.env.FAKE_PULLS_LAST
+          : cursor === "endCursor=Y3Vyc29yLTM="
+            ? process.env.FAKE_PULLS_EXTRA
+            : process.env.FAKE_PULLS;
+    success(page);
+  } else if (joined.includes("collaborators/owner/permission")) {
+    success("admin");
+  } else if (joined.includes("actions/workflows/land.yml/runs?")) {
+    success(process.env.FAKE_RUNS);
+  } else if (joined.includes("check-suites/")) {
+    success(process.env.FAKE_CHECK_RUNS);
+  } else if (/\/issues\/\d+\/comments\?/u.test(joined)) {
+    success(comment + "\n");
+  } else if (args[0] === "pr" && joined.includes("view")) {
+    success(
+      JSON.stringify({
+        baseRefName: "main",
+        headRefOid: process.env.FAKE_HEAD,
+        isDraft: false,
+        state: "OPEN",
+        statusCheckRollup: [],
+      })
+    );
+  } else {
+    success("");
+  }
+} else if (process.env.FAKE_GH_MODE === "pick-no-prs") {
+  success("");
+} else if (process.env.FAKE_GH_MODE === "pick-zero") {
+  success("{}");
+} else if (process.env.FAKE_GH_MODE === "pick") {
   if (joined.includes("rate_limit")) {
     success(process.env.FAKE_RESET_AT);
-  } else if (joined.includes("actions/workflows/land.yml/runs?branch=main&per_page=100")) {
-    success(JSON.stringify({ id: 76, displayTitle: "Land 9001 attempt 2", status: "completed" }) + "\n");
-  } else if (joined.includes("actions/workflows/land.yml/runs?branch=main&status=completed")) {
-    if (
-      [
-        "pick-pending-landing",
-        "pick-pending-landing-forged-open",
-        "pick-pending-landing-forged-sha",
-      ].includes(process.env.FAKE_GH_MODE)
-    ) {
-      success(JSON.stringify({
-        id: 76,
-        conclusion: "failure",
-        event: "schedule",
-        path: ".github/workflows/land.yml",
-        headBranch: "main",
-        updatedAt: process.env.FAKE_COMMENT_TIME,
-        repository: "owner/repo",
-        headRepository: "owner/repo",
-      }) + "\n");
-    } else {
-      success("");
-    }
-  } else if (joined.includes("actions/runs/76/jobs")) {
-    success(JSON.stringify({ id: 760, name: "finish", conclusion: "failure", completedAt: process.env.FAKE_COMMENT_TIME, runAttempt: 1 }) + "\n");
-  } else if (joined.includes("check-runs/760/annotations")) {
-    success(JSON.stringify({ title: "Lander unsaid landing", message: process.env.FAKE_LANDING_NOTE }) + "\n");
+  } else if (joined.includes("graphql")) {
+    limited(false);
   } else if (joined.includes("issues?labels=")) {
-    if ([
-      "pick-pending-landing",
-      "pick-pending-landing-forged-open",
-      "pick-pending-landing-forged-sha",
-      "pick-duplicate",
-    ].includes(process.env.FAKE_GH_MODE)) {
-      success("");
-    } else {
-      success(JSON.stringify({ number: 1, state: "open", updatedAt: process.env.FAKE_COMMENT_TIME }) + "\n");
-    }
+    success(JSON.stringify({ number: 1, state: "open", updatedAt: process.env.FAKE_COMMENT_TIME }) + "\n");
   } else if (joined.includes("actions/workflows/land.yml/runs?")) {
     success("");
   } else if (joined.includes("/issues/1/comments?")) {
     success(comment + "\n");
-  } else if (joined.includes("/issues/7/comments?")) {
-    success("");
-  } else if (joined.includes("git/commits/")) {
-    success(process.env.FAKE_TREE);
-  } else if (joined.includes("/issues/7/comments") && args.includes("-f")) {
-    success("");
   } else if (joined.includes("collaborators/owner/permission")) {
     success("admin");
   } else if (args[0] === "pr" && joined.includes("view")) {
-    if (process.env.FAKE_GH_MODE.startsWith("pick-pending-landing")) {
-      success(JSON.stringify({
-        state: process.env.FAKE_LANDING_STATE,
-        mergeCommit: process.env.FAKE_LANDING_MERGE_SHA,
-      }));
-    } else {
-      limited(false);
-    }
+    limited(false);
   } else {
     success("");
   }
@@ -189,19 +256,36 @@ if ([
     success(JSON.stringify({ baseRefName: "main", headRefOid: process.env.FAKE_HEAD, state: "OPEN" }));
   } else if (joined.includes("git/ref/heads/main")) {
     success(process.env.FAKE_BASE);
+  } else if (joined.includes("git/commits/" + process.env.FAKE_MERGE_SHA)) {
+    success(process.env.FAKE_GH_MODE === "finish-unmatched-comment-again-read" ? "f".repeat(40) : process.env.FAKE_MERGE_TREE);
   } else if (joined.includes("pulls/7/merge")) {
     if (process.env.FAKE_GH_MODE === "finish-merge-ci-limit") {
       unavailable();
-    } else if (["finish-again-read", "finish-again-dispatch", "finish-comment-zero", "finish-tree-zero", "finish-unmatched-comment-again-read"].includes(process.env.FAKE_GH_MODE)) {
+    } else if (
+      [
+        "finish-again-read",
+        "finish-again-dispatch",
+        "finish-comment-zero",
+        "finish-success",
+        "finish-tree-zero",
+        "finish-unmatched-comment-again-read",
+      ].includes(process.env.FAKE_GH_MODE)
+    ) {
       success(process.env.FAKE_MERGE_SHA);
     } else {
       limited();
     }
-  } else if (joined.includes("git/commits/")) {
-    success(process.env.FAKE_GH_MODE === "finish-unmatched-comment-again-read" ? "f".repeat(40) : process.env.FAKE_TREE);
-  } else if (process.env.FAKE_GH_MODE === "finish-unmatched-comment-again-read" && joined.includes("/issues/7/comments") && args.includes("-f")) {
+  } else if (
+    process.env.FAKE_GH_MODE === "finish-unmatched-comment-again-read" &&
+    joined.includes("/issues/7/comments") &&
+    args.includes("-f")
+  ) {
     unavailable();
-  } else if (process.env.FAKE_GH_MODE === "finish-comment-zero" && joined.includes("/issues/7/comments") && args.includes("-f")) {
+  } else if (
+    process.env.FAKE_GH_MODE === "finish-comment-zero" &&
+    joined.includes("/issues/7/comments") &&
+    args.includes("-f")
+  ) {
     success("");
   } else {
     success("");
@@ -235,25 +319,127 @@ interface LandRunFixture {
 type Scenario =
   | "pick"
   | "pick-zero"
+  | "pick-batch"
+  | "pick-paginated"
+  | "pick-empty-history"
+  | "pick-queued"
+  | "pick-invalidated-last-queue"
+  | "pick-history"
+  | "pick-no-prs"
+  | "pick-duplicate"
   | "pick-pending-landing"
   | "pick-pending-landing-forged-open"
   | "pick-pending-landing-forged-sha"
-  | "pick-duplicate"
   | "finish-read"
   | "finish-merge"
   | "finish-merge-ci-limit"
   | "finish-merge-confirmed-ci-limit"
   | "finish-again-read"
   | "finish-again-dispatch"
-  | "finish-unmatched-comment-again-read"
   | "finish-comment-zero"
-  | "finish-tree-zero";
+  | "finish-tree-zero"
+  | "finish-unmatched-comment-again-read"
+  | "finish-success";
 
-const runLander = (
+const hasQueuedComment = (mode: Scenario, index: number): boolean =>
+  mode === "pick-queued" ||
+  mode === "pick-history" ||
+  (mode === "pick-invalidated-last-queue" && index === 0);
+
+const pullResponse = (mode: Scenario, now: string, pageNumber = 0): string => {
+  const hasNextPage = mode === "pick-paginated" && pageNumber < 3;
+  const cursors = ["Y3Vyc29yLTE=", "Y3Vyc29yLTI=", "Y3Vyc29yLTM="];
+  const start = pageNumber * 10;
+  const count = pageNumber === 0 ? 10 : 1;
+  const updatedAt =
+    mode === "pick-paginated" && pageNumber >= 2 ? "2026-12-01T00:00:00Z" : now;
+  return JSON.stringify({
+    data: {
+      repository: {
+        pullRequests: {
+          pageInfo: {
+            endCursor: hasNextPage ? (cursors[pageNumber] ?? null) : null,
+            hasNextPage,
+          },
+          nodes: Array.from({ length: count }, (_, index) => ({
+            __typename: "PullRequest",
+            baseRefName: "main",
+            comments: {
+              nodes: hasQueuedComment(mode, index)
+                ? [
+                    {
+                      author: { login: "owner" },
+                      authorAssociation: "OWNER",
+                      body: `Queued to land at ${HEAD}.`,
+                      createdAt: now,
+                      databaseId: start + index + 1,
+                      updatedAt: now,
+                    },
+                  ]
+                : [],
+              pageInfo: { hasPreviousPage: false },
+            },
+            headRefOid: HEAD,
+            isDraft: false,
+            number: start + index + 1,
+            state: "OPEN",
+            statusCheckRollup: { contexts: { nodes: [] } },
+            updatedAt,
+          })),
+        },
+      },
+    },
+  });
+};
+
+const eventFor = (mode: Scenario): string => {
+  if (mode === "pick-no-prs") {
+    return JSON.stringify({ workflow_run: { pull_requests: [] } });
+  }
+  if (mode === "pick-duplicate") {
+    return JSON.stringify({ workflow_run: { id: 9001, run_attempt: 2 } });
+  }
+  return "{}";
+};
+
+const runsFor = (mode: Scenario, runs: string, pendingRun: string): string => {
+  if (mode === "pick-history" || mode === "pick-empty-history") {
+    return runs;
+  }
+  return mode.startsWith("pick-pending-landing") ||
+    mode === "pick-invalidated-last-queue"
+    ? pendingRun
+    : "";
+};
+
+const checkRunsFor = (
+  mode: Scenario,
+  pendingCheckRun: string,
+  checkRuns: string
+): string =>
+  mode.startsWith("pick-pending-landing") ||
+  mode === "pick-invalidated-last-queue"
+    ? pendingCheckRun
+    : checkRuns;
+
+const landingStateFor = (mode: Scenario): string =>
+  mode === "pick-pending-landing-forged-open" ? "OPEN" : "MERGED";
+
+const landingShaFor = (mode: Scenario): string =>
+  mode === "pick-pending-landing-forged-sha"
+    ? "f".repeat(40)
+    : PENDING_LANDING.sha;
+
+const workflowEventNameFor = (mode: Scenario): string =>
+  mode === "pick-no-prs" || mode === "pick-duplicate"
+    ? "workflow_run"
+    : "schedule";
+
+const runLander = async (
   step: "pick" | "finish",
   mode: Scenario,
   remaining = "4999"
-): LandRunFixture => {
+): Promise<LandRunFixture> => {
   const directory = mkdtempSync(path.join(tmpdir(), "lander-rate-limit-"));
   const bin = path.join(directory, "bin");
   mkdirSync(bin);
@@ -269,17 +455,69 @@ const runLander = (
   const ghLog = path.join(directory, "gh-log");
   const gitLog = path.join(directory, "git-log");
   const eventPath = path.join(directory, "event.json");
+  const now = new Date().toISOString();
+  const runs = Array.from({ length: 30 }, (_, index) =>
+    JSON.stringify({
+      checkSuiteId: 4000 + index,
+      conclusion: "cancelled",
+      event: "workflow_run",
+      headBranch: "main",
+      headRepository: "owner/repo",
+      id: 3000 - index,
+      path: ".github/workflows/land.yml",
+      repository: "owner/repo",
+      runStartedAt: now,
+      updatedAt: now,
+    })
+  ).join("\n");
+  const pendingRun = JSON.stringify({
+    checkSuiteId: 770,
+    conclusion: "failure",
+    event: "schedule",
+    headBranch: "main",
+    headRepository: "owner/repo",
+    id: 76,
+    path: ".github/workflows/land.yml",
+    repository: "owner/repo",
+    runStartedAt: now,
+    updatedAt: now,
+  });
+  const pendingCheckRun = JSON.stringify({
+    id: 780,
+    name: "finish",
+    status: "completed",
+    conclusion: "failure",
+    startedAt: now,
+    completedAt: now,
+    annotationsCount: mode === "pick-invalidated-last-queue" ? 2 : 1,
+  });
+  const checkRuns = [
+    JSON.stringify({
+      id: 1,
+      name: "pick",
+      status: "completed",
+      conclusion: "cancelled",
+      startedAt: now,
+      completedAt: now,
+      annotationsCount: 0,
+    }),
+    JSON.stringify({
+      id: 2,
+      name: "finish",
+      status: "completed",
+      conclusion: "cancelled",
+      startedAt: now,
+      completedAt: now,
+      annotationsCount: 0,
+    }),
+  ].join("\n");
+  const pulls = pullResponse(mode, now);
+  writeFileSync(eventPath, eventFor(mode));
+  const fakeRuns = runsFor(mode, runs, pendingRun);
   writeFileSync(output, "");
   writeFileSync(summary, "");
   writeFileSync(ghLog, "");
   writeFileSync(gitLog, "");
-  if (mode === "pick-duplicate") {
-    writeFileSync(
-      eventPath,
-      JSON.stringify({ workflow_run: { id: 9001, run_attempt: 2 } })
-    );
-  }
-  const now = new Date().toISOString();
   const jobs = [
     {
       name: `prefix-1 / ${BY_HAND_CHECK}`,
@@ -294,28 +532,32 @@ const runLander = (
   ];
   const environment = {
     ...process.env,
-    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+    PATH: bin + path.delimiter + (process.env.PATH ?? ""),
     FAKE_BASE: BASE,
     FAKE_COMMENT_TIME: now,
     FAKE_GH_LOG: ghLog,
     FAKE_GH_MODE: mode,
     FAKE_LANDING_NOTE: PENDING_LANDING_NOTE,
-    FAKE_LANDING_STATE:
-      mode === "pick-pending-landing-forged-open" ? "OPEN" : "MERGED",
-    FAKE_LANDING_MERGE_SHA:
-      mode === "pick-pending-landing-forged-sha"
-        ? "f".repeat(40)
-        : PENDING_LANDING.sha,
+    FAKE_LANDING_STATE: landingStateFor(mode),
+    FAKE_LANDING_MERGE_SHA: landingShaFor(mode),
+    FAKE_VERDICT_NOTE: `#1 at ${HEAD}: an earlier run ended this queue entry`,
     FAKE_GIT_LOG: gitLog,
+    FAKE_RUNS: fakeRuns,
+    FAKE_CHECK_RUNS: checkRunsFor(mode, pendingCheckRun, checkRuns),
+    FAKE_PULLS: pulls,
+    FAKE_PULLS_NEXT: pullResponse(mode, now, 1),
+    FAKE_PULLS_LAST: pullResponse(mode, now, 2),
+    FAKE_PULLS_EXTRA: pullResponse(mode, now, 3),
     FAKE_HEAD: HEAD,
+    FAKE_MERGE_SHA: MERGE_SHA,
+    FAKE_MERGE_TREE: MERGE_TREE,
     FAKE_JOBS: jobs.map((job) => JSON.stringify(job)).join("\n"),
-    FAKE_MERGE_SHA: "e".repeat(40),
-    FAKE_TREE: "d".repeat(40),
     FAKE_RESET_AT: String(RESET_AT),
     FAKE_REMAINING: remaining,
     GITHUB_OUTPUT: output,
-    GITHUB_EVENT_NAME: mode === "pick-duplicate" ? "workflow_run" : "schedule",
+    GITHUB_EVENT_NAME: workflowEventNameFor(mode),
     GITHUB_EVENT_PATH: eventPath,
+    GITHUB_SHA: "",
     GITHUB_REPOSITORY: "owner/repo",
     GITHUB_RUN_ID: "77",
     GITHUB_STEP_SUMMARY: summary,
@@ -328,27 +570,52 @@ const runLander = (
         {
           head: HEAD,
           number: 7,
-          rebased: "c".repeat(40),
-          tree: "d".repeat(40),
+          rebased: MERGE_SHA,
+          tree: MERGE_TREE,
         },
       ],
     }),
   };
-  const result = spawnSync(process.execPath, ["scripts/lander.ts", step], {
+
+  const child = spawn(process.execPath, ["scripts/lander.ts", step], {
     cwd: process.cwd(),
-    encoding: "utf-8",
     env: environment,
     timeout: 15_000,
   });
-  return {
-    directory,
-    run: {
-      status: result.status,
-      stderr: result.stderr,
-      stdout: result.stdout,
-    },
-  };
+  let stdout = "";
+  let stderr = "";
+  let processError: string | undefined;
+  child.stdout?.setEncoding("utf-8");
+  child.stdout?.on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr?.setEncoding("utf-8");
+  child.stderr?.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  child.on("error", (error) => {
+    processError = error.message;
+  });
+  await once(child, "close");
+  const status = child.exitCode;
+  const signal = child.signalCode;
+  if (processError !== undefined) {
+    stderr += (stderr.length > 0 ? "\n" : "") + processError;
+  } else if (status === null) {
+    stderr += `${
+      stderr.length > 0 ? "\n" : ""
+    }child process closed without an exit code (${signal ?? "unknown signal"})`;
+  }
+
+  return { directory, run: { status, stderr, stdout } };
 };
+
+interface ScenarioSetup {
+  readonly mode: Scenario;
+  readonly name: Scenario;
+  readonly remaining?: string;
+  readonly step: "pick" | "finish";
+}
 
 const cleanup = (directory: string): void => {
   rmSync(directory, { force: true, recursive: true });
@@ -356,46 +623,85 @@ const cleanup = (directory: string): void => {
 
 const scenarios = new Map<Scenario, LandRunFixture>();
 
-beforeAll(() => {
-  scenarios.set("pick", runLander("pick", "pick"));
-  scenarios.set("pick-zero", runLander("pick", "pick", "0"));
-  scenarios.set(
-    "pick-pending-landing",
-    runLander("pick", "pick-pending-landing")
+const scenarioSetups: readonly ScenarioSetup[] = [
+  { name: "pick", step: "pick", mode: "pick" },
+  { name: "pick-zero", step: "pick", mode: "pick-zero", remaining: "0" },
+  { name: "pick-batch", step: "pick", mode: "pick-batch" },
+  { name: "pick-paginated", step: "pick", mode: "pick-paginated" },
+  { name: "pick-empty-history", step: "pick", mode: "pick-empty-history" },
+  { name: "pick-queued", step: "pick", mode: "pick-queued" },
+  {
+    name: "pick-invalidated-last-queue",
+    step: "pick",
+    mode: "pick-invalidated-last-queue",
+  },
+  { name: "pick-history", step: "pick", mode: "pick-history" },
+  { name: "pick-no-prs", step: "pick", mode: "pick-no-prs" },
+  { name: "pick-duplicate", step: "pick", mode: "pick-duplicate" },
+  {
+    name: "pick-pending-landing",
+    step: "pick",
+    mode: "pick-pending-landing",
+  },
+  {
+    name: "pick-pending-landing-forged-open",
+    step: "pick",
+    mode: "pick-pending-landing-forged-open",
+  },
+  {
+    name: "pick-pending-landing-forged-sha",
+    step: "pick",
+    mode: "pick-pending-landing-forged-sha",
+  },
+  { name: "finish-read", step: "finish", mode: "finish-read" },
+  { name: "finish-merge", step: "finish", mode: "finish-merge" },
+  {
+    name: "finish-merge-ci-limit",
+    step: "finish",
+    mode: "finish-merge-ci-limit",
+  },
+  {
+    name: "finish-merge-confirmed-ci-limit",
+    step: "finish",
+    mode: "finish-merge-confirmed-ci-limit",
+  },
+  { name: "finish-again-read", step: "finish", mode: "finish-again-read" },
+  {
+    name: "finish-again-dispatch",
+    step: "finish",
+    mode: "finish-again-dispatch",
+  },
+  {
+    name: "finish-unmatched-comment-again-read",
+    step: "finish",
+    mode: "finish-unmatched-comment-again-read",
+  },
+  {
+    name: "finish-comment-zero",
+    step: "finish",
+    mode: "finish-comment-zero",
+  },
+  { name: "finish-success", step: "finish", mode: "finish-success" },
+  { name: "finish-tree-zero", step: "finish", mode: "finish-tree-zero" },
+];
+
+const setupBatch = async (offset: number): Promise<void> => {
+  const batch = scenarioSetups.slice(offset, offset + 3);
+  if (batch.length === 0) {
+    return;
+  }
+
+  await Promise.all(
+    batch.map(async (setup) => {
+      const fixture = await runLander(setup.step, setup.mode, setup.remaining);
+      scenarios.set(setup.name, fixture);
+    })
   );
-  scenarios.set(
-    "pick-pending-landing-forged-open",
-    runLander("pick", "pick-pending-landing-forged-open")
-  );
-  scenarios.set(
-    "pick-pending-landing-forged-sha",
-    runLander("pick", "pick-pending-landing-forged-sha")
-  );
-  scenarios.set("pick-duplicate", runLander("pick", "pick-duplicate"));
-  scenarios.set("finish-read", runLander("finish", "finish-read"));
-  scenarios.set("finish-merge", runLander("finish", "finish-merge"));
-  scenarios.set(
-    "finish-merge-ci-limit",
-    runLander("finish", "finish-merge-ci-limit")
-  );
-  scenarios.set(
-    "finish-merge-confirmed-ci-limit",
-    runLander("finish", "finish-merge-confirmed-ci-limit")
-  );
-  scenarios.set("finish-again-read", runLander("finish", "finish-again-read"));
-  scenarios.set(
-    "finish-again-dispatch",
-    runLander("finish", "finish-again-dispatch")
-  );
-  scenarios.set(
-    "finish-unmatched-comment-again-read",
-    runLander("finish", "finish-unmatched-comment-again-read")
-  );
-  scenarios.set(
-    "finish-comment-zero",
-    runLander("finish", "finish-comment-zero")
-  );
-  scenarios.set("finish-tree-zero", runLander("finish", "finish-tree-zero"));
+  await setupBatch(offset + batch.length);
+};
+
+beforeAll(async () => {
+  await setupBatch(0);
 }, 30_000);
 
 afterAll(() => {
@@ -410,6 +716,246 @@ const scenario = (name: Scenario): LandRunFixture => {
   assert.ok(fixture, `scenario ${name} ran in beforeAll`);
   return fixture;
 };
+
+const parseArguments = (line: string): string[] => {
+  const parsed: unknown = JSON.parse(line);
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every((value): value is string => typeof value === "string")
+  ) {
+    throw new Error("the fake gh log entry is an array of arguments");
+  }
+  return parsed;
+};
+
+test("pick exits before GitHub when a completed workflow has no pull requests", () => {
+  const { directory, run } = scenario("pick-no-prs");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /queue is unchanged/u);
+  assert.equal(readFileSync(path.join(directory, "gh-log"), "utf-8"), "");
+  assert.equal(readFileSync(path.join(directory, "git-log"), "utf-8"), "");
+});
+
+test("pick reads labelled pull requests and comments in one GraphQL call", () => {
+  const { directory, run } = scenario("pick-batch");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /Nothing is queued/u,
+    readFileSync(path.join(directory, "gh-log"), "utf-8")
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(calls.length, 2);
+  const [query] = calls;
+  assert.ok(query !== undefined);
+  assert.ok(query.includes("graphql"));
+  assert.ok(!query.includes("--paginate"));
+  assert.ok(!query.includes("--slurp"));
+  assert.match(query.join(" "), /labels: \["land"\]/u);
+  assert.match(query.join(" "), /repository\(owner: "owner", name: "repo"\)/u);
+  assert.match(query.join(" "), /states: OPEN/u);
+  assert.match(query.join(" "), /direction: DESC/u);
+  assert.match(
+    query.join(" "),
+    /comments\(last: 100, orderBy: \{ field: UPDATED_AT, direction: ASC \}/u
+  );
+  assert.match(query.join(" "), /statusCheckRollup/u);
+  assert.doesNotMatch(
+    query.join(" "),
+    /issues\/\d+\/comments|issues\?labels=/u
+  );
+  assert.equal(
+    calls.some((args) =>
+      args.some((argument) =>
+        argument.includes("actions/workflows/land.yml/runs?")
+      )
+    ),
+    true
+  );
+});
+
+test("pick follows GraphQL cursors and stops when the old-window boundary is reached", () => {
+  const { directory, run } = scenario("pick-paginated");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  const graphql = calls.filter((args) => args.includes("graphql"));
+  assert.equal(graphql.length, 3);
+  assert.equal(graphql[1]?.includes("endCursor=Y3Vyc29yLTE="), true);
+  assert.equal(graphql[2]?.includes("endCursor=Y3Vyc29yLTI="), true);
+  assert.equal(calls.length, 4);
+});
+
+test("an unapproved queue scans recent runs once to retry deferred landing comments", () => {
+  const { directory, run } = scenario("pick-empty-history");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(calls.length, 32);
+  assert.equal(calls.filter((args) => args.includes("graphql")).length, 1);
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) =>
+        argument.includes("actions/workflows/land.yml/runs?")
+      )
+    ).length,
+    1
+  );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) => argument.includes("check-suites/"))
+    ).length,
+    30
+  );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) => argument.includes("/annotations?"))
+    ).length,
+    0
+  );
+});
+
+test("a queued duplicate workflow_run skips the queue scan after one cheap API read", () => {
+  const { directory, run } = scenario("pick-duplicate");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /duplicate workflow_run 9001 attempt 2/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n");
+  assert.equal(calls.length, 1);
+  assert.match(
+    calls[0] ?? "",
+    /actions\/workflows\/land\.yml\/runs\?branch=main&per_page=100/u
+  );
+  assert.doesNotMatch(calls.join("\n"), /graphql|\/issues\/|check-suites/u);
+});
+
+test("pick retries a landing comment left by an earlier rate-limited finish", () => {
+  const { directory, run } = scenario("pick-pending-landing");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /state,mergeCommit/u);
+  assert.match(calls, /check-runs\/780\/annotations/u);
+  assert.match(calls, /git\/commits\/c{40}/u);
+  assert.match(calls, /issues\/7\/comments.*body=Landed as c{40}/u);
+});
+
+test("pick skips a forged landing note for a pull request that is still open", () => {
+  const { directory, run } = scenario("pick-pending-landing-forged-open");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /::notice title=Lander landing replay skipped::#7 is OPEN/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /state,mergeCommit/u);
+  assert.doesNotMatch(
+    calls,
+    /git\/commits\/c{40}|issues\/7\/comments.*body=Landed as/u
+  );
+});
+
+test("pick skips a landing note whose SHA differs from the merged pull request", () => {
+  const { directory, run } = scenario("pick-pending-landing-forged-sha");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /::notice title=Lander landing replay skipped::#7 merged as f{40}, not the recorded c{40}/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /state,mergeCommit/u);
+  assert.doesNotMatch(
+    calls,
+    /git\/commits\/c{40}|issues\/7\/comments.*body=Landed as/u
+  );
+});
+
+test("pick uses GraphQL for discovery and rechecks queued pull requests before staging", () => {
+  const { directory, run } = scenario("pick-queued");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /No queued pull request is ready yet/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(calls.length, 33);
+  const query = calls.find((args) => args.includes("graphql"));
+  assert.ok(query !== undefined);
+  assert.match(query.join(" "), /labels: \["land"\]/u);
+  assert.match(
+    query.join(" "),
+    /comments\(last: 100, orderBy: \{ field: UPDATED_AT, direction: ASC \}/u
+  );
+  assert.equal(
+    calls.some((args) =>
+      args.some((argument) => /issues\/\d+\/comments|pr view/u.test(argument))
+    ),
+    true
+  );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) => /\/issues\/\d+\/comments\?/u.test(argument))
+    ).length,
+    10
+  );
+  assert.equal(
+    calls.filter((args) => args[0] === "pr" && args.includes("view")).length,
+    10
+  );
+});
+
+test("pick retries pending landing notes when earlier annotations cancel its last queue entry", () => {
+  const { directory, run } = scenario("pick-invalidated-last-queue");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued\./u);
+
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(
+    calls.some(
+      (args) =>
+        args.includes("-f") &&
+        args.some((argument) => argument.includes("/issues/7/comments")) &&
+        args.some((argument) => argument.startsWith("body=Landed as "))
+    ),
+    true
+  );
+});
+
+test("a ten pull request pick with thirty cancelled runs uses sixty three API reads", () => {
+  const { directory, run } = scenario("pick-history");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /No queued pull request is ready yet/u);
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(calls.length, 63);
+  assert.equal(calls.filter((args) => args.includes("graphql")).length, 1);
+  assert.equal(
+    calls.filter((args) => args.some((arg) => arg.includes("check-suites/")))
+      .length,
+    30
+  );
+  assert.equal(
+    calls.some((args) =>
+      args.some((arg) => arg.endsWith("/annotations?per_page=100"))
+    ),
+    false
+  );
+});
 
 test("pick pauses on a rate limit before queue cleanup, comments, or a push", () => {
   const { directory, run } = scenario("pick");
@@ -439,61 +985,6 @@ test("pick pauses when a successful API response reports no remaining calls", ()
     /paused=true/u
   );
   assert.equal(readFileSync(path.join(directory, "git-log"), "utf-8"), "");
-});
-
-test("a queued duplicate workflow_run skips the queue scan after one cheap API read", () => {
-  const { directory, run } = scenario("pick-duplicate");
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /duplicate workflow_run 9001 attempt 2/u);
-  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
-    .trim()
-    .split("\n");
-  assert.equal(calls.length, 1);
-  assert.match(
-    calls[0] ?? "",
-    /actions\/workflows\/land\.yml\/runs\?branch=main&per_page=100/u
-  );
-  assert.doesNotMatch(calls.join("\n"), /issues\?labels=|\/comments\?/u);
-});
-
-test("pick retries a landing comment left by an earlier rate-limited finish", () => {
-  const { directory, run } = scenario("pick-pending-landing");
-  assert.equal(run.status, 0, run.stderr);
-  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
-  assert.match(calls, /state,mergeCommit/u);
-  assert.match(calls, /check-runs\/760\/annotations/u);
-  assert.match(calls, /git\/commits\/e{40}/u);
-  assert.match(calls, /issues\/7\/comments.*body=Landed as e{40}/u);
-});
-
-test("pick skips a forged landing note for a pull request that is still open", () => {
-  const { directory, run } = scenario("pick-pending-landing-forged-open");
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(
-    run.stdout,
-    /::notice title=Lander landing replay skipped::#7 is OPEN/u
-  );
-  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
-  assert.match(calls, /state,mergeCommit/u);
-  assert.doesNotMatch(
-    calls,
-    /git\/commits\/e{40}|issues\/7\/comments.*body=Landed as/u
-  );
-});
-
-test("pick skips a landing note whose SHA differs from the merged pull request", () => {
-  const { directory, run } = scenario("pick-pending-landing-forged-sha");
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(
-    run.stdout,
-    /::notice title=Lander landing replay skipped::#7 merged as f{40}, not the recorded e{40}/u
-  );
-  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
-  assert.match(calls, /state,mergeCommit/u);
-  assert.doesNotMatch(
-    calls,
-    /git\/commits\/e{40}|issues\/7\/comments.*body=Landed as/u
-  );
 });
 
 test("finish pauses on a rate limit while reading proof jobs", () => {
@@ -587,29 +1078,6 @@ test("finish names a successful comment when its response exhausts the API budge
   );
 });
 
-test("a confirmed merge with a rate-limited CI dispatch stays out of the README job", () => {
-  const { directory, run } = scenario("finish-merge-confirmed-ci-limit");
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
-  const output = readFileSync(path.join(directory, "output"), "utf-8");
-  assert.match(output, /paused=true/u);
-  assert.match(output, /landed=false/u);
-  assert.match(output, /unsaid=true/u);
-  assert.doesNotMatch(output, /landed=true/u);
-  assert.match(
-    run.stdout,
-    /::error title=Lander unsaid landing::#7 merged as e{40}/u
-  );
-  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
-  assert.match(calls, /pulls\/7\/merge/u);
-  assert.match(calls, /state,mergeCommit/u);
-  assert.match(calls, /actions\/workflows\/ci.yml\/dispatches/u);
-  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
-  assert.match(summary, /#7 merged as e{40}/u);
-  assert.match(summary, /CI on main was not dispatched/u);
-  assert.match(summary, /gh workflow run ci.yml --ref main/u);
-});
-
 test("a rate-limited CI dispatch after an uncertain merge reports both unresolved outcomes", () => {
   const { directory, run } = scenario("finish-merge-ci-limit");
   assert.equal(run.status, 0, run.stderr);
@@ -632,6 +1100,29 @@ test("a rate-limited CI dispatch after an uncertain merge reports both unresolve
   assert.match(summary, /start CI with.*ci.yml --ref main/u);
 });
 
+test("a confirmed merge with a rate-limited CI dispatch stays out of the README job", () => {
+  const { directory, run } = scenario("finish-merge-confirmed-ci-limit");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /::notice title=GitHub API rate limit::/u);
+  const output = readFileSync(path.join(directory, "output"), "utf-8");
+  assert.match(output, /paused=true/u);
+  assert.match(output, /landed=false/u);
+  assert.match(output, /unsaid=true/u);
+  assert.doesNotMatch(output, /landed=true/u);
+  assert.match(
+    run.stdout,
+    /::error title=Lander unsaid landing::#7 merged as c{40}/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /pulls\/7\/merge/u);
+  assert.match(calls, /state,mergeCommit/u);
+  assert.match(calls, /actions\/workflows\/ci.yml\/dispatches/u);
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.match(summary, /#7 merged as c{40}/u);
+  assert.match(summary, /CI on main was not dispatched/u);
+  assert.match(summary, /gh workflow run ci.yml --ref main/u);
+});
+
 test("a rate limit during merge and confirmation still dispatches CI without claiming landed", () => {
   const { directory, run } = scenario("finish-merge");
   assert.equal(run.status, 0, run.stderr);
@@ -648,4 +1139,30 @@ test("a rate limit during merge and confirmation still dispatches CI without cla
   assert.match(summary, /merge and CI outcomes for #7 are unresolved/u);
   assert.match(summary, /[Cc]heck the pull request's merge state/u);
   assert.match(summary, /start CI with.*ci.yml --ref main/u);
+});
+
+test("a one pull request finish measures its complete API path", () => {
+  const { directory, run } = scenario("finish-success");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    readFileSync(path.join(directory, "output"), "utf-8"),
+    /landed=true/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(calls.length, 10);
+  assert.equal(
+    calls.some((args) =>
+      args.some((argument) => argument.includes("pulls/7/merge"))
+    ),
+    true
+  );
+  assert.equal(
+    calls.some((args) =>
+      args.some((argument) => argument.includes("issues?labels=land"))
+    ),
+    true
+  );
 });

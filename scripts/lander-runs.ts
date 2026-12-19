@@ -25,25 +25,31 @@ import {
 
 const RunSchema = Schema.Struct({
   conclusion: Schema.NullOr(Schema.String),
+  checkSuiteId: Schema.NullOr(Schema.Int),
   event: Schema.String,
   headBranch: Schema.String,
   headRepository: Schema.String,
   id: Schema.Int,
   path: Schema.String,
+  runStartedAt: Schema.NullOr(Schema.String),
   repository: Schema.String,
   updatedAt: Schema.String,
 });
 const decodeRun = Schema.decodeUnknownSync(Schema.fromJsonString(RunSchema));
 
-const JobSchema = Schema.Struct({
+const CheckRunSchema = Schema.Struct({
+  annotationsCount: Schema.Int,
   completedAt: Schema.NullOr(Schema.String),
   conclusion: Schema.NullOr(Schema.String),
   id: Schema.Int,
   name: Schema.String,
-  runAttempt: Schema.Int,
+  startedAt: Schema.NullOr(Schema.String),
+  status: Schema.String,
 });
-type RunJob = typeof JobSchema.Type;
-const decodeJob = Schema.decodeUnknownSync(Schema.fromJsonString(JobSchema));
+type RunCheck = typeof CheckRunSchema.Type;
+const decodeCheckRun = Schema.decodeUnknownSync(
+  Schema.fromJsonString(CheckRunSchema)
+);
 
 const AnnotationSchema = Schema.Struct({
   message: Schema.String,
@@ -94,17 +100,26 @@ const parseLandingNote = (message: string): LandingNote | undefined => {
 /** How many of the latest Land runs are read back for the last finish that settled. */
 const RUNS_READ_BACK = 30;
 
+/** The earlier-run reader's API seam, used to count the calls the queue needs. */
+export interface EarlierRunsIo {
+  readonly api: (args: readonly string[]) => string;
+}
+const defaultIo: EarlierRunsIo = { api };
+
 /** The completed Land runs of the queue's window, newest first, other than this one. */
-const landRuns = (runId: string): (typeof RunSchema.Type)[] => {
+const landRuns = (
+  runId: string,
+  io: EarlierRunsIo
+): (typeof RunSchema.Type)[] => {
   // A day earlier than the window: a run that ended an approval inside it may have started
   // before it, and the filter takes whole days.
   const since = windowStart(Date.now() - 24 * 3600 * 1000).slice(0, 10);
   return lines(
-    api([
+    io.api([
       "--paginate",
       `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&status=completed&created=%3E%3D${since}&per_page=100`,
       "--jq",
-      '.workflow_runs[] | {id, conclusion, event, path, headBranch: .head_branch, updatedAt: .updated_at, repository: (.repository.full_name // ""), headRepository: (.head_repository.full_name // "")}',
+      '.workflow_runs[] | {id, checkSuiteId: .check_suite_id, conclusion, event, path, runStartedAt: .run_started_at, headBranch: .head_branch, updatedAt: .updated_at, repository: (.repository.full_name // ""), headRepository: (.head_repository.full_name // "")}',
     ])
   )
     .map((line) => decodeRun(line))
@@ -112,24 +127,25 @@ const landRuns = (runId: string): (typeof RunSchema.Type)[] => {
     .toSorted((left, right) => right.id - left.id);
 };
 
-/** Every attempt's pick and finish of a run. */
-const landerJobs = (id: number): RunJob[] =>
+/** Every attempt of the check runs in a Land workflow run's check suite. */
+const landChecks = (id: number, io: EarlierRunsIo): RunCheck[] =>
   lines(
-    api([
+    io.api([
       "--paginate",
-      `repos/${repo()}/actions/runs/${id}/jobs?filter=all&per_page=100`,
+      `repos/${repo()}/check-suites/${id}/check-runs?filter=all&per_page=100`,
       "--jq",
-      ".jobs[] | {id, name, conclusion, completedAt: .completed_at, runAttempt: (.run_attempt // 1)}",
+      ".check_runs[] | {id, name, status, conclusion, startedAt: .started_at, completedAt: .completed_at, annotationsCount: (.output.annotations_count // 0)}",
     ])
-  )
-    .map((line) => decodeJob(line))
-    .filter((job) => LANDER_JOBS.has(job.name));
+  ).map((line) => decodeCheckRun(line));
 
-const annotations = (job: RunJob): (typeof AnnotationSchema.Type)[] =>
+const annotations = (
+  checkRun: RunCheck,
+  io: EarlierRunsIo
+): (typeof AnnotationSchema.Type)[] =>
   lines(
-    api([
+    io.api([
       "--paginate",
-      `repos/${repo()}/check-runs/${job.id}/annotations?per_page=100`,
+      `repos/${repo()}/check-runs/${checkRun.id}/annotations?per_page=100`,
       "--jq",
       '.[] | {title: (.title // ""), message: (.message // "")}',
     ])
@@ -146,15 +162,28 @@ export interface EarlierRuns {
 /** The size the last settled finish asks of the next train, from the newest runs. */
 const previousOf = (
   runs: readonly (typeof RunSchema.Type)[],
-  jobsOf: (id: number) => RunJob[]
+  checkRunsOf: (id: number) => RunCheck[],
+  annotationsOf: (checkRun: RunCheck) => (typeof AnnotationSchema.Type)[]
 ): PreviousTrain => {
   for (const each of runs.slice(0, RUNS_READ_BACK)) {
-    const finish = jobsOf(each.id)
-      .filter((job) => job.name === "finish")
-      .toSorted((left, right) => right.runAttempt - left.runAttempt)
-      .at(0);
+    if (each.runStartedAt === null || each.checkSuiteId === null) {
+      continue;
+    }
+    // A rerun may add a later finish check run; use that attempt's result for the next train.
+    const [finish] = checkRunsOf(each.checkSuiteId)
+      .filter((checkRun) => checkRun.name === "finish")
+      .toSorted((left, right) => {
+        const startOrder = (right.startedAt ?? "").localeCompare(
+          left.startedAt ?? ""
+        );
+        return startOrder || right.id - left.id;
+      });
     if (finish !== undefined && finishSettled(finish.conclusion)) {
-      return previousTrain(annotations(finish).map((note) => note.title));
+      return previousTrain(
+        finish.annotationsCount > 0
+          ? annotationsOf(finish).map((note) => note.title)
+          : []
+      );
     }
   }
   // No finish settled in the runs read back: whether the last train had an unknown prefix is not
@@ -168,20 +197,43 @@ const previousOf = (
  * read for them. When GitHub does not answer, nothing can be trusted to be unqueued: `undefined`,
  * and pick lands nothing this run.
  */
-export const earlierRuns = (runId: string): EarlierRuns | undefined => {
+export const earlierRuns = (
+  runId: string,
+  io: EarlierRunsIo = defaultIo,
+  includeTrainHistory = true
+): EarlierRuns | undefined => {
   try {
-    const runs = landRuns(runId);
-    const jobs = new Map<number, RunJob[]>();
-    const jobsOf = (id: number): RunJob[] => {
-      const known = jobs.get(id) ?? landerJobs(id);
-      jobs.set(id, known);
+    const runs = landRuns(runId, io);
+    const checkRuns = new Map<number, RunCheck[]>();
+    const checkRunsOf = (id: number): RunCheck[] => {
+      const known = checkRuns.get(id) ?? landChecks(id, io);
+      checkRuns.set(id, known);
+      return known;
+    };
+    const checkAnnotations = new Map<
+      number,
+      (typeof AnnotationSchema.Type)[]
+    >();
+    const annotationsOf = (
+      checkRun: RunCheck
+    ): (typeof AnnotationSchema.Type)[] => {
+      const known =
+        checkAnnotations.get(checkRun.id) ?? annotations(checkRun, io);
+      checkAnnotations.set(checkRun.id, known);
       return known;
     };
     const verdicts = new Map<number, NotedVerdict[]>();
     const landings = new Map<string, LandingNote>();
     for (const each of runs.filter((one) => one.conclusion !== "success")) {
-      for (const job of jobsOf(each.id)) {
-        for (const note of annotations(job)) {
+      if (each.runStartedAt === null || each.checkSuiteId === null) {
+        continue;
+      }
+      const annotated = checkRunsOf(each.checkSuiteId).filter(
+        (checkRun) =>
+          LANDER_JOBS.has(checkRun.name) && checkRun.annotationsCount > 0
+      );
+      for (const checkRun of annotated) {
+        for (const note of annotationsOf(checkRun)) {
           const verdict =
             note.title === VERDICT_TITLE
               ? parseVerdictNote(note.message)
@@ -189,8 +241,11 @@ export const earlierRuns = (runId: string): EarlierRuns | undefined => {
           if (verdict !== undefined) {
             verdicts.set(verdict.number, [
               ...(verdicts.get(verdict.number) ?? []),
-              // A job listed with no end: its run's last change, which is no earlier.
-              { at: job.completedAt ?? each.updatedAt, head: verdict.head },
+              // A check run listed with no end: its workflow run's last change, which is no earlier.
+              {
+                at: checkRun.completedAt ?? each.updatedAt,
+                head: verdict.head,
+              },
             ]);
           }
           if (note.title === LANDING_TITLE) {
@@ -204,7 +259,9 @@ export const earlierRuns = (runId: string): EarlierRuns | undefined => {
     }
     return {
       landings: [...landings.values()],
-      previous: previousOf(runs, jobsOf),
+      previous: includeTrainHistory
+        ? previousOf(runs, checkRunsOf, annotationsOf)
+        : "default",
       verdicts,
     };
   } catch (error) {

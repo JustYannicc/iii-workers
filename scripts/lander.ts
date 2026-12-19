@@ -72,6 +72,8 @@ import {
   throwIfRateLimited,
 } from "./lander-io.ts";
 import type { RateLimitPauseError } from "./lander-io.ts";
+import { parsePullReadPage, pullReadQuery } from "./lander-query.ts";
+import type { PullRead } from "./lander-query.ts";
 import type { NotedVerdict, Queued, Reread } from "./lander-queue.ts";
 import {
   ACTIONS_LOGIN,
@@ -192,6 +194,107 @@ type Permission = (login: string) => string | undefined;
 
 // Only these can hold write access; anyone else's comment is passed over without a lookup.
 const MAY_WRITE = '["OWNER", "MEMBER", "COLLABORATOR"]';
+
+interface PickQueue {
+  readonly currentByNumber: Map<number, Reread>;
+  readonly queued: {
+    readonly entry: Queued;
+    readonly number: number;
+    readonly queuedAt: string;
+  }[];
+}
+
+const listedPulls = (): readonly PullRead[] => {
+  const query = pullReadQuery(repo());
+  const pulls: PullRead[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+  while (true) {
+    const page = parsePullReadPage(
+      api([
+        "graphql",
+        "-f",
+        `query=${query}`,
+        ...(cursor === undefined ? [] : ["-f", `endCursor=${cursor}`]),
+      ])
+    );
+    // Pull requests are ordered by update time descending, so later pages are older too.
+    const outsideWindow = page.pulls.some((pull) => pull.updatedAt < OLDEST);
+    pulls.push(...page.pulls.filter((pull) => pull.updatedAt >= OLDEST));
+    if (outsideWindow || !page.hasNextPage) {
+      break;
+    }
+    if (
+      page.endCursor === null ||
+      page.endCursor.length === 0 ||
+      seenCursors.has(page.endCursor)
+    ) {
+      throw new Error(
+        "GitHub returned another pull request page without an advancing cursor"
+      );
+    }
+    seenCursors.add(page.endCursor);
+    cursor = page.endCursor;
+  }
+
+  const { read, unread } = toRead(
+    pulls.map(({ number, state, updatedAt }) => ({
+      number,
+      state: state.toLowerCase(),
+      updatedAt,
+    })),
+    OLDEST
+  );
+  if (unread > 0) {
+    console.log(
+      `${unread} more listed pull requests are read by a later run: one reads at most ${read.length}`
+    );
+  }
+  const pullsByNumber = new Map<number, PullRead>(
+    pulls.map((pull): [number, PullRead] => [pull.number, pull])
+  );
+  return read.flatMap((number) => {
+    const pull = pullsByNumber.get(number);
+    return pull === undefined ? [] : [pull];
+  });
+};
+
+const pickQueue = (pulls: readonly PullRead[]): PickQueue => {
+  const currentByNumber = new Map<number, Reread>();
+  const queued: PickQueue["queued"] = [];
+  for (const pull of pulls) {
+    const { number } = pull;
+    const entry = pull.commentsHavePrevious
+      ? entryOf(number)
+      : queueEntry(
+          pull.comments,
+          noted.get(number) ?? [],
+          cachedPermission,
+          OLDEST
+        );
+    const current: Reread = {
+      candidate: {
+        base: pull.baseRefName,
+        checks: pull.statusCheckRollup,
+        head: pull.headRefOid,
+        isDraft: pull.isDraft,
+        queued: entry,
+      },
+      open: pull.state === "OPEN",
+    };
+    currentByNumber.set(number, current);
+    if (entry.kind === "none") {
+      console.log(`#${number} is listed but not queued`);
+      continue;
+    }
+    queued.push({
+      entry,
+      number,
+      queuedAt: entry.kind === "approved" ? entry.at : "",
+    });
+  }
+  return { currentByNumber, queued: queueOrder(queued) };
+};
 
 /** The verdicts earlier runs left as annotations, read once by pick; finish needs none. */
 let noted: ReadonlyMap<number, readonly NotedVerdict[]> = new Map();
@@ -609,11 +712,16 @@ const clearQueueBranches = (): void => {
 
 const WorkflowRunEventSchema = Schema.Struct({
   workflow_run: Schema.Struct({
-    id: Schema.Int,
-    run_attempt: Schema.Int,
+    id: Schema.optional(Schema.Int),
+    run_attempt: Schema.optional(Schema.Int),
+    pull_requests: Schema.optional(
+      Schema.NullOr(Schema.Array(Schema.Struct({ number: Schema.Int })))
+    ),
   }),
 });
-const decodeWorkflowRunEvent = Schema.decodeUnknownSync(WorkflowRunEventSchema);
+const decodeWorkflowRunEvent = Schema.decodeUnknownSync(
+  Schema.fromJsonString(WorkflowRunEventSchema)
+);
 
 type WorkflowRunSource = typeof WorkflowRunEventSchema.Type.workflow_run;
 
@@ -626,7 +734,7 @@ const workflowRunSource = (): WorkflowRunSource | undefined => {
     return undefined;
   }
   try {
-    return decodeWorkflowRunEvent(JSON.parse(readFileSync(eventPath, "utf-8")))
+    return decodeWorkflowRunEvent(readFileSync(eventPath, "utf-8"))
       .workflow_run;
   } catch {
     return undefined;
@@ -742,12 +850,29 @@ const retryLandingComments = (landings: readonly LandingNote[]): void => {
   }
 };
 
-const pick = (): void => {
+const skipWorkflowRun = (): boolean => {
   const source = workflowRunSource();
-  if (source !== undefined && duplicateWorkflowRun(source)) {
+  if (source?.pull_requests?.length === 0) {
+    console.log(
+      "This workflow run has no associated pull requests; the queue is unchanged."
+    );
+    return true;
+  }
+  if (
+    source?.id !== undefined &&
+    source.run_attempt !== undefined &&
+    duplicateWorkflowRun(source)
+  ) {
     console.log(
       `Skipping duplicate workflow_run ${source.id} attempt ${source.run_attempt}; an earlier Land run handled it.`
     );
+    return true;
+  }
+  return false;
+};
+
+const pick = (): void => {
+  if (skipWorkflowRun()) {
     return;
   }
   if (!workflowsCurrent()) {
@@ -758,13 +883,12 @@ const pick = (): void => {
     return;
   }
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
-  const listed = listedNumbers();
-  const earlier = earlierRuns(runId);
-  if (earlier === undefined) {
-    return;
-  }
-  noted = earlier.verdicts;
-  if (listed.length === 0) {
+  const pulls = listedPulls();
+  if (pulls.length === 0) {
+    const earlier = earlierRuns(runId, undefined, false);
+    if (earlier === undefined) {
+      return;
+    }
     retryLandingComments(earlier.landings);
     if (currentRateLimitPause() !== undefined) {
       return;
@@ -773,22 +897,37 @@ const pick = (): void => {
     console.log("Nothing is listed.");
     return;
   }
-  const initiallyQueued = queueOrder(
-    listed.flatMap((number) => {
-      const entry = entryOf(number);
-      if (entry.kind === "none") {
-        console.log(`#${number} is listed but not queued`);
-        return [];
-      }
-      return [
-        {
-          entry,
-          number,
-          queuedAt: entry.kind === "approved" ? entry.at : "",
-        },
-      ];
-    })
-  );
+  // Earlier verdicts cannot make an unapproved pull request enter the queue. Still read the
+  // bounded history to retry any pending landing comment.
+  noted = new Map();
+  if (pickQueue(pulls).queued.length === 0) {
+    const earlier = earlierRuns(runId, undefined, false);
+    if (earlier === undefined) {
+      return;
+    }
+    retryLandingComments(earlier.landings);
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
+    clearQueueBranches();
+    console.log("Nothing is queued.");
+    return;
+  }
+  const earlier = earlierRuns(runId);
+  if (earlier === undefined) {
+    return;
+  }
+  noted = earlier.verdicts;
+  const { queued: initiallyQueued } = pickQueue(pulls);
+  if (initiallyQueued.length === 0) {
+    retryLandingComments(earlier.landings);
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
+    clearQueueBranches();
+    console.log("Nothing is queued.");
+    return;
+  }
   const currentByNumber = new Map<number, Reread>();
   for (const { number } of initiallyQueued) {
     currentByNumber.set(
@@ -1039,10 +1178,6 @@ const verdictOn = (
   });
 };
 
-/**
- * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
- * once it has, or undefined when the train stops here.
- */
 const readLandingTree = (landing: LandingNote): string => {
   try {
     return api([
@@ -1111,6 +1246,10 @@ const confirmedLanding = (
   return undefined;
 };
 
+/**
+ * Lands one pull request whose prefix passed, if main is still `expected`; the commit main is on
+ * once it has, or undefined when the train stops here.
+ */
 const landOne = (one: InTrain, expected: string): string | undefined => {
   const { number, head } = one.pull;
   const after = verdictOn(one, expected, () =>
