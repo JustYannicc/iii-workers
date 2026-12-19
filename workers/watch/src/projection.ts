@@ -1,3 +1,5 @@
+import { BigDecimal, Rational } from "effect";
+
 import type { Projection } from "./report.ts";
 
 export interface ProjectionInput {
@@ -31,7 +33,9 @@ export interface ProjectionProvider {
   readonly blockedWorkUnquantified: boolean;
 }
 
+const costRate = Symbol("costRate");
 export interface ProjectionWeek {
+  readonly [costRate]?: Rational.Rational;
   readonly complete: boolean;
   /** Healthy accounts at the close of this week. Older inputs may omit it. */
   readonly healthy?: number | undefined;
@@ -114,106 +118,189 @@ interface ProviderPlanningResult {
 
 type ProjectionStage = Projection["stages"][number];
 
-const monthlyUsage = (weeklyMicros: number) =>
-  (weeklyMicros * 52) / (12 * 1_000_000);
+// Read policy numbers as written in JSON. Keep weekly usage ratios exact
+// through annualization, including when several projects share one budget.
+const amount = (value: number) =>
+  Rational.fromBigDecimal(BigDecimal.fromNumberUnsafe(value));
+const zero = amount(0);
+const months = amount(12);
+const annualPerMicro = Rational.makeUnsafe(52n, 1_000_000n);
 
-const toProviderRows = (
-  plans: readonly ProviderPlan[],
-  previousStage: ProjectionStage | undefined
-): ProjectionStage["providers"] =>
-  plans.map(({ provider, forecast, quality, reason, required }) => {
-    const prior = previousStage?.providers.find(
-      (item) => item.provider === provider.provider
-    );
-    const previous = prior?.required ?? provider.paid;
-    const usageChange =
-      provider.metered === true &&
-      prior &&
-      prior.demand !== null &&
-      forecast.demand !== null
-        ? monthlyUsage(forecast.demand - prior.demand)
-        : 0;
-    const additional =
-      quality === "ready" && required !== null
-        ? Math.max(0, required - previous)
-        : null;
-    return {
-      additional,
-      baseline: forecast.baseline,
-      bindingAt: forecast.bindingAt,
-      demand: forecast.demand,
-      healthy: provider.healthy,
-      monthlyUsd:
-        additional === null || provider.monthlyUsdPerAccount === null
-          ? null
-          : additional * provider.monthlyUsdPerAccount + usageChange,
-      paid: provider.paid,
-      peakGap: forecast.peakGap,
-      provider: provider.provider,
-      quality,
-      reason,
-      required,
-      weeklyGap: forecast.weeklyGap,
-    };
-  });
-
-const stageCosts = (
-  input: ProjectionInput,
-  providerRows: ProjectionStage["providers"],
-  previousStages: readonly ProjectionStage[]
-): Pick<
-  ProjectionStage,
-  "annualUsd" | "incrementalMonthlyUsd" | "monthEndUsd"
-> => {
-  const allReady =
-    providerRows.length > 0 &&
-    providerRows.every((provider) => provider.quality === "ready");
-  const providerCostKnown = input.providers.every(
-    (provider) =>
-      finiteNonNegative(provider.monthlyUsdPerAccount) &&
-      finiteNonNegative(provider.fixedMonthlyUsd)
-  );
-  const monthlyCosts = providerRows.map((row) => row.monthlyUsd);
-  const incrementalMonthlyUsd =
-    allReady && providerCostKnown && monthlyCosts.every((cost) => cost !== null)
-      ? monthlyCosts.reduce<number>((sum, cost) => sum + (cost ?? 0), 0)
-      : null;
-  const baseline = previousStages[0]?.providers ?? providerRows;
-  let projectUsage = 0;
-  for (const provider of input.providers) {
-    if (provider.metered === true) {
-      const row = baseline.find((item) => item.provider === provider.provider);
-      projectUsage += monthlyUsage(row?.demand ?? 0);
-    }
-  }
-  const currentMonthlyUsd = providerCostKnown
-    ? input.providers.reduce(
-        (sum, provider) =>
-          sum +
-          (provider.fixedMonthlyUsd ?? 0) +
-          (provider.monthlyUsdPerAccount ?? 0) * provider.paid,
-        projectUsage
-      )
-    : null;
-  const priorIncrementalCosts = previousStages.flatMap((stage) =>
-    stage.providers.map((provider) => provider.monthlyUsd)
-  );
-  const cumulativeCosts = [...priorIncrementalCosts, ...monthlyCosts];
-  const cumulativeMonthlyAdds =
-    allReady && cumulativeCosts.every((cost) => cost !== null)
-      ? cumulativeCosts.reduce<number>((sum, cost) => sum + (cost ?? 0), 0)
-      : null;
-  const monthEndUsd =
-    cumulativeMonthlyAdds !== null &&
-    currentMonthlyUsd !== null &&
-    finiteNonNegative(input.otherMonthlyUsd)
-      ? currentMonthlyUsd + input.otherMonthlyUsd + cumulativeMonthlyAdds
-      : null;
+// Preserve partial local days and debits crossing a week boundary for
+// pricing alone. Capacity replay and reported history keep their own units.
+export const weightedCostTotal = () => {
+  let total = zero;
   return {
-    annualUsd: monthEndUsd === null ? null : monthEndUsd * 12,
-    incrementalMonthlyUsd,
-    monthEndUsd,
+    add(value: number, part: number, whole: number) {
+      if (
+        part > 0 &&
+        whole > 0 &&
+        Number.isFinite(value) &&
+        Number.isFinite(part) &&
+        Number.isFinite(whole)
+      ) {
+        total = Rational.sum(
+          total,
+          Rational.multiply(
+            amount(value),
+            Rational.divideUnsafe(amount(part), amount(whole))
+          )
+        );
+      }
+    },
+    get total() {
+      return total;
+    },
   };
+};
+export type CostTotal = ReturnType<typeof weightedCostTotal>;
+
+export const priceWeek = (
+  week: ProjectionWeek,
+  cost: { days: CostTotal; micros: CostTotal } | undefined
+) => {
+  if (week.complete && cost && Rational.isPositive(cost.days.total)) {
+    const rate = Rational.divideUnsafe(
+      Rational.multiply(cost.micros.total, amount(7)),
+      cost.days.total
+    );
+    Object.defineProperty(week, costRate, { value: rate });
+  }
+  return week;
+};
+
+const usd = (value: Rational.Rational) => {
+  const n = Rational.toNumberUnsafe(value);
+  return Number.isFinite(n) ? n : null;
+};
+const monthly = (annual: Rational.Rational) =>
+  usd(Rational.divideUnsafe(annual, months));
+
+// Price the same peak rate and sustained-growth increment as the forecast.
+// Reusing rounded demand would turn e.g. 7 / 25 * 25 into a budget overage.
+const usageRate = (provider: ProjectionProvider) => {
+  if (provider.metered !== true) {
+    return zero;
+  }
+  const rates = provider.periods.map(
+    (p) =>
+      p[costRate] ??
+      Rational.divideUnsafe(amount(p.burn), amount(p.personWeeks))
+  );
+  let peak = zero;
+  for (const rate of rates) {
+    peak = Rational.max(peak, rate);
+  }
+  const recent = rates.slice(-4);
+  const last = recent.at(-1);
+  // Follow the forecast's growth decision even when the exact rates tie.
+  // Reclassifying the trend here could price a different demand.
+  if (!last || !growthRate(provider.periods).sustainedGrowth) {
+    return peak;
+  }
+  const increases = recent
+    .slice(1)
+    .map((rate, i) => Rational.subtract(rate, recent[i] ?? zero));
+  const [, middle] = increases.toSorted(Rational.Order);
+  return middle ? Rational.max(peak, Rational.sum(last, middle)) : peak;
+};
+
+// The monitor compares before report rounding. Keep the exact value local
+// to this stage and out of the serialized projection.
+const exactAnnual = Symbol("annual");
+export const exceedsBudget = (
+  stage: ProjectionStage & { readonly [exactAnnual]?: Rational.Rational },
+  limit: number
+) => {
+  const exact = stage[exactAnnual];
+  return exact && finiteNonNegative(limit)
+    ? Rational.isGreaterThan(exact, amount(limit))
+    : stage.annualUsd !== null && stage.annualUsd > limit;
+};
+
+const projectionStage = (
+  plans: readonly ProviderPlan[],
+  headcount: number,
+  other: number | null,
+  prior: ProjectionStage | undefined
+): ProjectionStage => {
+  let total =
+    finiteNonNegative(other) && (!prior || prior.annualUsd !== null)
+      ? Rational.multiply(amount(other), months)
+      : null;
+  let increment: Rational.Rational | null = plans.length ? zero : null;
+  const providers = plans.map(
+    ({ provider, forecast, quality, reason, required }) => {
+      const previous =
+        prior?.providers.find((item) => item.provider === provider.provider)
+          ?.required ?? provider.paid;
+      const additional =
+        quality === "ready" && required !== null
+          ? Math.max(0, required - previous)
+          : null;
+      let monthlyUsd = null;
+      if (
+        finiteNonNegative(additional) &&
+        finiteNonNegative(required) &&
+        finiteNonNegative(provider.monthlyUsdPerAccount) &&
+        finiteNonNegative(provider.fixedMonthlyUsd) &&
+        finiteNonNegative(headcount) &&
+        (provider.metered !== true || finiteNonNegative(forecast.demand))
+      ) {
+        const account = Rational.multiply(
+          amount(provider.monthlyUsdPerAccount),
+          months
+        );
+        const usage = Rational.multiply(annualPerMicro, usageRate(provider));
+        const extra = Rational.sum(
+          Rational.multiply(account, amount(additional)),
+          Rational.multiply(
+            usage,
+            amount(headcount - (prior?.headcount ?? headcount))
+          )
+        );
+        monthlyUsd = monthly(extra);
+        increment &&= Rational.sum(increment, extra);
+        if (total) {
+          total = Rational.sumAll([
+            total,
+            Rational.multiply(amount(provider.fixedMonthlyUsd), months),
+            Rational.multiply(account, amount(required)),
+            Rational.multiply(usage, amount(headcount)),
+          ]);
+        }
+      } else {
+        increment = null;
+      }
+      return {
+        additional,
+        baseline: forecast.baseline,
+        bindingAt: forecast.bindingAt,
+        demand: forecast.demand,
+        healthy: provider.healthy,
+        monthlyUsd,
+        paid: provider.paid,
+        peakGap: forecast.peakGap,
+        provider: provider.provider,
+        quality,
+        reason,
+        required,
+        weeklyGap: forecast.weeklyGap,
+      };
+    }
+  );
+  const annual = increment && total;
+  const stage = {
+    annualUsd: annual && usd(annual),
+    incrementalMonthlyUsd: increment && monthly(increment),
+    monthEndUsd: annual && monthly(annual),
+    headcount,
+    providers,
+  };
+  if (annual && stage.annualUsd !== null) {
+    Object.defineProperty(stage, exactAnnual, { value: annual });
+  }
+  return stage;
 };
 
 const MAX_ADDITIONAL_ACCOUNTS = 256;
@@ -700,13 +787,9 @@ export const projectCapacity = (
       plans.push(plan);
     }
 
-    const providerRows = toProviderRows(plans, rows.at(-1));
-    const costs = stageCosts(input, providerRows, rows);
-    rows.push({
-      ...costs,
-      headcount,
-      providers: providerRows,
-    });
+    rows.push(
+      projectionStage(plans, headcount, input.otherMonthlyUsd, rows.at(-1))
+    );
   }
 
   return {
