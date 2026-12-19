@@ -1,3 +1,6 @@
+import { DateTime, Option } from "effect";
+
+import { dateStart } from "./calendar.ts";
 import type {
   ProjectionPeak,
   ProjectionProvider,
@@ -243,38 +246,22 @@ const localDate = (epochMs: number, timezone: string): LocalParts => {
   };
 };
 
-const utcDateFromParts = (parts: LocalParts): number =>
-  Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    parts.second
-  );
-
-/** Convert an unambiguous local calendar midnight to its UTC epoch timestamp. */
+/** The first instant of this civil date, even when midnight is skipped. */
 export const localMidnight = (
   year: number,
   month: number,
   day: number,
   timezone: string
 ): number => {
-  const target = Date.UTC(year, month - 1, day);
-  let guess = target;
-  for (let iteration = 0; iteration < 5; iteration += 1) {
-    const observed = localDate(guess, timezone);
-    const correction = target - utcDateFromParts(observed);
-    if (correction === 0) {
-      return guess;
-    }
-    guess += correction;
+  // Keep the same Intl zone names as the enrollment formatters.
+  const zone = DateTime.zoneMakeNamed(timezone);
+  const start = Option.isSome(zone)
+    ? dateStart(year, month, day, zone.value)
+    : null;
+  if (start === null) {
+    throw new RangeError(`Local date does not resolve in ${timezone}`);
   }
-  const observed = localDate(guess, timezone);
-  if (utcDateFromParts(observed) !== target) {
-    throw new RangeError(`Local midnight does not resolve in ${timezone}`);
-  }
-  return guess;
+  return start;
 };
 
 const shiftDate = (parts: LocalParts, dayDelta: number): LocalParts => {
