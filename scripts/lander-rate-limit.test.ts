@@ -39,14 +39,17 @@ const joined = args.join(" ");
 fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(args) + "\n");
 
 const included = args[0] === "api" && args.includes("--include");
-const success = (body = "") => {
+const success = (body = "", hasNextPage = false) => {
   if (included) {
     const commentPost = joined.includes("/issues/7/comments") && args.includes("-f");
     const treeRead = joined.includes("git/commits/");
     const exhaustsComment = process.env.FAKE_GH_MODE === "finish-comment-zero" && commentPost;
     const exhaustsTree = process.env.FAKE_GH_MODE === "finish-tree-zero" && treeRead;
     const remaining = exhaustsComment || exhaustsTree ? "0" : process.env.FAKE_REMAINING;
-    process.stdout.write("HTTP/2.0 200 OK\nX-RateLimit-Remaining: " + remaining + "\nX-RateLimit-Reset: " + process.env.FAKE_RESET_AT + "\n\n");
+    const nextPage = hasNextPage
+      ? "Link: <https://api.github.com/repos/owner/repo?page=2>; rel=\"next\"\n"
+      : "";
+    process.stdout.write("HTTP/2.0 200 OK\nX-RateLimit-Remaining: " + remaining + "\nX-RateLimit-Reset: " + process.env.FAKE_RESET_AT + "\n" + nextPage + "\n");
   }
   process.stdout.write(body);
 };
@@ -172,11 +175,9 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
     success(process.env.FAKE_CHECK_RUNS);
   } else if (joined.includes("/commits/" + process.env.FAKE_HEAD + "/check-runs?")) {
     const checkRuns = process.env.FAKE_COMMIT_CHECK_RUNS.split("\n");
-    success(
-      args.includes("--paginate")
-        ? checkRuns.join("\n")
-        : checkRuns.slice(0, 100).join("\n")
-    );
+    const page = args.some((argument) => argument.includes("page=2")) ? 2 : 1;
+    const start = (page - 1) * 100;
+    success(checkRuns.slice(start, start + 100).join("\n"), page === 1 && checkRuns.length > 100);
   } else if (joined.includes("/commits/" + process.env.FAKE_HEAD + "/statuses?")) {
     success("");
   } else if (/\/issues\/\d+\/comments\?/u.test(joined)) {
@@ -1006,10 +1007,26 @@ test("pick reads a failing check beyond GraphQL's first 100 contexts before stag
   const statusReads = calls.filter((args) =>
     args.some((argument) => argument.includes(`/commits/${HEAD}/statuses?`))
   );
-  assert.equal(checkReads.length, 2);
+  assert.equal(checkReads.length, 4);
   assert.equal(statusReads.length, 2);
-  assert.ok(checkReads.every((args) => args.includes("--paginate")));
-  assert.ok(statusReads.every((args) => args.includes("--paginate")));
+  assert.deepEqual(
+    checkReads.map((args) =>
+      args.find((argument) => argument.includes(`/commits/${HEAD}/check-runs?`))
+    ),
+    [
+      `repos/owner/repo/commits/${HEAD}/check-runs?filter=all&per_page=100&page=1`,
+      `repos/owner/repo/commits/${HEAD}/check-runs?filter=all&per_page=100&page=2`,
+      `repos/owner/repo/commits/${HEAD}/check-runs?filter=all&per_page=100&page=1`,
+      `repos/owner/repo/commits/${HEAD}/check-runs?filter=all&per_page=100&page=2`,
+    ]
+  );
+  assert.ok(
+    statusReads.every((args) =>
+      args.some((argument) =>
+        argument.includes("/statuses?per_page=100&page=1")
+      )
+    )
+  );
 });
 
 test("pick retries pending landing notes when earlier annotations cancel its last queue entry", () => {

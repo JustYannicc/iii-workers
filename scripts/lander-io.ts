@@ -1,7 +1,9 @@
 // The calls the lander (scripts/lander.ts, scripts/lander-runs.ts) makes to git and GitHub, each
 // bounded so no one call holds the queue.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync } from "node:fs";
+import { text as readText } from "node:stream/consumers";
 
 import { Schema } from "effect";
 
@@ -10,6 +12,127 @@ import { GH_TIMEOUT_MS } from "./lander-decision.ts";
 // A call to GitHub's API answers in seconds or not at all (GH_TIMEOUT_MS, which finish's budget
 // counts); a fetch or a push moves the repository's objects, and gets longer.
 const GIT_TIMEOUT_MS = 5 * 60 * 1000;
+const API_BATCH_CONCURRENCY = 4;
+
+export type LanderStep = "pick" | "finish";
+
+/** Counts one request for each command sent through the lander's IO seam. */
+export interface IoRequestCounts {
+  readonly rest: number;
+  readonly graphql: number;
+  readonly gitFetch: number;
+  readonly gitPush: number;
+}
+
+let ioRequestCounts: IoRequestCounts = {
+  rest: 0,
+  graphql: 0,
+  gitFetch: 0,
+  gitPush: 0,
+};
+
+const ghRequestKind = (
+  args: readonly string[]
+): "rest" | "graphql" | undefined => {
+  const api = args.indexOf("api");
+  if (api !== -1) {
+    return args.slice(api + 1).includes("graphql") ? "graphql" : "rest";
+  }
+  if (args[0] === "pr" && args[1] === "view") {
+    return "graphql";
+  }
+  return undefined;
+};
+
+const countRequest = (command: string, args: readonly string[]): void => {
+  if (command === "gh") {
+    const kind = ghRequestKind(args);
+    if (kind !== undefined) {
+      ioRequestCounts = {
+        ...ioRequestCounts,
+        [kind]: ioRequestCounts[kind] + 1,
+      };
+    }
+    return;
+  }
+  if (command === "git") {
+    const operation = args.find(
+      (argument) => argument === "fetch" || argument === "push"
+    );
+    if (operation === "fetch") {
+      ioRequestCounts = {
+        ...ioRequestCounts,
+        gitFetch: ioRequestCounts.gitFetch + 1,
+      };
+    } else if (operation === "push") {
+      ioRequestCounts = {
+        ...ioRequestCounts,
+        gitPush: ioRequestCounts.gitPush + 1,
+      };
+    }
+  }
+};
+
+const diagnosticLine = (line: string): void => {
+  console.log(line);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary !== undefined) {
+    try {
+      appendFileSync(summary, `${line}\n`);
+    } catch {
+      // Diagnostics must not change whether a lander operation succeeds.
+    }
+  }
+};
+
+export const measurePhase = <Value>(
+  step: LanderStep,
+  phase: string,
+  work: () => Value
+): Value => {
+  if (!/^[a-z][a-z0-9-]*$/u.test(phase)) {
+    throw new Error("phase names must be lowercase words separated by hyphens");
+  }
+  const started = process.hrtime.bigint();
+  try {
+    return work();
+  } finally {
+    const duration = Number((process.hrtime.bigint() - started) / 1_000_000n);
+    diagnosticLine(`lander phase=${step}.${phase} duration_ms=${duration}`);
+  }
+};
+
+export const measurePhaseAsync = async <Value>(
+  step: LanderStep,
+  phase: string,
+  work: () => Promise<Value>
+): Promise<Value> => {
+  if (!/^[a-z][a-z0-9-]*$/u.test(phase)) {
+    throw new Error("phase names must be lowercase words separated by hyphens");
+  }
+  const started = process.hrtime.bigint();
+  try {
+    return await work();
+  } finally {
+    const duration = Number((process.hrtime.bigint() - started) / 1_000_000n);
+    diagnosticLine(`lander phase=${step}.${phase} duration_ms=${duration}`);
+  }
+};
+
+export const reportRequestCounts = (step: LanderStep): void => {
+  const { gitFetch, gitPush, graphql, rest } = ioRequestCounts;
+  diagnosticLine(
+    `lander requests step=${step} rest_calls=${rest} graphql_calls=${graphql} git_fetch=${gitFetch} git_push=${gitPush}`
+  );
+};
+
+/** Read-only snapshot for tests. */
+export const requestCounts = (): IoRequestCounts => ({ ...ioRequestCounts });
+
+/** Clear counters only between isolated tests. */
+export const resetRequestCountsForTests = (): void => {
+  ioRequestCounts = { rest: 0, graphql: 0, gitFetch: 0, gitPush: 0 };
+};
 
 export class RateLimitPauseError extends Error {
   resetAt: number | undefined;
@@ -110,6 +233,7 @@ const execute = (
   args: readonly string[],
   cwd?: string
 ): string => {
+  countRequest(command, args);
   try {
     return execFileSync(command, args, {
       cwd,
@@ -125,6 +249,69 @@ const execute = (
       }
     }
     throw error;
+  }
+};
+
+const executeAsync = async (
+  command: string,
+  args: readonly string[],
+  cwd?: string
+): Promise<string> => {
+  countRequest(command, args);
+  const timeoutMs = command === "git" ? GIT_TIMEOUT_MS : GH_TIMEOUT_MS;
+  const child = spawn(command, [...args], {
+    cwd,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const stdoutStream = child.stdout;
+  const stderrStream = child.stderr;
+  if (stdoutStream === null || stderrStream === null) {
+    throw new Error("Child process output was not piped");
+  }
+  let timedOut = false;
+  let forceKill: ReturnType<typeof setTimeout> | undefined;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGTERM");
+    forceKill = setTimeout(() => {
+      child.kill("SIGKILL");
+    }, 1000);
+  }, timeoutMs);
+  try {
+    const stdoutPromise = readText(stdoutStream);
+    const stderrPromise = readText(stderrStream);
+    await once(child, "close");
+    const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
+    const code = child.exitCode;
+    const signal = child.signalCode;
+    if (timedOut) {
+      throw Object.assign(new Error(`Command timed out after ${timeoutMs}ms`), {
+        stdout,
+        stderr,
+      });
+    }
+    if (code !== 0) {
+      throw Object.assign(
+        new Error(
+          `Command failed: ${command} exited with ${code ?? signal ?? "unknown"}`
+        ),
+        { stdout, stderr }
+      );
+    }
+    return stdout.trim();
+  } catch (error) {
+    if (command === "gh" || (command === "git" && args.includes("push"))) {
+      const message = errorText(decodeCommandError(error));
+      if (isRateLimitError(message)) {
+        throw rememberRateLimit(message);
+      }
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (forceKill !== undefined) {
+      clearTimeout(forceKill);
+    }
   }
 };
 
@@ -146,8 +333,20 @@ export const runAfterRateLimit = (
   cwd?: string
 ): string => execute(command, args, cwd);
 
+const runAsync = async (
+  command: string,
+  args: readonly string[],
+  cwd?: string
+): Promise<string> => {
+  if (command === "gh" && rateLimitPause !== undefined) {
+    throw rateLimitPause;
+  }
+  return await executeAsync(command, args, cwd);
+};
+
 interface IncludedResponse {
   readonly body: string;
+  readonly hasNextPage: boolean;
   readonly remainingZero: boolean;
   readonly resetAt: number | undefined;
 }
@@ -155,6 +354,7 @@ interface IncludedResponse {
 const includedResponse = (response: string): IncludedResponse => {
   const body: string[] = [];
   let headers = false;
+  let hasNextPage = false;
   let remainingZero = false;
   let resetAt: number | undefined;
   for (const line of response.split(/\r?\n/u)) {
@@ -171,12 +371,57 @@ const includedResponse = (response: string): IncludedResponse => {
         resetAt = Number(line.split(":")[1]?.trim());
       } else if (/^retry-after:/iu.test(line)) {
         resetAt = resetFrom(line);
+      } else if (/^link:/iu.test(line) && /\brel="?next"?/iu.test(line)) {
+        hasNextPage = true;
       }
       continue;
     }
     body.push(line);
   }
-  return { body: body.join("\n").trim(), remainingZero, resetAt };
+  return {
+    body: body.join("\n").trim(),
+    hasNextPage,
+    remainingZero,
+    resetAt,
+  };
+};
+
+const apiIncludedResponse = (
+  args: readonly string[],
+  response: string
+): IncludedResponse => {
+  const included = includedResponse(response);
+  if (included.remainingZero) {
+    const pause = rememberRateLimit(
+      `x-ratelimit-remaining: 0\nx-ratelimit-reset: ${included.resetAt ?? ""}`
+    );
+    const write = successfulApiWrite(args);
+    if (write !== undefined) {
+      pause.addCompletedWrite(write);
+    }
+    throw pause;
+  }
+  return included;
+};
+
+const apiResponse = (args: readonly string[], response: string): string =>
+  apiIncludedResponse(args, response).body;
+
+const apiResponseAfterRateLimit = (
+  args: readonly string[],
+  response: string
+): string => {
+  const included = includedResponse(response);
+  if (included.remainingZero) {
+    const pause = rememberRateLimit(
+      `x-ratelimit-remaining: 0\nx-ratelimit-reset: ${included.resetAt ?? ""}`
+    );
+    const write = successfulApiWrite(args);
+    if (write !== undefined) {
+      pause.addCompletedWrite(write);
+    }
+  }
+  return included.body;
 };
 
 const successfulApiWrite = (args: readonly string[]): string | undefined => {
@@ -254,37 +499,146 @@ export const repo = (): string => {
   return name;
 };
 
-export const api = (args: readonly string[]): string => {
-  const response = includedResponse(run("gh", ["api", "--include", ...args]));
-  if (response.remainingZero) {
-    const pause = rememberRateLimit(
-      `x-ratelimit-remaining: 0\nx-ratelimit-reset: ${response.resetAt ?? ""}`
-    );
-    const write = successfulApiWrite(args);
-    if (write !== undefined) {
-      pause.addCompletedWrite(write);
-    }
-    throw pause;
+const paginatedArgs = (
+  args: readonly string[],
+  page: number
+): readonly string[] => {
+  const request = args.filter((argument) => argument !== "--paginate");
+  const endpointIndex = request.findIndex(
+    (argument) => argument.startsWith("repos/") || argument === "graphql"
+  );
+  const endpoint = request[endpointIndex];
+  if (
+    endpointIndex === -1 ||
+    endpoint === undefined ||
+    endpoint === "graphql"
+  ) {
+    throw new Error("paginated REST request has no repository endpoint");
   }
-  return response.body;
+  let endpointWithPage: string;
+  if (/[?&]page=\d+/u.test(endpoint)) {
+    endpointWithPage = endpoint.replace(
+      /(?<separator>[?&])page=\d+/u,
+      `$<separator>page=${page}`
+    );
+  } else {
+    const separator = endpoint.includes("?") ? "&" : "?";
+    endpointWithPage = `${endpoint}${separator}page=${page}`;
+  }
+  const paginated = [...request];
+  paginated[endpointIndex] = endpointWithPage;
+  return paginated;
+};
+
+const apiPage = (args: readonly string[], page: number): IncludedResponse =>
+  apiIncludedResponse(
+    args,
+    run("gh", ["api", "--include", ...paginatedArgs(args, page)])
+  );
+
+const apiPageAsync = async (
+  args: readonly string[],
+  page: number
+): Promise<IncludedResponse> =>
+  apiIncludedResponse(
+    args,
+    await runAsync("gh", ["api", "--include", ...paginatedArgs(args, page)])
+  );
+
+const apiPaginated = (args: readonly string[]): string => {
+  const pages: string[] = [];
+  let page = 1;
+  while (true) {
+    const response = apiPage(args, page);
+    if (response.body !== "") {
+      pages.push(response.body);
+    }
+    if (!response.hasNextPage) {
+      return pages.join("\n");
+    }
+    page += 1;
+  }
+};
+
+const apiPaginatedAsync = async (args: readonly string[]): Promise<string> => {
+  const read = async (page: number, output: string): Promise<string> => {
+    const response = await apiPageAsync(args, page);
+    let combined = output;
+    if (response.body !== "") {
+      combined = output === "" ? response.body : `${output}\n${response.body}`;
+    }
+    return response.hasNextPage ? await read(page + 1, combined) : combined;
+  };
+  return await read(1, "");
+};
+
+export const api = (args: readonly string[]): string =>
+  args.includes("--paginate")
+    ? apiPaginated(args)
+    : apiResponse(args, run("gh", ["api", "--include", ...args]));
+
+export const apiAsync = async (args: readonly string[]): Promise<string> =>
+  args.includes("--paginate")
+    ? await apiPaginatedAsync(args)
+    : apiResponse(args, await runAsync("gh", ["api", "--include", ...args]));
+
+/** Bounded parallel reads for the earlier-run history; no write uses this path. */
+export const apiBatch = async (
+  requests: readonly (readonly string[])[],
+  request: (args: readonly string[]) => Promise<string> = apiAsync,
+  concurrency = API_BATCH_CONCURRENCY
+): Promise<string[]> => {
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+    throw new Error("API batch concurrency must be a positive integer");
+  }
+  const results = Array.from({ length: requests.length }, () => "");
+  let failed = false;
+  let failure: unknown;
+  const worker = async (index: number): Promise<void> => {
+    if (failed || index >= requests.length) {
+      return;
+    }
+    const pause = currentRateLimitPause();
+    if (pause !== undefined) {
+      failed = true;
+      failure = pause;
+      return;
+    }
+    const args = requests[index];
+    if (args === undefined) {
+      return;
+    }
+    try {
+      results[index] = await request(args);
+    } catch (error) {
+      if (!failed) {
+        failed = true;
+        failure = error;
+      }
+      return;
+    }
+    await worker(index + concurrency);
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(concurrency, requests.length) },
+      async (_, index) => {
+        await worker(index);
+      }
+    )
+  );
+  if (failed) {
+    throw failure;
+  }
+  return results;
 };
 
 /** Makes one recovery request after a rate limit, such as CI for an uncertain merge. */
-export const apiAfterRateLimit = (args: readonly string[]): string => {
-  const response = includedResponse(
+export const apiAfterRateLimit = (args: readonly string[]): string =>
+  apiResponseAfterRateLimit(
+    args,
     runAfterRateLimit("gh", ["api", "--include", ...args])
   );
-  if (response.remainingZero) {
-    const pause = rememberRateLimit(
-      `x-ratelimit-remaining: 0\nx-ratelimit-reset: ${response.resetAt ?? ""}`
-    );
-    const write = successfulApiWrite(args);
-    if (write !== undefined) {
-      pause.addCompletedWrite(write);
-    }
-  }
-  return response.body;
-};
 
 /** The primary budget's reset, read after a rate-limited call when its response had no header. */
 export const rateLimitResetAt = (
