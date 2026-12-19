@@ -62,8 +62,11 @@ import {
   git,
   given,
   lines,
+  measurePhase,
+  measurePhaseAsync,
   NO_HOOKS,
   output,
+  reportRequestCounts,
   rateLimitResetAt,
   repo,
   run,
@@ -940,60 +943,85 @@ const skipWorkflowRun = (): boolean => {
   return false;
 };
 
-const pick = (): void => {
-  if (skipWorkflowRun()) {
+const pick = async (): Promise<void> => {
+  if (measurePhase("pick", "preflight", skipWorkflowRun)) {
     return;
   }
-  if (!workflowsCurrent()) {
+  if (!measurePhase("pick", "workflow-check", workflowsCurrent)) {
     console.log(
       "Main's workflows changed since this run started; the next run proves with them."
     );
-    again();
+    measurePhase("pick", "dispatch-next", again);
     return;
   }
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
-  const pulls = listedPulls();
+  const pulls = measurePhase("pick", "list-pulls", listedPulls);
   if (pulls.length === 0) {
-    const earlier = earlierRuns(runId, undefined, false);
+    const earlier = await measurePhaseAsync(
+      "pick",
+      "earlier-runs",
+      async () => await earlierRuns(runId, undefined, false)
+    );
     if (earlier === undefined) {
       return;
     }
-    retryLandingComments(earlier.landings);
+    measurePhase("pick", "retry-landings", () => {
+      retryLandingComments(earlier.landings);
+    });
     if (currentRateLimitPause() !== undefined) {
       return;
     }
-    clearQueueBranches();
+    measurePhase("pick", "cleanup-branches", clearQueueBranches);
     console.log("Nothing is listed.");
     return;
   }
   // Earlier verdicts cannot make an unapproved pull request enter the queue. Still read the
-  // bounded history to retry any pending landing comment.
+  // earlier annotations to retry any pending landing comment.
   noted = new Map();
-  if (pickQueue(pulls).queued.length === 0) {
-    const earlier = earlierRuns(runId, undefined, false);
+  const queueProbe = measurePhase("pick", "queue-probe", () =>
+    pickQueue(pulls)
+  );
+  if (queueProbe.queued.length === 0) {
+    const earlier = await measurePhaseAsync(
+      "pick",
+      "earlier-runs",
+      async () => await earlierRuns(runId, undefined, false)
+    );
     if (earlier === undefined) {
       return;
     }
-    retryLandingComments(earlier.landings);
+    measurePhase("pick", "retry-landings", () => {
+      retryLandingComments(earlier.landings);
+    });
     if (currentRateLimitPause() !== undefined) {
       return;
     }
-    clearQueueBranches();
+    measurePhase("pick", "cleanup-branches", clearQueueBranches);
     console.log("Nothing is queued.");
     return;
   }
-  const earlier = earlierRuns(runId);
+  const earlier = await measurePhaseAsync(
+    "pick",
+    "earlier-runs",
+    async () => await earlierRuns(runId)
+  );
   if (earlier === undefined) {
     return;
   }
   noted = earlier.verdicts;
-  const { queued: initiallyQueued } = pickQueue(pulls);
+  const { queued: initiallyQueued } = measurePhase(
+    "pick",
+    "queue-recheck",
+    () => pickQueue(pulls)
+  );
   if (initiallyQueued.length === 0) {
-    retryLandingComments(earlier.landings);
+    measurePhase("pick", "retry-landings", () => {
+      retryLandingComments(earlier.landings);
+    });
     if (currentRateLimitPause() !== undefined) {
       return;
     }
-    clearQueueBranches();
+    measurePhase("pick", "cleanup-branches", clearQueueBranches);
     console.log("Nothing is queued.");
     return;
   }
@@ -1001,7 +1029,9 @@ const pick = (): void => {
   for (const { number } of initiallyQueued) {
     currentByNumber.set(
       number,
-      candidateOf(number, entryOf(number, permissionOf))
+      measurePhase("pick", "candidate-reread", () =>
+        candidateOf(number, entryOf(number, permissionOf))
+      )
     );
   }
   // Finish every API read before a verdict or a queue-branch push. A rate limit during this pass
@@ -1016,19 +1046,23 @@ const pick = (): void => {
       queuedAt: entry.kind === "approved" ? entry.at : "",
     };
   });
-  retryLandingComments(earlier.landings);
+  measurePhase("pick", "retry-landings", () => {
+    retryLandingComments(earlier.landings);
+  });
   if (currentRateLimitPause() !== undefined) {
     return;
   }
-  clearQueueBranches();
+  measurePhase("pick", "cleanup-branches", clearQueueBranches);
   // Main as it is after the queue was read, so the train starts from its newest tip.
-  git([
-    "fetch",
-    "--quiet",
-    "origin",
-    "+refs/heads/main:refs/remotes/origin/main",
-  ]);
-  const base = git(["rev-parse", "origin/main"]);
+  const base = measurePhase("pick", "fetch-main", () => {
+    git([
+      "fetch",
+      "--quiet",
+      "origin",
+      "+refs/heads/main:refs/remotes/origin/main",
+    ]);
+    return git(["rev-parse", "origin/main"]);
+  });
   const size = nextTrainSize(process.env.LAND_TRAIN_SIZE, earlier.previous);
   if (earlier.previous !== "default") {
     console.log(
@@ -1044,7 +1078,9 @@ const pick = (): void => {
       try {
         const current = currentByNumber.get(number);
         if (current !== undefined) {
-          joined = tryOne(number, current, { ahead, base, runId });
+          joined = measurePhase("pick", "stack-pull", () =>
+            tryOne(number, current, { ahead, base, runId })
+          );
         }
       } catch (error) {
         throwIfRateLimited();
@@ -1474,6 +1510,9 @@ const settleNext = (
   );
 };
 
+const landPull = (one: InTrain, expectedBase: string): string | undefined =>
+  measurePhase("finish", "land-pull", () => landOne(one, expectedBase));
+
 /** Lands what the train proved; whether the lander should start again. */
 const finish = (): boolean => {
   const deadline = finishDeadline(
@@ -1483,17 +1522,17 @@ const finish = (): boolean => {
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
   const runUrl = given("LAND_RUN_URL", /^https:\/\/github\.com\/[\w./-]+$/u);
   const proved = given("LAND_PROVED", /^[a-z_]+$/u);
-  for (const [index] of train.pulls.entries()) {
-    attemptApi([
-      "-X",
-      "DELETE",
-      `repos/${repo()}/git/refs/heads/${trainBranch(runId, index + 1)}`,
-    ]);
-  }
-  const { outcomes, unknown } = prefixOutcomes(
-    runJobs(runId),
-    train.pulls.length,
-    proved
+  measurePhase("finish", "cleanup-branches", () => {
+    for (const [index] of train.pulls.entries()) {
+      attemptApi([
+        "-X",
+        "DELETE",
+        `repos/${repo()}/git/refs/heads/${trainBranch(runId, index + 1)}`,
+      ]);
+    }
+  });
+  const { outcomes, unknown } = measurePhase("finish", "read-prefixes", () =>
+    prefixOutcomes(runJobs(runId), train.pulls.length, proved)
   );
   const small = wantsSmallTrain(outcomes);
   if (small) {
@@ -1535,7 +1574,7 @@ const finish = (): boolean => {
     let next: string | undefined;
     // An error here must not lose what landed before it: the train stops and the rest stays queued.
     try {
-      next = one === undefined ? undefined : landOne(one, expected);
+      next = one === undefined ? undefined : landPull(one, expected);
     } catch (error) {
       throwIfRateLimited();
       console.log(
@@ -1551,7 +1590,9 @@ const finish = (): boolean => {
   if (currentRateLimitPause() !== undefined) {
     return false;
   }
-  settleNext(verdictOfTrain, landed, train.base, inTrain);
+  measurePhase("finish", "settle", () => {
+    settleNext(verdictOfTrain, landed, train.base, inTrain);
+  });
   if ((small && landed === 0) || unsaid) {
     // Said on the run as a failure, so it shows.
     process.exitCode = 1;
@@ -1593,46 +1634,50 @@ const flushRunAnnotations = (): void => {
   }
 };
 
-export const runLandStep = (
+export const runLandStep = async (
   step: "pick" | "finish",
-  action: () => void,
+  action: () => void | Promise<void>,
   report: (
     step: string,
     pause: RateLimitPauseError
   ) => void = reportRateLimitPause
-): void => {
+): Promise<void> => {
   try {
-    action();
-  } catch (error) {
-    if (currentRateLimitPause() === undefined) {
-      flushRunAnnotations();
-      throw error;
+    try {
+      await action();
+    } catch (error) {
+      if (currentRateLimitPause() === undefined) {
+        flushRunAnnotations();
+        throw error;
+      }
     }
-  }
-  const pause = currentRateLimitPause();
-  if (pause !== undefined) {
-    process.exitCode = 0;
-    output({ paused: "true" });
-    report(step, pause);
+    const pause = currentRateLimitPause();
+    if (pause !== undefined) {
+      process.exitCode = 0;
+      output({ paused: "true" });
+      report(step, pause);
+      flushRunAnnotations();
+      return;
+    }
     flushRunAnnotations();
-    return;
+  } finally {
+    reportRequestCounts(step);
   }
-  flushRunAnnotations();
 };
 
 if (import.meta.main) {
   const [step] = process.argv.slice(2);
   if (step === "pick") {
-    runLandStep("pick", pick);
+    await runLandStep("pick", pick);
   } else if (step === "finish") {
-    runLandStep("finish", () => {
+    await runLandStep("finish", () => {
       let restart = true;
       try {
         restart = finish();
       } finally {
         // Whatever happened to this train, the rest of the queue goes on.
         if (restart && currentRateLimitPause() === undefined) {
-          again();
+          measurePhase("finish", "dispatch-next", again);
         }
       }
     });

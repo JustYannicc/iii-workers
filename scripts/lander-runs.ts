@@ -8,6 +8,7 @@ import type { PreviousTrain } from "./lander-decision.ts";
 import { finishSettled, previousTrain } from "./lander-decision.ts";
 import {
   api,
+  apiBatch,
   firstLine,
   lines,
   repo,
@@ -103,8 +104,11 @@ const RUNS_READ_BACK = 30;
 /** The earlier-run reader's API seam, used to count the calls the queue needs. */
 export interface EarlierRunsIo {
   readonly api: (args: readonly string[]) => string;
+  readonly apiBatch: (
+    requests: readonly (readonly string[])[]
+  ) => Promise<readonly string[]>;
 }
-const defaultIo: EarlierRunsIo = { api };
+const defaultIo: EarlierRunsIo = { api, apiBatch };
 
 /** The completed Land runs of the queue's window, newest first, other than this one. */
 const landRuns = (
@@ -128,28 +132,27 @@ const landRuns = (
 };
 
 /** Every attempt of the check runs in a Land workflow run's check suite. */
-const landChecks = (id: number, io: EarlierRunsIo): RunCheck[] =>
-  lines(
-    io.api([
-      "--paginate",
-      `repos/${repo()}/check-suites/${id}/check-runs?filter=all&per_page=100`,
-      "--jq",
-      ".check_runs[] | {id, name, status, conclusion, startedAt: .started_at, completedAt: .completed_at, annotationsCount: (.output.annotations_count // 0)}",
-    ])
-  ).map((line) => decodeCheckRun(line));
+const landChecksRequest = (id: number): readonly string[] => [
+  "--paginate",
+  `repos/${repo()}/check-suites/${id}/check-runs?filter=all&per_page=100`,
+  "--jq",
+  ".check_runs[] | {id, name, status, conclusion, startedAt: .started_at, completedAt: .completed_at, annotationsCount: (.output.annotations_count // 0)}",
+];
 
-const annotations = (
-  checkRun: RunCheck,
-  io: EarlierRunsIo
+const decodeLandChecks = (response: string): RunCheck[] =>
+  lines(response).map((line) => decodeCheckRun(line));
+
+const annotationsRequest = (checkRun: RunCheck): readonly string[] => [
+  "--paginate",
+  `repos/${repo()}/check-runs/${checkRun.id}/annotations?per_page=100`,
+  "--jq",
+  '.[] | {title: (.title // ""), message: (.message // "")}',
+];
+
+const decodeAnnotations = (
+  response: string
 ): (typeof AnnotationSchema.Type)[] =>
-  lines(
-    io.api([
-      "--paginate",
-      `repos/${repo()}/check-runs/${checkRun.id}/annotations?per_page=100`,
-      "--jq",
-      '.[] | {title: (.title // ""), message: (.message // "")}',
-    ])
-  ).map((line) => decodeAnnotation(line));
+  lines(response).map((line) => decodeAnnotation(line));
 
 export interface EarlierRuns {
   /** The verdicts left as annotations, by pull request. */
@@ -159,18 +162,153 @@ export interface EarlierRuns {
   readonly previous: PreviousTrain;
 }
 
-/** The size the last settled finish asks of the next train, from the newest runs. */
-const previousOf = (
+const failureSuiteIds = (
+  runs: readonly (typeof RunSchema.Type)[]
+): number[] => [
+  ...new Set(
+    runs.flatMap((each) =>
+      each.conclusion !== "success" &&
+      each.runStartedAt !== null &&
+      each.checkSuiteId !== null
+        ? [each.checkSuiteId]
+        : []
+    )
+  ),
+];
+
+const loadCheckRuns = async (
+  suiteIds: readonly number[],
+  checkRuns: Map<number, RunCheck[]>,
+  io: EarlierRunsIo
+): Promise<void> => {
+  const responses = await io.apiBatch(
+    suiteIds.map((id) => landChecksRequest(id))
+  );
+  for (const [index, id] of suiteIds.entries()) {
+    checkRuns.set(id, decodeLandChecks(responses[index] ?? ""));
+  }
+};
+
+const checkRunsFor = async (
+  id: number,
+  checkRuns: Map<number, RunCheck[]>,
+  io: EarlierRunsIo
+): Promise<RunCheck[]> => {
+  const known = checkRuns.get(id);
+  if (known !== undefined) {
+    return known;
+  }
+  await loadCheckRuns([id], checkRuns, io);
+  return checkRuns.get(id) ?? [];
+};
+
+const loadAnnotations = async (
+  checks: readonly RunCheck[],
+  checkAnnotations: Map<number, (typeof AnnotationSchema.Type)[]>,
+  io: EarlierRunsIo
+): Promise<void> => {
+  const unread = checks.filter(
+    (checkRun) => !checkAnnotations.has(checkRun.id)
+  );
+  const responses = await io.apiBatch(
+    unread.map((checkRun) => annotationsRequest(checkRun))
+  );
+  for (const [index, checkRun] of unread.entries()) {
+    checkAnnotations.set(
+      checkRun.id,
+      decodeAnnotations(responses[index] ?? "")
+    );
+  }
+};
+
+const annotationsFor = async (
+  checkRun: RunCheck,
+  checkAnnotations: Map<number, (typeof AnnotationSchema.Type)[]>,
+  io: EarlierRunsIo
+): Promise<(typeof AnnotationSchema.Type)[]> => {
+  if (!checkAnnotations.has(checkRun.id)) {
+    await loadAnnotations([checkRun], checkAnnotations, io);
+  }
+  return checkAnnotations.get(checkRun.id) ?? [];
+};
+
+const notedCheckRuns = (
+  checkRuns: ReadonlyMap<number, readonly RunCheck[]>
+): RunCheck[] =>
+  [...checkRuns.values()].flatMap((checks) =>
+    checks.filter(
+      (checkRun) =>
+        LANDER_JOBS.has(checkRun.name) && checkRun.annotationsCount > 0
+    )
+  );
+
+const notesFromRuns = (
   runs: readonly (typeof RunSchema.Type)[],
-  checkRunsOf: (id: number) => RunCheck[],
-  annotationsOf: (checkRun: RunCheck) => (typeof AnnotationSchema.Type)[]
-): PreviousTrain => {
-  for (const each of runs.slice(0, RUNS_READ_BACK)) {
+  checkRuns: ReadonlyMap<number, readonly RunCheck[]>,
+  checkAnnotations: ReadonlyMap<
+    number,
+    readonly (typeof AnnotationSchema.Type)[]
+  >
+): Pick<EarlierRuns, "landings" | "verdicts"> => {
+  const verdicts = new Map<number, NotedVerdict[]>();
+  const landings = new Map<string, LandingNote>();
+  for (const each of runs.filter((one) => one.conclusion !== "success")) {
     if (each.runStartedAt === null || each.checkSuiteId === null) {
       continue;
     }
+    const checks = checkRuns.get(each.checkSuiteId) ?? [];
+    for (const checkRun of checks.filter(
+      (one) => LANDER_JOBS.has(one.name) && one.annotationsCount > 0
+    )) {
+      const notes = checkAnnotations.get(checkRun.id) ?? [];
+      for (const note of notes) {
+        const verdict =
+          note.title === VERDICT_TITLE
+            ? parseVerdictNote(note.message)
+            : undefined;
+        if (verdict !== undefined) {
+          verdicts.set(verdict.number, [
+            ...(verdicts.get(verdict.number) ?? []),
+            // A check run listed with no end: its workflow run's last change, which is no earlier.
+            {
+              at: checkRun.completedAt ?? each.updatedAt,
+              head: verdict.head,
+            },
+          ]);
+        }
+        if (note.title === LANDING_TITLE) {
+          const landing = parseLandingNote(note.message);
+          if (landing !== undefined) {
+            landings.set(`${landing.number}:${landing.sha}`, landing);
+          }
+        }
+      }
+    }
+  }
+  return { landings: [...landings.values()], verdicts };
+};
+
+/** The size the last settled finish asks of the next train, from the newest runs. */
+const previousOf = async (
+  runs: readonly (typeof RunSchema.Type)[],
+  checkRunsOf: (id: number) => Promise<RunCheck[]>,
+  annotationsOf: (
+    checkRun: RunCheck
+  ) => Promise<(typeof AnnotationSchema.Type)[]>
+): Promise<PreviousTrain> => {
+  const inspect = async (index: number): Promise<PreviousTrain> => {
+    const each = runs[index];
+    if (index >= RUNS_READ_BACK || each === undefined) {
+      // No finish settled in the runs read back: whether the last train had an unknown prefix is
+      // not known, so the next train is of one.
+      return previousTrain(undefined);
+    }
+    if (each.runStartedAt === null || each.checkSuiteId === null) {
+      return await inspect(index + 1);
+    }
     // A rerun may add a later finish check run; use that attempt's result for the next train.
-    const [finish] = checkRunsOf(each.checkSuiteId)
+    const checks = await checkRunsOf(each.checkSuiteId);
+    const [finish] = checks
       .filter((checkRun) => checkRun.name === "finish")
       .toSorted((left, right) => {
         const startOrder = (right.startedAt ?? "").localeCompare(
@@ -178,17 +316,14 @@ const previousOf = (
         );
         return startOrder || right.id - left.id;
       });
-    if (finish !== undefined && finishSettled(finish.conclusion)) {
-      return previousTrain(
-        finish.annotationsCount > 0
-          ? annotationsOf(finish).map((note) => note.title)
-          : []
-      );
+    if (finish === undefined || !finishSettled(finish.conclusion)) {
+      return await inspect(index + 1);
     }
-  }
-  // No finish settled in the runs read back: whether the last train had an unknown prefix is not
-  // known, so the next train is of one.
-  return previousTrain(undefined);
+    const annotations =
+      finish.annotationsCount > 0 ? await annotationsOf(finish) : [];
+    return previousTrain(annotations.map((note) => note.title));
+  };
+  return await inspect(0);
 };
 
 /**
@@ -197,70 +332,35 @@ const previousOf = (
  * read for them. When GitHub does not answer, nothing can be trusted to be unqueued: `undefined`,
  * and pick lands nothing this run.
  */
-export const earlierRuns = (
+export const earlierRuns = async (
   runId: string,
   io: EarlierRunsIo = defaultIo,
   includeTrainHistory = true
-): EarlierRuns | undefined => {
+): Promise<EarlierRuns | undefined> => {
   try {
     const runs = landRuns(runId, io);
     const checkRuns = new Map<number, RunCheck[]>();
-    const checkRunsOf = (id: number): RunCheck[] => {
-      const known = checkRuns.get(id) ?? landChecks(id, io);
-      checkRuns.set(id, known);
-      return known;
-    };
+    await loadCheckRuns(failureSuiteIds(runs), checkRuns, io);
     const checkAnnotations = new Map<
       number,
       (typeof AnnotationSchema.Type)[]
     >();
-    const annotationsOf = (
+    await loadAnnotations(notedCheckRuns(checkRuns), checkAnnotations, io);
+    const { landings, verdicts } = notesFromRuns(
+      runs,
+      checkRuns,
+      checkAnnotations
+    );
+    const checkRunsOf = async (id: number): Promise<RunCheck[]> =>
+      await checkRunsFor(id, checkRuns, io);
+    const annotationsOf = async (
       checkRun: RunCheck
-    ): (typeof AnnotationSchema.Type)[] => {
-      const known =
-        checkAnnotations.get(checkRun.id) ?? annotations(checkRun, io);
-      checkAnnotations.set(checkRun.id, known);
-      return known;
-    };
-    const verdicts = new Map<number, NotedVerdict[]>();
-    const landings = new Map<string, LandingNote>();
-    for (const each of runs.filter((one) => one.conclusion !== "success")) {
-      if (each.runStartedAt === null || each.checkSuiteId === null) {
-        continue;
-      }
-      const annotated = checkRunsOf(each.checkSuiteId).filter(
-        (checkRun) =>
-          LANDER_JOBS.has(checkRun.name) && checkRun.annotationsCount > 0
-      );
-      for (const checkRun of annotated) {
-        for (const note of annotationsOf(checkRun)) {
-          const verdict =
-            note.title === VERDICT_TITLE
-              ? parseVerdictNote(note.message)
-              : undefined;
-          if (verdict !== undefined) {
-            verdicts.set(verdict.number, [
-              ...(verdicts.get(verdict.number) ?? []),
-              // A check run listed with no end: its workflow run's last change, which is no earlier.
-              {
-                at: checkRun.completedAt ?? each.updatedAt,
-                head: verdict.head,
-              },
-            ]);
-          }
-          if (note.title === LANDING_TITLE) {
-            const landing = parseLandingNote(note.message);
-            if (landing !== undefined) {
-              landings.set(`${landing.number}:${landing.sha}`, landing);
-            }
-          }
-        }
-      }
-    }
+    ): Promise<(typeof AnnotationSchema.Type)[]> =>
+      await annotationsFor(checkRun, checkAnnotations, io);
     return {
       landings: [...landings.values()],
       previous: includeTrainHistory
-        ? previousOf(runs, checkRunsOf, annotationsOf)
+        ? await previousOf(runs, checkRunsOf, annotationsOf)
         : "default",
       verdicts,
     };
