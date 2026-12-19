@@ -46,7 +46,7 @@ const nextStep = (suite: SuiteRow): string | null => {
     return `Cannot connect right now. ${suite.cannotStart}`;
   }
   if (suite.keyHere?.saved === true) {
-    return `You saved a ${suite.name} key here before. Connect it, or paste a new one.`;
+    return `You saved your ${suite.name} key here before. Connect it, or paste a new one.`;
   }
   if (suite.keyHere?.savedUnusable === true) {
     return `The ${suite.name} key you saved before can't be used here: connect sends a key only where it was given. Paste it again.`;

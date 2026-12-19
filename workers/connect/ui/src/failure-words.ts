@@ -198,7 +198,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "web-sign-in.no-keeper",
     (name) =>
-      `${name}'s sign-in could not be started: the worker that keeps web sessions is not running.`,
+      `${name}'s sign-in could not be started: signing in to websites is not running on this machine. Nothing for you to do; try again once it runs.`,
   ],
   [
     "web-sign-in.not-kept",
@@ -208,11 +208,12 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "web-sign-in.not-started",
     (name) =>
-      `${name}'s sign-in could not be started: web-sessions did not answer, or does not know the site.`,
+      `${name}'s sign-in could not be started: signing in to websites did not answer. Try again in a moment.`,
   ],
   [
     "web-sign-in.not-continued",
-    (name) => `${name}'s sign-in could not go on: web-sessions did not answer.`,
+    (name) =>
+      `${name}'s sign-in could not go on: signing in to websites did not answer. Try again in a moment.`,
   ],
   [
     "keys.unreachable",
@@ -255,7 +256,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     (name) => `${name} is connected by signing in, not with a key.`,
   ],
   ["sites.say-which", (name) => `Say which ${name} site to connect.`],
-  ["sites.not-a-site", (name) => `That is not a ${name} site.`],
+  ["sites.not-a-site", (name) => `${name} does not know that site.`],
   [
     "sites.kept-elsewhere",
     (name) =>
@@ -327,18 +328,28 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
 const NOT_READY = new Map<typeof WebNotReady.Type, string>([
   [
     "browser_unavailable",
-    "iii's browser does not answer. Start it, then come back.",
+    "iii's browser is not answering, so the sign-in page cannot open. Nothing for you to do; this comes back once the browser runs.",
   ],
-  ["no_keeper", "The worker that keeps web sessions is not running."],
-  ["not_answered", "web-sessions did not answer."],
-  ["other", "web-sessions cannot start a sign-in now."],
-  ["route_unavailable", "The network route this site needs is not up."],
-  ["unknown_site", "No worker has described this site to web-sessions yet."],
+  [
+    "no_keeper",
+    "Signing in to websites is not running on this machine. Nothing for you to do; this comes back once it runs.",
+  ],
+  [
+    "not_answered",
+    "Signing in to websites did not answer just now. Try again in a moment.",
+  ],
+  ["other", "This sign-in cannot start right now. Try again in a moment."],
+  ["route_unavailable", "The exit node this site goes through is not up yet."],
+  [
+    "unknown_site",
+    "This site's worker is not running on this machine, so its sign-in is not set up here.",
+  ],
 ]);
 
 /** Why a web sign-in cannot start, in the page's words, from connect's code; none is `other`. */
 export const notReadyWords = (why: typeof WebNotReady.Type | undefined) =>
-  NOT_READY.get(why ?? "other") ?? "web-sessions cannot start a sign-in now.";
+  NOT_READY.get(why ?? "other") ??
+  "This sign-in cannot start right now. Try again in a moment.";
 
 /**
  * What a write that carries a pasted value says when the console's own connection is down: it was

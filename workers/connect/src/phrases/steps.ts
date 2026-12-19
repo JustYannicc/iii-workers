@@ -56,8 +56,9 @@ export const stepsPhrases = {
   "steps.field.code": "Code",
   "steps.field.text": "Your answer",
   "steps.instead": "Sign in another way",
-  "steps.removed": "A {{service}} account was removed.",
-  "steps.needs-sign-in": "A {{service}} account needs signing in again.",
+  "steps.removed": "One of your {{service}} accounts was removed.",
+  "steps.needs-sign-in":
+    "One of your {{service}} accounts needs signing in again.",
   "steps.report.sign-in-again":
     "{{service}} signed this account out. Sign in again.",
   "steps.report.permission-missing":

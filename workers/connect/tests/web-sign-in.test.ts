@@ -235,7 +235,7 @@ test("a web sign-in web-sessions cannot start takes the waiting account back and
   assert.equal(refused._tag, "SignInFailed");
   assert.equal(
     refused.reason,
-    "Network's sign-in could not be started: web-sessions did not answer, or does not know the site."
+    "Network's sign-in could not be started: signing in to websites did not answer. Try again in a moment."
   );
   assert.deepEqual(exit.value.listed.accounts, []);
   assert.ok(!seen(exit).includes(PLANTED));
@@ -260,7 +260,7 @@ test("a web sign-in no keeper serves is refused in connect's words, and keeps no
   assert.ok(Exit.isSuccess(exit));
   const refused = failureOf(exit.value.refused);
   assert.equal(refused._tag, "SignInFailed");
-  assert.match(refused.reason, /keeps web sessions is not running/u);
+  assert.match(refused.reason, /signing in to websites is not running/u);
   assert.deepEqual(asked, []);
   assert.deepEqual(exit.value.listed.accounts, []);
 });
@@ -313,33 +313,37 @@ test("whether a web sign-in can start: each of web-sessions' codes in connect's 
   assert.deepEqual(exit.value, {
     browser: {
       ready: false,
-      reason: "iii's browser does not answer. Start it, then come back.",
+      reason:
+        "iii's browser is not answering, so the sign-in page cannot open. Nothing for you to do; this comes back once the browser runs.",
       why: "browser_unavailable",
     },
     failed: {
       ready: false,
-      reason: "web-sessions did not answer.",
+      reason:
+        "Signing in to websites did not answer just now. Try again in a moment.",
       why: "not_answered",
     },
     noKeeper: {
       ready: false,
-      reason: "The worker that keeps web sessions is not running.",
+      reason:
+        "Signing in to websites is not running on this machine. Nothing for you to do; this comes back once it runs.",
       why: "no_keeper",
     },
     ready: { ready: true },
     route: {
       ready: false,
-      reason: "The network route this site needs is not up.",
+      reason: "The exit node this site goes through is not up yet.",
       why: "route_unavailable",
     },
     site: {
       ready: false,
-      reason: "No worker has described this site to web-sessions yet.",
+      reason:
+        "This site's worker is not running on this machine, so its sign-in is not set up here.",
       why: "unknown_site",
     },
     strange: {
       ready: false,
-      reason: "web-sessions cannot start a sign-in now.",
+      reason: "This sign-in cannot start right now. Try again in a moment.",
       why: "other",
     },
   });
@@ -368,7 +372,7 @@ test("Continue on the row is passed to web-sessions, which says whether a sign-i
   assert.ok(refused._tag === "SignInFailed");
   assert.equal(
     refused.reason,
-    "Network's sign-in could not go on: web-sessions did not answer."
+    "Network's sign-in could not go on: signing in to websites did not answer. Try again in a moment."
   );
   assert.ok(!seen(exit).includes(PLANTED));
 });

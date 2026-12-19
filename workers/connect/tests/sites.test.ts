@@ -194,7 +194,7 @@ test("a sign-in names a site that fits, and an account keeps the one it has", as
   assert.ok(Exit.isSuccess(exit));
   const { elsewhere, kept, moved, none } = exit.value;
   assert.equal(failure(none).kind, "site");
-  assert.equal(failure(elsewhere).reason, "That is not a Desk site.");
+  assert.equal(failure(elsewhere).reason, "Desk does not know that site.");
   // The site given is the person's words: never said back.
   assert.doesNotMatch(failure(elsewhere).reason, /evil/u);
   assert.match(failure(moved).reason, /is connected to/u);

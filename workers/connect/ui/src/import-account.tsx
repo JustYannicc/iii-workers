@@ -221,7 +221,7 @@ export const ImportAccount = ({
         onOpenChange={change}
         onSubmit={check}
         open={open}
-        title={`Bring in a ${suite.name} account`}
+        title={`Bring in your ${suite.name} account`}
       >
         <div className="flex flex-col gap-4">
           <Field
