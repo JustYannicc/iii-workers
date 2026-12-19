@@ -11,6 +11,8 @@ import { test } from "vitest";
 
 import type { Account } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { notReadyWords } from "../ui/src/failure-words.ts";
+import type { NotReadyAnswer } from "../ui/src/failure-words.ts";
 import { webSignInOf } from "../ui/src/sign-in-tab.ts";
 import type { Opener, Panels, SignInTab } from "../ui/src/sign-in-tab.ts";
 import {
@@ -341,6 +343,68 @@ test("a web suite whose sign-in cannot start says why in the page's words for co
   assert.equal(
     rows.find((each) => each.id === "todoist")?.cannotStart,
     undefined
+  );
+});
+
+/** What the page says for ASVZ when its route is not up for `state`, named `given` or not at all. */
+const route = (
+  state: NonNullable<NotReadyAnswer["route_state"]>,
+  given?: string
+) =>
+  notReadyWords(
+    given === undefined
+      ? { route_state: state, why: "route_unavailable" }
+      : { route: given, route_state: state, why: "route_unavailable" },
+    "ASVZ"
+  );
+
+test("a route that is not up names the site and its exit node, and says the exit node is offline only when it is", () => {
+  // Nothing running at the server's end of the route: what is not up is its connection, never the exit node.
+  assert.equal(
+    route("down", "home"),
+    "ASVZ goes out through your home exit node, and the server's connection to it isn't up. The Tailscale setup steps say what's missing."
+  );
+  assert.equal(
+    route("not_set_up", "home"),
+    "ASVZ goes out through your home exit node, and the server's connection to it isn't set up yet. The Tailscale setup steps say what's missing."
+  );
+  assert.equal(
+    route("exit_offline", "home"),
+    "Your home exit node is offline. This comes back when it does."
+  );
+  assert.equal(
+    route("starting", "home"),
+    "The connection to your home exit node is starting. Try again in a moment."
+  );
+  assert.equal(
+    route("no_tailscale", "home"),
+    "Tailscale on the server isn't answering, so ASVZ can't go out through your home exit node. This comes back once it runs."
+  );
+  assert.equal(
+    route("browser_takes_no_proxy", "home"),
+    "iii's browser here can't go out through your home exit node, so ASVZ can't sign in from here yet. Nothing for you to do."
+  );
+  assert.equal(
+    route("elsewhere"),
+    "ASVZ is set to sign in from another device, which iii can't do yet."
+  );
+  // No route's name: the exit node is the person's all the same.
+  assert.equal(
+    route("exit_offline"),
+    "Your exit node is offline. This comes back when it does."
+  );
+  // With another code, a route state means nothing.
+  assert.equal(
+    notReadyWords(
+      { route: "home", route_state: "down", why: "unknown_site" },
+      "ASVZ"
+    ),
+    "This site's worker is not running on this machine, so its sign-in is not set up here."
+  );
+  // Without a state, the sentence for the code alone.
+  assert.equal(
+    notReadyWords({ why: "route_unavailable" }, "ASVZ"),
+    "This site goes out through an exit node, and the server's connection to it isn't up."
   );
 });
 

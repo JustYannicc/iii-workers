@@ -1912,6 +1912,23 @@ export const WebNotReady = Schema.Literals([
 });
 
 /**
+ * Why the route a web account's site goes out through is not up, with route_unavailable: from
+ * web-sessions' code, a code connect does not know read as down.
+ */
+export const WebRouteState = Schema.Literals([
+  "not_set_up",
+  "down",
+  "exit_offline",
+  "starting",
+  "no_tailscale",
+  "browser_takes_no_proxy",
+  "elsewhere",
+]).annotate({
+  description:
+    "not_set_up: the server's connection to the exit node is not set up; down: that connection is not up, cause not stated; exit_offline: the exit node itself is offline; starting: the connection is starting; no_tailscale: Tailscale on the server does not answer; browser_takes_no_proxy: iii's browser here cannot go out through it; elsewhere: the site is set to sign in from another device.",
+});
+
+/**
  * `connect::accounts::web-can-sign-in`: whether the Connections page can offer a web account's
  * sign-in now, and if not, why in connect's words. web-sessions' own words are never passed on.
  */
@@ -1929,6 +1946,13 @@ export const webCanSignInFn = defineFunction({
       SaidReason.annotate({ description: "Why not, in connect's words." })
     ),
     why: Schema.optionalKey(WebNotReady),
+    route_state: Schema.optionalKey(WebRouteState),
+    route: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "With route_unavailable, the route's name as the person set it, such as home: the page names it only when it is a plain word.",
+      })
+    ),
   }),
   readOnly: true,
   visibility: ["app"],

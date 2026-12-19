@@ -144,6 +144,8 @@ export const webCanSignIn = defineFunction({
   output: Schema.Struct({
     ready: Schema.Boolean,
     why: Schema.optionalKey(Schema.String),
+    route_state: Schema.optionalKey(Schema.String),
+    route: Schema.optionalKey(Schema.String),
   }),
 });
 
