@@ -1,7 +1,7 @@
 import { DateTime, Option } from "effect";
 
 import { dateStart } from "./calendar.ts";
-import { withWeeklyRate, weightedTotal } from "./projection.ts";
+import { recordPeak, withWeeklyRate, weightedTotal } from "./projection.ts";
 import type {
   WeightedTotal,
   ProjectionPeak,
@@ -1153,7 +1153,7 @@ interface CycleUsage {
   readonly window: string;
   readonly cycleEnd: number;
   readonly periodMs: number;
-  readonly demand: number;
+  readonly demand: WeightedTotal;
   readonly capacity: number;
 }
 
@@ -1172,12 +1172,15 @@ const collectCycleUsage = (
     ) {
       continue;
     }
-    const fraction = overlapFraction(delta, range.from, range.to);
-    if (fraction <= 0) {
+    if (delta.from >= range.to || delta.to < range.from) {
       continue;
     }
     const key = `${delta.bucket}\u0000${delta.cycleEnd}`;
     const previous = usage.get(key);
+    const demand = previous?.demand ?? weightedTotal();
+    if (overlapFraction(delta, range.from, range.to, demand) <= 0) {
+      continue;
+    }
     usage.set(key, {
       account: delta.account,
       modelScope: delta.modelScope,
@@ -1185,7 +1188,7 @@ const collectCycleUsage = (
       window: delta.bucket,
       cycleEnd: delta.cycleEnd,
       periodMs: delta.periodMs,
-      demand: (previous?.demand ?? 0) + delta.used * fraction,
+      demand,
       capacity: Math.min(previous?.capacity ?? delta.limit, delta.limit),
     });
   }
@@ -1217,9 +1220,9 @@ const coincidentCycles = (cycles: ReadonlyMap<string, CycleUsage>) => {
       result.push(...group);
       continue;
     }
-    let demand = 0;
+    const demand = weightedTotal();
     for (const item of group) {
-      demand += item.demand;
+      demand.combine(item.demand.total);
     }
     result.push({
       ...first,
@@ -1239,18 +1242,17 @@ const peaksFromCycles = (
   const peaks = new Map<string, ProjectionPeak>();
   for (const cycle of coincident ? coincidentCycles(cycles) : cycles.values()) {
     const at = cycle.cycleEnd - cycle.periodMs;
-    const peak: ProjectionPeak = {
-      window: cycle.window,
-      interval: `reset:${localHourKey(at, timezone)}:${cycle.periodMs}`,
-      at,
-      enrolled: headcountAt(enrollment.intervals, at),
-      demand: cycle.demand,
-      capacityPerAccount: cycle.capacity,
-    };
-    const prior = peaks.get(cycle.window);
-    if (prior === undefined || peak.demand > prior.demand) {
-      peaks.set(cycle.window, peak);
-    }
+    recordPeak(
+      peaks,
+      {
+        window: cycle.window,
+        interval: `reset:${localHourKey(at, timezone)}:${cycle.periodMs}`,
+        at,
+        enrolled: headcountAt(enrollment.intervals, at),
+        capacityPerAccount: cycle.capacity,
+      },
+      cycle.demand
+    );
   }
   return peaks;
 };
