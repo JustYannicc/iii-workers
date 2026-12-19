@@ -9,12 +9,14 @@
 // page says a key for this is already kept on this server, and only a key the person pastes after
 // confirming that replaces it. A one_time key keeps no account: the copy is all there is.
 import type { Redacted } from "effect";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 
 import { accountFor, accountsOf, now, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { DeclaredAttempts } from "./declared-attempts.ts";
+import { copies, nameFor, sameReaders } from "./declared-copy-records.ts";
+import type { Copy } from "./declared-copy-records.ts";
+import { deliveriesFor, takeOverDeliveries } from "./declared-deliveries.ts";
 import {
   acceptedEntries,
   acceptedFor,
@@ -23,47 +25,10 @@ import {
   perAccountCopy,
 } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
-import { overlap, patternOf } from "./declared-names.ts";
-import { deliveries, freshToken } from "./deliver.ts";
-import type { AllowedDelivery } from "./deliver.ts";
-import { deliveryKey, nameTaken, secretFor } from "./delivery-rules.ts";
+import { freshToken } from "./deliver.ts";
+import { deliveryKey, nameTaken } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
-import { collection } from "./records.ts";
 import { accountOf, secretRef, TokenStore } from "./token-store.ts";
-
-/** A copy connect wrote: where, for whom, and a fingerprint of what it wrote. */
-const CopySchema = Schema.Struct({
-  /** The service's id, and the account's after a colon when it is one per account. */
-  key: Schema.String,
-  service: Schema.String,
-  /** The account whose credential it is; empty for a one_time key, which has none. */
-  account: Schema.String,
-  secret: Schema.String,
-  readers: Schema.Array(Schema.String),
-  written: Schema.String,
-  /** When connect last wrote it. */
-  at: Schema.String,
-});
-type Copy = typeof CopySchema.Type;
-
-const copies = collection("connect.declared-copies", CopySchema);
-
-/** What putting a copy came to. */
-export type Put =
-  | "written"
-  | "same"
-  | "kept_elsewhere"
-  | "name_taken"
-  | "unconfirmed";
-
-const sameReaders = (a: readonly string[], b: readonly string[]) =>
-  [...a].toSorted().join(",") === [...b].toSorted().join(",");
-
-/** The copy's name for an account: the declared name, with the account in it when per account. */
-export const nameFor = (handover: Handover, account: string) =>
-  perAccountCopy(handover)
-    ? secretFor(handover.secret, account)
-    : handover.secret;
 
 /** Delete the copy connect wrote, if it still holds what connect wrote, and forget it. */
 const takeBack = Effect.fn("connect.declared.takeBack")(function* takeBack(
@@ -302,96 +267,6 @@ export const keptElsewhere = Effect.fn("connect.declared.keptElsewhere")(
 );
 
 /**
- * Whether a key connect did not write is kept where this account's declared copy would go: a
- * store that cannot say counts as not, and the sign-in is judged again when it finishes.
- */
-export const keptElsewhereFor = Effect.fn("connect.declared.keptElsewhereFor")(
-  function* keptElsewhereFor(service: Service, account: string) {
-    const handover = (yield* acceptedFor(service.id))?.handover;
-    if (handover === undefined) {
-      return false;
-    }
-    return yield* keptElsewhere(
-      deliveryKey(service.id, account, perAccountCopy(handover)),
-      nameFor(handover, account)
-    ).pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
-  }
-);
-
-/**
- * Before a pasted key is kept: refused when its copy's one name holds a secret connect did not
- * write and the person did not confirm replacing it. A copy per account is judged once the
- * account is named, after the key's check.
- */
-export const mayPaste = Effect.fn("connect.declared.mayPaste")(
-  function* mayPaste(service: Service, consent: string | undefined) {
-    const declared = yield* acceptedFor(service.id);
-    const handover = declared?.handover;
-    if (handover === undefined || perAccountCopy(handover)) {
-      return true;
-    }
-    if (!(yield* keptElsewhere(service.id, handover.secret))) {
-      return true;
-    }
-    // Only a live consent for exactly this name; it is used when the copy is written.
-    const name =
-      consent === undefined
-        ? Option.none<string>()
-        : yield* (yield* DeclaredAttempts).consentFor(consent, service.id);
-    return Option.contains(name, handover.secret);
-  }
-);
-
-/**
- * Whether a service's sign-in ends in writing a declared copy: such a sign-in begins only from
- * connect's own page (declared-attempts.ts), never from a link or a form alone.
- */
-export const writesDeclaredCopy = Effect.fn("connect.declared.writes")(
-  function* writesDeclaredCopy(service: Service) {
-    const declared = yield* acceptedFor(service.id);
-    return (
-      declared?.handover !== undefined &&
-      (declared.entry.kind ?? "key") === "key" &&
-      service.auth.type === "oauth2"
-    );
-  }
-);
-
-/** The name an account's copy of a declared service goes under, when it keeps one. */
-export const copyNameOf = Effect.fn("connect.declared.copyNameOf")(
-  function* copyNameOf(service: Service, account: string | undefined) {
-    const handover = (yield* acceptedFor(service.id))?.handover;
-    if (handover === undefined) {
-      return Option.none<string>();
-    }
-    const whose =
-      account ?? (yield* accountFor(suiteOf(service), handover.account));
-    return Option.some(nameFor(handover, whose));
-  }
-);
-
-/**
- * Uses a consent for an account's copy: whether `consent` was given for exactly the name that
- * account's copy goes under. Once, whatever it answers.
- */
-export const consented = Effect.fn("connect.declared.consented")(
-  function* consented(
-    service: Service,
-    account: string,
-    consent: string | undefined
-  ) {
-    if (consent === undefined) {
-      return false;
-    }
-    const name = yield* copyNameOf(service, account);
-    const attempts = yield* DeclaredAttempts;
-    return Option.isSome(name)
-      ? yield* attempts.takeConsent(consent, service.id, name.value)
-      : yield* attempts.takeConsent(consent, service.id, "");
-  }
-);
-
-/**
  * After a pasted key or a sign-in connected `record`: its copy, over a secret kept elsewhere only
  * when the person confirmed it for this very paste or sign-in.
  */
@@ -476,66 +351,6 @@ export const declaredChanged = Effect.fn("connect.declaredChanged")(
         : suites.has(signIn.service);
     if (concerns) {
       yield* syncDeclared();
-    }
-  }
-);
-
-/**
- * What the deliveries a person allowed before an entry was declared come to: those of its own id
- * that are already its copy (the same name, the same reader, and still what connect wrote) are
- * handed over, and anything else refuses the entry, never deleting a thing: a delivery of its id
- * kept elsewhere or for someone else (delivery_elsewhere), or another service's delivery under a
- * name its copy could be (name_delivered).
- */
-export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
-  function* deliveriesFor(id: string, handover: Handover | undefined) {
-    const handed: AllowedDelivery[] = [];
-    const pattern =
-      handover === undefined ? undefined : patternOf(handover.secret);
-    for (const delivery of yield* deliveries.list) {
-      if (delivery.service !== id) {
-        if (
-          pattern !== undefined &&
-          overlap(pattern, { literal: delivery.secret })
-        ) {
-          return { reason: "name_delivered" as const };
-        }
-        continue;
-      }
-      const same =
-        handover !== undefined &&
-        delivery.secret === nameFor(handover, delivery.account) &&
-        sameReaders([delivery.worker], handover.readers) &&
-        Option.isSome(yield* holdsOurs(delivery));
-      if (!same) {
-        return { reason: "delivery_elsewhere" as const };
-      }
-      handed.push(delivery);
-    }
-    return { handed };
-  }
-);
-
-/** The deliveries handed over: each becomes the entry's copy as it stands, and nothing is written. */
-export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
-  function* takeOverDeliveries(
-    id: string,
-    handover: Handover,
-    handed: readonly AllowedDelivery[]
-  ) {
-    for (const delivery of handed) {
-      const key = deliveryKey(id, delivery.account, perAccountCopy(handover));
-      yield* copies.set(key, {
-        account: delivery.account,
-        at: delivery.confirmed_at,
-        key,
-        readers: [...handover.readers],
-        secret: delivery.secret,
-        service: id,
-        written: delivery.written,
-      });
-      yield* deliveries.remove(delivery.key);
-      yield* Effect.logInfo(`delivery handed to the declaration: ${id}`);
     }
   }
 );

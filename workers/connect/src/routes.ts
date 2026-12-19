@@ -45,8 +45,8 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
-import { keptElsewhereFor, writesDeclaredCopy } from "./declared-copies.ts";
 import { acceptedFor } from "./declared-entries.ts";
+import { keptElsewhereFor, writesDeclaredCopy } from "./declared-gate.ts";
 import { deliverAll, deliveryStates } from "./deliver.ts";
 import { readSettings } from "./delivery-rules.ts";
 import type { SettingsRead } from "./delivery-rules.ts";

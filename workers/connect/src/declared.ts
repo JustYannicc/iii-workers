@@ -19,14 +19,11 @@ import {
   replaceConsent,
 } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
-import {
-  copyNameOf,
-  deliveriesFor,
-  syncDeclared,
-  takeOverDeliveries,
-} from "./declared-copies.ts";
+import { syncDeclared } from "./declared-copies.ts";
+import { deliveriesFor, takeOverDeliveries } from "./declared-deliveries.ts";
 import { Declared, declaredOwners, Declaring } from "./declared-entries.ts";
 import type { Judged, Outcome, Taken } from "./declared-entries.ts";
+import { copyNameOf } from "./declared-gate.ts";
 import { listedWorkers, ownerState } from "./declared-rows.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { nameOf, say, sayingOf } from "./said.ts";

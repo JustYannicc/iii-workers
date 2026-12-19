@@ -53,7 +53,8 @@ import {
 import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
-import { syncDeclared, writesDeclaredCopy } from "./declared-copies.ts";
+import { syncDeclared } from "./declared-copies.ts";
+import { writesDeclaredCopy } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
