@@ -88,3 +88,23 @@ Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_
 The internal `makeCoincidentReplay` stress test starts each sample with the observed stream count on each account. Every projected load, even a fractional copy, holds another stream until the next sample. Models on one account share that count. A new account has its own streams. The next sample replaces stream counts while quota debits carry forward until reset. The ordinary planner continues to use observed occupancy alone.
 
 One balance change for an account and model represents one load. A minute cannot establish actual arrival times or durations. `observedReplay` checks the scenario at recorded enrollment and declines a load that explicitly covers multiple requests. Token or currency amounts alone cannot establish request counts. A stress result alone cannot justify a purchase.
+
+The internal `buildPlan` helper takes synthetic readings, enrollment intervals, sealed operational buckets, a price and reserve policy, and proposed team sizes. Matching independent accounts contribute to the same peak when model scope, limit and reset cycle agree. Shared counters contribute once. The current week's inventory can supply equivalent accounts, but its usage does not train the replay. Conflicting samples, incomplete coverage and incompatible replacements withhold estimates. This scenario has no worker function, report or notification path.
+
+Run this example from the repository root with dependencies installed. Change `[4]` to try other team additions or supply your own synthetic `Evidence` in place of `training`. The first stage uses current enrollment. Each following stage adds one team.
+
+```sh
+pnpm exec node --input-type=module <<'JS'
+import { buildPlan } from "./workers/watch/src/planning.ts";
+import { training } from "./workers/watch/tests/planning-data.ts";
+
+const { projection } = buildPlan(training, [4]);
+for (const stage of projection.stages) {
+  for (const plan of stage.providers) {
+    console.log(stage.headcount, plan.provider, plan.quality, plan.required, stage.monthEndUsd);
+  }
+}
+JS
+```
+
+The columns show headcount, provider, data quality, required accounts and total projected monthly cost across providers in USD. Run `pnpm --filter watch test tests/planning-growth.test.ts` for the regression checks.

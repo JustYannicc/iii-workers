@@ -59,6 +59,8 @@ export interface AggregateHistoryOptions {
   readonly weekStartsOn?: number;
   /** Number of completed week boundaries to include, oldest first. Defaults to six. */
   readonly periodCount?: number;
+  /** Group matching reset cycles for the offline stress scenario only. */
+  readonly coincident?: boolean;
   readonly maxSampleGapMs?: number;
   readonly priceMaxAgeMs?: number;
   readonly otherMonthlyUsd?: number | null;
@@ -129,6 +131,7 @@ interface WindowSample {
 }
 
 interface WindowDelta {
+  readonly modelScope: string;
   readonly provider: string;
   readonly key: string;
   readonly bucket: string;
@@ -660,6 +663,7 @@ const transitionUsage = (
   return {
     ambiguous,
     delta: {
+      modelScope: JSON.stringify(current.models.toSorted()),
       provider,
       key,
       bucket: current.bucket,
@@ -1130,6 +1134,9 @@ const localHourKey = (epochMs: number, timezone: string): string => {
 };
 
 interface CycleUsage {
+  readonly account: string;
+  readonly modelScope: string;
+  readonly shared: boolean;
   readonly window: string;
   readonly cycleEnd: number;
   readonly periodMs: number;
@@ -1159,6 +1166,9 @@ const collectCycleUsage = (
     const key = `${delta.bucket}\u0000${delta.cycleEnd}`;
     const previous = usage.get(key);
     usage.set(key, {
+      account: delta.account,
+      modelScope: delta.modelScope,
+      shared: delta.shared,
       window: delta.bucket,
       cycleEnd: delta.cycleEnd,
       periodMs: delta.periodMs,
@@ -1169,13 +1179,52 @@ const collectCycleUsage = (
   return usage;
 };
 
+// Compare the same coincident burst to the capacity of the whole pool.
+// Shared buckets already have one series. Independent counters can be
+// added only across distinct accounts with matching scope and resets.
+const coincidentCycles = (cycles: ReadonlyMap<string, CycleUsage>) => {
+  const groups = Map.groupBy(cycles.values(), (cycle) =>
+    JSON.stringify([
+      cycle.shared,
+      cycle.modelScope,
+      cycle.cycleEnd,
+      cycle.periodMs,
+      cycle.capacity,
+    ])
+  );
+  const result: CycleUsage[] = [];
+  for (const group of groups.values()) {
+    const [first] = group;
+    if (
+      !first ||
+      first.shared ||
+      group.length === 1 ||
+      new Set(group.map((item) => item.account)).size !== group.length
+    ) {
+      result.push(...group);
+      continue;
+    }
+    let demand = 0;
+    for (const item of group) {
+      demand += item.demand;
+    }
+    result.push({
+      ...first,
+      demand,
+      window: JSON.stringify(group.map((item) => item.window).toSorted()),
+    });
+  }
+  return result;
+};
+
 const peaksFromCycles = (
   cycles: ReadonlyMap<string, CycleUsage>,
   enrollment: EnrollmentTimeline,
-  timezone: string
+  timezone: string,
+  coincident: boolean
 ): Map<string, ProjectionPeak> => {
   const peaks = new Map<string, ProjectionPeak>();
-  for (const cycle of cycles.values()) {
+  for (const cycle of coincident ? coincidentCycles(cycles) : cycles.values()) {
     const at = cycle.cycleEnd - cycle.periodMs;
     const peak: ProjectionPeak = {
       window: cycle.window,
@@ -1245,7 +1294,8 @@ const weeklyMetrics = (
   deltas: readonly WindowDelta[],
   facts: ProviderWindowFacts,
   enrollment: EnrollmentTimeline,
-  timezone: string
+  timezone: string,
+  coincident: boolean
 ): WeeklyMetrics => {
   let weeklyBurn = 0;
   for (const delta of deltas) {
@@ -1254,7 +1304,7 @@ const weeklyMetrics = (
     }
   }
   const cycleUsage = collectCycleUsage(range, deltas, facts.unit);
-  const peaks = peaksFromCycles(cycleUsage, enrollment, timezone);
+  const peaks = peaksFromCycles(cycleUsage, enrollment, timezone, coincident);
   appendZeroUsagePeaks(
     provider,
     range,
@@ -1330,6 +1380,16 @@ export const aggregateHistory = (
   const ranges = weekRanges(input.now, periodCount, timezone, weekStartsOn);
   const deltas = collectDeltas(readings, providers, maxSampleGapMs);
   const providerSamples = deltas.samples;
+  // A sample at the forecast origin may change the current inventory.
+  // Its balance change is outside the offline replay's training interval.
+  if (input.coincident === true) {
+    for (const [id, rows] of deltas.deltasByProvider) {
+      deltas.deltasByProvider.set(
+        id,
+        rows.filter((row) => row.to < ranges.current.from)
+      );
+    }
+  }
   const factsByProvider = new Map(
     providers.map((provider) => [
       provider,
@@ -1391,7 +1451,8 @@ export const aggregateHistory = (
         deltas.deltasByProvider.get(provider) ?? [],
         facts,
         input.enrollment,
-        timezone
+        timezone,
+        input.coincident === true
       );
       const ambiguityTimes =
         deltas.ambiguousAt.get(provider) ?? new Set<number>();
