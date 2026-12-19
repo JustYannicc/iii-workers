@@ -753,14 +753,16 @@ export const cannotStart = consoleRuntime.atom((get) =>
     });
     const asked = suitesOf(services, accounts, clients).flatMap((suite) => {
       const service = webServiceOf(suite);
-      return service === undefined ? [] : [{ service, suite: suite.id }];
+      return service === undefined
+        ? []
+        : [{ name: suite.name, service, suite: suite.id }];
     });
     const answers = yield* Effect.all(
-      asked.map(({ service, suite }) =>
+      asked.map(({ name, service, suite }) =>
         call(webCanSignInFn, { service }, READ).pipe(
-          // The page's own sentence for connect's code, never the reason that came with it.
-          Effect.map(({ ready, why }): readonly [string, string][] =>
-            ready ? [] : [[suite, notReadyWords(why)]]
+          // The page's own sentence for connect's codes, never the reason that came with it.
+          Effect.map((answer): readonly [string, string][] =>
+            answer.ready ? [] : [[suite, notReadyWords(answer, name)]]
           ),
           // Not known is not refused: the sign-in itself says why when it fails.
           Effect.orElseSucceed((): readonly [string, string][] => [])

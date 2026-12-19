@@ -12,7 +12,11 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { NotHere, WebNotReady } from "../../src/contracts.ts";
+import type {
+  NotHere,
+  WebNotReady,
+  WebRouteState,
+} from "../../src/contracts.ts";
 import { SaidSpec } from "../../src/said-spec.ts";
 import type { Saying } from "../../src/said-spec.ts";
 
@@ -349,10 +353,55 @@ const NOT_READY = new Map<typeof WebNotReady.Type, string>([
   ],
 ]);
 
-/** Why a web sign-in cannot start, in the page's words, from connect's code; none is `other`. */
-export const notReadyWords = (why: typeof WebNotReady.Type | undefined) =>
-  NOT_READY.get(why ?? "other") ??
-  "This sign-in cannot start right now. Try again in a moment.";
+/** The exit node a site goes out through, as the person named its route: "your home exit node". */
+const exitNode = (route: string | undefined) =>
+  route === undefined ? "your exit node" : `your ${route} exit node`;
+
+/**
+ * Why the route a site goes out through is not up, by connect's code for it, naming the site and
+ * the exit node. The exit node is the subject only when it is the one that is offline: otherwise
+ * what is not up is the server's connection to it, which is all the code can vouch for.
+ */
+const ROUTE_NOT_UP: Record<
+  typeof WebRouteState.Type,
+  (name: string, node: string) => string
+> = {
+  browser_takes_no_proxy: (name, node) =>
+    `iii's browser here can't go out through ${node}, so ${name} can't sign in from here yet. Nothing for you to do.`,
+  down: (name, node) =>
+    `${name} goes out through ${node}, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.`,
+  elsewhere: (name) =>
+    `${name} is set to sign in from another device, which iii can't do yet.`,
+  exit_offline: (_name, node) =>
+    `${node.charAt(0).toUpperCase()}${node.slice(1)} is offline. This comes back when it does.`,
+  no_tailscale: (name, node) =>
+    `Tailscale on the server isn't answering, so ${name} can't go out through ${node}. This comes back once it runs.`,
+  not_set_up: (name, node) =>
+    `${name} goes out through ${node}, and the server's connection to it isn't set up yet. The Tailscale setup steps say what's missing.`,
+  starting: (_name, node) =>
+    `The connection to ${node} is starting. Try again in a moment.`,
+};
+
+/** What connect::accounts::web-can-sign-in answered about a sign-in that cannot start. */
+export interface NotReadyAnswer {
+  readonly why?: typeof WebNotReady.Type;
+  readonly route_state?: typeof WebRouteState.Type;
+  readonly route?: string;
+}
+
+/**
+ * Why a web sign-in cannot start, in the page's words, from connect's codes, naming the site `name`;
+ * none is `other`.
+ */
+export const notReadyWords = (answer: NotReadyAnswer, name: string) => {
+  if (answer.why === "route_unavailable" && answer.route_state !== undefined) {
+    return ROUTE_NOT_UP[answer.route_state](name, exitNode(answer.route));
+  }
+  return (
+    NOT_READY.get(answer.why ?? "other") ??
+    "This sign-in cannot start right now. Try again in a moment."
+  );
+};
 
 /**
  * What a write that carries a pasted value says when the console's own connection is down: it was
