@@ -40,11 +40,13 @@ const handOver = <I, O, E>(
   spec: FunctionSpec<I, O, E>,
   input: I,
   options: CallOptions,
-  deadline: CallDeadline
+  deadline: CallDeadline | undefined
 ) =>
   Effect.gen(function* encodeAndHandOver() {
-    const startedAt = yield* Clock.monotonicTimeNanos;
-    deadline.value = deadlineFrom(startedAt, options);
+    if (deadline !== undefined) {
+      const startedAt = yield* Clock.monotonicTimeNanos;
+      deadline.value = deadlineFrom(startedAt, options);
+    }
     const worker = yield* IIIWorker;
     const payload = yield* encodeInput(spec, input);
     return worker.invoke({
@@ -99,10 +101,13 @@ const failureOf =
     spec: FunctionSpec<I, O, E>,
     options: CallOptions,
     resolveReferences: boolean,
-    deadline: CallDeadline
+    deadline: CallDeadline | undefined
   ) =>
-  (error: CallFailed) =>
-    Effect.gen(function* decodeCallFailure() {
+  (error: CallFailed) => {
+    if (deadline === undefined) {
+      return callFailure(spec, error);
+    }
+    return Effect.gen(function* decodeCallFailure() {
       const invocation = yield* CurrentInvocation;
       const parentMetadata = Option.getOrUndefined(
         Schema.decodeUnknownOption(Schema.Json)(invocation?.metadata)
@@ -170,6 +175,7 @@ const failureOf =
           : undefined;
       return yield* callFailure(spec, error, resolveDetail, detailTimeout);
     });
+  };
 
 /**
  * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
@@ -182,15 +188,19 @@ const callInternal = <I, O, E>(
   input: I,
   options: CallOptions,
   resolveReferences: boolean
-): Effect.Effect<O, E | CallFailed, IIIWorker> =>
-  Effect.suspend(() => {
-    const deadline: CallDeadline = { value: undefined };
-    return handOver(spec, input, options, deadline).pipe(
+): Effect.Effect<O, E | CallFailed, IIIWorker> => {
+  const callWith = (deadline: CallDeadline | undefined) =>
+    handOver(spec, input, options, deadline).pipe(
       Effect.flatten,
       Effect.catch(failureOf(spec, options, resolveReferences, deadline)),
       Effect.flatMap((result) => decodeOutput(spec, result))
     );
-  }).pipe(Effect.withSpan(`call ${spec.id}`));
+  const needsDeadline = resolveReferences && spec.json.error !== undefined;
+  const effect = needsDeadline
+    ? Effect.suspend(() => callWith({ value: undefined }))
+    : callWith(undefined);
+  return effect.pipe(Effect.withSpan(`call ${spec.id}`));
+};
 
 export const call = <I, O, E>(
   spec: FunctionSpec<I, O, E>,
