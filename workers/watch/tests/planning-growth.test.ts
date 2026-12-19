@@ -157,3 +157,96 @@ test("a newly added account must cover the simulated model before it can close a
   assert.equal(projection.stages[0]?.providers[0]?.required, null);
   assert.equal(breaches.size, 0);
 });
+
+test("new model support on the current template does not change historical capacity", () => {
+  const history = training.history.map((row) =>
+    row.at === from
+      ? {
+          ...row,
+          routes: [
+            ...row.routes,
+            ...row.routes.map((r) => ({
+              ...r,
+              model: "other",
+              windows: r.windows.map((w) => ({
+                ...w,
+                bucket: `${w.bucket}-second`,
+              })),
+            })),
+          ],
+        }
+      : row
+  );
+  const { projection, breaches } = buildPlan({ ...training, history }, []);
+  assert.equal(breaches.size, 0);
+  const [row] = projection.stages[0]?.providers ?? [];
+  assert.equal(row?.required, null);
+  assert.equal(row?.weeklyGap, null);
+  assert.equal(row?.peakGap, null);
+});
+
+test("every historical template must match regardless of route and window order", () => {
+  const history = training.history.map((row) => ({
+    ...row,
+    routes: [
+      ...row.routes.map((route) => ({
+        ...route,
+        model: "second",
+        windows: route.windows.map((w) => ({
+          ...w,
+          bucket: `${w.bucket}-second`,
+        })),
+      })),
+      ...row.routes,
+    ],
+  }));
+  const ordered = history.map((row) =>
+    row.at === from
+      ? {
+          ...row,
+          routes: row.routes
+            .toReversed()
+            .map((r) => ({ ...r, windows: r.windows.toReversed() })),
+        }
+      : row
+  );
+  const ready = buildPlan({ ...training, history: ordered }, []);
+  assert.equal(ready.projection.stages[0]?.providers[0]?.required, 2);
+  assert.equal(ready.breaches.has(provider), true);
+
+  // Keep every earlier sample intact. Only the final training minute differs.
+  for (const change of [
+    "missing model",
+    "stream limit",
+    "window limit",
+  ] as const) {
+    const altered = ordered.map((row) => {
+      if (row.at !== from - minute) {
+        return row;
+      }
+      if (change === "missing model") {
+        return { ...row, routes: row.routes.slice(1) };
+      }
+      const routes = row.routes.map((r) => {
+        if (r.model !== "second") {
+          return r;
+        }
+        if (change === "stream limit") {
+          return { ...r, maxStreams: r.maxStreams + 1 };
+        }
+        return { ...r, windows: r.windows.map((w) => ({ ...w, limit: 200 })) };
+      });
+      return { ...row, routes };
+    });
+    const result = buildPlan({ ...training, history: altered }, [4]);
+    assert.equal(result.breaches.size, 0, change);
+    for (const stage of result.projection.stages) {
+      const [plan] = stage.providers;
+      assert.equal(plan?.required, null, change);
+      assert.equal(plan?.additional, null, change);
+      assert.equal(plan?.weeklyGap, null, change);
+      assert.equal(plan?.peakGap, null, change);
+      assert.equal(stage.monthEndUsd, null, change);
+    }
+  }
+});
