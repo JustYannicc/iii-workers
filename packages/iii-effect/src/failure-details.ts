@@ -1,8 +1,10 @@
 // Full declared failures stay in this process and can be read once by the exact invocation that
 // called the failing function. Nothing here is durable or sent to a logger.
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 
 import { FailureDetailUnavailable } from "./failure-detail-contract.ts";
@@ -106,6 +108,8 @@ interface Entry {
 
 export interface FailureDetailStore {
   readonly clear: Effect.Effect<void>;
+  /** Prunes expired entries at their deadline without polling when the store is empty. */
+  readonly expiration: Effect.Effect<never>;
   readonly prune: Effect.Effect<void>;
   readonly record: (
     failure: Schema.Json,
@@ -118,127 +122,165 @@ export interface FailureDetailStore {
 }
 
 /** A fresh, memory-only detail store. Creating a new one models a worker restart. */
-export const makeFailureDetailStore = (): FailureDetailStore => {
-  const entries = new Map<string, Entry>();
-  let bytes = 0;
+export const makeFailureDetailStore = (): Effect.Effect<FailureDetailStore> =>
+  Effect.gen(function* makeFailureDetailStoreEffect() {
+    const changed = yield* Queue.dropping<undefined>(1);
+    const entries = new Map<string, Entry>();
+    let bytes = 0;
 
-  const remove = (reference: string): void => {
-    const entry = entries.get(reference);
-    if (entry === undefined) {
-      return;
-    }
-    entries.delete(reference);
-    bytes -= entry.bytes;
-  };
-
-  const pruneAt = (now: bigint): void => {
-    for (const [reference, entry] of entries) {
-      if (entry.expiresAt <= now) {
-        remove(reference);
+    const remove = (reference: string): void => {
+      const entry = entries.get(reference);
+      if (entry === undefined) {
+        return;
       }
-    }
-  };
+      entries.delete(reference);
+      bytes -= entry.bytes;
+    };
 
-  const recordAt = (
-    failure: Schema.Json,
-    caller: FailureCaller,
-    now: bigint
-  ): string | undefined => {
-    let reference = "";
-    do {
-      const random = globalThis.crypto.getRandomValues(new Uint8Array(16));
-      reference = Buffer.from(random).toString("hex");
-    } while (entries.has(reference));
-    const full = JSON.stringify({ caller, failure, reference });
-    if (full === undefined) {
-      return undefined;
-    }
-    const fullBytes = Buffer.byteLength(full);
-    const kept = fullBytes <= FAILURE_DETAIL_MAX_BYTES ? failure : undefined;
-    const expiresAt = now + BigInt(FAILURE_DETAIL_TTL_MS) * 1_000_000n;
-    const encoded = JSON.stringify({
-      caller,
-      expiresAt: expiresAt.toString(),
-      failure: kept,
-      reference,
-    });
-    if (encoded === undefined) {
-      return undefined;
-    }
-    const entryBytes = Buffer.byteLength(encoded);
-    pruneAt(now);
-    if (entryBytes > FAILURE_DETAIL_MAX_BYTES) {
-      return undefined;
-    }
-    while (true) {
+    const pruneAt = (now: bigint): void => {
+      for (const [reference, entry] of entries) {
+        if (entry.expiresAt <= now) {
+          remove(reference);
+        }
+      }
+    };
+
+    const recordAt = (
+      failure: Schema.Json,
+      caller: FailureCaller,
+      now: bigint
+    ): string | undefined => {
+      let reference = "";
+      do {
+        const random = globalThis.crypto.getRandomValues(new Uint8Array(16));
+        reference = Buffer.from(random).toString("hex");
+      } while (entries.has(reference));
+      const full = JSON.stringify({ caller, failure, reference });
+      if (full === undefined) {
+        return undefined;
+      }
+      const fullBytes = Buffer.byteLength(full);
+      const kept = fullBytes <= FAILURE_DETAIL_MAX_BYTES ? failure : undefined;
+      const expiresAt = now + BigInt(FAILURE_DETAIL_TTL_MS) * 1_000_000n;
+      const encoded = JSON.stringify({
+        caller,
+        expiresAt: expiresAt.toString(),
+        failure: kept,
+        reference,
+      });
+      if (encoded === undefined) {
+        return undefined;
+      }
+      const entryBytes = Buffer.byteLength(encoded);
+      pruneAt(now);
+      if (entryBytes > FAILURE_DETAIL_MAX_BYTES) {
+        return undefined;
+      }
+      while (true) {
+        if (
+          entries.size < FAILURE_DETAIL_MAX_ENTRIES &&
+          bytes + entryBytes <= FAILURE_DETAIL_MAX_BYTES
+        ) {
+          break;
+        }
+        const oldest = entries.keys().next().value;
+        if (oldest === undefined) {
+          break;
+        }
+        remove(oldest);
+      }
+      entries.set(reference, {
+        bytes: entryBytes,
+        caller,
+        expiresAt,
+        failure: kept,
+      });
+      bytes += entryBytes;
+      return reference;
+    };
+
+    const takeAt = (
+      reference: string,
+      caller: FailureCaller | undefined,
+      now: bigint
+    ): Schema.Json | undefined => {
+      const entry = entries.get(reference);
+      if (entry === undefined) {
+        return undefined;
+      }
+      // A lookup is one-shot, even when it is expired or the binding is wrong.
+      remove(reference);
       if (
-        entries.size < FAILURE_DETAIL_MAX_ENTRIES &&
-        bytes + entryBytes <= FAILURE_DETAIL_MAX_BYTES
+        entry.expiresAt <= now ||
+        caller === undefined ||
+        !sameCaller(entry.caller, caller)
       ) {
-        break;
+        return undefined;
       }
-      const oldest = entries.keys().next().value;
-      if (oldest === undefined) {
-        break;
+      return entry.failure;
+    };
+
+    const nextExpiry = (): bigint | undefined => {
+      let next: bigint | undefined;
+      for (const entry of entries.values()) {
+        if (next === undefined || entry.expiresAt < next) {
+          next = entry.expiresAt;
+        }
       }
-      remove(oldest);
-    }
-    entries.set(reference, {
-      bytes: entryBytes,
-      caller,
-      expiresAt,
-      failure: kept,
-    });
-    bytes += entryBytes;
-    return reference;
-  };
+      return next;
+    };
 
-  const takeAt = (
-    reference: string,
-    caller: FailureCaller | undefined,
-    now: bigint
-  ): Schema.Json | undefined => {
-    const entry = entries.get(reference);
-    if (entry === undefined) {
-      return undefined;
-    }
-    // A lookup is one-shot, even when it is expired or the binding is wrong.
-    remove(reference);
-    if (
-      entry.expiresAt <= now ||
-      caller === undefined ||
-      !sameCaller(entry.caller, caller)
-    ) {
-      return undefined;
-    }
-    return entry.failure;
-  };
-
-  return {
-    clear: Effect.sync(() => {
-      entries.clear();
-      bytes = 0;
-    }),
-    prune: Effect.gen(function* pruneExpired() {
+    const prune = Effect.gen(function* pruneExpired() {
       const now = yield* Clock.monotonicTimeNanos;
       yield* Effect.sync(() => {
         pruneAt(now);
       });
-    }),
-    record: (failure, caller) =>
-      Effect.gen(function* recordFailure() {
-        const now = yield* Clock.monotonicTimeNanos;
-        return yield* Effect.sync(() =>
-          caller === undefined ? undefined : recordAt(failure, caller, now)
+    });
+
+    const expiration = Effect.forever(
+      Effect.gen(function* waitForNextExpiry() {
+        yield* prune;
+        const deadline = yield* Effect.sync(nextExpiry);
+        if (deadline === undefined) {
+          yield* Queue.take(changed);
+          return;
+        }
+        const remaining = deadline - (yield* Clock.monotonicTimeNanos);
+        if (remaining <= 0n) {
+          return;
+        }
+        yield* Effect.race(
+          Effect.sleep(Duration.nanos(remaining)),
+          Queue.take(changed).pipe(Effect.asVoid)
         );
-      }),
-    take: (reference, caller) =>
-      Effect.gen(function* takeFailure() {
-        const now = yield* Clock.monotonicTimeNanos;
-        return yield* Effect.sync(() => takeAt(reference, caller, now));
-      }),
-  };
-};
+      })
+    );
+
+    return {
+      clear: Effect.sync(() => {
+        entries.clear();
+        bytes = 0;
+      }).pipe(Effect.andThen(Queue.offer(changed, undefined)), Effect.asVoid),
+      expiration,
+      prune,
+      record: (failure, caller) =>
+        Effect.gen(function* recordFailure() {
+          const now = yield* Clock.monotonicTimeNanos;
+          const reference = yield* Effect.sync(() =>
+            caller === undefined ? undefined : recordAt(failure, caller, now)
+          );
+          if (reference !== undefined) {
+            yield* Queue.offer(changed, undefined);
+          }
+          return reference;
+        }),
+      take: (reference, caller) =>
+        Effect.gen(function* takeFailure() {
+          const now = yield* Clock.monotonicTimeNanos;
+          return yield* Effect.sync(() => takeAt(reference, caller, now));
+        }),
+    };
+  });
 
 /** The generated route's handler; callers are verified against the SDK-stamped invocation. */
 export const readFailureDetail =

@@ -64,6 +64,8 @@ const recordFromJson = (source: string): JsonRecord | undefined =>
     Schema.decodeUnknownOption(Schema.fromJsonString(JsonRecordSchema))(source)
   );
 
+const makeStore = () => Effect.runSync(makeFailureDetailStore());
+
 const neverResolve = (
   _reference: string
 ): Effect.Effect<Schema.Json, CallFailed> => Effect.never;
@@ -753,7 +755,7 @@ test("the redacted caller gets the full failure through its one-shot reference w
 
 test("an oversized failure cannot be stored but still stays redacted", async () => {
   const restore = setFailureWireModeForTests("redacted");
-  const store = makeFailureDetailStore();
+  const store = makeStore();
   const callerBinding: FailureCaller = {
     function: outer.id,
     invocation: "invoke-1",
@@ -791,7 +793,7 @@ test("an oversized failure cannot be stored but still stays redacted", async () 
 });
 
 test("an evicted reference falls back to the redacted typed failure", async () => {
-  const store = makeFailureDetailStore();
+  const store = makeStore();
   const binding: FailureCaller = {
     function: inner.id,
     invocation: "invoke-1",
@@ -866,7 +868,7 @@ test("detail references bind to the full caller and matching harness session, th
     { ...callerBinding, session: "session-2" },
     { ...callerBinding, session: undefined },
   ];
-  const store = makeFailureDetailStore();
+  const store = makeStore();
   const result = await Effect.runPromise(
     Effect.gen(function* result() {
       const reference = yield* store.record(detail, callerBinding);
@@ -874,7 +876,7 @@ test("detail references bind to the full caller and matching harness session, th
       assert.match(reference, /^[0-9a-f]{32}$/u);
       const wrongReads: (Schema.Json | undefined)[] = [];
       for (const wrong of wrongCallers) {
-        const each = makeFailureDetailStore();
+        const each = makeStore();
         const eachReference = yield* each.record(detail, callerBinding);
         assert.ok(eachReference !== undefined);
         wrongReads.push(yield* each.take(eachReference, wrong));
@@ -901,7 +903,7 @@ test("an agent session marker present on only one side fails closed", async () =
     invocation: "invoke-1",
     worker: "privacy",
   };
-  const store = makeFailureDetailStore();
+  const store = makeStore();
   const missingMarker = await Effect.runPromise(
     Effect.gen(function* missingMarker() {
       const reference = yield* store.record(detail, {
@@ -970,8 +972,8 @@ test("references expire, are cleared on shutdown, and are absent after a worker 
     session: undefined,
     worker: "privacy",
   };
-  const expired = makeFailureDetailStore();
-  const restarted = makeFailureDetailStore();
+  const expired = makeStore();
+  const restarted = makeStore();
   const expiredRead = await Effect.runPromise(
     Effect.gen(function* expiredRead() {
       const reference = yield* expired.record(detail, binding);
@@ -1016,7 +1018,7 @@ test("the byte cap evicts the oldest detail while retaining the new failure", as
     _tag: "LargeFailure",
     value: "b".repeat(Math.floor(FAILURE_DETAIL_MAX_BYTES / 2) + 1024),
   });
-  const store = makeFailureDetailStore();
+  const store = makeStore();
   const result = await Effect.runPromise(
     Effect.gen(function* result() {
       const old = yield* store.record(first, binding);
