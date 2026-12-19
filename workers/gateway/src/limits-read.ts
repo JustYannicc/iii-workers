@@ -1,0 +1,56 @@
+// The answer of `GET /v1/iii/limits`, worked out from the gateway's own pool reading, the models
+// the caller's key sees and the time: recovery (authoritative) and display (for showing). Pure. No
+// account identity, label or name is in it, and a reading past its freshness is never answered.
+import { displayFor } from "./limits-display.ts";
+import type { DisplayWindow } from "./limits-display.ts";
+import { isoOf } from "./limits-pool.ts";
+import type { PoolReading } from "./limits-pool.ts";
+import { isComplete, poolOf, recoveryFor } from "./limits-recovery.ts";
+import type { RecoveryEntry } from "./limits-recovery.ts";
+
+/** How long a reading may be answered from after the proxy listed its accounts. */
+export const FRESH_MS = 90_000;
+/** What a caller is told to wait when there is no fresh reading: the refresh interval. */
+export const STALE_RETRY_SECONDS = 30;
+
+export interface LimitsAnswer {
+  readonly version: 1;
+  readonly observedAt: string;
+  readonly freshUntil: string;
+  readonly complete: boolean;
+  readonly pool: {
+    readonly available: boolean;
+    readonly resetsAt: string | null;
+  };
+  readonly recovery: readonly RecoveryEntry[];
+  readonly display: { readonly windows: readonly DisplayWindow[] };
+}
+
+export type LimitsOutcome =
+  | { readonly answer: LimitsAnswer }
+  | { readonly retryAfterSeconds: number };
+
+/** The answer for a key that sees `visible`, or how long to wait when there is no fresh reading. */
+export const limitsAnswer = (
+  reading: PoolReading | undefined,
+  visible: readonly string[],
+  now: number
+): LimitsOutcome => {
+  const freshUntil =
+    reading === undefined ? undefined : reading.observedAt + FRESH_MS;
+  if (reading === undefined || freshUntil === undefined || now > freshUntil) {
+    return { retryAfterSeconds: STALE_RETRY_SECONDS };
+  }
+  const recovery = recoveryFor(reading, visible, now);
+  return {
+    answer: {
+      complete: isComplete(reading),
+      display: { windows: displayFor(reading, visible, now) },
+      freshUntil: isoOf(freshUntil),
+      observedAt: isoOf(reading.observedAt),
+      pool: poolOf(recovery),
+      recovery,
+      version: 1,
+    },
+  };
+};
