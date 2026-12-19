@@ -82,7 +82,7 @@ export const plain = (text: string, service: StepService): boolean => {
   const rest = without(text, service.name);
   const words = wordsOf(rest);
   return (
-    // An address is one whole, so the service's name inside it hides nothing: signal.example.com is one.
+    // An address is one whole, so the service's name inside it hides nothing: signal.app is one.
     !ADDRESS.test(text) &&
     BUILT_WORDS.every((word) => allowed.has(word) || !words.has(word)) &&
     !rest.toLowerCase().includes(service.worker.toLowerCase())

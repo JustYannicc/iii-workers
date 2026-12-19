@@ -353,7 +353,7 @@ test("a worker's words are plain unless they name an address or how the sign-in 
   assert.equal(plain("The matrix homeserver refused it.", chat), false);
   assert.equal(plain("The bridge refused it.", matrix), false);
   // The service's own name inside a host name hides nothing.
-  assert.equal(plain("Reach signal.example.com first.", signal), false);
+  assert.equal(plain("Reach signal.app first.", signal), false);
   // Addresses of every kind are caught.
   for (const address of [
     "Reach localhost:29318 first.",
