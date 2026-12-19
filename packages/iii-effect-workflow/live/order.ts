@@ -17,6 +17,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Schema } from "effect";
 import { stateGet } from "iii-effect/state";
 
+import { localEngineEnvironment } from "../../../scripts/engine-start.ts";
 import { scopes } from "../src/index.ts";
 import {
   clearJournal,
@@ -217,8 +218,10 @@ const proveEngineRestart = async () => {
   say(`B's clock due at ${stamp(wakeUp)}`);
   // The engine commands must not see III_URL: `iii compose` would connect to that engine
   // instead of starting one.
-  const engineEnv = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith("III_"))
+  const engineEnv = localEngineEnvironment(
+    Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith("III_"))
+    )
   );
   execFileSync("sh", ["-c", down ?? "false"], {
     env: engineEnv,

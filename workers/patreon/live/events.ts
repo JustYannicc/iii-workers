@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import { registerWorker } from "iii-sdk";
 
+import { localEngineEnvironment } from "../../../scripts/engine-start.ts";
+
 const here = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 const envFile = here("../../../.env");
 const POLL = "patreon::on-membership::poll";
@@ -428,9 +430,10 @@ await changeArrives(
 // 4c. The engine restarts.
 const { ENGINE_START, ENGINE_STOP } = process.env;
 if (ENGINE_STOP !== undefined && ENGINE_START !== undefined) {
+  const engineEnv = localEngineEnvironment(process.env);
   log("engine stopping");
-  execSync(ENGINE_STOP, { stdio: "inherit" });
-  execSync(ENGINE_START, { stdio: "inherit" });
+  execSync(ENGINE_STOP, { env: engineEnv, stdio: "inherit" });
+  execSync(ENGINE_START, { env: engineEnv, stdio: "inherit" });
   const now = UrlLine.exec(readFileSync(envFile, "utf-8"))?.groups?.url;
   log(`engine started again at ${now ?? "an address .env does not say"}`);
   if (now !== undefined && now !== url) {

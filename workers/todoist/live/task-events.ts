@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import { registerWorker } from "iii-sdk";
 
+import { localEngineEnvironment } from "../../../scripts/engine-start.ts";
+
 const url = process.env.III_URL;
 if (url === undefined) {
   throw new Error("Set III_URL to a scratch engine.");
@@ -166,12 +168,13 @@ check(
 // The engine away.
 const { ENGINE_START, ENGINE_STOP } = process.env;
 if (ENGINE_STOP !== undefined && ENGINE_START !== undefined) {
+  const engineEnv = localEngineEnvironment(process.env);
   log("engine stopping");
-  execSync(ENGINE_STOP, { stdio: "inherit" });
+  execSync(ENGINE_STOP, { env: engineEnv, stdio: "inherit" });
   tell("add d");
   tell("delete b");
   await waitFor("the stand-in took both changes", () => changed >= 7);
-  execSync(ENGINE_START, { stdio: "inherit" });
+  execSync(ENGINE_START, { env: engineEnv, stdio: "inherit" });
   log("engine started again");
   await waitFor(
     "d created after an engine restart",

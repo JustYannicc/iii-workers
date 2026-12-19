@@ -1,3 +1,4 @@
+reporter: silent
 packages:
   - packages/*
   # Installs on its own, with ui-sdk's build and test tools: see its README.

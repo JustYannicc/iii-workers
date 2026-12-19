@@ -17,6 +17,7 @@ import { call, layer } from "iii-effect";
 import type { FunctionSpec } from "iii-effect";
 import { stateKeys, stateTake } from "iii-effect/state";
 
+import { localEngineEnvironment } from "../../../scripts/engine-start.ts";
 import { endsWithThisProcess } from "./children.ts";
 import { flowId, liveFunctions } from "./contracts.ts";
 
@@ -38,7 +39,8 @@ if (
 }
 
 // The engine's own commands run without III_URL: a compose project that finds it set starts no engine.
-const { III_URL: _url, ...engineEnv } = process.env;
+const { III_URL: _url, ...engineEnvWithoutUrl } = process.env;
+const engineEnv = localEngineEnvironment(engineEnvWithoutUrl);
 
 const worker = `flow-live-${process.pid}`;
 const counts = path.join(tmpdir(), `${worker}.counts`);
