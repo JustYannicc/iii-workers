@@ -9,20 +9,21 @@
 // before its raise (raising.ts). An event the engine refused gets its try back; one that may have
 // landed keeps it, and after raiseAttempts it is given up and reported as gave_up. Events are
 // recorded once and delivered at least once: an observer deduplicates on event_id.
-import { Duration, Effect, Layer, Option } from "effect";
+import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { call, implement, saidOnce } from "iii-effect";
 
+import type { BridgeLogin } from "./bridges.ts";
 import * as c from "./contracts.ts";
 import { isEdit } from "./history-map.ts";
 import { Machine } from "./machine.ts";
 import { MESSAGE_TYPES, sync } from "./matrix.ts";
 import type { Synced } from "./matrix.ts";
-import { networkName, selfOf } from "./portals.ts";
+import { accountId, networkName, selfOf } from "./portals.ts";
 import { raiseInTurn, readRecord } from "./raising.ts";
 import { accept, eventIdOf, giveUp, newsOf, startingPoint } from "./record.ts";
 import type { FollowedRecord, Found } from "./record.ts";
 import { settings } from "./settings.ts";
-import { botOf, note, onePortal } from "./shared.ts";
+import { botOf, keptLoginsByNetwork, note, onePortalWith } from "./shared.ts";
 
 type LookCode = typeof c.LookCode.Type;
 
@@ -41,16 +42,25 @@ const lookFilter = (limit: number) => ({
   },
 });
 
-/** Each room's portal, asked of the homeserver once per room while the worker runs. */
+/**
+ * Each room's portal, asked of the homeserver once per room while the worker runs, and taken only
+ * while an account here keeps its login (`logins`, the kept logins of this look): a found login's
+ * room, or one whose account was removed since, is no portal of the hub's.
+ */
 const portals = () => {
   const known = new Map<string, { network: string; account: string } | null>();
-  return (room: string) =>
+  return (room: string, logins: ReadonlyMap<string, readonly BridgeLogin[]>) =>
     Effect.gen(function* finding() {
       const cached = known.get(room);
-      if (cached !== undefined) {
-        return cached;
+      if (cached !== undefined && cached !== null) {
+        const kept = logins
+          .get(cached.network)
+          ?.some(
+            (login) => accountId(cached.network, login.id) === cached.account
+          );
+        return kept === true ? cached : null;
       }
-      const found = yield* onePortal(room).pipe(Effect.option);
+      const found = yield* onePortalWith(room, logins).pipe(Effect.option);
       const portal = Option.match(found, {
         onNone: () => null,
         onSome: (each) => ({
@@ -67,7 +77,11 @@ const portals = () => {
 };
 
 /** The new messages a sync answered, in order, ids only; whether a room's were cut short. */
-const foundIn = (answer: Synced, portalOf: ReturnType<typeof portals>) =>
+const foundIn = (
+  answer: Synced,
+  portalOf: ReturnType<typeof portals>,
+  logins: ReadonlyMap<string, readonly BridgeLogin[]>
+) =>
   Effect.gen(function* reading() {
     const { user } = yield* Machine;
     const found: Found[] = [];
@@ -80,7 +94,7 @@ const foundIn = (answer: Synced, portalOf: ReturnType<typeof portals>) =>
         continue;
       }
       cutShort ||= joined.timeline?.limited === true;
-      const portal = yield* portalOf(room);
+      const portal = yield* portalOf(room, logins);
       if (portal === null) {
         continue;
       }
@@ -180,8 +194,15 @@ export const lookLive = (() => {
       let next: FollowedRecord = kept.record;
       let taken = 0;
       const room = mostWaiting - next.waiting.length;
+      // Only portals of logins an account here keeps are the hub's, as iii's state says: no bridge
+      // is asked, so one that is slow or away never costs its network's messages. When the state
+      // cannot be read, nothing new is taken this look, and the sync token stays where it is.
+      // Swallowed on purpose: it ends the look as accounts_unread, on its wide event.
+      const logins = yield* keptLoginsByNetwork.pipe(Effect.option);
       if (room <= 0) {
         codes.push("full");
+      } else if (Option.isNone(logins)) {
+        codes.push("accounts_unread");
       } else {
         // While something waits, the sync does not wait for more: what waits goes out first.
         const answer = yield* sync({
@@ -192,7 +213,11 @@ export const lookLive = (() => {
         if (Option.isNone(answer)) {
           codes.push("homeserver_unavailable");
         } else {
-          const { cutShort, found } = yield* foundIn(answer.value, portalOf);
+          const { cutShort, found } = yield* foundIn(
+            answer.value,
+            portalOf,
+            logins.value
+          );
           if (cutShort) {
             codes.push("cut_short");
           }
@@ -237,20 +262,33 @@ const clean = (looked: Option.Option<typeof c.look.output.Type>) =>
   Option.isSome(looked) && looked.value.codes.length === 0;
 
 /**
- * While events are switched on, one look after another: a clean look already waited at the
- * homeserver, so the next starts at once; after any other, the worker waits `retrySeconds`. A
- * failed look is said once each time what it fails with changes (`saidOnce`), never swallowed.
+ * While events are switched on, one look after another. A clean look usually waited at the
+ * homeserver already (its long-poll, `syncSeconds`), but one may answer at once (something
+ * waiting, or a homeserver that does not hold the poll), so the next look starts no sooner than
+ * `lookGapSeconds` after this one started; after any other look, the worker waits `retrySeconds`.
+ * A failed look is said once each time what it fails with changes (`saidOnce`), never swallowed.
  */
 export const events = Layer.effectDiscard(
   Effect.forkScoped(
     Effect.forever(
       Effect.gen(function* following() {
-        const { events: on, retrySeconds } = yield* settings.get;
+        const {
+          events: on,
+          lookGapSeconds,
+          retrySeconds,
+        } = yield* settings.get;
+        const started = yield* Clock.currentTimeMillis;
         const looked = on
           ? yield* call(c.look, {}).pipe(saidOnce("messages-bridges look"))
           : Option.none();
         if (!clean(looked)) {
           yield* Effect.sleep(Duration.seconds(retrySeconds));
+          return;
+        }
+        const took = (yield* Clock.currentTimeMillis) - started;
+        const rest = lookGapSeconds * 1000 - took;
+        if (rest > 0) {
+          yield* Effect.sleep(Duration.millis(rest));
         }
       })
     )

@@ -18,6 +18,7 @@ import {
   people,
   search,
 } from "./contracts.ts";
+import { reportHealthOf } from "./health.ts";
 import {
   attachmentParts,
   contentOf,
@@ -27,15 +28,11 @@ import {
 import { BACKEND } from "./http.ts";
 import { bridgeOf, Machine } from "./machine.ts";
 import { download, event, messages, searchRooms } from "./matrix.ts";
-import {
-  accountOf,
-  accountParts,
-  chatOf,
-  everyLogin,
-  namesOf,
-} from "./portals.ts";
+import { accountOf, chatOf, namesOf } from "./portals.ts";
 import { settings } from "./settings.ts";
 import {
+  everyKeptLogin,
+  keptAccount,
   loginsByNetwork,
   note,
   onePortal,
@@ -74,7 +71,10 @@ const chatOfPortal = (portal: Portal): Chat =>
 export const accountsLive = implement(accounts, () =>
   Effect.gen(function* listing() {
     yield* fromHub("bridges");
-    const { answered, unanswered } = yield* everyLogin;
+    // Only the logins an account here keeps: a found one is never offered to the hub.
+    const { all, answered, unanswered } = yield* everyKeptLogin;
+    // A status read: connect is told of each kept account whose login changed.
+    yield* reportHealthOf(all);
     if (answered.length === 0 && unanswered.length > 0) {
       return yield* new Refused({
         backend: BACKEND,
@@ -104,6 +104,10 @@ export const chatsLive = implement(chats, (input) =>
   Effect.gen(function* listing() {
     yield* fromHub("bridges");
     const { user } = yield* Machine;
+    // An account named must be one kept here: a found login's is refused as never given out.
+    if (input.account !== undefined) {
+      yield* keptAccount(input.account);
+    }
     // Matrix keeps no archive or low-priority inbox for these chats: those inboxes are empty.
     if (input.inbox === "archive" || input.inbox === "low_priority") {
       return { chats: [], has_more: false };
@@ -235,6 +239,10 @@ export const searchLive = implement(search, (input) =>
         "messages::list pages through a chat's history; the homeserver's search takes words only"
       );
     }
+    // An account named must be one kept here: a found login's is refused as never given out.
+    if (input.account !== undefined) {
+      yield* keptAccount(input.account);
+    }
     const { user } = yield* Machine;
     const found = yield* searchRooms({
       cursor: input.cursor,
@@ -288,13 +296,8 @@ export const searchLive = implement(search, (input) =>
 export const peopleLive = implement(people, (input) =>
   Effect.gen(function* searching() {
     yield* fromHub("bridges");
-    const parts = accountParts(input.account);
-    if (parts === undefined) {
-      return yield* new Refused({
-        backend: BACKEND,
-        reason: "that is not an account this backend gave out",
-      });
-    }
+    // Only an account kept here: a found login's is refused as one never given out.
+    const parts = yield* keptAccount(input.account);
     const bridge = yield* bridgeOf(parts.network, "people::search");
     const results = yield* searchPeople(bridge, parts.login, input.query);
     yield* note({ found: results.length, network: parts.network });

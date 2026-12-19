@@ -23,6 +23,27 @@ export const settings = defineSettings({
       description: "Pass new messages on to Messages as they arrive.",
       title: "Pass on new messages",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+    foundSeconds: between(
+      1,
+      20,
+      5,
+      "Wait for each bridge's logins (seconds)",
+      "How long finding the logins no account keeps waits for each bridge's list; a bridge slower than that is named as not looked at, so the account check always answers."
+    ),
+    logoutSeconds: between(
+      1,
+      45,
+      10,
+      "Wait for a logout (seconds)",
+      "How long a logout at a bridge (removing an account, ending a login a sign-in left) waits for the bridge's answer. One that takes longer is not a sign-out: the account stays kept, and removing it can be tried again."
+    ),
+    lookGapSeconds: between(
+      1,
+      60,
+      1,
+      "Least time between looks (seconds)",
+      "The least time from the start of one look for new messages to the start of the next, even when the homeserver answers at once."
+    ),
     mostAttachmentMegabytes: between(
       1,
       25,
@@ -51,6 +72,13 @@ export const settings = defineSettings({
       "Messages passed on per look",
       "How many waiting messages one look passes on at most, oldest first; the rest wait for the next look."
     ),
+    reportMinutes: between(
+      5,
+      1440,
+      60,
+      "Tell connect again (minutes)",
+      "How often connect is told again how each kept account's login is, beside telling it at once when that changes. Nothing is told for a bridge that does not answer."
+    ),
     retrySeconds: between(
       1,
       600,
@@ -64,6 +92,13 @@ export const settings = defineSettings({
       20,
       "Sign-in step wait (seconds)",
       "How long one sign-in step waits for the network (a QR code scanned, a new code) before showing what is current again."
+    ),
+    sweepMinutes: between(
+      1,
+      1440,
+      30,
+      "Sweep for found logins (minutes)",
+      "How often sign-ins nobody finished in time are let go of, ending what each started by its id, and logins no account keeps are found, to be listed, never logged out. It also runs when the worker starts."
     ),
     syncSeconds: between(
       1,

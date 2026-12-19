@@ -4,7 +4,7 @@
 // said once per change, never on every try, and the worker serves its functions meanwhile.
 import assert from "node:assert/strict";
 
-import { registerService } from "connect/contracts";
+import { registerService, StepsDescription } from "connect/contracts";
 import { Effect, Fiber, Layer, Logger, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
@@ -13,7 +13,25 @@ import { test } from "vitest";
 import { forget } from "../src/contracts.ts";
 import { Machine } from "../src/machine.ts";
 import { registering, servicesOf } from "../src/registration.ts";
+import { settings } from "../src/settings.ts";
 import { forgetLive } from "../src/sign-in.ts";
+
+/** The worker's settings, as the tests' world has them. */
+const TEST_SETTINGS = {
+  events: false,
+  foundSeconds: 1,
+  logoutSeconds: 10,
+  lookGapSeconds: 1,
+  mostAttachmentMegabytes: 1,
+  mostWaiting: 100,
+  raiseAttempts: 3,
+  raisesPerLook: 25,
+  reportMinutes: 60,
+  retrySeconds: 15,
+  stepWaitSeconds: 1,
+  sweepMinutes: 30,
+  syncSeconds: 1,
+};
 
 const machine = {
   bridges: [
@@ -69,6 +87,7 @@ const run = async (which: keyof typeof CONNECTS, minutes: number) => {
     connect === undefined ? serve(forgetLive) : serve(connect, forgetLive);
   const layer = served.pipe(
     Layer.provideMerge(Layer.succeed(Machine, machine)),
+    Layer.provideMerge(settings.of(TEST_SETTINGS)),
     Layer.provideMerge(
       testLayer({
         caller: { worker: "connect" },
@@ -112,6 +131,20 @@ test("one service per network a module describes, named for the worker", () => {
 test("connect takes the description at once, and nothing is said", async () => {
   const { attempts, lines } = await run("today", 20);
   assert.equal(attempts.length, 1);
+  // Exactly connect's worker_steps description: its id, its name and that auth, no other key.
+  assert.deepEqual(
+    Schema.decodeUnknownSync(StepsDescription)(
+      JSON.parse(attempts[0] ?? "{}"),
+      {
+        onExcessProperty: "error",
+      }
+    ),
+    {
+      auth: { accounts: "one", kept: "on_machine", type: "worker_steps" },
+      id: "messages-bridges-whatsapp",
+      name: "WhatsApp",
+    }
+  );
   assert.deepEqual(
     lines.filter((line) => line.includes("registration")),
     []

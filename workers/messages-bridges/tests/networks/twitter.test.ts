@@ -162,12 +162,17 @@ const bridge = async (
     Layer.provide(
       settings.of({
         events: false,
+        foundSeconds: 1,
+        logoutSeconds: 10,
+        lookGapSeconds: 1,
         mostAttachmentMegabytes: 1,
         mostWaiting: 100,
         raiseAttempts: 3,
         raisesPerLook: 25,
+        reportMinutes: 60,
         retrySeconds: 15,
         stepWaitSeconds: 1,
+        sweepMinutes: 30,
         syncSeconds: 1,
       })
     ),
