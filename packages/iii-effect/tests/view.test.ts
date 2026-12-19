@@ -11,6 +11,7 @@ import { Duration, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import { test } from "vitest";
 
+import { setFailureWireModeForTests } from "../src/failure-wire-mode.ts";
 import {
   CallFailed,
   call,
@@ -180,11 +181,32 @@ test("a view, a visibility, a read-only, an internal mark and a backend's hub be
 
 test("a worker without views registers no ui-read", async () => {
   const seen = await registrations(echo(plain));
+  assert.deepEqual([...seen.keys()], ["test::plain"]);
+  assert.equal(seen.has("test-worker::ui-read"), false);
+});
+
+test("legacy mode registers no failure-detail route, while redacted mode does", async () => {
+  const restoreLegacy = setFailureWireModeForTests("legacy");
+  let legacy: Map<string, unknown>;
+  try {
+    legacy = await registrations(echo(plain));
+  } finally {
+    restoreLegacy();
+  }
+
+  const restoreRedacted = setFailureWireModeForTests("redacted");
+  let redacted: Map<string, unknown>;
+  try {
+    redacted = await registrations(echo(plain));
+  } finally {
+    restoreRedacted();
+  }
+
+  assert.deepEqual([...legacy.keys()], ["test::plain"]);
   assert.deepEqual(
-    [...seen.keys()],
+    [...redacted.keys()],
     ["test::plain", "test-worker::failure-detail"]
   );
-  assert.equal(seen.has("test-worker::ui-read"), false);
 });
 
 test("ui-read hands out the view with the helper first in its head", async () => {

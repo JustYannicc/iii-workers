@@ -3,6 +3,12 @@ import * as Schema from "effect/Schema";
 
 import { defineFunction } from "./contract.ts";
 
+export const FAILURE_DETAIL_SUFFIX = "::failure-detail";
+
+/** Whether an id is reserved for an iii-effect generated detail route. */
+export const isFailureDetailId = (id: string): boolean =>
+  id.endsWith(FAILURE_DETAIL_SUFFIX);
+
 /** A detail fetch is unavailable, expired, already read or bound to another invocation. */
 export class FailureDetailUnavailable extends Schema.TaggedError<FailureDetailUnavailable>()(
   "FailureDetailUnavailable",
@@ -14,7 +20,7 @@ export const failureDetail = (worker: string) =>
   defineFunction({
     description: `Reads one full typed failure for the invocation that received it from ${worker}.`,
     error: FailureDetailUnavailable,
-    id: `${worker}::failure-detail`,
+    id: `${worker}${FAILURE_DETAIL_SUFFIX}`,
     input: Schema.Struct({ reference: Schema.String }),
     internal: true,
     // This worker-local lookup only reads transient state and performs no act for the person.

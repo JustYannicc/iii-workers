@@ -16,7 +16,10 @@ import {
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { messageOf, nameOf, stackOf } from "./errors.ts";
 import { isSafeFailureCode } from "./failure-identifiers.ts";
-import { redactedFailureFields } from "./failure-redaction.ts";
+import {
+  redactedFailureFields,
+  redactedFailureIsComplete,
+} from "./failure-redaction.ts";
 import { currentFailureWireMode } from "./failure-wire-mode.ts";
 import type { FailureWireMode } from "./failure-wire-mode.ts";
 import { cleanPaths } from "./host-paths.ts";
@@ -122,14 +125,11 @@ const tagOfJson = (value: Schema.Json | undefined): string => {
   return tag ?? "Failure";
 };
 
-const redactedCodeOf = (value: Schema.Json): string => {
-  const tag = tagOfJson(value);
+const redactedCodeOf = (failure: Schema.JsonObject): string => {
+  const tag = tagOfJson(failure);
   if (tag === "CallFailed") {
-    const record = Option.getOrUndefined(
-      Schema.decodeUnknownOption(JsonRecord)(value)
-    );
     const code = Option.getOrUndefined(
-      Schema.decodeUnknownOption(Schema.String)(record?.code)
+      Schema.decodeUnknownOption(Schema.String)(failure.code)
     );
     return isSafeFailureCode(code) ? code : tag;
   }
@@ -140,10 +140,12 @@ const redactedEnvelope = (
   origin: string,
   code: string,
   failure: Schema.JsonObject,
+  complete: boolean,
   reference?: string
 ): Error => {
   const body = {
     code: isSafeFailureCode(code) ? code : "unknown",
+    complete,
     failure,
     redacted: true,
   } satisfies Record<string, Schema.Json>;
@@ -263,10 +265,12 @@ export const wireError = (
         : options.encodedFailure;
     if (encoded !== undefined) {
       if (format === "redacted") {
+        const fields = redactedFailureFields(spec, encoded);
         return redactedEnvelope(
           spec.id,
-          redactedCodeOf(encoded),
-          redactedFailureFields(spec, encoded),
+          redactedCodeOf(fields),
+          fields,
+          redactedFailureIsComplete(encoded, fields),
           options.reference
         );
       }

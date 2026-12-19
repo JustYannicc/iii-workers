@@ -327,23 +327,36 @@ const watchingWhile = (
 const ticks = async (
   worker: ReturnType<typeof watchingWhile>,
   steps: readonly (() => void)[]
-) =>
-  await Effect.runPromise(
+) => {
+  let nextTick = Date.UTC(2026, 0, 1);
+  return await Effect.runPromise(
     Effect.result(
       Effect.forEach(
         steps,
         (step) =>
           Effect.suspend(() => {
             step();
+            const at = new Date(nextTick);
+            nextTick += 5 * 60_000;
             // A check is due once its interval has passed since the last.
             return TestClock.adjust("2 hours").pipe(
-              Effect.andThen(fire(watch))
+              Effect.andThen(fire(watch, at)),
+              Effect.flatMap((result) =>
+                Effect.sync(() => {
+                  assert.equal(
+                    result.ran,
+                    true,
+                    `scheduled test tick did not run: ${result.skipped}`
+                  );
+                })
+              )
             );
           }),
         { discard: true }
       )
     ).pipe(Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))))
   );
+};
 
 /** What each scheduled check said under `field` on its wide event. */
 const said = (events: readonly WideEvent[], field: string) =>

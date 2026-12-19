@@ -11,7 +11,8 @@ const OMIT = Symbol("omit redacted failure field");
 type RedactedField = Schema.Json | typeof OMIT;
 type JsonRecord = Record<string, Schema.Json>;
 
-const JsonRecordSchema = Schema.Record(Schema.String, Schema.Json);
+const JsonRecordSchema = Schema.JsonObject;
+const JsonArraySchema = Schema.Array(Schema.Json);
 const isJsonRecord = Schema.is(JsonRecordSchema);
 
 /** Mark one scalar failure field as safe to include in a redacted envelope. */
@@ -100,7 +101,7 @@ const hasLiteralTag = (input: SchemaAST.AST, expected: string): boolean => {
 
 const redactObject = (
   ast: SchemaAST.Objects,
-  value: JsonRecord,
+  value: Schema.JsonObject,
   redact: RedactValue,
   callFailedRoot: boolean
 ): RedactedField => {
@@ -204,54 +205,54 @@ export const redactedFailureFields = (
   return record;
 };
 
-/** Whether every required encoded object field survived the redaction walk. */
-export const hasRequiredRedactedFields = (
-  input: SchemaAST.AST,
-  value: Schema.Json
-): boolean => {
-  const check = (schema: SchemaAST.AST, encoded: Schema.Json): boolean => {
-    let ast = typeAst(SchemaAST.toEncoded(schema));
-    if (SchemaAST.isUnion(ast)) {
-      const branch = branchForTag(ast, encoded);
-      if (branch === undefined) {
-        return !ast.types.some((member) =>
-          SchemaAST.isObjects(typeAst(SchemaAST.toEncoded(member)))
-        );
-      }
-      ast = typeAst(SchemaAST.toEncoded(branch));
-    }
-    if (!SchemaAST.isObjects(ast)) {
-      return true;
-    }
-    if (!isJsonRecord(encoded)) {
-      return false;
-    }
-    for (const property of ast.propertySignatures) {
-      if (!Schema.is(Schema.String)(property.name)) {
-        continue;
-      }
-      const hasValue = Object.hasOwn(encoded, property.name);
-      const encodedType = SchemaAST.toEncoded(property.type);
-      const optional =
-        SchemaAST.isOptional(property.type) &&
-        SchemaAST.isOptional(encodedType);
-      if (!hasValue) {
-        if (optional) {
-          continue;
-        }
-        return false;
-      }
-      const field = encoded[property.name];
-      if (field === undefined || !check(property.type, field)) {
-        return false;
-      }
-    }
+const sameJson = (left: Schema.Json, right: Schema.Json): boolean => {
+  if (Object.is(left, right)) {
     return true;
-  };
-
-  try {
-    return check(input, value);
-  } catch {
+  }
+  const leftArray = Option.getOrUndefined(
+    Schema.decodeUnknownOption(JsonArraySchema)(left)
+  );
+  const rightArray = Option.getOrUndefined(
+    Schema.decodeUnknownOption(JsonArraySchema)(right)
+  );
+  if (leftArray !== undefined || rightArray !== undefined) {
+    return (
+      leftArray !== undefined &&
+      rightArray !== undefined &&
+      leftArray.length === rightArray.length &&
+      leftArray.every((item, index) => {
+        const other = rightArray[index];
+        return other !== undefined && sameJson(item, other);
+      })
+    );
+  }
+  const leftRecord = Option.getOrUndefined(
+    Schema.decodeUnknownOption(JsonRecordSchema)(left)
+  );
+  const rightRecord = Option.getOrUndefined(
+    Schema.decodeUnknownOption(JsonRecordSchema)(right)
+  );
+  if (leftRecord === undefined || rightRecord === undefined) {
     return false;
   }
+  const keys = Object.keys(leftRecord);
+  return (
+    keys.length === Object.keys(rightRecord).length &&
+    keys.every((key) => {
+      const leftValue = leftRecord[key];
+      const rightValue = rightRecord[key];
+      return (
+        Object.hasOwn(rightRecord, key) &&
+        leftValue !== undefined &&
+        rightValue !== undefined &&
+        sameJson(leftValue, rightValue)
+      );
+    })
+  );
 };
+
+/** The writer's completeness statement: keys and values match the encoded failure exactly. */
+export const redactedFailureIsComplete = (
+  encoded: Schema.Json,
+  redacted: Schema.Json
+): boolean => sameJson(encoded, redacted);

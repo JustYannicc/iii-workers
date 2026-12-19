@@ -23,6 +23,7 @@ import type { WideEvent } from "evlog";
 import { test } from "vitest";
 
 import { publicInRedactedFailure } from "../src/contract-entry.ts";
+import type { FunctionSpec } from "../src/contract.ts";
 import { failureDetail } from "../src/failure-detail-contract.ts";
 import {
   FAILURE_DETAIL_MAX_BYTES,
@@ -141,6 +142,41 @@ class CompleteFailure extends Schema.TaggedError<CompleteFailure>()(
   }
 ) {}
 
+class DefaultedSiblingFailure extends Schema.Class<DefaultedSiblingFailure>(
+  "DefaultedSiblingFailure"
+)({
+  _tag: Schema.Literal("DefaultedSiblingFailure"),
+  reason: Schema.optionalKey(Schema.String),
+  retry_after: Schema.optionalKey(Schema.Finite).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(0))
+  ),
+}) {}
+
+class OptionalFieldFailure extends Schema.TaggedError<OptionalFieldFailure>()(
+  "OptionalFieldFailure",
+  {
+    reason: Schema.optionalKey(Schema.String),
+    status: Schema.Literal("ready"),
+  }
+) {}
+
+class NestedOptionalFailure extends Schema.TaggedError<NestedOptionalFailure>()(
+  "NestedOptionalFailure",
+  {
+    nested: Schema.Struct({
+      reason: Schema.optionalKey(Schema.String),
+      status: Schema.Literal("ready"),
+    }),
+  }
+) {}
+
+class DynamicTagFailure extends Schema.Class<DynamicTagFailure>(
+  "DynamicTagFailure"
+)({
+  _tag: Schema.String,
+  reason: Schema.String,
+}) {}
+
 class ArrayFailure extends Schema.TaggedError<ArrayFailure>()("ArrayFailure", {
   items: publicInRedactedFailure(Schema.Array(Schema.String)),
 }) {}
@@ -175,6 +211,46 @@ const completeUnion = defineFunction({
   description: "Declares a union that includes the complete public failure.",
   error: Schema.Union([PrivateAnswer, CompleteFailure]),
   id: "privacy::complete-union",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const defaultedSibling = defineFunction({
+  description: "Has a decoding default beside a withheld field.",
+  error: DefaultedSiblingFailure,
+  id: "privacy::defaulted-sibling",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const optionalField = defineFunction({
+  description: "Has an optional field that may be withheld.",
+  error: OptionalFieldFailure,
+  id: "privacy::optional-field",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const optionalUnion = defineFunction({
+  description: "Has one complete branch and one branch with a withheld field.",
+  error: Schema.Union([CompleteFailure, OptionalFieldFailure]),
+  id: "privacy::optional-union",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const nestedOptional = defineFunction({
+  description: "Has a nested optional field that may be withheld.",
+  error: NestedOptionalFailure,
+  id: "privacy::nested-optional",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const dynamicTag = defineFunction({
+  description: "Has a free-string failure tag that must not become a code.",
+  error: DynamicTagFailure,
+  id: "privacy::dynamic-tag",
   input: Schema.Struct({}),
   output: Schema.Struct({ ok: Schema.Boolean }),
 });
@@ -256,10 +332,10 @@ test("the generated detail route is internal, not read-only and unobservable", (
   assert.notEqual(route.callers, "app");
 });
 
-test("a worker cannot register its own function on the reserved failure-detail id", async () => {
+test("a worker cannot register any function ending in the reserved failure-detail suffix", async () => {
   const shadow = defineFunction({
-    description: "Attempts to replace the generated failure-detail route.",
-    id: "privacy::failure-detail",
+    description: "Attempts to register another worker's failure-detail id.",
+    id: "another-worker::failure-detail",
     input: Schema.Struct({}),
     output: Schema.Struct({ secret: Schema.String }),
   });
@@ -571,6 +647,21 @@ const reporterFor = (
     });
   });
 
+const callFailureFromMessage = <I, O, E>(
+  spec: FunctionSpec<I, O, E>,
+  message: string
+) =>
+  Effect.runSyncExit(
+    callFailure(
+      spec,
+      new CallFailed({
+        code: "invocation_failed",
+        functionId: spec.id,
+        message,
+      })
+    )
+  );
+
 test("the transition default stays legacy for old callers and the new caller decodes it", () => {
   assert.equal(currentFailureWireMode(), "legacy");
   const restore = setFailureWireModeForTests("legacy");
@@ -624,6 +715,167 @@ test("a redacted failure with required fields withheld is not rebuilt with inven
   assert.doesNotMatch(received.value.message, /paid.*false|amount.*0/u);
 });
 
+test("only a complete redacted form is decoded into a typed failure", () => {
+  const defaultedValue = new DefaultedSiblingFailure({
+    _tag: "DefaultedSiblingFailure",
+    reason: SENTINEL,
+    retry_after: 30,
+  });
+  const defaultedThrown = wireError(
+    defaultedSibling,
+    Cause.fail(defaultedValue),
+    { format: "redacted" }
+  );
+  const defaultedBody = recordFromJson(defaultedThrown.message);
+  assert.ok(defaultedBody);
+  const defaultedExit = callFailureFromMessage(
+    defaultedSibling,
+    defaultedThrown.message
+  );
+  assert.ok(Exit.isFailure(defaultedExit));
+  const defaulted = Cause.findErrorOption(defaultedExit.cause);
+  assert.ok(
+    defaulted._tag === "Some" && defaulted.value instanceof CallFailed,
+    defaulted._tag === "Some"
+      ? `caller received ${JSON.stringify(defaulted.value)}`
+      : "caller received no failure"
+  );
+  assert.equal(defaulted.value.code, "redacted_failure");
+  assert.equal(defaultedBody.complete, false);
+
+  const optionalSet = new OptionalFieldFailure({
+    reason: SENTINEL,
+    status: "ready",
+  });
+  const optionalSetThrown = wireError(optionalField, Cause.fail(optionalSet), {
+    format: "redacted",
+  });
+  const optionalSetExit = callFailureFromMessage(
+    optionalField,
+    optionalSetThrown.message
+  );
+  assert.ok(Exit.isFailure(optionalSetExit));
+  const optionalSetFailure = Cause.findErrorOption(optionalSetExit.cause);
+  assert.ok(
+    optionalSetFailure._tag === "Some" &&
+      optionalSetFailure.value instanceof CallFailed
+  );
+  assert.equal(optionalSetFailure.value.code, "redacted_failure");
+
+  const optionalAbsent = new OptionalFieldFailure({ status: "ready" });
+  const optionalAbsentEncoded =
+    Schema.encodeUnknownSync(OptionalFieldFailure)(optionalAbsent);
+  const optionalAbsentThrown = wireError(
+    optionalField,
+    Cause.fail(optionalAbsent),
+    { format: "redacted" }
+  );
+  const optionalAbsentBody = recordFromJson(optionalAbsentThrown.message);
+  assert.ok(optionalAbsentBody);
+  const optionalAbsentFields = recordOf(optionalAbsentBody.failure);
+  assert.ok(optionalAbsentFields);
+  assert.deepEqual(
+    Object.keys(optionalAbsentFields).toSorted(),
+    Object.keys(optionalAbsentEncoded).toSorted()
+  );
+  const optionalAbsentExit = callFailureFromMessage(
+    optionalField,
+    optionalAbsentThrown.message
+  );
+  assert.ok(Exit.isFailure(optionalAbsentExit));
+  const optionalAbsentFailure = Cause.findErrorOption(optionalAbsentExit.cause);
+  assert.ok(
+    optionalAbsentFailure._tag === "Some" &&
+      optionalAbsentFailure.value instanceof OptionalFieldFailure
+  );
+  assert.equal(Object.hasOwn(optionalAbsentFailure.value, "reason"), false);
+  assert.equal(optionalAbsentBody.complete, true);
+
+  const nestedValue = new NestedOptionalFailure({
+    nested: { reason: SENTINEL, status: "ready" },
+  });
+  const nestedThrown = wireError(nestedOptional, Cause.fail(nestedValue), {
+    format: "redacted",
+  });
+  const nestedExit = callFailureFromMessage(
+    nestedOptional,
+    nestedThrown.message
+  );
+  assert.ok(Exit.isFailure(nestedExit));
+  const nestedFailure = Cause.findErrorOption(nestedExit.cause);
+  assert.ok(
+    nestedFailure._tag === "Some" && nestedFailure.value instanceof CallFailed
+  );
+  assert.equal(nestedFailure.value.code, "redacted_failure");
+
+  const unionCompleteValue = new CompleteFailure({
+    id: "safe-id",
+    status: "ready",
+  });
+  const unionCompleteThrown = wireError(
+    optionalUnion,
+    Cause.fail(unionCompleteValue),
+    { format: "redacted" }
+  );
+  const unionCompleteBody = recordFromJson(unionCompleteThrown.message);
+  assert.ok(unionCompleteBody);
+  const unionCompleteFields = recordOf(unionCompleteBody.failure);
+  assert.ok(unionCompleteFields);
+  const unionCompleteEncoded =
+    Schema.encodeUnknownSync(CompleteFailure)(unionCompleteValue);
+  assert.deepEqual(
+    Object.keys(unionCompleteFields).toSorted(),
+    Object.keys(unionCompleteEncoded).toSorted()
+  );
+  const unionCompleteExit = callFailureFromMessage(
+    optionalUnion,
+    unionCompleteThrown.message
+  );
+  assert.ok(Exit.isFailure(unionCompleteExit));
+  const unionCompleteFailure = Cause.findErrorOption(unionCompleteExit.cause);
+  assert.ok(
+    unionCompleteFailure._tag === "Some" &&
+      unionCompleteFailure.value instanceof CompleteFailure
+  );
+  assert.equal(unionCompleteBody.complete, true);
+
+  const unionWithheldThrown = wireError(
+    optionalUnion,
+    Cause.fail(optionalSet),
+    { format: "redacted" }
+  );
+  const unionWithheldBody = recordFromJson(unionWithheldThrown.message);
+  assert.ok(unionWithheldBody);
+  const unionWithheldExit = callFailureFromMessage(
+    optionalUnion,
+    unionWithheldThrown.message
+  );
+  assert.ok(Exit.isFailure(unionWithheldExit));
+  const unionWithheldFailure = Cause.findErrorOption(unionWithheldExit.cause);
+  assert.ok(
+    unionWithheldFailure._tag === "Some" &&
+      unionWithheldFailure.value instanceof CallFailed
+  );
+  assert.equal(unionWithheldFailure.value.code, "redacted_failure");
+  assert.equal(unionWithheldBody.complete, false);
+
+  const missingStatement = { ...unionCompleteBody };
+  Reflect.deleteProperty(missingStatement, "complete");
+  const missingStatementExit = callFailureFromMessage(
+    optionalUnion,
+    JSON.stringify(missingStatement)
+  );
+  assert.ok(Exit.isFailure(missingStatementExit));
+  const missingStatementFailure = Cause.findErrorOption(
+    missingStatementExit.cause
+  );
+  assert.ok(
+    missingStatementFailure._tag === "Some" &&
+      missingStatementFailure.value instanceof CallFailed
+  );
+  assert.equal(missingStatementFailure.value.code, "redacted_failure");
+});
+
 test("complete public literals, unions and safe identifiers keep their real values", () => {
   const ids = [
     "a".repeat(64),
@@ -642,6 +894,7 @@ test("complete public literals, unions and safe identifiers keep their real valu
       );
       const body = recordFromJson(thrown.message);
       assert.ok(body);
+      assert.equal(body.complete, true);
       const fields = recordOf(body.failure);
       assert.ok(fields);
       assert.equal(fields.id, id);
@@ -664,6 +917,65 @@ test("complete public literals, unions and safe identifiers keep their real valu
   assert.equal(isSafeFailureId("a".repeat(256)), true);
   assert.equal(isSafeFailureId("a".repeat(257)), false);
   assert.equal(isSafeFailureId("UPPERCASE"), false);
+});
+
+test("an older caller ignores the completeness field in a redacted envelope", () => {
+  const thrown = wireError(
+    complete,
+    Cause.fail(new CompleteFailure({ id: "safe-id", status: "ready" })),
+    { format: "redacted" }
+  );
+  const body = recordFromJson(thrown.message);
+  assert.ok(body);
+  const withCompleteness = { ...body, complete: true };
+  const exit = Effect.runSyncExit(
+    mainCallFailure(
+      complete,
+      new CallFailed({
+        code: "invocation_failed",
+        functionId: complete.id,
+        message: JSON.stringify(withCompleteness),
+      })
+    )
+  );
+  assert.ok(Exit.isFailure(exit));
+  const failure = Cause.findErrorOption(exit.cause);
+  assert.ok(
+    failure._tag === "Some" && failure.value instanceof CompleteFailure
+  );
+  assert.equal(failure.value.id, "safe-id");
+});
+
+test("a nonliteral failure tag is never used as a code, message or span value", async () => {
+  const thrown = wireError(
+    dynamicTag,
+    Cause.fail(
+      new DynamicTagFailure({
+        _tag: SENTINEL,
+        reason: SENTINEL,
+      })
+    ),
+    { format: "redacted" }
+  );
+  const body = recordFromJson(thrown.message);
+  assert.ok(body);
+  assert.equal(body.code, "Failure");
+  assert.doesNotMatch(thrown.message, new RegExp(SENTINEL, "u"));
+
+  const { spans, tracer } = recording();
+  const tracerLayer = cleanTracer.pipe(
+    Layer.provide(Layer.succeed(OtelTracer.OtelTracer, tracer))
+  );
+  await Effect.runPromiseExit(
+    Effect.sync(() => {
+      throw thrown;
+    }).pipe(
+      Effect.withSpan("sdk invocation failure"),
+      Effect.provide(tracerLayer)
+    )
+  );
+  assert.ok(spans.length > 0);
+  assert.doesNotMatch(JSON.stringify(spans), new RegExp(SENTINEL, "u"));
 });
 
 test("arrays remain withheld and a nested CallFailed tag cannot make its code public", () => {
