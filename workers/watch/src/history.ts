@@ -639,6 +639,7 @@ const transitionUsage = (
     current.periodMs !== null &&
     current.limit !== null &&
     previous.resetAt <= afterAt &&
+    previous.resetAt <= current.observedAt &&
     current.resetAt > previous.resetAt &&
     Math.abs(current.resetAt - previous.resetAt - current.periodMs) <= MINUTE_MS
   ) {
@@ -648,7 +649,7 @@ const transitionUsage = (
   } else {
     ambiguous = true;
   }
-  if (used <= 0 || afterAt <= from) {
+  if (used <= 0 || afterAt < from) {
     return { delta: null, ambiguous };
   }
   return {
@@ -1116,6 +1117,11 @@ const overlapFraction = (
   from: number,
   to: number
 ): number => {
+  // A debit already visible at refill has no elapsed duration. Count it
+  // once in the half-open period containing the start of the new cycle.
+  if (delta.from === delta.to) {
+    return from <= delta.from && delta.from < to ? 1 : 0;
+  }
   const overlap = Math.max(
     0,
     Math.min(delta.to, to) - Math.max(delta.from, from)
