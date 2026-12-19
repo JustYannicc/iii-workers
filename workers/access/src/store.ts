@@ -110,6 +110,11 @@ const recordCounts = (tx: Transaction) =>
 export type Fence = Effect.Effect<void, unknown, SqlClient.SqlClient>;
 export const store = (policy: Policy, fence: Fence) => {
   const fingerprint = digest(JSON.stringify(policy));
+  // Track only our own row writes while holding its lock. A different writer,
+  // a restore or a database restart invalidates all earlier witness evidence.
+  // On rollback the next read also disagrees, which safely withholds a count.
+  let expectedRow: string | undefined;
+  let directoryInstance = {};
   // Keep probes off the credential write lock. Allow one database probe at a
   // time, including the engine status read, and bound time in the queue too.
   const gate = Semaphore.makeUnsafe(1);
@@ -158,8 +163,11 @@ export const store = (policy: Policy, fence: Fence) => {
           }
           const [clock] = yield* sql<{
             now: number;
-          }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::float8 AS now`;
-          if (!clock) {
+            version: string;
+          }>`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::float8 AS now,
+            (pg_postmaster_start_time(),tableoid,xmin)::text AS version
+            FROM access_directory WHERE singleton`;
+          if (!clock || !Schema.is(Schema.NonEmptyString)(clock.version)) {
             return yield* Effect.fail(new DeniedError(503));
           }
           const state: State = yield* Schema.decodeUnknownEffect(
@@ -168,7 +176,17 @@ export const store = (policy: Policy, fence: Fence) => {
             // A schema failure can contain the entire directory.
             Effect.mapError(() => new DeniedError(503, "unavailable"))
           );
-          const tx: Transaction = { policy, state, now: clock.now, audit: [] };
+          if (clock.version !== expectedRow) {
+            directoryInstance = {};
+            expectedRow = clock.version;
+          }
+          const tx: Transaction = {
+            policy,
+            state,
+            now: clock.now,
+            audit: [],
+            directoryInstance,
+          };
           if (row.fingerprint !== fingerprint) {
             if (row.fingerprint !== "") {
               state.credentials = [];
@@ -194,7 +212,20 @@ export const store = (policy: Policy, fence: Fence) => {
           const document = JSON.stringify(state);
           if (document !== row.document || row.fingerprint !== fingerprint) {
             writing = true;
-            yield* sql`UPDATE access_directory SET document=${document}, fingerprint=${fingerprint} WHERE singleton`;
+            const [updated] = yield* sql<{
+              version: string;
+            }>`UPDATE access_directory
+              SET document=${document}, fingerprint=${fingerprint} WHERE singleton
+              RETURNING (pg_postmaster_start_time(),tableoid,xmin)::text AS version`;
+            if (
+              !updated ||
+              !Schema.is(Schema.NonEmptyString)(updated.version)
+            ) {
+              return yield* Effect.fail(
+                new DeniedError(500, "outcome_unknown")
+              );
+            }
+            expectedRow = updated.version;
           }
           if (initialize || revision !== state.revision) {
             yield* recordCounts(tx);

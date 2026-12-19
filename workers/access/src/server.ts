@@ -22,6 +22,7 @@ import {
   login,
   logout,
   manage,
+  privateReplyLimit,
   verify,
 } from "./keys.ts";
 import type { Transaction } from "./keys.ts";
@@ -135,7 +136,11 @@ const authorized = (
       return consumeTools(tx, key);
     }
     case "/internal/session": {
-      return verify(tx, key, "session");
+      const session = verify(tx, key, "session");
+      if (Buffer.byteLength(JSON.stringify(session)) > privateReplyLimit) {
+        throw new DeniedError(503, "unavailable");
+      }
+      return session;
     }
     case "/internal/keys/revoke": {
       if (
@@ -201,7 +206,11 @@ const answer = (
   { body, status, location }: Reply
 ) => {
   const json = JSON.stringify(body);
-  if (!directory && json !== undefined && Buffer.byteLength(json) > 16_384) {
+  if (
+    !directory &&
+    json !== undefined &&
+    Buffer.byteLength(json) > privateReplyLimit
+  ) {
     throw new DeniedError(503);
   }
   res.setHeader("cache-control", "no-store");
