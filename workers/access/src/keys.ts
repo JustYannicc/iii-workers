@@ -7,6 +7,7 @@ import type { AccessKey } from "./key-page.ts";
 import { pageSize } from "./key-page.ts";
 import type { Policy } from "./trust.ts";
 
+export const privateReplyLimit = 16_384;
 const minute = 60_000;
 const short = 15 * minute;
 const lifetime = 90 * 24 * 60 * minute;
@@ -40,6 +41,7 @@ export interface Transaction {
   policy: Policy;
   now: number;
   audit: Audit[];
+  readonly directoryInstance?: object;
 }
 export const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -176,6 +178,27 @@ const checkLimit = (tx: Transaction, owner: string) => {
     entry.count += 1;
   }
 };
+// Only the current directory snapshot can share an in-memory witness.
+// Standalone callers have no continuity across separate state objects.
+const snapshots = new WeakMap<object, { digest: string; nonce: string }>();
+export const directoryEvidence = (
+  tx: Pick<Transaction, "state" | "directoryInstance">
+) => {
+  const { revision, users, groups } = tx.state;
+  if (!Number.isSafeInteger(revision) || revision < 0) {
+    throw new DeniedError(503, "unavailable");
+  }
+  const instance = tx.directoryInstance ?? tx.state;
+  // Exclude credentials and counters. The digest never leaves this process.
+  const snapshot = digest(JSON.stringify([revision, users, groups]));
+  let current = snapshots.get(instance);
+  if (current?.digest !== snapshot) {
+    current = { digest: snapshot, nonce: randomBytes(32).toString("hex") };
+    snapshots.set(instance, current);
+  }
+  return { directoryRevision: revision, directoryHistory: current.nonce };
+};
+
 export const verify = (
   tx: Transaction,
   bearer: string,
@@ -194,7 +217,7 @@ export const verify = (
     purpose === "session" &&
     tx.now < key.issued + short &&
     tx.policy.admins.some((group) => groups.has(group));
-  return {
+  const principal = {
     admin,
     caller: key.owner,
     credential: key.id,
@@ -208,6 +231,23 @@ export const verify = (
           )
         : [],
   };
+  if (purpose === "session") {
+    return principal;
+  }
+  const paired = { ...principal, ...directoryEvidence(tx) };
+  if (Buffer.byteLength(JSON.stringify(paired)) <= privateReplyLimit) {
+    return paired;
+  }
+  // Preserve the complete grant list when only the optional evidence would
+  // overflow. Without the pair, reporting must withhold the interval.
+  if (
+    purpose === "verify" &&
+    Buffer.byteLength(JSON.stringify(principal)) <= privateReplyLimit
+  ) {
+    return principal;
+  }
+  // Fail inside the transaction, before consuming a tools key.
+  throw new DeniedError(503, "unavailable");
 };
 // Verify and remove under the same directory row lock. Only the committed
 // transaction returns a principal. No consumption record or replay log is needed.

@@ -406,3 +406,52 @@ it("requires a current administrator for every list and revoke, without recordin
   logout(tx, session);
   expect(tx.audit.at(-1)?.action).toBe("logout");
 });
+
+it("keeps every grant when only the optional evidence would exceed the reply limit", () => {
+  const tx = fixture();
+  const { session } = login(tx, "subject", 1);
+  const { key } = issue(tx, session, "short", false);
+  const { directoryHistory, directoryRevision, ...principal } = verify(
+    tx,
+    key,
+    "verify"
+  );
+  expect(directoryHistory).toBeDefined();
+  expect(directoryRevision).toBeDefined();
+  const grants = Array.from({ length: 128 }, () => ({ ...scope }));
+  const bytes = () =>
+    Buffer.byteLength(JSON.stringify({ ...principal, entitlements: grants }));
+  while (bytes() > 16_384) {
+    grants.pop();
+  }
+  const padding = 16_384 - bytes();
+  for (const grant of grants.slice(0, Math.ceil(padding / 100))) {
+    grant.organization += "x".repeat(Math.min(100, 16_384 - bytes()));
+  }
+  expect(bytes()).toBe(16_384);
+  tx.policy = { ...tx.policy, entitlements: grants };
+  expect(verify(tx, key, "verify")).toStrictEqual({
+    ...principal,
+    entitlements: grants,
+  });
+  tx.policy = { ...tx.policy, entitlements: [...grants, scope] };
+  expect(() => verify(tx, key, "verify")).toThrow(
+    expect.objectContaining({ status: 503 })
+  );
+});
+
+it("refuses an oversized stored identifier before removing a tools grant", () => {
+  const tx = fixture();
+  const { session } = login(tx, "subject", 1);
+  const { key } = issue(tx, session, "tools", false);
+  const grant = tx.state.credentials.find((entry) => entry.kind === "tools");
+  if (!grant) {
+    throw new Error("Expected tools grant");
+  }
+  grant.id = "a".repeat(16_384);
+  const before = structuredClone(tx.state.credentials);
+  expect(() => consumeTools(tx, key)).toThrow(
+    expect.objectContaining({ status: 503 })
+  );
+  expect(tx.state.credentials).toEqual(before);
+});

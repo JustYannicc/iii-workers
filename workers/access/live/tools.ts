@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Schema } from "effect";
 import { check } from "iii-effect-adapters/generation";
@@ -70,7 +71,17 @@ export const toolsClaims = (
       );
       const winners = claims.filter((result) => result.status === "fulfilled");
       assert.equal(winners.length, 1);
-      assert.deepEqual(winners[0]?.value, prior);
+      const winner = winners[0]?.value;
+      assert.ok(winner);
+      // The independent directory writer invalidated the earlier history.
+      // Compare stable fields without printing either private reply on failure.
+      const { directoryHistory: before, ...expected } = prior;
+      const { directoryHistory: after, ...actual } = winner;
+      assert.ok(
+        before !== undefined && after !== undefined && before !== after
+      );
+      assert.ok(expected.directoryRevision !== undefined);
+      assert.ok(isDeepStrictEqual(actual, expected));
       assert.ok(
         claims.every(
           (result) =>
