@@ -63,6 +63,20 @@ For each released total, `estimatedUsd` prices ordinary input, cache reads, cach
 
 Sealing looks up each attempt's recorded catalog version, provider, model and context tier. A later catalog cannot reprice it. A stale version keeps the `stalePrices` flag. Missing usage, a missing required rate, a lost version or an older sealed summary without the comparison makes both new amounts unknown for that total. Treat a missing field in an older report like null. Both amounts follow the same suppression and breakdown rules as usage.
 
+### Comparing weekly peaks
+
+Only a seven-day `report` can include `weeklyPeakRequests`. Its `previous` and `current` values are the largest pooled counts of terminal requests in any one local clock hour in each of the last two complete Thursday through Wednesday weeks. These fixed weeks can differ from the rolling periods. No timestamps, groups or hourly series accompany the pair. An absent pair means unavailable.
+
+The optional third argument, `PeakHistory` from `ledger/queries`, is a trusted server dependency. Existing callers can omit it. Never accept it from a request. Supply it only when an independent authority can establish all of the following.
+
+- Bind the database to one configured `POOL_NAME`, active writer and fixed `LEDGER_ZONE` with a trusted clock. Call the report outside a transaction.
+- Retain immutable commitments for every closed quarter, including idle quarters, independently of the database and its backups. Preserve the same commitments across restarts and overlapping weeks. Keep them private and respect retention. Never reconstruct them from a restored database.
+- Independently establish continuity, contributor eligibility, successful terminal attempts with known positive usage per request and permission to disclose the pair alongside other reports. Aggregate counts alone cannot establish those facts. Withhold after any uncertain restore until independently reconciled and cleared. A matching backup or copied lease cannot authorize release.
+
+Supply the current generation as `writer` and a fresh asynchronous `read(signal)` that honours cancellation. Return `undefined` to withhold. Clearance binds `pool`, `owner`, `generation`, `zone`, `clearedAt` and `expiresAt` in Unix milliseconds for the two times, and `seals` containing 1,344 ordered `{ bucket, digest }` records. Use the telemetry projection's lowercase SHA-256 of the UTF-8 PostgreSQL JSONB text of each entire interval row. Ledger supplies no authority.
+
+Both rolling periods must be complete with equal exposure. The fixed weeks need 24-hour local days. Every day must have activity and each active quarter needs its own pool evidence. Every populated team and team, provider and model combination in both fixed weeks must independently qualify, even outside the maximum. Retries, unsuccessful attempts, unknown usage, changed overlap or incomplete evidence withhold the pair. The optional check has a one-second budget and rechecks the writer and expiry. Existing rolling totals and their disclosure rules stay unchanged.
+
 ## Permissions
 
 Agents may read maintenance state only. Private intake, interval closure, operational counters and reporting have no engine call surface. Function payload tracing is disabled.

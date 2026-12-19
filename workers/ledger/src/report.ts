@@ -45,11 +45,18 @@ const PeriodSchema = Schema.Struct({
 });
 export { PeriodSchema as Period };
 export type Period = typeof PeriodSchema.Type;
+const Requests = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const ReportSchema = Schema.Struct({
   zone: Schema.String,
   current: PeriodSchema,
   previous: PeriodSchema,
   unequalExposure: Schema.Boolean,
+  weeklyPeakRequests: Schema.optionalKey(
+    Schema.Struct({
+      previous: Requests,
+      current: Requests,
+    })
+  ),
 });
 export { ReportSchema as Report };
 export type Report = typeof ReportSchema.Type;

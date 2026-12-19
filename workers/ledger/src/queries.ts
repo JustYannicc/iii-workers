@@ -8,7 +8,11 @@ import { quarter } from "./contracts.ts";
 import type { Seal } from "./contracts.ts";
 import { day, LedgerError, restricted } from "./ingest.ts";
 import type { Cell } from "./ingest.ts";
+import { weeklyPeaks } from "./peaks.ts";
+import type { PeakHistory } from "./peaks.ts";
 import type { Period, Report } from "./report.ts";
+
+export type { PeakHistory } from "./peaks.ts";
 
 export interface Interval {
   readonly certificate: Seal;
@@ -174,7 +178,8 @@ const suppressedDay = (to: number): Period => ({
 // Startup policy belongs to the trusted process. A page cannot choose its own audience.
 const compare = (
   days: 1 | 7 | 30 | 90,
-  enrollment: EnrollmentRead
+  enrollment: EnrollmentRead,
+  history?: PeakHistory
 ): Effect.Effect<Report, LedgerError, SqlClient.SqlClient> =>
   Effect.gen(function* usageReport() {
     const zone = process.env.LEDGER_ZONE ?? "UTC";
@@ -203,21 +208,33 @@ const compare = (
     );
     const previous = period(ranges.slice(0, days), rows, membership, breakdown);
     const current = period(ranges.slice(days), rows, membership, breakdown);
-    return {
+    const result = {
       current,
       previous,
       zone,
       unequalExposure:
         current.to - current.from !== previous.to - previous.from,
     };
+    if (
+      !history ||
+      days !== 7 ||
+      result.unequalExposure ||
+      previous.state !== "complete" ||
+      current.state !== "complete"
+    ) {
+      return result;
+    }
+    const peaks = yield* weeklyPeaks(rows, ranges, history, zone, now);
+    return peaks ? { ...result, weeklyPeakRequests: peaks } : result;
   }).pipe(restricted);
 
 export const report = (
   { days }: { readonly days: 7 | 30 | 90 },
-  enrollment: EnrollmentRead
+  enrollment: EnrollmentRead,
+  history?: PeakHistory
 ) =>
   [7, 30, 90].includes(days)
-    ? compare(days, enrollment)
+    ? compare(days, enrollment, history)
     : Effect.fail(new LedgerError({ reason: "invalid" }));
 
 export const performance = (enrollment: EnrollmentRead) =>
