@@ -404,13 +404,28 @@ export const keepAccount = (
         );
       }
       // When it was kept: the look raises only what was sent from then on, so a sign-in's
-      // backfilled history is never raised as new, and a sign-in again moves that line.
-      const keptAt = new Date(yield* Clock.currentTimeMillis).toISOString();
+      // backfilled history is never raised as new. The line moves only with the login: a sign-in
+      // again that keeps the same login keeps the earlier time (or none, for a record from before
+      // keep times), so messages sent while it needed the person, and not yet looked at, are still
+      // raised; another login brings history of its own and a new time. The compare-and-set still
+      // expects exactly what was read, so the reuse is of the time that record holds.
+      const keptNow = new Date(yield* Clock.currentTimeMillis).toISOString();
+      const sameLogin = Option.isNone(replaced) ? now.kept : Option.none();
+      const keptAt = Option.isSome(sameLogin)
+        ? Option.fromUndefinedOr(sameLogin.value.kept_at)
+        : Option.some(keptNow);
       const swapped = yield* call(stateSwap, {
         expected: now.raw ?? undefined,
         key: keyOf(row),
         scope: SCOPE,
-        value: { kept_at: keptAt, login: kept.login, network: kept.network },
+        value: Option.match(keptAt, {
+          onNone: () => ({ login: kept.login, network: kept.network }),
+          onSome: (at) => ({
+            kept_at: at,
+            login: kept.login,
+            network: kept.network,
+          }),
+        }),
       }).pipe(
         Effect.mapError(() =>
           unavailable("iii's state did not keep the new account; sign in again")

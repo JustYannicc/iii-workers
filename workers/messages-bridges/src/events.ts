@@ -58,7 +58,12 @@ const portals = () => {
           ?.some(
             (login) => accountId(cached.network, login.id) === cached.account
           );
-        return kept === true ? cached : null;
+        if (kept === true) {
+          return cached;
+        }
+        // Its account is no longer kept (removed, or its name signed in as another login): the
+        // room is asked again, since a room shared by the network's logins is the new one's now.
+        known.delete(room);
       }
       const found = yield* onePortalWith(room, logins).pipe(Effect.option);
       const portal = Option.match(found, {
@@ -78,15 +83,16 @@ const portals = () => {
 
 /**
  * The new messages a sync answered, in order, ids only; whether a room's were cut short; and how
- * many were older than the line of the account they belong to (`lineOf`, in milliseconds): sent
- * before it was signed in here, such as the history its bridge copies in at a sign-in. Those are
- * not taken: they never wait and are never given up, and the sync token moves past them.
+ * many were older than the line of the account they belong to (`lineOf`, in milliseconds; none
+ * for an account without one): sent before it was signed in here, such as the history its bridge
+ * copies in at a sign-in. Those are not taken: they never wait and are never given up, and the
+ * sync token moves past them.
  */
 const foundIn = (
   answer: Synced,
   portalOf: ReturnType<typeof portals>,
   logins: ReadonlyMap<string, readonly BridgeLogin[]>,
-  lineOf: (account: string) => number
+  lineOf: (account: string) => number | undefined
 ) =>
   Effect.gen(function* reading() {
     const { user } = yield* Machine;
@@ -108,7 +114,7 @@ const foundIn = (
       const self = selfOf(user, portal.account);
       const line = lineOf(portal.account);
       for (const each of events) {
-        if (each.origin_server_ts < line) {
+        if (line !== undefined && each.origin_server_ts < line) {
           older += 1;
         } else if (!botOf(portal.network)(each.sender)) {
           found.push({
@@ -127,39 +133,11 @@ const foundIn = (
   });
 
 /**
- * Each account's line, in milliseconds: messages sent before it are not raised. It is when the
- * account was kept (`since`), or, for one kept before keep times were recorded, when this worker's
- * look first saw it (`firstSeen`, noted here), so the backlog already in its rooms then is never
- * raised either.
- */
-const linesOf = (
-  since: ReadonlyMap<string, number | undefined>,
-  firstSeen: Map<string, number>
-) =>
-  Clock.currentTimeMillis.pipe(
-    Effect.map((now) => {
-      for (const [account, at] of since) {
-        if (at === undefined && !firstSeen.has(account)) {
-          firstSeen.set(account, now);
-        }
-      }
-      return (account: string) =>
-        since.get(account) ?? firstSeen.get(account) ?? now;
-    })
-  );
-
-/**
  * One look, as a function of its own so each is one wide event: counts and codes, never what a
  * message said or whose it was. Looks that overlap are kept apart by the compare-and-set.
  */
 export const lookLive = (() => {
   const portalOf = portals();
-  /**
-   * When this worker's look first saw each kept account whose record has no keep time (kept
-   * before the time was recorded): its line, so the backlog already in its rooms then is never
-   * raised either. Held in memory: after a restart, the line is when the look first sees it again.
-   */
-  const firstSeen = new Map<string, number>();
   return implement(c.look, () =>
     Effect.gen(function* looking() {
       const { mostWaiting, raiseAttempts, raisesPerLook, syncSeconds } =
@@ -258,7 +236,10 @@ export const lookLive = (() => {
             answer.value,
             portalOf,
             logins.value.byNetwork,
-            yield* linesOf(logins.value.since, firstSeen)
+            // An account's line is when it was kept, a stored time: never when this look's answer
+            // came back. One kept before keep times were recorded has none, and everything after the
+            // stored sync token is raised, since that token is already past its sign-in's history.
+            (account) => logins.value.since.get(account)
           );
           const { cutShort, found } = seen;
           ({ older } = seen);
