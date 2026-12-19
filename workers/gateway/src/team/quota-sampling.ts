@@ -1,0 +1,215 @@
+import { Effect, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { CurrentInvocation } from "iii-effect";
+import { check } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
+import { privateSql } from "iii-effect-adapters/private-sql";
+import type { Route } from "pool-routing";
+import { capture, captureUnavailable } from "watch/collector";
+
+import type { Capability } from "../proxy/client.ts";
+import type { Router } from "../routing/router.ts";
+
+// Independently established by the trusted host, before filtering. Neither
+// the proxy's slot list nor the router's omissions prove model coverage.
+export interface ExpectedQuotaSlot {
+  readonly provider: string;
+  readonly account: string;
+  readonly method: "service" | "loopback" | "inactive";
+  readonly models: readonly {
+    readonly model: string;
+    readonly billing: Route["billing"];
+    readonly eligible: boolean;
+    readonly buckets: readonly string[];
+  }[];
+}
+
+interface Source {
+  readonly expected: Effect.Effect<
+    readonly ExpectedQuotaSlot[] | undefined,
+    unknown
+  >;
+  readonly inventory: Effect.Effect<readonly Route[], unknown>;
+  readonly capabilities: Effect.Effect<readonly Capability[], unknown>;
+  readonly router: Pick<Router, "verifyInventory" | "enabled" | "snapshot">;
+}
+
+const exact = <A, B>(
+  expected: readonly A[],
+  actual: readonly B[],
+  key: (item: A) => string,
+  actualKey: (item: B) => string,
+  matches: (want: A, got: B) => boolean
+) => {
+  const pending = new Map(expected.map((item) => [key(item), item]));
+  if (
+    !pending.size ||
+    pending.size !== expected.length ||
+    pending.size !== actual.length
+  ) {
+    return false;
+  }
+  const matched = actual.every((item) => {
+    const id = actualKey(item);
+    const want = pending.get(id);
+    return (
+      id.trim() !== "" &&
+      want !== undefined &&
+      pending.delete(id) &&
+      matches(want, item)
+    );
+  });
+  // A sparse read can have the right length while every skips missing rows.
+  return matched && pending.size === 0;
+};
+
+const slotMatches = (slot: ExpectedQuotaSlot, row: Capability) => {
+  if (slot.provider !== row.provider) {
+    return false;
+  }
+  if (slot.method === "inactive") {
+    return row.status === "inactive" && row.method === "unavailable";
+  }
+  if (row.status === "unavailable" || row.status === "unsupported") {
+    return row.method === "unavailable";
+  }
+  return row.status !== "inactive" && row.method === slot.method;
+};
+
+type Model = ExpectedQuotaSlot["models"][number];
+const modelMatches =
+  (row: Capability, enabled: ReadonlySet<Route>) =>
+  (want: Model, route: Route) => {
+    if (
+      route.provider !== row.provider ||
+      route.billing !== want.billing ||
+      (route.inactive === true) !== (row.status === "inactive") ||
+      enabled.has(route) !== want.eligible
+    ) {
+      return false;
+    }
+    if (!want.eligible) {
+      return true;
+    }
+    // Watch omits unsupported slots. An expected model must not vanish.
+    if (row.status === "unsupported" || row.status === "inactive") {
+      return false;
+    }
+    // Watch removes all balances from disconnected or unreadable slots.
+    return (
+      row.status !== "connected" ||
+      (route.connected &&
+        exact(
+          want.buckets,
+          route.windows,
+          (id) => id,
+          (w) => w.bucket,
+          () => true
+        ))
+    );
+  };
+
+export const completeInventory = (
+  expected: readonly ExpectedQuotaSlot[],
+  routes: readonly Route[],
+  capabilities: readonly Capability[],
+  enabled: readonly Route[]
+) => {
+  const accounts = Map.groupBy(routes, (route) => route.account);
+  const selected = new Set(enabled);
+  return (
+    selected.size > 0 &&
+    selected.size === enabled.length &&
+    enabled.every(
+      (route) =>
+        routes.includes(route) &&
+        route.restriction === null &&
+        route.inactive !== true
+    ) &&
+    accounts.size === expected.length &&
+    exact(
+      expected,
+      capabilities,
+      (slot) => slot.account,
+      (row) => row.account,
+      (slot, row) =>
+        slotMatches(slot, row) &&
+        exact(
+          slot.models,
+          accounts.get(slot.account) ?? [],
+          (model) => model.model,
+          (route) => route.model,
+          modelMatches(row, selected)
+        )
+    )
+  );
+};
+
+const incomplete = { _tag: "IncompleteInventory" } as const;
+
+const read = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    privateSql,
+    Effect.mapError(() => incomplete)
+  );
+
+class CaptureUnconfirmed extends Schema.TaggedError<CaptureUnconfirmed>()(
+  "CaptureUnconfirmed",
+  {}
+) {}
+
+/** One private observation. Supply the router for this generation, a complete
+ * unfiltered inventory and independent expectations, or withhold the reading.
+ * A recorded failure says nothing about service health. Never retry a write. */
+export const sampleQuota = (
+  token: Generation,
+  source: Source,
+  cadence: "regular" | "extra"
+) =>
+  Effect.gen(function* sample() {
+    const sql = yield* SqlClient.SqlClient;
+    if (
+      sql.driver !== "pg" ||
+      token.pool !== process.env.POOL_NAME ||
+      (yield* CurrentInvocation) !== undefined ||
+      Option.isSome(yield* Effect.serviceOption(sql.transactionService))
+    ) {
+      return yield* new CaptureUnconfirmed();
+    }
+    yield* check(token);
+    // Never wait on the proxy with a generation lock held.
+    const expected = yield* read(source.expected);
+    if (expected === undefined || expected.length === 0) {
+      return yield* Effect.fail(incomplete);
+    }
+    const routes = yield* read(source.inventory);
+    const capabilities = yield* read(source.capabilities);
+    const { router } = source;
+    yield* sql.withTransaction(
+      Effect.gen(function* record() {
+        // Router validation, exclusions and reservations read state separately.
+        yield* sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
+        yield* check(token);
+        const { enabled, snapshot } = yield* read(
+          Effect.gen(function* inventory() {
+            yield* router.verifyInventory(routes);
+            const selected = yield* router.enabled(routes);
+            if (!completeInventory(expected, routes, capabilities, selected)) {
+              return yield* Effect.fail(incomplete);
+            }
+            return { enabled: selected, snapshot: yield* router.snapshot };
+          })
+        );
+        yield* capture(enabled, snapshot, capabilities, cadence);
+        yield* check(token);
+      })
+    );
+  }).pipe(
+    privateSql,
+    // Only a failed read can take this path, after any read transaction
+    // rolled back. A failed insert, final fence or commit is terminal.
+    Effect.catchTag("IncompleteInventory", () =>
+      captureUnavailable(token, cadence)
+    ),
+    Effect.mapError(() => new CaptureUnconfirmed())
+  );
