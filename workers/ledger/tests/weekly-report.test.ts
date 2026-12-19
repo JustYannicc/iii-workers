@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 
-import { PgClient } from "@effect/sql-pg";
 import { Effect, Fiber, Stream } from "effect";
 import { Reactivity } from "effect/reactivity";
-import { SqlClient } from "effect/sql";
+import { SqlClient, Statement } from "effect/sql";
 import type { SqlConnection } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { test, vi } from "vitest";
@@ -65,6 +64,9 @@ const rows = seals.map(({ bucket, digest }) => {
 // Compile actual statements with an in-memory connection. No lease or
 // commitment query should run on behalf of an ordinary caller.
 const unsupported = () => Effect.die("unexpected query");
+const unexpectedFragment = () => {
+  throw new Error("expected only bound values in report queries");
+};
 const verify = Effect.gen(function* testOptionalRead() {
   const calls: string[] = [];
   const connection: SqlConnection.Connection = {
@@ -86,7 +88,13 @@ const verify = Effect.gen(function* testOptionalRead() {
   };
   const sql = yield* SqlClient.make({
     acquirer: Effect.succeed(connection),
-    compiler: PgClient.makeCompiler(),
+    compiler: Statement.makeCompiler({
+      dialect: "pg",
+      onCustom: unexpectedFragment,
+      onIdentifier: unexpectedFragment,
+      onRecordUpdate: unexpectedFragment,
+      placeholder: (index) => `$${index}`,
+    }),
     driver: "pg",
     spanAttributes: [],
   });
@@ -141,10 +149,7 @@ test("weekly peaks are optional and incomplete or stalled history leaves the ord
   vi.stubEnv("LEDGER_ZONE", "UTC");
   try {
     await Effect.runPromise(
-      verify.pipe(
-        Effect.provide(Reactivity.layer),
-        Effect.provide(TestClock.layer())
-      )
+      verify.pipe(Effect.provide([Reactivity.layer, TestClock.layer()]))
     );
   } finally {
     vi.unstubAllEnvs();
