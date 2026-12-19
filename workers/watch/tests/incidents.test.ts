@@ -66,6 +66,7 @@ test("warning incidents need two samples, pause on unknown data, and recover aft
       assert.equal(opening.kind, "incident");
       const delivered = yield* inTransaction(
         acknowledge({
+          attempt: opening.attempt,
           eventId: opening.eventId,
           owner: "sender-a",
           now: at + 60_001,
@@ -194,6 +195,7 @@ test("a lost delivery lease is reclaimed with the same id and rejects a stale ac
       assert.equal(recovered.attempt, 2);
       const staleAck = yield* inTransaction(
         acknowledge({
+          attempt: claimed.attempt,
           eventId: claimed.eventId,
           owner: "sender-a",
           now: at + 30_002,
@@ -203,6 +205,7 @@ test("a lost delivery lease is reclaimed with the same id and rejects a stale ac
       assert.equal(staleAck, false);
       const retry = yield* inTransaction(
         acknowledge({
+          attempt: recovered.attempt,
           eventId: recovered.eventId,
           owner: "sender-b",
           now: at + 30_002,
@@ -223,6 +226,7 @@ test("a lost delivery lease is reclaimed with the same id and rejects a stale ac
       assert.equal(third.eventId, first.eventId);
       const sent = yield* inTransaction(
         acknowledge({
+          attempt: third.attempt,
           eventId: third.eventId,
           owner: "sender-c",
           now: at + 90_003,
@@ -254,6 +258,7 @@ test("a dead opening delivery blocks recovery updates and appears in failure ins
       assert.ok(opened);
       yield* inTransaction(
         acknowledge({
+          attempt: opened.attempt,
           eventId: opened.eventId,
           owner: "sender",
           now: at + 1,

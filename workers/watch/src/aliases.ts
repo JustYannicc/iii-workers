@@ -102,9 +102,9 @@ export const initializeHistory = Effect.gen(function* initializeScope() {
     Effect.gen(function* bootstrap() {
       const existing = yield* sql.onDialectOrElse({
         pg: () =>
-          sql`SELECT 1 FROM pg_catalog.pg_class WHERE relnamespace = pg_catalog.to_regnamespace(current_schema()) AND relname IN ('watch_readings','watch_alias_scope','watch_policy','watch_weekly','watch_incidents','watch_signal_state','watch_evaluation_clock','watch_outbox') LIMIT 1`,
+          sql`SELECT 1 FROM pg_catalog.pg_class WHERE relnamespace = pg_catalog.to_regnamespace(current_schema()) AND relname IN ('watch_readings','watch_alias_scope','watch_policy','watch_weekly','watch_incidents','watch_signal_state','watch_evaluation_clock','watch_outbox','watch_migrations','watch_delivery_gate') LIMIT 1`,
         orElse: () =>
-          sql`SELECT 1 FROM sqlite_master WHERE name IN ('watch_readings','watch_alias_scope','watch_policy','watch_weekly','watch_incidents','watch_signal_state','watch_evaluation_clock','watch_outbox') LIMIT 1`,
+          sql`SELECT 1 FROM sqlite_master WHERE name IN ('watch_readings','watch_alias_scope','watch_policy','watch_weekly','watch_incidents','watch_signal_state','watch_evaluation_clock','watch_outbox','watch_migrations','watch_delivery_gate') LIMIT 1`,
       });
       if (!existing.length) {
         const names = yield* material;
