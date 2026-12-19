@@ -28,6 +28,7 @@
     "iii-effect-adapters": "workspace:*",
     "ledger": "workspace:*",
     "pool-routing": "workspace:*",
+    "watch": "workspace:*",
     "ws": "8.23.1"
   },
   "devDependencies": {
