@@ -410,7 +410,11 @@ test("a row whose worker went stops offering a sign-in as soon as the engine say
 });
 
 test("why a row stopped stays while the row is as it was, and goes once its accounts or its worker change", async () => {
-  let accounts: { account: string; name: string; status: "connected" }[] = [];
+  let accounts: {
+    account: string;
+    name: string;
+    status: "connected" | "needs_sign_in";
+  }[] = [];
   const console = fakeConsole((functionId) => {
     if (functionId === "connect::steps::list") {
       return {
@@ -456,4 +460,21 @@ test("why a row stopped stays while the row is as it was, and goes once its acco
   ];
   await rowsRead();
   assert.deepEqual(registry.get(phases)[SERVICE], IDLE);
+  // Why a removal did not go through stays while the row is as it was, and goes once it changes.
+  registry.set(forgetProblems, {
+    [`${SERVICE}/main`]: "Chat did not answer the sign-out.",
+    "another-service/main": "Another did not answer.",
+  });
+  await rowsRead();
+  assert.deepEqual(Object.keys(registry.get(forgetProblems)), [
+    `${SERVICE}/main`,
+    "another-service/main",
+  ]);
+  accounts = [
+    { account: "main", name: "+41 79 000 00 01", status: "needs_sign_in" },
+  ];
+  await rowsRead();
+  assert.deepEqual(registry.get(forgetProblems), {
+    "another-service/main": "Another did not answer.",
+  });
 });
