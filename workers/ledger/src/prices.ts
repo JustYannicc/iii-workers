@@ -50,6 +50,8 @@ const parseCost = Schema.decodeUnknownSync(ModelCost, {
   onExcessProperty: "error",
 });
 const parseFeed = Schema.decodeUnknownSync(Schema.fromJsonString(Catalog));
+const validProvider = Schema.is(Turn.fields.provider);
+const validModel = Schema.is(Turn.fields.model);
 
 const parseSources = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -79,6 +81,7 @@ export const snapshot = (body: string, sources = "[]") => {
     if (entry.id !== provider) {
       throw new Error("Inconsistent price provider");
     }
+    const supported = validProvider(provider);
     const mapped = mappings.filter((mapping) => mapping.catalog === provider);
     for (const [model, description] of Object.entries(entry.models)) {
       if (description.id !== model) {
@@ -94,6 +97,10 @@ export const snapshot = (body: string, sources = "[]") => {
           throw new Error("Unordered price tiers");
         }
         previous = tier.size;
+      }
+      // Validate the whole feed, then index only prices a turn can use.
+      if (!(supported && validModel(model))) {
+        continue;
       }
       rates[JSON.stringify([provider, model])] = cost;
       for (const mapping of mapped) {
