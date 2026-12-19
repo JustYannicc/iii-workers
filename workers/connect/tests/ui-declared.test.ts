@@ -13,6 +13,7 @@ import { test } from "vitest";
 import { SignInFailed } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
+  declaredAccountLine,
   declaredLines,
   pasteKey,
   pasteWords,
@@ -20,7 +21,13 @@ import {
   startReplacing,
 } from "../ui/src/declared.ts";
 import { wordsFor } from "../ui/src/failure-words.ts";
-import { accountLook, suiteLook, suitesUnder } from "../ui/src/look.ts";
+import {
+  accountLook,
+  needsAttention,
+  reconnectPlace,
+  suiteLook,
+  suitesUnder,
+} from "../ui/src/look.ts";
 import { signInHereOf } from "../ui/src/sign-in-tab.ts";
 import { announcement, linkKeyHere, pastedOnce } from "../ui/src/state.ts";
 import type { KeyGiven } from "../ui/src/state.ts";
@@ -351,4 +358,76 @@ test("a sign-in that opens a tab of its own starts in the click, unasked: connec
   );
   assert.deepEqual(plain, [SIGN_IN]);
   assert.deepEqual(notAsked, []);
+});
+
+/** Signing one account of a declared Slack in again, from its row. */
+const again = (account: string): Action => ({
+  input: { account, again: true, service: "slack" },
+  kind: "sign-in",
+});
+
+test("an account waiting on a key kept elsewhere says Not in use yet, why, with Reconnect on its row that asks replace", async () => {
+  const blocked: AccountRow = {
+    ...ACCOUNT,
+    account: "work",
+    keptElsewhere: true,
+  };
+  const sibling: AccountRow = { ...ACCOUNT, account: "personal" };
+  const slackRow = {
+    ...row(KEY, [blocked, sibling]),
+    id: "slack",
+    name: "Slack",
+  };
+  assert.deepEqual(accountLook(slackRow, blocked), {
+    label: "Not in use yet",
+    status: "error",
+  });
+  assert.equal(
+    declaredAccountLine(slackRow, blocked),
+    "Another Slack key for this account is already on this server. Reconnect to replace it."
+  );
+  assert.deepEqual(reconnectPlace(slackRow, blocked), {
+    inMenu: false,
+    onRow: true,
+  });
+  // Its sibling is in use, and so is the row.
+  assert.deepEqual(accountLook(slackRow, sibling), { status: "connected" });
+  assert.equal(declaredAccountLine(slackRow, sibling), undefined);
+  assert.deepEqual(reconnectPlace(slackRow, sibling), {
+    inMenu: true,
+    onRow: false,
+  });
+  assert.deepEqual(suiteLook(slackRow), { status: "connected" });
+  // Alone, the row is not in use either.
+  const alone = { ...slackRow, accounts: [blocked] };
+  assert.deepEqual(suiteLook(alone), {
+    label: "Not in use yet",
+    status: "error",
+  });
+  assert.equal(needsAttention(alone), true);
+  // Its Reconnect asks replace; the sibling's does not.
+  const started: Action[] = [];
+  const asked: string[] = [];
+  const start = (action: Action) => {
+    started.push(action);
+  };
+  await startReplacing(
+    slackRow,
+    again("work"),
+    true,
+    answers(true, asked),
+    start
+  );
+  await startReplacing(
+    slackRow,
+    again("personal"),
+    true,
+    answers(true, asked),
+    start
+  );
+  assert.deepEqual(asked, [REPLACE_IT]);
+  assert.deepEqual(started, [
+    { ...again("work"), replace: true },
+    again("personal"),
+  ]);
 });

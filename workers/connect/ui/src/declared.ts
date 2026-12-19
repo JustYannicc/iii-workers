@@ -16,6 +16,9 @@ interface Look {
 /** Neutral, never the connected look: what connect cannot vouch for. */
 const CANT_CHECK: Look = { label: "Can't check", status: "disconnected" };
 
+/** An account whose copy waits on a key kept elsewhere: the attention look, as Needs sign-in. */
+const NOT_IN_USE: Look = { label: "Not in use yet", status: "error" };
+
 /** The person's words for a key already kept where a declared copy goes. */
 export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
 
@@ -48,6 +51,12 @@ export const declaredLook = (
   if (declared.owner !== "running") {
     return CANT_CHECK;
   }
+  if (
+    working.length === 0 &&
+    suite.accounts.some((row) => row.keptElsewhere === true && !row.needsPerson)
+  ) {
+    return NOT_IN_USE;
+  }
   if (declared.kind === "one_time") {
     return declared.givenAt === undefined
       ? { label: "Not given yet", status: "disconnected" }
@@ -75,10 +84,22 @@ export const declaredAccountLook = (
   if (declared.owner !== "running") {
     return CANT_CHECK;
   }
+  if (row.keptElsewhere === true) {
+    return NOT_IN_USE;
+  }
   return declared.readers === "none"
     ? { label: "Kept", status: "disconnected" }
     : undefined;
 };
+
+/** What an account says under it when its copy waits on a key kept elsewhere; none otherwise. */
+export const declaredAccountLine = (
+  suite: SuiteRow,
+  row: AccountRow
+): string | undefined =>
+  suite.declared !== undefined && row.keptElsewhere === true
+    ? `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`
+    : undefined;
 
 /** What a declared row says under its name, one sentence each. */
 export const declaredLines = (suite: SuiteRow): readonly string[] => {
@@ -143,6 +164,20 @@ export const pasteKey = async <K extends object>(
   }
 };
 
+/** Whether a sign-in's copy would go where a key connect did not write is kept: the row's, or its account's. */
+const asksReplace = (suite: SuiteRow, action: Action): boolean => {
+  if (action.kind !== "sign-in" || suite.declared === undefined) {
+    return false;
+  }
+  const { account } = action.input;
+  return (
+    suite.declared.keptElsewhere ||
+    suite.accounts.some(
+      (row) => row.keptElsewhere === true && row.account === account
+    )
+  );
+};
+
 /**
  * Starts a sign-in from a declared row. Where a key connect did not write is kept where its copy
  * goes, a sign-in in iii's browser asks first and carries the person's yes with it; nothing starts
@@ -156,11 +191,7 @@ export const startReplacing = async (
   ask: AskReplace,
   start: (action: Action) => void
 ): Promise<void> => {
-  if (
-    suite.declared?.keptElsewhere !== true ||
-    action.kind !== "sign-in" ||
-    !here
-  ) {
+  if (action.kind !== "sign-in" || !asksReplace(suite, action) || !here) {
     start(action);
     return;
   }

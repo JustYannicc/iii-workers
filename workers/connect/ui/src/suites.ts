@@ -87,6 +87,11 @@ export interface AccountRow {
   readonly turnOn: readonly TurnOn[];
   /** The inputs its services ask of the person, and whether each is given. */
   readonly inputs: readonly InputRow[];
+  /**
+   * For a declared service: a key connect did not write is kept where this account's copy goes,
+   * so nothing uses its credential yet. Signing it in again, saying replace, writes it.
+   */
+  readonly keptElsewhere?: true;
 }
 
 /** One secret of the person's a service's requests may carry, for one account. */
@@ -511,6 +516,12 @@ export const suitesOf = (
       }
       if (first.declared !== undefined) {
         row.declared = declaredRowOf(first.declared);
+        const waiting = new Set(first.declared.kept_elsewhere_accounts);
+        row.accounts = row.accounts.map((account) =>
+          waiting.has(account.account)
+            ? { ...account, keptElsewhere: true as const }
+            : account
+        );
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
       const why = cannotStart.get(id);

@@ -52,8 +52,12 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look =>
   (row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" });
 
 /** Whether an account of the suite works now, as connect can vouch for it. */
+/** An account that works and whose credential is in use: not one whose copy waits on another key. */
+const inUse = (row: AccountRow): boolean =>
+  !row.needsPerson && row.keptElsewhere !== true;
+
 const works = (suite: SuiteRow): boolean =>
-  vouched(suite) && suite.accounts.some((row) => !row.needsPerson);
+  vouched(suite) && suite.accounts.some(inUse);
 
 /**
  * A suite's status: Connected while any account works, even when new sign-ins wait for an app;
@@ -64,10 +68,7 @@ export const suiteLook = (suite: SuiteRow): Look => {
     return { label: "Not connectable yet", status: "disconnected" };
   }
   // A failed check on a declared row still says Needs sign-in, below.
-  const declared = declaredLook(
-    suite,
-    suite.accounts.filter((row) => !row.needsPerson)
-  );
+  const declared = declaredLook(suite, suite.accounts.filter(inUse));
   if (declared !== undefined) {
     return declared;
   }
@@ -83,11 +84,31 @@ export const suiteLook = (suite: SuiteRow): Look => {
   return { status: "disconnected" };
 };
 
+/**
+ * Where an account's Reconnect is: on its row while it needs the person (a sign-in, or a key kept
+ * elsewhere to replace), else in its menu; nowhere while a web sign-in cannot start.
+ */
+export interface ReconnectPlace {
+  readonly onRow: boolean;
+  readonly inMenu: boolean;
+}
+
+export const reconnectPlace = (
+  suite: SuiteRow,
+  row: AccountRow
+): ReconnectPlace => {
+  const canStart = suite.cannotStart === undefined;
+  const wanted = row.needsPerson || row.keptElsewhere === true;
+  return { inMenu: !wanted && canStart, onRow: wanted && canStart };
+};
+
 /** Whether a suite needs the person: an app to give, or an account to sign in again. */
 export const needsAttention = (suite: SuiteRow): boolean =>
   suite.notYet === undefined &&
   (suite.needsApp !== undefined ||
-    suite.accounts.some((row) => row.needsPerson));
+    suite.accounts.some(
+      (row) => row.needsPerson || row.keptElsewhere === true
+    ));
 
 /** The page's tabs, each with the suites under it. */
 export type Tab = "all" | "attention" | "connected" | "available";

@@ -61,6 +61,16 @@ type Shown = NonNullable<
 >;
 type DeclaredShown = { -readonly [K in keyof Shown]: Shown[K] };
 
+/**
+ * Whether a key connect did not write is kept under a copy's name. A store that cannot say draws
+ * the row as it would be with nothing kept elsewhere: a paste or a sign-in is judged again when it
+ * is sent.
+ */
+const held = (key: string, name: string) =>
+  keptElsewhere(key, name).pipe(
+    Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
+  );
+
 /** How a declared service's row is drawn: never a worker's or a secret's name. */
 export const declaredRow = Effect.fn("connect.declaredRow")(
   function* declaredRow(
@@ -75,26 +85,28 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     }
     const readers =
       handover.readers.length === 0 ? ("none" as const) : ("owner" as const);
-    const names =
-      kind === "key" && perAccountCopy(handover)
-        ? (yield* accountsFor(service, handover)).map((record) => ({
-            key: deliveryKey(service.id, record.account, true),
-            name: nameFor(handover, record.account),
-          }))
-        : [{ key: service.id, name: handover.secret }];
-    // A store that cannot say draws the row as it would be with nothing kept elsewhere: a paste
-    // is judged again when it is sent.
-    let blocked = false;
-    for (const { key, name } of names) {
-      blocked ||= yield* keptElsewhere(key, name).pipe(
-        Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
-      );
+    const perAccount = perAccountCopy(handover);
+    // The row's one name, known before any account exists; a name per account has none.
+    const blocked = !perAccount && (yield* held(service.id, handover.secret));
+    // Each account whose copy waits on a key connect did not write: it is not in use yet.
+    const waiting: string[] = [];
+    if (kind === "key") {
+      for (const record of yield* accountsFor(service, handover)) {
+        const key = deliveryKey(service.id, record.account, perAccount);
+        const name = nameFor(handover, record.account);
+        if (perAccount ? yield* held(key, name) : blocked) {
+          waiting.push(record.account);
+        }
+      }
     }
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
     const row: DeclaredShown = { kind, owner, readers };
     if (blocked) {
       row.kept_elsewhere = true;
+    }
+    if (waiting.length > 0) {
+      row.kept_elsewhere_accounts = waiting;
     }
     if (Option.isSome(given)) {
       row.given_at = given.value;
