@@ -13,9 +13,12 @@ import type { IIIWorker } from "iii-effect";
 import { BalanceTriggers } from "./balance-triggers.ts";
 import { DestinationNotAllowed } from "./destination-error.ts";
 import { AllowedDestinations, checkTrafficOrigin } from "./destinations.ts";
+import { LIMITS_TIMING, limitsDoor } from "./limits-door.ts";
+import type { LimitsTiming } from "./limits-door.ts";
 import {
   DOOR_LIMITS,
   isModelRoute,
+  isReservedRoute,
   NOT_A_MODEL_ROUTE,
   NOT_A_WEBSOCKET,
   refuseSocket,
@@ -117,11 +120,12 @@ const drain = (door: Door, graceMs: number) =>
 
 /**
  * The front door; `shutdownGraceMs` is how long open connections get when it stops, `limits`
- * what it holds a caller to.
+ * what it holds a caller to, `timing` the pace of its own limits read (`GET /v1/iii/limits`).
  */
 export const frontDoorWith = (
   shutdownGraceMs: number,
-  limits: DoorLimits = DOOR_LIMITS
+  limits: DoorLimits = DOOR_LIMITS,
+  timing: LimitsTiming = LIMITS_TIMING
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* frontDoor() {
@@ -133,6 +137,7 @@ export const frontDoorWith = (
       const allowed = yield* AllowedDestinations;
       let target = targetOf(yield* settings.get, allowed);
       let door: Door | undefined;
+      const poolLimits = yield* limitsDoor(timing);
 
       // A turn's record must never hold up or break the relay: it is sent after the answer, and a
       // failure to record is logged, not passed on. A model turn brings the account's new limit
@@ -188,6 +193,13 @@ export const frontDoorWith = (
               requestTimeout: limits.requestMs,
             },
             (req, res) => {
+              // The gateway's own segment is answered here, before anything is relayed.
+              if (isReservedRoute(req.url)) {
+                const live =
+                  target instanceof DestinationNotAllowed ? undefined : target;
+                poolLimits.answer(req, res, live);
+                return;
+              }
               if (!isModelRoute(req.url)) {
                 res.writeHead(404, { "content-type": "application/json" });
                 res.end(NOT_A_MODEL_ROUTE);
@@ -226,7 +238,8 @@ export const frontDoorWith = (
             });
           });
           next.on("upgrade", (req, socket, head) => {
-            if (!isModelRoute(req.url)) {
+            // No upgrade under the gateway's own segment, and none of it reaches the proxy.
+            if (isReservedRoute(req.url) || !isModelRoute(req.url)) {
               refuseSocket(socket, "404 Not Found", NOT_A_MODEL_ROUTE);
               return;
             }
