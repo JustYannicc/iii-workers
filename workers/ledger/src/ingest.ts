@@ -85,9 +85,11 @@ export const retentionTime = Effect.gen(function* readDatabaseClock() {
   return row.millis;
 });
 
+type Observe = (millis: number) => undefined;
+
 // Lock the quarter first so queued writers do not hold up retention. Negative
 // keys cannot be quarters. Share the sweep lock through the read and commit.
-const lock = (bucket: number, closing: boolean) =>
+const lock = (bucket: number, closing: boolean, observe?: Observe) =>
   Effect.gen(function* lockQuarter() {
     const sql = yield* SqlClient.SqlClient;
     const now = yield* Clock.currentTimeMillis;
@@ -96,7 +98,9 @@ const lock = (bucket: number, closing: boolean) =>
     }
     yield* sql`SELECT pg_advisory_xact_lock(173045, ${bucket / quarter}::integer)`;
     yield* sql`SELECT pg_advisory_xact_lock_shared(173045, -1)`;
-    if (bucket < (yield* retentionTime) - 30 * day) {
+    const databaseNow = yield* retentionTime;
+    observe?.(databaseNow);
+    if (bucket < databaseNow - 30 * day) {
       return yield* new LedgerError({ reason: "expired" });
     }
   });
@@ -120,10 +124,10 @@ const price = (turn: Turn) =>
     };
   });
 
-const write = (value: Delivery) =>
+const write = (value: Delivery, observe?: Observe) =>
   Effect.gen(function* writeAttempt() {
     const { deliveryId, turn } = yield* validate(value);
-    yield* lock(turn.bucket, false);
+    yield* lock(turn.bucket, false, observe);
     const sql = yield* SqlClient.SqlClient;
     const body = JSON.stringify(turn);
     const [prior] = yield* sql<{
@@ -171,7 +175,7 @@ const compact = (rows: readonly Priced[]) => {
   return [...cells.values()];
 };
 
-const close = (input: Seal) =>
+const close = (input: Seal, observe?: Observe) =>
   Effect.gen(function* sealInterval() {
     const decoded = yield* decodeSeal(input).pipe(Effect.mapError(invalid));
     const { bucket } = decoded;
@@ -183,7 +187,7 @@ const close = (input: Seal) =>
       ),
       segments: decoded.segments ?? false,
     });
-    yield* lock(bucket, true);
+    yield* lock(bucket, true, observe);
     const sql = yield* SqlClient.SqlClient;
     const [prior] = yield* sql<{
       same: boolean;
@@ -216,11 +220,17 @@ const close = (input: Seal) =>
     return { duplicate: false };
   });
 
-export const record = (input: Delivery) =>
-  SqlClient.SqlClient.use((sql) => sql.withTransaction(write(input))).pipe(
-    restricted
-  );
-export const seal = (input: Seal) =>
-  SqlClient.SqlClient.use((sql) => sql.withTransaction(close(input))).pipe(
-    restricted
-  );
+// The database clock can advance while a writer waits for either lock.
+// Report that observation even if the transaction later rolls back.
+export const ingestion = (observe?: Observe) => ({
+  record: (input: Delivery) =>
+    SqlClient.SqlClient.use((sql) =>
+      sql.withTransaction(write(input, observe))
+    ).pipe(restricted),
+  seal: (input: Seal) =>
+    SqlClient.SqlClient.use((sql) =>
+      sql.withTransaction(close(input, observe))
+    ).pipe(restricted),
+});
+
+export const { record, seal } = ingestion();
