@@ -1,0 +1,126 @@
+import { nextBoundary } from "./calendar.ts";
+import { consistentScopes, observedInTime } from "./readings.ts";
+import type { Reading, RouteReading, WindowReading } from "./readings.ts";
+import { routeKey } from "./replay.ts";
+
+const freshness = 120_000;
+
+// A reset at the opening belongs to the next week. Test the last
+// millisecond before it without extending the age limit by a millisecond.
+export const freshAtClose = (provider: string, end: Reading, cutoff: number) =>
+  cutoff - end.at < freshness &&
+  end.routes.every(
+    (route) =>
+      route.provider !== provider ||
+      observedInTime(route, end.at, cutoff - 1, freshness - 1)
+  );
+
+// A later purchase fills a historical slot only when the template
+// describes its actual models, stream limits and quota windows.
+export const planSignature = (routes: readonly RouteReading[]) =>
+  JSON.stringify(
+    routes
+      .map((route) =>
+        JSON.stringify([
+          route.model,
+          route.billing,
+          route.maxStreams,
+          route.windows
+            .map((w) =>
+              JSON.stringify([
+                w.shared ? w.bucket : null,
+                w.kind,
+                w.unit,
+                w.limit,
+                w.cadence,
+                w.cadence === "fixed" ? w.periodMs : null,
+                w.timeZone,
+              ])
+            )
+            .toSorted(),
+        ])
+      )
+      .toSorted()
+  );
+
+// Only the reset schedule crosses the cutoff. Opening balances can
+// change in just one unit and need not form a replayable historical load.
+const resetAtOpening = (window: WindowReading, at: number) => {
+  const { resetAt, periodMs, cadence, timeZone } = window;
+  if (resetAt === null || periodMs === null || periodMs <= 0 || !cadence) {
+    return null;
+  }
+  if (resetAt > at) {
+    return resetAt;
+  }
+  if (cadence === "fixed") {
+    const cycles = 1 + Math.floor((at - resetAt) / periodMs);
+    return resetAt + cycles * periodMs;
+  }
+  return nextBoundary(resetAt, cadence, timeZone);
+};
+
+// A new account can supply a historical slot only when the configured
+// template was present at the close and carries the same plan today.
+export const compatibleInventory = (
+  provider: string,
+  closing: Reading,
+  opening: Reading | undefined,
+  inventoryNow: Reading,
+  reference: string | undefined
+) => {
+  const inventory = (row: Reading) =>
+    Map.groupBy(
+      row.routes.filter((route) => route.provider === provider),
+      (route) => route.account
+    );
+  const prior = inventory(closing);
+  const template = reference === undefined ? undefined : prior.get(reference);
+  for (const [account, routes] of inventory(inventoryNow)) {
+    const expected = prior.get(account) ?? template;
+    if (!expected || planSignature(routes) !== planSignature(expected)) {
+      return false;
+    }
+  }
+  if (!opening || opening.at - closing.at >= freshness) {
+    return true;
+  }
+  const routes = opening.routes.filter((r) => r.provider === provider);
+  if (
+    opening.unavailable === true ||
+    !routes.length ||
+    !consistentScopes(routes)
+  ) {
+    return false;
+  }
+  const openingAccounts = inventory(opening);
+  return routes.every((route) => {
+    if (
+      !route.connected ||
+      route.unavailable === true ||
+      !observedInTime(route, opening.at, opening.at, freshness)
+    ) {
+      return false;
+    }
+    if (!prior.has(route.account)) {
+      return (
+        template !== undefined &&
+        planSignature(openingAccounts.get(route.account) ?? []) ===
+          planSignature(template)
+      );
+    }
+    const key = routeKey(route);
+    const before = prior.get(route.account)?.find((r) => routeKey(r) === key);
+    return (
+      before !== undefined &&
+      route.windows.every((window) => {
+        const last = before.windows.find((w) => w.bucket === window.bucket);
+        return (
+          last !== undefined &&
+          window.resetAt !== null &&
+          resetAtOpening(last, opening.at) === window.resetAt
+        );
+      })
+    );
+  });
+};

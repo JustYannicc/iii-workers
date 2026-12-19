@@ -2,11 +2,16 @@ import { Schema } from "effect";
 
 import { aggregateHistory } from "./history.ts";
 import type { EnrollmentTimeline, OperationalBucket } from "./history.ts";
+import {
+  compatibleInventory,
+  freshAtClose,
+  planSignature,
+} from "./planning-cutoff.ts";
 import type { PolicyValues } from "./policy.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
 import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
 import { replayPosition } from "./reading-order.ts";
-import type { Reading, RouteReading } from "./readings.ts";
+import type { Reading } from "./readings.ts";
 import { makeCoincidentReplay } from "./replay.ts";
 import { ProjectInput } from "./report.ts";
 
@@ -55,33 +60,7 @@ export const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
   return total;
 };
 
-// A later purchase fills a historical slot only when the template
-// describes its actual models, stream limits and quota windows.
-export const planSignature = (routes: readonly RouteReading[]) =>
-  JSON.stringify(
-    routes
-      .map((route) =>
-        JSON.stringify([
-          route.model,
-          route.billing,
-          route.maxStreams,
-          route.windows
-            .map((w) =>
-              JSON.stringify([
-                w.shared ? w.bucket : null,
-                w.kind,
-                w.unit,
-                w.limit,
-                w.cadence,
-                w.cadence === "fixed" ? w.periodMs : null,
-                w.timeZone,
-              ])
-            )
-            .toSorted(),
-        ])
-      )
-      .toSorted()
-  );
+export { planSignature } from "./planning-cutoff.ts";
 
 const comparableInventory = (
   samples: readonly Reading[],
@@ -150,6 +129,8 @@ export const buildPlan = (evidence: Evidence, additions: readonly number[]) => {
     operations: counters,
     readings: history,
   });
+  const cutoff = aggregate.currentWeek.from;
+  const opening = history.find((row) => row.at >= cutoff);
   const checks = new Map<string, ProjectionReplay>();
   const providers = aggregate.providers.map((provider) => {
     const start = aggregate.periods.at(-provider.periods.length)?.from;
@@ -171,11 +152,9 @@ export const buildPlan = (evidence: Evidence, additions: readonly number[]) => {
     }
     // The boundary sample supplies today's inventory. It cannot contribute
     // work or a new route to a completed week.
-    const samples = history.filter(
-      (row) => row.at >= start && row.at < aggregate.currentWeek.from
-    );
+    const samples = history.filter((row) => row.at >= start && row.at < cutoff);
     const end = samples.at(-1);
-    if (!end || aggregate.currentWeek.from - end.at >= 120_000) {
+    if (!end || !freshAtClose(provider.provider, end, cutoff)) {
       return withheld;
     }
     const reference = policy.prices.find(
@@ -190,7 +169,10 @@ export const buildPlan = (evidence: Evidence, additions: readonly number[]) => {
         r.connected
     );
     const template = eligible ? reference : undefined;
-    if (!comparableInventory(samples, last, provider.provider, template)) {
+    if (
+      !compatibleInventory(provider.provider, end, opening, last, template) ||
+      !comparableInventory(samples, last, provider.provider, template)
+    ) {
       return withheld;
     }
     const replay = makeCoincidentReplay(

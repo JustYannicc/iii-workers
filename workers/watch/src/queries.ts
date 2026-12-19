@@ -6,26 +6,22 @@ import { SqlClient } from "effect/sql";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { operations } from "ledger/queries";
 
-import { nextBoundary } from "./calendar.ts";
 import { readings } from "./collector.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { aggregateHistory } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { openIncidents } from "./incidents.ts";
-import { planSignature } from "./planning.ts";
+import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { readPolicy } from "./policy.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
 import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
-import { consistentScopes, observedInTime } from "./readings.ts";
-import type { Reading, WindowReading } from "./readings.ts";
-import { makeReplay, routeKey } from "./replay.ts";
+import { makeReplay } from "./replay.ts";
 import { ProjectInput } from "./report.ts";
 import type { Status } from "./report.ts";
 import { forecast } from "./runway.ts";
 
 const quarter = 900_000;
 const day = 86_400_000;
-const freshness = 120_000;
 
 const snapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
   Effect.gen(function* consistentRead() {
@@ -114,88 +110,6 @@ const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
   return total;
 };
 
-// Only the reset schedule crosses the cutoff. Opening balances can
-// change in just one unit and need not form a replayable historical load.
-const resetAtOpening = (window: WindowReading, at: number) => {
-  const { resetAt, periodMs, cadence, timeZone } = window;
-  if (resetAt === null || periodMs === null || periodMs <= 0 || !cadence) {
-    return null;
-  }
-  if (resetAt > at) {
-    return resetAt;
-  }
-  if (cadence === "fixed") {
-    const cycles = 1 + Math.floor((at - resetAt) / periodMs);
-    return resetAt + cycles * periodMs;
-  }
-  return nextBoundary(resetAt, cadence, timeZone);
-};
-
-// A new account can supply a historical slot only when the configured
-// template was present at the close and carries the same plan today.
-const compatibleInventory = (
-  provider: string,
-  closing: Reading,
-  opening: Reading | undefined,
-  inventoryNow: Reading,
-  reference: string | undefined
-) => {
-  const inventory = (row: Reading) =>
-    Map.groupBy(
-      row.routes.filter((route) => route.provider === provider),
-      (route) => route.account
-    );
-  const prior = inventory(closing);
-  const template = reference === undefined ? undefined : prior.get(reference);
-  for (const [account, routes] of inventory(inventoryNow)) {
-    const expected = prior.get(account) ?? template;
-    if (!expected || planSignature(routes) !== planSignature(expected)) {
-      return false;
-    }
-  }
-  if (!opening || opening.at - closing.at >= freshness) {
-    return true;
-  }
-  const routes = opening.routes.filter((r) => r.provider === provider);
-  if (
-    opening.unavailable === true ||
-    !routes.length ||
-    !consistentScopes(routes)
-  ) {
-    return false;
-  }
-  const openingAccounts = inventory(opening);
-  return routes.every((route) => {
-    if (
-      !route.connected ||
-      route.unavailable === true ||
-      !observedInTime(route, opening.at, opening.at, freshness)
-    ) {
-      return false;
-    }
-    if (!prior.has(route.account)) {
-      return (
-        template !== undefined &&
-        planSignature(openingAccounts.get(route.account) ?? []) ===
-          planSignature(template)
-      );
-    }
-    const key = routeKey(route);
-    const before = prior.get(route.account)?.find((r) => routeKey(r) === key);
-    return (
-      before !== undefined &&
-      route.windows.every((window) => {
-        const last = before.windows.find((w) => w.bucket === window.bucket);
-        return (
-          last !== undefined &&
-          window.resetAt !== null &&
-          resetAtOpening(last, opening.at) === window.resetAt
-        );
-      })
-    );
-  });
-};
-
 export const plan = (input: ProjectInput) =>
   Effect.gen(function* buildProjection() {
     const { teamSizes } =
@@ -238,12 +152,7 @@ export const plan = (input: ProjectInput) =>
         prior.unknownLimit ||
         prior.resetsAmbiguous ||
         prior.periods.some((period) => !period.complete) ||
-        cutoff - end.at >= freshness ||
-        end.routes.some(
-          (route) =>
-            route.provider === current.provider &&
-            !observedInTime(route, end.at, cutoff - 1, freshness - 1)
-        )
+        !freshAtClose(current.provider, end, cutoff)
       ) {
         return { ...current, periods: [], unknownLimit: true };
       }
