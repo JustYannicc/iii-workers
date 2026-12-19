@@ -111,14 +111,15 @@ export const HELD = [
 
 /** A world to work in. `calls` records what reached each stand-in. */
 export const makeWorld = async (test: TestContext, world: World = {}) => {
+  /** What each session's guard was told: may this job reach private addresses. */
+  const guards: boolean[] = [];
   const calls = {
     announced: [] as JobEvent[],
     copies: [] as string[],
     events: [] as WideEvent[],
+    guards,
     programs: [] as string[],
     sessions: 0,
-    /** What each session's guard was told: may this job reach private addresses. */
-    guards: [] as boolean[],
   };
   const stored =
     world.stored === undefined ? new Map<string, Buffer>() : world.stored;
