@@ -392,7 +392,7 @@ export const observedReplay = (
 
 // Historical demand cannot be assigned to a retired model or to a former
 // plan with a different ceiling. Calendar lengths may change across resets.
-const routeKey = (route: RouteReading) =>
+export const routeKey = (route: RouteReading) =>
   JSON.stringify([
     route.account,
     route.model,

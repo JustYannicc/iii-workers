@@ -108,3 +108,21 @@ JS
 ```
 
 The columns show headcount, provider, data quality, required accounts and total projected monthly cost across providers in USD. Run `pnpm --filter watch test tests/planning-growth.test.ts` for the regression checks.
+
+### Compare a forecast with the following week
+
+Use the offline example below to check the peak shortfall predicted at current enrollment. Supply two to four complete local weeks and the policy known before the next week starts. The forecast excludes readings and membership changes at the cutoff. Its comparison uses only the next complete local week, with that earlier reserve and calendar. It returns aggregate exposure and shortfalls in the original quota unit. Simulated teams stay separate.
+
+```sh
+pnpm exec node --input-type=module <<'JS'
+import { predictWeek } from "./workers/watch/src/calibration.ts";
+import { past, actual, snapshot } from "./workers/watch/tests/calibration-data.ts";
+
+const trial = predictWeek(past, "alpha", past.now, snapshot);
+console.log(trial?.compare(actual));
+JS
+```
+
+The synthetic example predicts a five-token peak shortfall and observes fifteen. Each phase needs an observation at every minute boundary, complete enrollment and sealed quarter-hour totals. Matching accounts must have equivalent independent quotas in one unit. A missing observation, conflicting inventory, ambiguous reset or unattributable opening debit can leave the forecast or comparison undefined. Shared quotas and metered spend are outside this comparison.
+
+Set `capturedAt` to the Unix millisecond timestamp when the entire policy was recorded, strictly before the cutoff. The selected catalog price must be dated no later than that snapshot. For the forecast, use only the policy, readings, enrollment history and sealed totals available before the cutoff. Use the following week’s observations only for comparison. The caller must verify when each record was available. This in-memory calculation checks event times but cannot detect late arrivals, backfills or later corrections. It adds nothing to worker reports.

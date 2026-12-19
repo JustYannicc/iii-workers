@@ -20,7 +20,7 @@ export interface Evidence {
 
 // Match the collector's timestamp key. Conflicting copies are not a
 // trustworthy measurement and must never become a purchase estimate.
-const orderedReadings = (input: readonly Reading[]) => {
+export const orderedReadings = (input: readonly Reading[]) => {
   const history: Reading[] = [];
   let conflict = false;
   for (const row of input.toSorted((a, b) => a.at - b.at)) {
@@ -47,7 +47,7 @@ const orderedReadings = (input: readonly Reading[]) => {
   return { history, conflict };
 };
 
-const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
+export const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
   let total = 0;
   for (const row of roster.intervals) {
     if (row.from <= at && (row.to === null || row.to > at)) {
@@ -59,7 +59,7 @@ const enrolledAt = (roster: EnrollmentTimeline) => (at: number) => {
 
 // A later purchase fills a historical slot only when the template
 // describes its actual models, stream limits and quota windows.
-const planSignature = (routes: readonly RouteReading[]) =>
+export const planSignature = (routes: readonly RouteReading[]) =>
   JSON.stringify(
     routes
       .map((route) =>
