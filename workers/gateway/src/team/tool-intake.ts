@@ -63,8 +63,16 @@ export const toolIntake =
     watch: ClaimWatch<R>,
     deadlineMs = UPSTREAM_TIMEOUT_MS
   ): ToolAcceptor =>
-  async (key, payload, signal) => {
-    signal.throwIfAborted();
+  async (key, payload, signal, until) => {
+    // Check the request clock at each handoff even when its timer is delayed.
+    // The claim still settles on its own deadline once consumption starts.
+    const checkUpload = () => {
+      signal.throwIfAborted();
+      if (until !== undefined && performance.now() >= until) {
+        throw new AccessVerificationError("unavailable");
+      }
+    };
+    checkUpload();
     const reservation = watch.hold();
     let ended = false;
     const end = (lost: boolean) => {
@@ -88,7 +96,11 @@ export const toolIntake =
       expired.reject(new AccessVerificationError("unavailable"));
     };
     deadline.addEventListener("abort", expire, { once: true });
+    let requested = false;
     try {
+      // A pause while acquiring the hold can use the last of the budget.
+      checkUpload();
+      requested = true;
       principal = await Promise.race([
         access.consumeTools(key, deadline),
         expired.promise,
@@ -104,7 +116,7 @@ export const toolIntake =
         isAccessDenied(error) ||
         isAccessForbidden(error) ||
         isAccessRateLimited(error);
-      end(!refused);
+      end(requested && !refused);
       throw error;
     } finally {
       deadline.removeEventListener("abort", expire);
@@ -117,7 +129,7 @@ export const toolIntake =
     };
     signal.addEventListener("abort", abort, { once: true });
     try {
-      signal.throwIfAborted();
+      checkUpload();
       const accepted = await count(
         reservation,
         caller,
@@ -127,7 +139,7 @@ export const toolIntake =
         directoryHistory
       );
       // A verified batch the collector would not take is a claim it lost.
-      signal.throwIfAborted();
+      checkUpload();
       end(!accepted);
       return accepted;
     } catch (error) {
@@ -149,7 +161,7 @@ export const productionToolIntake =
       signal: AbortSignal
     ) => Promise<boolean>
   ): ToolAcceptor =>
-  async (key, payload, signal) => {
+  async (key, payload, signal, until) => {
     const hold = await Effect.runPromise(privateSql(tools.prepare()), {
       signal,
     });
@@ -158,5 +170,5 @@ export const productionToolIntake =
       async (reservation, caller, body, abort, revision, history) =>
         await run(reservation.accept(caller, body, revision, history), abort),
       { hold }
-    )(key, payload, signal);
+    )(key, payload, signal, until);
   };

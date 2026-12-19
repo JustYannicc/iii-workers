@@ -12,7 +12,7 @@ import { DOOR_LIMITS, refuseSocket } from "../model-routes.ts";
 import { isWebSocketHandshake } from "../relay-upgrade.ts";
 import { framingOf } from "../upstream-request.ts";
 import { responsesEndings } from "./answer.ts";
-import { inferenceKey } from "./identity.ts";
+import { inferenceKey, toolUpload } from "./identity.ts";
 import { bodyLimit, operation, parseInference, readBody } from "./request.ts";
 import type { Inference } from "./request.ts";
 
@@ -431,13 +431,16 @@ export const teamDoor = (options: DoorOptions) => {
       connectionsCheckingInterval: DOOR_LIMITS.checkEveryMs,
     },
     (req, res) => {
+      const upload = toolUpload(req, res);
       res.on("error", () => {
         if (!res.writableFinished) {
           res.destroy();
         }
       });
       handle(options, req, res).catch(() => {
-        reject(res, unavailable);
+        if (!upload || upload.active()) {
+          reject(res, unavailable);
+        }
       });
     }
   );
