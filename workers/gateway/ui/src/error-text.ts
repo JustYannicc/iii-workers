@@ -12,6 +12,7 @@ const ErrorEnvelope = Schema.Union([
     error: Schema.optionalKey(Schema.Unknown),
     failure: Schema.optionalKey(Schema.Unknown),
     instance: Schema.optionalKey(Schema.Unknown),
+    redacted: Schema.optionalKey(Schema.Boolean),
     reason: Schema.optionalKey(Schema.Unknown),
     _tag: Schema.optionalKey(Schema.Unknown),
   }),
@@ -22,9 +23,24 @@ const parseEnvelope = Schema.decodeUnknownOption(
 );
 const isString = Schema.is(Schema.String);
 
+const wordsForTag = (tag: string): string => {
+  const words = tag
+    .replaceAll(/(?<lower>[a-z])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 const messageIn = (envelope: typeof ErrorEnvelope.Type): string | null => {
   if (isString(envelope)) {
     return envelope;
+  }
+  if (envelope.redacted === true) {
+    const failure = decodeEnvelope(envelope.failure);
+    return Option.isSome(failure) &&
+      !isString(failure.value) &&
+      isString(failure.value._tag)
+      ? wordsForTag(failure.value._tag)
+      : "The request failed.";
   }
   for (const inner of [envelope.message, envelope.error, envelope.failure]) {
     const nested = decodeEnvelope(inner);
@@ -40,10 +56,7 @@ const messageIn = (envelope: typeof ErrorEnvelope.Type): string | null => {
     return isString(instance) ? `${instance}: ${reason}` : reason;
   }
   if (isString(tag)) {
-    const words = tag
-      .replaceAll(/(?<lower>[a-z])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
-      .toLowerCase();
-    return words.charAt(0).toUpperCase() + words.slice(1);
+    return wordsForTag(tag);
   }
   return null;
 };

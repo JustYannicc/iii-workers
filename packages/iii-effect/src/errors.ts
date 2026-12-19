@@ -75,8 +75,8 @@ export interface FailureIdentity {
 
 export const FailureIdentitySourceSchema = Schema.Struct({
   _tag: Schema.optionalKey(Schema.String),
-  code: Schema.optionalKey(Schema.String),
-  name: Schema.optionalKey(Schema.String),
+  code: Schema.optionalKey(Schema.Unknown),
+  name: Schema.optionalKey(Schema.Unknown),
 });
 export type FailureIdentitySource = typeof FailureIdentitySourceSchema.Type;
 

@@ -196,7 +196,12 @@ const readable = (error: Error): string => {
     const fields = Object.fromEntries(
       Object.entries(failureFields).filter(([key]) => key !== "_tag")
     );
-    return `${origin} failed with ${fieldText(field(failure, "_tag"))} ${JSON.stringify(fields)}`;
+    const redacted = field(body, "redacted") === true;
+    const failureCode = field(body, "code");
+    const codeText = Schema.is(Schema.String)(failureCode)
+      ? failureCode
+      : "unknown";
+    return `${origin} failed${redacted ? ` (${codeText})` : ""} with ${fieldText(field(failure, "_tag"))} ${JSON.stringify(fields)}`;
   } catch {
     return `${code}: ${message}`;
   }

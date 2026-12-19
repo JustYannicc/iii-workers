@@ -1,5 +1,5 @@
-// Full declared failures stay in this process and can be read once by the exact invocation that
-// called the failing function. Nothing here is durable or sent to a logger.
+// Full declared failures stay in this process and can be read once by the matching caller of the
+// failing function. Nothing here is durable or sent to a logger.
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -17,7 +17,7 @@ import type { CallMetadata } from "./failure-identifiers.ts";
 import { CurrentInvocation } from "./service.ts";
 import type { Invocation } from "./service.ts";
 
-/** Detail references expire after one minute and are consumed by their first fetch attempt. */
+/** Detail references expire after one minute and are consumed by the matching caller's fetch. */
 export const FAILURE_DETAIL_TTL_MS = 60_000;
 
 /** A worker holds at most this many failures at once. */
@@ -26,7 +26,7 @@ export const FAILURE_DETAIL_MAX_ENTRIES = 256;
 /** A worker holds at most this many serialized bytes of detail entries at once. */
 export const FAILURE_DETAIL_MAX_BYTES = 1_048_576;
 
-/** A caller's identity, taken from the engine's invocation stamp. */
+/** The invocation's caller identity; only the worker name is stamped by the engine. */
 export interface FailureCaller {
   readonly worker: string;
   readonly function: string;
@@ -80,7 +80,7 @@ const callerOf = (
   };
 };
 
-/** The original caller identity recorded by the engine for the failed invocation. */
+/** The original caller identity recorded on the failed invocation. */
 export const failureCallerOf = (
   invocation: Invocation | undefined
 ): FailureCaller | undefined =>
@@ -102,7 +102,7 @@ const sameCaller = (left: FailureCaller, right: FailureCaller): boolean =>
 interface Entry {
   readonly bytes: number;
   readonly expiresAt: bigint;
-  readonly failure: Schema.Json | undefined;
+  readonly failure: Schema.Json;
   readonly caller: FailureCaller;
 }
 
@@ -160,12 +160,14 @@ export const makeFailureDetailStore = (): Effect.Effect<FailureDetailStore> =>
         return undefined;
       }
       const fullBytes = Buffer.byteLength(full);
-      const kept = fullBytes <= FAILURE_DETAIL_MAX_BYTES ? failure : undefined;
+      if (fullBytes > FAILURE_DETAIL_MAX_BYTES) {
+        return undefined;
+      }
       const expiresAt = now + BigInt(FAILURE_DETAIL_TTL_MS) * 1_000_000n;
       const encoded = JSON.stringify({
         caller,
         expiresAt: expiresAt.toString(),
-        failure: kept,
+        failure,
         reference,
       });
       if (encoded === undefined) {
@@ -193,7 +195,7 @@ export const makeFailureDetailStore = (): Effect.Effect<FailureDetailStore> =>
         bytes: entryBytes,
         caller,
         expiresAt,
-        failure: kept,
+        failure,
       });
       bytes += entryBytes;
       return reference;
@@ -208,15 +210,15 @@ export const makeFailureDetailStore = (): Effect.Effect<FailureDetailStore> =>
       if (entry === undefined) {
         return undefined;
       }
-      // A lookup is one-shot, even when it is expired or the binding is wrong.
-      remove(reference);
-      if (
-        entry.expiresAt <= now ||
-        caller === undefined ||
-        !sameCaller(entry.caller, caller)
-      ) {
+      if (entry.expiresAt <= now) {
+        remove(reference);
         return undefined;
       }
+      // A wrong caller learns nothing and cannot consume the rightful caller's reference.
+      if (caller === undefined || !sameCaller(entry.caller, caller)) {
+        return undefined;
+      }
+      remove(reference);
       return entry.failure;
     };
 

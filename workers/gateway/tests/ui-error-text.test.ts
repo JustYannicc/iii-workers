@@ -37,3 +37,22 @@ test("a failed read shows the SDK envelope's message, short, never the raw JSON"
   const long = errorText(`{"message":"${"x".repeat(400)}"}`);
   assert.ok(long !== null && long.length === 160 && long.endsWith("…"));
 });
+
+test("a redacted failure shows its tag, never a withheld message or field", () => {
+  const sentinel = "SENTINEL-PRIVATE-9483";
+  const text = errorText(
+    JSON.stringify({
+      "iii-effect": 1,
+      code: "PrivateAnswer",
+      failure: {
+        _tag: "PrivateAnswer",
+        account_id: sentinel,
+        message: sentinel,
+      },
+      origin: "gateway::private-read",
+      redacted: true,
+    })
+  );
+  assert.equal(text, "Private answer");
+  assert.doesNotMatch(text ?? "", new RegExp(sentinel, "u"));
+});

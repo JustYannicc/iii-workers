@@ -6,7 +6,6 @@ import * as SchemaAST from "effect/SchemaAST";
 import type { AnySpec } from "./contract.ts";
 import { isSafeFailureCode, isSafeFailureId } from "./failure-identifiers.ts";
 
-const REDACTED = "[redacted]";
 const PUBLIC_IN_REDACTED_FAILURE = "iii-effect:public-in-redacted-failure";
 const OMIT = Symbol("omit redacted failure field");
 type RedactedField = Schema.Json | typeof OMIT;
@@ -84,17 +83,26 @@ type RedactValue = (
   key?: string
 ) => RedactedField;
 
-const safeCallFailedCode = (
-  key: string,
-  record: JsonRecord,
-  value: Schema.Json
-): boolean =>
-  key === "code" && record._tag === "CallFailed" && isSafeFailureCode(value);
+const hasLiteralTag = (input: SchemaAST.AST, expected: string): boolean => {
+  const ast = typeAst(input);
+  if (!SchemaAST.isObjects(ast)) {
+    return false;
+  }
+  const tag = ast.propertySignatures.find(
+    (property) => property.name === "_tag"
+  );
+  if (tag === undefined) {
+    return false;
+  }
+  const tagType = typeAst(tag.type);
+  return SchemaAST.isLiteral(tagType) && tagType.literal === expected;
+};
 
 const redactObject = (
   ast: SchemaAST.Objects,
   value: JsonRecord,
-  redact: RedactValue
+  redact: RedactValue,
+  callFailedRoot: boolean
 ): RedactedField => {
   const safe: JsonRecord = {};
   for (const property of ast.propertySignatures) {
@@ -116,7 +124,11 @@ const redactObject = (
       safe[property.name] = childValue;
       continue;
     }
-    if (safeCallFailedCode(property.name, value, childValue)) {
+    if (
+      callFailedRoot &&
+      property.name === "code" &&
+      isSafeFailureCode(childValue)
+    ) {
       safe[property.name] = childValue;
       continue;
     }
@@ -136,7 +148,12 @@ const redactValue = (
   const selected = branchForTag(input, value) ?? input;
   const ast = typeAst(selected);
   if (SchemaAST.isObjects(ast) && isJsonRecord(value)) {
-    return redactObject(ast, value, redactValue);
+    return redactObject(
+      ast,
+      value,
+      redactValue,
+      key === undefined && hasLiteralTag(ast, "CallFailed")
+    );
   }
   if (literalSchema(ast)) {
     return literalValue(ast, value) ? value : OMIT;
@@ -159,84 +176,6 @@ const redactValue = (
     return value;
   }
   return OMIT;
-};
-
-const literalPlaceholder = (input: SchemaAST.AST): RedactedField => {
-  const values = [input];
-  const ast = typeAst(input);
-  if (SchemaAST.isUnion(ast)) {
-    values.unshift(...ast.types);
-  }
-  for (const each of values) {
-    const candidate = typeAst(each);
-    if (SchemaAST.isLiteral(candidate)) {
-      return (
-        Option.getOrUndefined(
-          Schema.decodeUnknownOption(Schema.Json)(candidate.literal)
-        ) ?? OMIT
-      );
-    }
-  }
-  return OMIT;
-};
-
-const placeholder = (input: SchemaAST.AST, key: string): RedactedField => {
-  const ast = typeAst(input);
-  if (literalSchema(ast)) {
-    return literalPlaceholder(ast);
-  }
-  if (ast._tag === "Number") {
-    return 0;
-  }
-  if (ast._tag === "Boolean") {
-    return false;
-  }
-  if (ast._tag === "String") {
-    return REDACTED;
-  }
-  if (SchemaAST.isObjects(ast)) {
-    return fillRedactedFailure(ast, {});
-  }
-  if (SchemaAST.isArrays(ast)) {
-    return [];
-  }
-  return key === "_tag" ? OMIT : null;
-};
-
-/** Adds placeholders for required fields omitted by the redaction walk. */
-export const fillRedactedFailure = (
-  input: SchemaAST.AST,
-  value: RedactedField
-): RedactedField => {
-  if (value === OMIT) {
-    return OMIT;
-  }
-  const ast = typeAst(branchForTag(input, value) ?? input);
-  if (!SchemaAST.isObjects(ast)) {
-    return value;
-  }
-  const raw = isJsonRecord(value) ? value : {};
-  const filled: JsonRecord = {};
-  for (const property of ast.propertySignatures) {
-    if (!Schema.is(Schema.String)(property.name)) {
-      continue;
-    }
-    const { name: key } = property;
-    const hasValue = Object.hasOwn(raw, key);
-    if (!hasValue && SchemaAST.isOptional(property.type)) {
-      continue;
-    }
-    const existing = raw[key];
-    const supplied =
-      hasValue && existing !== undefined
-        ? existing
-        : placeholder(property.type, key);
-    const child = fillRedactedFailure(property.type, supplied);
-    if (child !== OMIT) {
-      filled[key] = child;
-    }
-  }
-  return filled;
 };
 
 /** Removes fields outside the approved classes before the envelope is serialized. */
@@ -263,4 +202,56 @@ export const redactedFailureFields = (
   const tag = isSafeFailureCode(parsedTag) ? parsedTag : "Failure";
   record._tag = tag;
   return record;
+};
+
+/** Whether every required encoded object field survived the redaction walk. */
+export const hasRequiredRedactedFields = (
+  input: SchemaAST.AST,
+  value: Schema.Json
+): boolean => {
+  const check = (schema: SchemaAST.AST, encoded: Schema.Json): boolean => {
+    let ast = typeAst(SchemaAST.toEncoded(schema));
+    if (SchemaAST.isUnion(ast)) {
+      const branch = branchForTag(ast, encoded);
+      if (branch === undefined) {
+        return !ast.types.some((member) =>
+          SchemaAST.isObjects(typeAst(SchemaAST.toEncoded(member)))
+        );
+      }
+      ast = typeAst(SchemaAST.toEncoded(branch));
+    }
+    if (!SchemaAST.isObjects(ast)) {
+      return true;
+    }
+    if (!isJsonRecord(encoded)) {
+      return false;
+    }
+    for (const property of ast.propertySignatures) {
+      if (!Schema.is(Schema.String)(property.name)) {
+        continue;
+      }
+      const hasValue = Object.hasOwn(encoded, property.name);
+      const encodedType = SchemaAST.toEncoded(property.type);
+      const optional =
+        SchemaAST.isOptional(property.type) &&
+        SchemaAST.isOptional(encodedType);
+      if (!hasValue) {
+        if (optional) {
+          continue;
+        }
+        return false;
+      }
+      const field = encoded[property.name];
+      if (field === undefined || !check(property.type, field)) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  try {
+    return check(input, value);
+  } catch {
+    return false;
+  }
 };

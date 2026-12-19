@@ -1,5 +1,6 @@
 import * as Cause from "effect/Cause";
 // Calls and observers as Effects, typed by the callee's contract.
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -9,13 +10,7 @@ import * as Stream from "effect/Stream";
 
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { failureDetail } from "./failure-detail-contract.ts";
-import {
-  FAILURE_DETAIL_TIMEOUT_MS,
-  HARNESS_SESSION_METADATA_KEY,
-  harnessSessionOf,
-  recordMetadata,
-} from "./failure-identifiers.ts";
-import type { CallMetadata } from "./failure-identifiers.ts";
+import * as FailureIdentifiers from "./failure-identifiers.ts";
 import { CallFailed } from "./failures.ts";
 import type { ObserveFailed } from "./failures.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
@@ -26,11 +21,15 @@ export interface CallOptions {
   /** How long to wait for the result; the engine's default when absent. */
   readonly timeout?: Duration.Input;
   /** Any JSON, handed to the callee beside the payload. */
-  readonly metadata?: CallMetadata;
+  readonly metadata?: FailureIdentifiers.CallMetadata;
   /** The namespace to route to; this worker's own when absent. */
   readonly namespace?: string;
   /** `remote` always goes through the engine, even for a function this worker hosts. */
   readonly dispatch?: "auto" | "remote";
+}
+
+interface CallDeadline {
+  value: bigint | undefined;
 }
 
 /**
@@ -40,20 +39,18 @@ export interface CallOptions {
 const handOver = <I, O, E>(
   spec: FunctionSpec<I, O, E>,
   input: I,
-  options: CallOptions
+  options: CallOptions,
+  deadline: CallDeadline
 ) =>
   Effect.gen(function* encodeAndHandOver() {
+    const startedAt = yield* Clock.monotonicTimeNanos;
+    deadline.value = deadlineFrom(startedAt, options);
     const worker = yield* IIIWorker;
-    const invocation = yield* CurrentInvocation;
-    const parentMetadata = Option.getOrUndefined(
-      Schema.decodeUnknownOption(Schema.Json)(invocation?.metadata)
-    );
-    const inherited = withHarnessSession(options.metadata, parentMetadata);
     const payload = yield* encodeInput(spec, input);
     return worker.invoke({
       dispatch: options.dispatch,
       functionId: spec.id,
-      metadata: inherited.metadata,
+      metadata: options.metadata,
       namespace: options.namespace,
       payload,
       timeout:
@@ -63,40 +60,37 @@ const handOver = <I, O, E>(
     });
   });
 
-/** Forward only the harness session stamp so nested calls can bind their failure details. */
-const withHarnessSession = (metadata: CallMetadata, parent: CallMetadata) => {
-  const parentRecord = recordMetadata(parent);
-  const hasParentMarker =
-    parentRecord !== undefined &&
-    Object.hasOwn(parentRecord, HARNESS_SESSION_METADATA_KEY);
-  const inherited = harnessSessionOf(parent);
-  if (hasParentMarker && inherited === undefined) {
-    return { canResolveDetails: false, metadata };
-  }
-  if (inherited === undefined) {
-    return { canResolveDetails: true, metadata };
-  }
-  if (metadata === undefined) {
-    return {
-      canResolveDetails: true,
-      metadata: { [HARNESS_SESSION_METADATA_KEY]: inherited },
-    };
-  }
-  const record = recordMetadata(metadata);
-  if (record === undefined) {
-    return { canResolveDetails: false, metadata };
-  }
-  return {
-    canResolveDetails: true,
-    metadata: { ...record, [HARNESS_SESSION_METADATA_KEY]: inherited },
-  };
+const deadlineFrom = (startedAt: bigint, options: CallOptions) => {
+  const timeout =
+    options.timeout === undefined
+      ? undefined
+      : Duration.fromInputUnsafe(options.timeout);
+  const effectiveTimeout = timeout ?? Duration.seconds(30);
+  return Option.getOrUndefined(
+    Option.map(Duration.toNanos(effectiveTimeout), (nanos) => startedAt + nanos)
+  );
 };
 
-const sessionOnlyMetadata = (metadata: CallMetadata): CallMetadata => {
-  const session = harnessSessionOf(metadata);
-  return session === undefined
-    ? undefined
-    : { [HARNESS_SESSION_METADATA_KEY]: session };
+/** Whether the detail read can use the caller's metadata exactly as supplied. */
+const canResolveFailureDetails = (
+  metadata: FailureIdentifiers.CallMetadata,
+  parentMetadata: FailureIdentifiers.CallMetadata
+): boolean => {
+  const parentRecord = FailureIdentifiers.recordMetadata(parentMetadata);
+  if (
+    parentRecord === undefined ||
+    !Object.hasOwn(
+      parentRecord,
+      FailureIdentifiers.HARNESS_SESSION_METADATA_KEY
+    )
+  ) {
+    return true;
+  }
+  const parentSession = FailureIdentifiers.harnessSessionOf(parentMetadata);
+  return (
+    parentSession !== undefined &&
+    FailureIdentifiers.harnessSessionOf(metadata) === parentSession
+  );
 };
 
 /** A failed invoke as the call surfaces it, by the callee's contract. */
@@ -104,7 +98,8 @@ const failureOf =
   <I, O, E>(
     spec: FunctionSpec<I, O, E>,
     options: CallOptions,
-    resolveReferences: boolean
+    resolveReferences: boolean,
+    deadline: CallDeadline
   ) =>
   (error: CallFailed) =>
     Effect.gen(function* decodeCallFailure() {
@@ -112,22 +107,46 @@ const failureOf =
       const parentMetadata = Option.getOrUndefined(
         Schema.decodeUnknownOption(Schema.Json)(invocation?.metadata)
       );
-      const inherited = withHarnessSession(options.metadata, parentMetadata);
+      const canReadDetail = canResolveFailureDetails(
+        options.metadata,
+        parentMetadata
+      );
+      const now = yield* Clock.monotonicTimeNanos;
+      const deadlineAt = deadline.value;
+      const remaining = deadlineAt === undefined ? undefined : deadlineAt - now;
+      const maxDetailTimeout = Duration.toNanosUnsafe(
+        Duration.millis(FailureIdentifiers.FAILURE_DETAIL_TIMEOUT_MS)
+      );
+      let detailTimeoutNanos: bigint | undefined;
+      if (remaining === undefined) {
+        detailTimeoutNanos = maxDetailTimeout;
+      } else if (remaining > 0n) {
+        detailTimeoutNanos =
+          remaining < maxDetailTimeout ? remaining : maxDetailTimeout;
+      }
+      const detailTimeout =
+        detailTimeoutNanos === undefined
+          ? undefined
+          : Duration.nanos(detailTimeoutNanos);
       const resolveDetail =
-        resolveReferences && inherited.canResolveDetails
+        resolveReferences && canReadDetail && detailTimeout !== undefined
           ? (reference: string) => {
               const detailSpec = failureDetail(
                 spec.id.split("::")[0] ?? spec.id
               );
-              const base: CallOptions = {
-                dispatch: "remote",
-                metadata: sessionOnlyMetadata(inherited.metadata),
-                timeout: Duration.millis(FAILURE_DETAIL_TIMEOUT_MS),
-              };
               const detailOptions: CallOptions =
                 options.namespace === undefined
-                  ? base
-                  : { ...base, namespace: options.namespace };
+                  ? {
+                      dispatch: "remote",
+                      metadata: options.metadata,
+                      timeout: detailTimeout,
+                    }
+                  : {
+                      dispatch: "remote",
+                      metadata: options.metadata,
+                      namespace: options.namespace,
+                      timeout: detailTimeout,
+                    };
               return callInternal(
                 detailSpec,
                 { reference },
@@ -149,7 +168,7 @@ const failureOf =
               );
             }
           : undefined;
-      return yield* callFailure(spec, error, resolveDetail);
+      return yield* callFailure(spec, error, resolveDetail, detailTimeout);
     });
 
 /**
@@ -164,12 +183,14 @@ const callInternal = <I, O, E>(
   options: CallOptions,
   resolveReferences: boolean
 ): Effect.Effect<O, E | CallFailed, IIIWorker> =>
-  handOver(spec, input, options).pipe(
-    Effect.flatten,
-    Effect.catch(failureOf(spec, options, resolveReferences)),
-    Effect.flatMap((result) => decodeOutput(spec, result)),
-    Effect.withSpan(`call ${spec.id}`)
-  );
+  Effect.suspend(() => {
+    const deadline: CallDeadline = { value: undefined };
+    return handOver(spec, input, options, deadline).pipe(
+      Effect.flatten,
+      Effect.catch(failureOf(spec, options, resolveReferences, deadline)),
+      Effect.flatMap((result) => decodeOutput(spec, result))
+    );
+  }).pipe(Effect.withSpan(`call ${spec.id}`));
 
 export const call = <I, O, E>(
   spec: FunctionSpec<I, O, E>,

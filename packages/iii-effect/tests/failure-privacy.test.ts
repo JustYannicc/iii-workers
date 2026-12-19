@@ -6,7 +6,16 @@ import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
 import { redactAndTruncate } from "@iii-dev/helpers/observability";
 import { TraceFlags, trace } from "@opentelemetry/api";
 import type { Span, Tracer as OtelTracerApi } from "@opentelemetry/api";
-import { Cause, Effect, ErrorReporter, Exit, Layer, Schema } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Layer,
+  Schema,
+  Scope,
+} from "effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import { TestClock } from "effect/testing";
@@ -26,6 +35,7 @@ import type { FailureCaller } from "../src/failure-details.ts";
 import {
   FAILURE_DETAIL_TIMEOUT_MS,
   HARNESS_SESSION_METADATA_KEY,
+  isSafeFailureId,
 } from "../src/failure-identifiers.ts";
 import {
   currentFailureWireMode,
@@ -44,7 +54,14 @@ import { IIIWorker } from "../src/service.ts";
 import { eventText } from "../src/test-layer.ts";
 import { cleanTracer } from "../src/tracer.ts";
 import { callFailure } from "../src/wire-call.ts";
-import { wireError } from "../src/wire.ts";
+import {
+  Denied,
+  Held,
+  InvalidInput,
+  RulesUnavailable,
+  wireError,
+} from "../src/wire.ts";
+import { callFailure as mainCallFailure } from "./fixtures/main-wire-call.ts";
 
 const SENTINEL = "SENTINEL-PRIVATE-9483";
 const PRIVATE_ACCOUNT_ID = "accounts::private-9483";
@@ -116,6 +133,28 @@ const privateAnswer = () =>
     retryable: true,
   });
 
+class CompleteFailure extends Schema.TaggedError<CompleteFailure>()(
+  "CompleteFailure",
+  {
+    id: publicInRedactedFailure(Schema.String),
+    status: Schema.Literals(["ready", "stopped"]),
+  }
+) {}
+
+class ArrayFailure extends Schema.TaggedError<ArrayFailure>()("ArrayFailure", {
+  items: publicInRedactedFailure(Schema.Array(Schema.String)),
+}) {}
+
+class NestedCallFailed extends Schema.TaggedError<NestedCallFailed>()(
+  "NestedCallFailed",
+  {
+    nested: Schema.Struct({
+      _tag: Schema.Literal("CallFailed"),
+      code: Schema.String,
+    }),
+  }
+) {}
+
 const inner = defineFunction({
   description: "Fails with a structured service answer.",
   error: PrivateAnswer,
@@ -123,6 +162,47 @@ const inner = defineFunction({
   input: Schema.Struct({}),
   output: Schema.Struct({ ok: Schema.Boolean }),
 });
+
+const complete = defineFunction({
+  description: "Has only public identifiers and literal fields.",
+  error: CompleteFailure,
+  id: "privacy::complete",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const completeUnion = defineFunction({
+  description: "Declares a union that includes the complete public failure.",
+  error: Schema.Union([PrivateAnswer, CompleteFailure]),
+  id: "privacy::complete-union",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const arrayFailureSpec = defineFunction({
+  description: "Has an array field that must remain withheld.",
+  error: ArrayFailure,
+  id: "privacy::array-failure",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const nestedCodeSpec = defineFunction({
+  description: "Contains a nested CallFailed-shaped object.",
+  error: NestedCallFailed,
+  id: "privacy::nested-code",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const keeper = defineFunction({
+  description: "Starts the worker's first serve scope.",
+  id: "privacy::keeper",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const keeperLive = implement(keeper, () => Effect.succeed({ ok: true }));
 
 const outer = defineFunction({
   description: "Calls the failing function and passes on its typed failure.",
@@ -164,15 +244,83 @@ const metadataProbe = defineFunction({
   output: Schema.Boolean,
 });
 
-test("the generated detail route is internal, read-only and unobservable", () => {
+test("the generated detail route is internal, not read-only and unobservable", () => {
   const route = failureDetail("privacy");
   const internalKey: keyof typeof route = "internal";
   assert.equal(route.id, "privacy::failure-detail");
   assert.equal(route[internalKey], true);
-  assert.equal(route.readOnly, true);
+  assert.equal(route.readOnly, undefined);
+  assert.equal(route.onBehalf, "nobody_else");
   assert.equal(route.observable, false);
   assert.notEqual(route.private, true);
   assert.notEqual(route.callers, "app");
+});
+
+test("a worker cannot register its own function on the reserved failure-detail id", async () => {
+  const shadow = defineFunction({
+    description: "Attempts to replace the generated failure-detail route.",
+    id: "privacy::failure-detail",
+    input: Schema.Struct({}),
+    output: Schema.Struct({ secret: Schema.String }),
+  });
+  const worker = serve(
+    implement(shadow, () => Effect.succeed({ secret: SENTINEL }))
+  ).pipe(Layer.provideMerge(testLayer({ name: "privacy" })));
+  const result = await Effect.runPromiseExit(
+    Effect.scoped(Layer.build(worker))
+  );
+  assert.ok(Exit.isFailure(result));
+  assert.match(String(Cause.squash(result.cause)), /reserved.*failure-detail/u);
+});
+
+test("a second serve after an early close registers a live detail store", async () => {
+  const restore = setFailureWireModeForTests("redacted");
+  try {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* reServe() {
+          const context = yield* Layer.build(
+            testLayer({
+              caller: {
+                function: "privacy::caller",
+                invocation: "caller-1",
+                worker: "harness",
+              },
+              name: "privacy",
+            })
+          );
+          const service = Context.get(context, IIIWorker);
+          const provideWorker = <R>(
+            layer: Layer.Layer<never, never, R | IIIWorker>
+          ) => layer.pipe(Layer.provide(Layer.succeed(IIIWorker, service)));
+
+          const firstScope = yield* Scope.make();
+          yield* Layer.buildWithScope(
+            serve(keeperLive).pipe(provideWorker),
+            firstScope
+          );
+          yield* Scope.close(firstScope, Exit.void);
+
+          const secondScope = yield* Scope.make();
+          yield* Layer.buildWithScope(
+            serve(innerLive).pipe(provideWorker),
+            secondScope
+          );
+          const outcome = yield* Effect.result(
+            call(inner, {}).pipe(Effect.provideContext(context))
+          );
+          yield* Scope.close(secondScope, Exit.void);
+          return outcome;
+        })
+      )
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof PrivateAnswer
+    );
+    assert.equal(result.failure.free, SENTINEL);
+  } finally {
+    restore();
+  }
 });
 
 test("a failure in the generated detail route is not recorded as another detail", async () => {
@@ -318,6 +466,24 @@ const innerLive = implement(inner, () => Effect.fail(privateAnswer()));
 const outerLive = implement(outer, () =>
   call(inner, {}).pipe(Effect.as({ ok: true }))
 );
+const failureWireModeWorker = (messages: string[]) =>
+  serve(innerLive).pipe(
+    Layer.provideMerge(
+      testLayer({
+        intercept: ({ functionId }, proceed) =>
+          proceed.pipe(
+            Effect.tapError((failure) =>
+              Effect.sync(() => {
+                if (functionId === inner.id) {
+                  messages.push(failure.message);
+                }
+              })
+            )
+          ),
+        name: "privacy",
+      })
+    )
+  );
 
 interface RecordedSpan {
   readonly attributes: Record<string, Parameters<Span["setAttribute"]>[1]>;
@@ -433,7 +599,7 @@ test("the transition default stays legacy for old callers and the new caller dec
   }
 });
 
-test("the new caller decodes a redacted failure without a reference", () => {
+test("a redacted failure with required fields withheld is not rebuilt with invented values", () => {
   const thrown = wireError(inner, Cause.fail(privateAnswer()), {
     format: "redacted",
   });
@@ -447,27 +613,105 @@ test("the new caller decodes a redacted failure without a reference", () => {
   assert.ok(Exit.isFailure(exit));
   const received = Cause.findErrorOption(exit.cause);
   assert.ok(
-    received._tag === "Some" && received.value instanceof PrivateAnswer,
+    received._tag === "Some" && received.value instanceof CallFailed,
     received._tag === "Some"
-      ? JSON.stringify(received.value)
+      ? String(received.value)
       : "caller received no failure"
   );
-  assert.equal(received.value.free, "[redacted]");
-  assert.equal(received.value.free_opted_in, "[redacted]");
-  assert.equal(received.value.account_id, "[redacted]");
-  assert.equal(received.value.invalid_id, "[redacted]");
-  assert.equal(received.value.mode, "stop");
-  assert.equal(received.value.amount, 0);
-  assert.equal(received.value.attempts, 3);
-  assert.equal(received.value.item_id, "items::one");
-  assert.equal(received.value.paid, false);
-  assert.equal(received.value.retryable, true);
-  assert.deepEqual(received.value.nested, {
-    account_id: "[redacted]",
-    free: "[redacted]",
-    service_id: "third-party-service",
-    state: "closed",
-  });
+  assert.equal(received.value.code, "redacted_failure");
+  assert.match(received.value.message, /PrivateAnswer.*PrivateAnswer/u);
+  assert.doesNotMatch(received.value.message, new RegExp(SENTINEL, "u"));
+  assert.doesNotMatch(received.value.message, /paid.*false|amount.*0/u);
+});
+
+test("complete public literals, unions and safe identifiers keep their real values", () => {
+  const ids = [
+    "a".repeat(64),
+    "550e8400-e29b-41d4-a716-446655440000",
+    "14155552671",
+    "lowercase-name-2",
+    "a".repeat(128),
+  ];
+  for (const id of ids) {
+    assert.equal(isSafeFailureId(id), true, id);
+    for (const spec of [complete, completeUnion]) {
+      const thrown = wireError(
+        spec,
+        Cause.fail(new CompleteFailure({ id, status: "stopped" })),
+        { format: "redacted" }
+      );
+      const body = recordFromJson(thrown.message);
+      assert.ok(body);
+      const fields = recordOf(body.failure);
+      assert.ok(fields);
+      assert.equal(fields.id, id);
+      assert.equal(fields.status, "stopped");
+      const failed = new CallFailed({
+        code: "invocation_failed",
+        functionId: spec.id,
+        message: thrown.message,
+      });
+      const exit = Effect.runSyncExit(callFailure(spec, failed));
+      assert.ok(Exit.isFailure(exit));
+      const received = Cause.findErrorOption(exit.cause);
+      assert.ok(
+        received._tag === "Some" && received.value instanceof CompleteFailure
+      );
+      assert.equal(received.value.id, id);
+      assert.equal(received.value.status, "stopped");
+    }
+  }
+  assert.equal(isSafeFailureId("a".repeat(256)), true);
+  assert.equal(isSafeFailureId("a".repeat(257)), false);
+  assert.equal(isSafeFailureId("UPPERCASE"), false);
+});
+
+test("arrays remain withheld and a nested CallFailed tag cannot make its code public", () => {
+  const arrayThrown = wireError(
+    arrayFailureSpec,
+    Cause.fail(new ArrayFailure({ items: [SENTINEL] })),
+    { format: "redacted" }
+  );
+  const arrayBody = recordFromJson(arrayThrown.message);
+  assert.ok(arrayBody);
+  const arrayFields = recordOf(arrayBody.failure);
+  assert.ok(arrayFields);
+  assert.equal(arrayFields.items, undefined);
+  assert.doesNotMatch(arrayThrown.message, new RegExp(SENTINEL, "u"));
+  const arrayExit = Effect.runSyncExit(
+    callFailure(
+      arrayFailureSpec,
+      new CallFailed({
+        code: "invocation_failed",
+        functionId: arrayFailureSpec.id,
+        message: arrayThrown.message,
+      })
+    )
+  );
+  assert.ok(Exit.isFailure(arrayExit));
+  const arrayFailure = Cause.findErrorOption(arrayExit.cause);
+  assert.ok(
+    arrayFailure._tag === "Some" && arrayFailure.value instanceof CallFailed
+  );
+  assert.equal(arrayFailure.value.code, "redacted_failure");
+
+  const nestedThrown = wireError(
+    nestedCodeSpec,
+    Cause.fail(
+      new NestedCallFailed({
+        nested: { _tag: "CallFailed", code: SENTINEL },
+      })
+    ),
+    { format: "redacted" }
+  );
+  assert.doesNotMatch(nestedThrown.message, new RegExp(SENTINEL, "u"));
+  const nestedBody = recordFromJson(nestedThrown.message);
+  assert.ok(nestedBody);
+  const nestedFields = recordOf(nestedBody.failure);
+  assert.ok(nestedFields);
+  const nested = recordOf(nestedFields.nested);
+  assert.ok(nested);
+  assert.equal(nested.code, undefined);
 });
 
 test("redacted built-in failures require the tag's stable code", () => {
@@ -513,6 +757,48 @@ test("redacted built-in failures require the tag's stable code", () => {
   }
 });
 
+test("the main caller still reads built-in refusals while the writer uses redacted mode", () => {
+  const cases = [
+    [new Denied({ message: SENTINEL }), "denied"],
+    [new Held({ message: SENTINEL }), "held"],
+    [new InvalidInput({ message: SENTINEL }), "invalid_input"],
+    [new RulesUnavailable({ message: SENTINEL }), "rules_unavailable"],
+  ] as const;
+  const failures = [
+    ...cases.map(([failure, code]) => [failure, code] as const),
+    [undefined, "interrupted"] as const,
+  ];
+  for (const [failure, code] of failures) {
+    const thrown = wireError(
+      inner,
+      failure === undefined ? Cause.interrupt() : Cause.fail(failure),
+      { format: "redacted" }
+    );
+    const body = recordFromJson(thrown.message);
+    assert.ok(body);
+    const own = recordOf(body.error);
+    assert.ok(own);
+    assert.equal(own.code, code);
+    assert.equal(body.redacted, undefined);
+    const result = Effect.runSyncExit(
+      mainCallFailure(
+        inner,
+        new CallFailed({
+          code: "invocation_failed",
+          functionId: inner.id,
+          message: thrown.message,
+        })
+      )
+    );
+    assert.ok(Exit.isFailure(result));
+    const received = Cause.findErrorOption(result.cause);
+    assert.ok(received._tag === "Some" && received.value instanceof CallFailed);
+    assert.equal(received.value.code, code);
+    assert.ok(received.value.message.length > 0);
+    assert.doesNotMatch(received.value.message, new RegExp(SENTINEL, "u"));
+  }
+});
+
 test("a redacted CallFailed fallback retains its stable code", () => {
   const code = "TIMEOUT";
   const failure = new CallFailed({
@@ -545,8 +831,9 @@ test("a redacted CallFailed fallback retains its stable code", () => {
   assert.ok(Exit.isFailure(fallback));
   const received = Cause.findErrorOption(fallback.cause);
   assert.ok(received._tag === "Some" && received.value instanceof CallFailed);
-  assert.equal(received.value.code, code);
-  assert.equal(received.value.message, "[redacted]");
+  assert.equal(received.value.code, "redacted_failure");
+  assert.match(received.value.message, /CallFailed \(code TIMEOUT\)/u);
+  assert.doesNotMatch(received.value.message, new RegExp(SENTINEL, "u"));
 
   const forged = recordFromJson(thrown.message);
   assert.ok(forged);
@@ -615,8 +902,14 @@ test("the redacted caller gets the full failure through its one-shot reference w
   const detailPayloadTraces: string[] = [];
   const reports: { code: string; message: string; name: string }[] = [];
   const received: unknown[] = [];
+  const explicitSessionMetadata = { __harness_session: "session-1" };
+  const outerWithSession = implement(outer, () =>
+    call(inner, {}, { metadata: explicitSessionMetadata }).pipe(
+      Effect.as({ ok: true })
+    )
+  );
   const callerLive = implement(caller, () =>
-    call(outer, {}).pipe(
+    call(outer, {}, { metadata: explicitSessionMetadata }).pipe(
       Effect.tapError((failure) =>
         Effect.sync(() => {
           received.push(failure);
@@ -624,7 +917,8 @@ test("the redacted caller gets the full failure through its one-shot reference w
       )
     )
   );
-  const worker = serve(innerLive, outerLive, callerLive).pipe(
+
+  const worker = serve(innerLive, outerWithSession, callerLive).pipe(
     Layer.provide(ErrorReporter.layer([reporterFor(reports)])),
     Layer.provideMerge(
       testLayer({
@@ -753,6 +1047,143 @@ test("the redacted caller gets the full failure through its one-shot reference w
   }
 });
 
+test("legacy mode makes no generated detail call", async () => {
+  const restore = setFailureWireModeForTests("legacy");
+  const detailReads: string[] = [];
+  const worker = serve(innerLive).pipe(
+    Layer.provideMerge(
+      testLayer({
+        intercept: ({ functionId }, proceed) => {
+          if (functionId === failureDetail("privacy").id) {
+            detailReads.push(functionId);
+          }
+          return proceed;
+        },
+        name: "privacy",
+      })
+    )
+  );
+  try {
+    const result = await Effect.runPromise(
+      Effect.result(call(inner, {}).pipe(Effect.provide(worker)))
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof PrivateAnswer
+    );
+    assert.deepEqual(detailReads, []);
+  } finally {
+    restore();
+  }
+});
+
+test("wire mode is captured per worker from the environment when serve starts", async () => {
+  const envKey = "III_EFFECT_FAILURE_WIRE_MODE";
+  const original = process.env[envKey];
+  const redactedMessages: string[] = [];
+  const legacyMessages: string[] = [];
+  try {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* separateModes() {
+          const redactedScope = yield* Scope.make();
+          process.env[envKey] = "redacted";
+          const redactedContext = yield* Layer.buildWithScope(
+            failureWireModeWorker(redactedMessages),
+            redactedScope
+          );
+          const legacyScope = yield* Scope.make();
+          process.env[envKey] = "legacy";
+          const legacyContext = yield* Layer.buildWithScope(
+            failureWireModeWorker(legacyMessages),
+            legacyScope
+          );
+          // Changing this process setting after startup cannot switch the first worker.
+          process.env[envKey] = "legacy";
+          yield* Effect.exit(
+            call(inner, {}).pipe(Effect.provideContext(redactedContext))
+          );
+          yield* Effect.exit(
+            call(inner, {}).pipe(Effect.provideContext(legacyContext))
+          );
+          yield* Scope.close(legacyScope, Exit.void);
+          yield* Scope.close(redactedScope, Exit.void);
+        })
+      )
+    );
+  } finally {
+    if (original === undefined) {
+      Reflect.deleteProperty(process.env, envKey);
+    } else {
+      process.env[envKey] = original;
+    }
+  }
+  assert.equal(redactedMessages.length, 1);
+  assert.equal(legacyMessages.length, 1);
+  const redacted = recordFromJson(redactedMessages[0] ?? "");
+  const legacy = recordFromJson(legacyMessages[0] ?? "");
+  assert.ok(redacted);
+  assert.ok(legacy);
+  assert.equal(redacted.redacted, true);
+  assert.equal(legacy.redacted, undefined);
+  assert.match(JSON.stringify(legacy.failure), new RegExp(SENTINEL, "u"));
+  assert.doesNotMatch(JSON.stringify(redacted), new RegExp(SENTINEL, "u"));
+});
+
+test("a hub does not store its redacted_failure fallback as detail", async () => {
+  const restore = setFailureWireModeForTests("redacted");
+  let detailReads = 0;
+  let outerWireMessage = "";
+  const worker = serve(innerLive, outerLive).pipe(
+    Layer.provideMerge(
+      testLayer({
+        caller: {
+          function: "harness::tool",
+          invocation: "harness-invocation",
+          worker: "harness",
+        },
+        intercept: ({ functionId }, proceed) => {
+          if (functionId === failureDetail("privacy").id) {
+            detailReads += 1;
+            return Effect.fail(
+              new CallFailed({
+                code: "FORBIDDEN",
+                functionId,
+                message: "detail read refused",
+              })
+            );
+          }
+          return proceed.pipe(
+            Effect.tapError((failure) =>
+              Effect.sync(() => {
+                if (functionId === outer.id) {
+                  outerWireMessage = failure.message;
+                }
+              })
+            )
+          );
+        },
+        name: "privacy",
+      })
+    )
+  );
+  try {
+    const result = await Effect.runPromiseExit(
+      call(outer, {}).pipe(Effect.provide(worker))
+    );
+    assert.ok(Exit.isFailure(result));
+    assert.equal(
+      detailReads,
+      1,
+      "only the original failure's detail is requested"
+    );
+    const body = recordFromJson(outerWireMessage);
+    assert.ok(body);
+    assert.equal(body.reference, undefined);
+  } finally {
+    restore();
+  }
+});
+
 test("an oversized failure cannot be stored but still stays redacted", async () => {
   const restore = setFailureWireModeForTests("redacted");
   const store = makeStore();
@@ -767,32 +1198,44 @@ test("an oversized failure cannot be stored but still stays redacted", async () 
     text: "x".repeat(1_100_000),
   });
   try {
-    const reference = await Effect.runPromise(
-      store
-        .record(tooLarge, callerBinding)
-        .pipe(Effect.provide(TestClock.layer()))
+    const stored = await Effect.runPromise(
+      Effect.gen(function* fillStore() {
+        const firstFailure = Schema.decodeUnknownSync(Schema.Json)({
+          _tag: "StoredFailure",
+          index: 0,
+        });
+        const firstReference = yield* store.record(firstFailure, callerBinding);
+        assert.ok(firstReference !== undefined);
+        for (let index = 1; index < FAILURE_DETAIL_MAX_ENTRIES; index += 1) {
+          const reference = yield* store.record(
+            Schema.decodeUnknownSync(Schema.Json)({
+              _tag: "StoredFailure",
+              index,
+            }),
+            callerBinding
+          );
+          assert.ok(reference !== undefined);
+        }
+        const oversizedReference = yield* store.record(tooLarge, callerBinding);
+        const first = yield* store.take(firstReference, callerBinding);
+        return { first, firstFailure, oversizedReference };
+      }).pipe(Effect.provide(TestClock.layer()))
     );
-    assert.ok(reference !== undefined);
-    const unavailable = await Effect.runPromise(
-      store
-        .take(reference, callerBinding)
-        .pipe(Effect.provide(TestClock.layer()))
-    );
-    assert.equal(unavailable, undefined);
+    assert.equal(stored.oversizedReference, undefined);
+    assert.deepEqual(stored.first, stored.firstFailure);
     const thrown = wireError(inner, Cause.fail(privateAnswer()), {
       format: "redacted",
-      reference,
     });
     assert.doesNotMatch(thrown.message, new RegExp(SENTINEL, "u"));
     const body = recordFromJson(thrown.message);
     assert.ok(body);
-    assert.ok(body.reference !== undefined);
+    assert.equal(body.reference, undefined);
   } finally {
     restore();
   }
 });
 
-test("an evicted reference falls back to the redacted typed failure", async () => {
+test("an evicted reference returns redacted_failure when required fields were withheld", async () => {
   const store = makeStore();
   const binding: FailureCaller = {
     function: inner.id,
@@ -845,9 +1288,10 @@ test("an evicted reference falls back to the redacted typed failure", async () =
   );
   assert.ok(Exit.isFailure(result));
   const failure = Cause.findErrorOption(result.cause);
-  assert.ok(failure._tag === "Some" && failure.value instanceof PrivateAnswer);
-  assert.equal(failure.value.free, "[redacted]");
-  assert.equal(failure.value.attempts, 3);
+  assert.ok(failure._tag === "Some" && failure.value instanceof CallFailed);
+  assert.equal(failure.value.code, "redacted_failure");
+  assert.match(failure.value.message, /PrivateAnswer.*PrivateAnswer/u);
+  assert.doesNotMatch(failure.value.message, new RegExp(SENTINEL, "u"));
 });
 
 test("detail references bind to the full caller and matching harness session, then disappear on fetch", async () => {
@@ -875,16 +1319,18 @@ test("detail references bind to the full caller and matching harness session, th
       assert.ok(reference !== undefined);
       assert.match(reference, /^[0-9a-f]{32}$/u);
       const wrongReads: (Schema.Json | undefined)[] = [];
+      const rightfulReads: (Schema.Json | undefined)[] = [];
       for (const wrong of wrongCallers) {
         const each = makeStore();
         const eachReference = yield* each.record(detail, callerBinding);
         assert.ok(eachReference !== undefined);
         wrongReads.push(yield* each.take(eachReference, wrong));
-        assert.equal(yield* each.take(eachReference, callerBinding), undefined);
+        rightfulReads.push(yield* each.take(eachReference, callerBinding));
       }
       return {
         first: yield* store.take(reference, callerBinding),
         replay: yield* store.take(reference, callerBinding),
+        rightfulReads,
         wrongReads,
       };
     }).pipe(Effect.provide(TestClock.layer()))
@@ -892,6 +1338,39 @@ test("detail references bind to the full caller and matching harness session, th
   assert.deepEqual(result.first, detail);
   assert.equal(result.replay, undefined);
   assert.ok(result.wrongReads.every((value) => value === undefined));
+  assert.ok(
+    result.rightfulReads.every(
+      (value) => JSON.stringify(value) === JSON.stringify(detail)
+    )
+  );
+});
+
+test("two concurrent detail reads consume one reference once", async () => {
+  const detail = Schema.decodeUnknownSync(Schema.Json)({
+    _tag: "PrivateAnswer",
+    free: SENTINEL,
+  });
+  const binding: FailureCaller = {
+    function: "privacy::caller",
+    invocation: "invoke-1",
+    session: undefined,
+    worker: "privacy",
+  };
+  const store = makeStore();
+  const reads = await Effect.runPromise(
+    Effect.gen(function* concurrentReads() {
+      const reference = yield* store.record(detail, binding);
+      assert.ok(reference !== undefined);
+      return yield* Effect.all(
+        [store.take(reference, binding), store.take(reference, binding)],
+        { concurrency: "unbounded" }
+      );
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.equal(reads.filter((value) => value !== undefined).length, 1);
+  assert.ok(
+    reads.some((value) => JSON.stringify(value) === JSON.stringify(detail))
+  );
 });
 
 test("an agent session marker present on only one side fails closed", async () => {
@@ -1035,20 +1514,26 @@ test("the byte cap evicts the oldest detail while retaining the new failure", as
   assert.deepEqual(result.fresh, second);
 });
 
-test("a slow detail read returns the already-built redacted failure at the TestClock timeout", async () => {
-  const thrown = wireError(inner, Cause.fail(privateAnswer()), {
+test("a slow detail read returns the complete redacted failure at its deadline", async () => {
+  const completeFailure = new CompleteFailure({
+    id: "a".repeat(64),
+    status: "ready",
+  });
+  const thrown = wireError(complete, Cause.fail(completeFailure), {
     format: "redacted",
     reference: "0123456789abcdef0123456789abcdef",
   });
   const failed = new CallFailed({
     code: "invocation_failed",
-    functionId: inner.id,
+    functionId: complete.id,
     message: thrown.message,
   });
   const result = await Effect.runPromise(
     Effect.gen(function* result() {
       const fiber = yield* Effect.forkChild(
-        Effect.exit(callFailure<PrivateAnswer>(inner, failed, neverResolve))
+        Effect.exit(
+          callFailure<CompleteFailure>(complete, failed, neverResolve)
+        )
       );
       yield* TestClock.adjust(FAILURE_DETAIL_TIMEOUT_MS);
       return yield* Fiber.join(fiber);
@@ -1056,22 +1541,97 @@ test("a slow detail read returns the already-built redacted failure at the TestC
   );
   assert.ok(Exit.isFailure(result));
   const failure = Cause.findErrorOption(result.cause);
-  assert.ok(failure._tag === "Some" && failure.value instanceof PrivateAnswer);
-  assert.equal(failure.value.free, "[redacted]");
+  assert.ok(
+    failure._tag === "Some" && failure.value instanceof CompleteFailure
+  );
+  assert.equal(failure.value.id, "a".repeat(64));
+  assert.equal(failure.value.status, "ready");
+});
+
+test("the detail read uses only the caller timeout remaining after the initial failure", async () => {
+  const restore = setFailureWireModeForTests("redacted");
+  const slowFailure = implement(complete, () =>
+    Effect.sleep("1 second").pipe(
+      Effect.andThen(
+        Effect.fail(
+          new CompleteFailure({
+            id: "a".repeat(64),
+            status: "ready",
+          })
+        )
+      )
+    )
+  );
+  const worker = serve(slowFailure).pipe(
+    Layer.provideMerge(
+      testLayer({
+        caller: {
+          function: "harness::tool",
+          invocation: "harness-invocation",
+          worker: "harness",
+        },
+        intercept: ({ functionId }, proceed) =>
+          functionId === failureDetail("privacy").id
+            ? Effect.sleep("1500 millis").pipe(Effect.andThen(proceed))
+            : proceed,
+        name: "privacy",
+      })
+    )
+  );
+  try {
+    const callExit = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* callerDeadline() {
+          const fiber = yield* Effect.forkChild(
+            Effect.exit(
+              call(complete, {}, { timeout: "2 seconds" }).pipe(
+                Effect.provide(worker)
+              )
+            )
+          );
+          yield* TestClock.adjust("2 seconds");
+          const completed = yield* Effect.race(
+            Fiber.await(fiber).pipe(Effect.map(Option.some)),
+            Effect.sleep("1 millis").pipe(Effect.as(Option.none()))
+          );
+          assert.ok(
+            Option.isSome(completed),
+            "call must finish by its own deadline"
+          );
+          const awaited = Option.getOrThrow(completed);
+          assert.ok(Exit.isSuccess(awaited));
+          return awaited.value;
+        }).pipe(Effect.provide(TestClock.layer()))
+      )
+    );
+    assert.ok(Exit.isFailure(callExit));
+    const failure = Cause.findErrorOption(callExit.cause);
+    assert.ok(
+      failure._tag === "Some" && failure.value instanceof CompleteFailure
+    );
+    assert.equal(failure.value.id, "a".repeat(64));
+    assert.equal(failure.value.status, "ready");
+  } finally {
+    restore();
+  }
 });
 
 test("callFailure preserves interruption while resolving a redacted reference", () => {
-  const thrown = wireError(inner, Cause.fail(privateAnswer()), {
+  const completeFailure = new CompleteFailure({
+    id: "a".repeat(64),
+    status: "ready",
+  });
+  const thrown = wireError(complete, Cause.fail(completeFailure), {
     format: "redacted",
     reference: "0123456789abcdef0123456789abcdef",
   });
   const failed = new CallFailed({
     code: "invocation_failed",
-    functionId: inner.id,
+    functionId: complete.id,
     message: thrown.message,
   });
   const result = Effect.runSyncExit(
-    callFailure(inner, failed, () => Effect.failCause(Cause.interrupt()))
+    callFailure(complete, failed, () => Effect.failCause(Cause.interrupt()))
   );
   assert.ok(Exit.isFailure(result));
   assert.equal(Cause.hasInterruptsOnly(result.cause), true);
@@ -1080,13 +1640,21 @@ test("callFailure preserves interruption while resolving a redacted reference", 
 test("call preserves interruption while its generated detail call is pending", async () => {
   const restore = setFailureWireModeForTests("redacted");
   const routeId = failureDetail("privacy").id;
+  const completeLive = implement(complete, () =>
+    Effect.fail(
+      new CompleteFailure({
+        id: "a".repeat(64),
+        status: "ready",
+      })
+    )
+  );
   const probeLive = implement(interruptionProbe, () =>
     Effect.gen(function* probeInterruption() {
-      const result = yield* Effect.exit(call(inner, {}));
+      const result = yield* Effect.exit(call(complete, {}));
       return Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause);
     })
   );
-  const worker = serve(innerLive, probeLive).pipe(
+  const worker = serve(completeLive, probeLive).pipe(
     Layer.provideMerge(
       testLayer({
         caller: { function: "harness::tool", worker: "harness" },
@@ -1161,11 +1729,11 @@ test("a rejected input redacts the SDK error, span and wide event", async () => 
     assert.ok(failed._tag === "Some" && failed.value instanceof CallFailed);
     const body = recordFromJson(failed.value.message);
     assert.ok(body);
-    assert.equal(body.redacted, true);
-    assert.equal(body.code, "invalid_input");
-    assert.deepEqual(body.failure, {
-      _tag: "InvalidInput",
-    });
+    assert.equal(body.redacted, undefined);
+    const own = recordOf(body.error);
+    assert.ok(own);
+    assert.equal(own.code, "invalid_input");
+    assert.equal(own.message, "The function rejected the input.");
     assert.doesNotMatch(failed.value.message, new RegExp(SENTINEL, "u"));
     assert.equal(reports.length, 0);
     assert.doesNotMatch(eventText(events), new RegExp(SENTINEL, "u"));

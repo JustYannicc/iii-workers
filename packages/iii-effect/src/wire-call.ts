@@ -19,7 +19,7 @@ import {
   isSafeFailureCode,
 } from "./failure-identifiers.ts";
 import {
-  fillRedactedFailure,
+  hasRequiredRedactedFields,
   redactedFailureFields,
 } from "./failure-redaction.ts";
 import { CallFailed } from "./failures.ts";
@@ -73,32 +73,21 @@ const REDACTED = "[redacted]";
 const cleanRedacted = <E>(
   spec: FunctionSpec<unknown, unknown, E>,
   raw: Schema.Json | undefined
-): Effect.Effect<E, CallFailed> => {
+): Effect.Effect<Option.Option<E>> => {
   if (raw === undefined || spec.json.error === undefined || !isRecord(raw)) {
-    return Effect.fail(
-      new CallFailed({
-        code: "undecodable_failure",
-        functionId: spec.id,
-        message: `${spec.id} failed with a redacted failure this contract cannot decode`,
-      })
-    );
+    return Effect.succeed(Option.none());
   }
   const errorSchema = spec.json.error;
-  return Schema.decodeUnknownEffect(Schema.Json)(raw).pipe(
-    Effect.flatMap((encoded) => {
-      const safe = redactedFailureFields(spec, encoded);
-      const filled = fillRedactedFailure(errorSchema.ast, safe);
-      return Schema.decodeUnknownEffect(errorSchema, { disableChecks: true })(
-        filled
-      );
-    }),
-    Effect.mapError(
-      () =>
-        new CallFailed({
-          code: "undecodable_failure",
-          functionId: spec.id,
-          message: `${spec.id} failed with a redacted failure this contract cannot decode`,
-        })
+  const safe = redactedFailureFields(spec, raw);
+  if (!hasRequiredRedactedFields(errorSchema.ast, safe)) {
+    return Effect.succeed(Option.none());
+  }
+  return Schema.decodeUnknownEffect(errorSchema)(safe).pipe(
+    Effect.map(Option.some),
+    Effect.catchCause((cause) =>
+      Cause.hasInterrupts(cause)
+        ? Effect.interrupt
+        : Effect.succeed(Option.none())
     )
   );
 };
@@ -138,7 +127,8 @@ const summary = (body: FailureEnvelope) => {
 const redactedCallFailure = <E, R>(
   spec: FunctionSpec<unknown, unknown, E>,
   body: FailureEnvelope,
-  resolveDetail: FailureDetailResolver<R> | undefined
+  resolveDetail: FailureDetailResolver<R> | undefined,
+  detailTimeout: Duration.Input | undefined
 ): Effect.Effect<never, E | CallFailed, R> => {
   const fail = (code: string, message: string) =>
     Effect.fail(
@@ -200,7 +190,16 @@ const redactedCallFailure = <E, R>(
       `${spec.id} failed with a mismatched redacted failure code`
     );
   }
-  const redacted = cleanRedacted(spec, raw);
+  const fallback = new CallFailed({
+    code: "redacted_failure",
+    functionId: spec.id,
+    message: `${spec.id} failed with redacted ${tag} (code ${code}); required fields are withheld`,
+  });
+  const redacted = cleanRedacted(spec, raw).pipe(
+    Effect.map((maybeFailure) =>
+      Option.isSome(maybeFailure) ? maybeFailure.value : fallback
+    )
+  );
   const reference = Option.getOrUndefined(
     Schema.decodeUnknownOption(Schema.String)(body.reference)
   );
@@ -209,16 +208,16 @@ const redactedCallFailure = <E, R>(
     reference === undefined ||
     !SAFE_REFERENCE.test(reference)
   ) {
-    return redacted.pipe(
-      Effect.flatMap((redactedFailure) => Effect.fail(redactedFailure))
-    );
+    return redacted.pipe(Effect.flatMap((failure) => Effect.fail(failure)));
   }
   const detailRead: Effect.Effect<
     Option.Option<Schema.Json>,
     never,
     R
   > = Effect.suspend(() => resolveDetail(reference)).pipe(
-    Effect.timeoutOption(Duration.millis(FAILURE_DETAIL_TIMEOUT_MS)),
+    Effect.timeoutOption(
+      detailTimeout ?? Duration.millis(FAILURE_DETAIL_TIMEOUT_MS)
+    ),
     Effect.catchCause((cause) =>
       Cause.hasInterrupts(cause)
         ? Effect.interrupt
@@ -226,43 +225,41 @@ const redactedCallFailure = <E, R>(
     )
   );
   return redacted.pipe(
-    Effect.matchEffect({
-      onFailure: (redactedFailure) => Effect.fail(redactedFailure),
-      onSuccess: (redactedFailure) =>
-        detailRead.pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.fail(redactedFailure),
-              onSome: (detail) =>
-                Schema.decodeUnknownEffect(errorSchema)(detail).pipe(
-                  Effect.map(Option.some),
-                  Effect.catchCause((cause) =>
-                    Cause.hasInterrupts(cause)
-                      ? Effect.interrupt
-                      : Effect.succeed(Option.none<E>())
-                  ),
-                  Effect.flatMap(
-                    Option.match({
-                      onNone: () => Effect.fail(redactedFailure),
-                      onSome: (fullFailure) => {
-                        const encoded = Option.getOrUndefined(
-                          Schema.encodeUnknownOption(errorSchema)(fullFailure)
-                        );
-                        const encodedJson = Option.getOrUndefined(
-                          Schema.decodeUnknownOption(Schema.Json)(encoded)
-                        );
-                        return encodedJson !== undefined &&
-                          tagOfJson(encodedJson) === tag
-                          ? Effect.fail(fullFailure)
-                          : Effect.fail(redactedFailure);
-                      },
-                    })
-                  )
+    Effect.flatMap((redactedFailure) =>
+      detailRead.pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.fail(redactedFailure),
+            onSome: (detail) =>
+              Schema.decodeUnknownEffect(errorSchema)(detail).pipe(
+                Effect.map(Option.some),
+                Effect.catchCause((cause) =>
+                  Cause.hasInterrupts(cause)
+                    ? Effect.interrupt
+                    : Effect.succeed(Option.none<E>())
                 ),
-            })
-          )
-        ),
-    })
+                Effect.flatMap(
+                  Option.match({
+                    onNone: () => Effect.fail(redactedFailure),
+                    onSome: (fullFailure) => {
+                      const encoded = Option.getOrUndefined(
+                        Schema.encodeUnknownOption(errorSchema)(fullFailure)
+                      );
+                      const encodedJson = Option.getOrUndefined(
+                        Schema.decodeUnknownOption(Schema.Json)(encoded)
+                      );
+                      return encodedJson !== undefined &&
+                        tagOfJson(encodedJson) === tag
+                        ? Effect.fail(fullFailure)
+                        : Effect.fail(redactedFailure);
+                    },
+                  })
+                )
+              ),
+          })
+        )
+      )
+    )
   );
 };
 
@@ -276,7 +273,8 @@ const redactedCallFailure = <E, R>(
 export const callFailure = <E, R = never>(
   spec: FunctionSpec<unknown, unknown, E>,
   failed: CallFailed,
-  resolveDetail?: FailureDetailResolver<R>
+  resolveDetail?: FailureDetailResolver<R>,
+  detailTimeout?: Duration.Input
 ): Effect.Effect<never, E | CallFailed, R> => {
   const body = parseEnvelope(failed.message);
   if (body === undefined) {
@@ -309,7 +307,7 @@ export const callFailure = <E, R = never>(
     );
   }
   if (body.redacted === true) {
-    return redactedCallFailure(spec, body, resolveDetail);
+    return redactedCallFailure(spec, body, resolveDetail, detailTimeout);
   }
   const own = Option.getOrUndefined(
     Schema.decodeUnknownOption(JsonRecord)(body.error)

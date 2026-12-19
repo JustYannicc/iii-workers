@@ -17,6 +17,7 @@ import type { WideEvent } from "evlog";
 import { test } from "vitest";
 
 import {
+  CallFailed,
   call,
   defineFunction,
   implement,
@@ -117,4 +118,48 @@ test("the callee's span is a child of the caller's call span; the caller's annot
   assert.ok(!JSON.stringify(events[0]).includes("fromCaller"));
   // What crosses beside the payload: the call's metadata, read from the invocation.
   assert.equal(answer.metadata, '{"note":"beside the payload"}');
+});
+
+test("a nested call sends exactly its own metadata, without inheriting or replacing the caller's session marker", async () => {
+  const nested = defineFunction({
+    description: "Returns metadata exactly as this call supplied it.",
+    id: "test::nested-metadata",
+    input: Schema.Struct({}),
+    output: Schema.String,
+  });
+  const outer = defineFunction({
+    description: "Calls the metadata reader from a marked invocation.",
+    error: CallFailed,
+    id: "test::outer-metadata",
+    input: Schema.Struct({}),
+    output: Schema.Struct({ explicit: Schema.String, absent: Schema.String }),
+  });
+  const nestedLive = implement(nested, () =>
+    Effect.gen(function* readNestedMetadata() {
+      const invocation = yield* CurrentInvocation;
+      return JSON.stringify(invocation?.metadata ?? null);
+    })
+  );
+  const nestedMetadata = {
+    __harness_session: "nested-session",
+    note: "nested-value",
+  };
+  const outerLive = implement(outer, () =>
+    Effect.gen(function* callTwice() {
+      return {
+        explicit: yield* call(nested, {}, { metadata: nestedMetadata }),
+        absent: yield* call(nested, {}),
+      };
+    })
+  );
+  const worker = serve(nestedLive, outerLive).pipe(
+    Layer.provideMerge(testLayer())
+  );
+  const answer = await Effect.runPromise(
+    call(outer, {}, { metadata: { __harness_session: "outer-session" } }).pipe(
+      Effect.provide(worker)
+    )
+  );
+  assert.equal(answer.explicit, JSON.stringify(nestedMetadata));
+  assert.equal(answer.absent, "null");
 });

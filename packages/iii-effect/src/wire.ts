@@ -78,6 +78,29 @@ const refusal = (
     : undefined;
 };
 
+const redactedBuiltInMessage = (code: string): string => {
+  switch (code) {
+    case "denied": {
+      return "The call was denied.";
+    }
+    case "held": {
+      return "The call is held for approval.";
+    }
+    case "invalid_input": {
+      return "The function rejected the input.";
+    }
+    case "interrupted": {
+      return "The call was interrupted.";
+    }
+    case "rules_unavailable": {
+      return "The rules could not decide whether this call may run.";
+    }
+    default: {
+      return "The call failed.";
+    }
+  }
+};
+
 const expected = (message: string): Error => {
   const error = new Error(message);
   // An expected failure carries no stack: it says nothing useful and names paths on this host.
@@ -209,8 +232,11 @@ export const wireError = (
     const { value } = failure;
     if (value instanceof InvalidInput) {
       if (format === "redacted") {
-        return redactedEnvelope(spec.id, "invalid_input", {
-          _tag: "InvalidInput",
+        return envelope(spec.id, {
+          error: {
+            code: "invalid_input",
+            message: redactedBuiltInMessage("invalid_input"),
+          },
         });
       }
       return envelope(spec.id, {
@@ -220,8 +246,11 @@ export const wireError = (
     const refused = refusal(value);
     if (refused !== undefined) {
       if (format === "redacted") {
-        return redactedEnvelope(spec.id, refused.code, {
-          _tag: refused.tag,
+        return envelope(spec.id, {
+          error: {
+            code: refused.code,
+            message: redactedBuiltInMessage(refused.code),
+          },
         });
       }
       return envelope(spec.id, {
@@ -249,8 +278,11 @@ export const wireError = (
   }
   if (Cause.hasInterruptsOnly(cause)) {
     if (format === "redacted") {
-      return redactedEnvelope(spec.id, "interrupted", {
-        _tag: "Interrupted",
+      return envelope(spec.id, {
+        error: {
+          code: "interrupted",
+          message: redactedBuiltInMessage("interrupted"),
+        },
       });
     }
     return envelope(spec.id, {
