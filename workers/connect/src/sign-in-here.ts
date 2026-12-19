@@ -418,7 +418,9 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       input.site?.toLowerCase(),
       input.account !== undefined,
       base.value,
-      input.again === true
+      input.again === true,
+      // The person's confirm on the row, for this sign-in alone.
+      input.replace === true
     );
     // Known before the browser answers, so a callback that comes first still finds its tab.
     yield* tabs.opening(started.state, started.expiresAt, { account, suite });

@@ -23,6 +23,9 @@
 //                      "description", "store_as"?: { "secret", "readers": [] | [owner] },
 //                      "kind"?: "key" | "one_time" } ] }. Read once at start, by
 //                      declared-entries.ts; no function writes it. Unset: nothing is declared.
+// CONNECT_DECLARED_LOOPBACK 1 lets a declared service be reached over plain HTTP on this machine
+//                      (127.0.0.1, localhost), for tests and a scratch engine; no other near
+//                      address. Unset: every declared address is HTTPS to a host on the internet.
 import { Context, Layer, Schema } from "effect";
 
 export interface OperatorChoices {

@@ -5,7 +5,7 @@
 // its tests need no browser.
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 
-import type { AccountRow, SuiteRow } from "./suites.ts";
+import type { AccountRow, Action, SuiteRow } from "./suites.ts";
 
 /** A row's status, with the words shown in place of the status's own (look.ts's Look). */
 interface Look {
@@ -140,5 +140,31 @@ export const pasteKey = async <K extends object>(
   }
   if (await ask(REPLACE_IT)) {
     await send({ ...key, replace: true });
+  }
+};
+
+/**
+ * Starts a sign-in from a declared row. Where a key connect did not write is kept where its copy
+ * goes, a sign-in in iii's browser asks first and carries the person's yes with it; nothing starts
+ * on a no. One that opens a tab of its own starts at once, in the click (a browser blocks a tab
+ * opened later), and connect's own page asks there instead.
+ */
+export const startReplacing = async (
+  suite: SuiteRow,
+  action: Action,
+  here: boolean,
+  ask: AskReplace,
+  start: (action: Action) => void
+): Promise<void> => {
+  if (
+    suite.declared?.keptElsewhere !== true ||
+    action.kind !== "sign-in" ||
+    !here
+  ) {
+    start(action);
+    return;
+  }
+  if (await ask(REPLACE_IT)) {
+    start({ ...action, replace: true });
   }
 };

@@ -39,7 +39,15 @@ export interface Snapshot {
  * the console does not (an API key's reference, a site's address).
  */
 export type Action =
-  | { readonly kind: "sign-in"; readonly input: SignInInput }
+  | {
+      readonly kind: "sign-in";
+      readonly input: SignInInput;
+      /**
+       * The person confirmed that this sign-in's declared copy replaces a key kept where it goes
+       * that connect did not write: sent with a sign-in in iii's browser, for it alone.
+       */
+      readonly replace?: true;
+    }
   | {
       readonly kind: "page";
       readonly url: string;

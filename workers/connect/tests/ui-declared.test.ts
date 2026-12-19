@@ -17,12 +17,19 @@ import {
   pasteKey,
   pasteWords,
   REPLACE_IT,
+  startReplacing,
 } from "../ui/src/declared.ts";
 import { wordsFor } from "../ui/src/failure-words.ts";
 import { accountLook, suiteLook, suitesUnder } from "../ui/src/look.ts";
+import { signInHereOf } from "../ui/src/sign-in-tab.ts";
 import { announcement, linkKeyHere, pastedOnce } from "../ui/src/state.ts";
 import type { KeyGiven } from "../ui/src/state.ts";
-import type { AccountRow, DeclaredRow, SuiteRow } from "../ui/src/suites.ts";
+import type {
+  AccountRow,
+  Action,
+  DeclaredRow,
+  SuiteRow,
+} from "../ui/src/suites.ts";
 
 /** A worker's or a secret's name, or how the copy is made: none may reach the person. */
 const INTERNAL =
@@ -282,4 +289,66 @@ test("the page sends replace only when the person said it, and says what a paste
   ]);
   assert.equal(kept.said, "The Notes key is kept.");
   assert.equal(connected.said, "Notes is connected.");
+});
+
+/** A sign-in click on a declared OAuth row. */
+const SIGN_IN: Action = {
+  input: { account: "work", service: "slack" },
+  kind: "sign-in",
+};
+
+test("a sign-in over a key kept elsewhere asks first, carries the yes with it, and starts nothing on a no", async () => {
+  const elsewhere = { ...row({ ...KEY, keptElsewhere: true }), id: "slack" };
+  const started: Action[] = [];
+  const asked: string[] = [];
+  const start = (action: Action) => {
+    started.push(action);
+  };
+  await startReplacing(elsewhere, SIGN_IN, true, answers(false, asked), start);
+  assert.deepEqual(started, [], "a no starts nothing");
+  await startReplacing(elsewhere, SIGN_IN, true, answers(true, asked), start);
+  assert.deepEqual(started, [{ ...SIGN_IN, replace: true }]);
+  assert.deepEqual(asked, [REPLACE_IT, REPLACE_IT]);
+  // The yes reaches connect's page-only start, for this sign-in alone.
+  assert.deepEqual(signInHereOf(started[0] ?? SIGN_IN, true, false), {
+    account: "work",
+    replace: true,
+    service: "slack",
+  });
+  assert.deepEqual(signInHereOf(SIGN_IN, true, false), {
+    account: "work",
+    service: "slack",
+  });
+});
+
+test("a sign-in that opens a tab of its own starts in the click, unasked: connect's own page asks there", async () => {
+  const elsewhere = { ...row({ ...KEY, keptElsewhere: true }), id: "slack" };
+  const started: Action[] = [];
+  const notAsked: string[] = [];
+  const pending = startReplacing(
+    elsewhere,
+    SIGN_IN,
+    false,
+    answers(true, notAsked),
+    (action) => {
+      started.push(action);
+    }
+  );
+  // Before anything is awaited, so the browser still lets the click open its tab.
+  assert.deepEqual(started, [SIGN_IN]);
+  await pending;
+  assert.deepEqual(notAsked, []);
+  // A row with nothing kept elsewhere is never asked either.
+  const plain: Action[] = [];
+  await startReplacing(
+    row(KEY),
+    SIGN_IN,
+    true,
+    answers(true, notAsked),
+    (action) => {
+      plain.push(action);
+    }
+  );
+  assert.deepEqual(plain, [SIGN_IN]);
+  assert.deepEqual(notAsked, []);
 });

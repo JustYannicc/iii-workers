@@ -1211,6 +1211,8 @@ export const DeclaredReason = Schema.Literals([
   "one_time_without_store_as",
   "one_time_identity",
   "one_time_per_account",
+  "address_not_public",
+  "address_chosen_later",
   "not_registered_yet",
 ]);
 export type DeclaredReason = typeof DeclaredReason.Type;
@@ -2235,6 +2237,12 @@ export const signInHereFn = defineFunction({
       Schema.Boolean.annotate({
         description:
           "A private tab, which shares no sign-in with the browser's profile: for signing in as another account of the service.",
+      })
+    ),
+    replace: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "For a declared service: the person confirmed that this sign-in's copy replaces a key kept where it goes that connect did not write. It goes with this sign-in alone.",
       })
     ),
     service: ServiceId,

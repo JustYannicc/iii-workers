@@ -435,19 +435,28 @@ export const confirmPage = (
   base: string,
   serviceName: string,
   address: string,
-  params: Readonly<Record<string, string>>
+  params: Readonly<Record<string, string>>,
+  /** A key connect did not write is kept where this sign-in's declared copy goes: ask. */
+  askReplace = false
 ): PageResponse =>
   page(
     200,
     `Sign in to ${serviceName}?`,
-    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}${askReplace ? REPLACE_FIELD : ""}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 
-/** A link's own fields for a form on these pages, without services to turn on: only the page's
- * own form ticks those. */
+/**
+ * The question a sign-in whose declared copy would replace a key kept elsewhere asks on this
+ * page: only the person ticking it, on this page's own form, says replace.
+ */
+const REPLACE_FIELD =
+  '<label class="check"><input type="checkbox" name="replace" value="1"> A key for this is already kept on this server. Replace it?</label>';
+
+/** A link's own fields for a form on these pages, without services to turn on and without a
+ * replace: only the page's own form ticks those. */
 const carried = (params: Readonly<Record<string, string>>) =>
   Object.entries(params)
-    .filter(([name]) => !name.startsWith("on."))
+    .filter(([name]) => !name.startsWith("on.") && name !== "replace")
     .map(
       ([name, value]) =>
         `<input type="hidden" name="${escape(name)}" value="${escape(value)}">`

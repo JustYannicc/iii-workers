@@ -11,11 +11,12 @@ import {
 import type { HttpClientResponse } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
-import { isLoopbackHttp, safeAddress } from "./addresses.ts";
+import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { RequestRefused, Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { Declared, declaredFor } from "./declared-entries.ts";
 import {
   fromSaid,
   requestRefused,
@@ -648,6 +649,9 @@ const follow = Effect.fnUntraced(function* follow(
   first: HttpClientRequest.HttpClientRequest
 ) {
   const own = new URL(service.api.base_url).origin;
+  // A declared service never reaches a near host, a redirect to one over HTTPS included.
+  const declared = (yield* declaredFor(service.id)) !== undefined;
+  const { loopback } = yield* Declared;
   let response = yield* manual(client.execute(first));
   let at = new URL(first.url);
   // Once a redirect has left the service, nothing of the credential goes out again, even if a
@@ -673,6 +677,9 @@ const follow = Effect.fnUntraced(function* follow(
       next.protocol !== "https:" &&
       !(isLoopbackHttp(next.href) && isLoopbackHttp(service.api.base_url))
     ) {
+      break;
+    }
+    if (declared && !publicAddress(next.href, loopback)) {
       break;
     }
     carried &&= next.origin === own;

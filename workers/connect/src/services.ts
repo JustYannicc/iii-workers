@@ -1,7 +1,5 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
-import { isIP } from "node:net";
-
 import { Effect, Option, Redacted, Schema } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
@@ -19,7 +17,7 @@ import {
   suitesOf,
   takesOf,
 } from "./accounts.ts";
-import { isNearName, safeAddress } from "./addresses.ts";
+import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
 import { keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
@@ -36,7 +34,7 @@ import {
 import type { KeyField, Service } from "./contracts.ts";
 import { acceptedFor } from "./declared-entries.ts";
 import { declaredRow, listedWorkers, ownerState } from "./declared-rows.ts";
-import { classOf, groupsIn } from "./discovered-bounds.ts";
+import { groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { keptName } from "./kept-client-secrets.ts";
@@ -301,15 +299,6 @@ const whyNotDiscovered = ({ api, auth }: Service): Said | undefined => {
     });
   }
   return whyNotKept(api);
-};
-
-/** Whether a host is one on the internet: a public address, or a name not kept for near hosts. */
-const publicHost = (hostname: string): boolean => {
-  const bare = hostname.replace(/^\[(?<inside>.*)\]$/u, "$<inside>");
-  if (isIP(bare) !== 0) {
-    return classOf(bare) === "public";
-  }
-  return !isNearName(bare) && bare.includes(".");
 };
 
 /**

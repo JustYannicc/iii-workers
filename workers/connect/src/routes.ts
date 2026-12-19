@@ -44,6 +44,7 @@ import {
   isPin,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { keptElsewhereFor } from "./declared-copies.ts";
 import { deliverAll, deliveryStates } from "./deliver.ts";
 import { readSettings } from "./delivery-rules.ts";
 import type { SettingsRead } from "./delivery-rules.ts";
@@ -520,12 +521,21 @@ export const startPageLive = implement(startPage, (request) =>
       const address = new URL(
         at.auth.type === "oauth2" ? at.auth.issuer : at.api.base_url
       ).origin;
-      return pages.confirmPage(base, suiteName(service), address, query);
+      return pages.confirmPage(
+        base,
+        suiteName(service),
+        address,
+        query,
+        yield* keptElsewhereFor(service, account)
+      );
     }
     const named = namedIn(query, account);
+    // Only the box this page asks, ticked on its own form, says replace: a link's is never
+    // carried, and the consent goes with this one sign-in.
+    const replace = query.replace === "1";
     // A renewal renews only what it has on (checked above, and again in SignIns.start).
     return yield* (yield* SignIns)
-      .begin(service, account, turnOn, site, named, renew)
+      .begin(service, account, turnOn, site, named, renew, replace)
       .pipe(
         Effect.map(pages.redirect),
         Effect.catch((error) =>

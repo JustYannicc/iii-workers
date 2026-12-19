@@ -14,8 +14,10 @@ import path from "node:path";
 
 import { Context, Effect, Option, Schema } from "effect";
 
+import { publicAddress } from "./addresses.ts";
 import { DeclaredEntry } from "./contracts.ts";
-import type { DeclaredReason } from "./contracts.ts";
+import type { DeclaredReason, Service } from "./contracts.ts";
+import { addressesOf } from "./sites.ts";
 import { keyName, secretRef } from "./token-store.ts";
 
 /** Where a declared entry's copy is kept, and who besides connect reads it. */
@@ -51,6 +53,11 @@ export interface Outcome {
 
 export interface Declarations {
   readonly file: "unset" | "read" | "unreadable";
+  /**
+   * CONNECT_DECLARED_LOOPBACK: a declared service may be reached over plain HTTP on this machine
+   * (127.0.0.1, localhost), for tests and a scratch engine. Never any other near address.
+   */
+  readonly loopback: boolean;
   readonly entries: readonly Judged[];
   /** What each entry's registration came to, by its index; none until connect has registered it. */
   readonly outcomes: Map<number, Outcome>;
@@ -62,6 +69,7 @@ export interface Declarations {
 export const NOTHING_DECLARED: Declarations = {
   entries: [],
   file: "unset",
+  loopback: false,
   outcomes: new Map(),
   workerRefused: new Set(),
 };
@@ -156,8 +164,56 @@ const whyNotOneTime = (
   return handover.secret.includes(ACCOUNT) ? "one_time_per_account" : undefined;
 };
 
-/** Each entry of the file judged on its own, an id given twice refused after its first. */
-export const judge = (services: readonly unknown[]): readonly Judged[] => {
+/** Every address a declared description names that connect would send to. */
+const declaredAddresses = (service: Service): readonly string[] => {
+  const { auth } = service;
+  const pin =
+    auth.type === "pin"
+      ? [
+          auth.link.replaceAll(
+            /\{(?<name>code|client|product|return)\}/gu,
+            "x"
+          ),
+          ...(auth.origin === undefined ? [] : [auth.origin]),
+        ]
+      : [];
+  return [
+    ...addressesOf(service),
+    ...(auth.type === "mcp" ? (auth.sign_in_origins ?? []) : []),
+    ...pin,
+  ];
+};
+
+/**
+ * Why a declared description's addresses cannot be taken: each must be HTTPS to a host on the
+ * internet (plain HTTP to this machine only with `loopback`), and none may be chosen later, by an
+ * account's own site or an origin a service's answer lists, where no judge can see it now.
+ */
+const whyNotAddresses = (
+  { description }: DeclaredEntry,
+  loopback: boolean
+): DeclaredReason | undefined => {
+  if (
+    description.site !== undefined ||
+    description.api.discovered !== undefined
+  ) {
+    return "address_chosen_later";
+  }
+  return declaredAddresses(description).every((address) =>
+    publicAddress(address, loopback)
+  )
+    ? undefined
+    : "address_not_public";
+};
+
+/**
+ * Each entry of the file judged on its own, an id given twice refused after its first. `loopback`
+ * is CONNECT_DECLARED_LOOPBACK.
+ */
+export const judge = (
+  services: readonly unknown[],
+  loopback = false
+): readonly Judged[] => {
   const seen = new Set<string>();
   return services.map((raw, index): Judged => {
     const decoded = decodeEntry(raw);
@@ -177,7 +233,10 @@ export const judge = (services: readonly unknown[]): readonly Judged[] => {
     }
     seen.add(entry.description.id);
     const handover = handoverOf(entry);
-    const reason = whyNotHandover(entry) ?? whyNotOneTime(entry, handover);
+    const reason =
+      whyNotHandover(entry) ??
+      whyNotOneTime(entry, handover) ??
+      whyNotAddresses(entry, loopback);
     if (reason !== undefined) {
       return { ...base, reason };
     }
@@ -198,6 +257,7 @@ export const loadDeclarations = (
   if (named === "") {
     return NOTHING_DECLARED;
   }
+  const loopback = (env.CONNECT_DECLARED_LOOPBACK ?? "").trim() === "1";
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(path.resolve(cwd, named), "utf-8"));
@@ -206,8 +266,9 @@ export const loadDeclarations = (
   }
   const file = decodeFile(parsed);
   return {
-    entries: Option.isSome(file) ? judge(file.value.services) : [],
+    entries: Option.isSome(file) ? judge(file.value.services, loopback) : [],
     file: Option.isSome(file) ? "read" : "unreadable",
+    loopback,
     outcomes: new Map(),
     workerRefused: new Set(),
   };
