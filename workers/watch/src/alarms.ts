@@ -75,11 +75,16 @@ const poolAlerts = (
     limit !== null &&
     exceedsBudget(current, limit)
   ) {
+    const spend = current.annualUsd.toFixed(2);
+    const budget = limit.toFixed(2);
     signals.push({
       provider: "pool",
       kind: "budget",
       severity: "warning",
-      details: `Projected annual spend USD ${current.annualUsd.toFixed(2)} exceeds USD ${limit.toFixed(2)}.`,
+      details:
+        spend === budget
+          ? "Projected annual spend exceeds the budget before rounding."
+          : `Projected annual spend USD ${spend} exceeds USD ${budget}.`,
     });
   }
   return signals;

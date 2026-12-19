@@ -22,14 +22,13 @@ const check = (
     failures: new Map<string, boolean>(),
     missing: false,
   };
-  assert.equal(
-    alerts(evidence).some((row) => row.kind === "budget"),
-    exceeds
-  );
+  const budget = alerts(evidence).find((row) => row.kind === "budget");
+  assert.equal(budget !== undefined, exceeds);
   assert.equal(
     pausedRecoveries(evidence).get("pool")?.has("budget") ?? false,
     annualLimit === null || (projection.stages[0]?.annualUsd ?? null) === null
   );
+  return budget?.details;
 };
 
 test("reserve purchases count at current enrollment and later cohorts cannot page", () => {
@@ -107,6 +106,24 @@ const plan = (
     },
     () => ({ feasible: true, weeklyGap: 0, peakGap: 0, bindingAt: null })
   );
+
+test("budget warnings keep distinct amounts and explain hidden excesses", () => {
+  assert.equal(
+    check(plan([subscription]), 481.19, true),
+    "Projected annual spend USD 481.20 exceeds USD 481.19."
+  );
+  assert.equal(
+    check(plan([subscription], 1e-16), 481.2, true),
+    "Projected annual spend exceeds the budget before rounding."
+  );
+});
+
+test("a metered excess over a zero budget does not compare zero to itself", () => {
+  assert.equal(
+    check(plan([meter]), 0, true),
+    "Projected annual spend exceeds the budget before rounding."
+  );
+});
 
 test("subscription prices and other commitments keep sub-cent overages", () => {
   check(plan([subscription]), 481.2, false);
