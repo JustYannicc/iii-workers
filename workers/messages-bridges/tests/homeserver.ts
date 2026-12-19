@@ -183,6 +183,18 @@ interface Hold {
   stop: (() => void) | undefined;
 }
 
+/** A refusal the stand-in gives instead of an answer: a status and the server's own body. */
+interface Refusal {
+  readonly status: number;
+  readonly errcode?: string;
+  readonly error: string;
+}
+
+/** The stand-in's refusal switch: every request is refused while `with` is set. */
+interface Refusing {
+  with?: Refusal;
+}
+
 export const homeserver = (
   token: string,
   options: {
@@ -464,6 +476,8 @@ export const homeserver = (
 
   /** While `now` is true, the homeserver answers every request 503, as one that is down. */
   const down = { now: false };
+  /** When set, every request is refused with this status and body (a server's own words). */
+  const refusing: Refusing = {};
 
   const handle = (
     request: IncomingMessage,
@@ -489,6 +503,11 @@ export const homeserver = (
     }
     if (down.now) {
       send(response, 503, { errcode: "M_UNKNOWN", error: "Not now" });
+      return;
+    }
+    if (refusing.with !== undefined) {
+      const { status, ...said } = refusing.with;
+      send(response, status, said);
       return;
     }
     if (request.headers.authorization !== `Bearer ${token}`) {
@@ -543,6 +562,7 @@ export const homeserver = (
     arrive,
     down,
     find,
+    refusing,
     handle,
     held,
     longPoll,
