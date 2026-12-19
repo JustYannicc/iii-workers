@@ -38,7 +38,14 @@ const route = Schema.Struct({
 });
 export const RecordedMinute = Schema.Struct({
   at: count,
-  routes: Schema.Array(route),
+  regular: Schema.optionalKey(Schema.Boolean),
+  unavailable: Schema.optionalKey(Schema.Literal(true)),
+  routes: Schema.Array(
+    Schema.Struct({
+      ...route.fields,
+      unavailable: Schema.optionalKey(Schema.Literal(true)),
+    })
+  ),
 });
 const minute = Schema.Struct({
   at: count,

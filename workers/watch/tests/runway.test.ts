@@ -341,3 +341,62 @@ test("multiple shared subscription pools with unassigned demand stay in learning
   assert.equal(result.state, "learning");
   assert.equal(result.exhaustionAt, null);
 });
+
+test("an empty capture ends the observation even before the old balance expires", () => {
+  const now = 60 * MINUTE;
+  const history = hourlyHistory(now, (_, at) => [
+    route("a", at, [window("tokens", 1000, at)]),
+  ]);
+  assert.equal(forecast(provider, history, now).state, "healthy");
+  const at = now + 1000;
+  for (const row of [
+    { at, routes: [] },
+    { at, routes: [], unavailable: true },
+  ]) {
+    const interrupted = [...history, row];
+    assert.equal(forecast(provider, interrupted, at).state, "stale");
+    assert.deepEqual(estimateBurn(provider, interrupted, at).byUnit, {});
+  }
+});
+
+test("a missing, disconnected or stale observation inside the hour is not idle time", () => {
+  const now = 60 * MINUTE;
+  for (const change of [
+    "missing",
+    "disconnected",
+    "old route",
+    "old balance",
+    "future",
+  ]) {
+    const history = hourlyHistory(now, (index, at) => {
+      const bad = index === 30;
+      if (bad && change === "missing") {
+        return [];
+      }
+      const observed = bad && change === "old balance" ? at - 2 * MINUTE : at;
+      return [
+        route("a", at, [window("tokens", 1000, observed)], {
+          connected: !(bad && change === "disconnected"),
+          observedAt:
+            bad && change === "old route"
+              ? at - 2 * MINUTE
+              : at + Number(bad && change === "future"),
+        }),
+      ];
+    });
+    assert.equal(forecast(provider, history, now).state, "learning", change);
+    assert.deepEqual(estimateBurn(provider, history, now).byUnit, {}, change);
+  }
+});
+
+test("a shared balance does not hide the loss of a route", () => {
+  const now = 60 * MINUTE;
+  const history = hourlyHistory(now, (index, at) => {
+    const shared = window("tokens", 1000, at, { shared: true });
+    return index === 30
+      ? [route("a", at, [shared])]
+      : [route("a", at, [shared]), route("b", at, [shared])];
+  });
+  assert.equal(forecast(provider, history, now).state, "learning");
+  assert.deepEqual(estimateBurn(provider, history, now).byUnit, {});
+});

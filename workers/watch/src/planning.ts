@@ -25,10 +25,8 @@ export const orderedReadings = (input: readonly Reading[]) => {
   let conflict = false;
   for (const row of input.toSorted((a, b) => a.at - b.at)) {
     if (
-      ("unavailable" in row && row.unavailable === true) ||
-      row.routes.some(
-        (route) => "unavailable" in route && route.unavailable === true
-      )
+      row.unavailable === true ||
+      row.routes.some((route) => route.unavailable === true)
     ) {
       conflict = true;
     }

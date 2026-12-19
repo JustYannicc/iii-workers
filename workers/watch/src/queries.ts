@@ -34,7 +34,13 @@ const snapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
 
 export const latest = Effect.gen(function* inspectCapacity() {
   const now = yield* Clock.currentTimeMillis;
-  const history = yield* readings(now - 3_720_000, now);
+  // Extra quota samples can inform replay but cannot advance the monitor.
+  const samples = yield* readings(now - 3_720_000, now);
+  const scheduled = samples.filter((sample) => sample.regular === true);
+  const history =
+    scheduled.length > 0
+      ? scheduled
+      : samples.filter((sample) => sample.regular === undefined);
   const incidents = yield* openIncidents;
   const providers = new Set(
     history.at(-1)?.routes.map((route) => route.provider)
@@ -64,7 +70,10 @@ export const latest = Effect.gen(function* inspectCapacity() {
       };
     }),
   };
-  return { status: state, routes: history.at(-1)?.routes ?? [] };
+  // Missing evidence confirms neither a disconnect nor a recovery.
+  const routes =
+    history.at(-1)?.routes.filter((route) => route.unavailable !== true) ?? [];
+  return { status: state, routes };
 });
 
 // Admission probes can depend on restricted balances and task replacement.
@@ -118,6 +127,12 @@ export const plan = (input: ProjectInput) =>
     });
     const checks = new Map<string, ProjectionReplay>();
     const providers = aggregate.providers.map((provider) => {
+      if (
+        provider.stale ||
+        provider.periods.some((period) => !period.complete)
+      ) {
+        return { ...provider, periods: [], unknownLimit: true };
+      }
       const start = aggregate.periods.find(
         (p) => p.providers[provider.provider]?.complete === true
       )?.from;
