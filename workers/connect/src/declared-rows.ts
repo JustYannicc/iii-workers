@@ -6,12 +6,8 @@ import { call } from "iii-effect";
 
 import { workersList } from "./callees.ts";
 import type { listServices, Service } from "./contracts.ts";
-import {
-  accountsFor,
-  givenAt,
-  keptElsewhere,
-  nameFor,
-} from "./declared-copies.ts";
+import { accountsFor, givenAt, keptElsewhere } from "./declared-copies.ts";
+import { nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Taken } from "./declared-entries.ts";
 import { deliveryKey } from "./delivery-rules.ts";

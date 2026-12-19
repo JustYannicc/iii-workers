@@ -26,7 +26,7 @@ import {
 } from "./callees.ts";
 import { canSignInHereFn, isOAuth, signInHereFn } from "./contracts.ts";
 import type { NotHere, Service } from "./contracts.ts";
-import { consented } from "./declared-copies.ts";
+import { consented } from "./declared-gate.ts";
 import { Operator } from "./operator.ts";
 import { servedBy } from "./redirects.ts";
 import { say } from "./said.ts";

@@ -32,14 +32,10 @@ import { identityBinding, whoIs } from "./api.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import {
-  consented,
-  copyPasted,
-  giveOnce,
-  mayPaste,
-} from "./declared-copies.ts";
+import { copyPasted, giveOnce } from "./declared-copies.ts";
 import { acceptedFor } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
+import { consented, mayPaste } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import {

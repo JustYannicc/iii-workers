@@ -12,9 +12,10 @@ import { onTestFinished, test } from "vitest";
 import { publicAddress } from "../src/addresses.ts";
 import { workersList } from "../src/callees.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
-import { consented, syncDeclared } from "../src/declared-copies.ts";
+import { syncDeclared } from "../src/declared-copies.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
+import { consented } from "../src/declared-gate.ts";
 import {
   declaredStatusLive,
   registerDeclared,

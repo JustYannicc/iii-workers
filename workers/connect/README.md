@@ -756,7 +756,7 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | `src/records.ts`, `src/accounts.ts` | What is kept in `state`, suites, and which account a call means |
 | `src/services.ts` | Registering a service, and the OAuth apps an operator sets |
 | `src/service-owners.ts`, `src/callees.ts` | Which worker a service belongs to, which are offered now, and removing one |
-| `src/declared-entries.ts`, `src/declared.ts`, `src/declared-copies.ts`, `ui/src/declared.ts` | Services whoever runs the engine declares: reading and judging the file, registering each entry and its status, the copies of their credentials, and how their rows read |
+| `src/declared-entries.ts`, `src/declared-names.ts`, `src/declared.ts`, `src/declared-copies.ts`, `src/declared-copy-records.ts`, `src/declared-deliveries.ts`, `src/declared-gate.ts`, `src/declared-attempts.ts`, `src/declared-rows.ts`, `ui/src/declared.ts` | Services whoever runs the engine declares: reading and judging the file and its names, registering each entry and its status, the copies of their credentials and what is kept of them, deliveries handed to a declaration, what only connect's page may begin (attempts and consents), and how their rows read |
 | `ui/`, `src/console-ui.ts` | The Accounts page in iii's console, built with `@iii-dev/console-ui` (`pnpm build:ui`; `pnpm pack-worker` builds it), and how connect serves its files |
 | `src/oauth.ts` | Discovery, client registration, the code exchange and renewal, on `oauth4webapi` |
 | `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |
