@@ -1,9 +1,9 @@
 import { DateTime, Option } from "effect";
 
 import { dateStart } from "./calendar.ts";
-import { priceWeek, weightedCostTotal } from "./projection.ts";
+import { withWeeklyRate, weightedTotal } from "./projection.ts";
 import type {
-  CostTotal,
+  WeightedTotal,
   ProjectionPeak,
   ProjectionProvider,
   ProjectionWeek,
@@ -453,7 +453,7 @@ const personDaysFor = (
   intervals: readonly EnrollmentInterval[],
   boundaries: readonly number[],
   timezone: string,
-  days?: CostTotal
+  days?: WeightedTotal
 ): number => {
   let personDays = 0;
   for (let index = 1; index < boundaries.length; index += 1) {
@@ -478,7 +478,7 @@ export const enrollmentExposure = (
   from: number,
   to: number,
   timezone = "UTC",
-  days?: CostTotal
+  days?: WeightedTotal
 ): EnrollmentExposure => {
   const { intervals } = timeline;
   const covered =
@@ -1121,14 +1121,14 @@ const overlapFraction = (
   delta: WindowDelta,
   from: number,
   to: number,
-  micros?: CostTotal
+  burn?: WeightedTotal
 ): number => {
   // A debit already visible at refill has no elapsed duration. Count it
   // once in the half-open period containing the start of the new cycle.
   if (delta.from === delta.to) {
     const inside = from <= delta.from && delta.from < to;
     if (inside) {
-      micros?.add(delta.used, 1, 1);
+      burn?.add(delta.used, 1, 1);
     }
     return inside ? 1 : 0;
   }
@@ -1136,7 +1136,7 @@ const overlapFraction = (
     0,
     Math.min(delta.to, to) - Math.max(delta.from, from)
   );
-  micros?.add(delta.used, overlap, delta.to - delta.from);
+  burn?.add(delta.used, overlap, delta.to - delta.from);
   return delta.to > delta.from ? overlap / (delta.to - delta.from) : 0;
 };
 
@@ -1305,18 +1305,13 @@ const meteredProject = (facts: ProviderWindowFacts) =>
   facts.unit === "micros" &&
   facts.weeklyCapacity === null;
 
-const costInputs = (facts: ProviderWindowFacts, days: CostTotal | undefined) =>
-  days && meteredProject(facts)
-    ? { days, micros: weightedCostTotal() }
-    : undefined;
-
 const weeklyMetrics = (
   provider: string,
   range: EpochRange,
   readings: readonly Reading[],
   deltas: readonly WindowDelta[],
   facts: ProviderWindowFacts,
-  micros: CostTotal | undefined,
+  burn: WeightedTotal,
   enrollment: EnrollmentTimeline,
   timezone: string,
   coincident: boolean
@@ -1325,7 +1320,7 @@ const weeklyMetrics = (
   for (const delta of deltas) {
     if (facts.weeklyKeys.has(delta.key) && delta.unit === facts.unit) {
       weeklyBurn +=
-        delta.used * overlapFraction(delta, range.from, range.to, micros);
+        delta.used * overlapFraction(delta, range.from, range.to, burn);
     }
   }
   const cycleUsage = collectCycleUsage(range, deltas, facts.unit);
@@ -1446,13 +1441,12 @@ export const aggregateHistory = (
       ),
     ])
   );
-  const costs = new Map<
+  const totals = new Map<
     ProviderPeriod,
-    { days: CostTotal; micros: CostTotal }
+    { days: WeightedTotal; burn: WeightedTotal }
   >();
-  const metered = [...factsByProvider.values()].some(meteredProject);
   const periodRows: HistoricalPeriod[] = ranges.completed.map((range) => {
-    const days = metered ? weightedCostTotal() : undefined;
+    const days = weightedTotal();
     const enrollment = enrollmentExposure(
       input.enrollment,
       range.from,
@@ -1495,14 +1489,14 @@ export const aggregateHistory = (
       if (facts === undefined) {
         throw new Error(`No quota facts for provider ${provider}`);
       }
-      const cost = costInputs(facts, days);
+      const burn = weightedTotal();
       const metrics = weeklyMetrics(
         provider,
         range,
         readings,
         deltas.deltasByProvider.get(provider) ?? [],
         facts,
-        cost?.micros,
+        burn,
         input.enrollment,
         timezone,
         input.coincident === true
@@ -1537,9 +1531,7 @@ export const aggregateHistory = (
         readings: providerReadings,
         operations: relevantOps,
       };
-      if (cost) {
-        costs.set(providerRows[provider], cost);
-      }
+      totals.set(providerRows[provider], { days, burn });
     }
     const complete =
       range.to <= input.now &&
@@ -1604,7 +1596,7 @@ export const aggregateHistory = (
       );
       const providerPeriods = eligiblePeriods.map((period) => {
         const record = period.providers[provider];
-        return priceWeek(
+        return withWeeklyRate(
           {
             complete: record?.complete ?? false,
             healthy: record?.healthy,
@@ -1613,7 +1605,7 @@ export const aggregateHistory = (
             burn: record?.burn ?? 0,
             peaks: record?.peaks ?? [],
           },
-          record && costs.get(record)
+          record && totals.get(record)
         );
       });
       const resetsAmbiguous = eligiblePeriods.some(
