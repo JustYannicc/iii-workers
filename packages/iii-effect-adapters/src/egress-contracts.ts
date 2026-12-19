@@ -35,6 +35,12 @@ export const egressStatus = defineFunction({
     ),
     proxy: maybe(Schema.String),
     reason: maybe(Schema.String),
+    /**
+     * True only while the route's own tailscaled runs. Older tailscale workers leave it out.
+     * A route with nothing started still reports an exit node, offline, so this is what tells a
+     * route that is not running from one whose exit node is offline.
+     */
+    daemon: maybe(Schema.Boolean),
     up: Schema.Boolean,
   }),
   readOnly: true,
