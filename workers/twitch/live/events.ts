@@ -18,6 +18,7 @@ import { Schema } from "effect";
 import { PollOutput } from "iii-effect-adapters/changes";
 import { registerWorker } from "iii-sdk";
 
+import { localEngineEnvironment } from "../../../scripts/engine-start.ts";
 import { Happened } from "../src/contracts-events.ts";
 
 const first = process.env.III_URL;
@@ -320,11 +321,12 @@ await waitFor("on-live for 504, after a subscriber restart", () =>
 // ── 4c. The engine restarted ──
 const { ENGINE_START, ENGINE_STOP } = process.env;
 if (ENGINE_STOP !== undefined && ENGINE_START !== undefined) {
+  const engineEnv = localEngineEnvironment(process.env);
   log("engine stopping");
-  execSync(ENGINE_STOP, { cwd: root, stdio: "inherit" });
+  execSync(ENGINE_STOP, { cwd: root, env: engineEnv, stdio: "inherit" });
   await endOver("503", "603");
   await waitFor("the stand-in took the change", () => changed >= 8);
-  execSync(ENGINE_START, { cwd: root, stdio: "inherit" });
+  execSync(ENGINE_START, { cwd: root, env: engineEnv, stdio: "inherit" });
   const env = readFileSync(`${root}.env`, "utf-8");
   const now = /^III_URL=(?<at>\S+)$/mu.exec(env)?.groups?.at ?? url;
   log(`engine started again at ${now === url ? "the same" : "a new"} address`);

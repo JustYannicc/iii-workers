@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import { registerWorker } from "iii-sdk";
 
+import { localEngineEnvironment } from "../../../scripts/engine-start.ts";
+
 const here = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 const root = here("../../..");
 const ENV_URL = /^III_URL=(?<url>\S+)$/mu;
@@ -410,10 +412,11 @@ if (ENGINE_STOP === undefined || ENGINE_START === undefined) {
   await Promise.all([stop(subscriber), stop(worker), stop(standIn)]);
   standInUp = false;
   await driver.shutdown();
+  const engineEnv = localEngineEnvironment(process.env);
   log("engine stopping");
-  execSync(ENGINE_STOP, { cwd: root, stdio: "inherit" });
+  execSync(ENGINE_STOP, { cwd: root, env: engineEnv, stdio: "inherit" });
   tell("upload", "UCalpha", "e1");
-  execSync(ENGINE_START, { cwd: root, stdio: "inherit" });
+  execSync(ENGINE_START, { cwd: root, env: engineEnv, stdio: "inherit" });
   url = readUrl();
   log(
     `engine started again; III_URL read again from .env${url === urlAtStart ? " (same address)" : " (a new address)"}`

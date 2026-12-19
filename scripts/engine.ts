@@ -4,7 +4,6 @@
 //   pnpm engine --with cron          # also add a stock worker (compose::add), until the next stop
 //   pnpm engine status
 //   pnpm engine stop                 # stops the engine and its workers, frees the port
-import { spawn } from "node:child_process";
 import { closeSync, openSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -24,6 +23,7 @@ import {
   stopProject,
 } from "./engine-iii.ts";
 import { freePort, offLoopback, poll, portFree } from "./engine-process.ts";
+import { startIiiEngine } from "./engine-start.ts";
 import {
   releaseLock,
   storeLoopback,
@@ -96,12 +96,16 @@ const launch = async (
   writeFileSync(composePath, composeFile(port, httpPort));
   storeLoopback(dir, httpPort);
   const log = openSync(logFile, "w");
-  const child = spawn(iiiBin(), ["--no-update-check", "compose", "--up"], {
-    cwd: dir,
-    detached: true,
-    env: cleanEnv,
-    stdio: ["ignore", log, log],
-  });
+  const child = startIiiEngine(
+    iiiBin(),
+    ["--no-update-check", "compose", "--up"],
+    {
+      cwd: dir,
+      detached: true,
+      env: cleanEnv,
+      stdio: ["ignore", log, log],
+    }
+  );
   closeSync(log);
   child.unref();
   const pid =

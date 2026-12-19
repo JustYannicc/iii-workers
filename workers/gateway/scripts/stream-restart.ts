@@ -13,6 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { Schema } from "effect";
 
+import { localEngineEnvironment } from "../../../scripts/engine-start.ts";
 import {
   markerPath,
   readMarker,
@@ -263,7 +264,7 @@ const runProof = async () => {
     if (secretsMasterKey !== undefined) {
       env.III_SECRETS_KEY = secretsMasterKey;
     }
-    return env;
+    return localEngineEnvironment(env);
   };
 
   const startEngine = async () => {

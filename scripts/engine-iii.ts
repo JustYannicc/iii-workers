@@ -9,6 +9,7 @@ import path from "node:path";
 
 import { PINNED_III, readReleases, resolveIii } from "./engine-binary.ts";
 import { composeState, poll, projectProcesses } from "./engine-process.ts";
+import { localEngineEnvironment } from "./engine-start.ts";
 import { engineDir, repoRoot } from "./scratch-engine.ts";
 import { isRecord, text } from "./worker-shape.ts";
 
@@ -16,7 +17,7 @@ export const dir = engineDir(repoRoot);
 export const composePath = path.join(dir, "worker-compose.yaml");
 // Compose prefers III_URL over the compose file's engine; it must only ever see its own.
 const { III_URL: _ignored, ...withoutUrl } = process.env;
-export const cleanEnv = withoutUrl;
+export const cleanEnv = localEngineEnvironment(withoutUrl);
 
 const sdk = PINNED_III;
 export const minorOf = (version: string): string =>
