@@ -33,6 +33,8 @@ export interface ProjectionProvider {
 
 export interface ProjectionWeek {
   readonly complete: boolean;
+  /** Healthy accounts at the close of this week. Older inputs may omit it. */
+  readonly healthy?: number | undefined;
   readonly enrolled: number;
   readonly personWeeks: number;
   readonly burn: number;
@@ -453,7 +455,15 @@ const assessGrowth = (
   const periods = completedPeriods(provider);
   const trend = growthRate(periods);
   const missedReservePeriods = periods.slice(-2).filter((period) => {
-    const availableAccounts = provider.sharedCapacity ? 1 : provider.healthy;
+    const availableAccounts = provider.sharedCapacity ? 1 : period.healthy;
+    // Today's inventory cannot establish a historical reserve miss.
+    if (
+      availableAccounts === undefined ||
+      !Number.isSafeInteger(availableAccounts) ||
+      availableAccounts < 0
+    ) {
+      return false;
+    }
     const weeklyMiss =
       finiteNonNegative(provider.weeklyCapacityPerAccount) &&
       period.burn >

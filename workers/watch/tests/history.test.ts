@@ -15,6 +15,7 @@ import type {
   OperationalBucket,
   ProviderTerms,
 } from "../src/history.ts";
+import { growthBreach } from "../src/projection.ts";
 import type { Reading, RouteReading } from "../src/readings.ts";
 
 const MINUTE = 60_000;
@@ -214,6 +215,104 @@ test("history uses quota decreases, reset windows and sealed buckets", () => {
   assert.equal(providerProjection?.periods.length, 1);
   assert.equal(projectionPeriod?.complete, true);
   assert.equal(projectionPeriod?.personWeeks, 2);
+});
+
+test("each reserve check uses the inventory before its own week boundary", () => {
+  const now = Date.parse("2026-04-06T00:00:00.000Z");
+  const from = now - 2 * WEEK;
+  const step = 15 * MINUTE;
+  const provider = "synthetic-provider";
+  const operations: OperationalBucket[] = [];
+  for (let bucket = from; bucket < now; bucket += step) {
+    operations.push({
+      bucket,
+      provider: "",
+      requests: 0,
+      failures: 0,
+      blocked: 0,
+      throttles: 0,
+    });
+  }
+  // The active account uses 10,065 units per week. With a 20% reserve,
+  // one account offers 9,600 units and two offer 19,200.
+  for (const [first, second, today, misses] of [
+    [1, 1, 2, 2],
+    [2, 2, 1, 0],
+    [1, 2, 1, 1],
+  ] as const) {
+    const readings: Reading[] = [];
+    for (let at = from; at <= now; at += step) {
+      const start = at - ((at - from) % WEEK);
+      const route = historyRoute(at, start, start + WEEK);
+      const [weekly] = route.windows;
+      assert.ok(weekly);
+      const past = start === from ? first : second;
+      const count = at === now ? today : past;
+      readings.push({
+        at,
+        routes: Array.from({ length: count }, (_, index) => ({
+          ...route,
+          account: String(index),
+          windows: [
+            {
+              ...weekly,
+              bucket: String(index),
+              limit: 12_000,
+              remaining: 12_000 - (index === 0 ? (at - start) / MINUTE : 0),
+            },
+          ],
+        })),
+      });
+    }
+    const result = aggregateHistory({
+      now,
+      readings,
+      operations,
+      periodCount: 2,
+      maxSampleGapMs: step,
+      enrollment: {
+        since: from,
+        intervals: [{ team: "alpha", from, to: null, enrolled: 5 }],
+      },
+      providers: [
+        {
+          provider,
+          priceAsOf: now,
+          monthlyUsdPerAccount: 25,
+          fixedMonthlyUsd: 0,
+        },
+      ],
+    });
+    const [row] = result.providers;
+    assert.ok(row);
+    assert.equal(row.healthy, today);
+    assert.deepEqual(
+      row.periods.map((week) => week.healthy),
+      [first, second]
+    );
+    assert.deepEqual(
+      row.periods.map((week) => week.burn),
+      [10_065, 10_065]
+    );
+    const assessment = growthBreach(
+      {
+        asOf: now,
+        enrolled: result.currentEnrolled,
+        teamSizes: [],
+        providers: result.providers,
+        reserve: 0.2,
+        otherMonthlyUsd: 0,
+      },
+      provider,
+      (request) => {
+        assert.equal(request.accountCount, today);
+        return { feasible: true, weeklyGap: 0, peakGap: 0, bindingAt: null };
+      }
+    );
+    assert.ok(assessment);
+    assert.equal(assessment.missedReservePeriods, misses);
+    assert.equal(assessment.breach, misses === 2);
+  }
 });
 
 test("leading periods before enrollment start are omitted", () => {
