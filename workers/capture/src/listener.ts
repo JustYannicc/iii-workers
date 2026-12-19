@@ -163,11 +163,12 @@ export const makeListener = (login: string) =>
         busy = true;
         run(
           route(req, res).pipe(
-            Effect.catch((error) =>
-              Effect.sync(() => {
-                reply(res, httpStatus[error.reason]);
-              })
-            ),
+            Effect.match({
+              onFailure: ({ reason }) => {
+                reply(res, httpStatus[reason]);
+              },
+              onSuccess: (value) => value,
+            }),
             Effect.catchCause(() =>
               Effect.sync(() => {
                 reply(res, 503);
