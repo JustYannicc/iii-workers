@@ -39,7 +39,7 @@ for name in gateway access ledger watch events "$SECRETS_BACKEND"; do
   pnpm pack-worker "$name"
 done
 dir=$(mktemp -d)
-python3 -B examples/pool-runtime/assemble.py workers "$TAILSCALE_WORKER" "$III" "$dir/base" --tailscale-sha256 "$TAILSCALE_SHA256" --secrets-backend "$SECRETS_BACKEND"
+python3 -B examples/pool-runtime/assemble.py workers "$TAILSCALE_WORKER" "$III" "$dir/base" --tailscale-sha256 "$TAILSCALE_SHA256" --secrets-backend "$SECRETS_BACKEND" --watch-alias
 docker build -f "$dir/base/Base.Dockerfile" --build-arg RUNTIME="$RUNTIME" -t pool-base:local "$dir/base"
 mkdir "$dir/engine"
 cp examples/pool-runtime/Engine.Dockerfile examples/pool-runtime/supervise.py "$dir/engine/"
@@ -52,9 +52,17 @@ The supervisor starts one gateway outside Compose. Its launcher requires team mo
 
 The `onepassword` backend needs `dist/core_bg.wasm` beside `dist/index.js`. The assembler accepts only the module shipped in `@1password/sdk-core` 0.5.0 and checks its SHA-256 before staging it read-only. When upgrading the SDK, verify the digest of `nodejs/core_bg.wasm` in the pinned dependency and update the assembler with it. Other backends still supply a self-contained JavaScript bundle.
 
+### Optional 1Password settings
+
+For a compatible build using 1Password and private Watch history, use `--secrets-backend onepassword --watch-alias --onepassword-vault example-vault` in the assembly command. Replace the example label with a vault name or ID safe to publish in the image. Use 1–128 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Other backends reject this option.
+
+Only the `onepassword` stanza gets the `vault` override and `OP_SERVICE_ACCOUNT_TOKEN_FILE=/private/onepassword/bootstrap`. The operator supplies the protected file separately on the read-only engine mount. Follow the [backend file requirements](../../workers/onepassword/README.md#configuration). The assembler never reads or copies that file. All engine workers share the same uid and mount, so the path setting provides no file isolation.
+
+Omitting the option leaves both declarations out of the package. It does not clear an active or saved vault setting. Changing the vault can make existing records inaccessible. Neither staging nor worker registration proves the backend is ready.
+
 ### Private Watch history
 
-For Gateway and Watch builds using authenticated quota history, add `--watch-alias` to the assembly command. This sets `POOL_WATCH_ALIAS_FILE=/private/watch-alias.key` in the Gateway launcher and Watch environment only. Legacy builds without this feature omit the option. The builder checks for matching configuration and history markers in both bundles. These checks cannot establish their provenance or guarantee compatibility.
+The assembly command includes `--watch-alias` for Gateway and Watch builds using authenticated quota history. This sets `POOL_WATCH_ALIAS_FILE=/private/watch-alias.key` in the Gateway launcher and Watch environment only. Legacy builds without this feature omit the option. The builder checks for matching configuration and history markers in both bundles. These checks cannot establish their provenance or guarantee compatibility.
 
 The operator must supply the existing pool-specific file on the read-only engine mount. It must be a regular file with one link, owned by uid 10001, mode 0400 or 0600, containing exactly 32 independent random bytes in binary form. Keep it separate from the other keys and stable across replacements and restores of the same pool. Never share it between pools. The builder takes no material and neither provisions nor replaces the file. If it is missing or the history scope differs, stop and reconcile the original file with its matching database before recovery.
 
@@ -94,7 +102,7 @@ Configure a named route with ordered exit nodes, failover, active probes, delaye
 
 ## Bootstrap files
 
-The three encrypted access points must have disjoint roots. For both bootstrap roots use read-only mounts, private files owned by the runtime uid and least-privilege filesystem policies. Restrict task role permissions to what the task requires. The engine root supplies `secrets.key`, `access.json`, `gateway.dsn`, `watch.dsn`, `ledger.dsn`, `watch.json`, `tailscale.yaml`, `routing.key`, `accounts.json` and `egress.json`. The proxy root supplies only `vault.key`. Keep both persistent keys independent and stable across restarts. Each is 64 lowercase hex digits. With `--watch-alias`, the engine root also supplies `watch-alias.key` in the separate 32-byte binary format described above. Credentials belong in the secrets backend, never the inventory.
+The three encrypted access points must have disjoint roots. For both bootstrap roots use read-only mounts, private files owned by the runtime uid and least-privilege filesystem policies. Restrict task role permissions to what the task requires. The engine root supplies `secrets.key`, `access.json`, `gateway.dsn`, `watch.dsn`, `ledger.dsn`, `watch.json`, `tailscale.yaml`, `routing.key`, `accounts.json` and `egress.json`. The proxy root supplies only `vault.key`. Keep both persistent keys independent and stable across restarts. Each is 64 lowercase hex digits. With `--watch-alias`, the engine root also supplies `watch-alias.key` in the separate 32-byte binary format described above. With `--onepassword-vault`, the engine root also supplies [`onepassword/bootstrap`](#optional-1password-settings). Credentials belong in the secrets backend, never the inventory.
 
 | Active profile | Required destinations, TCP 443 only    |
 | -------------- | -------------------------------------- |

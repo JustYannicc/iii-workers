@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import yaml
 
-from assemble import HERE, ONEPASSWORD_WASM_SHA256, WORKERS, assemble, stage
+from assemble import HERE, ONEPASSWORD_WASM_SHA256, WORKERS, assemble, main, stage
 from supervise import compose_env, gateway_env
 
 
@@ -324,6 +324,93 @@ class Assembly(unittest.TestCase):
         (build / "package.json").write_text('{"name":"onepassword","type":"module"}')
         (build / "dist/index.js").write_text('readFileSync(join(__dirname, "core_bg.wasm"))')
         return build
+
+    def test_onepassword_vault_only_changes_the_backend(self):
+        build = self.onepassword_build()
+        module = b"\0asm\x01\0\0\0"
+        (build / "dist/core_bg.wasm").write_bytes(module)
+        compose = "project/worker-compose.yaml"
+
+        def package(name, backend="onepassword", **options):
+            out = self.root / name
+            with patch("assemble.ONEPASSWORD_WASM_SHA256", hashlib.sha256(module).hexdigest()):
+                stage(self.workers, self.binary, out, self.digest, backend, **options)
+            return {str(f.relative_to(out)): (f.read_bytes(), f.stat().st_mode) for f in out.rglob("*") if f.is_file()}
+
+        template = (HERE / "worker-compose.yaml").read_bytes()
+        for backend in ("keeper", "onepassword"):
+            plain = package(backend, backend)
+            self.assertEqual(plain[compose][0], template.replace(b"__BACKEND__", backend.encode()))
+            self.assertEqual(package(backend + "-unset", backend, onepassword_vault=None), plain)
+
+        for worker in ("gateway", "watch"):
+            entry = self.workers / worker / "build/dist/index.js"
+            entry.write_bytes(entry.read_bytes() + b" POOL_WATCH_ALIAS_FILE watch_alias_scope scope-v2 order-v2 LEDGER_ZONE")
+        ledger = self.workers / "ledger/build/dist/index.js"
+        ledger.write_bytes(ledger.read_bytes() + b" LEDGER_INTERVAL_DAYS")
+        options = dict(watch_alias=True, ledger_zone="UTC", ledger_interval_days=182)
+        baseline = package("baseline", **options)
+        expected = yaml.safe_load(baseline[compose][0])
+        # These names are also markers used to check the unmodified template.
+        collision = "demo-LEDGER_RATE_PROVIDERS-POOL_WATCH_ALIAS_FILE-LEDGER_ZONE-LEDGER_INTERVAL_DAYS"
+        for i, label in enumerate(("123", "false", "null", "a" * 128, collision)):
+            with self.subTest(label=label):
+                selected = package(f"selected-{i}", onepassword_vault=label, **options)
+                text, mode = selected.pop(compose)
+                self.assertEqual(mode, baseline[compose][1])
+                self.assertEqual(selected, {k: v for k, v in baseline.items() if k != compose})
+                project = yaml.safe_load(text)
+                worker = project["containers"]["onepassword"]
+                self.assertEqual(worker.pop("environment"), {
+                    "OP_SERVICE_ACCOUNT_TOKEN_FILE": "/private/onepassword/bootstrap",
+                })
+                self.assertEqual(worker.pop("config_override"), {"vault": label})
+                self.assertEqual(project, expected)
+        self.assertEqual(package("omitted", **options), baseline)
+
+    def test_onepassword_vault_refuses_other_backends_and_invalid_labels(self):
+        for backend, value in [("keeper", "example-vault")] + [
+            ("onepassword", label) for label in ("", "x" * 129, True, "a'b", "a\nb", "a/b", "${HOME}", "a:b")
+        ]:
+            with self.subTest(backend=backend, value=value):
+                with self.assertRaisesRegex(ValueError, "public vault label"):
+                    stage(self.workers, self.binary, self.pool, self.digest, backend, onepassword_vault=value)
+                self.assertFalse(self.pool.exists())
+
+    def test_onepassword_vault_cli_reaches_the_staged_project(self):
+        build = self.onepassword_build()
+        module = b"\0asm\x01\0\0\0"
+        (build / "dist/core_bg.wasm").write_bytes(module)
+        for worker in ("gateway", "watch"):
+            entry = self.workers / worker / "build/dist/index.js"
+            entry.write_bytes(entry.read_bytes() + b" POOL_WATCH_ALIAS_FILE watch_alias_scope scope-v2 order-v2")
+        # A fixture release pin lets the real assembler validate an inert executable.
+        example = self.root / "examples/pool-runtime"
+        example.mkdir(parents=True)
+        for name in ("Base.Dockerfile", "wait.py", "worker-compose.yaml", "worker-compose.lock"):
+            (example / name).write_bytes((HERE / name).read_bytes())
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        (scripts / "iii-release.json").write_text(json.dumps({
+            "0.28.0": {"platforms": {"linux-arm64": {"binarySha256": self.digest}}},
+        }))
+        with patch("assemble.HERE", example), patch("assemble.platform") as platform, \
+                patch("assemble.ONEPASSWORD_WASM_SHA256", hashlib.sha256(module).hexdigest()), \
+                patch("assemble.subprocess.run") as run:
+            platform.system.return_value = "Linux"
+            platform.machine.return_value = "aarch64"
+            main([str(self.workers), str(self.binary), str(self.binary), str(self.pool),
+                  "--tailscale-sha256", self.digest, "--secrets-backend", "onepassword",
+                  "--watch-alias", "--onepassword-vault", "example-vault"])
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][1:], ["--no-update-check", "compose", "build", "--frozen"])
+        workers = yaml.safe_load((self.pool / "pool/project/worker-compose.yaml").read_bytes())["containers"]
+        self.assertEqual(workers["onepassword"]["config_override"], {"vault": "example-vault"})
+        self.assertEqual(workers["onepassword"]["environment"], {
+            "OP_SERVICE_ACCOUNT_TOKEN_FILE": "/private/onepassword/bootstrap",
+        })
+        self.assertEqual(workers["watch"]["environment"]["POOL_WATCH_ALIAS_FILE"], "/private/watch-alias.key")
+        self.assertEqual(workers["ledger"]["environment"]["LEDGER_PRICING"], "offline")
 
     def test_only_the_pinned_backend_asset_is_staged(self):
         build = self.onepassword_build()
