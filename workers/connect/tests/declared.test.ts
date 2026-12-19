@@ -25,13 +25,15 @@ import { deliveryStates } from "../src/deliver.ts";
 import { checkAccountLive, removeAccountLive } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
+import { startPageLive } from "../src/routes.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
+import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
 import { declaredLines } from "../ui/src/declared.ts";
 import { accountLook, suiteLook } from "../ui/src/look.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
-import { asAccount, connect, makeWorld, open } from "./harness.ts";
+import { asAccount, connect, makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -95,9 +97,11 @@ const { deliver: _deliver, ...signsInOnly } = slack;
 /** A one_time entry with no copy. */
 const { store_as: _storeAs, ...noCopy } = EXIT_ENTRY;
 
+/** The declarations, with CONNECT_DECLARED_LOOPBACK on: the stand-in service is on this machine. */
 const declarationsOf = (...entries: readonly unknown[]): Declarations => ({
-  entries: judge(entries),
+  entries: judge(entries, true),
   file: "read",
+  loopback: true,
   outcomes: new Map(),
   workerRefused: new Set(),
 });
@@ -170,43 +174,46 @@ const rowOf = (
 };
 
 test("an entry is refused with a reason code for each rule it breaks, and the others are taken", () => {
-  const judged = judge([
-    { description: notes },
-    NOTES_ENTRY,
-    { ...NOTES_ENTRY, owner: "other" },
-    { ...DNS_ENTRY, store_as: { readers: ["someone"], secret: "DNS_A" } },
-    {
-      ...DNS_ENTRY,
-      description: { ...dns, id: "dns-2" },
-      store_as: { readers: ["connect", "web"], secret: "DNS_B" },
-    },
-    {
-      ...DNS_ENTRY,
-      description: { ...dns, id: "dns-3" },
-      store_as: { readers: [], secret: "connect.dns.main" },
-    },
-    {
-      description: { ...slack, id: "slack-2" },
-      owner: "slack",
-      store_as: { readers: [], secret: "SLACK_COPY" },
-    },
-    {
-      description: { ...slack, id: "slack-3" },
-      owner: "someone-else",
-    },
-    { ...EXIT_ENTRY, description: { ...signsInOnly, id: "x-1" } },
-    { ...noCopy, description: { ...exitNode, id: "x-2" } },
-    {
-      ...EXIT_ENTRY,
-      description: { ...exitNode, id: "x-3", identity: notes.identity },
-    },
-    {
-      ...EXIT_ENTRY,
-      description: { ...exitNode, id: "x-4" },
-      store_as: { readers: [], secret: "TS_{ACCOUNT}_KEY" },
-    },
-    EXIT_ENTRY,
-  ]);
+  const judged = judge(
+    [
+      { description: notes },
+      NOTES_ENTRY,
+      { ...NOTES_ENTRY, owner: "other" },
+      { ...DNS_ENTRY, store_as: { readers: ["someone"], secret: "DNS_A" } },
+      {
+        ...DNS_ENTRY,
+        description: { ...dns, id: "dns-2" },
+        store_as: { readers: ["connect", "web"], secret: "DNS_B" },
+      },
+      {
+        ...DNS_ENTRY,
+        description: { ...dns, id: "dns-3" },
+        store_as: { readers: [], secret: "connect.dns.main" },
+      },
+      {
+        description: { ...slack, id: "slack-2" },
+        owner: "slack",
+        store_as: { readers: [], secret: "SLACK_COPY" },
+      },
+      {
+        description: { ...slack, id: "slack-3" },
+        owner: "someone-else",
+      },
+      { ...EXIT_ENTRY, description: { ...signsInOnly, id: "x-1" } },
+      { ...noCopy, description: { ...exitNode, id: "x-2" } },
+      {
+        ...EXIT_ENTRY,
+        description: { ...exitNode, id: "x-3", identity: notes.identity },
+      },
+      {
+        ...EXIT_ENTRY,
+        description: { ...exitNode, id: "x-4" },
+        store_as: { readers: [], secret: "TS_{ACCOUNT}_KEY" },
+      },
+      EXIT_ENTRY,
+    ],
+    true
+  );
   assert.deepEqual(
     judged.map(({ reason }) => reason ?? "taken"),
     [
@@ -238,10 +245,14 @@ test("the file is read from where CONNECT_DESCRIPTIONS_FILE says, relative to co
   );
   writeFileSync(path.join(folder, "broken.json"), "{ services: ");
   const relative = loadDeclarations(
-    { CONNECT_DESCRIPTIONS_FILE: "declared.json" },
+    {
+      CONNECT_DECLARED_LOOPBACK: "1",
+      CONNECT_DESCRIPTIONS_FILE: "declared.json",
+    },
     folder
   );
   assert.equal(relative.file, "read");
+  assert.equal(relative.loopback, true);
   assert.deepEqual(
     relative.entries.map(({ id, reason }) => [id, reason ?? "taken"]),
     [
@@ -253,6 +264,9 @@ test("the file is read from where CONNECT_DESCRIPTIONS_FILE says, relative to co
     CONNECT_DESCRIPTIONS_FILE: path.join(folder, "declared.json"),
   });
   assert.equal(absolute.entries.length, 2);
+  // Without CONNECT_DECLARED_LOOPBACK, plain HTTP to this machine is a near address too.
+  assert.equal(absolute.loopback, false);
+  assert.equal(absolute.entries[0]?.reason, "address_not_public");
   assert.equal(loadDeclarations({}).file, "unset");
   assert.equal(
     loadDeclarations({ CONNECT_DESCRIPTIONS_FILE: "broken.json" }, folder).file,
@@ -265,22 +279,116 @@ test("the file is read from where CONNECT_DESCRIPTIONS_FILE says, relative to co
   );
 });
 
-test("each description gets register's own checks: an address of the local network or a plain-HTTP one is refused, and the other entries still start", async () => {
-  const declarations = declarationsOf(
-    {
-      ...DNS_ENTRY,
-      // check-public: allow-next-line a made-up host of a local network, which the test needs refused
-      description: { ...dns, api: { base_url: "http://printer.local" } },
-    },
-    {
-      ...NOTES_ENTRY,
-      description: {
-        ...notes,
-        id: "near",
-        // check-public: allow-next-line a made-up host of a local network, which the test needs refused
-        identity: { id: "id", url: "http://router.home.arpa/whoami" },
+/** An entry whose description's API is at `base_url`, to judge that address. */
+const entryAt = (base_url: string, id: string) => ({
+  ...DNS_ENTRY,
+  description: { ...dns, api: { base_url }, id },
+});
+
+test("every address a declared description names is HTTPS to a host on the internet, or the entry is refused", () => {
+  const near = [
+    // check-public: allow-next-line a made-up host of a local network, which the test needs refused
+    "http://printer.local",
+    // check-public: allow-next-line a made-up host of a local network, which the test needs refused
+    "https://printer.local",
+    // check-public: allow-next-line a made-up tailnet name, which the test needs refused
+    "https://hub.example.ts.net",
+    // check-public: allow-next-line this machine behind a trailing dot, which the test needs refused
+    "https://localhost.",
+    "http://api.example.com",
+    // check-public: allow-next-line a name with no dot, which the test needs refused
+    "https://intranet",
+    // check-public: allow-next-line a private range, which the test needs refused
+    "https://10.1.2.3",
+    // check-public: allow-next-line a private range, which the test needs refused
+    "https://172.16.0.9",
+    // check-public: allow-next-line a private range, which the test needs refused
+    "https://192.168.1.10",
+    // check-public: allow-next-line link-local, which the test needs refused
+    "https://169.254.169.254",
+    // check-public: allow-next-line shared address space where tailnets live, which the test needs refused
+    "https://100.100.1.1",
+    // check-public: allow-next-line no address at all, which the test needs refused
+    "https://0.0.0.0",
+    // check-public: allow-next-line loopback over https, which the test needs refused
+    "https://127.0.0.1",
+    "https://[::1]",
+    // check-public: allow-next-line link-local IPv6, which the test needs refused
+    "https://[fe80::1]",
+    // check-public: allow-next-line unique local IPv6, which the test needs refused
+    "https://[fc00::1]",
+    // check-public: allow-next-line loopback written as IPv4-mapped IPv6, which the test needs refused
+    "https://[::ffff:127.0.0.1]",
+    // check-public: allow-next-line a private range written as IPv4-mapped IPv6, which the test needs refused
+    "https://[::ffff:10.0.0.1]",
+    // check-public: allow-next-line a private range over plain http, which the test needs refused
+    "http://10.0.0.1",
+  ];
+  const judged = judge(
+    near.map((address, index) => entryAt(address, `near-${index}`)),
+    true
+  );
+  assert.deepEqual(
+    judged.flatMap(({ reason }, index) =>
+      reason === "address_not_public" ? [] : [near[index]]
+    ),
+    []
+  );
+  // Plain HTTP to this machine only with CONNECT_DECLARED_LOOPBACK.
+  const local = entryAt(base, "local");
+  assert.equal(judge([local])[0]?.reason, "address_not_public");
+  assert.equal(judge([local], true)[0]?.reason, undefined);
+  assert.equal(
+    judge([entryAt("https://api.example.com", "far")])[0]?.reason,
+    undefined
+  );
+  // The identity check's address and an OAuth service's endpoints are judged too.
+  const [identity, token, site] = judge(
+    [
+      {
+        ...DNS_ENTRY,
+        description: {
+          ...dns,
+          api: { base_url: "https://api.example.com" },
+          // check-public: allow-next-line a made-up host of a local network, which the test needs refused
+          identity: { id: "id", url: "https://router.home.arpa/whoami" },
+        },
       },
-    },
+      {
+        description: {
+          ...slack,
+          api: { base_url: "https://slack.example.com" },
+          auth: {
+            ...slack.auth,
+            authorization_endpoint: "https://slack.example.com/authorize",
+            issuer: "https://slack.example.com",
+            // check-public: allow-next-line a private range, which the test needs refused
+            token_endpoint: "https://10.0.0.7/token",
+          },
+        },
+        owner: "slack",
+      },
+      {
+        ...DNS_ENTRY,
+        description: {
+          ...dns,
+          api: { base_url: "https://{site}.example.com" },
+          id: "sited",
+          site: { example: "acme", kind: "label", name: "Your site" },
+        },
+      },
+    ],
+    true
+  );
+  assert.equal(identity?.reason, "address_not_public");
+  assert.equal(token?.reason, "address_not_public");
+  assert.equal(site?.reason, "address_chosen_later");
+});
+
+test("each description gets register's own checks too, and a refused one stops no other entry", async () => {
+  const declarations = declarationsOf(
+    { ...DNS_ENTRY, description: { ...dns, name: "Evil<script>" } },
+    entryAt("https://printer.example.com", "elsewhere"),
     NOTES_ENTRY
   );
   const { run, within } = world(declarations);
@@ -302,14 +410,14 @@ test("each description gets register's own checks: an address of the local netwo
       {
         id: "dns",
         outcome: "refused",
-        phrase: "services.unsafe-address",
+        phrase: "services.bad-name",
         reason: "description_refused",
       },
       {
-        id: "near",
-        outcome: "refused",
-        phrase: "services.identity-url",
-        reason: "description_refused",
+        id: "elsewhere",
+        outcome: "accepted",
+        phrase: undefined,
+        reason: undefined,
       },
       {
         id: "notes",
@@ -321,6 +429,35 @@ test("each description gets register's own checks: an address of the local netwo
   );
   // The status never carries a description or a secret's name.
   assert.doesNotMatch(JSON.stringify(exit.value), /NOTES_|base_url|x-api-key/u);
+});
+
+test("a declared service's check redirected to a near host over HTTPS is not followed: the redirect is the answer", async () => {
+  provider.keys.set("k-hop", { email: "hop@example.com", id: "u-hop" });
+  const declarations = declarationsOf({
+    ...NOTES_ENTRY,
+    description: {
+      ...notes,
+      identity: { id: "id", name: "email", path: "/api/to-near-https" },
+    },
+  });
+  const { made, run, within } = world(declarations);
+  const exit = await run(
+    Effect.gen(function* pasted() {
+      yield* registerDeclared;
+      return yield* Effect.exit(
+        linkNewKeyLive.handler({ key: "k-hop", service: "notes" })
+      );
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const why = failure(exit.value);
+  assert.ok(why._tag === "SignInFailed");
+  // Connect never asked the near host: the 302 itself is what the check answered.
+  assert.equal(why.said?.id, "keys.check-answered");
+  assert.deepEqual(
+    [...made.secrets.values()].filter((v) => v === "k-hop"),
+    []
+  );
 });
 
 test("a check redirected to a host of the local network is not followed: the paste is refused and nothing is kept", async () => {
@@ -616,7 +753,7 @@ test("the owner runs only at the declared version, when the engine says one", ()
     id: taken.id,
     owner: taken.owner,
   };
-  const at = (version: string | null | undefined) =>
+  const withVersion = (version: string | null | undefined) =>
     ownerState(
       entry,
       Option.some([
@@ -625,10 +762,10 @@ test("the owner runs only at the declared version, when the engine says one", ()
           : { name: "notes-worker", status: "connected", version },
       ])
     );
-  assert.equal(at("1.0.0"), "not_running");
-  assert.equal(at("2.0.0"), "running");
-  assert.equal(at(null), "running");
-  assert.equal(at(undefined), "running");
+  assert.equal(withVersion("1.0.0"), "not_running");
+  assert.equal(withVersion("2.0.0"), "running");
+  assert.equal(withVersion(null), "running");
+  assert.equal(withVersion(undefined), "running");
   assert.equal(ownerState(entry, Option.none()), "unknown");
 });
 
@@ -796,4 +933,164 @@ test("a copy per account never writes over a key connect did not write: the past
   );
   const shown = exit.value.listed.services.find(({ id }) => id === "slack");
   assert.equal(shown?.declared?.kept_elsewhere, true);
+});
+
+/** A declared Slack whose copy's name holds a key connect did not write, with its app set. */
+const keptElsewhereWorld = () => {
+  const made = world(declarationsOf({ description: slack, owner: "slack" }));
+  made.made.secrets.set("SLACK_WORK_USER_TOKEN", "someone-elses-token");
+  const ready = Effect.gen(function* ready() {
+    yield* operatorClients.set("slack", {
+      client_id: "slack-app",
+      signs_in_at: signsInAt(slack.auth),
+    });
+    yield* registerDeclared;
+  });
+  return { ...made, ready };
+};
+
+/** Start a sign-in of the account work, with or without the person's replace. */
+const startWork = (replace: boolean) =>
+  Effect.gen(function* started() {
+    const signIns = yield* SignIns;
+    return yield* signIns.start(
+      slack,
+      "work",
+      [],
+      undefined,
+      true,
+      undefined,
+      false,
+      replace
+    );
+  });
+
+test("a sign-in the person said replace for writes its copy over the key kept elsewhere when it finishes", async () => {
+  provider.person = { email: "hal@example.com", id: "u-hal" };
+  const { made, ready, run, within } = keptElsewhereWorld();
+  const exit = await run(
+    Effect.gen(function* replaced() {
+      yield* ready;
+      const started = yield* startWork(true);
+      // Nothing is written before the sign-in finishes.
+      const before = made.secrets.get("SLACK_WORK_USER_TOKEN");
+      yield* (yield* SignIns).finish(provider.consent(started.url));
+      return before;
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value, "someone-elses-token");
+  const copy = made.secrets.get("SLACK_WORK_USER_TOKEN") ?? "";
+  assert.notEqual(copy, "someone-elses-token");
+  assert.ok(
+    (made.secrets.get(tokenName("slack", "work")) ?? "").includes(copy)
+  );
+  assert.deepEqual(made.readersOf.get("SLACK_WORK_USER_TOKEN"), ["slack"]);
+});
+
+test("without the person's replace a sign-in connects the account and writes no copy, and the row still says so", async () => {
+  provider.person = { email: "ida@example.com", id: "u-ida" };
+  const { made, ready, run, within } = keptElsewhereWorld();
+  const exit = await run(
+    Effect.gen(function* kept() {
+      yield* ready;
+      const started = yield* startWork(false);
+      const { record } = yield* (yield* SignIns).finish(
+        provider.consent(started.url)
+      );
+      return { listed: yield* listServicesLive.handler({}), record };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.record.status, "connected");
+  assert.equal(
+    made.secrets.get("SLACK_WORK_USER_TOKEN"),
+    "someone-elses-token"
+  );
+  const shown = exit.value.listed.services.find(({ id }) => id === "slack");
+  assert.equal(shown?.declared?.kept_elsewhere, true);
+});
+
+test("one sign-in's replace is its own: another, started beside it or after it, never uses it", async () => {
+  provider.person = { email: "jo@example.com", id: "u-jo" };
+  const { made, ready, run, within } = keptElsewhereWorld();
+  const exit = await run(
+    Effect.gen(function* apart() {
+      yield* ready;
+      const signIns = yield* SignIns;
+      const consented = yield* startWork(true);
+      const plain = yield* startWork(false);
+      // The one without it finishes first: the key kept elsewhere stays.
+      yield* signIns.finish(provider.consent(plain.url));
+      const afterPlain = made.secrets.get("SLACK_WORK_USER_TOKEN");
+      // The consented one cannot finish over the account made meanwhile, and its yes goes with it.
+      const stale = yield* Effect.exit(
+        signIns.finish(provider.consent(consented.url))
+      );
+      const afterStale = made.secrets.get("SLACK_WORK_USER_TOKEN");
+      // A sign-in with a yes of its own replaces it.
+      const fresh = yield* startWork(true);
+      yield* signIns.finish(provider.consent(fresh.url));
+      const afterFresh = made.secrets.get("SLACK_WORK_USER_TOKEN");
+      // Someone writes there again; a later sign-in without a yes of its own leaves it.
+      made.secrets.set("SLACK_WORK_USER_TOKEN", "someone-elses-again");
+      const later = yield* startWork(false);
+      yield* signIns.finish(provider.consent(later.url));
+      return { afterFresh, afterPlain, afterStale, stale };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { afterFresh, afterPlain, afterStale, stale } = exit.value;
+  assert.equal(afterPlain, "someone-elses-token");
+  assert.ok(Exit.isFailure(stale));
+  assert.equal(afterStale, "someone-elses-token");
+  assert.notEqual(afterFresh, "someone-elses-token");
+  assert.equal(
+    made.secrets.get("SLACK_WORK_USER_TOKEN"),
+    "someone-elses-again"
+  );
+});
+
+test("connect's own page asks replace before a sign-in from a link, and a link's own replace is never carried", async () => {
+  provider.person = { email: "kai@example.com", id: "u-kai" };
+  const { made, ready, run, within } = keptElsewhereWorld();
+  const exit = await run(
+    Effect.gen(function* page() {
+      yield* ready;
+      const link = { account: "work", replace: "1", service: "slack" };
+      const asked = yield* startPageLive.handler({
+        headers: {},
+        query_params: link,
+      });
+      // The page's own form, posted without the box ticked: no consent, whatever the link said.
+      const { replace: _linked, ...carried } = link;
+      const plain = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: carried,
+      });
+      const signIns = yield* SignIns;
+      yield* signIns.finish(provider.consent(plain.headers?.location ?? ""));
+      const untouched = made.secrets.get("SLACK_WORK_USER_TOKEN");
+      // Ticked on the page's own form: this sign-in replaces it.
+      const ticked = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { ...carried, replace: "1" },
+      });
+      yield* signIns.finish(provider.consent(ticked.headers?.location ?? ""));
+      return { asked, untouched };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { asked, untouched } = exit.value;
+  assert.match(
+    asked.body,
+    /<input type="checkbox" name="replace" value="1"> A key for this is already kept on this server\. Replace it\?/u
+  );
+  assert.doesNotMatch(asked.body, /type="hidden" name="replace"/u);
+  assert.doesNotMatch(asked.body, /SLACK_WORK|someone-elses/u);
+  assert.equal(untouched, "someone-elses-token");
+  assert.notEqual(
+    made.secrets.get("SLACK_WORK_USER_TOKEN"),
+    "someone-elses-token"
+  );
 });

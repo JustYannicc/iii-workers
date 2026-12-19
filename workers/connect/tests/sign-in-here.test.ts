@@ -13,7 +13,7 @@ import { CurrentInvocation, implement, serve, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
-import { services } from "../src/accounts.ts";
+import { services, signsInAt } from "../src/accounts.ts";
 import {
   browserCanStart,
   browserSessions,
@@ -23,8 +23,11 @@ import {
   workersList,
 } from "../src/callees.ts";
 import { signInEnded } from "../src/contracts.ts";
-import type { Service } from "../src/contracts.ts";
+import type { OAuthService, Service } from "../src/contracts.ts";
+import { Declared, judge } from "../src/declared-entries.ts";
+import { registerDeclared } from "../src/declared.ts";
 import { listAccountsLive } from "../src/functions.ts";
+import { operatorClients } from "../src/oauth.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { knowService } from "../src/said.ts";
 import {
@@ -736,4 +739,52 @@ test("signing an account in again here renews what it has on, in iii's browser",
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value.outcome, "opened");
   assert.equal(seen.started.length, 2);
+});
+
+test("a sign-in in iii's browser carries the person's replace for a declared copy, and uses it when it finishes", async () => {
+  const seen = browser();
+  const slack: OAuthService = {
+    ...tasks,
+    auth: { ...tasks.auth, client: { type: "operator" } },
+    deliver: { secret: "SLACK_{ACCOUNT}_USER_TOKEN", worker: "slack" },
+    id: "slack",
+    name: "Slack",
+  };
+  const world = makeWorld(CONFIGURED);
+  world.secrets.set("SLACK_WORK_USER_TOKEN", "someone-elses-token");
+  const { close, run } = open(world);
+  provider.person = { email: "lu@example.com", id: "u-lu" };
+  const exit = await run(
+    Effect.gen(function* replaced() {
+      yield* operatorClients.set("slack", {
+        client_id: "slack-app",
+        signs_in_at: signsInAt(slack.auth),
+      });
+      yield* registerDeclared;
+      yield* signInHereLive.handler({
+        account: "work",
+        replace: true,
+        service: "slack",
+      });
+      const [asked] = seen.started;
+      assert.ok(asked !== undefined);
+      return yield* cameBack(provider.consent(asked.url), "tab-1");
+    }).pipe(
+      Effect.provide(browserAs(seen)),
+      Effect.provideService(Declared, {
+        entries: judge([{ description: slack, owner: "slack" }], true),
+        file: "read",
+        loopback: true,
+        outcomes: new Map(),
+        workerRefused: new Set(),
+      })
+    )
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.notEqual(
+    world.secrets.get("SLACK_WORK_USER_TOKEN"),
+    "someone-elses-token"
+  );
+  assert.deepEqual(world.readersOf.get("SLACK_WORK_USER_TOKEN"), ["slack"]);
 });

@@ -28,6 +28,7 @@ import { identityBinding, whoIs } from "./api.ts";
 import { isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { copyPasted } from "./declared-copies.ts";
 import { signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
@@ -37,6 +38,7 @@ import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
+import { TokenStore } from "./token-store.ts";
 
 /** The services named one after another: `Gmail`, `Gmail and Drive`, `Gmail and Drive and Docs`. */
 const namesOf = (services: readonly Service[]): Said => {
@@ -69,6 +71,11 @@ interface Attempt {
   readonly renew: boolean;
   /** The account id of the account under the name when it started, if one was. */
   readonly startedOn: string | undefined;
+  /**
+   * The person confirmed, on connect's own page, that this sign-in's declared copy replaces a key
+   * kept where it goes that connect did not write. This attempt's alone: it goes with it.
+   */
+  readonly replace: boolean;
 }
 
 /**
@@ -175,7 +182,9 @@ export interface SignInsShape {
     /** Whether the name was given rather than made by connect (`named` on a new account). */
     named?: boolean,
     /** A renewal: the account and only what it has on, refused for anything else (start). */
-    renew?: boolean
+    renew?: boolean,
+    /** The person confirmed replacing a key kept elsewhere for the declared copy (Attempt). */
+    replace?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /**
    * `begin`, answering also the sign-in's `state` and when it runs out (epoch ms), for a sign-in
@@ -197,7 +206,9 @@ export interface SignInsShape {
      * is already on for it. Anything else is refused, so a renewal never asks for more than the
      * account holds, whatever its caller sent.
      */
-    renew?: boolean
+    renew?: boolean,
+    /** The person confirmed replacing a key kept elsewhere for the declared copy (Attempt). */
+    replace?: boolean
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Forget a sign-in that was started and will not be finished: its consent page never opened. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -211,12 +222,16 @@ export class SignIns extends Context.Service<SignIns, SignInsShape>()(
   "connect/SignIns"
 ) {}
 
-export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
+/** What signing in needs: the OAuth server, the credentials, and the store a declared copy goes to. */
+type SignInsNeed = OAuth | Credentials | TokenStore;
+
+export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
   Layer.effect(
     SignIns,
     Effect.gen(function* signIns() {
       const oauth = yield* OAuth;
       const credentials = yield* Credentials;
+      const store = yield* TokenStore;
       const attempts = new Map<string, Attempt>();
       // Sign-ins that finished, kept until their window closes, so reloading the page the
       // service sent the browser back to shows the same result instead of "already used".
@@ -265,7 +280,8 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
         site?: string,
         givenNamed?: boolean,
         base?: string,
-        renew?: boolean
+        renew?: boolean,
+        replace?: boolean
       ) {
         const named = givenNamed === true;
         if (!isOAuth(given)) {
@@ -373,6 +389,7 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           service,
           services: asked,
           renew: renew === true,
+          replace: replace === true,
           site: chosen,
           startedOn,
           verifier,
@@ -382,10 +399,17 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
       });
 
       return SignIns.of({
-        begin: (given, account, turnOn, site, named, renew) =>
-          start(given, account, turnOn, site, named, undefined, renew).pipe(
-            Effect.map((started) => started.url)
-          ),
+        begin: (given, account, turnOn, site, named, renew, replace) =>
+          start(
+            given,
+            account,
+            turnOn,
+            site,
+            named,
+            undefined,
+            renew,
+            replace
+          ).pipe(Effect.map((started) => started.url)),
         forget: (state) =>
           Effect.sync(() => {
             attempts.delete(state);
@@ -563,6 +587,15 @@ export const signInsLive: Layer.Layer<SignIns, never, OAuth | Credentials> =
           if (others.length === 0) {
             yield* setDefault(suite, account);
           }
+          // A declared service's copy, now: over a key kept elsewhere only with this attempt's
+          // own consent. The sign-in stands whatever the copy comes to; the row says so.
+          yield* copyPasted(service, record, attempt.replace).pipe(
+            Effect.provideService(TokenStore, store),
+            Effect.provideService(Credentials, credentials),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("its declared copy was not written", cause)
+            )
+          );
           yield* announceConnected(
             suiteName(service),
             record,

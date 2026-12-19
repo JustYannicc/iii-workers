@@ -233,6 +233,23 @@ export const keptElsewhere = Effect.fn("connect.declared.keptElsewhere")(
 );
 
 /**
+ * Whether a key connect did not write is kept where this account's declared copy would go: a
+ * store that cannot say counts as not, and the sign-in is judged again when it finishes.
+ */
+export const keptElsewhereFor = Effect.fn("connect.declared.keptElsewhereFor")(
+  function* keptElsewhereFor(service: Service, account: string) {
+    const handover = (yield* acceptedFor(service.id))?.handover;
+    if (handover === undefined) {
+      return false;
+    }
+    return yield* keptElsewhere(
+      deliveryKey(service.id, account, perAccountCopy(handover)),
+      nameFor(handover, account)
+    ).pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
+  }
+);
+
+/**
  * Before a pasted key is kept: refused when its copy's one name holds a secret connect did not
  * write and the person did not confirm replacing it. A copy per account is judged once the
  * account is named, after the key's check.
@@ -248,7 +265,10 @@ export const mayPaste = Effect.fn("connect.declared.mayPaste")(
   }
 );
 
-/** After a pasted key connected `record`: its copy, over a secret kept elsewhere when confirmed. */
+/**
+ * After a pasted key or a sign-in connected `record`: its copy, over a secret kept elsewhere only
+ * when the person confirmed it for this very paste or sign-in.
+ */
 export const copyPasted = Effect.fn("connect.declared.copyPasted")(
   function* copyPasted(
     service: Service,
@@ -257,7 +277,13 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
   ) {
     const declared = yield* acceptedFor(service.id);
     const handover = declared?.handover;
-    if (handover === undefined) {
+    // Only an account the copy is for: every account of the suite, or the one it names.
+    const forIt =
+      handover !== undefined &&
+      (yield* accountsFor(service, handover)).some(
+        (each) => each.account === record.account
+      );
+    if (handover === undefined || !forIt) {
       return "same" satisfies Put;
     }
     const token = yield* freshToken(service, record);

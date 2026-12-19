@@ -391,6 +391,14 @@ export const startProvider = async (): Promise<Provider> => {
         .writeHead(302, { location: "http://printer.local/api/me" })
         .end();
     },
+    // A redirect over HTTPS to this machine on a closed port: a near host connect may never reach
+    // for a declared service.
+    "/api/to-near-https": (_request, response) => {
+      response
+        // check-public: allow-next-line loopback on a closed port, a near host the test needs refused
+        .writeHead(302, { location: "https://127.0.0.1:1/api/me" })
+        .end();
+    },
     // A redirect within the API, and one to another origin (localhost against 127.0.0.1).
     "/api/hop": (_request, response) => {
       response.writeHead(302, { location: "/api/me" }).end();

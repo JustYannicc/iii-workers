@@ -2,6 +2,7 @@
 // one thing to do next, and under it each account. Every click hands an Action to the page, which
 // opens the sign-in in iii's browser where it can and in a tab of its own where not; a key or an
 // OAuth app is given in a sheet. Nothing here calls the engine.
+import { useConfirm } from "@iii-dev/console-ui";
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
 import { useContext, useState } from "react";
@@ -12,8 +13,8 @@ import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { AddAccount, KeyAdder } from "./add-account.tsx";
-import { declaredLines } from "./declared.ts";
-import { ReadinessContext, hereNotes } from "./here.ts";
+import { declaredLines, startReplacing } from "./declared.ts";
+import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
@@ -226,6 +227,26 @@ export const SuiteView = ({
   onContinue?: () => void;
 }) => {
   const [settingUp, setSettingUp] = useState(false);
+  // A sign-in over a key connect did not write asks the person first (startReplacing).
+  const { confirm, dialog } = useConfirm();
+  const readiness = useContext(ReadinessContext);
+  const start: Start = (row, action, way = "here") => {
+    void startReplacing(
+      row,
+      action,
+      goesHere(readiness, row, action, way),
+      async (title) =>
+        await confirm({
+          confirmLabel: "Replace",
+          description: "Connect writes this sign-in's key in its place.",
+          title,
+          tone: "danger",
+        }),
+      (sent) => {
+        onStart(row, sent, way);
+      }
+    );
+  };
   // The app was given (here or in another tab): the sheet is done, and stays shut if it is needed again.
   if (settingUp && suite.needsApp === undefined) {
     setSettingUp(false);
@@ -234,7 +255,7 @@ export const SuiteView = ({
   // Why its sign-in opens in a new tab, said quietly under the row; and after one in iii's browser
   // failed, the same in a new tab instead.
   const { instead, why } = hereNotes(
-    useContext(ReadinessContext),
+    readiness,
     suite,
     problem,
     clickedHere,
@@ -252,7 +273,7 @@ export const SuiteView = ({
         onSetUp={() => {
           setSettingUp(true);
         }}
-        onStart={onStart}
+        onStart={start}
         problem={problem}
         suite={suite}
       />
@@ -264,7 +285,7 @@ export const SuiteView = ({
         <AddAccount
           give={give}
           manage={manage}
-          onStart={onStart}
+          onStart={start}
           problem={problem}
           suite={suite}
         />
@@ -281,6 +302,7 @@ export const SuiteView = ({
   }
   return (
     <li>
+      {dialog}
       <ConnectionRow
         actions={actions}
         className="pt-4 pb-3"
@@ -307,7 +329,7 @@ export const SuiteView = ({
                   give={give}
                   key={row.account}
                   manage={manage}
-                  onStart={onStart}
+                  onStart={start}
                   row={row}
                   suite={suite}
                 />
@@ -330,7 +352,7 @@ export const SuiteView = ({
           {problem !== null && (
             <HereProblem
               instead={instead}
-              onStart={onStart}
+              onStart={start}
               problem={problem}
               suite={suite}
             />
