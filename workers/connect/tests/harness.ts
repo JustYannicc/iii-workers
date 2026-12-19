@@ -110,6 +110,8 @@ export interface World {
   beforeWrite: ((name: string) => void) | undefined;
   /** Names whose readers the token store refuses to set, as a store failing on one would. */
   readonly refuseReaders: Set<string>;
+  /** Names the token store refuses to delete, as a store failing on one would. */
+  readonly refuseRemoves: Set<string>;
   /** How many values the token store has taken. */
   writes: number;
   /** How many times the token store has been read. */
@@ -145,6 +147,7 @@ type StoreWorld = Pick<
   | "afterWrite"
   | "beforeWrite"
   | "refuseReaders"
+  | "refuseRemoves"
   | "failNextWrite"
   | "readersOf"
   | "openSecrets"
@@ -232,7 +235,7 @@ const makeLayer = (
       }),
     remove: (name) =>
       Effect.suspend(() => {
-        if (world.storeDown) {
+        if (world.storeDown || world.refuseRemoves.has(name)) {
           return Effect.fail(
             new TokenStoreFailed({
               operation: "delete a sign-in",
@@ -397,6 +400,7 @@ export const makeWorld = (
     afterWrite: undefined,
     beforeWrite: undefined,
     refuseReaders: new Set<string>(),
+    refuseRemoves: new Set<string>(),
     failNextWrite: false,
     reads: 0,
     readersOf: new Map<string, readonly string[]>(),

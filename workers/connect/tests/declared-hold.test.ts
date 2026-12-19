@@ -48,7 +48,7 @@ const notes: Service = {
 const NOTES_ENTRY = {
   description: notes,
   owner: "notes-worker",
-  store_as: { readers: ["notes-worker"], secret: "NOTES_{ACCOUNT}_KEY" },
+  store_as: { readers: ["notes-worker"], secret: "NOTES_{ACCOUNT}_COPY" },
 };
 
 /** The declarations, with CONNECT_DECLARED_LOOPBACK on: the stand-in service is on this machine. */
@@ -140,7 +140,7 @@ test("a key someone else keeps under a single copy's name, the very key pasted, 
 test("a key someone else keeps under an account's copy name, the very key, is neither re-readered nor deleted with the account", async () => {
   provider.keys.set("k-sid", { email: "sid@example.com", id: "u-sid" });
   const { made, run } = world();
-  keptBySomeoneElse(made, "NOTES_SID_EXAMPLE_COM_KEY", "k-sid");
+  keptBySomeoneElse(made, "NOTES_SID_EXAMPLE_COM_COPY", "k-sid");
   const exit = await run(
     Effect.gen(function* pasted() {
       yield* registerDeclared;
@@ -157,11 +157,11 @@ test("a key someone else keeps under an account's copy name, the very key, is ne
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.ok(Exit.isFailure(exit.value));
-  assert.deepEqual(made.readersOf.get("NOTES_SID_EXAMPLE_COM_KEY"), [
+  assert.deepEqual(made.readersOf.get("NOTES_SID_EXAMPLE_COM_COPY"), [
     "notes-worker",
     "system-unit",
   ]);
-  assert.equal(made.secrets.get("NOTES_SID_EXAMPLE_COM_KEY"), "k-sid");
+  assert.equal(made.secrets.get("NOTES_SID_EXAMPLE_COM_COPY"), "k-sid");
 });
 
 test("a key someone else keeps at a newly declared name, the very key, is left alone at start and when the account goes", async () => {
@@ -328,13 +328,21 @@ test("copy names never collide: with each other, with connect's own names, or wi
       [
         other("first", "SHARED_NAME"),
         other("second", "SHARED_NAME"),
-        other("third", "NOTES_{ACCOUNT}_KEY"),
-        other("fourth", "NOTES_{ACCOUNT}"),
-        other("fifth", "NOTES_X_KEY"),
+        other("third", "NOTES_{ACCOUNT}_COPY"),
+        other("fourth", "NOTES_{ACCOUNT}_ONE_COPY"),
+        other("fifth", "NOTES_X_COPY"),
         other("sixth", "INPUT__NOTES"),
         other("seventh", "MCP_SERVER_CLIENT_{ACCOUNT}_TOKEN"),
         other("eighth", "SLACK_{ACCOUNT}_BOT_TOKEN"),
         other("ninth", "SLACK_{ACCOUNT}_USER_TOKEN"),
+        other("tenth", "shared_name"),
+        other("eleventh", "SLACK_CLIENT_SECRET"),
+        other("twelfth", "NOTES_MAIN_KEY"),
+        other("thirteenth", "Connect.x"),
+        other("fourteenth", "input__x"),
+        other("fifteenth", "NOTES_{ACCOUNT}"),
+        other("sixteenth", "TEAM_{ACCOUNT}_KEY"),
+        other("seventeenth", "NOTES_KEY_0A1B2C3D"),
       ],
       true
     ).map(({ reason }) => reason ?? "taken"),
@@ -348,6 +356,14 @@ test("copy names never collide: with each other, with connect's own names, or wi
       "name_reserved",
       "taken",
       "taken",
+      "name_overlaps",
+      "name_reserved",
+      "name_reserved",
+      "name_reserved",
+      "name_reserved",
+      "name_reserved",
+      "name_reserved",
+      "name_reserved",
     ]
   );
   // Another service's delivery under a name the copy could be refuses the entry at start; and a
@@ -356,13 +372,13 @@ test("copy names never collide: with each other, with connect's own names, or wi
   const { made, run } = world();
   const exit = await run(
     Effect.gen(function* names() {
-      yield* allowedBefore(made, "TEAM_MAIN_KEY").pipe(
+      yield* allowedBefore(made, "TEAM_MAIN_COPY").pipe(
         declared(declarationsOf())
       );
       const entry = {
         description: { ...notes, id: "team", name: "Team" },
         owner: "notes-worker",
-        store_as: { readers: [], secret: "TEAM_{ACCOUNT}_KEY" },
+        store_as: { readers: [], secret: "TEAM_{ACCOUNT}_COPY" },
       };
       return yield* Effect.gen(function* declaredNow() {
         yield* registerDeclared;
@@ -370,7 +386,7 @@ test("copy names never collide: with each other, with connect's own names, or wi
         // The delivery there keeps its name: the entry refused holds none.
         const kept = yield* checkBasics("notes", {
           account: "main",
-          secret: "TEAM_MAIN_KEY",
+          secret: "TEAM_MAIN_COPY",
           suite: "notes",
           worker: "notes-worker",
         });
@@ -382,7 +398,7 @@ test("copy names never collide: with each other, with connect's own names, or wi
   assert.equal(exit.value.status.services[0]?.reason, "name_delivered");
   assert.ok(Option.isNone(exit.value.kept));
   // Nothing was deleted on the way.
-  assert.equal(made.secrets.get("TEAM_MAIN_KEY"), "k-pat");
+  assert.equal(made.secrets.get("TEAM_MAIN_COPY"), "k-pat");
 });
 
 test("a person's delivery is refused at a name a declared copy could be", async () => {
@@ -392,7 +408,7 @@ test("a person's delivery is refused at a name a declared copy could be", async 
       yield* registerDeclared;
       return yield* checkBasics("other", {
         account: "work",
-        secret: "NOTES_WORK_KEY",
+        secret: "NOTES_WORK_COPY",
         suite: "other",
         worker: "notes-worker",
       });
@@ -482,8 +498,8 @@ test("a copy connect wrote that someone has since overwritten is not deleted whe
       const account = yield* linkNewKeyLive
         .handler({ key: "k-ann", service: "notes" })
         .pipe(Effect.flatMap(asAccount));
-      const written = made.secrets.get("NOTES_ANN_EXAMPLE_COM_KEY");
-      made.secrets.set("NOTES_ANN_EXAMPLE_COM_KEY", "someone-elses-now");
+      const written = made.secrets.get("NOTES_ANN_EXAMPLE_COM_COPY");
+      made.secrets.set("NOTES_ANN_EXAMPLE_COM_COPY", "someone-elses-now");
       yield* removeAccountLive.handler({
         account: account.account,
         service: "notes",
@@ -494,7 +510,7 @@ test("a copy connect wrote that someone has since overwritten is not deleted whe
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value, "k-ann");
   assert.equal(
-    made.secrets.get("NOTES_ANN_EXAMPLE_COM_KEY"),
+    made.secrets.get("NOTES_ANN_EXAMPLE_COM_COPY"),
     "someone-elses-now"
   );
 });

@@ -12,7 +12,7 @@ import {
   sayOnChange,
 } from "iii-effect";
 
-import { findService } from "./accounts.ts";
+import { findService, membersOf } from "./accounts.ts";
 import {
   declaredStatus,
   registerService,
@@ -20,6 +20,7 @@ import {
 } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { syncDeclared } from "./declared-copies.ts";
+import { copies } from "./declared-copy-records.ts";
 import { deliveriesFor, takeOverDeliveries } from "./declared-deliveries.ts";
 import { Declared, declaredOwners, Declaring } from "./declared-entries.ts";
 import type { Judged, Outcome, Taken } from "./declared-entries.ts";
@@ -88,6 +89,14 @@ const asTaken = (judged: Judged): Taken | undefined =>
  * registered, and those of its own that are already its copy handed over.
  */
 const registerTaken = Effect.fnUntraced(function* registerTaken(taken: Taken) {
+  // A declaration joins no suite another service already holds, unless the file declares them all.
+  const declarations = yield* Declared;
+  const named = new Set(declarations.entries.map(({ id }) => id));
+  const suite = taken.entry.description.suite?.id ?? taken.id;
+  const others = (yield* membersOf(suite)).filter(({ id }) => !named.has(id));
+  if (others.length > 0) {
+    return { reason: "suite_shared" } satisfies Outcome;
+  }
   const found = yield* deliveriesFor(taken.id, taken.handover);
   if ("reason" in found) {
     return { reason: found.reason } satisfies Outcome;
@@ -164,6 +173,13 @@ export const declaredStatusLive = implement(declaredStatus, () =>
     const log = yield* EvlogLogger;
     const declarations = yield* Declared;
     const listed = yield* listedWorkers;
+    // Copies left under a name a declaration moved away from, by service: a count, never a name.
+    const leftovers = new Map<string, number>();
+    for (const copy of yield* copies.list) {
+      if (copy.left !== undefined) {
+        leftovers.set(copy.service, (leftovers.get(copy.service) ?? 0) + 1);
+      }
+    }
     const services = declarations.entries.map((judged) => {
       const outcome = declarations.outcomes.get(judged.index) ?? {
         reason: judged.reason ?? "not_registered_yet",
@@ -182,6 +198,10 @@ export const declaredStatusLive = implement(declaredStatus, () =>
       }
       if (judged.id !== null && declarations.workerRefused.has(judged.id)) {
         line.worker_refused = true;
+      }
+      const left = judged.id === null ? undefined : leftovers.get(judged.id);
+      if (left !== undefined) {
+        line.leftover_copies = left;
       }
       return line;
     });

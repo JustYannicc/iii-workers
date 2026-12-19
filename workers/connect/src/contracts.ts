@@ -1210,6 +1210,29 @@ export const DeclaredEntry = Schema.Struct({
   ),
   description: Service,
   store_as: Schema.optionalKey(StoreAs),
+  value: Schema.optionalKey(
+    Schema.Struct({
+      prefix: Schema.optionalKey(
+        Schema.String.check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(64),
+          Schema.isPattern(/^[\u0021-\u007E]+$/u)
+        ).annotate({
+          description:
+            "What every key pasted for it begins with, as the service documents it.",
+        })
+      ),
+      characters: Schema.optionalKey(
+        Schema.Literals(["alphanumeric", "alphanumeric_dash", "hex"]).annotate({
+          description:
+            "What the rest of it holds: letters and digits; those with - and _; or hex digits.",
+        })
+      ),
+    }).annotate({
+      description:
+        "The shape a key pasted for it must have; one that does not is refused before anything is kept. It catches a wrong paste, never a caller that means it.",
+    })
+  ),
   kind: Schema.optionalKey(
     Schema.Literals(["key", "one_time"]).annotate({
       description:
@@ -1240,6 +1263,7 @@ export const DeclaredReason = Schema.Literals([
   "name_delivered",
   "delivery_elsewhere",
   "file_unreadable",
+  "suite_shared",
   "not_registered_yet",
 ]);
 export type DeclaredReason = typeof DeclaredReason.Type;
@@ -1267,6 +1291,12 @@ export const declaredStatus = defineFunction({
           Schema.String.annotate({
             description:
               "For description_refused: the id of connect's phrase that says why, such as services.unsafe-address.",
+          })
+        ),
+        leftover_copies: Schema.optionalKey(
+          Schema.Int.annotate({
+            description:
+              "How many copies are still kept under a name the declaration moved them away from, which connect could not delete yet and tries again at every check. Never their names.",
           })
         ),
         owner_running: Schema.Literals(["yes", "no", "unknown"]),
@@ -1493,10 +1523,12 @@ export const signIn = defineFunction({
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::sign-in",
-  // Only makes a link. Service workers call it (aws, zoho-people); agents are denied it, since a
-  // link it makes may name a site of the caller's choosing.
+  // Makes a link, and for a suite that keeps a declared copy, when connect's page asks, keeps a
+  // sign-in attempt in memory for that link: the person's own, reaching nobody. Service workers
+  // call it (aws); agents are denied it, since a link it makes may name a site of the caller's
+  // choosing.
   callers: "any",
-  readOnly: true,
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     ...AccountRef.fields,
     again: Schema.optionalKey(

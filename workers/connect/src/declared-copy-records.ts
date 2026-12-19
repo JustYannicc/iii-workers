@@ -20,6 +20,13 @@ export const CopySchema = Schema.Struct({
   written: Schema.String,
   /** When connect last wrote it. */
   at: Schema.String,
+  /**
+   * The copy under the name the declaration moved it away from, until connect has deleted it:
+   * its name and what connect wrote there.
+   */
+  left: Schema.optionalKey(
+    Schema.Struct({ secret: Schema.String, written: Schema.String })
+  ),
 });
 export type Copy = typeof CopySchema.Type;
 

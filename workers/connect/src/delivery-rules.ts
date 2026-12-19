@@ -7,7 +7,7 @@ import { accountFor, accountsOf, suiteName, suiteOf } from "./accounts.ts";
 import { configurationGet, configurationList } from "./callees.ts";
 import type { Service } from "./contracts.ts";
 import { acceptedFor, declaredNames } from "./declared-entries.ts";
-import { overlap } from "./declared-names.ts";
+import { overlap, patternOf } from "./declared-names.ts";
 import { operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { keyName, secretRef } from "./token-store.ts";
@@ -157,7 +157,7 @@ export const checkBasics = Effect.fn("connect.checkBasics")(
   function* checkBasics(service: string, target: Target) {
     // A name a declared copy could be is whoever runs the engine's.
     const declared = (yield* declaredNames()).some(({ pattern }) =>
-      overlap(pattern, { literal: target.secret })
+      overlap(pattern, patternOf(target.secret))
     );
     if (declared) {
       return Option.some(

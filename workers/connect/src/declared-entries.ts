@@ -350,6 +350,21 @@ export const declaredNames = Effect.fn("connect.declaredNames")(
   }
 );
 
+/**
+ * Whether a suite is one a declaration holds: no worker registers a service into it, as only the
+ * declaration adds to it.
+ */
+export const declaredSuite = Effect.fn("connect.declaredSuite")(
+  function* declaredSuite(suite: string) {
+    const { entries } = yield* Declared;
+    return entries.some(
+      ({ entry }) =>
+        entry !== undefined &&
+        (entry.description.suite?.id ?? entry.description.id) === suite
+    );
+  }
+);
+
 /** The owners declarations set, by service id: what connect remembers a file named. */
 export const declaredOwners = collection(
   "connect.declared-owners",

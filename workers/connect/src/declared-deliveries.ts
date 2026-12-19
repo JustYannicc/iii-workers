@@ -27,7 +27,7 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
       if (delivery.service !== id) {
         if (
           pattern !== undefined &&
-          overlap(pattern, { literal: delivery.secret })
+          overlap(pattern, patternOf(delivery.secret))
         ) {
           return { reason: "name_delivered" as const };
         }

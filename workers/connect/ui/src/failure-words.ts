@@ -193,6 +193,10 @@ const PLAIN = new Map<string, string>([
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
   // A declared one_time key sent without a key (declared-copies.ts).
   ["declared.paste-it", (name) => `Paste the key to give it to ${name}.`],
+  [
+    "declared.not-shaped",
+    (name) => `That doesn't look like a key for ${name}.`,
+  ],
   // Signing an account in again asked for a service it does not have on (sign-in.ts).
   [
     "sign-in.renew-widens",

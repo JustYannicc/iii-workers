@@ -11,7 +11,10 @@ import { signInFailed } from "./failures.ts";
 import { bindings } from "./key-bindings-store.ts";
 import type { KeyBinding } from "./key-bindings-store.ts";
 import { say } from "./said.ts";
+import { formerSavedKeyName, savedKeyName } from "./secret-names.ts";
 import { ownerOf } from "./service-owners.ts";
+
+export { savedKeyName } from "./secret-names.ts";
 
 /** The origins a service's key is sent to: its API's and, when it asks elsewhere, its identity's. */
 export const destinationsOf = (service: Service): readonly string[] => {
@@ -22,18 +25,6 @@ export const destinationsOf = (service: Service): readonly string[] => {
   const api = originOf(service.api.base_url);
   return identity === undefined || identity === api ? [api] : [api, identity];
 };
-
-/**
- * The name the page saved a service's key under, before connect kept keys itself: one name per
- * service id, since a service id holds only letters, digits and dashes and each dash becomes one
- * underscore.
- */
-export const savedKeyName = (service: string) =>
-  `${service.toUpperCase().replaceAll("-", "_")}_MAIN_KEY`;
-
-/** The name the page used to save under, when a run of dashes became a single underscore. */
-const formerSavedKeyName = (service: string) =>
-  `${service.toUpperCase().replaceAll(/[^A-Z0-9]+/gu, "_")}_MAIN_KEY`;
 
 /**
  * Whether a key saved on the page for a service may be connected as that service's: only for a
