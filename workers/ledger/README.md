@@ -47,6 +47,8 @@ Use `ledger/contracts` in the trusted gateway before writing the outbox. Constru
 
 Run `record({ deliveryId, turn })` from `ledger/ingest` inside the gateway's fenced read-committed transaction. A random UUID per attempt is separate from the report. Reuse it on redelivery. A changed body conflicts. Each retry that reached the provider has its own receipt and contributes to usage. Mark only the terminal attempt as final for request and error counts. Blocked demand includes only reported terminal denials and throttles. Record a known pre-dispatch rejection with zero usage and charge on a verified route.
 
+A writer that tracks quarter boundaries in memory can use `const { record, seal } = ingestion(observe)` from `ledger/ingest`. Both operations pass the PostgreSQL time in Unix milliseconds to `observe` after acquiring the quarter and retention locks. Keep this synchronous callback short and advance the boundary only forward. The observation survives expiry or rollback and tells you nothing about whether a write committed.
+
 After all deliveries for a quarter commit, call `seal` in a fenced transaction. Close observed idle intervals too. Leave gaps open after lost coverage. The gateway attests at least three distinct verified contributors in memory for the pool and separately for each listed team. List certified combinations in `cells`. Set `segments` only if every populated team, provider and model combination independently meets the threshold. Never send contributor identities. Sealing freezes the summary and rejects later new attempts.
 
 ## Reading usage

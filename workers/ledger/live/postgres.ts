@@ -10,7 +10,14 @@ import { TestClock } from "effect/testing";
 
 import { bucketTime, quarter } from "../src/contracts.ts";
 import type { Turn } from "../src/contracts.ts";
-import { day, initialize, record, seal } from "../src/ingest.ts";
+import {
+  day,
+  ingestion,
+  initialize,
+  record,
+  retentionTime,
+  seal,
+} from "../src/ingest.ts";
 import { savePrices, sweep } from "../src/maintenance.ts";
 import { snapshot } from "../src/prices.ts";
 import { operations, report } from "../src/queries.ts";
@@ -81,6 +88,10 @@ const lateSeal = Effect.scoped(
     const timed = Effect.provideService(Clock.Clock, clock);
     yield* sql`INSERT INTO ledger_attempts(delivery,bucket,turn,stale)
       VALUES (${randomUUID()},${expired},${JSON.stringify({ ...turn, bucket: expired })}::jsonb,false)`;
+    const samples: number[] = [];
+    const writer = ingestion((millis) => {
+      samples.push(millis);
+    });
     const locked = yield* Deferred.make<undefined>();
     const cleaner = yield* Effect.forkChild(
       sql.withTransaction(
@@ -92,22 +103,31 @@ const lateSeal = Effect.scoped(
           AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`.pipe(
             Effect.repeat({ while: (rows) => rows.length === 0 })
           );
+          assert.deepEqual(samples, []);
+          return yield* retentionTime;
         })
       )
     );
     yield* Deferred.await(locked);
     const result = yield* Effect.result(
-      timed(seal({ bucket: expired, poolSafe: false, teams: [] }))
+      timed(writer.seal({ bucket: expired, poolSafe: false, teams: [] }))
     );
-    yield* Fiber.join(cleaner);
+    const beforeRelease = yield* Fiber.join(cleaner);
+    assert.equal(samples.length, 1);
+    assert.ok(samples[0] !== undefined && samples[0] >= beforeRelease);
     assert.equal(result._tag, "Failure");
     assert.equal(result.failure.reason, "expired");
     const retry = yield* Effect.flip(
       timed(
-        record({ deliveryId: randomUUID(), turn: { ...turn, bucket: expired } })
+        writer.record({
+          deliveryId: randomUUID(),
+          turn: { ...turn, bucket: expired },
+        })
       )
     );
     assert.equal(retry.reason, "expired");
+    assert.equal(samples.length, 2);
+    assert.ok(samples[1] !== undefined && samples[1] >= beforeRelease);
     assert.deepEqual(yield* sql`SELECT 1 FROM ledger_attempts`, []);
     assert.deepEqual(yield* sql`SELECT 1 FROM ledger_intervals`, []);
   })
@@ -131,6 +151,10 @@ const verify = Effect.gen(function* verifyLedger() {
     "LedgerError"
   );
   const delivery = { deliveryId: randomUUID(), turn };
+  const samples: number[] = [];
+  const writer = ingestion((millis) => {
+    samples.push(millis);
+  });
   const results = yield* Effect.all(
     Array.from({ length: 8 }, () => record(delivery)),
     { concurrency: "unbounded" }
@@ -145,7 +169,9 @@ const verify = Effect.gen(function* verifyLedger() {
     deliveryId: randomUUID(),
     turn: { ...turn, final: false, status: "throttled" as const },
   };
-  yield* record(retry);
+  assert.deepEqual(samples, []);
+  yield* writer.record(retry);
+  assert.equal(samples.length, 1);
   assert.deepEqual(
     yield* sql`SELECT version::text, estimate, stale FROM ledger_attempts`,
     Array.from({ length: 2 }, () => ({
@@ -157,8 +183,10 @@ const verify = Effect.gen(function* verifyLedger() {
   // A later import predating this bucket must not reprice existing deliveries.
   yield* version(bucket - 1, 9);
   const confirmation = { bucket, poolSafe: false, teams: [] };
-  assert.deepEqual(yield* seal(confirmation), { duplicate: false });
+  assert.deepEqual(yield* writer.seal(confirmation), { duplicate: false });
+  assert.equal(samples.length, 2);
   assert.deepEqual(yield* seal(confirmation), { duplicate: true });
+  assert.equal(samples.length, 2);
   const [comparison] = yield* sql<{
     fresh: number;
     savings: number;
