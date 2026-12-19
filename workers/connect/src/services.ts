@@ -32,8 +32,14 @@ import {
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
 import type { KeyField, Service } from "./contracts.ts";
-import { acceptedFor } from "./declared-entries.ts";
-import { declaredRow, listedWorkers, ownerState } from "./declared-rows.ts";
+import { acceptedFor, heldBack } from "./declared-entries.ts";
+import {
+  declaredRow,
+  heldRow,
+  listedWorkers,
+  nameRunning,
+  ownerState,
+} from "./declared-rows.ts";
 import { groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
@@ -59,6 +65,7 @@ import {
   liveServices,
   ownerOf,
   PinnedOwners,
+  recordedOwnerOf,
   servesSite,
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
@@ -804,6 +811,14 @@ export const listServicesLive = implement(listServices, () =>
         declaredRows.set(
           service.id,
           yield* declaredRow(service, declared, ownerState(declared, workers))
+        );
+      } else if (yield* heldBack(service.id)) {
+        // Refused, or declared before a file that did not read: kept, and said so.
+        workers ??= yield* listedWorkers;
+        const owner = yield* recordedOwnerOf(service.id);
+        declaredRows.set(
+          service.id,
+          heldRow(nameRunning(Option.getOrUndefined(owner), workers))
         );
       }
     }

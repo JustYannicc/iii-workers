@@ -57,7 +57,12 @@ import { syncDeclared, writesDeclaredCopy } from "./declared-copies.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
-import { fromSaid, notRenamed, requestRefused } from "./failures.ts";
+import {
+  fromSaid,
+  notRenamed,
+  requestRefused,
+  signInFailed,
+} from "./failures.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -124,10 +129,16 @@ export const signInLive = implement(signIn, (input) =>
     log.set({ connect: { account, service: service.id } });
     // A sign-in that ends in writing a declared copy begins only here, for connect's own page:
     // its link carries an id the page alone was given, and nothing else.
-    if (
-      (yield* writesDeclaredCopy(service)) &&
-      (yield* callerIs(appCaller(WORKER)))
-    ) {
+    // Refused for anyone but connect's page (appCaller: the worker itself or a console page),
+    // as callers: "app" refuses: a link anyone else asked for would start a declared write.
+    const declared = yield* writesDeclaredCopy(service);
+    if (declared && !(yield* callerIs(appCaller(WORKER)))) {
+      return yield* signInFailed(
+        "not_set_up",
+        say("declared.start-in-console", { service: nameOf(service) })
+      );
+    }
+    if (declared) {
       const attempt = yield* (yield* DeclaredAttempts).begin({
         account,
         named: input.account !== undefined,

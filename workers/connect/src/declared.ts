@@ -25,7 +25,7 @@ import {
   syncDeclared,
   takeOverDeliveries,
 } from "./declared-copies.ts";
-import { Declared, Declaring } from "./declared-entries.ts";
+import { Declared, declaredOwners, Declaring } from "./declared-entries.ts";
 import type { Judged, Outcome, Taken } from "./declared-entries.ts";
 import { listedWorkers, ownerState } from "./declared-rows.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
@@ -111,13 +111,18 @@ export const registerDeclared = Effect.gen(function* registerDeclared() {
   yield* sayOnChange(
     "CONNECT_DESCRIPTIONS_FILE",
     declarations.file === "unreadable"
-      ? "not JSON of { services: [...] }; nothing is declared"
+      ? "missing, or not JSON of { services: [...] }; what was declared before is held as it is"
       : undefined
   );
-  // The owners an entry gone from the file set go with it.
-  yield* releaseUndeclared(
-    new Set(declarations.entries.flatMap(({ id }) => (id === null ? [] : [id])))
-  );
+  // The owners an entry gone from the file set go with it: only on a file that read cleanly, so a
+  // file missing or broken takes nothing back.
+  if (declarations.file === "read") {
+    yield* releaseUndeclared(
+      new Set(
+        declarations.entries.flatMap(({ id }) => (id === null ? [] : [id]))
+      )
+    );
+  }
   for (const judged of declarations.entries) {
     const taken = asTaken(judged);
     const outcome: Outcome =
@@ -183,10 +188,26 @@ export const declaredStatusLive = implement(declaredStatus, () =>
       }
       return line;
     });
+    // A file that did not read names nothing: what a declaration took before is held, and said so.
+    const held: Line[] = [];
+    if (declarations.file !== "read") {
+      for (const each of yield* declaredOwners.list) {
+        held.push({
+          id: each.service,
+          outcome: "refused",
+          owner: each.worker,
+          owner_running: ownerRunning(
+            { id: each.service, index: -1, owner: each.worker },
+            listed
+          ),
+          reason: "file_unreadable",
+        });
+      }
+    }
     log.set({
       connect: { declared: services.length, file: declarations.file },
     });
-    return { file: declarations.file, services };
+    return { file: declarations.file, services: [...services, ...held] };
   })
 );
 

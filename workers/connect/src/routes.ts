@@ -46,6 +46,7 @@ import {
 import type { Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { keptElsewhereFor, writesDeclaredCopy } from "./declared-copies.ts";
+import { acceptedFor } from "./declared-entries.ts";
 import { deliverAll, deliveryStates } from "./deliver.ts";
 import { readSettings } from "./delivery-rules.ts";
 import type { SettingsRead } from "./delivery-rules.ts";
@@ -425,6 +426,10 @@ const mcpStart = (
 const START_IN_CONSOLE =
   "This sign-in starts from the Connections page in iii's console. Open it there and press Connect or Reconnect.";
 
+/** What a link of a declared service's key on this page says. */
+const KEY_IN_CONSOLE =
+  "This key is given on the Connections page in iii's console. Open it there and paste the key.";
+
 /** What an attempt's id that is not live says. */
 const ATTEMPT_GONE =
   "This sign-in link has been used or has run out. Start again from the Connections page in iii's console.";
@@ -760,6 +765,10 @@ export const linkPageLive = implement(linkPage, (request) =>
     }
     const service = found.value;
     log.set({ connect: { account, service: service.id } });
+    // A declared service's key ends in a copy: it is given only on connect's page in the console.
+    if ((yield* acceptedFor(service.id))?.handover !== undefined) {
+      return pages.failedPage(base, 403, KEY_IN_CONSOLE);
+    }
     return yield* link(
       {
         account,

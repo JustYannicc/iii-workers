@@ -18,6 +18,8 @@ import { DeclaredAttempts } from "./declared-attempts.ts";
 import {
   acceptedEntries,
   acceptedFor,
+  fileReadable,
+  inFile,
   perAccountCopy,
 } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
@@ -47,7 +49,12 @@ type Copy = typeof CopySchema.Type;
 const copies = collection("connect.declared-copies", CopySchema);
 
 /** What putting a copy came to. */
-export type Put = "written" | "same" | "kept_elsewhere" | "name_taken";
+export type Put =
+  | "written"
+  | "same"
+  | "kept_elsewhere"
+  | "name_taken"
+  | "unconfirmed";
 
 const sameReaders = (a: readonly string[], b: readonly string[]) =>
   [...a].toSorted().join(",") === [...b].toSorted().join(",");
@@ -72,8 +79,8 @@ const takeBack = Effect.fn("connect.declared.takeBack")(function* takeBack(
 /**
  * Write `value` as the copy for `key`: over what connect wrote there last (its fingerprint
  * record), and over a secret someone else keeps there, the same value or not, only when `replace`
- * (a person confirmed it for this name). A copy kept
- * under another name or for other readers than declared now is taken back first.
+ * (a person confirmed it for this name). A copy the declaration moved to another name is let go of
+ * only once the new one is written and read back.
  */
 const put = Effect.fn("connect.declared.put")(function* put(
   service: Service,
@@ -85,27 +92,25 @@ const put = Effect.fn("connect.declared.put")(function* put(
   const secret = nameFor(handover, account);
   const key = deliveryKey(service.id, account, perAccountCopy(handover));
   if ((yield* nameTaken(secret)) !== undefined) {
-    return "name_taken" satisfies Put;
+    return "name_taken";
   }
   const before = yield* copies.get(key);
-  const stale =
-    Option.isSome(before) &&
-    (before.value.secret !== secret ||
-      !sameReaders(before.value.readers, handover.readers));
-  if (Option.isSome(before) && stale) {
-    yield* takeBack(before.value);
-  }
-  const existing = stale ? Option.none<Copy>() : before;
-  const next = yield* fingerprintOf(value);
-  const ours = Option.isSome(existing)
-    ? yield* holdsOurs(existing.value)
+  // A copy the declaration moved to another name keeps its old one until the new one is written
+  // and read back; one whose readers changed is written again where it is.
+  const moved = Option.isSome(before) && before.value.secret !== secret;
+  const old = Option.isSome(before)
+    ? yield* holdsOurs(before.value)
     : Option.none<Redacted.Redacted>();
+  const ours = moved ? Option.none<Redacted.Redacted>() : old;
+  const next = yield* fingerprintOf(value);
   if (
-    Option.isSome(existing) &&
+    Option.isSome(before) &&
+    !moved &&
+    sameReaders(before.value.readers, handover.readers) &&
     Option.isSome(ours) &&
-    existing.value.written === next
+    before.value.written === next
   ) {
-    return "same" satisfies Put;
+    return "same";
   }
   const store = yield* TokenStore;
   let expected = ours;
@@ -115,12 +120,17 @@ const put = Effect.fn("connect.declared.put")(function* put(
     // secret connect's. Without the person's replace it is neither written, given other readers,
     // recorded as connect's, nor ever deleted.
     if (Option.isSome(kept) && !replace) {
-      return "kept_elsewhere" satisfies Put;
+      return "kept_elsewhere";
     }
     expected = kept;
   }
   if (!(yield* store.write(secret, value, expected, handover.readers))) {
-    return "kept_elsewhere" satisfies Put;
+    return "kept_elsewhere";
+  }
+  // Read back before anything is let go of: a write the store did not keep changes nothing.
+  const back = yield* store.read(secret);
+  if (Option.isNone(back) || (yield* fingerprintOf(back.value)) !== next) {
+    return "unconfirmed";
   }
   yield* copies.set(key, {
     account,
@@ -131,8 +141,12 @@ const put = Effect.fn("connect.declared.put")(function* put(
     service: service.id,
     written: next,
   });
+  // Only now the copy under its old name, and only while it holds what connect wrote there.
+  if (moved && Option.isSome(before) && Option.isSome(old)) {
+    yield* store.remove(before.value.secret);
+  }
   yield* Effect.logInfo(`declared copy written: ${service.id}`);
-  return "written" satisfies Put;
+  return "written";
 });
 
 /** The accounts a declared service's copy is for: every account of its suite, or the one named. */
@@ -213,13 +227,10 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
         );
       }
     }
+    const readable = yield* fileReadable();
+    const accepted = new Set(entries.map(({ id }) => id));
     for (const copy of yield* copies.list) {
-      const should = wanted.get(copy.key);
-      if (
-        should === undefined ||
-        should.name !== copy.secret ||
-        !sameReaders(should.readers, copy.readers)
-      ) {
+      if (yield* mayTakeBack(copy, wanted, accepted, readable)) {
         yield* takeBack(copy).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning(
@@ -230,6 +241,48 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
         );
       }
     }
+  }
+);
+
+/** Whether the account a copy is for is gone: connect keeps no account of that name any more. */
+const accountGone = Effect.fn("connect.declared.accountGone")(
+  function* accountGone(copy: Copy) {
+    if (copy.account === "") {
+      return false;
+    }
+    const service = yield* services.get(copy.service);
+    if (Option.isNone(service)) {
+      return false;
+    }
+    return !(yield* accountsOf(suiteOf(service.value))).some(
+      (record) => record.account === copy.account
+    );
+  }
+);
+
+/**
+ * Whether a copy connect wrote goes: its account is gone, or a file that read cleanly no longer
+ * names its entry, or its accepted entry no longer keeps a copy for that account. A copy of an
+ * entry refused, or of anything while the file did not read, stays: a broken file never takes a
+ * live credential away. A copy whose name or readers changed is replaced by put, never here.
+ */
+const mayTakeBack = Effect.fn("connect.declared.mayTakeBack")(
+  function* mayTakeBack(
+    copy: Copy,
+    wanted: ReadonlyMap<string, unknown>,
+    accepted: ReadonlySet<string>,
+    readable: boolean
+  ) {
+    if (yield* accountGone(copy)) {
+      return true;
+    }
+    if (!readable) {
+      return false;
+    }
+    if (!(yield* inFile(copy.service))) {
+      return true;
+    }
+    return accepted.has(copy.service) && !wanted.has(copy.key);
   }
 );
 
@@ -357,7 +410,7 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
         (each) => each.account === record.account
       );
     if (handover === undefined || !forIt) {
-      return "same" satisfies Put;
+      return "same";
     }
     const token = yield* freshToken(service, record);
     return yield* put(service, handover, record.account, token, replace);

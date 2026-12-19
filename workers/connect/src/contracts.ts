@@ -1239,6 +1239,7 @@ export const DeclaredReason = Schema.Literals([
   "name_overlaps",
   "name_delivered",
   "delivery_elsewhere",
+  "file_unreadable",
   "not_registered_yet",
 ]);
 export type DeclaredReason = typeof DeclaredReason.Type;
@@ -1425,6 +1426,12 @@ export const listServices = defineFunction({
                   "A secret connect did not write is kept where the copy goes: a paste replaces it only when it says replace.",
               })
             ),
+            held: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "Declared, but connect cannot keep it current now: its entry was refused, or the file did not read. Its accounts and copies stay as they were.",
+              })
+            ),
             kept_elsewhere_accounts: Schema.optionalKey(
               Schema.Array(AccountLabel).annotate({
                 description:
@@ -1484,7 +1491,7 @@ export const listAccounts = defineFunction({
 export const signIn = defineFunction({
   description:
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
-  error: UnknownService,
+  error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::sign-in",
   // Only makes a link. Service workers call it (aws, zoho-people); agents are denied it, since a
   // link it makes may name a site of the caller's choosing.

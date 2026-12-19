@@ -71,6 +71,34 @@ const held = (key: string, name: string) =>
     Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
   );
 
+/**
+ * The row of a declared service connect cannot keep current now: its entry refused, or the file
+ * did not read. Its accounts and copies stay; the row says it can't check.
+ */
+export const heldRow = (
+  owner: "running" | "not_running" | "unknown"
+): DeclaredShown => ({
+  held: true,
+  kind: "key",
+  owner,
+  readers: "no_copy",
+});
+
+/** Whether a worker of this name runs, as engine::workers::list says. */
+export const nameRunning = (
+  name: string | undefined,
+  listed: Option.Option<Listed>
+): "running" | "not_running" | "unknown" => {
+  if (Option.isNone(listed) || name === undefined) {
+    return "unknown";
+  }
+  return listed.value.some(
+    (worker) => worker.name === name && RUNNING.has(worker.status)
+  )
+    ? "running"
+    : "not_running";
+};
+
 /** How a declared service's row is drawn: never a worker's or a secret's name. */
 export const declaredRow = Effect.fn("connect.declaredRow")(
   function* declaredRow(

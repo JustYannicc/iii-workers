@@ -157,6 +157,14 @@ export const signInLive = implement(signInLink, ({ account, method }) =>
               service: "aws",
             })
           ),
+        // Only for a service whoever runs the engine declared, which AWS never is: said as connect
+        // not being ready, never with connect's words.
+        SignInFailed: () =>
+          Effect.fail(
+            new ConnectNotReady({
+              reason: "connect would not make a sign-in link for AWS",
+            })
+          ),
         UnknownService: () =>
           Effect.fail(
             new ConnectNotReady({

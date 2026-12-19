@@ -35,7 +35,8 @@ export const dayOf = (at: string): string =>
 /** Whether connect may say a declared row's accounts are connected: its worker runs and reads the copy. */
 export const vouched = (suite: SuiteRow): boolean =>
   suite.declared === undefined ||
-  (suite.declared.owner === "running" &&
+  (suite.declared.held !== true &&
+    suite.declared.owner === "running" &&
     suite.declared.kind === "key" &&
     suite.declared.readers !== "none");
 
@@ -48,7 +49,7 @@ export const declaredLook = (
   if (declared === undefined) {
     return undefined;
   }
-  if (declared.owner !== "running") {
+  if (declared.held === true || declared.owner !== "running") {
     return CANT_CHECK;
   }
   if (
@@ -81,7 +82,7 @@ export const declaredAccountLook = (
   if (declared === undefined || row.needsPerson) {
     return undefined;
   }
-  if (declared.owner !== "running") {
+  if (declared.held === true || declared.owner !== "running") {
     return CANT_CHECK;
   }
   if (row.keptElsewhere === true) {
@@ -106,6 +107,12 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
   const { declared, name } = suite;
   if (declared === undefined) {
     return [];
+  }
+  // Its entry refused, or the file unread: nothing else of it can be vouched for.
+  if (declared.held === true) {
+    return [
+      `${name} can't be kept current right now: whoever runs this server needs to look at how it is set up.`,
+    ];
   }
   const lines: string[] = [];
   if (declared.owner === "not_running") {

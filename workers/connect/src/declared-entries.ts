@@ -19,6 +19,7 @@ import { DeclaredEntry } from "./contracts.ts";
 import type { DeclaredReason, Service } from "./contracts.ts";
 import { overlap, patternOf, reserved } from "./declared-names.ts";
 import type { NamePattern } from "./declared-names.ts";
+import { collection } from "./records.ts";
 import { addressesOf } from "./sites.ts";
 import { keyName, secretRef } from "./token-store.ts";
 
@@ -122,6 +123,13 @@ const whyNotHandover = (entry: DeclaredEntry): DeclaredReason | undefined => {
   if (deliver !== undefined && deliver.worker !== entry.owner) {
     return "deliver_not_owner";
   }
+  // Only a sign-in that begins on connect's page in the console (an OAuth sign-in) or a key given
+  // there keeps a copy: a sign-in by code, as a device, a client's own token or a session another
+  // worker keeps could connect an account, and so write a copy, from somewhere else.
+  const copied = entry.store_as !== undefined || deliver !== undefined;
+  if (copied && auth.type !== "oauth2" && auth.type !== "api_key") {
+    return "store_as_auth";
+  }
   const { store_as: storeAs } = entry;
   if (storeAs === undefined) {
     return undefined;
@@ -140,10 +148,7 @@ const whyNotHandover = (entry: DeclaredEntry): DeclaredReason | undefined => {
   ) {
     return "store_as_name";
   }
-  // As a delivery: a sign-in web-sessions keeps, or one mcp-client keeps, holds nothing to copy.
-  return auth.type === "web_session" || auth.type === "mcp"
-    ? "store_as_auth"
-    : undefined;
+  return undefined;
 };
 
 /** Why a one_time entry cannot be taken: a key, with a copy, no account and so no check. */
@@ -344,6 +349,55 @@ export const declaredNames = Effect.fn("connect.declaredNames")(
     );
   }
 );
+
+/** The owners declarations set, by service id: what connect remembers a file named. */
+export const declaredOwners = collection(
+  "connect.declared-owners",
+  Schema.Struct({ service: Schema.String, worker: Schema.String })
+);
+
+/**
+ * Whether the file read at start can say what it declares: only a file that read cleanly. Until
+ * one does, nothing a declaration took before is given back, nor anything of it deleted.
+ */
+export const fileReadable = Effect.fn("connect.fileReadable")(
+  function* fileReadable() {
+    return (yield* Declared).file === "read";
+  }
+);
+
+/** Whether a declaration took this id before, as connect remembers it. */
+export const wasDeclared = Effect.fn("connect.wasDeclared")(
+  function* wasDeclared(id: string) {
+    return Option.isSome(yield* declaredOwners.get(id));
+  }
+);
+
+/**
+ * Whether no worker may register this id: the file names it, its entry taken or refused; or a
+ * declaration took it before and no readable file has said otherwise since.
+ */
+export const closedToWorkers = Effect.fn("connect.closedToWorkers")(
+  function* closedToWorkers(id: string) {
+    if (yield* inFile(id)) {
+      return true;
+    }
+    return !(yield* fileReadable()) && (yield* wasDeclared(id));
+  }
+);
+
+/**
+ * Whether a service's row is a declared one connect cannot keep current now: the file names it
+ * but its entry was refused, or a declaration took it before and the file did not read.
+ */
+export const heldBack = Effect.fn("connect.heldBack")(function* heldBack(
+  id: string
+) {
+  if ((yield* acceptedFor(id)) !== undefined) {
+    return false;
+  }
+  return yield* closedToWorkers(id);
+});
 
 /** An entry this judge took: read, one per id, its copy as the rules want. */
 export type Taken = Judged & {

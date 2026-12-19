@@ -26,10 +26,11 @@ import { workersList } from "./callees.ts";
 import { removeService, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import {
+  closedToWorkers,
   Declared,
+  declaredOwners,
   Declaring,
   declaredFor,
-  inFile,
   workerRefused,
 } from "./declared-entries.ts";
 import { takeBackService } from "./deliver.ts";
@@ -41,8 +42,6 @@ import type { RegisteredName } from "./said.ts";
 
 const Owner = Schema.Struct({ service: Schema.String, worker: Schema.String });
 const owners = collection("connect.service-owners", Owner);
-/** The owners a declaration set, by service id. */
-const declaredOwners = collection("connect.declared-owners", Owner);
 
 /**
  * The owners whoever runs the engine names, by service id, from CONNECT_SERVICE_OWNERS (JSON such
@@ -199,8 +198,13 @@ const claimDeclared = Effect.fnUntraced(function* claimDeclared(
   name: RegisteredName | undefined
 ) {
   const declared = yield* declaredFor(id);
-  // An id the file names is closed to workers whatever the judge made of its entry.
-  if (declared === undefined && (yield* inFile(id)) && !(yield* Declaring)) {
+  // An id the file names is closed to workers whatever the judge made of its entry, and so is one
+  // a declaration took before while no readable file says otherwise.
+  if (
+    declared === undefined &&
+    (yield* closedToWorkers(id)) &&
+    !(yield* Declaring)
+  ) {
     yield* workerRefused(id);
     return yield* serviceRejected(
       say("services.declared", { service: name ?? nameOf({ id }) })
@@ -339,12 +343,17 @@ export const liveServices = Effect.fn("connect.liveServices")(
       { concurrency: "unbounded" }
     );
     const stored = new Map(owned.map((each) => [each.service, each.worker]));
-    // A declared service is offered whether its owner runs or not: its row says which.
+    // A declared service is offered whether its owner runs or not: its row says which. So is one
+    // the file names but refused, and, while the file does not read, one declared before: its
+    // row says connect cannot keep it current.
     const declared = new Set(
-      declarations.entries.flatMap(({ entry, id, reason }) =>
-        entry === undefined || reason !== undefined || id === null ? [] : [id]
-      )
+      declarations.entries.flatMap(({ id }) => (id === null ? [] : [id]))
     );
+    if (declarations.file !== "read") {
+      for (const each of yield* declaredOwners.list) {
+        declared.add(each.service);
+      }
+    }
     return known.filter((service) => {
       if (declared.has(service.id)) {
         return true;
