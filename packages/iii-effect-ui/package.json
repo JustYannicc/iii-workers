@@ -25,7 +25,10 @@
     "@iii-dev/console-ui": "0.5.0",
     "@types/node": "^24.10.0",
     "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "happy-dom": "21.0.4",
     "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "7.0.2"
   },
   "peerDependencies": {

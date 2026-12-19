@@ -11,7 +11,7 @@ import {
 } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import { PageScroll, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { PackageCheck } from "lucide-react";
 
 import type { UpdateReport } from "../../src/contracts.ts";
@@ -84,7 +84,9 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
         actions={<Button onClick={refresh}>Refresh report</Button>}
       />
       <PageMain>
-        <Summary />
+        <PageScroll>
+          <Summary />
+        </PageScroll>
       </PageMain>
     </PageShell>
   );
