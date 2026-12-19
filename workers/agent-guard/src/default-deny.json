@@ -368,6 +368,10 @@
     "why": "A backend's sign-in steps, which connect drives for a network its bridge keeps: a step's input can hold a phone number or a code, so only connect calls them."
   },
   {
+    "glob": "messages-bridges::account::check",
+    "why": "Uses the bridges backend's own homeserver token to ask whose it is: for the machine's verify from the command line, never an agent. It answers no credential, but an agent has no reason to make the worker spend its token."
+  },
+  {
     "glob": "messages::backends::deliver",
     "why": "How a backend hands the hub what its network sent: only backends call it."
   },

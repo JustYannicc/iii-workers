@@ -305,6 +305,7 @@ test("the default list covers every known way around step A", () => {
     "messages-bridges::sign-in::step",
     "messages-bridges::sign-in::cancel",
     "messages-bridges::sign-in::forget",
+    "messages-bridges::account::check",
     "messages::backends::deliver",
     "aws::script::run",
     "home::backups::restore",

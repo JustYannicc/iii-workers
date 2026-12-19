@@ -6,7 +6,7 @@ description: >-
 
 # messages-bridges
 
-This worker sits behind `messages`: it answers `messages::*` calls for the networks whose bridge runs on the same machine, WhatsApp first. Its own `messages-bridges::…` functions are internal: the hub calls the backend functions, connect calls the sign-in steps, and the worker's own timer calls the look.
+This worker sits behind `messages`: it answers `messages::*` calls for the networks whose bridge runs on the same machine, WhatsApp first. Its own `messages-bridges::…` functions are internal: the hub calls the backend functions, connect calls the sign-in steps, the worker's own timer calls the look, and the machine's verify calls the account check.
 
 ## When to Use
 
@@ -22,3 +22,5 @@ This worker sits behind `messages`: it answers `messages::*` calls for the netwo
 ## Functions
 
 None for agents: every function of this worker is internal. Use `messages::*`.
+
+- `messages-bridges::account::check` — internal, for the machine's verify from the command line, denied to agents: whether the homeserver still accepts the worker's own token for the account `MESSAGES_BRIDGES_USER` names (`{ user_id, ok }`); `BackendUnavailable` when the homeserver does not answer or the worker is not set up.

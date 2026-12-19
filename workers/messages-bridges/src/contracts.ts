@@ -4,7 +4,11 @@
 import { workerSteps } from "connect/worker-steps";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { BackendFailure, backendContracts } from "messages/backend";
+import {
+  BackendFailure,
+  BackendUnavailable,
+  backendContracts,
+} from "messages/backend";
 
 const backend = backendContracts("bridges");
 
@@ -93,4 +97,33 @@ export const look = defineFunction({
       description: "Events still waiting to be raised.",
     }),
   }),
+});
+
+/**
+ * Whether the homeserver still accepts this worker's own token, for the machine's verify: a
+ * person's `iii call` or a deployment's check from the command line. It reads the account the
+ * token belongs to and nothing more; the token itself never leaves the worker.
+ */
+export const accountCheck = defineFunction({
+  // A command-line caller (`iii-cli:call`) must reach it, which `callers: "app"` refuses; any
+  // worker may then call it too. Agents are kept out by agent-guard and iii-permissions.yaml.
+  callers: "any",
+  description:
+    "Asks the homeserver whose token this worker holds (Matrix whoami) and answers whether it is the account MESSAGES_BRIDGES_USER names. For the machine's verify, not for agents.",
+  error: BackendUnavailable,
+  guard: { facts: () => ({ effect: "read" as const }) },
+  id: "messages-bridges::account::check",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({
+    ok: Schema.Boolean.annotate({
+      description:
+        "True only when the homeserver accepted the token and named the account MESSAGES_BRIDGES_USER names.",
+    }),
+    user_id: Schema.NullOr(Schema.String).annotate({
+      description:
+        "The account the homeserver says the token belongs to; null when it refused the token.",
+    }),
+  }),
+  readOnly: true,
 });
