@@ -29,6 +29,8 @@ With BuildKit, the default `docker build -f Proxy.Dockerfile .` skips the `with-
 
 ### Assemble the engine image locally
 
+The gateway entry point in this repository serves personal traffic and refuses team mode. For this example, supply a team gateway that initializes Watch history, schedules quota captures, runs the audit monitor and reports usage after committed flushes. Packaging the workers alone does not start those jobs.
+
 Use a clean Linux ARM64 checkout with compatible team builds of the five application workers and a secrets backend. Set `SECRETS_BACKEND` to the package name of a trusted, self-contained Node worker implementing the [stock worker backend contract](https://github.com/iii-hq/workers/tree/main/secrets#worker-backends). It must authenticate independently of the vault, accept only the secrets worker as caller and keep values and references out of telemetry. Provide its bootstrap through a protected file on the engine mount or a workload identity supported by the worker. Never put credentials in the image or Compose environment. Events must support signed administrative records in both live ingestion and catch-up. The gateway must sign deliveries and check that the index accepted them. The gateway must support private team mode and verify Access on its exact listener. Watch and Ledger must wait for their own generation and tables before starting scheduled work. Ledger must honor offline pricing. Use a trusted build of the Tailscale worker described below. Set `III` to the iii 0.28.0 executable and `TAILSCALE_WORKER` to the worker executable. Set `TAILSCALE_SHA256` to the lowercase SHA-256 from a trusted build of the pinned worker commit for the target platform. Set `RUNTIME` to a digest-pinned Linux ARM64 image with a shell, Node 26.15.0, Python 3, CA certificates, the Tailscale CLI and tailscaled. From the repository root run
 
 ```sh
@@ -110,6 +112,14 @@ Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same w
 - Watch reads `/private/watch.json` and `/private/watch.dsn`. It writes the heartbeat to `/run/pool/state/watch.json`. Only `checkedAt` in Unix milliseconds and the booleans `healthy` and `deliveryFailed` inform the alarms. For an offline test use `{"delivery":null,"policy":{"annualLimit":null,"otherMonthlyUsd":0,"prices":[],"weekStartsOn":1,"zone":"UTC"}}`. No delivery worker is included.
 - Ledger uses `/private/ledger.dsn` for maintenance. `LEDGER_PRICING=offline` disables remote price updates. Retention remains enabled. Gateway ingestion and forced recovery use the gateway connection.
 
+### Watch heartbeat and delivery
+
+The gateway must initialize Watch history before monitoring starts and capture inventory in a generation-checked transaction every minute. Watch evaluates those captures at second 15 of each minute and skips overlapping checks. When a check finds inventory missing or at least two minutes old, Watch writes an unhealthy heartbeat. The supervisor then reports `Capacity=0`.
+
+The supervisor accepts a heartbeat up to and including two minutes old. An older heartbeat makes both `Capacity` and `Delivery` zero.
+
+With `delivery` set to `null`, Watch records incident events and sends no notifications. `Delivery=1` means the supervisor read a current heartbeat and Watch found no unsent event with a recorded failure at the time of the check. Events can remain pending without a delivery attempt. This metric cannot confirm receipt. `AuditDelivery` covers administrative events separately.
+
 ### Operational readiness history
 
 The supervisor reuses each completed `/readyz` probe for Watch. It checks locally, waits ten seconds after each result and checks again. Only HTTP 200 succeeds. A timeout or connection failure counts as a failed check. A minute without a completed probe is missing. These observations measure gateway readiness at the time of each check. They cannot establish continuous uptime or provider availability.
@@ -122,7 +132,9 @@ A completed UTC hour needs 60 distinct closed minutes for full coverage. Missing
 
 ### Usage retention
 
-The gateway writes `checkedAt` (Unix milliseconds) and `expiredPending` to `POOL_USAGE_HEALTH` at `/run/pool/state/usage.json` after successful usage flushes. It refreshes this private file every 30 seconds and reports a committed expiration immediately. If undelivered usage ages out, `expiredPending` stays true for that generation. `UsageRetention` is one only for a current, well-formed 0600 sample explicitly reporting false. An unreadable, missing, future or more than 90-second-old sample reports zero. Missing metrics also alarm. Readiness and audit delivery are independent.
+The gateway must call one usage reporter per generation, serially after each committed usage flush. The reporter writes `checkedAt` (Unix milliseconds) and `expiredPending` to `POOL_USAGE_HEALTH` at `/run/pool/state/usage.json`. It tries to publish the first known reading. Subsequent updates use the first known reading whose `checkedAt` is at least 30 seconds after the last published timestamp. A clock reading earlier than that timestamp also triggers an update. If no flush commits or the reading is unknown, the timestamp stays unchanged.
+
+When the reporter first detects that undelivered usage expired in a committed flush, it tries to publish the loss immediately. It retries on each known reading until the write succeeds, even within those 30 seconds. `expiredPending` stays true for that generation. `UsageRetention` is one only for a current, well-formed 0600 sample explicitly reporting false. An unreadable, missing, future or more than 90-second-old sample reports zero. Missing metrics also alarm. Readiness and audit delivery are independent.
 
 Investigate a zero against private delivery receipts and coverage intervals. Keep the incident open across replacement. A fresh generation starts a new observation period and cannot certify prior coverage. An expired entry may represent a billable attempt. Do not replay it to reconstruct usage.
 
@@ -130,7 +142,9 @@ Investigate a zero against private delivery receipts and coverage intervals. Kee
 
 Compose runs Events with `EVENTS_MODE=admin-only`. Keep this mode enabled. The general recorder stores wide events from unrelated calls. The supervisor prepares a fresh directory at `/run/pool/state/events` and an independent 32-byte random key at `/run/pool/state/admin.key` before starting either process. Only the gateway and Events receive `EVENTS_ADMIN_KEY_FILE`. The proxy cannot mount the key or the index. The shared engine uid makes every engine worker part of the trust boundary.
 
-The gateway writes only `checkedAt` (Unix milliseconds) and `healthy` to `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json` every 30 seconds. The supervisor reads this atomic, owner-only (0600) file separately from Watch. It reports `AuditDelivery` as zero for an unhealthy, missing, unreadable, malformed, future or more than 90-second-old sample. Missing metrics also alarm. An overdue projection does not change gateway readiness. Raw child logs stay suppressed.
+The gateway's audit monitor checks the administrative outbox immediately on startup. It writes only `checkedAt` (Unix milliseconds) and `healthy` to `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json`. After each check and publication attempt, the monitor waits 30 seconds before starting the next check. Slow checks can therefore put more than 30 seconds between updates.
+
+The supervisor reads this atomic, owner-only (0600) file separately from Watch. It reports `AuditDelivery` as zero for an unhealthy, missing, unreadable, malformed, future or more than 90-second-old sample. Missing metrics also alarm. An overdue projection does not change gateway readiness. Raw child logs stay suppressed.
 
 A producer records the operation and outcome in the same PostgreSQL transaction as the authoritative change and its private audit. The gateway delivers signed records in the background. Search exposes the operation, outcome, delivery identifier and time under the action `administration`. Keep the engine and the index private. Anyone who can reach the worker port can call `events::search`.
 
