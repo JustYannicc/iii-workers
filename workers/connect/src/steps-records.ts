@@ -59,6 +59,21 @@ export const findStepService = (id: string) =>
     )
   );
 
+/** The reasons of a row kept because its worker did not answer a sign-out: it may still be on. */
+const UNANSWERED: ReadonlySet<string> = new Set([
+  "steps.sign-out-unanswered",
+  "steps.wrong-person-unanswered",
+]);
+
+/**
+ * Whether an account is kept only because its worker did not answer when asked to sign out a
+ * refused sign-in. Its worker's word that the name works says nothing of who it is, so only
+ * Remove, or a new sign-in connect accepts, changes it; and it is no account of the person's.
+ */
+export const heldUnanswered = (record: {
+  readonly reason?: { readonly id: string } | undefined;
+}): boolean => record.reason !== undefined && UNANSWERED.has(record.reason.id);
+
 /** Every account of a step service. */
 export const accountsOfStep = (service: string) =>
   stepAccounts.list.pipe(

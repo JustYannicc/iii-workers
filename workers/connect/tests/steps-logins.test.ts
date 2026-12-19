@@ -12,10 +12,11 @@ import { Effect, Exit, Option } from "effect";
 import { call } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { stepsForget, stepsStep } from "../src/contracts.ts";
+import { reportAccount, stepsForget, stepsStep } from "../src/contracts.ts";
 import type { StepShown } from "../src/contracts.ts";
+import { sayingOf } from "../src/said.ts";
 import { MOST_QR_BYTES } from "../src/step-shapes.ts";
-import { accountKey, stepAccounts } from "../src/steps-records.ts";
+import { accountKey, saidOf, stepAccounts } from "../src/steps-records.ts";
 import type { StepService } from "../src/steps-records.ts";
 import { plain } from "../src/steps-words.ts";
 import { workerSteps } from "../src/worker-steps.ts";
@@ -84,7 +85,7 @@ test("a sign-in for an account connected now is refused before its worker is ask
   const again = await step(steps, { account: "main", page: PAGE });
   assert.deepEqual(again, {
     refused: {
-      why: "Chat is still connected as this account, so it is not signed in again. To sign in as someone else, remove it first, then connect again.",
+      why: `Chat is already connected as ${IDENTITY.name}. To use a different account, remove this one first, then connect again.`,
     },
   });
   assert.equal(steps.worker.asked.length, asked);
@@ -167,7 +168,7 @@ test("another person on an account that needs a sign-in, whose sign-out the work
   steps.worker.identity = { id: "chat:+41790000999", name: "+41 79 000 09 99" };
   const again = await step(steps, { account: "main", page: PAGE });
   const reason =
-    "Chat signed in as someone other than this account, and did not answer when asked to sign that out, so it may still be on. Remove it, or sign it in again as the same person.";
+    "Chat signed in as someone other than this account, and did not answer when asked to sign that out, so it may still be on. Remove it, then sign it in again as the same person.";
   assert.deepEqual(again, { refused: { why: reason } });
   const row = await rowNow(steps);
   assert.deepEqual(row?.accounts, [
@@ -273,6 +274,60 @@ test("a name for who signed in that says how the sign-in is built is never shown
   assert.deepEqual(row?.accounts, [
     { account: "main", name: "", status: "connected" },
   ]);
+  const again = await step(steps, { account: "main", page: PAGE });
+  assert.deepEqual(again, {
+    refused: {
+      why: "Chat is already connected. To use a different account, remove this one first, then connect again.",
+    },
+  });
+});
+
+test("an account kept because its sign-out went unanswered stays so when its worker reports the name working, and is no account of the person's", async () => {
+  // Its worker's word that the name works says nothing of who it is: only Remove, or a sign-in
+  // connect accepts, changes it.
+  const reporter = stepsWorld({ caller: WORKER });
+  onTestFinished(reporter.close);
+  const held = {
+    account: "main",
+    connected_at: "2026-12-19T08:00:00.000Z",
+    identity: IDENTITY,
+    reason: sayingOf(saidOf("steps.wrong-person-unanswered", CHAT)),
+    service: SERVICE,
+    status: "needs_sign_in" as const,
+  };
+  const seeded = await reporter.run(
+    stepAccounts.set(accountKey(SERVICE, "main"), held)
+  );
+  assert.ok(Exit.isSuccess(seeded), String(seeded));
+  const reportedLeavesIt = async (ok: boolean) => {
+    const reported = await reporter.run(
+      call(reportAccount, {
+        account: "main",
+        kind: "sign_in_again",
+        ok,
+        service: SERVICE,
+      })
+    );
+    assert.ok(Exit.isSuccess(reported), String(reported));
+    assert.equal(reported.value.status, "needs_sign_in");
+    const kept = await reporter.run(
+      stepAccounts.get(accountKey(SERVICE, "main"))
+    );
+    assert.ok(Exit.isSuccess(kept) && Option.isSome(kept.value));
+    assert.deepEqual(kept.value.value, held);
+  };
+  await reportedLeavesIt(true);
+  await reportedLeavesIt(false);
+  // A second name kept so does not stop the same person signing the first in again.
+  const steps = opened();
+  await connected(steps);
+  steps.worker.forgetDown = true;
+  await step(steps, { page: PAGE });
+  steps.worker.forgetDown = false;
+  await needsSignIn(steps, "main");
+  const again = await step(steps, { account: "main", page: PAGE });
+  assert.deepEqual(again, { account: "main", done: { name: IDENTITY.name } });
+  assert.deepEqual(steps.worker.forgetsAsked, [`${SERVICE}/account-2`]);
 });
 
 test("a worker's words are plain unless they name an address or how the sign-in is built; its service's own name always passes", () => {
@@ -297,6 +352,8 @@ test("a worker's words are plain unless they name an address or how the sign-in 
   assert.equal(plain("Your Matrix homeserver refused it.", matrix), true);
   assert.equal(plain("The matrix homeserver refused it.", chat), false);
   assert.equal(plain("The bridge refused it.", matrix), false);
+  // The service's own name inside a host name hides nothing.
+  assert.equal(plain("Reach signal.example.com first.", signal), false);
   // Addresses of every kind are caught.
   for (const address of [
     "Reach localhost:29318 first.",
