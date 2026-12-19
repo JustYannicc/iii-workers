@@ -18,7 +18,7 @@ import { appOnlyGuard } from "./caller.ts";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
-import { failureDetail } from "./failure-detail-contract.ts";
+import { failureDetail, isFailureDetailId } from "./failure-detail-contract.ts";
 import {
   failureCallerOf,
   makeFailureDetailStore,
@@ -311,10 +311,10 @@ export function serve(
     Effect.gen(function* serveFunctions() {
       const worker = yield* IIIWorker;
       const wireMode = failureWireModeAtStart();
-      const reservedFailureDetailId = `${worker.name}::failure-detail`;
-      if (
-        implementations.some((each) => each.spec.id === reservedFailureDetailId)
-      ) {
+      const reservedFailureDetailId = implementations.find((each) =>
+        isFailureDetailId(each.spec.id)
+      )?.spec.id;
+      if (reservedFailureDetailId !== undefined) {
         return yield* Effect.die(
           new Error(
             `The failure-detail route id is reserved by iii-effect: ${reservedFailureDetailId}`
@@ -346,8 +346,9 @@ export function serve(
       const context = yield* Effect.context<unknown>();
       const runFork = Effect.runForkWith(context);
       const runPromise = Effect.runPromiseWith(context);
-      const failureDetails = yield* failureDetailState(worker);
-      if (failureDetails.first) {
+      const failureDetails =
+        wireMode === "redacted" ? yield* failureDetailState(worker) : undefined;
+      if (failureDetails?.first === true) {
         // Added before the drain finalizer so active callers can fetch until draining ends.
         yield* Effect.addFinalizer(() =>
           failureDetails.state.store.clear.pipe(
@@ -363,7 +364,7 @@ export function serve(
       const running = makeRunning();
       yield* Effect.addFinalizer(() => running.drain(worker.shutdownGrace));
       const state = { closing: false };
-      if (failureDetails.first) {
+      if (failureDetails?.first === true) {
         yield* Effect.forkScoped(failureDetails.state.store.expiration);
       }
       const handle = (servable: Servable<unknown>) => {
@@ -410,7 +411,9 @@ export function serve(
             failure.value instanceof CallFailed &&
             failure.value.code === "redacted_failure";
           const reference =
-            encodedFailure === undefined || isRedactedFallback
+            encodedFailure === undefined ||
+            isRedactedFallback ||
+            failureDetails === undefined
               ? undefined
               : await runPromise(
                   failureDetails.state.store
@@ -431,12 +434,13 @@ export function serve(
         };
       };
       // A `refuses` contract is served only as `implement` built it, around `refusing`.
-      const failureDetailLive = failureDetails.first
-        ? implement(
-            failureDetail(worker.name),
-            readFailureDetail(failureDetails.state.store)
-          )
-        : undefined;
+      const failureDetailLive =
+        failureDetails?.first === true
+          ? implement(
+              failureDetail(worker.name),
+              readFailureDetail(failureDetails.state.store)
+            )
+          : undefined;
       const allImplementations =
         failureDetailLive === undefined
           ? implementations

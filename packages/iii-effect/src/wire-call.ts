@@ -18,10 +18,6 @@ import {
   FAILURE_DETAIL_TIMEOUT_MS,
   isSafeFailureCode,
 } from "./failure-identifiers.ts";
-import {
-  hasRequiredRedactedFields,
-  redactedFailureFields,
-} from "./failure-redaction.ts";
 import { CallFailed } from "./failures.ts";
 import { isRecord } from "./is-record.ts";
 
@@ -37,6 +33,7 @@ const FailureEnvelopeSchema = Schema.Struct({
   code: Schema.optionalKey(Schema.Json),
   error: Schema.optionalKey(Schema.Json),
   failure: Schema.optionalKey(Schema.Json),
+  complete: Schema.optionalKey(Schema.Json),
   origin: Schema.optionalKey(Schema.Json),
   redacted: Schema.optionalKey(Schema.Json),
   reference: Schema.optionalKey(Schema.Json),
@@ -72,17 +69,19 @@ const REDACTED = "[redacted]";
 
 const cleanRedacted = <E>(
   spec: FunctionSpec<unknown, unknown, E>,
-  raw: Schema.Json | undefined
+  raw: Schema.Json | undefined,
+  complete: boolean
 ): Effect.Effect<Option.Option<E>> => {
-  if (raw === undefined || spec.json.error === undefined || !isRecord(raw)) {
+  if (
+    !complete ||
+    raw === undefined ||
+    spec.json.error === undefined ||
+    !isRecord(raw)
+  ) {
     return Effect.succeed(Option.none());
   }
   const errorSchema = spec.json.error;
-  const safe = redactedFailureFields(spec, raw);
-  if (!hasRequiredRedactedFields(errorSchema.ast, safe)) {
-    return Effect.succeed(Option.none());
-  }
-  return Schema.decodeUnknownEffect(errorSchema)(safe).pipe(
+  return Schema.decodeUnknownEffect(errorSchema)(raw).pipe(
     Effect.map(Option.some),
     Effect.catchCause((cause) =>
       Cause.hasInterrupts(cause)
@@ -195,7 +194,7 @@ const redactedCallFailure = <E, R>(
     functionId: spec.id,
     message: `${spec.id} failed with redacted ${tag} (code ${code}); required fields are withheld`,
   });
-  const redacted = cleanRedacted(spec, raw).pipe(
+  const redacted = cleanRedacted(spec, raw, body.complete === true).pipe(
     Effect.map((maybeFailure) =>
       Option.isSome(maybeFailure) ? maybeFailure.value : fallback
     )
