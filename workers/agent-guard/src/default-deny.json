@@ -176,6 +176,10 @@
     "why": "Act as any connected account, or change where its tokens go."
   },
   {
+    "glob": "connect::accounts::replace-consent",
+    "why": "A person's consent to replace a key kept where a declared copy goes: only connect's own page asks for one, after the person said yes."
+  },
+  {
     "glob": "connect::declared::status",
     "why": "For whoever runs the engine: where each declared service stands, by the worker it belongs to."
   },

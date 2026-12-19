@@ -146,56 +146,85 @@ export const pasteWords = (
 export type AskReplace = (question: string) => Promise<boolean>;
 
 /**
+ * A consent connect gives for the copy of an account (connect::accounts::replace-consent): bound
+ * to that copy's name, used once. Undefined when connect gave none; the row says why.
+ */
+export type GetConsent = (
+  account: string | undefined
+) => Promise<string | undefined>;
+
+/**
+ * Whether a copy for this account would go where a key connect did not write is kept: the row's
+ * one name, or the account's own.
+ */
+export const waitsOnKey = (
+  suite: SuiteRow,
+  account: string | undefined
+): boolean =>
+  suite.declared !== undefined &&
+  (suite.declared.keptElsewhere ||
+    suite.accounts.some(
+      (row) => row.keptElsewhere === true && row.account === account
+    ));
+
+/**
+ * After the person's yes, a consent for exactly this account's copy; nothing on a no, or when
+ * connect gave none.
+ */
+const consentAfterYes = async (
+  ask: AskReplace,
+  consent: GetConsent,
+  account: string | undefined
+): Promise<string | undefined> =>
+  (await ask(REPLACE_IT)) ? await consent(account) : undefined;
+
+/**
  * Sends a pasted key: over a key kept where a declared copy goes that connect did not write, only
- * once the person said replace, and then saying so; else as it is. Nothing is sent on a no.
+ * once the person said replace, with the consent connect gave for that copy's name; else as it is.
+ * Nothing is sent on a no. `account` is the account the paste is for, when its row is.
  */
 export const pasteKey = async <K extends object>(
   suite: SuiteRow,
   key: K,
   ask: AskReplace,
-  send: (key: K & { readonly replace?: true }) => Promise<void>
+  consent: GetConsent,
+  send: (key: K & { readonly replace?: string }) => Promise<void>,
+  account?: string
 ): Promise<void> => {
-  if (suite.declared?.keptElsewhere !== true) {
+  if (!waitsOnKey(suite, account)) {
     await send(key);
     return;
   }
-  if (await ask(REPLACE_IT)) {
-    await send({ ...key, replace: true });
+  const given = await consentAfterYes(ask, consent, account);
+  if (given !== undefined) {
+    await send({ ...key, replace: given });
   }
-};
-
-/** Whether a sign-in's copy would go where a key connect did not write is kept: the row's, or its account's. */
-const asksReplace = (suite: SuiteRow, action: Action): boolean => {
-  if (action.kind !== "sign-in" || suite.declared === undefined) {
-    return false;
-  }
-  const { account } = action.input;
-  return (
-    suite.declared.keptElsewhere ||
-    suite.accounts.some(
-      (row) => row.keptElsewhere === true && row.account === account
-    )
-  );
 };
 
 /**
- * Starts a sign-in from a declared row. Where a key connect did not write is kept where its copy
- * goes, a sign-in in iii's browser asks first and carries the person's yes with it; nothing starts
- * on a no. One that opens a tab of its own starts at once, in the click (a browser blocks a tab
- * opened later), and connect's own page asks there instead.
+ * Starts a sign-in from a declared row. Where a key connect did not write is kept where its
+ * account's copy goes, a sign-in in iii's browser asks first and carries the consent connect gave
+ * for that copy's name; nothing starts on a no. One that opens a tab of its own starts at once,
+ * in the click (a browser blocks a tab opened later), and connect's own page asks there instead.
  */
 export const startReplacing = async (
   suite: SuiteRow,
   action: Action,
   here: boolean,
   ask: AskReplace,
+  consent: GetConsent,
   start: (action: Action) => void
 ): Promise<void> => {
-  if (action.kind !== "sign-in" || !asksReplace(suite, action) || !here) {
+  if (
+    action.kind !== "sign-in" ||
+    !waitsOnKey(suite, action.input.account) ||
+    !here
+  ) {
     start(action);
     return;
   }
-  if (await ask(REPLACE_IT)) {
-    start({ ...action, replace: true });
+  const given = await consentAfterYes(ask, consent, action.input.account);
+  if (given !== undefined) {
+    start({ ...action, replace: given });
   }
 };

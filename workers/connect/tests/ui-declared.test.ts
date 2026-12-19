@@ -209,8 +209,17 @@ test("a key given once says Given to whom and on which day, and its sheet gives 
 /** A pasted key as the page hands it on: the key, and replace once the person said it. */
 interface Sent {
   readonly key: string;
-  readonly replace?: true;
+  readonly replace?: string;
 }
+
+/** What connect gives for a consent: one id, and the accounts it was asked for. */
+const CONSENT = "consent-for-one-copy-name-0001";
+const consents =
+  (asked: (string | undefined)[]) =>
+  async (account: string | undefined): Promise<string | undefined> => {
+    asked.push(account);
+    return await Promise.resolve(CONSENT);
+  };
 
 /** The person's answer to the question, every time. */
 const answers =
@@ -227,23 +236,44 @@ test("a key kept elsewhere is said, and a paste over it is sent only once the pe
   ]);
   const sent: Sent[] = [];
   const asked: string[] = [];
+  const forAccounts: (string | undefined)[] = [];
   const send = async (key: Sent) => {
     sent.push(key);
     await Promise.resolve();
   };
-  await pasteKey(elsewhere, { key: "k-1" }, answers(false, asked), send);
+  await pasteKey(
+    elsewhere,
+    { key: "k-1" },
+    answers(false, asked),
+    consents(forAccounts),
+    send
+  );
   assert.deepEqual(sent, [], "a no sends nothing");
-  await pasteKey(elsewhere, { key: "k-2" }, answers(true, asked), send);
-  assert.deepEqual(sent, [{ key: "k-2", replace: true }]);
+  await pasteKey(
+    elsewhere,
+    { key: "k-2" },
+    answers(true, asked),
+    consents(forAccounts),
+    send
+  );
+  assert.deepEqual(sent, [{ key: "k-2", replace: CONSENT }]);
+  // A consent was asked for only after the yes.
+  assert.deepEqual(forAccounts, [undefined]);
   assert.deepEqual(asked, [
     "A key for this is already kept on this server. Replace it?",
     "A key for this is already kept on this server. Replace it?",
   ]);
   // Nothing kept elsewhere: no question, and nothing replaced.
   const notAsked: string[] = [];
-  await pasteKey(row(KEY), { key: "k-3" }, answers(true, notAsked), send);
+  await pasteKey(
+    row(KEY),
+    { key: "k-3" },
+    answers(true, notAsked),
+    consents(forAccounts),
+    send
+  );
   assert.deepEqual(notAsked, []);
-  assert.deepEqual(sent, [{ key: "k-2", replace: true }, { key: "k-3" }]);
+  assert.deepEqual(sent, [{ key: "k-2", replace: CONSENT }, { key: "k-3" }]);
 });
 
 /** What a paste of one key on this row sends and says, against a console that answers `answer`. */
@@ -259,7 +289,7 @@ const pasteOn = async (
     service: suite.id,
     suite,
   };
-  registry.set(linkKeyHere, replace ? { ...given, replace: true } : given);
+  registry.set(linkKeyHere, replace ? { ...given, replace: CONSENT } : given);
   await Effect.runPromise(
     AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
   );
@@ -284,7 +314,7 @@ test("the page sends replace only when the person said it, and says what a paste
   assert.deepEqual(given.calls, [
     {
       functionId: "connect::accounts::link-new-key",
-      payload: { key: "k-pasted", replace: true, service: "home-exit-node" },
+      payload: { key: "k-pasted", replace: CONSENT, service: "home-exit-node" },
     },
   ]);
   assert.equal(given.said, "Given to Home exit node.");
@@ -311,15 +341,29 @@ test("a sign-in over a key kept elsewhere asks first, carries the yes with it, a
   const start = (action: Action) => {
     started.push(action);
   };
-  await startReplacing(elsewhere, SIGN_IN, true, answers(false, asked), start);
+  await startReplacing(
+    elsewhere,
+    SIGN_IN,
+    true,
+    answers(false, asked),
+    consents([]),
+    start
+  );
   assert.deepEqual(started, [], "a no starts nothing");
-  await startReplacing(elsewhere, SIGN_IN, true, answers(true, asked), start);
-  assert.deepEqual(started, [{ ...SIGN_IN, replace: true }]);
+  await startReplacing(
+    elsewhere,
+    SIGN_IN,
+    true,
+    answers(true, asked),
+    consents([]),
+    start
+  );
+  assert.deepEqual(started, [{ ...SIGN_IN, replace: CONSENT }]);
   assert.deepEqual(asked, [REPLACE_IT, REPLACE_IT]);
   // The yes reaches connect's page-only start, for this sign-in alone.
   assert.deepEqual(signInHereOf(started[0] ?? SIGN_IN, true, false), {
     account: "work",
-    replace: true,
+    replace: CONSENT,
     service: "slack",
   });
   assert.deepEqual(signInHereOf(SIGN_IN, true, false), {
@@ -337,6 +381,7 @@ test("a sign-in that opens a tab of its own starts in the click, unasked: connec
     SIGN_IN,
     false,
     answers(true, notAsked),
+    consents([]),
     (action) => {
       started.push(action);
     }
@@ -352,6 +397,7 @@ test("a sign-in that opens a tab of its own starts in the click, unasked: connec
     SIGN_IN,
     true,
     answers(true, notAsked),
+    consents([]),
     (action) => {
       plain.push(action);
     }
@@ -373,11 +419,9 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
     keptElsewhere: true,
   };
   const sibling: AccountRow = { ...ACCOUNT, account: "personal" };
-  const slackRow = {
-    ...row(KEY, [blocked, sibling]),
-    id: "slack",
-    name: "Slack",
-  };
+  // Slack signs in: its row takes no key.
+  const { keyHere: _key, ...signsIn } = row(KEY, [blocked, sibling]);
+  const slackRow: SuiteRow = { ...signsIn, id: "slack", name: "Slack" };
   assert.deepEqual(accountLook(slackRow, blocked), {
     label: "Not in use yet",
     status: "error",
@@ -387,6 +431,7 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
     "Another Slack key for this account is already on this server. Reconnect to replace it."
   );
   assert.deepEqual(reconnectPlace(slackRow, blocked), {
+    byKey: false,
     inMenu: false,
     onRow: true,
   });
@@ -394,6 +439,7 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
   assert.deepEqual(accountLook(slackRow, sibling), { status: "connected" });
   assert.equal(declaredAccountLine(slackRow, sibling), undefined);
   assert.deepEqual(reconnectPlace(slackRow, sibling), {
+    byKey: false,
     inMenu: true,
     onRow: false,
   });
@@ -416,6 +462,7 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
     again("work"),
     true,
     answers(true, asked),
+    consents([]),
     start
   );
   await startReplacing(
@@ -423,11 +470,12 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
     again("personal"),
     true,
     answers(true, asked),
+    consents([]),
     start
   );
   assert.deepEqual(asked, [REPLACE_IT]);
   assert.deepEqual(started, [
-    { ...again("work"), replace: true },
+    { ...again("work"), replace: CONSENT },
     again("personal"),
   ]);
 });

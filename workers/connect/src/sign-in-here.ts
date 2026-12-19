@@ -26,6 +26,7 @@ import {
 } from "./callees.ts";
 import { canSignInHereFn, isOAuth, signInHereFn } from "./contracts.ts";
 import type { NotHere, Service } from "./contracts.ts";
+import { consented } from "./declared-copies.ts";
 import { Operator } from "./operator.ts";
 import { servedBy } from "./redirects.ts";
 import { say } from "./said.ts";
@@ -419,8 +420,8 @@ export const signInHereLive = implement(signInHereFn, (input) =>
       input.account !== undefined,
       base.value,
       input.again === true,
-      // The person's confirm on the row, for this sign-in alone.
-      input.replace === true
+      // The person's yes on the row, a consent for this account's copy, used now.
+      yield* consented(service, account, input.replace)
     );
     // Known before the browser answers, so a callback that comes first still finds its tab.
     yield* tabs.opening(started.state, started.expiresAt, { account, suite });

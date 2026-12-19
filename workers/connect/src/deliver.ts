@@ -25,6 +25,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { acceptedFor } from "./declared-entries.ts";
 import {
   checkBasics,
   checkDelivery,
@@ -54,7 +55,7 @@ const Allowed = Schema.Struct({
   service: Schema.String,
   written: Schema.String,
 });
-type AllowedDelivery = typeof Allowed.Type;
+export type AllowedDelivery = typeof Allowed.Type;
 
 /** Allowed deliveries, by service, and by account when one per account. */
 export const deliveries = collection("connect.deliveries", Allowed);
@@ -354,7 +355,15 @@ export const takeBackService = Effect.fn("connect.takeBackService")(
 /** Keep every allowed delivery current, or take it back. Runs with connect's scheduled check. */
 export const deliverAll = Effect.fn("connect.deliverAll")(
   function* deliverAll() {
-    const allowed = yield* deliveries.list;
+    // A delivery of a declared id is the declaration's to hand over (declared-copies.ts), never
+    // this check's to take back: nothing of it is deleted here.
+    const listed = yield* deliveries.list;
+    const allowed: AllowedDelivery[] = [];
+    for (const each of listed) {
+      if ((yield* acceptedFor(each.service)) === undefined) {
+        allowed.push(each);
+      }
+    }
     if (allowed.length === 0) {
       return;
     }

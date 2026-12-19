@@ -6,7 +6,8 @@ import { call, saidOnce } from "iii-effect";
 import { accountFor, accountsOf, suiteName, suiteOf } from "./accounts.ts";
 import { configurationGet, configurationList } from "./callees.ts";
 import type { Service } from "./contracts.ts";
-import { declaredFor } from "./declared-entries.ts";
+import { acceptedFor, declaredNames } from "./declared-entries.ts";
+import { overlap } from "./declared-names.ts";
 import { operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { keyName, secretRef } from "./token-store.ts";
@@ -56,7 +57,7 @@ export const proposalOf = Effect.fn("connect.proposalOf")(function* proposalOf(
   const proposed = service.deliver;
   if (
     proposed === undefined ||
-    (yield* declaredFor(service.id)) !== undefined
+    (yield* acceptedFor(service.id)) !== undefined
   ) {
     return Option.none<Target & { readonly suiteName: string }>();
   }
@@ -154,6 +155,15 @@ const refuse = (why: string, unreadable = false) => ({
  */
 export const checkBasics = Effect.fn("connect.checkBasics")(
   function* checkBasics(service: string, target: Target) {
+    // A name a declared copy could be is whoever runs the engine's.
+    const declared = (yield* declaredNames()).some(({ pattern }) =>
+      overlap(pattern, { literal: target.secret })
+    );
+    if (declared) {
+      return Option.some(
+        `${secretRef(target.secret)} is a name whoever runs the engine keeps a declared copy under.`
+      );
+    }
     if (!(yield* readerAllowed(service, target.worker))) {
       return Option.some(
         `${target.worker} is not a worker ${service} may hand its credential to (CONNECT_DELIVER_TO, set by whoever runs the engine).`

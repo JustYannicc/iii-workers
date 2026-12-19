@@ -29,6 +29,14 @@ export interface Give {
   /** Each send settles when connect has answered, so the form that sent it can wait for it. */
   readonly saveApp: (suite: SuiteRow, app: AppInput) => Promise<void>;
   readonly linkKey: (suite: SuiteRow, key: KeyInput) => Promise<void>;
+  /**
+   * A consent to replace the key kept where one account's declared copy goes, asked of connect
+   * after the person said replace: its id, or undefined when connect gave none.
+   */
+  readonly consent: (
+    suite: SuiteRow,
+    account: string | undefined
+  ) => Promise<string | undefined>;
   /** For an account's row: connect's name for it is sent, its identity named. */
   readonly giveInput: (
     suite: SuiteRow,

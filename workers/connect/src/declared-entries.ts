@@ -17,6 +17,8 @@ import { Context, Effect, Option, Schema } from "effect";
 import { publicAddress } from "./addresses.ts";
 import { DeclaredEntry } from "./contracts.ts";
 import type { DeclaredReason, Service } from "./contracts.ts";
+import { overlap, patternOf, reserved } from "./declared-names.ts";
+import type { NamePattern } from "./declared-names.ts";
 import { addressesOf } from "./sites.ts";
 import { keyName, secretRef } from "./token-store.ts";
 
@@ -207,6 +209,26 @@ const whyNotAddresses = (
 };
 
 /**
+ * Why a copy's name cannot be taken: it could begin like a name connect keeps for itself, or be a
+ * name an entry taken before it could make (declared-names.ts says when).
+ */
+const whyNotName = (
+  handover: Handover | undefined,
+  taken: readonly NamePattern[]
+): DeclaredReason | undefined => {
+  if (handover === undefined) {
+    return undefined;
+  }
+  const pattern = patternOf(handover.secret);
+  if (reserved(pattern)) {
+    return "name_reserved";
+  }
+  return taken.some((other) => overlap(pattern, other))
+    ? "name_overlaps"
+    : undefined;
+};
+
+/**
  * Each entry of the file judged on its own, an id given twice refused after its first. `loopback`
  * is CONNECT_DECLARED_LOOPBACK.
  */
@@ -215,6 +237,8 @@ export const judge = (
   loopback = false
 ): readonly Judged[] => {
   const seen = new Set<string>();
+  // The names of the entries taken so far: a later entry whose name could be one of them is not.
+  const names: NamePattern[] = [];
   return services.map((raw, index): Judged => {
     const decoded = decodeEntry(raw);
     if (Option.isNone(decoded)) {
@@ -236,11 +260,16 @@ export const judge = (
     const reason =
       whyNotHandover(entry) ??
       whyNotOneTime(entry, handover) ??
-      whyNotAddresses(entry, loopback);
+      whyNotAddresses(entry, loopback) ??
+      whyNotName(handover, names);
     if (reason !== undefined) {
       return { ...base, reason };
     }
-    return handover === undefined ? base : { ...base, handover };
+    if (handover === undefined) {
+      return base;
+    }
+    names.push(patternOf(handover.secret));
+    return { ...base, handover };
   });
 };
 
@@ -286,6 +315,35 @@ export const Declared = Context.Reference<Declarations>("connect/Declared", {
 export const Declaring = Context.Reference<boolean>("connect/Declaring", {
   defaultValue: () => false,
 });
+
+/**
+ * Whether the file names this id at all, its entry taken or refused: no worker registers an id the
+ * file names, whatever became of its entry.
+ */
+export const inFile = Effect.fn("connect.inFile")(function* inFile(id: string) {
+  const { entries } = yield* Declared;
+  return entries.some((judged) => judged.id === id);
+});
+
+/**
+ * The copy names of every entry connect registered, with the entry's id: a delivery a person
+ * allows later is refused at a name one of them could be. An entry refused, at start too, holds no
+ * name: a delivery already there keeps it.
+ */
+export const declaredNames = Effect.fn("connect.declaredNames")(
+  function* declaredNames() {
+    const { entries, outcomes } = yield* Declared;
+    return entries.flatMap((judged) =>
+      judged.reason === undefined &&
+      judged.handover !== undefined &&
+      judged.id !== null &&
+      outcomes.has(judged.index) &&
+      outcomes.get(judged.index)?.reason === undefined
+        ? [{ id: judged.id, pattern: patternOf(judged.handover.secret) }]
+        : []
+    );
+  }
+);
 
 /** An entry this judge took: read, one per id, its copy as the rules want. */
 export type Taken = Judged & {

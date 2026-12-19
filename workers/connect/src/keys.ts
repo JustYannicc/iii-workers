@@ -32,7 +32,12 @@ import { identityBinding, whoIs } from "./api.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { copyPasted, giveOnce, mayPaste } from "./declared-copies.ts";
+import {
+  consented,
+  copyPasted,
+  giveOnce,
+  mayPaste,
+} from "./declared-copies.ts";
 import type { Put } from "./declared-copies.ts";
 import { acceptedFor } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
@@ -625,16 +630,22 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
   Effect.gen(function* linkNewKeyHandler() {
     const service = yield* findService(input.service);
     const declared = yield* acceptedFor(service.id);
-    const replace = input.replace === true;
+    // The person's yes, as a consent connect gave for one copy's name: used once, for it alone.
+    const consent = input.replace;
     if (
       declared?.entry.kind === "one_time" &&
       declared.handover !== undefined
     ) {
-      return yield* givenOnce(service, declared.handover, input.key, replace);
+      return yield* givenOnce(
+        service,
+        declared.handover,
+        input.key,
+        yield* consented(service, "", consent).pipe(Effect.mapError(notKept))
+      );
     }
     // A copy whose one name holds a key connect did not write: nothing is kept until the person
     // says to replace it.
-    const may = yield* mayPaste(service, replace).pipe(
+    const may = yield* mayPaste(service, consent).pipe(
       Effect.mapError(notKept)
     );
     if (!may) {
@@ -646,7 +657,11 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     }
     // The account's key is kept as for any key; then its copy where the declaration says.
     const put = yield* findAccount(suiteOf(service), account.account).pipe(
-      Effect.flatMap((record) => copyPasted(service, record, replace)),
+      Effect.flatMap((record) =>
+        consented(service, record.account, consent).pipe(
+          Effect.flatMap((replace) => copyPasted(service, record, replace))
+        )
+      ),
       Effect.mapError(notKept)
     );
     if (put === "kept_elsewhere" || put === "name_taken") {

@@ -435,14 +435,30 @@ export const confirmPage = (
   base: string,
   serviceName: string,
   address: string,
-  params: Readonly<Record<string, string>>,
-  /** A key connect did not write is kept where this sign-in's declared copy goes: ask. */
-  askReplace = false
+  params: Readonly<Record<string, string>>
 ): PageResponse =>
   page(
     200,
     `Sign in to ${serviceName}?`,
-    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}${askReplace ? REPLACE_FIELD : ""}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+  );
+
+/**
+ * A sign-in connect's page began in the console, shown before it goes to the service: the
+ * attempt's id is all the form carries, and, when a key connect did not write is kept where this
+ * account's copy goes, the question whose box alone says replace.
+ */
+export const attemptPage = (
+  base: string,
+  serviceName: string,
+  address: string,
+  attempt: string,
+  askReplace: boolean
+): PageResponse =>
+  page(
+    200,
+    `Sign in to ${serviceName}?`,
+    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>This goes to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="post" action="${escape(base)}/connect/start"><input type="hidden" name="attempt" value="${escape(attempt)}"><input type="hidden" name="go" value="1">${askReplace ? REPLACE_FIELD : ""}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 
 /**

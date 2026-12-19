@@ -91,6 +91,8 @@ export const suiteLook = (suite: SuiteRow): Look => {
 export interface ReconnectPlace {
   readonly onRow: boolean;
   readonly inMenu: boolean;
+  /** A key's account waiting on a key kept elsewhere: Reconnect is pasting its key again. */
+  readonly byKey: boolean;
 }
 
 export const reconnectPlace = (
@@ -99,7 +101,12 @@ export const reconnectPlace = (
 ): ReconnectPlace => {
   const canStart = suite.cannotStart === undefined;
   const wanted = row.needsPerson || row.keptElsewhere === true;
-  return { inMenu: !wanted && canStart, onRow: wanted && canStart };
+  const byKey =
+    canStart &&
+    suite.keyHere !== undefined &&
+    row.keptElsewhere === true &&
+    !row.needsPerson;
+  return { byKey, inMenu: !wanted && canStart, onRow: wanted && canStart };
 };
 
 /** Whether a suite needs the person: an app to give, or an account to sign in again. */

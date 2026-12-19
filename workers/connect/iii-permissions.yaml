@@ -56,6 +56,9 @@ rules:
   - "!connect::accounts::sign-in"
   - "!connect::accounts::link"
   - "!connect::accounts::link-new-key"
+  # A consent to replace a key kept where a declared copy goes: the page's alone, after the
+  # person's yes.
+  - "!connect::accounts::replace-consent"
   # A web account's sign-in from the page: whether it can start, starting it in iii's Browser app,
   # and its Continue. The page's own; each refuses every caller but connect and its page.
   - "!connect::accounts::web-can-sign-in"

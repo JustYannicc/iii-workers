@@ -12,13 +12,25 @@ import {
   sayOnChange,
 } from "iii-effect";
 
-import { declaredStatus, registerService } from "./contracts.ts";
-import { syncDeclared } from "./declared-copies.ts";
+import { findService } from "./accounts.ts";
+import {
+  declaredStatus,
+  registerService,
+  replaceConsent,
+} from "./contracts.ts";
+import { DeclaredAttempts } from "./declared-attempts.ts";
+import {
+  copyNameOf,
+  deliveriesFor,
+  syncDeclared,
+  takeOverDeliveries,
+} from "./declared-copies.ts";
 import { Declared, Declaring } from "./declared-entries.ts";
 import type { Judged, Outcome, Taken } from "./declared-entries.ts";
 import { listedWorkers, ownerState } from "./declared-rows.ts";
-import { fromSaid } from "./failures.ts";
-import { sayingOf } from "./said.ts";
+import { fromSaid, signInFailed } from "./failures.ts";
+import { nameOf, say, sayingOf } from "./said.ts";
+import { releaseUndeclared } from "./service-owners.ts";
 import { registerServiceLive } from "./services.ts";
 
 /** How an entry is said in connect's log: its place and id, never its description or a secret. */
@@ -75,6 +87,22 @@ const asTaken = (judged: Judged): Taken | undefined =>
       };
 
 /**
+ * One entry the judge took: refused when deliveries a person allowed stand in its way, else
+ * registered, and those of its own that are already its copy handed over.
+ */
+const registerTaken = Effect.fnUntraced(function* registerTaken(taken: Taken) {
+  const found = yield* deliveriesFor(taken.id, taken.handover);
+  if ("reason" in found) {
+    return { reason: found.reason } satisfies Outcome;
+  }
+  const outcome = yield* registerOne(taken);
+  if (outcome.reason === undefined && taken.handover !== undefined) {
+    yield* takeOverDeliveries(taken.id, taken.handover, found.handed);
+  }
+  return outcome;
+});
+
+/**
  * At start: register every entry the judge took, say each refusal once, then make the copies
  * current and take back those of entries no longer declared.
  */
@@ -86,12 +114,16 @@ export const registerDeclared = Effect.gen(function* registerDeclared() {
       ? "not JSON of { services: [...] }; nothing is declared"
       : undefined
   );
+  // The owners an entry gone from the file set go with it.
+  yield* releaseUndeclared(
+    new Set(declarations.entries.flatMap(({ id }) => (id === null ? [] : [id])))
+  );
   for (const judged of declarations.entries) {
     const taken = asTaken(judged);
     const outcome: Outcome =
       taken === undefined || judged.reason !== undefined
         ? { reason: judged.reason ?? "entry_unreadable" }
-        : yield* registerOne(taken);
+        : yield* registerTaken(taken);
     yield* Effect.sync(() => declarations.outcomes.set(judged.index, outcome));
     yield* sayOnChange(entryName(judged), said(outcome));
   }
@@ -155,5 +187,29 @@ export const declaredStatusLive = implement(declaredStatus, () =>
       connect: { declared: services.length, file: declarations.file },
     });
     return { file: declarations.file, services };
+  })
+);
+
+/**
+ * A consent to replace the key someone else keeps where one account's copy goes, for connect's own
+ * page: bound to that copy's name, used once by the paste or sign-in that presents it.
+ */
+export const replaceConsentLive = implement(replaceConsent, (input) =>
+  Effect.gen(function* replaceConsentHandler() {
+    const log = yield* EvlogLogger;
+    const service = yield* findService(input.service);
+    log.set({ connect: { consent: service.id } });
+    const name = yield* copyNameOf(service, input.account);
+    if (Option.isNone(name)) {
+      return yield* signInFailed(
+        "not_set_up",
+        say("declared.no-copy", { service: nameOf(service) })
+      );
+    }
+    const consent = yield* (yield* DeclaredAttempts).consent(
+      service.id,
+      name.value
+    );
+    return { consent };
   })
 );

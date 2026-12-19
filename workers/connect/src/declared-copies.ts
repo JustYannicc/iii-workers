@@ -14,13 +14,16 @@ import { Effect, Option, Schema } from "effect";
 import { accountFor, accountsOf, now, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
+import { DeclaredAttempts } from "./declared-attempts.ts";
 import {
   acceptedEntries,
   acceptedFor,
   perAccountCopy,
 } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
-import { freshToken } from "./deliver.ts";
+import { overlap, patternOf } from "./declared-names.ts";
+import { deliveries, freshToken } from "./deliver.ts";
+import type { AllowedDelivery } from "./deliver.ts";
 import { deliveryKey, nameTaken, secretFor } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
 import { collection } from "./records.ts";
@@ -67,8 +70,9 @@ const takeBack = Effect.fn("connect.declared.takeBack")(function* takeBack(
 });
 
 /**
- * Write `value` as the copy for `key`: over what connect wrote there last, and over a secret
- * someone else keeps there only when `replace` (a person confirmed it on the page). A copy kept
+ * Write `value` as the copy for `key`: over what connect wrote there last (its fingerprint
+ * record), and over a secret someone else keeps there, the same value or not, only when `replace`
+ * (a person confirmed it for this name). A copy kept
  * under another name or for other readers than declared now is taken back first.
  */
 const put = Effect.fn("connect.declared.put")(function* put(
@@ -107,12 +111,10 @@ const put = Effect.fn("connect.declared.put")(function* put(
   let expected = ours;
   if (Option.isNone(ours)) {
     const kept = yield* store.read(secret);
-    // Someone else's, unless it holds this very value: then writing it again loses nothing.
-    if (
-      Option.isSome(kept) &&
-      !replace &&
-      (yield* fingerprintOf(kept.value)) !== next
-    ) {
+    // Someone else's, whatever it holds: only connect's own record of what it wrote makes a
+    // secret connect's. Without the person's replace it is neither written, given other readers,
+    // recorded as connect's, nor ever deleted.
+    if (Option.isSome(kept) && !replace) {
       return "kept_elsewhere" satisfies Put;
     }
     expected = kept;
@@ -172,6 +174,20 @@ const keepCurrent = (
 export const syncDeclared = Effect.fn("connect.syncDeclared")(
   function* syncDeclared() {
     const entries = yield* acceptedEntries();
+    // A delivery of a declared id that is already its copy changes hands; any other is left as
+    // it is, never deleted, and refuses the entry at the next start.
+    for (const { handover, id } of entries) {
+      yield* deliveriesFor(id, handover).pipe(
+        Effect.flatMap((found) =>
+          "handed" in found && handover !== undefined
+            ? takeOverDeliveries(id, handover, found.handed)
+            : Effect.void
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`could not hand ${id}'s deliveries over`, cause)
+        )
+      );
+    }
     const known = yield* services.list;
     // What each kept copy should be: its name and its readers, by its key.
     const wanted = new Map<string, Handover & { readonly name: string }>();
@@ -255,13 +271,70 @@ export const keptElsewhereFor = Effect.fn("connect.declared.keptElsewhereFor")(
  * account is named, after the key's check.
  */
 export const mayPaste = Effect.fn("connect.declared.mayPaste")(
-  function* mayPaste(service: Service, replace: boolean) {
+  function* mayPaste(service: Service, consent: string | undefined) {
     const declared = yield* acceptedFor(service.id);
     const handover = declared?.handover;
-    if (replace || handover === undefined || perAccountCopy(handover)) {
+    if (handover === undefined || perAccountCopy(handover)) {
       return true;
     }
-    return !(yield* keptElsewhere(service.id, handover.secret));
+    if (!(yield* keptElsewhere(service.id, handover.secret))) {
+      return true;
+    }
+    // Only a live consent for exactly this name; it is used when the copy is written.
+    const name =
+      consent === undefined
+        ? Option.none<string>()
+        : yield* (yield* DeclaredAttempts).consentFor(consent, service.id);
+    return Option.contains(name, handover.secret);
+  }
+);
+
+/**
+ * Whether a service's sign-in ends in writing a declared copy: such a sign-in begins only from
+ * connect's own page (declared-attempts.ts), never from a link or a form alone.
+ */
+export const writesDeclaredCopy = Effect.fn("connect.declared.writes")(
+  function* writesDeclaredCopy(service: Service) {
+    const declared = yield* acceptedFor(service.id);
+    return (
+      declared?.handover !== undefined &&
+      (declared.entry.kind ?? "key") === "key" &&
+      service.auth.type === "oauth2"
+    );
+  }
+);
+
+/** The name an account's copy of a declared service goes under, when it keeps one. */
+export const copyNameOf = Effect.fn("connect.declared.copyNameOf")(
+  function* copyNameOf(service: Service, account: string | undefined) {
+    const handover = (yield* acceptedFor(service.id))?.handover;
+    if (handover === undefined) {
+      return Option.none<string>();
+    }
+    const whose =
+      account ?? (yield* accountFor(suiteOf(service), handover.account));
+    return Option.some(nameFor(handover, whose));
+  }
+);
+
+/**
+ * Uses a consent for an account's copy: whether `consent` was given for exactly the name that
+ * account's copy goes under. Once, whatever it answers.
+ */
+export const consented = Effect.fn("connect.declared.consented")(
+  function* consented(
+    service: Service,
+    account: string,
+    consent: string | undefined
+  ) {
+    if (consent === undefined) {
+      return false;
+    }
+    const name = yield* copyNameOf(service, account);
+    const attempts = yield* DeclaredAttempts;
+    return Option.isSome(name)
+      ? yield* attempts.takeConsent(consent, service.id, name.value)
+      : yield* attempts.takeConsent(consent, service.id, "");
   }
 );
 
@@ -350,6 +423,66 @@ export const declaredChanged = Effect.fn("connect.declaredChanged")(
         : suites.has(signIn.service);
     if (concerns) {
       yield* syncDeclared();
+    }
+  }
+);
+
+/**
+ * What the deliveries a person allowed before an entry was declared come to: those of its own id
+ * that are already its copy (the same name, the same reader, and still what connect wrote) are
+ * handed over, and anything else refuses the entry, never deleting a thing: a delivery of its id
+ * kept elsewhere or for someone else (delivery_elsewhere), or another service's delivery under a
+ * name its copy could be (name_delivered).
+ */
+export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
+  function* deliveriesFor(id: string, handover: Handover | undefined) {
+    const handed: AllowedDelivery[] = [];
+    const pattern =
+      handover === undefined ? undefined : patternOf(handover.secret);
+    for (const delivery of yield* deliveries.list) {
+      if (delivery.service !== id) {
+        if (
+          pattern !== undefined &&
+          overlap(pattern, { literal: delivery.secret })
+        ) {
+          return { reason: "name_delivered" as const };
+        }
+        continue;
+      }
+      const same =
+        handover !== undefined &&
+        delivery.secret === nameFor(handover, delivery.account) &&
+        sameReaders([delivery.worker], handover.readers) &&
+        Option.isSome(yield* holdsOurs(delivery));
+      if (!same) {
+        return { reason: "delivery_elsewhere" as const };
+      }
+      handed.push(delivery);
+    }
+    return { handed };
+  }
+);
+
+/** The deliveries handed over: each becomes the entry's copy as it stands, and nothing is written. */
+export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
+  function* takeOverDeliveries(
+    id: string,
+    handover: Handover,
+    handed: readonly AllowedDelivery[]
+  ) {
+    for (const delivery of handed) {
+      const key = deliveryKey(id, delivery.account, perAccountCopy(handover));
+      yield* copies.set(key, {
+        account: delivery.account,
+        at: delivery.confirmed_at,
+        key,
+        readers: [...handover.readers],
+        secret: delivery.secret,
+        service: id,
+        written: delivery.written,
+      });
+      yield* deliveries.remove(delivery.key);
+      yield* Effect.logInfo(`delivery handed to the declaration: ${id}`);
     }
   }
 );

@@ -157,8 +157,8 @@ export const signInHereOf = (
   if (privateTab) {
     input.private = true;
   }
-  if (action.replace === true) {
-    input.replace = true;
+  if (action.replace !== undefined) {
+    input.replace = action.replace;
   }
   return input;
 };
