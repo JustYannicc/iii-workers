@@ -2,6 +2,7 @@
 // and the file itself. Its failures are sorted into the reasons a caller can branch on.
 import { Effect } from "effect";
 
+import { PROXY_URL } from "../container/guard/proxy.ts";
 import { fromJson3, fromVtt } from "./captions.ts";
 import type { Track } from "./captions.ts";
 import { parseObject } from "./json.ts";
@@ -13,7 +14,13 @@ const INFO = `${WORK}/info.json`;
 
 // The details are kept in the container as well as printed: the later yt-dlp runs of the same
 // read start from that file, which spares each of them a second lookup of the video.
-const DETAILS = `yt-dlp --dump-json --skip-download --no-warnings --no-playlist "$1" > ${INFO}; status=$?; cat ${INFO}; exit $status`;
+/**
+ * Every yt-dlp run goes out through the guarded proxy (container/guard), and downloads every
+ * stream itself: handed to ffmpeg, a stream would be fetched past the proxy.
+ */
+export const GUARDED = ["--proxy", PROXY_URL, "--downloader", "native"];
+
+const DETAILS = `yt-dlp ${GUARDED.join(" ")} --dump-json --skip-download --no-warnings --no-playlist "$1" > ${INFO}; status=$?; cat ${INFO}; exit $status`;
 
 /** The arguments that make yt-dlp work on what `details` found, in place of the link. */
 export const FROM_DETAILS = ["--load-info-json", INFO];
@@ -110,6 +117,7 @@ export const captions = (session: Session, youtube: boolean, track: Track) =>
       .run(
         "yt-dlp",
         [
+          ...GUARDED,
           "--skip-download",
           "--no-warnings",
           "--no-playlist",
@@ -205,6 +213,7 @@ export const fetchFile = (
       .run(
         "yt-dlp",
         [
+          ...GUARDED,
           "--no-warnings",
           "--no-playlist",
           "--no-part",
