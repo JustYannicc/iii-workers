@@ -45,6 +45,7 @@ on:
         type: string
         default: "3"
   # A pull request's checks finishing can make a queued one ready.
+  # A fork's workflow_run carries no pull_requests; the schedule or a dispatch picks its PR up.
   workflow_run:
     workflows: [CI, Public]
     types: [completed]

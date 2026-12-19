@@ -52,6 +52,7 @@ const response = {
             state: "OPEN",
             statusCheckRollup: {
               contexts: {
+                pageInfo: { hasNextPage: false },
                 nodes: [
                   {
                     __typename: "CheckRun",
@@ -111,6 +112,7 @@ const expected = [
       },
       { context: "lint", state: "SUCCESS" },
     ],
+    statusChecksHaveNextPage: false,
     updatedAt: UPDATED_AT,
   },
 ];
@@ -146,6 +148,43 @@ test("keeps the cursor needed to read the next search page", () => {
     hasNextPage: true,
     pulls: expected,
   });
+});
+
+test("retains the status-context pagination flag from a raw GraphQL fixture", () => {
+  const paginatedContexts = {
+    ...response,
+    data: {
+      ...response.data,
+      repository: {
+        ...response.data.repository,
+        pullRequests: {
+          ...response.data.repository.pullRequests,
+          nodes: response.data.repository.pullRequests.nodes.map((pull) => ({
+            ...pull,
+            statusCheckRollup: {
+              contexts: {
+                pageInfo: { hasNextPage: true },
+                nodes: Array.from({ length: 100 }, (_, index) => ({
+                  __typename: "CheckRun",
+                  conclusion: "SUCCESS",
+                  name: `check-${index + 1}`,
+                  status: "COMPLETED",
+                })),
+              },
+            },
+          })),
+        },
+      },
+    },
+  };
+
+  const [pull] = parsePullReadPage(JSON.stringify(paginatedContexts)).pulls;
+  assert.equal(pull?.statusCheckRollup.length, 100);
+  assert.equal(pull?.statusChecksHaveNextPage, true);
+  assert.match(
+    pullReadQuery("owner/repo"),
+    /contexts\(first: 100\)\s*\{\s*pageInfo\s*\{\s*hasNextPage\s*\}/su
+  );
 });
 
 test("the GraphQL query selects the node type used by the response parser", () => {

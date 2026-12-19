@@ -29,6 +29,7 @@ const PullReadSchema = Schema.Struct({
   number: Schema.Int,
   state: Schema.String,
   statusCheckRollup: Schema.Array(ReadCheckSchema),
+  statusChecksHaveNextPage: Schema.Boolean,
   updatedAt: Schema.String,
 });
 
@@ -58,7 +59,10 @@ const GraphQLCommentsSchema = Schema.Struct({
 });
 
 const GraphQLStatusCheckRollupSchema = Schema.Struct({
-  contexts: Schema.Struct({ nodes: Schema.Array(GraphQLCheckContextSchema) }),
+  contexts: Schema.Struct({
+    nodes: Schema.Array(GraphQLCheckContextSchema),
+    pageInfo: Schema.Struct({ hasNextPage: Schema.Boolean }),
+  }),
 });
 
 const GraphQLNodeSchema = Schema.Struct({
@@ -94,6 +98,7 @@ const decodeReadCheck = Schema.decodeUnknownSync(ReadCheckSchema);
 const decodeGraphQLPage = Schema.decodeUnknownSync(GraphQLSearchResponseSchema);
 
 export type PullRead = typeof PullReadSchema.Type;
+export type ReadCheck = typeof ReadCheckSchema.Type;
 
 export interface PullReadPage {
   readonly endCursor: string | null;
@@ -143,6 +148,7 @@ export const pullReadQuery = (repository: string): string => {
     "          }",
     "          statusCheckRollup {",
     "            contexts(first: 100) {",
+    "              pageInfo { hasNextPage }",
     "              nodes {",
     "                __typename",
     "                ... on CheckRun {",
@@ -224,6 +230,8 @@ const pullRead = (node: typeof GraphQLNodeSchema.Type): PullRead => {
   const statusCheckRollup = (
     fields.statusCheckRollup?.contexts.nodes ?? []
   ).map(readCheck);
+  const statusChecksHaveNextPage =
+    fields.statusCheckRollup?.contexts.pageInfo.hasNextPage ?? false;
 
   return decodePullRead({
     baseRefName: fields.baseRefName,
@@ -234,6 +242,7 @@ const pullRead = (node: typeof GraphQLNodeSchema.Type): PullRead => {
     number: fields.number,
     state: fields.state,
     statusCheckRollup,
+    statusChecksHaveNextPage,
     updatedAt: fields.updatedAt,
   });
 };
