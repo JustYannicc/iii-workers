@@ -1,6 +1,9 @@
 import { BigDecimal, Rational } from "effect";
 
+import type { BoundaryUsage } from "./boundary-usage.ts";
 import type { Projection } from "./report.ts";
+import { supply } from "./window-capacity.ts";
+import type { FixedLimits } from "./window-capacity.ts";
 
 export interface ProjectionInput {
   readonly asOf: number | null;
@@ -19,9 +22,12 @@ export interface ProjectionProvider {
   readonly metered?: boolean;
   readonly paid: number;
   readonly healthy: number;
+  readonly incomparable?: boolean | undefined;
+  readonly limits?: FixedLimits | undefined;
+  readonly healthyModels?: readonly ReadonlySet<string>[];
   readonly monthlyUsdPerAccount: number | null;
   readonly fixedMonthlyUsd: number | null;
-  /** When true, the capacity figures describe one shared provider quota. */
+  /** Sharing of the weekly allowance. Older peaks can inherit this scope. */
   readonly sharedCapacity: boolean;
   /** Null means no weekly quota applies. unknownLimit signals an unknown bound. */
   readonly weeklyCapacityPerAccount: number | null;
@@ -35,17 +41,51 @@ export interface ProjectionProvider {
 
 const exactRate = Symbol("exactRate");
 export interface ProjectionWeek {
+  readonly resetsAmbiguous?: boolean;
+  readonly boundaries?: readonly BoundaryUsage[] | undefined;
   readonly [exactRate]?: Rational.Rational;
   readonly complete: boolean;
   /** Healthy accounts at the close of this week. Older inputs may omit it. */
   readonly healthy?: number | undefined;
+  readonly incomparable?: boolean | undefined;
+  readonly limits?: FixedLimits | undefined;
+  readonly healthyModels?: readonly ReadonlySet<string>[] | undefined;
   readonly enrolled: number;
   readonly personWeeks: number;
   readonly burn: number;
   readonly peaks: readonly ProjectionPeak[];
 }
 
-export interface ProjectionPeak {
+interface WindowScope {
+  readonly crossing?: string | undefined;
+  readonly pool?: string | undefined;
+  readonly shared?: boolean;
+  readonly models?: readonly string[] | undefined;
+}
+
+// A shared counter contributes once. An independent counter can draw
+// only on accounts that serve one of its models, including idle slots.
+const peakAccounts = (
+  peak: WindowScope,
+  sharedWeekly: boolean,
+  inventory: Pick<ProjectionWeek, "healthy" | "healthyModels">
+) => {
+  if (peak.shared ?? sharedWeekly) {
+    return 1;
+  }
+  const { healthy, healthyModels } = inventory;
+  if (healthy === undefined || !Number.isSafeInteger(healthy) || healthy < 0) {
+    return;
+  }
+  const { models } = peak;
+  return models && healthyModels
+    ? healthyModels.filter((slot) => models.some((model) => slot.has(model)))
+        .length
+    : healthy;
+};
+
+export interface ProjectionPeak extends WindowScope {
+  readonly cycleEnd?: number;
   /** Stable identifier for the limiting quota window. */
   readonly window: string;
   /** Matching day and hour, or other comparable peak interval. */
@@ -63,16 +103,18 @@ export interface ProjectionReplayRequest {
   readonly reserve: number;
   readonly sharedCapacity: boolean;
   readonly weeklyDemand: number;
-  readonly peaks: readonly {
+  readonly peaks: readonly (WindowScope & {
     readonly window: string;
     readonly interval: string;
     readonly at: number;
     readonly demand: number;
     readonly capacityPerAccount: number;
-  }[];
+  })[];
 }
 
 export interface ProjectionReplayResult {
+  /** A larger inventory cannot repair this trial. */
+  readonly blocked?: "shared" | "template" | "indivisible";
   readonly feasible: boolean;
   readonly weeklyGap: number;
   readonly peakGap: number;
@@ -176,6 +218,76 @@ export const reserveGap = (
     : 0;
 };
 
+interface PeakBalance {
+  readonly at: number;
+  readonly start: number;
+  readonly used: Rational.Rational;
+  readonly over: boolean;
+}
+
+// Between fixed resets an ideal divisible workload spends the earliest
+// expiring balance first. Only slots whose reset has passed can restore
+// that much spent credit. Minute replay still has to place whole loads.
+export const measurePeaks =
+  (
+    inventory: Pick<ProjectionWeek, "healthy" | "healthyModels" | "limits">,
+    sharedWeekly: boolean,
+    reserve: number,
+    extra = 0,
+    template?: FixedLimits,
+    spent = new Map<string, PeakBalance>()
+  ) =>
+  (
+    peak: WindowScope & { at: number; demand: number },
+    limit: number,
+    matches = true
+  ) => {
+    const accounts = peakAccounts(peak, sharedWeekly, inventory);
+    if (accounts === undefined) {
+      return { gap: 0, at: peak.at };
+    }
+    const { pool, at } = peak;
+    const count = (peak.shared ?? sharedWeekly) || !matches ? 0 : extra;
+    if (pool === undefined) {
+      const { crossing } = peak;
+      const prior = crossing === undefined ? undefined : spent.get(crossing);
+      const used = prior
+        ? Rational.sum(prior.used, usageOf(peak))
+        : usageOf(peak);
+      const gap = reserveGap(used, limit, accounts + count, reserve);
+      if (crossing !== undefined) {
+        spent.set(crossing, { at, start: at, used, over: gap > 0 });
+      }
+      return { gap, at, continuing: prior?.over };
+    }
+    const prior = spent.get(pool);
+    const last = prior?.at ?? at;
+    const current = supply(inventory.limits, pool, at, last);
+    const added = supply(template, pool, at, last);
+    const capacity = current.total + added.total * count;
+    const renewed = current.renewed + added.renewed * count;
+    const usable = Rational.subtract(one, amount(reserve));
+    const carried = prior
+      ? Rational.max(
+          zero,
+          Rational.subtract(
+            at === last
+              ? prior.used
+              : Rational.min(
+                  prior.used,
+                  Rational.multiply(amount(capacity), usable)
+                ),
+            Rational.multiply(amount(renewed), usable)
+          )
+        )
+      : zero;
+    const start = prior && Rational.isPositive(carried) ? prior.start : at;
+    const used = Rational.sum(carried, usageOf(peak));
+    const gap = reserveGap(used, capacity, 1, reserve);
+    spent.set(pool, { at, start, used, over: gap > 0 });
+    return { at: start, gap, continuing: prior?.at === at && prior.over };
+  };
+
 // Hold whole units once at opening or reset. In particular, 7% of 100
 // must leave 93 available even though 0.07 * 100 rounds above seven.
 export const reserveUnits = (limit: number, reserve: number) => {
@@ -197,6 +309,40 @@ export interface Balance {
   enrolled: number;
   remainder?: Rational.Rational | undefined;
 }
+
+// Clamp the opening credit per account. Only held demand above these
+// credits counts as a new deficit. Keep fractional reserves through ties.
+export const openingCredit = (
+  limit: number,
+  remaining: number,
+  reserve: number
+) => {
+  let credit = Rational.max(
+    zero,
+    Rational.subtract(
+      amount(remaining),
+      Rational.multiply(amount(limit), amount(reserve))
+    )
+  );
+  return (demand: Rational.Rational) => {
+    const debit = Rational.min(credit, demand);
+    credit = Rational.subtract(credit, debit);
+    return Rational.subtract(demand, debit);
+  };
+};
+
+export const uncoveredDemand = (
+  peak: ProjectionPeak,
+  credits: Iterable<ReturnType<typeof openingCredit>>
+) => {
+  let demand = usageOf(peak);
+  for (const spend of credits) {
+    demand = spend(demand);
+  }
+  return Rational.isPositive(demand)
+    ? Rational.toNumberUnsafe(demand) || Number.MIN_VALUE
+    : 0;
+};
 
 export const scaledBalance = (
   balance: Balance | undefined,
@@ -275,10 +421,12 @@ export const recordPeak = (
   { capacityPerAccount, ...peak }: Omit<ProjectionPeak, "demand">,
   { total }: WeightedTotal
 ) => {
-  const prior = peaks.get(peak.window);
+  // Keep a partial cycle even if another cycle had higher demand this week.
+  const key = peak.crossing ?? peak.window;
+  const prior = peaks.get(key);
   if (!prior || Rational.isGreaterThan(total, usageOf(prior))) {
     peaks.set(
-      peak.window,
+      key,
       withUsage(
         { ...peak, demand: Rational.toNumberUnsafe(total), capacityPerAccount },
         total
@@ -497,6 +645,10 @@ const growthRate = (periods: readonly ProjectionWeek[]) => {
   };
 };
 
+const incomparable = (provider: ProjectionProvider) =>
+  provider.incomparable === true ||
+  provider.periods.some((period) => period.incomparable === true);
+
 const learningReason = (provider: ProjectionProvider): string | null => {
   const periods = completedPeriods(provider);
   if (
@@ -504,6 +656,9 @@ const learningReason = (provider: ProjectionProvider): string | null => {
     (!provider.sharedCapacity || provider.monthlyUsdPerAccount !== 0)
   ) {
     return "Project spend cannot be priced by key count";
+  }
+  if (incomparable(provider)) {
+    return "Quota windows for the same model cannot be compared";
   }
   if (provider.stale) {
     return "Quota readings are stale";
@@ -565,6 +720,7 @@ const projectedPeaks = (
   const peaks = new Map<string, ProjectionReplayRequest["peaks"][number]>();
   let bindingAt: number | null = null;
   let peakGap = 0;
+  const measure = measurePeaks(provider, provider.sharedCapacity, reserve);
   for (const period of periods) {
     for (const peak of period.peaks) {
       if (
@@ -575,9 +731,24 @@ const projectedPeaks = (
       ) {
         continue;
       }
-      const key = `${peak.window}\u0000${peak.interval}`;
+      const shared = peak.shared ?? provider.sharedCapacity;
+      // Both halves of a fixed interval that crosses a closed week
+      // must reach replay in order. Neither half refills the balance.
+      const key = JSON.stringify([
+        peak.window,
+        peak.interval,
+        shared,
+        peak.models,
+        peak.pool === undefined && peak.crossing === undefined
+          ? null
+          : peaks.size,
+      ]);
       const scaled: ProjectionReplayRequest["peaks"][number] = {
         window: peak.window,
+        shared,
+        models: peak.models,
+        pool: peak.pool,
+        crossing: peak.crossing,
         interval: peak.interval,
         at: peak.at,
         demand: peak.demand * (headcount / peak.enrolled),
@@ -595,15 +766,10 @@ const projectedPeaks = (
       ) {
         peaks.set(key, scaled);
       }
-      const gap = reserveGap(
-        usage,
-        peak.capacityPerAccount,
-        provider.sharedCapacity ? 1 : provider.healthy,
-        reserve
-      );
+      const { gap, at } = measure(scaled, peak.capacityPerAccount);
       if (gap > peakGap) {
         peakGap = gap;
-        bindingAt = peak.at;
+        bindingAt = at;
       }
     }
   }
@@ -621,6 +787,18 @@ const forecastFor = (
 ): Forecast => {
   const periods = completedPeriods(provider);
   const reason = learningReason(provider);
+  if (incomparable(provider)) {
+    return {
+      trend: growthRate([]),
+      baseline: null,
+      demand: null,
+      peaks: [],
+      weeklyGap: null,
+      peakGap: null,
+      bindingAt: null,
+      learningReason: reason,
+    };
+  }
   const trend = growthRate(provider.periods);
   let totalBurn = 0;
   let totalPersonWeeks = 0;
@@ -664,37 +842,47 @@ const assessGrowth = (
 ): GrowthAssessment => {
   const periods = completedPeriods(provider);
   const trend = forecast.trend.assessment;
-  const missedReservePeriods = periods.slice(-2).filter((period) => {
-    const availableAccounts = provider.sharedCapacity ? 1 : period.healthy;
-    // Today's inventory cannot establish a historical reserve miss.
-    if (
-      availableAccounts === undefined ||
-      !Number.isSafeInteger(availableAccounts) ||
-      availableAccounts < 0
-    ) {
-      return false;
-    }
+  // Seed the latest two weeks with earlier usage. A local Monday does
+  // not restore an allowance or start a second miss on the same balance.
+  const spent = new Map<string, PeakBalance>();
+  const misses = periods.map((period) => {
+    // An absent close cannot establish an independent miss. A shared
+    // balance still has exactly one allowance regardless of inventory.
+    const weekly = provider.sharedCapacity ? 1 : period.healthy;
     const weeklyMiss =
+      weekly !== undefined &&
+      Number.isSafeInteger(weekly) &&
+      weekly >= 0 &&
       finiteNonNegative(provider.weeklyCapacityPerAccount) &&
       reserveGap(
         usageOf(period),
         provider.weeklyCapacityPerAccount,
-        availableAccounts,
+        weekly,
         reserve
       ) > 0;
-    const peakMiss = period.peaks.some(
-      (peak) =>
-        finiteNonNegative(peak.capacityPerAccount) &&
-        finiteNonNegative(peak.demand) &&
-        reserveGap(
-          usageOf(peak),
-          peak.capacityPerAccount,
-          availableAccounts,
-          reserve
-        ) > 0
+    const measure = measurePeaks(
+      period,
+      provider.sharedCapacity,
+      reserve,
+      0,
+      undefined,
+      spent
     );
-    return weeklyMiss || peakMiss;
-  }).length;
+    let missed = weeklyMiss;
+    for (const peak of period.peaks) {
+      if (
+        finiteNonNegative(peak.capacityPerAccount) &&
+        finiteNonNegative(peak.demand)
+      ) {
+        const result = measure(peak, peak.capacityPerAccount);
+        if (result.gap > 0 && result.continuing !== true) {
+          missed = true;
+        }
+      }
+    }
+    return missed;
+  });
+  const missedReservePeriods = misses.slice(-2).filter(Boolean).length;
   const check = runProjectionReplay(
     replay,
     provider.provider,
@@ -764,34 +952,6 @@ const makeProviderPlan = (
       exhausted: false,
     };
   }
-  if (provider.sharedCapacity) {
-    const check = runProjectionReplay(
-      replay,
-      provider.provider,
-      headcount,
-      prior,
-      reserve,
-      provider.sharedCapacity,
-      forecast
-    );
-    return {
-      plan: {
-        provider,
-        forecast: {
-          ...forecast,
-          weeklyGap: check.weeklyGap,
-          peakGap: check.peakGap,
-          bindingAt: check.bindingAt,
-        },
-        quality: check.feasible ? "ready" : "review",
-        reason: check.feasible ? null : "Shared quota needs a limit review",
-        required: check.feasible ? prior : null,
-        replay: check,
-      },
-      exhausted: false,
-    };
-  }
-
   const initial = runProjectionReplay(
     replay,
     provider.provider,
@@ -803,8 +963,19 @@ const makeProviderPlan = (
   );
   let accountCount = prior;
   let result = initial;
-  if (!initial.feasible) {
-    for (let attempt = 0; attempt < remainingAccounts; attempt += 1) {
+  // A shared week can coexist with independent shorter limits. Only a
+  // verified subscription template can add capacity to those limits.
+  const sharedOnly =
+    provider.sharedCapacity &&
+    (provider.metered === true ||
+      initial.weeklyGap > 0 ||
+      !forecast.peaks.some((peak) => peak.shared === false));
+  if (!initial.feasible && !sharedOnly) {
+    for (
+      let attempt = 0;
+      attempt < remainingAccounts && !result.blocked;
+      attempt += 1
+    ) {
       accountCount += 1;
       result = runProjectionReplay(
         replay,
@@ -832,11 +1003,13 @@ const makeProviderPlan = (
         },
         quality: "review",
         reason:
-          "No feasible account count was verified within the replay bound",
+          sharedOnly || result.blocked === "shared"
+            ? "Shared quota needs a limit review"
+            : "No feasible account count was verified within the replay bound",
         required: null,
         replay: result,
       },
-      exhausted: true,
+      exhausted: !sharedOnly && !result.blocked,
     };
   }
   return {

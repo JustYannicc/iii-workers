@@ -1,17 +1,16 @@
 // Offline only. Keep the identities used for matching inside the comparison.
-import { nextBoundary } from "./calendar.ts";
+import { heldPeakGap, openingBalance } from "./held-peak.ts";
 import { addLocalDays, aggregateHistory, weekStart } from "./history.ts";
 import type { EpochRange, OperationalBucket } from "./history.ts";
 import {
-  buildPlan,
+  planWithHistory as buildPlan,
   enrolledAt,
   orderedReadings,
   planSignature,
 } from "./planning.ts";
 import type { Evidence } from "./planning.ts";
 import type { PolicyValues } from "./policy.ts";
-import { reserveGap, usageOf } from "./projection.ts";
-import type { Reading, WindowReading } from "./readings.ts";
+import type { Reading } from "./readings.ts";
 import { observedReplay, routeKey } from "./replay.ts";
 
 const minute = 60_000;
@@ -46,23 +45,6 @@ const completeCounters = (
   return seen.size === (range.to - range.from) / quarter;
 };
 
-// The first observation must continue the old balance or start a
-// verified new cycle. A debit across this boundary cannot be attributed.
-const openingBalance = (window: WindowReading, from: number) => {
-  const { resetAt, cadence, periodMs, limit } = window;
-  if (resetAt === null || limit === null || !cadence || periodMs === null) {
-    return;
-  }
-  if (resetAt > from) {
-    return { resetAt, remaining: window.remaining };
-  }
-  const next =
-    cadence === "fixed"
-      ? resetAt + periodMs
-      : nextBoundary(resetAt, cadence, window.timeZone);
-  return { resetAt: next, remaining: limit };
-};
-
 const inventory = (last: Reading, provider: string, from: number) => {
   const routes = last.routes.filter((route) => route.provider === provider);
   const accounts = Map.groupBy(routes, (route) => route.account);
@@ -75,8 +57,7 @@ const inventory = (last: Reading, provider: string, from: number) => {
       return;
     }
   }
-  // The planner scales every peak by the healthy account count. This
-  // comparison needs equivalent independent quotas in one common unit.
+  // This comparison requires equivalent independent quotas in one common unit.
   for (const route of routes) {
     if (route.billing !== "quota") {
       return;
@@ -229,24 +210,16 @@ const comparison =
       period.resetsAmbiguous ||
       period.unknownLimit ||
       period.blockedWorkUnquantified ||
-      !observedReplay(held.history, provider, enrolledAt(held.roster))
+      !observedReplay(held.history, provider, enrolledAt(held.roster), [period])
     ) {
       return;
     }
-    let actualPeakGap = 0;
-    for (const peak of period.peaks) {
-      if (peak.capacityPerAccount === null) {
-        return;
-      }
-      actualPeakGap = Math.max(
-        actualPeakGap,
-        reserveGap(
-          usageOf(peak),
-          peak.capacityPerAccount,
-          expected.accounts,
-          reserve
-        )
-      );
+    if (period.healthy !== expected.accounts) {
+      return;
+    }
+    const actualPeakGap = heldPeakGap(period, provider, reserve);
+    if (actualPeakGap === undefined) {
+      return;
     }
     return {
       ...forecast,
@@ -324,7 +297,7 @@ export const predictWeek = (
   if (!expected || !matches(training.history, provider, expected, false)) {
     return;
   }
-  const { projection } = buildPlan(
+  const { projection, aggregate } = buildPlan(
     { ...training, now: from, policy: prior },
     []
   );
@@ -334,7 +307,12 @@ export const predictWeek = (
     !current ||
     plan?.quality !== "ready" ||
     plan.peakGap === null ||
-    !observedReplay(training.history, provider, enrolledAt(training.roster))
+    !observedReplay(
+      training.history,
+      provider,
+      enrolledAt(training.roster),
+      aggregate.providers.find((p) => p.provider === provider)?.periods
+    )
   ) {
     return;
   }
