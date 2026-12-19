@@ -62,10 +62,15 @@
           // iii-effect-workflow, and gmail's scheduled sends and snoozes.
           "effect/workflow"
         ],
-        // The evidence of docs/effect-on-iii.md's map: tests and live scripts that run each module
-        // of every Effect package on iii, the unstable and experimental ones on purpose, so in
-        // these files and no others every Effect module is allowed. Paths are from this file.
         "overrides": [
+          {
+            // Keep metered burn per person-week exact through the annual budget comparison.
+            "include": ["workers/watch/src/projection.ts"],
+            "options": { "allowedUnstableApis": ["effect/Rational"] }
+          },
+          // The evidence of docs/effect-on-iii.md's map: tests and live scripts that run each module
+          // of every Effect package on iii, the unstable and experimental ones on purpose, so in
+          // these files and no others every Effect module is allowed. Paths are from this file.
           {
             "include": [
               "packages/iii-effect-adapters/live/map-*.ts",

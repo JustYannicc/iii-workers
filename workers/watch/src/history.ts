@@ -1,7 +1,9 @@
 import { DateTime, Option } from "effect";
 
 import { dateStart } from "./calendar.ts";
+import { priceWeek, weightedCostTotal } from "./projection.ts";
 import type {
+  CostTotal,
   ProjectionPeak,
   ProjectionProvider,
   ProjectionWeek,
@@ -450,7 +452,8 @@ const headcountAt = (
 const personDaysFor = (
   intervals: readonly EnrollmentInterval[],
   boundaries: readonly number[],
-  timezone: string
+  timezone: string,
+  days?: CostTotal
 ): number => {
   let personDays = 0;
   for (let index = 1; index < boundaries.length; index += 1) {
@@ -462,8 +465,9 @@ const personDaysFor = (
     const date = localDate(start, timezone);
     const dayStart = localMidnight(date.year, date.month, date.day, timezone);
     const dayEnd = addLocalDays(dayStart, 1, timezone);
-    personDays +=
-      (headcountAt(intervals, start) * (end - start)) / (dayEnd - dayStart);
+    const count = headcountAt(intervals, start);
+    days?.add(count, end - start, dayEnd - dayStart);
+    personDays += (count * (end - start)) / (dayEnd - dayStart);
   }
   return personDays;
 };
@@ -473,7 +477,8 @@ export const enrollmentExposure = (
   timeline: EnrollmentTimeline,
   from: number,
   to: number,
-  timezone = "UTC"
+  timezone = "UTC",
+  days?: CostTotal
 ): EnrollmentExposure => {
   const { intervals } = timeline;
   const covered =
@@ -487,7 +492,7 @@ export const enrollmentExposure = (
   const boundaries = enrollmentBoundaries(intervals, from, to, timezone);
   return {
     covered: true,
-    personDays: personDaysFor(intervals, boundaries, timezone),
+    personDays: personDaysFor(intervals, boundaries, timezone, days),
     enrolled: headcountAt(intervals, to - 1),
   };
 };
@@ -1115,17 +1120,23 @@ const routeCoverage = (
 const overlapFraction = (
   delta: WindowDelta,
   from: number,
-  to: number
+  to: number,
+  micros?: CostTotal
 ): number => {
   // A debit already visible at refill has no elapsed duration. Count it
   // once in the half-open period containing the start of the new cycle.
   if (delta.from === delta.to) {
-    return from <= delta.from && delta.from < to ? 1 : 0;
+    const inside = from <= delta.from && delta.from < to;
+    if (inside) {
+      micros?.add(delta.used, 1, 1);
+    }
+    return inside ? 1 : 0;
   }
   const overlap = Math.max(
     0,
     Math.min(delta.to, to) - Math.max(delta.from, from)
   );
+  micros?.add(delta.used, overlap, delta.to - delta.from);
   return delta.to > delta.from ? overlap / (delta.to - delta.from) : 0;
 };
 
@@ -1289,12 +1300,23 @@ const appendZeroUsagePeaks = (
   }
 };
 
+const meteredProject = (facts: ProviderWindowFacts) =>
+  facts.sharedWeekly &&
+  facts.unit === "micros" &&
+  facts.weeklyCapacity === null;
+
+const costInputs = (facts: ProviderWindowFacts, days: CostTotal | undefined) =>
+  days && meteredProject(facts)
+    ? { days, micros: weightedCostTotal() }
+    : undefined;
+
 const weeklyMetrics = (
   provider: string,
   range: EpochRange,
   readings: readonly Reading[],
   deltas: readonly WindowDelta[],
   facts: ProviderWindowFacts,
+  micros: CostTotal | undefined,
   enrollment: EnrollmentTimeline,
   timezone: string,
   coincident: boolean
@@ -1302,7 +1324,8 @@ const weeklyMetrics = (
   let weeklyBurn = 0;
   for (const delta of deltas) {
     if (facts.weeklyKeys.has(delta.key) && delta.unit === facts.unit) {
-      weeklyBurn += delta.used * overlapFraction(delta, range.from, range.to);
+      weeklyBurn +=
+        delta.used * overlapFraction(delta, range.from, range.to, micros);
     }
   }
   const cycleUsage = collectCycleUsage(range, deltas, facts.unit);
@@ -1423,12 +1446,19 @@ export const aggregateHistory = (
       ),
     ])
   );
+  const costs = new Map<
+    ProviderPeriod,
+    { days: CostTotal; micros: CostTotal }
+  >();
+  const metered = [...factsByProvider.values()].some(meteredProject);
   const periodRows: HistoricalPeriod[] = ranges.completed.map((range) => {
+    const days = metered ? weightedCostTotal() : undefined;
     const enrollment = enrollmentExposure(
       input.enrollment,
       range.from,
       range.to,
-      timezone
+      timezone,
+      days
     );
     const operationRows = operationsForPeriod(
       input.operations,
@@ -1465,12 +1495,14 @@ export const aggregateHistory = (
       if (facts === undefined) {
         throw new Error(`No quota facts for provider ${provider}`);
       }
+      const cost = costInputs(facts, days);
       const metrics = weeklyMetrics(
         provider,
         range,
         readings,
         deltas.deltasByProvider.get(provider) ?? [],
         facts,
+        cost?.micros,
         input.enrollment,
         timezone,
         input.coincident === true
@@ -1505,6 +1537,9 @@ export const aggregateHistory = (
         readings: providerReadings,
         operations: relevantOps,
       };
+      if (cost) {
+        costs.set(providerRows[provider], cost);
+      }
     }
     const complete =
       range.to <= input.now &&
@@ -1569,14 +1604,17 @@ export const aggregateHistory = (
       );
       const providerPeriods = eligiblePeriods.map((period) => {
         const record = period.providers[provider];
-        return {
-          complete: record?.complete ?? false,
-          healthy: record?.healthy,
-          enrolled: record?.enrolled ?? 0,
-          personWeeks: record?.personWeeks ?? 0,
-          burn: record?.burn ?? 0,
-          peaks: record?.peaks ?? [],
-        } satisfies ProjectionWeek;
+        return priceWeek(
+          {
+            complete: record?.complete ?? false,
+            healthy: record?.healthy,
+            enrolled: record?.enrolled ?? 0,
+            personWeeks: record?.personWeeks ?? 0,
+            burn: record?.burn ?? 0,
+            peaks: record?.peaks ?? [],
+          },
+          record && costs.get(record)
+        );
       });
       const resetsAmbiguous = eligiblePeriods.some(
         (period) => period.providers[provider]?.resetsAmbiguous ?? false
@@ -1591,10 +1629,7 @@ export const aggregateHistory = (
         monthlyUsdPerAccount,
         fixedMonthlyUsd,
         sharedCapacity: facts.sharedWeekly,
-        metered:
-          facts.sharedWeekly &&
-          facts.unit === "micros" &&
-          facts.weeklyCapacity === null,
+        metered: meteredProject(facts),
         weeklyCapacityPerAccount: facts.weeklyCapacity,
         periods: providerPeriods,
         stale,
