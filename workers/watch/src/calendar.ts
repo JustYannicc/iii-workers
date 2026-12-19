@@ -1,5 +1,37 @@
 import { DateTime, Option } from "effect";
 
+// Resolve the earlier midnight when the clock repeats. For a gap,
+// "earlier" lands on the preceding date. Its last millisecond gives
+// the exact transition even when the gap starts before midnight.
+export const dateStart = (
+  year: number,
+  month: number,
+  day: number,
+  timeZone: DateTime.TimeZone
+): number | null => {
+  const local = DateTime.makeZoned(
+    { year, month, day },
+    {
+      timeZone,
+      adjustForTimeZone: true,
+      disambiguation: "earlier",
+    }
+  );
+  if (Option.isNone(local)) {
+    return null;
+  }
+  const matches = (instant: DateTime.Zoned) => {
+    const parts = DateTime.toParts(instant);
+    return parts.year === year && parts.month === month && parts.day === day;
+  };
+  if (matches(local.value)) {
+    return DateTime.toEpochMillis(local.value);
+  }
+  const first = DateTime.addDuration(DateTime.endOf(local.value, "day"), 1);
+  // A time zone can skip a whole civil date.
+  return matches(first) ? DateTime.toEpochMillis(first) : null;
+};
+
 // Only advance a verified local boundary. A UTC millisecond duration from
 // the previous day or month cannot predict a clock or month-length change.
 export const nextBoundary = (
@@ -14,14 +46,18 @@ export const nextBoundary = (
   if (Option.isNone(local)) {
     return null;
   }
-  const unit = cadence === "calendar_day" ? "day" : "month";
-  const start = DateTime.startOf(local.value, unit);
-  if (DateTime.toEpochMillis(start) !== at) {
+  const { year, month, day } = DateTime.toParts(local.value);
+  if (
+    (cadence === "calendar_month" && day !== 1) ||
+    dateStart(year, month, day, local.value.zone) !== at
+  ) {
     return null;
   }
+  // Advance the date without carrying a delayed start into the next cycle.
   const next = DateTime.add(
-    start,
+    DateTime.makeUnsafe({ year, month, day }),
     cadence === "calendar_day" ? { days: 1 } : { months: 1 }
   );
-  return DateTime.toEpochMillis(next);
+  const target = DateTime.toPartsUtc(next);
+  return dateStart(target.year, target.month, target.day, local.value.zone);
 };
