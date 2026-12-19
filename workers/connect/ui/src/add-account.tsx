@@ -1,6 +1,7 @@
 // Another account of a suite that has one: named here and signed in (a sign-in the console starts
 // by itself), its key given in a sheet (a key service), or the sign-in page opened (one that asks
 // for more than the console can); and one signed in elsewhere, brought in.
+import { useConfirm } from "@iii-dev/console-ui";
 import { FormSheet } from "console-blocks/blocks/forms";
 import { Button } from "console-blocks/ui/button";
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
@@ -10,8 +11,10 @@ import { useContext, useId, useState } from "react";
 
 import { keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { pasteKey, pasteWords } from "./declared.ts";
 import { ReadinessContext, goesHere } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
+import type { KeyInput } from "./key-form.tsx";
 import type { Manage } from "./manage.tsx";
 import { KeySheet } from "./sheets.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
@@ -174,21 +177,42 @@ export const KeyAdder = ({
    */
   label: "first" | "paste" | "another";
 }) => {
-  // The number of accounts when the sheet was opened: it closes once one more is connected.
-  const [openAt, setOpenAt] = useState<number | null>(null);
+  // The number of accounts when the sheet was opened (and when a key given once was given): it
+  // closes once one more is connected, or the key was given again.
+  const mark = `${suite.accounts.length}:${suite.declared?.givenAt ?? ""}`;
+  const [openAt, setOpenAt] = useState<string | null>(null);
   // Once the count moved (this key connected, or another tab changed the suite), the sheet is done
   // and stays shut until it is opened again.
-  if (openAt !== null && suite.accounts.length !== openAt) {
+  if (openAt !== null && mark !== openAt) {
     setOpenAt(null);
   }
   const open = () => {
-    setOpenAt(suite.accounts.length);
+    setOpenAt(mark);
+  };
+  // A key kept where a declared copy goes, which connect did not write, is replaced only once the
+  // person says so.
+  const { confirm, dialog } = useConfirm();
+  const onLink = async (key: KeyInput) => {
+    await pasteKey(
+      suite,
+      key,
+      async (title) =>
+        await confirm({
+          confirmLabel: "Replace",
+          description: "Connect writes this key in its place.",
+          title,
+          tone: "danger",
+        }),
+      async (sent) => {
+        await give.linkKey(suite, sent);
+      }
+    );
   };
   let button = <AddButton onClick={open} suite={suite} />;
   if (label === "first") {
     button = (
       <Button onClick={open} size="sm">
-        Connect {suite.name}
+        {pasteWords(suite).button}
       </Button>
     );
   } else if (label === "paste") {
@@ -200,13 +224,12 @@ export const KeyAdder = ({
   }
   return (
     <>
+      {dialog}
       {button}
       <KeySheet
-        onLink={async (key) => {
-          await give.linkKey(suite, key);
-        }}
+        onLink={onLink}
         onOpenChange={(next) => {
-          setOpenAt(next ? suite.accounts.length : null);
+          setOpenAt(next ? mark : null);
         }}
         open={openAt !== null}
         pending={give.pending(keySend(suite))}

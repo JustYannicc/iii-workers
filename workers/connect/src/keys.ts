@@ -9,6 +9,7 @@ import {
   announceConnected,
   createAccount,
   withNewAccountId,
+  findAccount,
   findService,
   membersOf,
   modifyAccount,
@@ -31,6 +32,10 @@ import { identityBinding, whoIs } from "./api.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { copyPasted, giveOnce, mayPaste } from "./declared-copies.ts";
+import type { Put } from "./declared-copies.ts";
+import { acceptedFor } from "./declared-entries.ts";
+import type { Handover } from "./declared-entries.ts";
 import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import {
@@ -522,9 +527,9 @@ const extrasOf = (input: typeof linkNewKey.input.Type): LinkExtras => {
   return extras;
 };
 
-export const linkNewKeyLive = implement(linkNewKey, (input) =>
-  Effect.gen(function* linkNewKeyHandler() {
-    const service = yield* findService(input.service);
+/** Keeps a pasted key and connects it: the page's one step for a key, declared or not. */
+const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
+  Effect.gen(function* pasteNewKey() {
     const store = yield* TokenStore;
     const extras = extrasOf(input);
     // A key saved on the page before, and never connected: connected now as it is.
@@ -575,5 +580,78 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
         }).pipe(Effect.ignore)
       )
     );
+  });
+
+/** A key whose copy's name holds one connect did not write, which the person did not say to replace. */
+const keptElsewhere = () =>
+  signInFailed("kept_elsewhere", say("declared.kept-elsewhere"));
+
+/** A copy that could not be kept, said without its name. */
+const notKept = () => signInFailed("store", say("declared.not-kept"));
+
+/** What a copy that could not be written is said as: never its name. */
+const copyRefused = (put: Put) =>
+  put === "kept_elsewhere" ? keptElsewhere() : notKept();
+
+/** A declared one_time key: kept only as its copy, unchecked, with no account. */
+const givenOnce = Effect.fnUntraced(function* givenOnce(
+  service: Service,
+  handover: Handover,
+  key: string | undefined,
+  replace: boolean
+) {
+  if (key === undefined) {
+    return yield* signInFailed(
+      "key",
+      say("declared.paste-it", { service: nameOf(service) })
+    );
+  }
+  const given = yield* giveOnce(
+    service,
+    handover,
+    Redacted.make(key),
+    replace
+  ).pipe(Effect.mapError(notKept));
+  if (given.result === "kept_elsewhere" || given.result === "name_taken") {
+    return yield* copyRefused(given.result);
+  }
+  if (Option.isNone(given.at)) {
+    return yield* notKept();
+  }
+  return { given_at: given.at.value, service: service.id };
+});
+
+export const linkNewKeyLive = implement(linkNewKey, (input) =>
+  Effect.gen(function* linkNewKeyHandler() {
+    const service = yield* findService(input.service);
+    const declared = yield* acceptedFor(service.id);
+    const replace = input.replace === true;
+    if (
+      declared?.entry.kind === "one_time" &&
+      declared.handover !== undefined
+    ) {
+      return yield* givenOnce(service, declared.handover, input.key, replace);
+    }
+    // A copy whose one name holds a key connect did not write: nothing is kept until the person
+    // says to replace it.
+    const may = yield* mayPaste(service, replace).pipe(
+      Effect.mapError(notKept)
+    );
+    if (!may) {
+      return yield* keptElsewhere();
+    }
+    const account = yield* pasteNew(service, input);
+    if (declared?.handover === undefined) {
+      return account;
+    }
+    // The account's key is kept as for any key; then its copy where the declaration says.
+    const put = yield* findAccount(suiteOf(service), account.account).pipe(
+      Effect.flatMap((record) => copyPasted(service, record, replace)),
+      Effect.mapError(notKept)
+    );
+    if (put === "kept_elsewhere" || put === "name_taken") {
+      return yield* copyRefused(put);
+    }
+    return account;
   }).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
 );

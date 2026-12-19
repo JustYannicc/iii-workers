@@ -25,6 +25,12 @@ import { accountsOf, onOf, services, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
 import { removeService, UnknownService } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import {
+  Declared,
+  Declaring,
+  declaredFor,
+  workerRefused,
+} from "./declared-entries.ts";
 import { takeBackService } from "./deliver.ts";
 import { serviceKept, serviceRejected } from "./failures.ts";
 import { collection } from "./records.ts";
@@ -89,10 +95,17 @@ export const PinnedOwners = Context.Reference<Readonly<Record<string, string>>>(
   { defaultValue: () => parsePinnedOwners(process.env.CONNECT_SERVICE_OWNERS) }
 );
 
-/** Who owns an id: the operator's pin, else the first worker that registered it. */
+/**
+ * Who owns an id: the worker a declaration names (CONNECT_DESCRIPTIONS_FILE), else the operator's
+ * pin, else the first worker that registered it.
+ */
 export const ownerOf = Effect.fn("connect.ownerOf")(function* ownerOf(
   id: string
 ) {
+  const declared = yield* declaredFor(id);
+  if (declared !== undefined) {
+    return Option.some(declared.owner);
+  }
   const pinned = (yield* PinnedOwners)[id];
   return pinned === undefined
     ? (yield* owners.get(id)).pipe(Option.map((owner) => owner.worker))
@@ -105,7 +118,7 @@ export const recordedOwnerOf = (id: string) =>
 
 // What engine::workers::list says of a worker that runs: a connected one, or one of the
 // engine's own modules, which run in its process.
-const RUNNING = new Set(["connected", "available"]);
+export const RUNNING: ReadonlySet<string> = new Set(["connected", "available"]);
 
 /**
  * The names of the workers running now, or none when the engine cannot say (which is logged:
@@ -174,6 +187,33 @@ export const servesSite = Effect.fn("connect.servesSite")(function* servesSite(
 });
 
 /**
+ * A declared id is its owner's for good, and only the declaration writes it: a worker's
+ * registration of it is refused, whether that worker is the owner or not, and before or after.
+ * Whether the id is declared, once the declaration's own registration has stored its owner.
+ */
+const claimDeclared = Effect.fnUntraced(function* claimDeclared(
+  id: string,
+  name: RegisteredName | undefined
+) {
+  const declared = yield* declaredFor(id);
+  if (declared === undefined) {
+    return false;
+  }
+  if (!(yield* Declaring)) {
+    yield* workerRefused(id);
+    return yield* serviceRejected(
+      say("services.declared", { service: name ?? nameOf({ id }) })
+    );
+  }
+  const before = yield* recordedOwnerOf(id);
+  if (Option.isSome(before) && before.value !== declared.owner) {
+    yield* workerRefused(id);
+  }
+  yield* owners.set(id, { service: id, worker: declared.owner });
+  return true;
+});
+
+/**
  * Let the calling worker register this service id. An id somebody owns (stored, or pinned by
  * whoever runs the engine) is that worker's alone. An id nobody owns yet but that connect already
  * describes (registered before owners were kept, or whose pin was taken away) goes only to a
@@ -197,6 +237,9 @@ export const claim = Effect.fn("connect.claim")(function* claim(
     name === undefined
       ? say("service-owners.this")
       : say("service-owners.named", { service: name });
+  if (yield* claimDeclared(id, name)) {
+    return;
+  }
   // On an engine every registration comes from a worker the engine names; one it names nobody for
   // (a connection that never gave a name) could otherwise overwrite a named worker's description
   // while that one is still taking the id. Only a handler run outside any invocation, as tests do,
@@ -260,12 +303,21 @@ export const liveServices = Effect.fn("connect.liveServices")(
     if (Option.isNone(running)) {
       return known;
     }
-    const [records, owned, pinned] = yield* Effect.all(
-      [accountsOf(), owners.list, PinnedOwners],
+    const [records, owned, pinned, declarations] = yield* Effect.all(
+      [accountsOf(), owners.list, PinnedOwners, Declared],
       { concurrency: "unbounded" }
     );
     const stored = new Map(owned.map((each) => [each.service, each.worker]));
+    // A declared service is offered whether its owner runs or not: its row says which.
+    const declared = new Set(
+      declarations.entries.flatMap(({ entry, id, reason }) =>
+        entry === undefined || reason !== undefined || id === null ? [] : [id]
+      )
+    );
     return known.filter((service) => {
+      if (declared.has(service.id)) {
+        return true;
+      }
       const owner = pinned[service.id] ?? stored.get(service.id);
       if (owner !== undefined) {
         return running.value.has(owner);

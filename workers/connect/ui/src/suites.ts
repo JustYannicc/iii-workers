@@ -123,6 +123,23 @@ export interface KeyHere {
   readonly savedUnusable?: boolean;
 }
 
+/**
+ * A service whoever runs the engine declared, for a worker that does not register with connect: no
+ * worker's or secret's name, only how its row is drawn.
+ */
+export interface DeclaredRow {
+  /** Whether the worker it belongs to runs on the server now; unknown when connect could not ask. */
+  readonly owner: "running" | "not_running" | "unknown";
+  /** key: accounts connect keeps and checks; one_time: a key given once, with no account. */
+  readonly kind: "key" | "one_time";
+  /** Who reads the copy: its worker, nothing in iii, or no copy is kept. */
+  readonly readers: "owner" | "none" | "no_copy";
+  /** A key connect did not write is kept where the copy goes: a paste asks before replacing it. */
+  readonly keptElsewhere: boolean;
+  /** For a one_time key: when it was given. */
+  readonly givenAt?: string;
+}
+
 export interface SuiteRow {
   readonly id: string;
   readonly name: string;
@@ -170,6 +187,8 @@ export interface SuiteRow {
    * words (connect::accounts::web-can-sign-in). The row offers no sign-in while it is set.
    */
   readonly cannotStart?: string;
+  /** For a service whoever runs the engine declared: how its row is drawn. */
+  readonly declared?: DeclaredRow;
 }
 
 /**
@@ -381,6 +400,22 @@ const keyHereOf = (first: ServiceEntry): KeyHere => {
   return keyHere;
 };
 
+/** A declared service's row, as connect::services::list says it. */
+const declaredRowOf = (
+  given: NonNullable<ServiceEntry["declared"]>
+): DeclaredRow => {
+  const row: Mutable<DeclaredRow> = {
+    keptElsewhere: given.kept_elsewhere === true,
+    kind: given.kind,
+    owner: given.owner,
+    readers: given.readers,
+  };
+  if (given.given_at !== undefined) {
+    row.givenAt = given.given_at;
+  }
+  return row;
+};
+
 /**
  * The suites to show, by name, each with its accounts: the default first, then by name. A web
  * suite named in `cannotStart` says why its sign-in cannot start now.
@@ -465,6 +500,9 @@ export const suitesOf = (
       }
       if (first.sign_in_with !== undefined) {
         row.signInWith = first.sign_in_with;
+      }
+      if (first.declared !== undefined) {
+        row.declared = declaredRowOf(first.declared);
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
       const why = cannotStart.get(id);

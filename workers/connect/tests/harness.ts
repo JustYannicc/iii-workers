@@ -33,7 +33,7 @@ import {
 } from "../src/accounts.ts";
 import { amazonSignInsLive } from "../src/amazon-sign-in.ts";
 import { amazonLayer } from "../src/amazon.ts";
-import type { AccountEvent, Service } from "../src/contracts.ts";
+import type { AccountEvent, linkNewKey, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
 import { deviceSignInsLive } from "../src/device-sign-in.ts";
 import { discoveryLive } from "../src/discovered.ts";
@@ -481,3 +481,9 @@ export const connect = (
     const url = yield* signIns.begin(service, account, turnOn);
     return yield* signIns.finish(provider.consent(url));
   });
+
+/** A pasted key's answer as the account it connected: a declared one_time key's answer is none. */
+export const asAccount = (answer: typeof linkNewKey.output.Type) =>
+  "account" in answer
+    ? Effect.succeed(answer)
+    : Effect.die(new Error("the paste answered no account"));

@@ -12,7 +12,7 @@ import type { Service } from "../src/contracts.ts";
 import { savedKeyName } from "../src/key-bindings.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
-import { makeWorld, open } from "./harness.ts";
+import { asAccount, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -51,7 +51,9 @@ test("a pasted key is kept, checked and connected, named for whom the service sa
   const exit = await run(
     Effect.gen(function* oneStep() {
       yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
-      return yield* linkNewKeyLive.handler({ key: "k-ada", service: "notes" });
+      return yield* linkNewKeyLive
+        .handler({ key: "k-ada", service: "notes" })
+        .pipe(Effect.flatMap(asAccount));
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -91,7 +93,9 @@ test("a key saved on the page before and never connected is offered, and connect
     Effect.gen(function* savedKey() {
       yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
       const before = yield* listServicesLive.handler({});
-      const linked = yield* linkNewKeyLive.handler({ service: "notes" });
+      const linked = yield* linkNewKeyLive
+        .handler({ service: "notes" })
+        .pipe(Effect.flatMap(asAccount));
       const after = yield* listServicesLive.handler({});
       return { after, before, linked };
     })
@@ -120,10 +124,9 @@ test("one key turns on every key service of the suite its worker registered, and
       yield* registerServiceLive
         .handler(member("maps-sneak"))
         .pipe(asWorker("gateway"));
-      return yield* linkNewKeyLive.handler({
-        key: "k-maps",
-        service: "maps-places",
-      });
+      return yield* linkNewKeyLive
+        .handler({ key: "k-maps", service: "maps-places" })
+        .pipe(Effect.flatMap(asAccount));
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

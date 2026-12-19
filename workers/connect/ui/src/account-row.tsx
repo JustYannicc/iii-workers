@@ -175,7 +175,7 @@ export const AccountItem = ({
   give: Give;
   manage: Manage;
 }) => {
-  const look = accountLook(row);
+  const look = accountLook(suite, row);
   const on = servicesOn(suite, row);
   const tags = accountTags(suite, row);
   return (

@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 
 import { AppNeeded } from "./app-needed.tsx";
 import type { AppControls, AppInput } from "./app-needed.tsx";
+import { pasteWords } from "./declared.ts";
 import { KeyForm } from "./key-form.tsx";
 import type { KeyInput } from "./key-form.tsx";
 import {
@@ -159,7 +160,7 @@ export const KeySheet = ({
     <FormFrame
       onOpenChange={onOpenChange}
       open={open}
-      title={`Connect ${suite.name}`}
+      title={pasteWords(suite).title}
     >
       <KeyForm
         controls={KIT_CONTROLS}

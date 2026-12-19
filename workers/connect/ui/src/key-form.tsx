@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import type { AppControls } from "./app-needed.tsx";
+import { pasteWords } from "./declared.ts";
 import { GetIt } from "./get-it.tsx";
 import { useOneSend } from "./one-send.ts";
 import {
@@ -26,6 +27,8 @@ export interface KeyInput {
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
+  /** For a declared service: the person said to replace a key kept where its copy goes. */
+  readonly replace?: true;
 }
 
 const LABEL = "text-sm font-medium";
@@ -175,7 +178,7 @@ export const KeyForm = ({
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
         <SendButton disabled={busy || pending} type="submit">
-          Connect {suite.name}
+          {pasteWords(suite).button}
         </SendButton>
       </div>
     </form>

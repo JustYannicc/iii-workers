@@ -1,0 +1,290 @@
+// Services whoever runs the engine declares (CONNECT_DESCRIPTIONS_FILE), for a worker that never
+// registers with connect itself: a stock worker such as iii's slack, or a credential no worker on
+// the engine reads at all. The file is read once, at start, and judged here; no function writes
+// it and no worker can add to it. Each entry's description then goes through the very path
+// connect::services::register takes (declared.ts), as if its owner had registered it.
+//
+// What an entry is judged on here is only what a registration cannot judge: the entry's shape,
+// one entry per id, and where a copy of its credential goes. A copy is `store_as` beside the
+// description, or the description's own `deliver`: the two say the same thing, and the
+// declaration stands in for the person's Allow a worker's proposal waits for. Either is read by
+// connect and by nobody else (readers []) or by connect and the entry's owner alone.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { Context, Effect, Option, Schema } from "effect";
+
+import { DeclaredEntry } from "./contracts.ts";
+import type { DeclaredReason } from "./contracts.ts";
+import { keyName, secretRef } from "./token-store.ts";
+
+/** Where a declared entry's copy is kept, and who besides connect reads it. */
+export interface Handover {
+  /** The secret's name; {ACCOUNT} in it makes one per account of the suite. */
+  readonly secret: string;
+  /** Nobody, or exactly the entry's owner. */
+  readonly readers: readonly string[];
+  /** Whose credential it is, when the description's deliver names an account. */
+  readonly account?: string;
+}
+
+/** One entry of the file, as judged at start. */
+export interface Judged {
+  /** Its place in the file, from 0. */
+  readonly index: number;
+  readonly id: string | null;
+  readonly owner: string | null;
+  /** The entry, when it could be read as one. */
+  readonly entry?: DeclaredEntry;
+  /** Where its copy goes, when it keeps one. */
+  readonly handover?: Handover;
+  /** Why it is not taken, when this judge refused it. */
+  readonly reason?: DeclaredReason;
+}
+
+/** What registering an entry's description came to. */
+export interface Outcome {
+  readonly reason?: DeclaredReason;
+  /** For description_refused: the id of connect's phrase that says why. */
+  readonly phrase?: string;
+}
+
+export interface Declarations {
+  readonly file: "unset" | "read" | "unreadable";
+  readonly entries: readonly Judged[];
+  /** What each entry's registration came to, by its index; none until connect has registered it. */
+  readonly outcomes: Map<number, Outcome>;
+  /** Declared ids a worker registered, before the declaration or since: the declaration won. */
+  readonly workerRefused: Set<string>;
+}
+
+/** No file named: nothing is declared. */
+export const NOTHING_DECLARED: Declarations = {
+  entries: [],
+  file: "unset",
+  outcomes: new Map(),
+  workerRefused: new Set(),
+};
+
+const ACCOUNT = "{ACCOUNT}";
+
+const File = Schema.Struct({ services: Schema.Array(Schema.Unknown) });
+const decodeFile = Schema.decodeUnknownOption(File);
+const decodeEntry = Schema.decodeUnknownOption(DeclaredEntry);
+
+/** What the status can still say of an entry that could not be read: its owner and its id. */
+const Named = Schema.Struct({
+  description: Schema.optionalKey(
+    Schema.Struct({ id: Schema.optionalKey(Schema.String) })
+  ),
+  owner: Schema.optionalKey(Schema.String),
+});
+const decodeNamed = Schema.decodeUnknownOption(Named);
+
+/** A name that is there, or null. */
+const given = (text: string | undefined): string | null =>
+  text === undefined || text === "" ? null : text;
+
+/** Where an entry's copy goes: store_as, else its description's deliver. */
+const handoverOf = (entry: DeclaredEntry): Handover | undefined => {
+  if (entry.store_as !== undefined) {
+    return entry.store_as;
+  }
+  const { deliver } = entry.description;
+  if (deliver === undefined) {
+    return undefined;
+  }
+  return deliver.account === undefined
+    ? { readers: [deliver.worker], secret: deliver.secret }
+    : {
+        account: deliver.account,
+        readers: [deliver.worker],
+        secret: deliver.secret,
+      };
+};
+
+/** Why an entry's copy cannot be kept as declared, if it cannot. */
+const whyNotHandover = (entry: DeclaredEntry): DeclaredReason | undefined => {
+  const { auth, deliver } = entry.description;
+  if (entry.store_as !== undefined && deliver !== undefined) {
+    return "store_as_and_deliver";
+  }
+  if (deliver !== undefined && deliver.worker !== entry.owner) {
+    return "deliver_not_owner";
+  }
+  const { store_as: storeAs } = entry;
+  if (storeAs === undefined) {
+    return undefined;
+  }
+  const { readers } = storeAs;
+  if (
+    readers.length > 1 ||
+    (readers.length === 1 && readers[0] !== entry.owner)
+  ) {
+    return "readers_not_owner";
+  }
+  // The same names a delivery may never take: one connect keeps for itself, or an import's.
+  if (
+    keyName(secretRef(storeAs.secret)) === undefined ||
+    storeAs.secret.startsWith("IMPORT_")
+  ) {
+    return "store_as_name";
+  }
+  // As a delivery: a sign-in web-sessions keeps, or one mcp-client keeps, holds nothing to copy.
+  return auth.type === "web_session" || auth.type === "mcp"
+    ? "store_as_auth"
+    : undefined;
+};
+
+/** Why a one_time entry cannot be taken: a key, with a copy, no account and so no check. */
+const whyNotOneTime = (
+  entry: DeclaredEntry,
+  handover: Handover | undefined
+): DeclaredReason | undefined => {
+  if (entry.kind !== "one_time") {
+    return undefined;
+  }
+  if (entry.description.auth.type !== "api_key") {
+    return "one_time_not_key";
+  }
+  if (handover === undefined) {
+    return "one_time_without_store_as";
+  }
+  if (entry.description.identity !== undefined) {
+    return "one_time_identity";
+  }
+  return handover.secret.includes(ACCOUNT) ? "one_time_per_account" : undefined;
+};
+
+/** Each entry of the file judged on its own, an id given twice refused after its first. */
+export const judge = (services: readonly unknown[]): readonly Judged[] => {
+  const seen = new Set<string>();
+  return services.map((raw, index): Judged => {
+    const decoded = decodeEntry(raw);
+    if (Option.isNone(decoded)) {
+      const named = Option.getOrUndefined(decodeNamed(raw));
+      return {
+        id: given(named?.description?.id),
+        index,
+        owner: given(named?.owner),
+        reason: "entry_unreadable",
+      };
+    }
+    const entry = decoded.value;
+    const base = { entry, id: entry.description.id, index, owner: entry.owner };
+    if (seen.has(entry.description.id)) {
+      return { ...base, reason: "id_twice" };
+    }
+    seen.add(entry.description.id);
+    const handover = handoverOf(entry);
+    const reason = whyNotHandover(entry) ?? whyNotOneTime(entry, handover);
+    if (reason !== undefined) {
+      return { ...base, reason };
+    }
+    return handover === undefined ? base : { ...base, handover };
+  });
+};
+
+/**
+ * The declarations as the environment names them: CONNECT_DESCRIPTIONS_FILE, a path relative to
+ * connect's working directory or absolute, read now. A file that cannot be read, or is not
+ * `{ "services": [...] }`, declares nothing.
+ */
+export const loadDeclarations = (
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string = process.cwd()
+): Declarations => {
+  const named = (env.CONNECT_DESCRIPTIONS_FILE ?? "").trim();
+  if (named === "") {
+    return NOTHING_DECLARED;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path.resolve(cwd, named), "utf-8"));
+  } catch {
+    parsed = undefined;
+  }
+  const file = decodeFile(parsed);
+  return {
+    entries: Option.isSome(file) ? judge(file.value.services) : [],
+    file: Option.isSome(file) ? "read" : "unreadable",
+    outcomes: new Map(),
+    workerRefused: new Set(),
+  };
+};
+
+/** The declarations connect read at start. Nothing is declared unless index.ts provides them. */
+export const Declared = Context.Reference<Declarations>("connect/Declared", {
+  defaultValue: () => NOTHING_DECLARED,
+});
+
+/**
+ * Whether the registration running now is a declaration's, made by connect itself at start: only
+ * then may a declared id be written.
+ */
+export const Declaring = Context.Reference<boolean>("connect/Declaring", {
+  defaultValue: () => false,
+});
+
+/** An entry this judge took: read, one per id, its copy as the rules want. */
+export type Taken = Judged & {
+  readonly entry: DeclaredEntry;
+  readonly id: string;
+  readonly owner: string;
+};
+
+const wellFormed = (judged: Judged): judged is Taken =>
+  judged.entry !== undefined && judged.reason === undefined;
+
+/**
+ * The entry that declares this id, when this judge took it: the id is its owner's for good, and no
+ * worker's registration of it is taken, whether or not its description was.
+ */
+export const declaredFor = Effect.fn("connect.declaredFor")(
+  function* declaredFor(id: string) {
+    const { entries } = yield* Declared;
+    return entries.find(
+      (judged): judged is Taken => wellFormed(judged) && judged.id === id
+    );
+  }
+);
+
+/** The entry that declares this id, once connect has registered its description. */
+export const acceptedFor = Effect.fn("connect.acceptedFor")(
+  function* acceptedFor(id: string) {
+    const declarations = yield* Declared;
+    const judged = yield* declaredFor(id);
+    if (judged === undefined) {
+      return;
+    }
+    const outcome = declarations.outcomes.get(judged.index);
+    return outcome !== undefined && outcome.reason === undefined
+      ? judged
+      : undefined;
+  }
+);
+
+/** Every entry connect has registered, with where its copy goes. */
+export const acceptedEntries = Effect.fn("connect.acceptedEntries")(
+  function* acceptedEntries() {
+    const declarations = yield* Declared;
+    return declarations.entries.filter(
+      (judged): judged is Taken =>
+        wellFormed(judged) &&
+        declarations.outcomes.has(judged.index) &&
+        declarations.outcomes.get(judged.index)?.reason === undefined
+    );
+  }
+);
+
+/** Says that a worker registered a declared id, which the declaration won. */
+export const workerRefused = Effect.fn("connect.workerRefused")(
+  function* markWorkerRefused(id: string) {
+    const declarations = yield* Declared;
+    yield* Effect.sync(() => declarations.workerRefused.add(id));
+  }
+);
+
+/** Whether a copy is one per account of the suite. */
+export const perAccountCopy = (handover: Handover) =>
+  handover.secret.includes(ACCOUNT);

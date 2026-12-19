@@ -34,6 +34,8 @@ import {
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
 import type { KeyField, Service } from "./contracts.ts";
+import { acceptedFor } from "./declared-entries.ts";
+import { declaredRow, listedWorkers, ownerState } from "./declared-rows.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
@@ -505,6 +507,11 @@ export const whyNot = (given: Service): Said | undefined => {
   if (badHeaders !== undefined) {
     return badHeaders;
   }
+  // Where a declared service's copy goes is named beside its description, by whoever runs the
+  // engine: never in a description, whoever gives it.
+  if (given.store_as !== undefined) {
+    return say("services.store-as-declared");
+  }
   const badDelivery = whyNotDelivery(given);
   if (badDelivery !== undefined) {
     return badDelivery;
@@ -739,6 +746,10 @@ const ownedBy = (id: string, owners: ReadonlyMap<string, string>) => {
   return owner === undefined ? {} : { owner };
 };
 
+/** A declared service's row, when it is one. */
+const declaredOf = <A>(row: A | undefined): { declared?: A } =>
+  row === undefined ? {} : { declared: row };
+
 /**
  * What the page tells a person about connecting a service, with `part_of` kept only when that
  * service is the same worker's: another worker cannot draw its service on someone else's row.
@@ -790,6 +801,25 @@ export const listServicesLive = implement(listServices, () =>
         saved.set(service.id, savedKeyUsable(service, known));
       }
     }
+    // A declared service's row: whether its owner runs, and where its copy stands. The engine is
+    // asked who runs only when something is declared.
+    const declaredRows = new Map<
+      string,
+      Effect.Success<ReturnType<typeof declaredRow>>
+    >();
+    let workers: Effect.Success<typeof listedWorkers> | undefined;
+    for (const service of known) {
+      const declared = yield* acceptedFor(service.id);
+      if (declared !== undefined) {
+        workers ??= yield* listedWorkers;
+        declaredRows.set(
+          service.id,
+          yield* declaredRow(service, declared, ownerState(declared, workers))
+        );
+      }
+    }
+    // The workers a row may name: none for a declared service.
+    const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
     const listed = {
       services: known
@@ -808,9 +838,11 @@ export const listServicesLive = implement(listServices, () =>
           ...(service.site === undefined ? {} : { site: service.site.name }),
           ...signInWithOf(service),
           ...inputsOf(service),
-          ...keyOf(service, owners.get(service.id)),
+          // A declared row names no worker: not its owner, nor the one that reads its key.
+          ...keyOf(service, named.get(service.id)),
           ...connectingOf(service, owners),
-          ...ownedBy(service.id, owners),
+          ...ownedBy(service.id, named),
+          ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
           suite: suiteOf(service),
           suite_name: suiteName(service),

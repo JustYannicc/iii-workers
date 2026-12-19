@@ -12,6 +12,7 @@ import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { AddAccount, KeyAdder } from "./add-account.tsx";
+import { declaredLines } from "./declared.ts";
 import { ReadinessContext, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
@@ -38,7 +39,8 @@ const nextStep = (suite: SuiteRow): string | null => {
       ? `Nobody can connect ${suite.name} until this instance has its OAuth app.`
       : "New sign-ins need the OAuth app.";
   }
-  if (suite.accounts.length > 0) {
+  // A key given once has no account to link: its declared lines say where it stands.
+  if (suite.accounts.length > 0 || suite.declared?.kind === "one_time") {
     return null;
   }
   // A web account's sign-in that cannot start now: why, and no button that cannot work.
@@ -288,6 +290,11 @@ export const SuiteView = ({
         status={look.status}
         statusLabel={look.label}
       >
+        {declaredLines(suite).map((line) => (
+          <p className={QUIET} key={line}>
+            {line}
+          </p>
+        ))}
         {step !== null && <p className={QUIET}>{step}</p>}
         {why !== undefined && <p className={QUIET}>{why}</p>}
       </ConnectionRow>

@@ -18,6 +18,11 @@
 // CONNECT_SIGN_IN_HERE_LOOPBACK 1 lets a sign-in open in iii's browser with public_url an http
 //                      address on this machine (127.0.0.1, localhost), for a scratch engine. Unset:
 //                      only an https public_url.
+// CONNECT_DESCRIPTIONS_FILE A JSON file, relative to connect's working directory or absolute, of
+//                      services no worker registers: { "services": [ { "owner", "version"?,
+//                      "description", "store_as"?: { "secret", "readers": [] | [owner] },
+//                      "kind"?: "key" | "one_time" } ] }. Read once at start, by
+//                      declared-entries.ts; no function writes it. Unset: nothing is declared.
 import { Context, Layer, Schema } from "effect";
 
 export interface OperatorChoices {

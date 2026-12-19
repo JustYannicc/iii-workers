@@ -532,6 +532,20 @@ const Delivery = Schema.Struct({
   }),
 });
 
+/**
+ * Where whoever runs the engine has connect keep a copy of a declared service's credential: a
+ * secret's name and who besides connect reads it. Only a declaration names one
+ * (CONNECT_DESCRIPTIONS_FILE); a worker's registration that carries it is refused.
+ */
+export const StoreAs = Schema.Struct({
+  secret: Delivery.fields.secret,
+  readers: Schema.Array(Schema.String).annotate({
+    description:
+      "Who besides connect reads the copy: nobody ([]), or exactly the declaration's owner ([owner]).",
+  }),
+});
+export type StoreAs = typeof StoreAs.Type;
+
 /** How a service signs people in and where its API lives. A service worker registers one. */
 /** A JSON pointer into an answer, such as /connections; "" is the answer itself. */
 const Pointer = (description: string) =>
@@ -772,6 +786,12 @@ export const Service = Schema.Struct({
     Delivery.annotate({
       description:
         "For a service a stock worker carries, such as iii's slack or github: connect signs the person in or links the key here, and hands the credential to that worker by reference.",
+    })
+  ),
+  store_as: Schema.optionalKey(
+    StoreAs.annotate({
+      description:
+        "Never in a description: whoever runs the engine names it beside a declared one (CONNECT_DESCRIPTIONS_FILE). A registration that carries it is refused.",
     })
   ),
   errors: Schema.optionalKey(
@@ -1095,6 +1115,7 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
       "busy",
       "service",
       "store",
+      "kept_elsewhere",
     ]),
     reason: SaidReason,
     said: Schema.optionalKey(SaidSpec),
@@ -1146,6 +1167,90 @@ export const registerService = defineFunction({
   onBehalf: "nobody_else",
   input: ServiceDescription,
   output: Schema.Struct({ service: ServiceId, sign_in_url: Schema.String }),
+});
+
+/**
+ * One service whoever runs the engine declares in CONNECT_DESCRIPTIONS_FILE, for a worker that does
+ * not register with connect itself (a stock worker, or a credential no worker reads): the worker it
+ * belongs to, the description connect::services::register would take, and where a copy of its
+ * credential is kept.
+ */
+export const DeclaredEntry = Schema.Struct({
+  owner: Schema.String.check(Schema.isMinLength(1)).annotate({
+    description:
+      "The worker it belongs to, by the name the engine knows it under, such as slack.",
+  }),
+  version: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1)).annotate({
+      description:
+        "The version the owner reports when it connects: it counts as running only at that version, when the engine says one.",
+    })
+  ),
+  description: Service,
+  store_as: Schema.optionalKey(StoreAs),
+  kind: Schema.optionalKey(
+    Schema.Literals(["key", "one_time"]).annotate({
+      description:
+        "key (the default): an account connect keeps and checks, with a copy. one_time: a key its owner uses once, such as an auth key: only the copy is kept, never checked.",
+    })
+  ),
+});
+export type DeclaredEntry = typeof DeclaredEntry.Type;
+
+/** Why connect did not take a declared entry. */
+export const DeclaredReason = Schema.Literals([
+  "entry_unreadable",
+  "id_twice",
+  "description_refused",
+  "store_as_and_deliver",
+  "store_as_name",
+  "store_as_auth",
+  "readers_not_owner",
+  "deliver_not_owner",
+  "one_time_not_key",
+  "one_time_without_store_as",
+  "one_time_identity",
+  "one_time_per_account",
+  "not_registered_yet",
+]);
+export type DeclaredReason = typeof DeclaredReason.Type;
+
+export const declaredStatus = defineFunction({
+  description:
+    "Where each service declared in CONNECT_DESCRIPTIONS_FILE stands: its id, its owner, whether connect took it (or why not, as a code), and whether its owner runs now. Never a secret's name or the description. For whoever runs the engine; not for agents.",
+  id: "connect::declared::status",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({
+    file: Schema.Literals(["unset", "read", "unreadable"]).annotate({
+      description:
+        "unset: CONNECT_DESCRIPTIONS_FILE names no file. read: read at start. unreadable: named, but not JSON of { services: [...] }, so nothing is declared.",
+    }),
+    services: Schema.Array(
+      Schema.Struct({
+        id: Schema.NullOr(Schema.String).annotate({
+          description: "The service's id; null for an entry that has none.",
+        }),
+        owner: Schema.NullOr(Schema.String),
+        outcome: Schema.Literals(["accepted", "refused"]),
+        reason: Schema.optionalKey(DeclaredReason),
+        phrase: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For description_refused: the id of connect's phrase that says why, such as services.unsafe-address.",
+          })
+        ),
+        owner_running: Schema.Literals(["yes", "no", "unknown"]),
+        worker_refused: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "A worker registered this id, before the declaration or since: the declaration won and the worker's registration was refused.",
+          })
+        ),
+      })
+    ),
+  }),
+  readOnly: true,
 });
 
 /** A description connect keeps, because removing it would let any worker take its id. */
@@ -1271,6 +1376,38 @@ export const listServices = defineFunction({
           description:
             "The sign-in it shares; accounts belong to the suite. The service's own id when it shares none.",
         }),
+        declared: Schema.optionalKey(
+          Schema.Struct({
+            owner: Schema.Literals([
+              "running",
+              "not_running",
+              "unknown",
+            ]).annotate({
+              description:
+                "Whether the worker it belongs to runs now; unknown when the engine could not say.",
+            }),
+            kind: Schema.Literals(["key", "one_time"]),
+            readers: Schema.Literals(["owner", "none", "no_copy"]).annotate({
+              description:
+                "Who reads the copy connect keeps: its owner, nobody in iii, or no copy is kept.",
+            }),
+            kept_elsewhere: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "A secret connect did not write is kept where the copy goes: a paste replaces it only when it says replace.",
+              })
+            ),
+            given_at: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "For a one_time key: when it was given, while the copy is still what connect wrote.",
+              })
+            ),
+          }).annotate({
+            description:
+              "For a service whoever runs the engine declared: how its row is drawn. It never names a worker or a secret.",
+          })
+        ),
         suite_name: Schema.String.annotate({
           description:
             "What people call that sign-in, such as Google. The service's own name when it shares none.",
@@ -1539,13 +1676,28 @@ export const linkNewKey = defineFunction({
           "The key as the person pasted it; left out, the one they saved and never connected.",
       })
     ),
+    replace: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "For a declared service: replace a key kept where its copy goes that connect did not write, which the person confirmed.",
+      })
+    ),
     service: ServiceId,
     site: Schema.optionalKey(Schema.String),
     user: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(254))
     ),
   }),
-  output: Account,
+  output: Schema.Union([
+    Account,
+    Schema.Struct({
+      given_at: Schema.String,
+      service: ServiceId,
+    }).annotate({
+      description:
+        "For a declared one_time key: kept only where its owner reads it, unchecked, with no account.",
+    }),
+  ]),
 });
 
 /** A call only one named worker may make. */

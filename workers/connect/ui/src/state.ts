@@ -48,6 +48,7 @@ import {
   webContinueFn,
   webSignInFn,
 } from "../../src/contracts.ts";
+import { vouched } from "./declared.ts";
 import {
   causeWords,
   GENERIC,
@@ -1038,9 +1039,21 @@ export interface KeyGiven {
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
+  /** For a declared service: the person said to replace a key kept where its copy goes. */
+  readonly replace?: true;
 }
 
 const PASTE_KEY_AGAIN = "Paste the key again.";
+
+/** What a pasted key's row says once connect took it: given, kept, or connected. */
+const pastedWords = (suite: SuiteRow): string => {
+  if (suite.declared?.kind === "one_time") {
+    return `Given to ${suite.name}.`;
+  }
+  return suite.declared === undefined || vouched(suite)
+    ? `${suite.name} is connected.`
+    : `The ${suite.name} key is kept.`;
+};
 
 const TRY_KEY_AGAIN = "To try again, paste the key again.";
 
@@ -1049,7 +1062,7 @@ const TRY_KEY_AGAIN = "To try again, paste the key again.";
  * the key, checks it with the service and names the account for whom the service says it is.
  */
 export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
-  whileConnected(({ fields, key, service, site, suite }) => {
+  whileConnected(({ fields, key, replace, service, site, suite }) => {
     const input: Mutable<typeof linkNewKey.input.Type> = { service };
     if (key !== undefined) {
       const value = takeOnce(key);
@@ -1068,11 +1081,14 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
     if (fields !== undefined) {
       input.fields = fields;
     }
+    if (replace === true) {
+      input.replace = true;
+    }
     // The key was taken from the field when it was sent, so trying again means pasting it again.
     return forSuite(
       suite,
       call(linkNewKey, input, { timeout: WRITE_TIMEOUT }),
-      `${suite.name} is connected.`,
+      pastedWords(suite),
       key === undefined ? undefined : TRY_KEY_AGAIN
     );
   }),
