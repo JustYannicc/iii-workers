@@ -1172,6 +1172,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      ledger:
+        specifier: workspace:*
+        version: link:../ledger
       pool-routing:
         specifier: workspace:*
         version: link:../../packages/pool-routing
