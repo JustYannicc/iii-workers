@@ -13,6 +13,7 @@ import { GH_TIMEOUT_MS } from "./lander-decision.ts";
 // counts); a fetch or a push moves the repository's objects, and gets longer.
 const GIT_TIMEOUT_MS = 5 * 60 * 1000;
 const API_BATCH_CONCURRENCY = 4;
+const REST_ENDPOINT = /^\/?[a-z\d_.-]+(?:\/[a-z\d_.-]+)+(?:\?.*)?$/iu;
 
 export type LanderStep = "pick" | "finish";
 
@@ -83,6 +84,10 @@ const diagnosticLine = (line: string): void => {
       // Diagnostics must not change whether a lander operation succeeds.
     }
   }
+};
+
+export const reportDiagnosticLine = (line: string): void => {
+  diagnosticLine(line);
 };
 
 export const measurePhase = <Value>(
@@ -499,21 +504,20 @@ export const repo = (): string => {
   return name;
 };
 
-const paginatedArgs = (
+export const paginatedArgs = (
   args: readonly string[],
   page: number
 ): readonly string[] => {
   const request = args.filter((argument) => argument !== "--paginate");
   const endpointIndex = request.findIndex(
-    (argument) => argument.startsWith("repos/") || argument === "graphql"
+    (argument) =>
+      argument !== "graphql" &&
+      !argument.startsWith("-") &&
+      REST_ENDPOINT.test(argument)
   );
   const endpoint = request[endpointIndex];
-  if (
-    endpointIndex === -1 ||
-    endpoint === undefined ||
-    endpoint === "graphql"
-  ) {
-    throw new Error("paginated REST request has no repository endpoint");
+  if (endpointIndex === -1 || endpoint === undefined) {
+    throw new Error("paginated REST request has no REST endpoint");
   }
   let endpointWithPage: string;
   if (/[?&]page=\d+/u.test(endpoint)) {

@@ -27,6 +27,7 @@ import {
 const RunSchema = Schema.Struct({
   conclusion: Schema.NullOr(Schema.String),
   checkSuiteId: Schema.NullOr(Schema.Int),
+  createdAt: Schema.String,
   event: Schema.String,
   headBranch: Schema.String,
   headRepository: Schema.String,
@@ -101,6 +102,14 @@ const parseLandingNote = (message: string): LandingNote | undefined => {
 /** How many of the latest Land runs are read back for the last finish that settled. */
 const RUNS_READ_BACK = 30;
 
+/** Landing comments that could not be posted are retried for this many hours. */
+export const LANDING_RETRY_WINDOW_HOURS = 6;
+
+export const landingRetrySince = (nowMs = Date.now()): string =>
+  new Date(nowMs - LANDING_RETRY_WINDOW_HOURS * 3600 * 1000)
+    .toISOString()
+    .replace(/\.\d{3}Z$/u, "Z");
+
 /** The earlier-run reader's API seam, used to count the calls the queue needs. */
 export interface EarlierRunsIo {
   readonly api: (args: readonly string[]) => string;
@@ -110,26 +119,28 @@ export interface EarlierRunsIo {
 }
 const defaultIo: EarlierRunsIo = { api, apiBatch };
 
-/** The completed Land runs of the queue's window, newest first, other than this one. */
+/** The completed Land runs created since `since`, newest first, other than this one. */
 const landRuns = (
   runId: string,
+  since: string,
   io: EarlierRunsIo
-): (typeof RunSchema.Type)[] => {
-  // A day earlier than the window: a run that ended an approval inside it may have started
-  // before it, and the filter takes whole days.
-  const since = windowStart(Date.now() - 24 * 3600 * 1000).slice(0, 10);
-  return lines(
+): (typeof RunSchema.Type)[] =>
+  lines(
     io.api([
       "--paginate",
-      `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&status=completed&created=%3E%3D${since}&per_page=100`,
+      `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&status=completed&created=%3E%3D${encodeURIComponent(since)}&per_page=100`,
       "--jq",
-      '.workflow_runs[] | {id, checkSuiteId: .check_suite_id, conclusion, event, path, runStartedAt: .run_started_at, headBranch: .head_branch, updatedAt: .updated_at, repository: (.repository.full_name // ""), headRepository: (.head_repository.full_name // "")}',
+      '.workflow_runs[] | {id, checkSuiteId: .check_suite_id, conclusion, createdAt: .created_at, event, path, runStartedAt: .run_started_at, headBranch: .head_branch, updatedAt: .updated_at, repository: (.repository.full_name // ""), headRepository: (.head_repository.full_name // "")}',
     ])
   )
     .map((line) => decodeRun(line))
-    .filter((each) => String(each.id) !== runId && isLandRun(each, repo()))
+    .filter(
+      (each) =>
+        String(each.id) !== runId &&
+        each.createdAt >= since &&
+        isLandRun(each, repo())
+    )
     .toSorted((left, right) => right.id - left.id);
-};
 
 /** Every attempt of the check runs in a Land workflow run's check suite. */
 const landChecksRequest = (id: number): readonly string[] => [
@@ -159,7 +170,16 @@ export interface EarlierRuns {
   readonly verdicts: ReadonlyMap<number, readonly NotedVerdict[]>;
   /** Confirmed merges whose landing comment still needs to be posted. */
   readonly landings: readonly LandingNote[];
+  /** Landing comments outside the retry window, found while reading verdict annotations. */
+  readonly notRetriedLandings: readonly LandingNote[];
   readonly previous: PreviousTrain;
+}
+
+export interface EarlierRunsOptions {
+  readonly includeTrainHistory?: boolean;
+  readonly landingRetrySince?: string;
+  readonly readVerdicts?: boolean;
+  readonly verdictsSince?: string;
 }
 
 const failureSuiteIds = (
@@ -233,14 +253,36 @@ const annotationsFor = async (
 };
 
 const notedCheckRuns = (
-  checkRuns: ReadonlyMap<number, readonly RunCheck[]>
-): RunCheck[] =>
-  [...checkRuns.values()].flatMap((checks) =>
-    checks.filter(
-      (checkRun) =>
-        LANDER_JOBS.has(checkRun.name) && checkRun.annotationsCount > 0
-    )
-  );
+  runs: readonly (typeof RunSchema.Type)[],
+  checkRuns: ReadonlyMap<number, readonly RunCheck[]>,
+  readVerdicts: boolean,
+  verdictsSince: string,
+  landingSince: string
+): RunCheck[] => {
+  const noted = new Map<number, RunCheck>();
+  for (const run of runs) {
+    if (run.conclusion === "success" || run.checkSuiteId === null) {
+      continue;
+    }
+    const verdictEligible = readVerdicts && run.createdAt >= verdictsSince;
+    const landingEligible = run.createdAt >= landingSince;
+    for (const checkRun of checkRuns.get(run.checkSuiteId) ?? []) {
+      const readsVerdict = verdictEligible && checkRun.name === "pick";
+      const readsFinish =
+        checkRun.name === "finish" && (verdictEligible || landingEligible);
+      if ((readsVerdict || readsFinish) && checkRun.annotationsCount > 0) {
+        noted.set(checkRun.id, checkRun);
+      }
+    }
+  }
+  return [...noted.values()];
+};
+
+interface EarlierRunNotes {
+  readonly landings: readonly LandingNote[];
+  readonly notRetriedLandings: readonly LandingNote[];
+  readonly verdicts: ReadonlyMap<number, readonly NotedVerdict[]>;
+}
 
 const notesFromRuns = (
   runs: readonly (typeof RunSchema.Type)[],
@@ -248,10 +290,14 @@ const notesFromRuns = (
   checkAnnotations: ReadonlyMap<
     number,
     readonly (typeof AnnotationSchema.Type)[]
-  >
-): Pick<EarlierRuns, "landings" | "verdicts"> => {
+  >,
+  readVerdicts: boolean,
+  verdictsSince: string,
+  landingCutoff: string
+): EarlierRunNotes => {
   const verdicts = new Map<number, NotedVerdict[]>();
   const landings = new Map<string, LandingNote>();
+  const notRetriedLandings = new Map<string, LandingNote>();
   for (const each of runs.filter((one) => one.conclusion !== "success")) {
     if (each.runStartedAt === null || each.checkSuiteId === null) {
       continue;
@@ -263,6 +309,8 @@ const notesFromRuns = (
       const notes = checkAnnotations.get(checkRun.id) ?? [];
       for (const note of notes) {
         const verdict =
+          readVerdicts &&
+          each.createdAt >= verdictsSince &&
           note.title === VERDICT_TITLE
             ? parseVerdictNote(note.message)
             : undefined;
@@ -276,16 +324,22 @@ const notesFromRuns = (
             },
           ]);
         }
-        if (note.title === LANDING_TITLE) {
+        if (note.title === LANDING_TITLE && checkRun.name === "finish") {
           const landing = parseLandingNote(note.message);
           if (landing !== undefined) {
-            landings.set(`${landing.number}:${landing.sha}`, landing);
+            const target =
+              each.createdAt >= landingCutoff ? landings : notRetriedLandings;
+            target.set(`${landing.number}:${landing.sha}`, landing);
           }
         }
       }
     }
   }
-  return { landings: [...landings.values()], verdicts };
+  return {
+    landings: [...landings.values()],
+    notRetriedLandings: [...notRetriedLandings.values()],
+    verdicts,
+  };
 };
 
 /** The size the last settled finish asks of the next train, from the newest runs. */
@@ -335,21 +389,42 @@ const previousOf = async (
 export const earlierRuns = async (
   runId: string,
   io: EarlierRunsIo = defaultIo,
-  includeTrainHistory = true
+  options: EarlierRunsOptions = {}
 ): Promise<EarlierRuns | undefined> => {
   try {
-    const runs = landRuns(runId, io);
+    const includeTrainHistory = options.includeTrainHistory ?? true;
+    const readVerdicts = options.readVerdicts ?? true;
+    const landingSince = options.landingRetrySince ?? landingRetrySince();
+    const verdictsSince = options.verdictsSince ?? windowStart(Date.now());
+    const readSince =
+      readVerdicts && verdictsSince < landingSince
+        ? verdictsSince
+        : landingSince;
+    const runs = landRuns(runId, readSince, io);
     const checkRuns = new Map<number, RunCheck[]>();
     await loadCheckRuns(failureSuiteIds(runs), checkRuns, io);
     const checkAnnotations = new Map<
       number,
       (typeof AnnotationSchema.Type)[]
     >();
-    await loadAnnotations(notedCheckRuns(checkRuns), checkAnnotations, io);
-    const { landings, verdicts } = notesFromRuns(
+    await loadAnnotations(
+      notedCheckRuns(
+        runs,
+        checkRuns,
+        readVerdicts,
+        verdictsSince,
+        landingSince
+      ),
+      checkAnnotations,
+      io
+    );
+    const { landings, notRetriedLandings, verdicts } = notesFromRuns(
       runs,
       checkRuns,
-      checkAnnotations
+      checkAnnotations,
+      readVerdicts,
+      verdictsSince,
+      landingSince
     );
     const checkRunsOf = async (id: number): Promise<RunCheck[]> =>
       await checkRunsFor(id, checkRuns, io);
@@ -359,6 +434,7 @@ export const earlierRuns = async (
       await annotationsFor(checkRun, checkAnnotations, io);
     return {
       landings: [...landings.values()],
+      notRetriedLandings,
       previous: includeTrainHistory
         ? await previousOf(runs, checkRunsOf, annotationsOf)
         : "default",

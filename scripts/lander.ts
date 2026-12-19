@@ -67,6 +67,7 @@ import {
   NO_HOOKS,
   output,
   reportRequestCounts,
+  reportDiagnosticLine,
   rateLimitResetAt,
   repo,
   run,
@@ -98,6 +99,7 @@ import {
   earlierRuns,
   LANDING_TITLE,
   landingNoteMessage,
+  landingRetrySince,
 } from "./lander-runs.ts";
 import type { LandingNote } from "./lander-runs.ts";
 
@@ -921,6 +923,21 @@ const retryLandingComments = (landings: readonly LandingNote[]): void => {
   }
 };
 
+const reportNotRetriedLandings = (
+  landings: readonly LandingNote[],
+  cutoff: string
+): void => {
+  for (const landing of landings) {
+    const message = `Landing note for #${landing.number} at ${landing.sha} predates ${cutoff}; it was not retried.`;
+    reportDiagnosticLine(
+      `lander landing note pull_request=${landing.number} sha=${landing.sha} status=not retried cutoff=${cutoff}`
+    );
+    console.log(
+      `::notice title=Lander landing note not retried::${commandText(message)}`
+    );
+  }
+};
+
 const skipWorkflowRun = (): boolean => {
   const source = workflowRunSource();
   // Fork workflow_run payloads carry no pull requests; the schedule or a dispatch picks their PRs up.
@@ -955,16 +972,26 @@ const pick = async (): Promise<void> => {
     return;
   }
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
+  const retryCutoff = landingRetrySince();
+  reportDiagnosticLine(
+    `lander landing retry cutoff=${retryCutoff} older notes=not retried`
+  );
   const pulls = measurePhase("pick", "list-pulls", listedPulls);
   if (pulls.length === 0) {
     const earlier = await measurePhaseAsync(
       "pick",
       "earlier-runs",
-      async () => await earlierRuns(runId, undefined, false)
+      async () =>
+        await earlierRuns(runId, undefined, {
+          includeTrainHistory: false,
+          landingRetrySince: retryCutoff,
+          readVerdicts: false,
+        })
     );
     if (earlier === undefined) {
       return;
     }
+    reportNotRetriedLandings(earlier.notRetriedLandings, retryCutoff);
     measurePhase("pick", "retry-landings", () => {
       retryLandingComments(earlier.landings);
     });
@@ -981,15 +1008,24 @@ const pick = async (): Promise<void> => {
   const queueProbe = measurePhase("pick", "queue-probe", () =>
     pickQueue(pulls)
   );
-  if (queueProbe.queued.length === 0) {
+  const confirmedQueue = queueProbe.queued.filter(
+    (candidate) => candidate.entry.kind === "approved"
+  );
+  if (confirmedQueue.length === 0) {
     const earlier = await measurePhaseAsync(
       "pick",
       "earlier-runs",
-      async () => await earlierRuns(runId, undefined, false)
+      async () =>
+        await earlierRuns(runId, undefined, {
+          includeTrainHistory: false,
+          landingRetrySince: retryCutoff,
+          readVerdicts: false,
+        })
     );
     if (earlier === undefined) {
       return;
     }
+    reportNotRetriedLandings(earlier.notRetriedLandings, retryCutoff);
     measurePhase("pick", "retry-landings", () => {
       retryLandingComments(earlier.landings);
     });
@@ -997,22 +1033,41 @@ const pick = async (): Promise<void> => {
       return;
     }
     measurePhase("pick", "cleanup-branches", clearQueueBranches);
-    console.log("Nothing is queued.");
+    console.log(
+      queueProbe.queued.length === 0
+        ? "Nothing is queued."
+        : "No queue entry is confirmed."
+    );
     return;
   }
+  const [oldestCandidate] = confirmedQueue;
+  if (oldestCandidate === undefined) {
+    throw new Error("a non-empty pick queue has an oldest candidate");
+  }
+  const confirmedNumbers = new Set(
+    confirmedQueue.map((candidate) => candidate.number)
+  );
+  const confirmedPulls = pulls.filter((pull) =>
+    confirmedNumbers.has(pull.number)
+  );
   const earlier = await measurePhaseAsync(
     "pick",
     "earlier-runs",
-    async () => await earlierRuns(runId)
+    async () =>
+      await earlierRuns(runId, undefined, {
+        landingRetrySince: retryCutoff,
+        verdictsSince: oldestCandidate.queuedAt,
+      })
   );
   if (earlier === undefined) {
     return;
   }
+  reportNotRetriedLandings(earlier.notRetriedLandings, retryCutoff);
   noted = earlier.verdicts;
   const { queued: initiallyQueued } = measurePhase(
     "pick",
     "queue-recheck",
-    () => pickQueue(pulls)
+    () => pickQueue(confirmedPulls)
   );
   if (initiallyQueued.length === 0) {
     measurePhase("pick", "retry-landings", () => {

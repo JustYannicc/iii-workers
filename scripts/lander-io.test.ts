@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   chmodSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -19,6 +20,7 @@ import {
   git,
   isRateLimitError,
   measurePhase,
+  paginatedArgs,
   RateLimitPauseError,
   reportRequestCounts,
   requestCounts,
@@ -26,6 +28,45 @@ import {
   resetRateLimitPauseForTests,
   run,
 } from "./lander-io.ts";
+
+test("every lander pagination call site has an endpoint accepted by the page helper", () => {
+  const sourceDirectory = new URL(".", import.meta.url);
+  const sources = readdirSync(sourceDirectory).filter(
+    (name) =>
+      /^lander(?:-[^.]+)?\.ts$/u.test(name) &&
+      !name.endsWith(".test.ts") &&
+      name !== "lander-io.ts"
+  );
+  let callSites = 0;
+  for (const name of sources) {
+    const source = readFileSync(new URL(name, sourceDirectory), "utf-8");
+    const matches = [
+      ...source.matchAll(
+        /\[\s*"--paginate"\s*,\s*(?<endpoint>`[^`]+`|"[^"]+")/gu
+      ),
+    ];
+    assert.equal(
+      matches.length,
+      source.match(/"--paginate"/gu)?.length ?? 0,
+      `${name} has a pagination marker without a static endpoint`
+    );
+    for (const match of matches) {
+      const expression = match.groups?.endpoint;
+      if (expression === undefined) {
+        throw new Error(`${name} has a paginated endpoint`);
+      }
+      const endpoint = expression
+        .slice(1, -1)
+        .replaceAll(/\$\{[^}]*\}/gu, "owner/repo");
+      assert.doesNotThrow(
+        () => paginatedArgs(["--paginate", endpoint], 1),
+        `${name} endpoint ${endpoint}`
+      );
+      callSites += 1;
+    }
+  }
+  assert.ok(callSites > 0);
+});
 
 test("API batches use bounded concurrency and return responses in request order", async () => {
   let active = 0;
@@ -101,6 +142,13 @@ test("request counts and timings come from the IO seam and reach the step summar
       ".[]",
     ]);
     assert.equal(synchronousPages, '{"page":1}\n{"page":2}');
+    const userPages = api([
+      "--paginate",
+      "user/repos?per_page=1",
+      "--jq",
+      ".[]",
+    ]);
+    assert.equal(userPages, '{"page":1}\n{"page":2}');
     api(["graphql", "-f", "query=query"]);
     run("gh", ["pr", "view", "1"]);
     const [batchedPages, ...batchedRequests] = await apiBatch([
@@ -116,7 +164,7 @@ test("request counts and timings come from the IO seam and reach the step summar
     reportRequestCounts("pick");
 
     assert.deepEqual(requestCounts(), {
-      rest: 6,
+      rest: 8,
       graphql: 3,
       gitFetch: 1,
       gitPush: 1,
@@ -125,7 +173,7 @@ test("request counts and timings come from the IO seam and reach the step summar
     assert.match(reported, /lander phase=pick\.probe duration_ms=\d+/u);
     assert.match(
       reported,
-      /lander requests step=pick rest_calls=6 graphql_calls=3 git_fetch=1 git_push=1/u
+      /lander requests step=pick rest_calls=8 graphql_calls=3 git_fetch=1 git_push=1/u
     );
     assert.doesNotMatch(reported, /GH_TOKEN|#\d+/u);
   } finally {
