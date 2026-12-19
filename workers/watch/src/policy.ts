@@ -2,31 +2,9 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { aliases, invalidHistory } from "./aliases.ts";
+import { Policy } from "./policy-config.ts";
 
-const cost = Schema.NullOr(
-  Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
-);
-const rate = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
-
-export const Policy = Schema.Struct({
-  annualLimit: cost,
-  failureRate: rate,
-  otherMonthlyUsd: cost,
-  prices: Schema.Array(
-    Schema.Struct({
-      provider: Schema.String.check(
-        Schema.isPattern(/^[A-Za-z0-9._-]{1,96}$/u)
-      ),
-      equivalentAccount: Schema.optionalKey(Schema.NonEmptyString),
-      priceAsOf: Schema.NullOr(Schema.Int),
-      monthlyUsdPerAccount: cost,
-      fixedMonthlyUsd: cost,
-    })
-  ),
-  reserve: rate.check(Schema.isLessThan(1)),
-  weekStartsOn: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })),
-  zone: Schema.NonEmptyString,
-});
+export { Policy } from "./policy-config.ts";
 export type PolicyValues = typeof Policy.Type;
 
 // Readers use the same policy snapshot as the worker, including on a

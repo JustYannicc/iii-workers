@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Layer, Redacted, Schedule, Schema } from "effect";
+import { Effect, Layer, Redacted, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { LeaseLost, lookup } from "iii-effect-adapters/generation";
 // Monitoring is opt-in. No engine argument can choose a database, an
@@ -11,20 +11,9 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { WatchUnavailable } from "./failure.ts";
 import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
-import { Policy } from "./policy.ts";
+import { parseWatchConfig } from "./policy-config.ts";
 import { settings } from "./settings.ts";
 import { availabilityPath } from "./supervisor.ts";
-
-const RuntimeConfig = Schema.Struct({
-  delivery: Schema.Null,
-  policy: Schema.Struct({
-    annualLimit: Policy.fields.annualLimit,
-    otherMonthlyUsd: Policy.fields.otherMonthlyUsd,
-    prices: Policy.fields.prices,
-    weekStartsOn: Policy.fields.weekStartsOn,
-    zone: Policy.fields.zone,
-  }),
-});
 
 const privateText = (file: string | undefined) => {
   if (file === undefined || file === "" || statSync(file).mode % 64 !== 0) {
@@ -42,14 +31,14 @@ const load = (file: string) => {
   } = process.env;
   const owner = privateText(POOL_OWNER_FILE);
   const database = privateText(POOL_DATABASE_URL_FILE);
-  const config: unknown = JSON.parse(privateText(file));
+  const config = parseWatchConfig(privateText(file));
   if (
     healthFile === undefined ||
     healthFile === "" ||
     pool === undefined ||
     pool === "" ||
     !owner ||
-    !Schema.is(RuntimeConfig)(config)
+    config === null
   ) {
     throw new WatchUnavailable({ message: "Incomplete monitor configuration" });
   }
@@ -66,7 +55,6 @@ const load = (file: string) => {
       message: "Private database transport required",
     });
   }
-  new Intl.DateTimeFormat("en-US", { timeZone: config.policy.zone }).format(0);
   return {
     ...config,
     healthFile: healthPath(healthFile, [
