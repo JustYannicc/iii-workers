@@ -98,6 +98,7 @@ const consumed = (before: Known, after: Known) => {
     before.shared !== after.shared ||
     before.kind !== after.kind ||
     before.cadence !== after.cadence ||
+    (before.cadence === "fixed" && before.periodMs !== after.periodMs) ||
     before.timeZone !== after.timeZone ||
     after.observedAt < before.observedAt
   ) {
@@ -153,6 +154,17 @@ const sampleMeters = (
   return meters(routes);
 };
 
+// A verified refill can already show usage at the reset instant.
+// Count it in (cutoff, end] without adding any observed time.
+const addOpeningDebit = (sample: Usage, change: number, age: number) => {
+  if (age < 15 * minute) {
+    sample.recent += change;
+  }
+  if (age < hour) {
+    sample.total += change;
+  }
+};
+
 const measure = (
   provider: string,
   history: readonly Reading[],
@@ -206,7 +218,8 @@ const measure = (
           ? previousAt
           : last.window.resetAt;
       const elapsed = at - start;
-      if (elapsed <= 0) {
+      if (elapsed === 0) {
+        addOpeningDebit(sample, change, end - at);
         continue;
       }
       const recent = Math.max(0, at - Math.max(start, end - 15 * minute));
