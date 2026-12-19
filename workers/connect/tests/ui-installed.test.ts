@@ -56,3 +56,20 @@ test("no internal name reaches the page: neither a setting's nor a variable's", 
   );
   assert.doesNotMatch(said, /managementKey|HISTORY_KEY/u);
 });
+
+test("a worker whose service has a row above is that row, and is not listed again among every installed worker", () => {
+  assert.deepEqual(
+    installedOf(
+      [
+        { needs: ["account"], worker: "chat-bridge" },
+        { needs: ["account"], worker: "migros" },
+        { needs: [], worker: "reader" },
+      ],
+      new Set(["chat-bridge"])
+    ),
+    {
+      needing: [{ needs: ["An account connected here"], worker: "migros" }],
+      nothing: 1,
+    }
+  );
+});

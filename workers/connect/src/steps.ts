@@ -38,6 +38,16 @@ export const STEP_TIMEOUT = "60 seconds";
 const why = (phrase: ServicePhrase, service: StepService) =>
   saidOf(phrase, service).text;
 
+/**
+ * Why a sign-in is not started while the network is connected already: as whom, when that can be
+ * shown. Who it is connected as is the person's own, shown on the row already; it reaches only
+ * this answer, never a Said, a log or a failure.
+ */
+const connectedAs = (service: StepService, name: string): string =>
+  name === ""
+    ? why("steps.still-connected", service)
+    : `${service.name} is already connected as ${name}. ${say("steps.use-another-account").text}`;
+
 /** The page asking: the engine's name for its connection, and the id it made when it loaded. */
 export const ownerOf = (page: string) =>
   Effect.gen(function* owner() {
@@ -290,15 +300,22 @@ export const stepsStepLive = implement(stepsStep, (input) =>
       );
       if (Option.isSome(kept) && kept.value.status === "connected") {
         log.set({ connect: { refused: "still_connected" } });
-        // Who it is connected as is the person's own, shown on the row already; it reaches only
-        // this answer, never a Said, a log or a failure.
-        const { name } = kept.value.identity;
+        return {
+          refused: { why: connectedAs(service, kept.value.identity.name) },
+        };
+      }
+    } else if (service.accounts === "one") {
+      // A network that keeps one account on the machine: another is not started while one is
+      // there, whatever its state; changing who it is means removing it, then signing in.
+      const [first] = yield* accountsOfStep(service.id);
+      if (first !== undefined) {
+        log.set({ connect: { refused: "one_account" } });
         return {
           refused: {
             why:
-              name === ""
-                ? why("steps.still-connected", service)
-                : `${service.name} is already connected as ${name}. ${say("steps.use-another-account").text}`,
+              first.status === "connected"
+                ? connectedAs(service, first.identity.name)
+                : why("steps.one-account-there", service),
           },
         };
       }

@@ -21,6 +21,7 @@ import {
   forgetStepAccount,
   PAGE,
   phases,
+  rowsSettle,
   stepRows,
 } from "../ui/src/steps-state.ts";
 import type { Drive } from "../ui/src/steps-state.ts";
@@ -226,34 +227,45 @@ test("Cancel stops the asking, tells connect once, and leaves the row idle; a se
   assert.deepEqual(phaseIn(registry), IDLE);
 });
 
-test("Remove that its worker could not do keeps the account and says why; anyway is asked for by name", async () => {
+test("Remove that its worker could not do keeps the account and says why; Try again asks once more, the same way", async () => {
   const console = steps();
   const registry = console.registry();
   registry.mount(forgetProblems);
+  const remove = async () => {
+    registry.set(forgetStepAccount, { account: "main", service: SERVICE });
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, forgetStepAccount, {
+        suspendOnWaiting: true,
+      })
+    );
+  };
+  await remove();
+  assert.deepEqual(registry.get(forgetProblems), {
+    [`${SERVICE}/main`]: "Chat did not answer.",
+  });
+  await remove();
+  assert.deepEqual(asked(console, "connect::steps::forget"), [
+    { account: "main", service: SERVICE },
+    { account: "main", service: SERVICE },
+  ]);
+});
+
+test("Remove clears why an earlier sign-in of the row stopped: the person acted, and it has nothing true left to say", async () => {
+  const console = steps({
+    refused: { why: "Chat is already signed in here as another account." },
+  });
+  const registry = console.registry();
+  registry.mount(phases);
+  registry.mount(forgetProblems);
+  await drive(registry, { kind: "start" });
+  assert.equal(registry.get(phases)[SERVICE]?.kind, "stopped");
   registry.set(forgetStepAccount, { account: "main", service: SERVICE });
   await Effect.runPromise(
     AtomRegistry.getResult(registry, forgetStepAccount, {
       suspendOnWaiting: true,
     })
   );
-  assert.deepEqual(registry.get(forgetProblems), {
-    [`${SERVICE}/main`]: "Chat did not answer.",
-  });
-  registry.set(forgetStepAccount, {
-    account: "main",
-    anyway: true,
-    service: SERVICE,
-  });
-  await Effect.runPromise(
-    AtomRegistry.getResult(registry, forgetStepAccount, {
-      suspendOnWaiting: true,
-    })
-  );
-  assert.deepEqual(asked(console, "connect::steps::forget").at(-1), {
-    account: "main",
-    anyway: true,
-    service: SERVICE,
-  });
+  assert.deepEqual(registry.get(phases)[SERVICE], IDLE);
 });
 
 test("an account event settles a row that only said another page had it; this page's own sign-in goes on", async () => {
@@ -355,9 +367,11 @@ test("a row whose worker went stops offering a sign-in as soon as the engine say
                 status: "connected",
               },
             ],
+            accounts_kept: "several",
             id: SERVICE,
             name: "Chat",
             reach: ready ? "running" : "not_running",
+            worker: "chat-bridge",
           },
         ],
       };
@@ -393,4 +407,53 @@ test("a row whose worker went stops offering a sign-in as soon as the engine say
   await drive(registry, { kind: "start" });
   assert.ok(asked(console, "connect::steps::list").length > lists);
   assert.equal(await readyNow(), false);
+});
+
+test("why a row stopped stays while the row is as it was, and goes once its accounts or its worker change", async () => {
+  let accounts: { account: string; name: string; status: "connected" }[] = [];
+  const console = fakeConsole((functionId) => {
+    if (functionId === "connect::steps::list") {
+      return {
+        services: [
+          {
+            accounts,
+            accounts_kept: "one",
+            id: SERVICE,
+            name: "Chat",
+            reach: "running",
+            worker: "chat-bridge",
+          },
+        ],
+      };
+    }
+    if (functionId === "connect::steps::step") {
+      return {
+        refused: { why: "Chat did not finish the sign-in. Start again." },
+      };
+    }
+    throw new Error(`not connect's: ${functionId}`);
+  });
+  const registry = console.registry();
+  registry.mount(phases);
+  const rowsRead = async () => {
+    registry.refresh(stepRows);
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, stepRows, { suspendOnWaiting: true })
+    );
+  };
+  await drive(registry, { kind: "start" });
+  assert.equal(registry.get(phases)[SERVICE]?.kind, "stopped");
+  // The rows' first read sees the row as it is: nothing changed, so what it said stays.
+  registry.mount(rowsSettle);
+  await rowsRead();
+  assert.equal(registry.get(phases)[SERVICE]?.kind, "stopped");
+  // Read again as it was: what it said is still true.
+  await rowsRead();
+  assert.equal(registry.get(phases)[SERVICE]?.kind, "stopped");
+  // An account came: it has nothing true left to say.
+  accounts = [
+    { account: "main", name: "+41 79 000 00 01", status: "connected" },
+  ];
+  await rowsRead();
+  assert.deepEqual(registry.get(phases)[SERVICE], IDLE);
 });

@@ -49,18 +49,25 @@ export interface StepsWorld {
 /** What connect's stand-in engine provides. */
 type Connect = Layer.Success<World["layer"]>;
 
-/** The service, as its worker registered it. */
-const registered = stepServices.set(SERVICE, {
-  id: SERVICE,
-  kept: "on_machine",
-  name: NAME,
-  worker: WORKER,
-});
+/** The service, as its worker registered it: keeping several accounts unless it says one. */
+const registeredAs = (accounts: "one" | "several" = "several") =>
+  stepServices.set(SERVICE, {
+    accounts,
+    id: SERVICE,
+    kept: "on_machine",
+    name: NAME,
+    worker: WORKER,
+  });
 
 /** Connect, called from a console tab (or as `caller`), beside a worker that signs in by steps. */
 export const stepsWorld = (
-  given: { readonly caller?: string; readonly worker?: StandIn } = {}
+  given: {
+    readonly caller?: string;
+    readonly worker?: StandIn;
+    readonly accounts?: "one";
+  } = {}
 ): StepsWorld => {
+  const registered = registeredAs(given.accounts);
   const events: WideEvent[] = [];
   const logs: string[] = [];
   const worker = given.worker ?? standIn();

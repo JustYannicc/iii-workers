@@ -880,6 +880,12 @@ export type Service = typeof Service.Type;
  * always the registering worker's own (`<worker>::sign-in::step`, `::cancel`, `::forget`).
  */
 export const WorkerStepsAuth = Schema.Struct({
+  accounts: Schema.optionalKey(
+    Schema.Literals(["one", "several"]).annotate({
+      description:
+        "How many accounts the network keeps on this machine: one (connect then offers no other account while one is there, and refuses to start one) or several. Left out, several.",
+    })
+  ),
   kept: Schema.Literal("on_machine").annotate({
     description:
       "Where the session is kept: on the machine the worker runs on, never in connect.",
@@ -2580,11 +2586,19 @@ export const stepsList = defineFunction({
             status: AccountStatus,
           })
         ),
+        accounts_kept: Schema.Literals(["one", "several"]).annotate({
+          description:
+            "How many accounts the network keeps on this machine, as its worker registered it: with one, no other account is offered while one is there.",
+        }),
         id: ServiceId,
         name: Schema.String,
         reach: Schema.Literals(["running", "not_running", "unknown"]).annotate({
           description:
             "Whether its worker runs now and serves its steps (running: a sign-in can start), does not (not_running), or the engine could not say (unknown). Only running vouches for its accounts.",
+        }),
+        worker: Schema.String.annotate({
+          description:
+            "The worker that signs it in, never drawn: the page lists it once, as this row, and not again among every installed worker.",
         }),
       })
     ),
@@ -2662,17 +2676,11 @@ export const stepsCancel = defineFunction({
 export const stepsForget = defineFunction({
   callers: "app",
   description:
-    "Removes an account whose worker signs it in, once that worker has signed it out where it keeps it. While the worker does not answer, the account stays and why is said; anyway: true removes it here all the same. Removing one that is gone answers removed: true. For connect's own page.",
+    "Removes an account whose worker signs it in, once that worker has signed it out where it keeps it. While the worker does not answer or is not running, the account stays and why is said, since its login may still be on and nothing else would show it; Remove asks again. Removing one that is gone answers removed: true. For connect's own page.",
   error: UnknownService,
   id: "connect::steps::forget",
   input: Schema.Struct({
     account: AccountLabel,
-    anyway: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Remove it here even though its worker could not sign it out.",
-      })
-    ),
     service: ServiceId,
   }),
   internal: true,

@@ -18,6 +18,7 @@ import {
   accountKey,
   announce,
   findStepService,
+  heldUnanswered,
   saidOf,
   servingSteps,
   stepAccounts,
@@ -33,21 +34,45 @@ type Listed =
   (typeof stepsList.output.Type)["services"][number]["accounts"][number];
 type ListedAccount = { -readonly [K in keyof Listed]: Listed[K] };
 
-/** An account as connect keeps it, as the page lists it. */
-const listedOf = (record: StepAccount): ListedAccount => {
+/** Whether a worker serves its steps, as the page is told: an engine that did not say is unknown. */
+type Reach = "running" | "not_running" | "unknown";
+
+/**
+ * An account as connect keeps it, as the page lists it. One that needs the person while its worker
+ * cannot be asked says when it can be signed in again, not a sign-in it cannot start now; one kept
+ * because its sign-out went unanswered keeps saying so.
+ */
+const listedOf = (
+  record: StepAccount,
+  reach: Reach,
+  service: StepService
+): ListedAccount => {
   const shown: ListedAccount = {
     account: record.account,
     name: record.identity.name,
     status: record.status,
   };
+  if (
+    record.status === "needs_sign_in" &&
+    reach !== "running" &&
+    !heldUnanswered(record)
+  ) {
+    shown.reason = saidOf(
+      reach === "not_running"
+        ? "steps.sign-in-once-running"
+        : "steps.sign-in-once-checked",
+      service
+    ).text;
+    return shown;
+  }
   if (record.reason !== undefined) {
     shown.reason = fromSaying(record.reason).text;
   }
   return shown;
 };
 
-/** Whether a worker serves its steps, as the page is told: an engine that did not say is unknown. */
-const reachOf = (serves: boolean | undefined) => {
+/** The reach of a worker that serves (true), does not (false), or the engine did not say. */
+const reachOf = (serves: boolean | undefined): Reach => {
   if (serves === undefined) {
     return "unknown" as const;
   }
@@ -76,12 +101,15 @@ export const stepsListLive = implement(stepsList, () =>
             }
             // Its name and its accounts' reasons are said by its registered name.
             saidOf("steps.connected", service);
+            const reach = reachOf(serves);
             return [
               {
-                accounts: own.map(listedOf),
+                accounts: own.map((record) => listedOf(record, reach, service)),
+                accounts_kept: service.accounts ?? "several",
                 id: service.id,
                 name: service.name,
-                reach: reachOf(serves),
+                reach,
+                worker: service.worker,
               },
             ];
           })
@@ -140,7 +168,6 @@ export const stepsForgetLive = implement(stepsForget, (input) =>
     log.set({
       connect: {
         account: input.account,
-        anyway: input.anyway === true,
         service: input.service,
       },
     });
@@ -157,11 +184,11 @@ export const stepsForgetLive = implement(stepsForget, (input) =>
       // Gone already: nothing to sign out, whoever answers.
       return { removed: true };
     }
-    if (input.anyway !== true) {
-      const why = yield* whyNotSignedOut(service, input.account);
-      if (Option.isSome(why)) {
-        return { removed: false, why: why.value };
-      }
+    // Until its worker signs it out the account stays, since its login may still be on and nothing
+    // else would show it; Remove asks again.
+    const why = yield* whyNotSignedOut(service, input.account);
+    if (Option.isSome(why)) {
+      return { removed: false, why: why.value };
     }
     // A sign-in of that account in progress stops with it.
     if (held !== undefined && signingIn) {

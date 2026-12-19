@@ -84,8 +84,35 @@ test("a worker registers a service it signs in itself with its id, its name and 
   assert.equal(exit.value.service, SERVICE);
   // Connect keeps who registered it, whose steps it calls, and nothing else.
   assert.deepEqual(kept, [
-    { id: SERVICE, kept: "on_machine", name: "Chat", worker: WORKER },
+    {
+      accounts: "several",
+      id: SERVICE,
+      kept: "on_machine",
+      name: "Chat",
+      worker: WORKER,
+    },
   ]);
+});
+
+test("a worker says whether its network keeps one account or several, and nothing else there", async () => {
+  const one = await register(
+    JSON.stringify({ ...STEPS, auth: { ...STEPS.auth, accounts: "one" } })
+  );
+  assert.ok(Exit.isSuccess(one.exit), String(one.exit));
+  assert.deepEqual(one.kept, [
+    {
+      accounts: "one",
+      id: SERVICE,
+      kept: "on_machine",
+      name: "Chat",
+      worker: WORKER,
+    },
+  ]);
+  const other = await register(
+    JSON.stringify({ ...STEPS, auth: { ...STEPS.auth, accounts: "many" } })
+  );
+  assert.ok(Exit.isFailure(other.exit));
+  assert.deepEqual(other.kept, []);
 });
 
 test("a worker_steps description holding anything connect could hold or send is refused, not trimmed", async () => {
@@ -196,7 +223,7 @@ test("an id is one kind of sign-in: a service connect signs in and a worker's st
   assert.match(String(held.cause), /signed in by its own worker's steps/u);
 });
 
-test("removing an account waits for its worker to sign it out; anyway removes it here; removing again is a no-op", async () => {
+test("removing an account waits for its worker to sign it out, running or not; removing again is a no-op", async () => {
   const steps = stepsWorld();
   onTestFinished(steps.close);
   steps.worker.confirmed = true;
@@ -204,22 +231,15 @@ test("removing an account waits for its worker to sign it out; anyway removes it
     call(stepsStep, { page: PAGE, service: SERVICE })
   );
   assert.ok(Exit.isSuccess(done) && "done" in done.value);
-  const forget = async (anyway = false) =>
-    await steps.run(
-      call(
-        stepsForget,
-        anyway
-          ? { account: "main", anyway, service: SERVICE }
-          : { account: "main", service: SERVICE }
-      )
-    );
+  const forget = async () =>
+    await steps.run(call(stepsForget, { account: "main", service: SERVICE }));
   steps.worker.down = true;
   const notTold = await forget();
   assert.ok(Exit.isSuccess(notTold));
   assert.equal(notTold.value.removed, false);
   assert.equal(
     notTold.value.why,
-    "Chat did not answer, so it may still be signed in on this machine. Try again, or remove it here anyway."
+    "Chat did not answer the sign-out, so it may still be signed in on this machine. Try again."
   );
   assert.deepEqual(await accountsNow(steps), ["main"]);
   steps.worker.down = false;
@@ -234,7 +254,7 @@ test("removing an account waits for its worker to sign it out; anyway removes it
   const goneAndDown = await forget();
   assert.ok(Exit.isSuccess(goneAndDown) && goneAndDown.value.removed);
   steps.worker.down = false;
-  // Gone while its worker was away: removed here when the person says so.
+  // Its worker not running: the account stays until it signs it out, since its login may be on.
   const redo = await steps.run(
     call(stepsStep, { page: PAGE, service: SERVICE })
   );
@@ -242,9 +262,14 @@ test("removing an account waits for its worker to sign it out; anyway removes it
   steps.worker.running = false;
   const notRunning = await forget();
   assert.ok(Exit.isSuccess(notRunning) && !notRunning.value.removed);
-  const anyway = await forget(true);
-  assert.ok(Exit.isSuccess(anyway) && anyway.value.removed);
+  assert.equal(
+    notRunning.value.why,
+    "Chat is not running here, so the sign-out did not get an answer and it may still be signed in on this machine. Try again once it runs."
+  );
+  assert.deepEqual(await accountsNow(steps), ["main"]);
   steps.worker.running = true;
+  const back = await forget();
+  assert.ok(Exit.isSuccess(back) && back.value.removed);
   assert.deepEqual(await accountsNow(steps), []);
   assert.equal(steps.everything().includes(OWN_WORDS), false);
 });

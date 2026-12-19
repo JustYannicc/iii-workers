@@ -250,7 +250,7 @@ test("a QR code too large to scan is never drawn: the other way the step offers 
   const stopped = await step(steps, { page: PAGE, replace: true });
   assert.deepEqual(stopped, {
     refused: {
-      why: "Chat sent a QR code too large to scan here, so the sign-in stopped. Start again.",
+      why: "Chat showed a QR code this page cannot draw. Try again in a moment.",
     },
   });
   assert.equal(steps.worker.cancelled.length, 2);
@@ -376,4 +376,66 @@ test("a worker's words are plain unless they name an address or how the sign-in 
   ]) {
     assert.equal(plain(words, chat), true, words);
   }
+});
+
+test("a network that keeps one account starts no other while one is there: connected as whom, or that one is there", async () => {
+  const steps = stepsWorld({ accounts: "one" });
+  onTestFinished(steps.close);
+  await connected(steps);
+  const asked = steps.worker.asked.length;
+  const second = await step(steps, { page: PAGE });
+  assert.deepEqual(second, {
+    refused: {
+      why: `Chat is already connected as ${IDENTITY.name}. To use a different account, remove this one first, then connect again.`,
+    },
+  });
+  await needsSignIn(steps, "main");
+  const whileDead = await step(steps, { page: PAGE });
+  assert.deepEqual(whileDead, {
+    refused: {
+      why: "Chat keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.",
+    },
+  });
+  assert.equal(steps.worker.asked.length, asked);
+  assert.deepEqual(await accountsNow(steps), ["main"]);
+  const row = await rowNow(steps);
+  assert.equal(row?.accounts_kept, "one");
+  assert.equal(row?.worker, WORKER);
+});
+
+test("while its worker cannot be asked, an account that needs the person says when it can be signed in again; one kept for an unanswered sign-out keeps saying so", async () => {
+  const steps = opened();
+  await connected(steps);
+  await needsSignIn(steps, "main");
+  steps.worker.running = false;
+  const notRunning = await rowNow(steps);
+  assert.equal(notRunning?.reach, "not_running");
+  assert.equal(
+    notRunning?.accounts[0]?.reason,
+    "Sign in again once Chat is running."
+  );
+  steps.worker.running = true;
+  steps.worker.listsDown = true;
+  const unknown = await rowNow(steps);
+  assert.equal(unknown?.reach, "unknown");
+  assert.equal(
+    unknown?.accounts[0]?.reason,
+    "Sign in again once Chat can be checked."
+  );
+  steps.worker.listsDown = false;
+  const held = await steps.run(
+    stepAccounts.modify(accountKey(SERVICE, "main"), (record) =>
+      Option.some({
+        ...record,
+        reason: sayingOf(saidOf("steps.sign-out-unanswered", CHAT)),
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(held), String(held));
+  steps.worker.running = false;
+  const kept = await rowNow(steps);
+  assert.equal(
+    kept?.accounts[0]?.reason,
+    "Chat did not answer, so this sign-in may still be on. Remove it."
+  );
 });

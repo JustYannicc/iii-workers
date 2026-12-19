@@ -5,7 +5,7 @@ export const stepsPhrases = {
   "steps.description-only":
     "a service whose worker signs it in step by step is described by its id, its name and its auth alone: no API, address, identity, site, suite, delivery or inputs",
   "steps.auth-only":
-    "a worker_steps sign-in's auth holds type and kept, and nothing else",
+    "a worker_steps sign-in's auth holds type, kept and accounts, and nothing else",
   "steps.no-worker": "the engine named no worker for this registration",
   "steps.worker-named":
     "{{service}} may be signed in by its own steps only from the worker named for it, or the one whoever runs the engine pins for it",
@@ -26,10 +26,13 @@ export const stepsPhrases = {
   "steps.tab-gone":
     "The sign-in page did not open in iii's browser. Start again.",
   "steps.forget-not-answering":
-    "{{service}} did not answer, so it may still be signed in on this machine. Try again, or remove it here anyway.",
+    "{{service}} did not answer the sign-out, so it may still be signed in on this machine. Try again.",
   "steps.forget-not-running":
-    "{{service}} is not running here, so it may still be signed in on this machine. Try again once it runs, or remove it here anyway.",
+    "{{service}} is not running here, so the sign-out did not get an answer and it may still be signed in on this machine. Try again once it runs.",
   "steps.connected": "{{service}} is connected.",
+  "steps.sign-in-once-running": "Sign in again once {{service}} is running.",
+  "steps.sign-in-once-checked":
+    "Sign in again once {{service}} can be checked.",
   "steps.already-connected":
     "{{service}} signed in as someone already connected here under another account. Nothing was added, and that sign-in was signed out again.",
   "steps.already-connected-unanswered":
@@ -42,10 +45,12 @@ export const stepsPhrases = {
     "{{service}} signed in as someone other than this account, and did not answer when asked to sign that out, so it may still be on. Remove it, then sign it in again as the same person.",
   "steps.still-connected":
     "{{service}} is already connected. To use a different account, remove this one first, then connect again.",
+  "steps.one-account-there":
+    "{{service}} keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.",
   "steps.use-another-account":
     "To use a different account, remove this one first, then connect again.",
   "steps.qr-too-large":
-    "{{service}} sent a QR code too large to scan here, so the sign-in stopped. Start again.",
+    "{{service}} showed a QR code this page cannot draw. Try again in a moment.",
   "steps.field.phone": "Phone number",
   "steps.field.password": "Password",
   "steps.field.code": "Code",

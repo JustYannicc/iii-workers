@@ -16,6 +16,8 @@ import type { PhraseId, Said } from "./said.ts";
 import { workerSteps } from "./worker-steps.ts";
 
 const StepServiceRecord = Schema.Struct({
+  /** How many accounts the network keeps; a record written before it reads as several. */
+  accounts: Schema.optionalKey(Schema.Literals(["one", "several"])),
   id: Schema.String,
   kept: Schema.Literal("on_machine"),
   name: Schema.String,

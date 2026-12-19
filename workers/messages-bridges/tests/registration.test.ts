@@ -122,7 +122,7 @@ test("a connect from before worker_steps refuses the description: said once, ask
   const { attempts, forgotten, lines } = await run("older", 20);
   assert.equal(attempts.length, 3);
   assert.deepEqual(JSON.parse(attempts[0] ?? "{}"), {
-    auth: { kept: "on_machine", type: "worker_steps" },
+    auth: { accounts: "one", kept: "on_machine", type: "worker_steps" },
     id: "messages-bridges-whatsapp",
     name: "WhatsApp",
   });

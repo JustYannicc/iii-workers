@@ -5,7 +5,10 @@
 // draws them: a QR code or a code to show, a few fields to ask, done, or refused. The worker
 // implements `workerSteps(<its name>)` and starts each handler with `yield* fromConnect`. Connect
 // keeps the account's name, identity and state, and no secret; what a person types in an asked
-// field goes into one `step` call and nowhere else.
+// field goes into one `step` call and nowhere else. A worker registers its service with
+// `auth: { type: "worker_steps", kept: "on_machine", accounts? }`: `accounts: "one"` for a network
+// that keeps one login on the machine (connect then starts no other while one is there), else
+// "several", which leaving it out means.
 import { Effect } from "effect";
 import * as Schema from "effect/Schema";
 import { CurrentInvocation } from "iii-effect";
@@ -155,7 +158,7 @@ export const workerSteps = (worker: string) => ({
   }),
   forget: defineFunction({
     description:
-      "Signs an account out where it is kept, for connect alone: as the person removes it, or when connect refuses who a finished sign-in was. It ends only that name's login, never one another name also keeps, and a worker never leaves a login that no name keeps. A sign-out that got no answer is not a sign-out: connect keeps the account, saying the sign-in may still be on, until this answers or the person removes it anyway.",
+      "Signs an account out where it is kept, for connect alone: as the person removes it, or when connect refuses who a finished sign-in was. It ends only that name's login, never one another name also keeps, and a worker never leaves a login that no name keeps. A sign-out that got no answer is not a sign-out: connect keeps the account, saying the sign-in may still be on, until this answers.",
     error: Schema.Union([NotConnect, StepUnavailable]),
     id: `${worker}::sign-in::forget`,
     input: Schema.Struct({ account: AccountLabel, service: RowService }),

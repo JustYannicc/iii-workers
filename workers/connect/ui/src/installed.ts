@@ -30,11 +30,19 @@ const sayNeed = (need: Declared["needs"][number]): string => {
     : "A key set on the machine it runs on";
 };
 
-/** Every installed worker that needs something, by name, and the count of those that need nothing. */
-export const installedOf = (workers: readonly Declared[]): Installed => ({
+/**
+ * Every installed worker that needs something, by name, and the count of those that need nothing.
+ * A worker whose service has a row above (`shown`) is that row, and is not listed again.
+ */
+export const installedOf = (
+  workers: readonly Declared[],
+  shown: ReadonlySet<string> = new Set()
+): Installed => ({
   needing: workers
     .flatMap(({ needs, worker }) =>
-      needs.length === 0 ? [] : [{ needs: needs.map(sayNeed), worker }]
+      needs.length === 0 || shown.has(worker)
+        ? []
+        : [{ needs: needs.map(sayNeed), worker }]
     )
     .toSorted((a, b) => a.worker.localeCompare(b.worker)),
   nothing: workers.filter(({ needs }) => needs.length === 0).length,
