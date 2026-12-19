@@ -1,0 +1,231 @@
+import { Clock, Effect, Option, Semaphore } from "effect";
+import { SqlClient } from "effect/sql";
+import { CurrentInvocation } from "iii-effect";
+import { fenced } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
+import { privateSql } from "iii-effect-adapters/private-sql";
+import { bucketTime, quarter } from "ledger/contracts";
+import type { Turn } from "ledger/contracts";
+import { day, ingestion, initialize, retentionTime } from "ledger/ingest";
+
+import type { AnswerUsage } from "./answer.ts";
+import type { DirectoryEvidence } from "./contributions.ts";
+import { coverage } from "./usage-coverage.ts";
+import {
+  completed,
+  InvalidAttempt,
+  provisional,
+  readPending,
+} from "./usage-turn.ts";
+import type { Admission, PendingRow } from "./usage-turn.ts";
+
+const invalid = Effect.fail(new InvalidAttempt());
+const retention = 30 * day;
+
+// Ledger tables belong to one pool. Recover only once per generation, even
+// if two processes try to open with the same token.
+const recover = (token: Generation) =>
+  Effect.gen(function* recoverUsage() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* initialize;
+    yield* sql`CREATE TABLE IF NOT EXISTS gateway_usage_writer (
+      singleton boolean PRIMARY KEY CHECK (singleton), pool text NOT NULL, generation bigint NOT NULL)`;
+    const claimed =
+      yield* sql`INSERT INTO gateway_usage_writer VALUES (true, ${token.pool}, ${token.generation})
+      ON CONFLICT (singleton) DO UPDATE SET generation=excluded.generation
+      WHERE gateway_usage_writer.pool=excluded.pool AND gateway_usage_writer.generation < excluded.generation
+      RETURNING singleton`;
+    if (claimed.length !== 1) {
+      return yield* invalid;
+    }
+    yield* sql`CREATE TABLE IF NOT EXISTS gateway_outbox (
+      delivery uuid PRIMARY KEY, bucket bigint NOT NULL, turn jsonb NOT NULL,
+      ready boolean NOT NULL DEFAULT false)`;
+    yield* sql`CREATE INDEX IF NOT EXISTS gateway_pending ON gateway_outbox(bucket,ready)`;
+    yield* sql`UPDATE gateway_outbox SET ready=true WHERE NOT ready`;
+    // The replacement clock can lag its predecessor. Do not reconstruct
+    // contributor evidence from inherited deliveries or Ledger rows.
+    const [prior] = yield* sql<{ latest: number }>`SELECT greatest(0,
+      (SELECT max(bucket) FROM gateway_outbox),
+      (SELECT max(bucket) FROM ledger_attempts),
+      (SELECT max(bucket) FROM ledger_intervals))::float8 AS latest`;
+    if (
+      !prior ||
+      prior.latest % quarter !== 0 ||
+      !Number.isSafeInteger(prior.latest + quarter)
+    ) {
+      return yield* invalid;
+    }
+    return Math.max(prior.latest, bucketTime(yield* retentionTime)) + quarter;
+  });
+
+export const openOutbox = (generation: Generation) =>
+  Effect.gen(function* openUsageWriter() {
+    const token = { ...generation };
+    const sql = yield* SqlClient.SqlClient;
+    const serial = Semaphore.makeUnsafe(1);
+    // Route hooks must join the original client's transaction. Maintenance
+    // must own the commit so its callbacks finish before the next pass.
+    const run = <A, E>(
+      hook: boolean,
+      body: Effect.Effect<A, E, SqlClient.SqlClient>
+    ) =>
+      Effect.gen(function* guardWriter() {
+        if (
+          sql.driver !== "pg" ||
+          (yield* CurrentInvocation) !== undefined ||
+          (yield* SqlClient.SqlClient) !== sql ||
+          Option.isSome(yield* Effect.serviceOption(sql.transactionService)) !==
+            hook
+        ) {
+          return yield* invalid;
+        }
+        const transaction = fenced(token, body);
+        return yield* hook ? transaction : serial.withPermits(1)(transaction);
+      }).pipe(privateSql);
+
+    const history = coverage(yield* run(false, recover(token)));
+    const { record, seal } = ingestion(history.observe);
+    const lock = (bucket: number) =>
+      sql`SELECT pg_advisory_xact_lock(173046, ${bucket / quarter}::integer)`;
+
+    const begin = (
+      ticket: Admission,
+      team: string,
+      caller: string,
+      waitMs: number,
+      evidence?: DirectoryEvidence
+    ) =>
+      run(
+        true,
+        Effect.gen(function* admit() {
+          const bucket = bucketTime(yield* history.time);
+          yield* lock(bucket);
+          const closed =
+            yield* sql`SELECT 1 FROM ledger_intervals WHERE bucket=${bucket}`;
+          if (
+            closed.length ||
+            bucket !== bucketTime(yield* history.time) ||
+            bucket !== bucketTime(yield* Clock.currentTimeMillis)
+          ) {
+            return yield* invalid;
+          }
+          const delivery = yield* provisional(ticket, team, bucket, waitMs);
+          const confirm = history.reserve(delivery, caller, evidence);
+          yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn)
+          VALUES (${delivery.deliveryId},${bucket},${JSON.stringify(delivery.turn)}::jsonb)`;
+          yield* sql.afterCommit(confirm);
+        })
+      );
+
+    const finish = (
+      id: string,
+      status: Turn["status"],
+      answer?: AnswerUsage,
+      stage: "terminal" | "reselecting" | "retried" = "terminal"
+    ) =>
+      run(
+        true,
+        Effect.gen(function* settle() {
+          const [row] =
+            yield* sql<PendingRow>`SELECT delivery,bucket::float8,turn FROM gateway_outbox
+        WHERE delivery=${id} AND NOT ready FOR UPDATE`;
+          if (!row) {
+            return yield* invalid;
+          }
+          const delivery = yield* completed(
+            yield* readPending(row),
+            status,
+            stage !== "retried",
+            answer
+          );
+          yield* sql`UPDATE gateway_outbox SET ready=${stage !== "reselecting"},turn=${JSON.stringify(delivery.turn)}::jsonb
+        WHERE delivery=${id}`;
+        })
+      );
+
+    let expired: boolean | undefined = false;
+    const flush = run(
+      false,
+      Effect.gen(function* flushUsage() {
+        const now = yield* history.time;
+        const cutoff = bucketTime(
+          Math.min(now, yield* Clock.currentTimeMillis)
+        );
+        const removed = yield* sql<{ bucket: number }>`WITH removed AS (
+        DELETE FROM gateway_outbox WHERE bucket < ${now - retention} RETURNING bucket
+      ) SELECT DISTINCT bucket::float8 FROM removed`;
+        for (const { bucket } of removed) {
+          history.lose(bucket);
+        }
+        if (removed.length && expired !== true) {
+          // On an uncertain commit, withhold a fresh negative health sample.
+          expired = undefined;
+          yield* sql.afterCommit(
+            Effect.sync(() => {
+              expired = true;
+            })
+          );
+        }
+        const batch =
+          yield* sql<PendingRow>`SELECT delivery,bucket::float8,turn FROM gateway_outbox
+        WHERE ready AND bucket <= ${cutoff} ORDER BY bucket,delivery LIMIT 64 FOR UPDATE`;
+        for (const row of batch) {
+          yield* record(yield* readPending(row));
+          yield* sql`DELETE FROM gateway_outbox WHERE delivery=${row.delivery}`;
+        }
+        return batch.length;
+      })
+    );
+
+    const certify = run(
+      false,
+      Effect.gen(function* closeUsage() {
+        const bucket = history.next;
+        if (bucket >= bucketTime(yield* Clock.currentTimeMillis)) {
+          yield* history.time;
+          return false;
+        }
+        yield* lock(bucket);
+        const pending =
+          yield* sql`SELECT 1 FROM gateway_outbox WHERE bucket=${bucket} LIMIT 1`;
+        const now = yield* history.time;
+        if (pending.length || bucket >= bucketTime(now)) {
+          return false;
+        }
+        const candidate = history.candidate();
+        if (candidate && bucket >= now - retention) {
+          // Compare identities as well as counts. A stray attempt cannot
+          // substitute for a missing admission. Recheck under Ledger's locks.
+          const { deliveries, certificate } = candidate;
+          const matches = sql<{
+            ok: boolean;
+          }>`SELECT count(*)=${deliveries.length}::bigint
+          AND count(*) FILTER (WHERE delivery IN (
+            SELECT jsonb_array_elements_text(${JSON.stringify(deliveries)}::jsonb)::uuid
+          ))=${deliveries.length}::bigint AS ok FROM ledger_attempts WHERE bucket=${bucket}`;
+          if ((yield* matches)[0]?.ok === true) {
+            yield* seal(certificate);
+            if ((yield* matches)[0]?.ok !== true) {
+              return yield* invalid;
+            }
+          }
+        }
+        yield* sql.afterCommit(
+          Effect.sync(() => {
+            history.advance();
+          })
+        );
+        return true;
+      })
+    );
+
+    const expiredPending = run(
+      false,
+      Effect.sync(() => expired)
+    ).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catch(() => Effect.succeed(undefined))
+    );
+    return { begin, finish, flush, certify, expiredPending };
+  }).pipe(privateSql);

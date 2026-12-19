@@ -1,0 +1,21 @@
+# Gateway usage outbox
+
+`openOutbox(generation)` is an opt-in component for a single Gateway pool. It starts no listener or background job. Use a private PostgreSQL client outside an iii invocation. Give it a trusted schema dedicated to the pool, with full visibility of the outbox and Ledger tables, the default read committed isolation level and a working generation lease. Reserve this writer as the only producer of attempts and interval certificates.
+
+Open once after acquiring the generation, before accepting requests. Opening, flushing and certifying own their transactions. A second open or another pool cannot claim the writer. If the opening commit is uncertain, stop and acquire a new generation. Keep the writer row, lease, queue and Ledger tables together across restarts.
+
+## Recording attempts
+
+Use the original client and the router's generation checks through the enclosing commit. Let any hook failure abort the transaction. Never include a provider call in it.
+
+- In the admission transaction call `begin(ticket, team, caller, waitMs, evidence)`. Use a fresh delivery UUID per attempt and the resolved provider and model. Take the team, opaque owner ID and paired directory revision and history from the same fresh verification. Omit evidence if unavailable. The writer cannot verify the origin of those values.
+- In the settlement transaction call `finish(id, status, usage, stage)`. The default stage is terminal. A rejected attempt awaiting reselection stays pending with `reselecting`. Mark it `retried` when admitting its successor or terminal if reselection ends. A replacement makes unfinished rows ready with their last committed outcome. An untouched placeholder counts as interrupted with unknown usage.
+- The outbox keeps the delivery ID and bounded turn, including timing buckets. Account identifiers, caller IDs and directory evidence stay out of the usage tables. The writer keeps contributor witnesses in memory until it observes the end of the quarter. It keeps delivery UUIDs until it advances past that quarter.
+
+## Delivery and coverage
+
+Run `flush` regularly. It delivers up to 64 ready rows per transaction. Ledger deduplicates identical deliveries and refuses conflicting ones. The database clock controls the 30-day retention cutoff. After a committed flush, `expiredPending` supplies the generation's expiry reading. An unknown outcome or lost lease withholds the reading.
+
+Run `certify` after flushing. A true return means the cursor advanced one quarter, including when it left a gap. A false return means it is waiting for both clocks or outstanding rows. Start coverage after the opening quarter and any later inherited data. A fully observed idle quarter can be sealed. A rollback, unconfirmed admission, expired delivery or mismatch with Ledger leaves a gap. Missing or inconsistent directory evidence withholds contributor groups. An interval certificate alone establishes neither authorization nor provider billing.
+
+For the PostgreSQL check, run `node tests/live-usage.ts` from the Gateway folder with `OUTBOX_TEST_PORT` and `OUTBOX_TEST_PASSWORD` set for an empty disposable database on a random loopback port. The check uses the postgres database and role and leaves its tables there. Discard the database afterwards.
