@@ -85,25 +85,46 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
     "pick-pending-landing-forged-open",
     "pick-pending-landing-forged-sha",
     "pick-invalidated-last-queue",
+    "pick-expired-landing",
   ].includes(process.env.FAKE_GH_MODE)
 ) {
   if (joined.includes("graphql")) {
     success(process.env.FAKE_PULLS);
   } else if (joined.includes("collaborators/owner/permission")) {
-    success("admin");
+    if (process.env.FAKE_GH_MODE === "pick-unknown-permission") {
+      unavailable();
+    } else {
+      success("admin");
+    }
   } else if (joined.includes("actions/workflows/land.yml/runs?")) {
-    success(JSON.stringify({
+    const pendingRun = {
       id: 76,
       conclusion: "failure",
+      createdAt: process.env.FAKE_RUN_CREATED_AT,
       event: "schedule",
       path: ".github/workflows/land.yml",
       headBranch: "main",
       headRepository: "owner/repo",
       repository: "owner/repo",
       checkSuiteId: 770,
-      runStartedAt: process.env.FAKE_COMMENT_TIME,
-      updatedAt: process.env.FAKE_COMMENT_TIME,
-    }) + "\n");
+      runStartedAt: process.env.FAKE_RUN_CREATED_AT,
+      updatedAt: process.env.FAKE_RUN_CREATED_AT,
+    };
+    const earlierRun = {
+      ...pendingRun,
+      checkSuiteId: 769,
+      createdAt: process.env.FAKE_PRE_QUEUE_RUN_CREATED_AT,
+      id: 75,
+      runStartedAt: process.env.FAKE_PRE_QUEUE_RUN_CREATED_AT,
+      updatedAt: process.env.FAKE_PRE_QUEUE_RUN_CREATED_AT,
+    };
+    success(
+      (process.env.FAKE_GH_MODE === "pick-expired-landing"
+        ? [earlierRun, pendingRun]
+            .map((run) => JSON.stringify(run))
+            .join("\n")
+        : JSON.stringify(pendingRun)) + "\n"
+    );
   } else if (joined.includes("check-suites/770/check-runs")) {
     success(JSON.stringify({
       id: 780,
@@ -112,11 +133,13 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
       conclusion: "failure",
       startedAt: process.env.FAKE_COMMENT_TIME,
       completedAt: process.env.FAKE_COMMENT_TIME,
-      annotationsCount: 1,
+      annotationsCount: ["pick-invalidated-last-queue", "pick-expired-landing"].includes(process.env.FAKE_GH_MODE) ? 2 : 1,
     }) + "\n");
   } else if (joined.includes("check-runs/780/annotations")) {
     const annotations =
-      process.env.FAKE_GH_MODE === "pick-invalidated-last-queue"
+      ["pick-invalidated-last-queue", "pick-expired-landing"].includes(
+        process.env.FAKE_GH_MODE
+      )
         ? [
             JSON.stringify({
               title: "Lander verdict",
@@ -150,6 +173,8 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
   process.env.FAKE_GH_MODE === "pick-batch" ||
   process.env.FAKE_GH_MODE === "pick-paginated" ||
   process.env.FAKE_GH_MODE === "pick-empty-history" ||
+  process.env.FAKE_GH_MODE === "pick-empty-stale-history" ||
+  process.env.FAKE_GH_MODE === "pick-unknown-permission" ||
   process.env.FAKE_GH_MODE === "pick-queued" ||
   process.env.FAKE_GH_MODE === "pick-many-checks" ||
   process.env.FAKE_GH_MODE === "pick-history"
@@ -168,11 +193,52 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
             : process.env.FAKE_PULLS;
     success(page);
   } else if (joined.includes("collaborators/owner/permission")) {
-    success("admin");
+    if (process.env.FAKE_GH_MODE === "pick-unknown-permission") {
+      unavailable();
+    } else {
+      success("admin");
+    }
   } else if (joined.includes("actions/workflows/land.yml/runs?")) {
     success(process.env.FAKE_RUNS);
   } else if (joined.includes("check-suites/")) {
-    success(process.env.FAKE_CHECK_RUNS);
+    if (process.env.FAKE_GH_MODE === "pick-history") {
+      const suiteId = Number(joined.match(/check-suites\/(\d+)/u)?.[1]);
+      const first = suiteId * 10;
+      const annotated = suiteId === 4000;
+      success(
+        [
+          JSON.stringify({
+            id: first + 1,
+            name: "pick",
+            status: "completed",
+            conclusion: "cancelled",
+            startedAt: process.env.FAKE_COMMENT_TIME,
+            completedAt: process.env.FAKE_COMMENT_TIME,
+            annotationsCount: 0,
+          }),
+          JSON.stringify({
+            id: first + 2,
+            name: "finish",
+            status: "completed",
+            conclusion: "cancelled",
+            startedAt: process.env.FAKE_COMMENT_TIME,
+            completedAt: process.env.FAKE_COMMENT_TIME,
+            annotationsCount: annotated ? 101 : 0,
+          }),
+        ].join("\n")
+      );
+    } else {
+      success(process.env.FAKE_CHECK_RUNS);
+    }
+  } else if (
+    process.env.FAKE_GH_MODE === "pick-history" &&
+    joined.includes("/check-runs/40002/annotations?")
+  ) {
+    const annotation = JSON.stringify({
+      title: "Lander verdict",
+      message: "#99 at " + process.env.FAKE_HEAD + ": a prior verdict",
+    });
+    success(annotation + "\n", !args.some((argument) => argument.includes("page=2")));
   } else if (joined.includes("/commits/" + process.env.FAKE_HEAD + "/check-runs?")) {
     const checkRuns = process.env.FAKE_COMMIT_CHECK_RUNS.split("\n");
     const page = args.some((argument) => argument.includes("page=2")) ? 2 : 1;
@@ -343,9 +409,12 @@ type Scenario =
   | "pick-batch"
   | "pick-paginated"
   | "pick-empty-history"
+  | "pick-empty-stale-history"
+  | "pick-unknown-permission"
   | "pick-queued"
   | "pick-many-checks"
   | "pick-invalidated-last-queue"
+  | "pick-expired-landing"
   | "pick-history"
   | "pick-no-prs"
   | "pick-duplicate"
@@ -367,6 +436,8 @@ const hasQueuedComment = (mode: Scenario, index: number): boolean =>
   mode === "pick-queued" ||
   mode === "pick-many-checks" ||
   mode === "pick-history" ||
+  (mode === "pick-expired-landing" && index === 0) ||
+  (mode === "pick-unknown-permission" && index === 0) ||
   (mode === "pick-invalidated-last-queue" && index === 0);
 
 const pullResponse = (mode: Scenario, now: string, pageNumber = 0): string => {
@@ -405,9 +476,19 @@ const pullResponse = (mode: Scenario, now: string, pageNumber = 0): string => {
                       author: { login: "owner" },
                       authorAssociation: "OWNER",
                       body: `Queued to land at ${HEAD}.`,
-                      createdAt: now,
+                      createdAt:
+                        mode === "pick-expired-landing"
+                          ? new Date(
+                              Date.parse(now) - 12 * 3600 * 1000
+                            ).toISOString()
+                          : now,
                       databaseId: start + index + 1,
-                      updatedAt: now,
+                      updatedAt:
+                        mode === "pick-expired-landing"
+                          ? new Date(
+                              Date.parse(now) - 12 * 3600 * 1000
+                            ).toISOString()
+                          : now,
                     },
                   ]
                 : [],
@@ -442,11 +523,16 @@ const eventFor = (mode: Scenario): string => {
 };
 
 const runsFor = (mode: Scenario, runs: string, pendingRun: string): string => {
-  if (mode === "pick-history" || mode === "pick-empty-history") {
+  if (
+    mode === "pick-history" ||
+    mode === "pick-empty-history" ||
+    mode === "pick-empty-stale-history"
+  ) {
     return runs;
   }
   return mode.startsWith("pick-pending-landing") ||
-    mode === "pick-invalidated-last-queue"
+    mode === "pick-invalidated-last-queue" ||
+    mode === "pick-expired-landing"
     ? pendingRun
     : "";
 };
@@ -457,7 +543,8 @@ const checkRunsFor = (
   checkRuns: string
 ): string =>
   mode.startsWith("pick-pending-landing") ||
-  mode === "pick-invalidated-last-queue"
+  mode === "pick-invalidated-last-queue" ||
+  mode === "pick-expired-landing"
     ? pendingCheckRun
     : checkRuns;
 
@@ -495,40 +582,57 @@ const runLander = async (
   const gitLog = path.join(directory, "git-log");
   const eventPath = path.join(directory, "event.json");
   const now = new Date().toISOString();
+  const oldRunTime = new Date(Date.now() - 8 * 3600 * 1000).toISOString();
+  const commentTime =
+    mode === "pick-expired-landing"
+      ? new Date(Date.now() - 12 * 3600 * 1000).toISOString()
+      : now;
+  const pendingRunTime = mode === "pick-expired-landing" ? oldRunTime : now;
+  const preQueueRunTime = new Date(
+    Date.parse(commentTime) - 3600 * 1000
+  ).toISOString();
+  const historyRunTime = mode === "pick-empty-stale-history" ? oldRunTime : now;
   const runs = Array.from({ length: 30 }, (_, index) =>
     JSON.stringify({
       checkSuiteId: 4000 + index,
-      conclusion: "cancelled",
+      conclusion: mode === "pick-history" ? "failure" : "cancelled",
+      createdAt: historyRunTime,
       event: "workflow_run",
       headBranch: "main",
       headRepository: "owner/repo",
       id: 3000 - index,
       path: ".github/workflows/land.yml",
       repository: "owner/repo",
-      runStartedAt: now,
-      updatedAt: now,
+      runStartedAt: historyRunTime,
+      updatedAt: historyRunTime,
     })
   ).join("\n");
   const pendingRun = JSON.stringify({
     checkSuiteId: 770,
     conclusion: "failure",
+    createdAt: pendingRunTime,
     event: "schedule",
     headBranch: "main",
     headRepository: "owner/repo",
     id: 76,
     path: ".github/workflows/land.yml",
     repository: "owner/repo",
-    runStartedAt: now,
-    updatedAt: now,
+    runStartedAt: pendingRunTime,
+    updatedAt: pendingRunTime,
   });
   const pendingCheckRun = JSON.stringify({
     id: 780,
     name: "finish",
     status: "completed",
     conclusion: "failure",
-    startedAt: now,
-    completedAt: now,
-    annotationsCount: mode === "pick-invalidated-last-queue" ? 2 : 1,
+    startedAt: pendingRunTime,
+    completedAt: pendingRunTime,
+    annotationsCount: [
+      "pick-invalidated-last-queue",
+      "pick-expired-landing",
+    ].includes(mode)
+      ? 2
+      : 1,
   });
   const checkRuns = [
     JSON.stringify({
@@ -589,7 +693,9 @@ const runLander = async (
     ...process.env,
     PATH: bin + path.delimiter + (process.env.PATH ?? ""),
     FAKE_BASE: BASE,
-    FAKE_COMMENT_TIME: now,
+    FAKE_COMMENT_TIME: commentTime,
+    FAKE_RUN_CREATED_AT: pendingRunTime,
+    FAKE_PRE_QUEUE_RUN_CREATED_AT: preQueueRunTime,
     FAKE_GH_LOG: ghLog,
     FAKE_GH_MODE: mode,
     FAKE_LANDING_NOTE: PENDING_LANDING_NOTE,
@@ -687,12 +793,27 @@ const scenarioSetups: readonly ScenarioSetup[] = [
   { name: "pick-batch", step: "pick", mode: "pick-batch" },
   { name: "pick-paginated", step: "pick", mode: "pick-paginated" },
   { name: "pick-empty-history", step: "pick", mode: "pick-empty-history" },
+  {
+    name: "pick-empty-stale-history",
+    step: "pick",
+    mode: "pick-empty-stale-history",
+  },
+  {
+    name: "pick-unknown-permission",
+    step: "pick",
+    mode: "pick-unknown-permission",
+  },
   { name: "pick-queued", step: "pick", mode: "pick-queued" },
   { name: "pick-many-checks", step: "pick", mode: "pick-many-checks" },
   {
     name: "pick-invalidated-last-queue",
     step: "pick",
     mode: "pick-invalidated-last-queue",
+  },
+  {
+    name: "pick-expired-landing",
+    step: "pick",
+    mode: "pick-expired-landing",
   },
   { name: "pick-history", step: "pick", mode: "pick-history" },
   { name: "pick-no-prs", step: "pick", mode: "pick-no-prs" },
@@ -834,6 +955,14 @@ test("pick reads labelled pull requests and comments in one GraphQL call", () =>
     ),
     true
   );
+  assert.match(
+    run.stdout,
+    /lander requests step=pick rest_calls=1 graphql_calls=1 git_fetch=0 git_push=1/u
+  );
+  assert.match(
+    readFileSync(path.join(directory, "summary"), "utf-8"),
+    /lander requests step=pick rest_calls=1 graphql_calls=1 git_fetch=0 git_push=1/u
+  );
 });
 
 test("pick follows GraphQL cursors and stops when the old-window boundary is reached", () => {
@@ -883,6 +1012,54 @@ test("an unapproved queue scans recent runs once to retry deferred landing comme
   );
 });
 
+test("an empty pick limits its REST reads to the landing retry window", () => {
+  const { directory, run } = scenario("pick-empty-stale-history");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Nothing is queued/u);
+  assert.match(
+    run.stdout,
+    /lander landing retry cutoff=.* older notes=not retried/u
+  );
+  assert.match(
+    run.stdout,
+    /lander requests step=pick rest_calls=1 graphql_calls=1 git_fetch=0 git_push=1/u
+  );
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.match(
+    summary,
+    /lander landing retry cutoff=.* older notes=not retried/u
+  );
+  assert.match(
+    summary,
+    /lander requests step=pick rest_calls=1 graphql_calls=1 git_fetch=0 git_push=1/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  assert.equal(calls.length, 2);
+  assert.equal(
+    calls.some((args) =>
+      args.some((argument) => argument.includes("check-suites/"))
+    ),
+    false
+  );
+});
+
+test("an unknown permission cannot supply a candidate queue cutoff", () => {
+  const { directory, run } = scenario("pick-unknown-permission");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /No queue entry is confirmed\./u);
+  assert.match(
+    run.stdout,
+    /lander requests step=pick rest_calls=2 graphql_calls=1 git_fetch=0 git_push=1/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /collaborators\/owner\/permission/u);
+  assert.match(calls, /actions\/workflows\/land\.yml\/runs\?/u);
+  assert.doesNotMatch(calls, /check-suites\/|\/commits\//u);
+});
+
 test("a queued duplicate workflow_run skips the queue scan after one cheap API read", () => {
   const { directory, run } = scenario("pick-duplicate");
   assert.equal(run.status, 0, run.stderr);
@@ -907,6 +1084,25 @@ test("pick retries a landing comment left by an earlier rate-limited finish", ()
   assert.match(calls, /check-runs\/780\/annotations/u);
   assert.match(calls, /git\/commits\/c{40}/u);
   assert.match(calls, /issues\/7\/comments.*body=Landed as c{40}/u);
+});
+
+test("a candidate-window landing note outside the retry bound is reported and not retried", () => {
+  const { directory, run } = scenario("pick-expired-landing");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /lander landing note pull_request=7 sha=c{40} status=not retried/u
+  );
+  assert.match(run.stdout, /::notice title=Lander landing note not retried::/u);
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.match(
+    summary,
+    /lander landing note pull_request=7 sha=c{40} status=not retried/u
+  );
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.match(calls, /check-runs\/780\/annotations/u);
+  assert.doesNotMatch(calls, /check-suites\/769\/check-runs/u);
+  assert.doesNotMatch(calls, /state,mergeCommit|body=Landed as/u);
 });
 
 test("pick skips a forged landing note for a pull request that is still open", () => {
@@ -1049,7 +1245,7 @@ test("pick retries pending landing notes when earlier annotations cancel its las
   );
 });
 
-test("a ten pull request pick with thirty cancelled runs uses eighty three API reads", () => {
+test("a ten pull request pick with thirty failed runs counts candidate reads and annotation pages", () => {
   const { directory, run } = scenario("pick-history");
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /No queued pull request is ready yet/u);
@@ -1057,7 +1253,7 @@ test("a ten pull request pick with thirty cancelled runs uses eighty three API r
     .trim()
     .split("\n")
     .map(parseArguments);
-  assert.equal(calls.length, 83);
+  assert.equal(calls.length, 85);
   assert.equal(calls.filter((args) => args.includes("graphql")).length, 1);
   assert.equal(
     calls.filter((args) => args.some((arg) => arg.includes("check-suites/")))
@@ -1065,10 +1261,23 @@ test("a ten pull request pick with thirty cancelled runs uses eighty three API r
     30
   );
   assert.equal(
-    calls.some((args) =>
-      args.some((arg) => arg.endsWith("/annotations?per_page=100"))
-    ),
-    false
+    calls.filter((args) =>
+      args.some((arg) => arg.includes("/annotations?per_page=100&page="))
+    ).length,
+    2
+  );
+  const candidates = 10;
+  const failedRuns = 30;
+  const annotationPages = 2;
+  const initialPermissionReads = 1;
+  const expectedRestCalls =
+    1 + initialPermissionReads + 4 * candidates + failedRuns + annotationPages;
+  assert.match(
+    run.stdout,
+    new RegExp(
+      `lander requests step=pick rest_calls=${expectedRestCalls} graphql_calls=11 git_fetch=1 git_push=1`,
+      "u"
+    )
   );
   assert.equal(
     calls.filter((args) =>
