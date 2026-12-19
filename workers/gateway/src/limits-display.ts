@@ -3,6 +3,8 @@
 // each shared allowance once: an estimate (`assumed_equal`), withheld (null) when any account it
 // counts has no figure.
 import { present } from "./fields.ts";
+import { allowanceOf, perAllowance } from "./limits-allowances.ts";
+import type { Figure } from "./limits-allowances.ts";
 import { eligibleFor, isoOf, msOf, unreadAccounts } from "./limits-pool.ts";
 import type { PoolAccount, PoolReading } from "./limits-pool.ts";
 import { blocksSession, isSpent, meaningOf } from "./limits-windows.ts";
@@ -36,30 +38,6 @@ interface Member {
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;
-
-/** The allowance behind an account: its subscription when known, else the account itself. */
-const allowanceOf = (account: PoolAccount) => {
-  const email = account.email?.trim().toLowerCase();
-  return email === undefined || email === ""
-    ? `account:${account.index}`
-    : `${account.kind}:${email}`;
-};
-
-/** One member per allowance: of accounts that share one, the newest figure. */
-const perAllowance = (members: readonly Member[]) => {
-  const chosen = new Map<string, Member>();
-  for (const member of members) {
-    const key = allowanceOf(member.account);
-    const kept = chosen.get(key);
-    if (
-      kept === undefined ||
-      (member.observedAt ?? 0) > (kept.observedAt ?? 0)
-    ) {
-      chosen.set(key, member);
-    }
-  }
-  return [...chosen.values()];
-};
 
 const mean = (values: readonly (number | undefined)[]) => {
   let sum = 0;
@@ -100,27 +78,52 @@ const weeklyBlocks = (scope: Scope, account: PoolAccount) => {
   );
 };
 
-/** A session's usage after a spent week, and when it refills: undefined when a clock is missing. */
-const effectiveOf = (scope: Scope, meaning: WindowMeaning, member: Member) => {
+/** A clock an account's refill rests on: undefined when it is missing or already past. */
+const ahead = (instant: string | undefined, now: number) => {
+  const at = msOf(instant);
+  return at === undefined || at <= now ? undefined : at;
+};
+
+/**
+ * A session's usage after a spent week, and when it refills: undefined when any clock it needs is
+ * missing or stale, each checked before the later one is taken.
+ */
+const effectiveOf = (
+  scope: Scope,
+  meaning: WindowMeaning,
+  member: Member,
+  now: number
+) => {
   const { account, window } = member;
-  const sessionReset = msOf(window.resetsAt);
   const blocks = meaning.kind === "session" ? weeklyBlocks(scope, account) : [];
   if (blocks.length === 0) {
-    return { refill: sessionReset, used: window.usedPercent };
+    return { refill: msOf(window.resetsAt), used: window.usedPercent };
   }
-  // The week unlocks when the last spent week resets; unknown if any of them has no reset.
-  const weekResets = blocks.map((block) => msOf(block.resetsAt));
-  const weekReset = weekResets.includes(undefined)
+  // The week unlocks when the last spent week resets; a spent session also waits for its own reset.
+  const clocks = blocks.map((block) => ahead(block.resetsAt, now));
+  if (isSpent(window)) {
+    clocks.push(ahead(window.resetsAt, now));
+  }
+  const refill = clocks.includes(undefined)
     ? undefined
-    : Math.max(...weekResets.map((at) => at ?? 0));
-  if (!isSpent(window)) {
-    return { refill: weekReset, used: 100 };
-  }
-  const refill =
-    weekReset === undefined || sessionReset === undefined
-      ? undefined
-      : Math.max(weekReset, sessionReset);
+    : Math.max(...clocks.map((at) => at ?? 0));
   return { refill, used: 100 };
+};
+
+const figureOf = (
+  scope: Scope,
+  meaning: WindowMeaning,
+  member: Member,
+  now: number
+): Figure => {
+  const effective = effectiveOf(scope, meaning, member, now);
+  return {
+    effectiveUsed: effective.used,
+    observedAt: member.observedAt,
+    refill: effective.refill,
+    resetsAt: msOf(member.window.resetsAt),
+    used: member.window.usedPercent,
+  };
 };
 
 const entryOf = (
@@ -130,31 +133,34 @@ const entryOf = (
   withheld: boolean,
   now: number
 ): DisplayWindow => {
-  const counted = perAllowance(reporters);
-  const effective = counted.map((member) =>
-    effectiveOf(scope, meaning, member)
+  const counted = perAllowance(
+    reporters.map(
+      (member) =>
+        [
+          allowanceOf(member.account),
+          figureOf(scope, meaning, member, now),
+        ] as const
+    )
   );
   const resetsAt = withheld
     ? undefined
-    : earliest(counted.map((member) => msOf(member.window.resetsAt)));
+    : earliest(counted.map((figure) => figure.resetsAt));
   const effectiveResetsAt = withheld
     ? undefined
     : earliest(
-        effective.map(({ refill }) => refill),
+        counted.map((figure) => figure.refill),
         now
       );
   const observed = Math.min(
-    ...counted.map((member) => member.observedAt ?? Number.POSITIVE_INFINITY)
+    ...counted.map((figure) => figure.observedAt ?? Number.POSITIVE_INFINITY)
   );
   return {
     ...meaning,
     provider: scope.provider,
     effectiveUsedPercent: withheld
       ? null
-      : mean(effective.map(({ used }) => used)),
-    usedPercent: withheld
-      ? null
-      : mean(counted.map((member) => member.window.usedPercent)),
+      : mean(counted.map((figure) => figure.effectiveUsed)),
+    usedPercent: withheld ? null : mean(counted.map((figure) => figure.used)),
     weighting: "assumed_equal",
     observedAt: isoOf(Number.isFinite(observed) ? observed : now),
     ...present({ effectiveResetsAt, modelIds: scope.modelIds, resetsAt }),

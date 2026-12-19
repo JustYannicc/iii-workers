@@ -10,8 +10,14 @@ import type { RecoveryEntry } from "./limits-recovery.ts";
 
 /** How long a reading may be answered from after the proxy listed its accounts. */
 export const FRESH_MS = 90_000;
-/** What a caller is told to wait when there is no fresh reading: the refresh interval. */
-export const STALE_RETRY_SECONDS = 30;
+/** How often the gateway's timer reads the pool while some key has asked lately. */
+export const REFRESH_MS = 30_000;
+/** How much later than one refresh interval a caller is told to come back. */
+const RETRY_MARGIN_SECONDS = 5;
+
+/** What a caller is told to wait when there is no fresh reading: one refresh interval and a margin. */
+export const staleRetrySeconds = (refreshMs: number) =>
+  Math.ceil(refreshMs / 1000) + RETRY_MARGIN_SECONDS;
 
 export interface LimitsAnswer {
   readonly version: 1;
@@ -30,16 +36,20 @@ export type LimitsOutcome =
   | { readonly answer: LimitsAnswer }
   | { readonly retryAfterSeconds: number };
 
-/** The answer for a key that sees `visible`, or how long to wait when there is no fresh reading. */
+/**
+ * The answer for a key that sees `visible`, or how long to wait when there is no fresh reading,
+ * by the interval `refreshMs` the reading is refreshed at.
+ */
 export const limitsAnswer = (
   reading: PoolReading | undefined,
   visible: readonly string[],
-  now: number
+  now: number,
+  refreshMs = REFRESH_MS
 ): LimitsOutcome => {
   const freshUntil =
     reading === undefined ? undefined : reading.observedAt + FRESH_MS;
   if (reading === undefined || freshUntil === undefined || now > freshUntil) {
-    return { retryAfterSeconds: STALE_RETRY_SECONDS };
+    return { retryAfterSeconds: staleRetrySeconds(refreshMs) };
   }
   const recovery = recoveryFor(reading, visible, now);
   return {

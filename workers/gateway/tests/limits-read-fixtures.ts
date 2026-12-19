@@ -623,9 +623,14 @@ export const LIMITS_CASES: readonly LimitsCase[] = [
           windowDurationMins: 43_200,
         },
       ],
+      pool: { available: false, resetsAt: "2027-01-03T09:20:00.000Z" },
+      recovery: [exhausted("2027-01-03T09:20:00.000Z", "gpt-6-luna")],
     },
     keyModels: ["gpt-6-luna"],
-    name: "F11b a spent monthly secondary does not block the session",
+    // Display: only a spent Claude week or Codex week blocks a session, so a spent month leaves the
+    // session at 40. Recovery reads the blocks on its own: the spent account-wide month blocks X,
+    // so the model is exhausted until the month resets.
+    name: "F11b a spent monthly secondary does not block the session, and still blocks recovery",
     reading: reading({
       X: {
         kind: "codex",
