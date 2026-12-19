@@ -16,20 +16,6 @@ iii call watch::runway '{"provider":"example","now":3600000,"history":[]}'
 
 With no readings there is no exhaustion estimate. Pass a chronological series of minute readings, each with a UTC millisecond timestamp (`at`) and an array of `routes`. Use opaque synthetic account and bucket labels. Give every route drawing on the same balance the same bucket label. A second key adds no capacity.
 
-## Check a configuration offline
-
-From the repository root with dependencies installed and Node 26.15.0, pipe one synthetic JSON document to the source command. It takes no arguments, reads only stdin for configuration and starts no worker.
-
-```sh
-printf '%s\n' '{"delivery":null,"policy":{"zone":"UTC","weekStartsOn":1,"annualLimit":null,"otherMonthlyUsd":0,"prices":[]}}' | node workers/watch/src/check-config.ts
-```
-
-Exit 0 means the monitor accepts the JSON shape and Node recognizes the time zone. Exit 1 means invalid input. Exit 2 means unexpected arguments or a read failure. Messages never include input values. Keep `delivery` set to JSON null.
-
-Use UTF-8 and unique keys. Like the monitor, the command replaces malformed UTF-8 with replacement characters and takes the last duplicate key. The pool supervisor rejects malformed UTF-8 and duplicate keys. It also requires the exact packaged zone, including UTC by default.
-
-The command does not check file permissions, the supervisor's calendar rules, account aliases, price freshness or service readiness. Extra fields can pass this check. Worker settings still supply the reserve and failure threshold.
-
 ## Configuration
 
 The simulation reads only its arguments. Monitoring is off unless `POOL_WATCH_CONFIG_FILE` names a private JSON file. The monitor needs the stock cron worker and a PostgreSQL database shared with the gateway. On startup it waits up to two minutes for the gateway to initialize the readings table and acquire this task’s lease. It never acquires the lease itself. If the lease is lost, restart the worker with the new task. Use a separate database or schema per pool.
@@ -58,6 +44,20 @@ Weekdays start at zero for Sunday. Each price row has a `provider`, a `priceAsOf
 Settings control the capacity reserve, failure threshold, and history retention. Defaults are 20%, 5% over a complete quarter hour and 36 days.
 
 Watch checks weekly and peak demand against the healthy account count at the close of each week. A recorded zero means no healthy accounts. Without a count, that week cannot establish a per-account reserve miss. A shared quota counts once regardless of account count. Two consecutive reserve misses can raise a warning. Forward projections still replay demand against current inventory.
+
+## Check a configuration offline
+
+From the repository root with dependencies installed and Node 26.15.0, pipe one synthetic JSON document to the source command. It takes no arguments, reads only stdin for configuration and starts no worker.
+
+```sh
+printf '%s\n' '{"delivery":null,"policy":{"zone":"UTC","weekStartsOn":1,"annualLimit":null,"otherMonthlyUsd":0,"prices":[]}}' | node workers/watch/src/check-config.ts
+```
+
+Exit 0 means the monitor accepts the JSON shape and Node recognizes the time zone. Exit 1 means invalid input. Exit 2 means unexpected arguments or a read failure. Messages never include input values. Keep `delivery` set to JSON null.
+
+Use UTF-8 and unique keys. Like the monitor, the command replaces malformed UTF-8 with replacement characters and takes the last duplicate key. The pool supervisor rejects malformed UTF-8 and duplicate keys. It also requires the exact packaged zone, including UTC by default.
+
+The command does not check file permissions, the supervisor's calendar rules, account aliases, price freshness or service readiness. Extra fields can pass this check. Worker settings still supply the reserve and failure threshold.
 
 ## Private monitoring
 
