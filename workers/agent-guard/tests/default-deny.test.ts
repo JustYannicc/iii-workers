@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 import { Effect, Layer, Ref, Schema, Semaphore } from "effect";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import {
+  call,
+  defineFunction,
+  functionMatches,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
+import { namedContracts } from "../../../scripts/worker-contracts.ts";
 import manifest from "../package.json" with { type: "json" };
 import { store } from "../src/classes.ts";
 import {
@@ -50,6 +61,29 @@ const chose = (cls: Class, worker: string, version = "1.0.0"): Choice => ({
   version,
   worker,
 });
+
+interface WorkerPackage {
+  readonly directory: string;
+  readonly id: string;
+}
+
+const workerPackageAt = async (
+  directory: string
+): Promise<WorkerPackage | undefined> => {
+  let id: string | undefined;
+  try {
+    const source = await readFile(
+      path.join(directory, "package.json"),
+      "utf-8"
+    );
+    id = Schema.decodeUnknownSync(
+      Schema.Struct({ name: Schema.optionalKey(Schema.String) })
+    )(JSON.parse(source)).name;
+  } catch {
+    // Ignore a directory without a valid worker manifest.
+  }
+  return id === undefined ? undefined : { directory, id };
+};
 
 const registryOf = (...fns: readonly Registered[]): Registry =>
   new Map(fns.map((each) => [keyOf(each.namespace, each.function_id), each]));
@@ -653,6 +687,33 @@ test("the default list is data: every glob once, each with why", () => {
   for (const entry of defaultDeny) {
     assert.ok(entry.why.trim().length > 0, `${entry.glob} says why`);
   }
+});
+
+test("the failure-detail glob matches exactly the generated worker routes", async () => {
+  const root = path.resolve(import.meta.dirname, "../../..");
+  const workersDirectory = path.join(root, "workers");
+  const workers = readdirSync(workersDirectory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => path.join(workersDirectory, entry.name));
+  const packages = await Promise.all(workers.map(workerPackageAt));
+  const workerPackages = packages.filter(
+    (worker): worker is WorkerPackage => worker !== undefined
+  );
+  const generated = workerPackages
+    .map(({ id }) => `${id}::failure-detail`)
+    .toSorted();
+  const contractIds = await Promise.all(
+    workerPackages.map(async ({ directory }) => {
+      const contracts = await namedContracts(directory);
+      return contracts.map(({ spec }) => spec.id);
+    })
+  );
+  const declared = contractIds.flat();
+  const matches = [...generated, ...declared]
+    .filter((id) => functionMatches(["*::failure-detail"], id))
+    .toSorted();
+  assert.deepEqual(matches, generated);
+  assert.ok(DEFAULT_DENY.includes("*::failure-detail"));
 });
 
 test("on the worker: an asks the gate holds only in its mode, not in its floor, is refused", async () => {

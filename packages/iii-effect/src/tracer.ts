@@ -4,9 +4,13 @@
 // a handler's own `Effect.withSpan`: an expected failure is recorded with its tag and message and
 // no stack; a defect keeps its stack, without this host's paths.
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
-import { Cause, Effect, Exit, Layer, Tracer } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Schema, Tracer } from "effect";
 
-import { expectedError } from "./errors.ts";
+import {
+  expectedError,
+  failureIdentity,
+  FailureIdentitySourceSchema,
+} from "./errors.ts";
 import { cleanPaths } from "./host-paths.ts";
 import { defectOf } from "./wire.ts";
 
@@ -34,7 +38,11 @@ export const cleanExit = (
   }
   const reasons = exit.cause.reasons.flatMap((reason) => {
     if (Cause.isFailReason(reason)) {
-      return [Cause.fail(expectedError(reason.error))];
+      const source = Option.getOrUndefined(
+        Schema.decodeUnknownOption(FailureIdentitySourceSchema)(reason.error)
+      );
+      const error = expectedError(source);
+      return [Cause.fail(error)];
     }
     if (Cause.isDieReason(reason)) {
       return [Cause.die(defectForSpan(reason.defect))];
@@ -67,6 +75,20 @@ export const cleaning = (inner: Tracer.Tracer): Tracer.Tracer =>
       };
       const end = span.end.bind(span);
       span.end = (endTime, exit) => {
+        if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
+          for (const reason of exit.cause.reasons) {
+            if (Cause.isFailReason(reason)) {
+              const source = Option.getOrUndefined(
+                Schema.decodeUnknownOption(FailureIdentitySourceSchema)(
+                  reason.error
+                )
+              );
+              const identity = failureIdentity(source);
+              attribute("error.type", identity.tag);
+              attribute("error.code", identity.code);
+            }
+          }
+        }
         end(endTime, cleanExit(exit));
       };
       return span;

@@ -1,0 +1,254 @@
+// Full declared failures stay in this process and can be read once by the exact invocation that
+// called the failing function. Nothing here is durable or sent to a logger.
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import { FailureDetailUnavailable } from "./failure-detail-contract.ts";
+import {
+  HARNESS_SESSION_METADATA_KEY,
+  harnessSessionOf,
+  recordMetadata,
+} from "./failure-identifiers.ts";
+import type { CallMetadata } from "./failure-identifiers.ts";
+import { CurrentInvocation } from "./service.ts";
+import type { Invocation } from "./service.ts";
+
+/** Detail references expire after one minute and are consumed by their first fetch attempt. */
+export const FAILURE_DETAIL_TTL_MS = 60_000;
+
+/** A worker holds at most this many failures at once. */
+export const FAILURE_DETAIL_MAX_ENTRIES = 256;
+
+/** A worker holds at most this many serialized bytes of detail entries at once. */
+export const FAILURE_DETAIL_MAX_BYTES = 1_048_576;
+
+/** A caller's identity, taken from the engine's invocation stamp. */
+export interface FailureCaller {
+  readonly worker: string;
+  readonly function: string;
+  readonly invocation: string;
+  readonly session: string | undefined;
+}
+
+interface SessionMarker {
+  readonly invalid: boolean;
+  readonly value: string | undefined;
+}
+
+const sessionMarker = (metadata: CallMetadata): SessionMarker => {
+  const record = recordMetadata(metadata);
+  if (
+    record === undefined ||
+    !Object.hasOwn(record, HARNESS_SESSION_METADATA_KEY)
+  ) {
+    return { invalid: false, value: undefined };
+  }
+  const value = harnessSessionOf(record);
+  return value === undefined
+    ? { invalid: true, value: undefined }
+    : { invalid: false, value };
+};
+
+const callerOf = (
+  caller: Invocation["caller"],
+  metadata: CallMetadata
+): FailureCaller | undefined => {
+  if (
+    caller === undefined ||
+    caller?.worker === undefined ||
+    caller.worker === "" ||
+    caller.function === undefined ||
+    caller.function === "" ||
+    caller.invocation === undefined ||
+    caller.invocation === ""
+  ) {
+    return undefined;
+  }
+  const session = sessionMarker(metadata);
+  if (session.invalid) {
+    return undefined;
+  }
+  return {
+    function: caller.function,
+    invocation: caller.invocation,
+    session: session.value,
+    worker: caller.worker,
+  };
+};
+
+/** The original caller identity recorded by the engine for the failed invocation. */
+export const failureCallerOf = (
+  invocation: Invocation | undefined
+): FailureCaller | undefined =>
+  invocation === undefined
+    ? undefined
+    : callerOf(
+        invocation.caller,
+        Option.getOrUndefined(
+          Schema.decodeUnknownOption(Schema.Json)(invocation.metadata)
+        )
+      );
+
+const sameCaller = (left: FailureCaller, right: FailureCaller): boolean =>
+  left.worker === right.worker &&
+  left.function === right.function &&
+  left.invocation === right.invocation &&
+  left.session === right.session;
+
+interface Entry {
+  readonly bytes: number;
+  readonly expiresAt: bigint;
+  readonly failure: Schema.Json | undefined;
+  readonly caller: FailureCaller;
+}
+
+export interface FailureDetailStore {
+  readonly clear: Effect.Effect<void>;
+  readonly prune: Effect.Effect<void>;
+  readonly record: (
+    failure: Schema.Json,
+    caller: FailureCaller | undefined
+  ) => Effect.Effect<string | undefined>;
+  readonly take: (
+    reference: string,
+    caller: FailureCaller | undefined
+  ) => Effect.Effect<Schema.Json | undefined>;
+}
+
+/** A fresh, memory-only detail store. Creating a new one models a worker restart. */
+export const makeFailureDetailStore = (): FailureDetailStore => {
+  const entries = new Map<string, Entry>();
+  let bytes = 0;
+
+  const remove = (reference: string): void => {
+    const entry = entries.get(reference);
+    if (entry === undefined) {
+      return;
+    }
+    entries.delete(reference);
+    bytes -= entry.bytes;
+  };
+
+  const pruneAt = (now: bigint): void => {
+    for (const [reference, entry] of entries) {
+      if (entry.expiresAt <= now) {
+        remove(reference);
+      }
+    }
+  };
+
+  const recordAt = (
+    failure: Schema.Json,
+    caller: FailureCaller,
+    now: bigint
+  ): string | undefined => {
+    let reference = "";
+    do {
+      const random = globalThis.crypto.getRandomValues(new Uint8Array(16));
+      reference = Buffer.from(random).toString("hex");
+    } while (entries.has(reference));
+    const full = JSON.stringify({ caller, failure, reference });
+    if (full === undefined) {
+      return undefined;
+    }
+    const fullBytes = Buffer.byteLength(full);
+    const kept = fullBytes <= FAILURE_DETAIL_MAX_BYTES ? failure : undefined;
+    const expiresAt = now + BigInt(FAILURE_DETAIL_TTL_MS) * 1_000_000n;
+    const encoded = JSON.stringify({
+      caller,
+      expiresAt: expiresAt.toString(),
+      failure: kept,
+      reference,
+    });
+    if (encoded === undefined) {
+      return undefined;
+    }
+    const entryBytes = Buffer.byteLength(encoded);
+    pruneAt(now);
+    if (entryBytes > FAILURE_DETAIL_MAX_BYTES) {
+      return undefined;
+    }
+    while (true) {
+      if (
+        entries.size < FAILURE_DETAIL_MAX_ENTRIES &&
+        bytes + entryBytes <= FAILURE_DETAIL_MAX_BYTES
+      ) {
+        break;
+      }
+      const oldest = entries.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      remove(oldest);
+    }
+    entries.set(reference, {
+      bytes: entryBytes,
+      caller,
+      expiresAt,
+      failure: kept,
+    });
+    bytes += entryBytes;
+    return reference;
+  };
+
+  const takeAt = (
+    reference: string,
+    caller: FailureCaller | undefined,
+    now: bigint
+  ): Schema.Json | undefined => {
+    const entry = entries.get(reference);
+    if (entry === undefined) {
+      return undefined;
+    }
+    // A lookup is one-shot, even when it is expired or the binding is wrong.
+    remove(reference);
+    if (
+      entry.expiresAt <= now ||
+      caller === undefined ||
+      !sameCaller(entry.caller, caller)
+    ) {
+      return undefined;
+    }
+    return entry.failure;
+  };
+
+  return {
+    clear: Effect.sync(() => {
+      entries.clear();
+      bytes = 0;
+    }),
+    prune: Effect.gen(function* pruneExpired() {
+      const now = yield* Clock.monotonicTimeNanos;
+      yield* Effect.sync(() => {
+        pruneAt(now);
+      });
+    }),
+    record: (failure, caller) =>
+      Effect.gen(function* recordFailure() {
+        const now = yield* Clock.monotonicTimeNanos;
+        return yield* Effect.sync(() =>
+          caller === undefined ? undefined : recordAt(failure, caller, now)
+        );
+      }),
+    take: (reference, caller) =>
+      Effect.gen(function* takeFailure() {
+        const now = yield* Clock.monotonicTimeNanos;
+        return yield* Effect.sync(() => takeAt(reference, caller, now));
+      }),
+  };
+};
+
+/** The generated route's handler; callers are verified against the SDK-stamped invocation. */
+export const readFailureDetail =
+  (store: FailureDetailStore) =>
+  ({ reference }: { readonly reference: string }) =>
+    Effect.gen(function* readDetail() {
+      const invocation = yield* CurrentInvocation;
+      const failure = yield* store.take(reference, failureCallerOf(invocation));
+      if (failure === undefined) {
+        return yield* new FailureDetailUnavailable({});
+      }
+      return { secret: failure };
+    });

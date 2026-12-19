@@ -4,6 +4,7 @@ import { inspect } from "node:util";
 
 import { Effect, ErrorReporter, Layer, Schema } from "effect";
 import type { Cause, Result } from "effect";
+import * as Option from "effect/Option";
 
 import {
   CallFailed,
@@ -86,6 +87,7 @@ const holds = (cause: Cause.Cause<unknown>, needle: string): boolean =>
 export interface Report {
   /** Whether `secret` is anywhere in the cause the reporter was handed, as a reporter could look. */
   readonly holdsSecret: boolean;
+  readonly code: string | undefined;
   readonly message: string;
   readonly name: string;
   /** The invocation in the reporter's fiber, where a reporter could read the payload from. */
@@ -98,8 +100,12 @@ export const reportsOf = async <A, E>(
 ): Promise<readonly Report[]> => {
   const seen: Report[] = [];
   const reporter = ErrorReporter.make(({ cause, error, fiber }) => {
+    const fields = Option.getOrUndefined(
+      Schema.decodeUnknownOption(Schema.Struct({ code: Schema.String }))(error)
+    );
     seen.push({
       holdsSecret: holds(cause, SECRET),
+      code: fields?.code,
       invocation: fiber.getRef(CurrentInvocation),
       message: error.message,
       name: error.name,

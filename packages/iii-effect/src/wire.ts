@@ -15,6 +15,10 @@ import {
 } from "./backslash-keys.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { messageOf, nameOf, stackOf } from "./errors.ts";
+import { isSafeFailureCode } from "./failure-identifiers.ts";
+import { redactedFailureFields } from "./failure-redaction.ts";
+import { currentFailureWireMode } from "./failure-wire-mode.ts";
+import type { FailureWireMode } from "./failure-wire-mode.ts";
 import { cleanPaths } from "./host-paths.ts";
 import {
   ENVELOPE_KEY,
@@ -43,18 +47,34 @@ export class RulesUnavailable extends Data.TaggedError("RulesUnavailable")<{
   readonly message: string;
 }> {}
 
-/** A guard's refusal as the code and message it carries to the caller. */
+/** A guard's refusal as the code, message and type it carries to the caller. */
 const refusal = (
   value: unknown
-): { readonly code: string; readonly message: string } | undefined => {
+):
+  | {
+      readonly code: "denied";
+      readonly message: string;
+      readonly tag: "Denied";
+    }
+  | { readonly code: "held"; readonly message: string; readonly tag: "Held" }
+  | {
+      readonly code: "rules_unavailable";
+      readonly message: string;
+      readonly tag: "RulesUnavailable";
+    }
+  | undefined => {
   if (value instanceof Denied) {
-    return { code: "denied", message: value.message };
+    return { code: "denied", message: value.message, tag: "Denied" };
   }
   if (value instanceof Held) {
-    return { code: "held", message: value.message };
+    return { code: "held", message: value.message, tag: "Held" };
   }
   return value instanceof RulesUnavailable
-    ? { code: "rules_unavailable", message: value.message }
+    ? {
+        code: "rules_unavailable",
+        message: value.message,
+        tag: "RulesUnavailable",
+      }
     : undefined;
 };
 
@@ -67,6 +87,75 @@ const expected = (message: string): Error => {
 
 const envelope = (origin: string, body: Record<string, unknown>) =>
   expected(JSON.stringify({ [ENVELOPE_KEY]: FORMAT, origin, ...body }));
+
+const JsonRecord = Schema.Record(Schema.String, Schema.Json);
+const tagOfJson = (value: Schema.Json | undefined): string => {
+  const record = Option.getOrUndefined(
+    Schema.decodeUnknownOption(JsonRecord)(value)
+  );
+  const tag = Option.getOrUndefined(
+    Schema.decodeUnknownOption(Schema.String)(record?._tag)
+  );
+  return tag ?? "Failure";
+};
+
+const redactedCodeOf = (value: Schema.Json): string => {
+  const tag = tagOfJson(value);
+  if (tag === "CallFailed") {
+    const record = Option.getOrUndefined(
+      Schema.decodeUnknownOption(JsonRecord)(value)
+    );
+    const code = Option.getOrUndefined(
+      Schema.decodeUnknownOption(Schema.String)(record?.code)
+    );
+    return isSafeFailureCode(code) ? code : tag;
+  }
+  return isSafeFailureCode(tag) ? tag : "Failure";
+};
+
+const redactedEnvelope = (
+  origin: string,
+  code: string,
+  failure: Schema.JsonObject,
+  reference?: string
+): Error => {
+  const body = {
+    code: isSafeFailureCode(code) ? code : "unknown",
+    failure,
+    redacted: true,
+  } satisfies Record<string, Schema.Json>;
+  return reference === undefined
+    ? envelope(origin, body)
+    : envelope(origin, { ...body, reference });
+};
+
+const redactedUnknownFailure = (origin: string): Error =>
+  envelope(origin, {
+    error: { code: "invocation_failed", message: "[redacted]" },
+  });
+
+/** The declared failure as JSON, when the contract can encode it. */
+export const encodedDeclaredFailure = (
+  spec: AnySpec,
+  cause: Cause.Cause<unknown>
+): Schema.Json | undefined => {
+  const failure = Cause.findErrorOption(cause);
+  if (
+    Option.isNone(failure) ||
+    failure.value instanceof InvalidInput ||
+    refusal(failure.value) !== undefined ||
+    spec.json.error === undefined
+  ) {
+    return undefined;
+  }
+  const encoded = Schema.encodeUnknownOption(spec.json.error)(failure.value);
+  if (Option.isNone(encoded)) {
+    return undefined;
+  }
+  return Option.getOrUndefined(
+    Schema.decodeUnknownOption(Schema.Json)(encoded.value)
+  );
+};
 
 /** A defect as an Error: its name, message and stack as thrown, read without ever throwing. */
 export const defectOf = (defect: unknown): Error => {
@@ -98,6 +187,12 @@ const wireDefect = (defect: unknown): Error => {
   return error;
 };
 
+export interface WireErrorOptions {
+  encodedFailure?: Schema.Json;
+  format?: FailureWireMode;
+  reference?: string;
+}
+
 /**
  * The Error a handler throws for the SDK. A declared failure is encoded with the contract's error
  * schema; invalid input, the guard's refusals and interruption become this package's own codes;
@@ -105,32 +200,65 @@ const wireDefect = (defect: unknown): Error => {
  */
 export const wireError = (
   spec: AnySpec,
-  cause: Cause.Cause<unknown>
+  cause: Cause.Cause<unknown>,
+  options: WireErrorOptions = {}
 ): Error => {
+  const format = options.format ?? currentFailureWireMode();
   const failure = Cause.findErrorOption(cause);
   if (Option.isSome(failure)) {
     const { value } = failure;
     if (value instanceof InvalidInput) {
+      if (format === "redacted") {
+        return redactedEnvelope(spec.id, "invalid_input", {
+          _tag: "InvalidInput",
+        });
+      }
       return envelope(spec.id, {
         error: { code: "invalid_input", message: value.message },
       });
     }
     const refused = refusal(value);
     if (refused !== undefined) {
-      return envelope(spec.id, { error: refused });
+      if (format === "redacted") {
+        return redactedEnvelope(spec.id, refused.code, {
+          _tag: refused.tag,
+        });
+      }
+      return envelope(spec.id, {
+        error: { code: refused.code, message: refused.message },
+      });
     }
     const encoded =
-      spec.json.error === undefined
-        ? Option.none()
-        : Schema.encodeUnknownOption(spec.json.error)(value);
-    if (Option.isSome(encoded)) {
-      return envelope(spec.id, { failure: encoded.value });
+      options.encodedFailure === undefined
+        ? encodedDeclaredFailure(spec, cause)
+        : options.encodedFailure;
+    if (encoded !== undefined) {
+      if (format === "redacted") {
+        return redactedEnvelope(
+          spec.id,
+          redactedCodeOf(encoded),
+          redactedFailureFields(spec, encoded),
+          options.reference
+        );
+      }
+      return envelope(spec.id, { failure: encoded });
+    }
+    if (format === "redacted") {
+      return redactedUnknownFailure(spec.id);
     }
   }
   if (Cause.hasInterruptsOnly(cause)) {
+    if (format === "redacted") {
+      return redactedEnvelope(spec.id, "interrupted", {
+        _tag: "Interrupted",
+      });
+    }
     return envelope(spec.id, {
       error: { code: "interrupted", message: `${spec.id} was interrupted` },
     });
+  }
+  if (format === "redacted") {
+    return redactedUnknownFailure(spec.id);
   }
   return wireDefect(Cause.squash(cause));
 };

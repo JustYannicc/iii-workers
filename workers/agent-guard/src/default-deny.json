@@ -638,5 +638,9 @@
   {
     "glob": "agent-guard::registry::refresh",
     "why": "The person's choice of which functions agents may use, and the guard's own reading of the engine's functions: an agent that could call these would decide its own reach."
+  },
+  {
+    "glob": "*::failure-detail",
+    "why": "Generated per worker for one bound call to read a full failure; agents already receive their own failures through the harness path."
   }
 ]

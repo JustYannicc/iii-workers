@@ -17,6 +17,9 @@ export const DEFAULT_DENY: readonly string[] = defaultDeny.map(
   (entry) => entry.glob
 );
 
+// failure-detail is generated per worker for bound internal reads; agents get their own failures
+// through the harness path and never need direct access to this route.
+
 /**
  * The functions an agent may call only when they are marked read-only where they come from: an
  * MCP server's tools through mcp-client, whose server marks each one or not (`readOnlyHint`).

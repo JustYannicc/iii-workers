@@ -18,3 +18,4 @@ export type {
   WireSchema,
 } from "./contract.ts";
 export { CallFailed, ObserveFailed } from "./failures.ts";
+export { publicInRedactedFailure } from "./failure-redaction.ts";

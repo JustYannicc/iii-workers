@@ -1,4 +1,7 @@
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
+import * as ErrorReporter from "effect/ErrorReporter";
+
+import { isSafeFailureCode } from "./failure-identifiers.ts";
 
 /** iii's error code of a rejected SDK promise, or `UNKNOWN`. */
 export const codeOf = (error: unknown): string => {
@@ -65,13 +68,158 @@ export const stackOf = (error: unknown): string | undefined => {
  * credential echoed back, and traces are kept where the worker does not decide who reads them; the
  * failure itself still reaches its caller whole.
  */
-export const expectedError = (failure: unknown): Error => {
-  const tag =
-    Predicate.hasProperty(failure, "_tag") && typeof failure._tag === "string"
-      ? failure._tag
-      : "Failure";
-  const error = new Error(tag);
-  error.name = tag;
+export interface FailureIdentity {
+  readonly tag: string;
+  readonly code: string;
+}
+
+export const FailureIdentitySourceSchema = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  code: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.String),
+});
+export type FailureIdentitySource = typeof FailureIdentitySourceSchema.Type;
+
+const EMPTY_FAILURE: FailureIdentitySource = {};
+const expectedErrors = new WeakMap<object, Error>();
+const reportedErrors = new WeakMap<object, Error>();
+const safeExpectedErrors = new WeakSet<object>();
+const safeReportedErrors = new WeakSet<object>();
+const safeIdentities = new WeakMap<object, FailureIdentity>();
+
+interface ReporterAnnotations {
+  [ErrorReporter.ignore]?: true;
+  [ErrorReporter.severity]?: typeof ReporterSeverity.Type;
+}
+
+const ReporterSeverity = Schema.Literals([
+  "Fatal",
+  "Error",
+  "Warn",
+  "Info",
+  "Debug",
+  "Trace",
+]);
+const isReporterSeverity = Schema.is(ReporterSeverity);
+
+/** Copy only the safe ErrorReporter controls, never arbitrary domain attributes. */
+const reporterAnnotationsOf = (
+  failure: FailureIdentitySource
+): ReporterAnnotations => {
+  try {
+    const ignored =
+      Predicate.hasProperty(failure, ErrorReporter.ignore) &&
+      failure[ErrorReporter.ignore] === true;
+    const severity = Predicate.hasProperty(failure, ErrorReporter.severity)
+      ? failure[ErrorReporter.severity]
+      : undefined;
+    const annotations: ReporterAnnotations = {};
+    if (ignored) {
+      annotations[ErrorReporter.ignore] = true;
+    }
+    if (isReporterSeverity(severity)) {
+      annotations[ErrorReporter.severity] = severity;
+    }
+    return annotations;
+  } catch {
+    return {};
+  }
+};
+
+/** A failure's observable identity, without reading its message or domain fields. */
+export const failureIdentity = (
+  failure: FailureIdentitySource = EMPTY_FAILURE
+): FailureIdentity => {
+  let tag = "Failure";
+  let code = tag;
+  try {
+    if (Predicate.hasProperty(failure, "_tag")) {
+      const { _tag } = failure;
+      if (typeof _tag === "string") {
+        tag = isSafeFailureCode(_tag) ? _tag : "Failure";
+        code = tag;
+      }
+    }
+    if (tag === "CallFailed" && Predicate.hasProperty(failure, "code")) {
+      const { code: failureCode } = failure;
+      if (isSafeFailureCode(failureCode)) {
+        code = failureCode;
+      }
+    }
+  } catch {
+    return { code: "Failure", tag: "Failure" };
+  }
+  return { code, tag };
+};
+
+const cached = (
+  cache: WeakMap<object, Error>,
+  failure: FailureIdentitySource
+): Error | undefined => cache.get(failure);
+
+const remember = (
+  cache: WeakMap<object, Error>,
+  failure: FailureIdentitySource,
+  error: Error
+): void => {
+  cache.set(failure, error);
+};
+
+const identityOf = (failure: FailureIdentitySource): FailureIdentity =>
+  safeIdentities.has(failure)
+    ? (safeIdentities.get(failure) ?? failureIdentity(failure))
+    : failureIdentity(failure);
+
+const newExpectedError = (identity: FailureIdentity): Error => {
+  const error = new Error(identity.tag);
+  error.name = identity.tag;
   Reflect.deleteProperty(error, "stack");
+  safeIdentities.set(error, identity);
   return error;
 };
+
+/** An expected failure's tag-only shape for wide events and spans. */
+export const expectedError = (
+  failure: FailureIdentitySource = EMPTY_FAILURE
+): Error => {
+  if (failure instanceof Error && safeExpectedErrors.has(failure)) {
+    return failure;
+  }
+  const existing = cached(expectedErrors, failure);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const error = newExpectedError(identityOf(failure));
+  safeExpectedErrors.add(error);
+  remember(expectedErrors, failure, error);
+  return error;
+};
+
+/** A tag and stable code for an error reporter. */
+export const reportedError = (failure: FailureIdentitySource): Error => {
+  if (failure instanceof Error && safeReportedErrors.has(failure)) {
+    return failure;
+  }
+  const existing = cached(reportedErrors, failure);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const identity = identityOf(failure);
+  const error = newExpectedError(identity);
+  Object.assign(error, {
+    code: identity.code,
+    ...reporterAnnotationsOf(failure),
+  });
+  safeReportedErrors.add(error);
+  remember(reportedErrors, failure, error);
+  return error;
+};
+
+/** Whether this Error is the tag/code-only copy used by ErrorReporter. */
+export const isReportedError = (failure: Error): failure is Error =>
+  failure instanceof Error && safeReportedErrors.has(failure);
+
+/** Whether this Error is one of the tag-only or tag/code-only safe copies. */
+export const isExpectedError = (failure: Error): failure is Error =>
+  failure instanceof Error &&
+  (safeExpectedErrors.has(failure) || safeReportedErrors.has(failure));

@@ -1,13 +1,24 @@
+import * as Cause from "effect/Cause";
 // Calls and observers as Effects, typed by the callee's contract.
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import type { AnySpec, FunctionSpec } from "./contract.ts";
+import { failureDetail } from "./failure-detail-contract.ts";
+import {
+  FAILURE_DETAIL_TIMEOUT_MS,
+  HARNESS_SESSION_METADATA_KEY,
+  harnessSessionOf,
+  recordMetadata,
+} from "./failure-identifiers.ts";
+import type { CallMetadata } from "./failure-identifiers.ts";
 import { CallFailed } from "./failures.ts";
 import type { ObserveFailed } from "./failures.ts";
-import { IIIWorker } from "./service.ts";
+import { CurrentInvocation, IIIWorker } from "./service.ts";
 import type { ObserveOptions, ObserveSource } from "./service.ts";
 import { callFailure, decodeOutput, encodeInput } from "./wire-call.ts";
 
@@ -15,18 +26,12 @@ export interface CallOptions {
   /** How long to wait for the result; the engine's default when absent. */
   readonly timeout?: Duration.Input;
   /** Any JSON, handed to the callee beside the payload. */
-  readonly metadata?: unknown;
+  readonly metadata?: CallMetadata;
   /** The namespace to route to; this worker's own when absent. */
   readonly namespace?: string;
   /** `remote` always goes through the engine, even for a function this worker hosts. */
   readonly dispatch?: "auto" | "remote";
 }
-
-/** A failed invoke as the call surfaces it, by the callee's contract. */
-const failureOf =
-  <I, O, E>(spec: FunctionSpec<I, O, E>) =>
-  (error: CallFailed) =>
-    callFailure(spec, error);
 
 /**
  * Encodes `input` and builds the worker's invoke of it, which `call` runs at once. This frame ends
@@ -39,19 +44,63 @@ const handOver = <I, O, E>(
 ) =>
   Effect.gen(function* encodeAndHandOver() {
     const worker = yield* IIIWorker;
+    const invocation = yield* CurrentInvocation;
+    const parentMetadata = Option.getOrUndefined(
+      Schema.decodeUnknownOption(Schema.Json)(invocation?.metadata)
+    );
+    const inherited = withHarnessSession(options.metadata, parentMetadata);
     const payload = yield* encodeInput(spec, input);
-    return worker.invoke({
-      dispatch: options.dispatch,
-      functionId: spec.id,
-      metadata: options.metadata,
-      namespace: options.namespace,
-      payload,
-      timeout:
-        options.timeout === undefined
-          ? undefined
-          : Duration.fromInputUnsafe(options.timeout),
-    });
+    return {
+      ...inherited,
+      request: worker.invoke({
+        dispatch: options.dispatch,
+        functionId: spec.id,
+        metadata: inherited.metadata,
+        namespace: options.namespace,
+        payload,
+        timeout:
+          options.timeout === undefined
+            ? undefined
+            : Duration.fromInputUnsafe(options.timeout),
+      }),
+    };
   });
+
+/** Forward only the harness session stamp so nested calls can bind their failure details. */
+const withHarnessSession = (metadata: CallMetadata, parent: CallMetadata) => {
+  const parentRecord = recordMetadata(parent);
+  const hasParentMarker =
+    parentRecord !== undefined &&
+    Object.hasOwn(parentRecord, HARNESS_SESSION_METADATA_KEY);
+  const inherited = harnessSessionOf(parent);
+  if (hasParentMarker && inherited === undefined) {
+    return { canResolveDetails: false, metadata };
+  }
+  if (inherited === undefined) {
+    return { canResolveDetails: true, metadata };
+  }
+  if (metadata === undefined) {
+    return {
+      canResolveDetails: true,
+      metadata: { [HARNESS_SESSION_METADATA_KEY]: inherited },
+    };
+  }
+  const record = recordMetadata(metadata);
+  if (record === undefined) {
+    return { canResolveDetails: false, metadata };
+  }
+  return {
+    canResolveDetails: true,
+    metadata: { ...record, [HARNESS_SESSION_METADATA_KEY]: inherited },
+  };
+};
+
+const sessionOnlyMetadata = (metadata: CallMetadata): CallMetadata => {
+  const session = harnessSessionOf(metadata);
+  return session === undefined
+    ? undefined
+    : { [HARNESS_SESSION_METADATA_KEY]: session };
+};
 
 /**
  * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
@@ -59,19 +108,65 @@ const handOver = <I, O, E>(
  * may hold a call while its connection is down, and a payload can carry a secret); only the
  * Effect itself does, for as long as its caller keeps it.
  */
+const callInternal = <I, O, E>(
+  spec: FunctionSpec<I, O, E>,
+  input: I,
+  options: CallOptions,
+  resolveReferences: boolean
+): Effect.Effect<O, E | CallFailed, IIIWorker> =>
+  handOver(spec, input, options).pipe(
+    Effect.flatMap(({ canResolveDetails, metadata, request }) => {
+      const onFailure = (error: CallFailed) => {
+        const resolveDetail =
+          resolveReferences && canResolveDetails
+            ? (reference: string) => {
+                const detailSpec = failureDetail(
+                  spec.id.split("::")[0] ?? spec.id
+                );
+                const base: CallOptions = {
+                  dispatch: "remote",
+                  metadata: sessionOnlyMetadata(metadata),
+                  timeout: Duration.millis(FAILURE_DETAIL_TIMEOUT_MS),
+                };
+                const detailOptions: CallOptions =
+                  options.namespace === undefined
+                    ? base
+                    : { ...base, namespace: options.namespace };
+                return callInternal(
+                  detailSpec,
+                  { reference },
+                  detailOptions,
+                  false
+                ).pipe(
+                  Effect.map(({ secret }) => secret),
+                  Effect.catchCause((cause) =>
+                    Cause.hasInterrupts(cause)
+                      ? Effect.interrupt
+                      : Effect.fail(
+                          new CallFailed({
+                            code: "failure_detail_unavailable",
+                            functionId: detailSpec.id,
+                            message: "failure detail is unavailable",
+                          })
+                        )
+                  )
+                );
+              }
+            : undefined;
+        return callFailure(spec, error, resolveDetail);
+      };
+      return request.pipe(Effect.catch(onFailure));
+    }),
+    Effect.flatMap((result) => decodeOutput(spec, result)),
+    Effect.withSpan(`call ${spec.id}`)
+  );
+
 export const call = <I, O, E>(
   spec: FunctionSpec<I, O, E>,
   input: I,
   options: CallOptions = {}
 ): Effect.Effect<O, E | CallFailed, IIIWorker> =>
-  handOver(spec, input, options).pipe(
-    // The handler wraps the step that runs the invoke, not the invoke itself: a wrapper the fiber
-    // keeps while it waits would keep the invoke, and with it the request.
-    Effect.flatten,
-    Effect.catch(failureOf(spec)),
-    Effect.flatMap((result) => decodeOutput(spec, result)),
-    Effect.withSpan(`call ${spec.id}`)
-  );
+  callInternal(spec, input, options, true);
 
 type FunctionRef = string | AnySpec;
 

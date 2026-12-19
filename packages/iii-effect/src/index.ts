@@ -61,6 +61,7 @@ export {
 } from "./said-once.ts";
 export type { Saying } from "./said-once.ts";
 export { CallFailed, ObserveFailed } from "./failures.ts";
+export { publicInRedactedFailure } from "./failure-redaction.ts";
 export { EvlogLogger } from "evlog/effect";
 export { defineSession } from "./session.ts";
 export type { Session } from "./session.ts";
