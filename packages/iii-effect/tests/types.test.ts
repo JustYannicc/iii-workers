@@ -4,7 +4,17 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { test } from "vitest";
 
+import type { CallOptions } from "../src/call.ts";
 import { defineFunction, implement, serve, testLayer } from "../src/index.ts";
+
+export const jsonMetadataCallOptions: CallOptions = {
+  metadata: { note: "JSON metadata remains accepted" },
+};
+
+export const nonJsonMetadataCallOptions: CallOptions = {
+  // @ts-expect-error CallOptions.metadata remains JSON.
+  metadata: Symbol("metadata must retain its JSON type"),
+};
 
 class Declared extends Schema.TaggedError<Declared>()("Declared", {}) {}
 class Undeclared extends Schema.TaggedError<Undeclared>()("Undeclared", {}) {}

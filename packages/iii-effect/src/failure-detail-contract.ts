@@ -17,7 +17,8 @@ export const failureDetail = (worker: string) =>
     id: `${worker}::failure-detail`,
     input: Schema.Struct({ reference: Schema.String }),
     internal: true,
+    // This worker-local lookup only reads transient state and performs no act for the person.
+    onBehalf: "nobody_else",
     observable: false,
     output: Schema.Struct({ secret: Schema.Json }),
-    readOnly: true,
   });

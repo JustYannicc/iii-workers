@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 
 export const SAFE_FAILURE_ID =
   /^[a-z0-9][a-z0-9-]*(?:::[a-z0-9][a-z0-9_-]*)*$/u;
+const SAFE_FAILURE_ID_MAX_LENGTH = 256;
 
 /** Caller detail reads stop after 1.5 seconds. */
 export const FAILURE_DETAIL_TIMEOUT_MS = 1500;
@@ -58,7 +59,9 @@ const isString = Schema.is(Schema.String);
 
 /** Whether a value is safe to expose as a function, service or record id. */
 export const isSafeFailureId = (value: unknown): value is string =>
-  isString(value) && SAFE_FAILURE_ID.test(value);
+  isString(value) &&
+  value.length <= SAFE_FAILURE_ID_MAX_LENGTH &&
+  SAFE_FAILURE_ID.test(value);
 
 /** Whether a stable code is safe to include in an envelope or observability record. */
 export const isSafeFailureCode = (value: unknown): value is string =>

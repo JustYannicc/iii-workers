@@ -9,7 +9,8 @@ import { test } from "vitest";
 import manifest from "../package.json" with { type: "json" };
 import { store } from "../src/classes.ts";
 import { preCall, status } from "../src/contracts.ts";
-import type { Choice, Registry } from "../src/decide.ts";
+import { decide as decideCall, keyOf } from "../src/decide.ts";
+import type { Choice, Known, Registered, Registry } from "../src/decide.ts";
 import { firstMatch, matchesGlob } from "../src/globs.ts";
 import { hook, preCallLive, statusLive } from "../src/guard.ts";
 import { decodeMcpMetadata, functionInfo, markOf } from "../src/marks.ts";
@@ -347,6 +348,48 @@ test("globs: a bare pattern holds in every namespace, a qualified one in its own
     matchesGlob("session::append*", "session::append-message", undefined)
   );
   assert.equal(matchesGlob("a.b::*", "aXb::c", undefined), false);
+});
+
+test("failure-detail is hard-denied with an old stored list and a reviewed read-only worker", () => {
+  const functionId = "reviewed-worker::failure-detail";
+  assert.ok(matchesGlob("*::failure-detail", functionId, "default"));
+  assert.equal(
+    firstMatch(["secrets::*", "shell::exec"], functionId, "default"),
+    undefined,
+    "the saved list predates this route and does not contain its glob"
+  );
+
+  const registered: Registered = {
+    description: "Generated one-shot failure detail read.",
+    function_id: functionId,
+    marks: { onBehalf: undefined, readOnly: true },
+    namespace: "default",
+    version: "1.0.0",
+    worker: "reviewed-worker@1.0.0",
+  };
+  const registry: Registry = new Map([
+    [keyOf(registered.namespace, registered.function_id), registered],
+  ]);
+  const base = {
+    asks: [],
+    classes: new Map(),
+    deny: ["secrets::*", "shell::exec"],
+    reads: [],
+    registry,
+    reviewedWorkers: ["reviewed-worker@1.0.0"],
+  } satisfies Omit<Known, "mode">;
+
+  for (const mode of ["list", "default_deny"] as const) {
+    const verdict = decideCall(
+      { ...base, mode },
+      { functionId, namespace: "default" }
+    );
+    assert.deepEqual(verdict, {
+      basis: "list",
+      decision: "deny",
+      matched: functionId,
+    });
+  }
 });
 
 test("reads the list at each call: a call off the default list is denied when the list names it", async () => {

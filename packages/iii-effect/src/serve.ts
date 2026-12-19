@@ -1,6 +1,14 @@
 // Functions served from Effect handlers: each call is decoded, run in its own scope as one wide
 // event in the caller's trace, encoded, and answered; failures leave through `wireError` only.
-import { Effect, ErrorReporter, Exit, Layer, Tracer } from "effect";
+import {
+  Cause,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Layer,
+  Option,
+  Tracer,
+} from "effect";
 import type { Scope } from "effect";
 import type { RequestLogger } from "evlog";
 import { EvlogLogger, set } from "evlog/effect";
@@ -17,7 +25,8 @@ import {
   readFailureDetail,
 } from "./failure-details.ts";
 import type { FailureDetailStore } from "./failure-details.ts";
-import { currentFailureWireMode } from "./failure-wire-mode.ts";
+import { failureWireModeAtStart } from "./failure-wire-mode.ts";
+import { CallFailed } from "./failures.ts";
 import { functionFacts } from "./function-facts.ts";
 import { admission, Guarding } from "./guard.ts";
 import { checkOwnership } from "./ownership.ts";
@@ -301,6 +310,17 @@ export function serve(
   return Layer.effectDiscard(
     Effect.gen(function* serveFunctions() {
       const worker = yield* IIIWorker;
+      const wireMode = failureWireModeAtStart();
+      const reservedFailureDetailId = `${worker.name}::failure-detail`;
+      if (
+        implementations.some((each) => each.spec.id === reservedFailureDetailId)
+      ) {
+        return yield* Effect.die(
+          new Error(
+            `The failure-detail route id is reserved by iii-effect: ${reservedFailureDetailId}`
+          )
+        );
+      }
       const self = yield* engineName(worker);
       const notes = yield* InvocationNotes;
       const finished = yield* Activity;
@@ -378,14 +398,19 @@ export function serve(
           if (Exit.isSuccess(exit)) {
             return exit.value;
           }
-          const format = currentFailureWireMode();
+          const format = wireMode;
           const encodedFailure =
             format === "redacted" &&
             servable.spec.id !== `${worker.name}::failure-detail`
               ? encodedDeclaredFailure(servable.spec, exit.cause)
               : undefined;
+          const failure = Cause.findErrorOption(exit.cause);
+          const isRedactedFallback =
+            Option.isSome(failure) &&
+            failure.value instanceof CallFailed &&
+            failure.value.code === "redacted_failure";
           const reference =
-            encodedFailure === undefined
+            encodedFailure === undefined || isRedactedFallback
               ? undefined
               : await runPromise(
                   failureDetails.state.store

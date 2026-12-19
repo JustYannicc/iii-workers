@@ -8,6 +8,7 @@ import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
 import { TraceFlags, trace } from "@opentelemetry/api";
 import type { Span, Tracer as OtelTracerApi } from "@opentelemetry/api";
 import { Cause, Effect, Exit, Layer, Option, Schema } from "effect";
+import type { WideEvent } from "evlog";
 import { test } from "vitest";
 
 import {
@@ -155,6 +156,50 @@ test("an expected failure is recorded on every span by its tag alone, without it
       assert.equal(exception.message, "Shy");
       assert.doesNotMatch(String(exception.stack), /Ada/u);
     }
+  }
+});
+
+test("a failure keeps its tag when code and name are not strings", async () => {
+  class NumericCode extends Schema.TaggedError<NumericCode>()("NumericCode", {
+    code: Schema.Int,
+  }) {}
+  const failure = new NumericCode({ code: 404 });
+  Object.defineProperty(failure, "name", { value: 42 });
+  const probe = defineFunction({
+    description: "Fails with a numeric code and malformed name property.",
+    error: NumericCode,
+    id: "test::numeric-code",
+    input: Schema.Struct({}),
+    output: Schema.Void,
+  });
+  const live = implement(probe, () => Effect.fail(failure));
+  const { spans, tracer } = recording();
+  const events: WideEvent[] = [];
+  const worker = serve(live).pipe(
+    Layer.provideMerge(
+      testLayer({
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    ),
+    Layer.provideMerge(cleanTracer),
+    Layer.provide(Layer.succeed(OtelTracer.OtelTracer, tracer))
+  );
+  await Effect.runPromise(
+    Effect.result(call(probe, {})).pipe(Effect.provide(worker))
+  );
+
+  assert.equal(events[0]?.failure, "NumericCode");
+  const failed = spans.filter((span) => span.exceptions.length > 0);
+  assert.ok(failed.length > 0);
+  for (const span of failed) {
+    for (const exception of span.exceptions) {
+      assert.equal(exception.name, "NumericCode");
+      assert.equal(exception.message, "NumericCode");
+    }
+    assert.equal(span.attributes["error.type"], "NumericCode");
+    assert.equal(span.attributes["error.code"], "NumericCode");
   }
 });
 

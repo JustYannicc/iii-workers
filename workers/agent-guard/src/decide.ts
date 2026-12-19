@@ -189,7 +189,10 @@ export const decideRegistered = (known: Known, fn: Registered): Verdict => {
  * so it goes on only when every one of them would.
  */
 export const decide = (known: Known, call: Call): Verdict => {
-  if (OWN_WRITES.includes(call.functionId)) {
+  if (
+    OWN_WRITES.includes(call.functionId) ||
+    call.functionId.endsWith("::failure-detail")
+  ) {
     return { basis: "list", decision: "deny", matched: call.functionId };
   }
   const matched = firstMatch(known.deny, call.functionId, call.namespace);
