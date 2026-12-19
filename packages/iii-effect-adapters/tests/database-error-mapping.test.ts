@@ -139,3 +139,53 @@ test("message text does not override a driver code", () => {
   );
   assert.equal(unknown.reason._tag, "UnknownError");
 });
+
+test("a PostgreSQL state maps by its class whether it arrives whole or as its class, with or without the driver named", () => {
+  const cases = [
+    ["42804", "SqlSyntaxError"],
+    ["42", "SqlSyntaxError"],
+    ["23P01", "ConstraintError"],
+    ["23", "ConstraintError"],
+    ["28000", "AuthenticationError"],
+    ["28", "AuthenticationError"],
+    ["3D", "ConnectionError"],
+    ["40", "SerializationError"],
+    ["55", "LockTimeoutError"],
+    ["57", "StatementTimeoutError"],
+    ["22", "UnknownError"],
+    ["22P02", "UnknownError"],
+    ["4", "UnknownError"],
+  ] as const;
+  for (const named of [true, false]) {
+    for (const [inner_code, expected] of cases) {
+      // Text that would mislead a reader of the message: the code alone decides.
+      const message = "duplicate key value violates unique constraint";
+      const body = named
+        ? { code: "DRIVER_ERROR", driver: "postgres", inner_code, message }
+        : { code: "DRIVER_ERROR", inner_code, message };
+      const label = `${named ? "postgres" : "no driver"} ${inner_code}`;
+      const callFailed = new CallFailed({
+        code: "invocation_failed",
+        functionId: "database::execute",
+        message: `handler error: ${JSON.stringify(body)}`,
+      });
+      assert.equal(
+        Database.toSqlError(callFailed).reason._tag,
+        expected,
+        label
+      );
+      assert.equal(
+        Database.toSqlErrorFromTransactionResult(
+          {
+            committed: false,
+            error: { ...body, failed_index: 0 },
+            failed_index: 0,
+          },
+          "database::transaction"
+        ).reason._tag,
+        expected,
+        label
+      );
+    }
+  }
+});

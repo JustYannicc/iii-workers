@@ -318,6 +318,13 @@ const mysqlByCode = new Map<string, Reason>([
   ["1698", authentication],
 ]);
 
+// A SQLSTATE reaches the adapter whole (five characters) or already reduced to its class (two);
+// either form maps by its class when no exact state does.
+const postgresClass = (code: string): Reason | undefined =>
+  code.length === 5 || code.length === 2
+    ? postgresByClass.get(code.slice(0, 2))
+    : undefined;
+
 const driverCodeReason = (body: WorkerError): Reason | undefined => {
   const code = body.inner_code;
   if (code === undefined || code === null) {
@@ -325,10 +332,7 @@ const driverCodeReason = (body: WorkerError): Reason | undefined => {
   }
   switch (body.driver) {
     case "postgres": {
-      return (
-        postgresByCode.get(code) ??
-        (code.length === 5 ? postgresByClass.get(code.slice(0, 2)) : undefined)
-      );
+      return postgresByCode.get(code) ?? postgresClass(code);
     }
     case "sqlite": {
       return sqliteByCode.get(code);
@@ -339,9 +343,7 @@ const driverCodeReason = (body: WorkerError): Reason | undefined => {
     case undefined: {
       return (
         postgresByCode.get(code) ??
-        (code.length === 5
-          ? postgresByClass.get(code.slice(0, 2))
-          : undefined) ??
+        postgresClass(code) ??
         sqliteByCode.get(code) ??
         mysqlByCode.get(code)
       );

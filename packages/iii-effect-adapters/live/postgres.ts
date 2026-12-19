@@ -87,7 +87,7 @@ const check = Effect.gen(function* matrix() {
       })
     )
   );
-  assert.match(uuidError.message, /type uuid.*type text/u);
+  assert.equal(uuidError.reason._tag, "SqlSyntaxError");
   const instant = new Date("2020-01-02T03:04:05.123Z");
   const bytes = new Uint8Array([0, 1, 128, 255]);
   const document = { text: "café 🌱", values: [1, true, null] };
