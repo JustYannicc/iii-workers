@@ -1,14 +1,18 @@
 // What only connect's page in the console can do for a declared service: a sign-in that ends in
 // writing its copy, a paste over a key kept elsewhere, and the consent that says replace for one
 // copy's name.
-import { Effect, Option } from "effect";
+import { Context, Effect, Option } from "effect";
 
 import { accountFor, suiteOf } from "./accounts.ts";
-import type { Service } from "./contracts.ts";
+import type { DeclaredEntry, Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { keptElsewhere } from "./declared-copies.ts";
 import { nameFor } from "./declared-copy-records.ts";
-import { acceptedFor, perAccountCopy } from "./declared-entries.ts";
+import {
+  acceptedEntries,
+  acceptedFor,
+  perAccountCopy,
+} from "./declared-entries.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 
 /**
@@ -53,19 +57,30 @@ export const mayPaste = Effect.fn("connect.declared.mayPaste")(
 );
 
 /**
- * Whether a service's sign-in ends in writing a declared copy: such a sign-in begins only from
- * connect's own page (declared-attempts.ts), never from a link or a form alone.
+ * Whether a suite holds a declared service that keeps a copy: then every sign-in or key of the
+ * suite begins only from connect's own page (declared-attempts.ts), never from a link or a form
+ * alone, whichever of its services it names, turns on or already has on.
  */
-export const writesDeclaredCopy = Effect.fn("connect.declared.writes")(
-  function* writesDeclaredCopy(service: Service) {
-    const declared = yield* acceptedFor(service.id);
-    return (
-      declared?.handover !== undefined &&
-      (declared.entry.kind ?? "key") === "key" &&
-      service.auth.type === "oauth2"
+export const suiteKeepsCopy = Effect.fn("connect.declared.suiteKeepsCopy")(
+  function* suiteKeepsCopy(suite: string) {
+    return (yield* acceptedEntries()).some(
+      ({ entry, handover }) =>
+        handover !== undefined && suiteOf(entry.description) === suite
     );
   }
 );
+
+/** Whether a start for this service may begin only on connect's page: its suite keeps a copy. */
+export const startsOnPageOnly = (service: Service) =>
+  suiteKeepsCopy(suiteOf(service));
+
+/**
+ * Whether the sign-in being begun now was begun on connect's page: by a live attempt's id or by
+ * connect::accounts::sign-in-here. Set only by those two; a start anywhere else is not.
+ */
+export const BegunOnPage = Context.Reference<boolean>("connect/BegunOnPage", {
+  defaultValue: () => false,
+});
 
 /** The name an account's copy of a declared service goes under, when it keeps one. */
 export const copyNameOf = Effect.fn("connect.declared.copyNameOf")(
@@ -100,3 +115,32 @@ export const consented = Effect.fn("connect.declared.consented")(
       : yield* attempts.takeConsent(consent, service.id, "");
   }
 );
+
+/** What the rest of a key may hold, past its prefix. */
+const CHARACTERS = {
+  alphanumeric: /^[A-Za-z0-9]+$/u,
+  alphanumeric_dash: /^[A-Za-z0-9_-]+$/u,
+  hex: /^[0-9A-Fa-f]+$/u,
+} as const;
+
+/**
+ * Whether a pasted key has the shape its declaration states: its prefix, and past it only the
+ * characters named, never nothing. A declaration that states none takes any key. It catches a
+ * wrong paste; a caller that means to send a key of that shape is not stopped by it.
+ */
+export const fitsValue = (
+  declaredValue: DeclaredEntry["value"],
+  key: string
+): boolean => {
+  if (declaredValue === undefined) {
+    return true;
+  }
+  const prefix = declaredValue.prefix ?? "";
+  if (!key.startsWith(prefix)) {
+    return false;
+  }
+  const rest = key.slice(prefix.length);
+  return declaredValue.characters === undefined
+    ? rest.length > 0
+    : CHARACTERS[declaredValue.characters].test(rest);
+};

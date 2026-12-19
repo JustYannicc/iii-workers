@@ -37,6 +37,9 @@ const takeBack = Effect.fn("connect.declared.takeBack")(function* takeBack(
   if (Option.isSome(yield* holdsOurs(copy))) {
     yield* (yield* TokenStore).remove(copy.secret);
   }
+  if (copy.left !== undefined && Option.isSome(yield* holdsOurs(copy.left))) {
+    yield* (yield* TokenStore).remove(copy.left.secret);
+  }
   yield* copies.remove(copy.key);
   yield* Effect.logInfo(`declared copy taken back: ${copy.service}`);
 });
@@ -97,7 +100,7 @@ const put = Effect.fn("connect.declared.put")(function* put(
   if (Option.isNone(back) || (yield* fingerprintOf(back.value)) !== next) {
     return "unconfirmed";
   }
-  yield* copies.set(key, {
+  const record: Copy = {
     account,
     at: yield* now,
     key,
@@ -105,13 +108,62 @@ const put = Effect.fn("connect.declared.put")(function* put(
     secret,
     service: service.id,
     written: next,
-  });
-  // Only now the copy under its old name, and only while it holds what connect wrote there.
-  if (moved && Option.isSome(before) && Option.isSome(old)) {
-    yield* store.remove(before.value.secret);
-  }
+  };
+  yield* keep(record, before, moved && Option.isSome(old));
   yield* Effect.logInfo(`declared copy written: ${service.id}`);
   return "written";
+});
+
+/**
+ * Records a copy just written and read back. The copy under its old name, when the declaration
+ * moved it and connect wrote it, is remembered until it is gone, and let go of only now.
+ */
+const keep = Effect.fn("connect.declared.keep")(function* keep(
+  record: Copy,
+  before: Option.Option<Copy>,
+  movedOurs: boolean
+) {
+  const leaving =
+    movedOurs && Option.isSome(before)
+      ? { secret: before.value.secret, written: before.value.written }
+      : Option.getOrUndefined(before)?.left;
+  yield* copies.set(
+    record.key,
+    leaving === undefined ? record : { ...record, left: leaving }
+  );
+  if (leaving !== undefined) {
+    yield* letGo(record, leaving);
+  }
+});
+
+/**
+ * Deletes a copy left under a name the declaration moved away from, while it holds what connect
+ * wrote there, and forgets it once that is done; a delete that fails keeps it remembered, to be
+ * tried again at the next check. One someone else has written over since is forgotten, not deleted.
+ */
+const letGo = Effect.fn("connect.declared.letGo")(function* letGo(
+  record: Copy,
+  leaving: { readonly secret: string; readonly written: string }
+) {
+  const ours = yield* holdsOurs(leaving).pipe(
+    Effect.catchTag("TokenStoreFailed", () =>
+      Effect.succeed(Option.none<Redacted.Redacted>())
+    )
+  );
+  const gone = Option.isNone(ours)
+    ? true
+    : yield* (yield* TokenStore).remove(leaving.secret).pipe(
+        Effect.as(true),
+        Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
+      );
+  if (gone) {
+    const { left: _left, ...rest } = record;
+    yield* copies.set(record.key, rest);
+  } else {
+    yield* Effect.logWarning(
+      `a moved declared copy of ${record.service} is not deleted yet`
+    );
+  }
 });
 
 /** The accounts a declared service's copy is for: every account of its suite, or the one named. */
@@ -204,6 +256,9 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
             )
           )
         );
+      } else if (copy.left !== undefined) {
+        // A copy left under the name it moved from: tried again at every check.
+        yield* letGo(copy, copy.left);
       }
     }
   }
@@ -238,11 +293,13 @@ const mayTakeBack = Effect.fn("connect.declared.mayTakeBack")(
     accepted: ReadonlySet<string>,
     readable: boolean
   ) {
-    if (yield* accountGone(copy)) {
-      return true;
-    }
+    // While the file does not read, nothing goes, a removed account's copy included: it goes at
+    // the first check after a file reads.
     if (!readable) {
       return false;
+    }
+    if (yield* accountGone(copy)) {
+      return true;
     }
     if (!(yield* inFile(copy.service))) {
       return true;

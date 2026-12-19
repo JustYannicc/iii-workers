@@ -29,6 +29,7 @@ import { isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { copyPasted } from "./declared-copies.ts";
+import { BegunOnPage, suiteKeepsCopy } from "./declared-gate.ts";
 import { signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
@@ -297,6 +298,14 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         }
         // What the account has on stays on: a sign-in that asked for less would take it away.
         const suite = suiteOf(given);
+        // A suite that keeps a declared copy signs in only from connect's page, whichever of its
+        // services this names, turns on or already has on: every path to an attempt meets this.
+        if ((yield* suiteKeepsCopy(suite)) && !(yield* BegunOnPage)) {
+          return yield* signInFailed(
+            "not_set_up",
+            say("declared.start-in-console", { service: nameOf(given) })
+          );
+        }
         const existing = (yield* accountsOf(suite)).find(
           (record) => record.account === account
         );

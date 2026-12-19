@@ -54,7 +54,7 @@ import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { syncDeclared } from "./declared-copies.ts";
-import { writesDeclaredCopy } from "./declared-gate.ts";
+import { startsOnPageOnly } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
@@ -132,7 +132,7 @@ export const signInLive = implement(signIn, (input) =>
     // its link carries an id the page alone was given, and nothing else.
     // Refused for anyone but connect's page (appCaller: the worker itself or a console page),
     // as callers: "app" refuses: a link anyone else asked for would start a declared write.
-    const declared = yield* writesDeclaredCopy(service);
+    const declared = yield* startsOnPageOnly(service);
     if (declared && !(yield* callerIs(appCaller(WORKER)))) {
       return yield* signInFailed(
         "not_set_up",

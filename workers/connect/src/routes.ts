@@ -45,8 +45,11 @@ import {
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
-import { acceptedFor } from "./declared-entries.ts";
-import { keptElsewhereFor, writesDeclaredCopy } from "./declared-gate.ts";
+import {
+  BegunOnPage,
+  keptElsewhereFor,
+  startsOnPageOnly,
+} from "./declared-gate.ts";
 import { deliverAll, deliveryStates } from "./deliver.ts";
 import { readSettings } from "./delivery-rules.ts";
 import type { SettingsRead } from "./delivery-rules.ts";
@@ -485,6 +488,8 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
       query.replace === "1"
     )
     .pipe(
+      // Begun on the page: the attempt's id is its proof.
+      Effect.provideService(BegunOnPage, true),
       Effect.map(pages.redirect),
       Effect.catch((error) =>
         Effect.sync(() => {
@@ -518,7 +523,7 @@ const startOf = Effect.fnUntraced(function* startOf(
       ),
     };
   }
-  if (yield* writesDeclaredCopy(found.value)) {
+  if (yield* startsOnPageOnly(found.value)) {
     const log = yield* EvlogLogger;
     log.set({ connect: { refused: "declared_start" } });
     return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
@@ -766,7 +771,7 @@ export const linkPageLive = implement(linkPage, (request) =>
     const service = found.value;
     log.set({ connect: { account, service: service.id } });
     // A declared service's key ends in a copy: it is given only on connect's page in the console.
-    if ((yield* acceptedFor(service.id))?.handover !== undefined) {
+    if (yield* startsOnPageOnly(service)) {
       return pages.failedPage(base, 403, KEY_IN_CONSOLE);
     }
     return yield* link(

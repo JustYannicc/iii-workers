@@ -35,7 +35,7 @@ import { Credentials } from "./credentials.ts";
 import { copyPasted, giveOnce } from "./declared-copies.ts";
 import { acceptedFor } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
-import { consented, mayPaste } from "./declared-gate.ts";
+import { consented, fitsValue, mayPaste } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import {
@@ -53,6 +53,7 @@ import {
 import { operatorClients } from "./oauth.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { keptKeyName } from "./secret-names.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
@@ -502,10 +503,6 @@ export const linkKeyLive = implement(linkKey, (input) =>
   link(input).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
 );
 
-/** A key kept for the page: named for the suite and nothing the person is shown. */
-const keptKeyName = (suite: string) =>
-  `${suite.toUpperCase().replaceAll(/[^A-Z0-9]+/gu, "_")}_KEY_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-
 /** What a link takes besides the key: the site, the plain fields and the user, when given. */
 interface LinkExtras {
   fields?: Readonly<Record<string, string>>;
@@ -627,6 +624,18 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     const declared = yield* acceptedFor(service.id);
     // The person's yes, as a consent connect gave for one copy's name: used once, for it alone.
     const consent = input.replace;
+    // A key whose shape the declaration states is refused, before anything is kept, when it has
+    // another: a wrong paste, never a caller that means it.
+    if (
+      declared !== undefined &&
+      input.key !== undefined &&
+      !fitsValue(declared.entry.value, input.key)
+    ) {
+      return yield* signInFailed(
+        "key",
+        say("declared.not-shaped", { service: nameOf(service) })
+      );
+    }
     if (
       declared?.entry.kind === "one_time" &&
       declared.handover !== undefined

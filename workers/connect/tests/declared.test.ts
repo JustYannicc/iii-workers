@@ -19,6 +19,7 @@ import type { OAuthService, Service } from "../src/contracts.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
 import { Declared, judge, loadDeclarations } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
+import { BegunOnPage } from "../src/declared-gate.ts";
 import { ownerState } from "../src/declared-rows.ts";
 import {
   declaredStatusLive,
@@ -46,6 +47,10 @@ import { asAccount, connect, makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
+
+/** A sign-in begun on connect's page, as sign-in-here and an attempt's link begin one. */
+const onPage = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, BegunOnPage, true);
 const base = provider.service.api.base_url;
 
 /** A key service whose key says whose it is. */
@@ -87,7 +92,7 @@ const slack: OAuthService = {
 const NOTES_ENTRY = {
   description: notes,
   owner: "notes-worker",
-  store_as: { readers: ["notes-worker"], secret: "NOTES_{ACCOUNT}_KEY" },
+  store_as: { readers: ["notes-worker"], secret: "NOTES_{ACCOUNT}_COPY" },
 };
 const DNS_ENTRY = {
   description: dns,
@@ -571,8 +576,8 @@ test("a pasted key is kept for its account, then copied under its account's name
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { account, listed } = exit.value;
   assert.equal(account.account, "ada-example-com");
-  assert.equal(made.secrets.get("NOTES_ADA_EXAMPLE_COM_KEY"), "k-ada");
-  assert.deepEqual(made.readersOf.get("NOTES_ADA_EXAMPLE_COM_KEY"), [
+  assert.equal(made.secrets.get("NOTES_ADA_EXAMPLE_COM_COPY"), "k-ada");
+  assert.deepEqual(made.readersOf.get("NOTES_ADA_EXAMPLE_COM_COPY"), [
     "notes-worker",
   ]);
   // The account's own key, as for any key: connect alone reads it.
@@ -735,7 +740,7 @@ test("while its owner is not running the row says Can't check, a key can still b
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { account, listed } = exit.value;
-  assert.equal(made.secrets.get("NOTES_BOB_EXAMPLE_COM_KEY"), "k-bob");
+  assert.equal(made.secrets.get("NOTES_BOB_EXAMPLE_COM_COPY"), "k-bob");
   const row = rowOf(
     listed,
     [{ ...ACCOUNT, ...account, services: ["notes"] }],
@@ -835,7 +840,8 @@ test("a copy is taken back when the account goes, when the entry goes, and when 
         .pipe(Effect.flatMap(asAccount));
       yield* linkNewKeyLive.handler({ key: "k-eve", service: "notes" });
       const both = [...made.secrets.keys()].filter(
-        (name) => name.startsWith("NOTES_") && name.endsWith("_EXAMPLE_COM_KEY")
+        (name) =>
+          name.startsWith("NOTES_") && name.endsWith("_EXAMPLE_COM_COPY")
       );
       yield* removeAccountLive.handler({
         account: dee.account,
@@ -846,15 +852,15 @@ test("a copy is taken back when the account goes, when the entry goes, and when 
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value.both.toSorted(), [
-    "NOTES_DEE_EXAMPLE_COM_KEY",
-    "NOTES_EVE_EXAMPLE_COM_KEY",
+    "NOTES_DEE_EXAMPLE_COM_COPY",
+    "NOTES_EVE_EXAMPLE_COM_COPY",
   ]);
-  assert.equal(made.secrets.has("NOTES_DEE_EXAMPLE_COM_KEY"), false);
-  assert.equal(made.secrets.get("NOTES_EVE_EXAMPLE_COM_KEY"), "k-eve");
+  assert.equal(made.secrets.has("NOTES_DEE_EXAMPLE_COM_COPY"), false);
+  assert.equal(made.secrets.get("NOTES_EVE_EXAMPLE_COM_COPY"), "k-eve");
   // Its readers changed: the copy is written again for nobody.
   const nobody = declarationsOf({
     ...NOTES_ENTRY,
-    store_as: { readers: [], secret: "NOTES_{ACCOUNT}_KEY" },
+    store_as: { readers: [], secret: "NOTES_{ACCOUNT}_COPY" },
   });
   const changed = await run(
     registerDeclared.pipe(
@@ -863,8 +869,8 @@ test("a copy is taken back when the account goes, when the entry goes, and when 
     )
   );
   assert.ok(Exit.isSuccess(changed), String(changed));
-  assert.equal(made.secrets.get("NOTES_EVE_EXAMPLE_COM_KEY"), "k-eve");
-  assert.deepEqual(made.readersOf.get("NOTES_EVE_EXAMPLE_COM_KEY"), []);
+  assert.equal(made.secrets.get("NOTES_EVE_EXAMPLE_COM_COPY"), "k-eve");
+  assert.deepEqual(made.readersOf.get("NOTES_EVE_EXAMPLE_COM_COPY"), []);
   // The entry gone: its copy is deleted at the next start.
   const gone = await run(
     registerDeclared.pipe(
@@ -873,7 +879,7 @@ test("a copy is taken back when the account goes, when the entry goes, and when 
     )
   );
   assert.ok(Exit.isSuccess(gone), String(gone));
-  assert.equal(made.secrets.has("NOTES_EVE_EXAMPLE_COM_KEY"), false);
+  assert.equal(made.secrets.has("NOTES_EVE_EXAMPLE_COM_COPY"), false);
 });
 
 test("a declared sign-in's deliver is the declaration's: copied per account to its owner when it connects, renewed, and never a question for a person", async () => {
@@ -888,7 +894,7 @@ test("a declared sign-in's deliver is the declaration's: copied per account to i
         signs_in_at: signsInAt(slack.auth),
       });
       yield* registerDeclared;
-      yield* connect(provider, "work", slack);
+      yield* connect(provider, "work", slack).pipe(onPage);
       yield* syncDeclared();
       const first = made.secrets.get("SLACK_WORK_USER_TOKEN");
       // The token is renewed: the copy follows at the next sync.
@@ -922,7 +928,7 @@ test("a copy per account never writes over a key connect did not write: the past
   const { made, run, within } = world(
     declarationsOf(NOTES_ENTRY, { description: slack, owner: "slack" })
   );
-  made.secrets.set("NOTES_FAY_EXAMPLE_COM_KEY", "someone-elses");
+  made.secrets.set("NOTES_FAY_EXAMPLE_COM_COPY", "someone-elses");
   made.secrets.set("SLACK_WORK_USER_TOKEN", "someone-elses-token");
   const exit = await run(
     Effect.gen(function* elsewhere() {
@@ -934,7 +940,7 @@ test("a copy per account never writes over a key connect did not write: the past
       const pasted = yield* Effect.exit(
         linkNewKeyLive.handler({ key: "k-fay", service: "notes" })
       );
-      yield* connect(provider, "work", slack);
+      yield* connect(provider, "work", slack).pipe(onPage);
       yield* syncDeclared();
       return { listed: yield* listServicesLive.handler({}), pasted };
     }).pipe(within)
@@ -943,7 +949,7 @@ test("a copy per account never writes over a key connect did not write: the past
   const why = failure(exit.value.pasted);
   assert.ok(why._tag === "SignInFailed");
   assert.equal(why.said?.id, "declared.kept-elsewhere");
-  assert.equal(made.secrets.get("NOTES_FAY_EXAMPLE_COM_KEY"), "someone-elses");
+  assert.equal(made.secrets.get("NOTES_FAY_EXAMPLE_COM_COPY"), "someone-elses");
   assert.equal(
     made.secrets.get("SLACK_WORK_USER_TOKEN"),
     "someone-elses-token"
@@ -982,7 +988,7 @@ const startWork = (replace: boolean) =>
       false,
       replace
     );
-  });
+  }).pipe(onPage);
 
 test("a sign-in the person said replace for writes its copy over the key kept elsewhere when it finishes", async () => {
   provider.person = { email: "hal@example.com", id: "u-hal" };
@@ -1161,7 +1167,7 @@ const signInAs = (account: string, email: string, replace: boolean) =>
       replace
     );
     return yield* signIns.finish(provider.consent(started.url));
-  });
+  }).pipe(onPage);
 
 test("an account whose copy waits on a key kept elsewhere is named, not in use, beside a sibling that is; a replace puts it back", async () => {
   const { made, ready, run, within } = keptElsewhereWorld();
