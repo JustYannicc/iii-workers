@@ -38,6 +38,7 @@ import { savePolicy } from "../src/policy.ts";
 import { readProject, readStatus } from "../src/queries.ts";
 import { startupGeneration } from "../src/runtime.ts";
 import { settings } from "../src/settings.ts";
+import { verifyCutoff } from "./postgres-cutoff.ts";
 import { verifyRecovery } from "./postgres-grants.ts";
 import { verifyReadiness } from "./postgres-readiness.ts";
 
@@ -608,3 +609,5 @@ await Effect.runPromise(
 );
 
 await Effect.runPromise(verifyReadiness.pipe(Effect.provide(db)));
+
+await Effect.runPromise(verifyCutoff.pipe(Effect.provide(db)));
