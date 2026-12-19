@@ -1399,6 +1399,12 @@ export const listServices = defineFunction({
                   "A secret connect did not write is kept where the copy goes: a paste replaces it only when it says replace.",
               })
             ),
+            kept_elsewhere_accounts: Schema.optionalKey(
+              Schema.Array(AccountLabel).annotate({
+                description:
+                  "The accounts whose copy waits on a key connect did not write, kept where it goes: they are connected, but nothing uses them yet. Signing one in again with replace writes the copy.",
+              })
+            ),
             given_at: Schema.optionalKey(
               Schema.String.annotate({
                 description:

@@ -10,8 +10,15 @@ import { ServiceLogo } from "service-logos/react";
 
 import { inputSend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { declaredAccountLine } from "./declared.ts";
 import { InputForm } from "./give.tsx";
-import { QUIET, accountLook, accountTags, servicesOn } from "./look.ts";
+import {
+  QUIET,
+  accountLook,
+  accountTags,
+  reconnectPlace,
+  servicesOn,
+} from "./look.ts";
 import { AccountMenu } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
@@ -107,11 +114,7 @@ const AccountActions = ({
   onStart: Start;
   manage: Manage;
 }) => {
-  // A web account whose sign-in cannot start now offers none; its suite's row says why.
-  const canStart = suite.cannotStart === undefined;
-  // The row's button only while the account needs the person; else it waits in the menu.
-  const onRow = row.needsPerson && canStart;
-  const inMenu = !row.needsPerson && canStart;
+  const { inMenu, onRow } = reconnectPlace(suite, row);
   const again =
     suite.signInWith !== undefined && row.needsPerson
       ? "Sign in again"
@@ -223,6 +226,11 @@ export const AccountItem = ({
         {suite.readBy !== undefined && (
           <p className={QUIET}>
             Its key is read by its own worker, and by no other.
+          </p>
+        )}
+        {declaredAccountLine(suite, row) !== undefined && (
+          <p className={`text-sm text-pretty ${statusToneClasses.bad}`}>
+            {declaredAccountLine(suite, row)}
           </p>
         )}
         {row.note !== undefined && (

@@ -22,15 +22,19 @@ import type { Declarations } from "../src/declared-entries.ts";
 import { ownerState } from "../src/declared-rows.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
 import { deliveryStates } from "../src/deliver.ts";
-import { checkAccountLive, removeAccountLive } from "../src/functions.ts";
+import {
+  checkAccountLive,
+  listAccountsLive,
+  removeAccountLive,
+} from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { startPageLive } from "../src/routes.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
-import { declaredLines } from "../ui/src/declared.ts";
-import { accountLook, suiteLook } from "../ui/src/look.ts";
+import { declaredAccountLine, declaredLines } from "../ui/src/declared.ts";
+import { accountLook, reconnectPlace, suiteLook } from "../ui/src/look.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
 import { asAccount, connect, makeWorld, open, POSTED } from "./harness.ts";
@@ -932,7 +936,9 @@ test("a copy per account never writes over a key connect did not write: the past
     "someone-elses-token"
   );
   const shown = exit.value.listed.services.find(({ id }) => id === "slack");
-  assert.equal(shown?.declared?.kept_elsewhere, true);
+  // A name per account: the row says which account waits, not the row as a whole.
+  assert.equal(shown?.declared?.kept_elsewhere, undefined);
+  assert.deepEqual(shown?.declared?.kept_elsewhere_accounts, ["work"]);
 });
 
 /** A declared Slack whose copy's name holds a key connect did not write, with its app set. */
@@ -1008,7 +1014,9 @@ test("without the person's replace a sign-in connects the account and writes no 
     "someone-elses-token"
   );
   const shown = exit.value.listed.services.find(({ id }) => id === "slack");
-  assert.equal(shown?.declared?.kept_elsewhere, true);
+  // A name per account: the row says which account waits, not the row as a whole.
+  assert.equal(shown?.declared?.kept_elsewhere, undefined);
+  assert.deepEqual(shown?.declared?.kept_elsewhere_accounts, ["work"]);
 });
 
 test("one sign-in's replace is its own: another, started beside it or after it, never uses it", async () => {
@@ -1093,4 +1101,70 @@ test("connect's own page asks replace before a sign-in from a link, and a link's
     made.secrets.get("SLACK_WORK_USER_TOKEN"),
     "someone-elses-token"
   );
+});
+
+/** Sign the account in as this person, with or without replace. */
+const signInAs = (account: string, email: string, replace: boolean) =>
+  Effect.gen(function* signedIn() {
+    provider.person = { email, id: `u-${account}` };
+    const signIns = yield* SignIns;
+    const started = yield* signIns.start(
+      slack,
+      account,
+      [],
+      undefined,
+      true,
+      undefined,
+      false,
+      replace
+    );
+    return yield* signIns.finish(provider.consent(started.url));
+  });
+
+test("an account whose copy waits on a key kept elsewhere is named, not in use, beside a sibling that is; a replace puts it back", async () => {
+  const { made, ready, run, within } = keptElsewhereWorld();
+  const exit = await run(
+    Effect.gen(function* rows() {
+      yield* ready;
+      yield* signInAs("work", "max@example.com", false);
+      yield* signInAs("personal", "max.home@example.com", false);
+      const blocked = yield* listServicesLive.handler({});
+      const { accounts } = yield* listAccountsLive.handler({});
+      yield* signInAs("work", "max@example.com", true);
+      const replaced = yield* listServicesLive.handler({});
+      return { accounts, blocked, replaced };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { accounts, blocked, replaced } = exit.value;
+  const before = blocked.services.find(({ id }) => id === "slack");
+  assert.deepEqual(before?.declared?.kept_elsewhere_accounts, ["work"]);
+  const row = rowOf(blocked, accounts, "slack");
+  const work = row.accounts.find(({ account }) => account === "work");
+  const personal = row.accounts.find(({ account }) => account === "personal");
+  assert.ok(work && personal);
+  assert.deepEqual(accountLook(row, work), {
+    label: "Not in use yet",
+    status: "error",
+  });
+  assert.equal(
+    declaredAccountLine(row, work),
+    "Another Slack key for this account is already on this server. Reconnect to replace it."
+  );
+  assert.deepEqual(reconnectPlace(row, work), { inMenu: false, onRow: true });
+  assert.deepEqual(accountLook(row, personal), { status: "connected" });
+  assert.equal(declaredAccountLine(row, personal), undefined);
+  assert.deepEqual(suiteLook(row), { status: "connected" });
+  // Replaced: the copy is written, and the account is in use, with no line.
+  assert.notEqual(
+    made.secrets.get("SLACK_WORK_USER_TOKEN"),
+    "someone-elses-token"
+  );
+  const after = replaced.services.find(({ id }) => id === "slack");
+  assert.equal(after?.declared?.kept_elsewhere_accounts, undefined);
+  const again = rowOf(replaced, accounts, "slack");
+  const workAgain = again.accounts.find(({ account }) => account === "work");
+  assert.ok(workAgain);
+  assert.deepEqual(accountLook(again, workAgain), { status: "connected" });
+  assert.equal(declaredAccountLine(again, workAgain), undefined);
 });
