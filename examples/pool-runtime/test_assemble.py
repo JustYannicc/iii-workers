@@ -63,7 +63,7 @@ class Assembly(unittest.TestCase):
         mount = "/private/watch-alias.key"
         self.assertEqual(spec["containers"]["watch"]["environment"].pop(key), mount)
         self.assertEqual(spec, yaml.safe_load(baseline[compose]))
-        self.assertEqual(compose_env({key: "unused"}), {})
+        self.assertEqual(compose_env({key: "unused"}), {"III_TELEMETRY_ENABLED": "false"})
         line = f"export {key}={mount}\n".encode()
         self.assertEqual(selected["gateway"].count(line), 1)
         self.assertEqual(selected["gateway"].replace(line, b""), baseline["gateway"])
@@ -237,7 +237,10 @@ class Assembly(unittest.TestCase):
             env["LEDGER_PRICING"] = "offline"
             self.assertEqual(config, expected)
         self.assertEqual(build("restored"), default)
-        self.assertEqual(compose_env({"LEDGER_PRICING": "online", "LEDGER_RATE_PROVIDERS": "[]"}), {})
+        self.assertEqual(
+            compose_env({"LEDGER_PRICING": "online", "LEDGER_RATE_PROVIDERS": "[]"}),
+            {"III_TELEMETRY_ENABLED": "false"},
+        )
 
     def test_catalog_rejects_ambiguous_or_unsafe_input(self):
         mapping = self.root / "sources.json"
@@ -400,7 +403,7 @@ class Assembly(unittest.TestCase):
         key = "EVENTS_ADMIN_KEY_FILE"
         state = Path("/run/pool/state")
         env = {key: "/wrong", "POOL_NAME": "test", "EVENTS_MODE": "wrong"}
-        self.assertEqual(compose_env(env), {"POOL_NAME": "test"})
+        self.assertEqual(compose_env(env), {"POOL_NAME": "test", "III_TELEMETRY_ENABLED": "false"})
         gateway = gateway_env(env, state)
         self.assertEqual(gateway[key], str(state / "admin.key"))
         self.assertEqual(gateway["POOL_USAGE_HEALTH"], str(state / "usage.json"))
@@ -429,6 +432,15 @@ class Assembly(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing private runtime settings in watch"):
             stage(self.workers, self.binary, self.pool, self.digest, "keeper")
 
+    def test_children_disable_telemetry_regardless_of_parent_environment(self):
+        key = "III_TELEMETRY_ENABLED"
+        for parent in ({}, {key: "true"}, {key: "false"}):
+            with self.subTest(parent=parent.copy()):
+                original = parent.copy()
+                self.assertEqual(compose_env(parent).get(key), "false")
+                self.assertEqual(gateway_env(parent, self.root).get(key), "false")
+                self.assertEqual(parent, original)
+
     def test_worker_paths_do_not_inherit_gateway_credentials(self):
         spec = yaml.safe_load((HERE / "worker-compose.yaml").read_text())["containers"]
         task = yaml.safe_load((HERE / "task.yaml").read_text())
@@ -436,7 +448,7 @@ class Assembly(unittest.TestCase):
         engine = next(row for row in containers if row["Name"] == "engine")
         env = {entry["Name"]: entry["Value"] for entry in engine["Environment"]}
         inherited = compose_env(env)
-        self.assertEqual(set(inherited), {"POOL_NAME", "III_DISABLE_TRACE_PAYLOADS"})
+        self.assertEqual(set(inherited), {"POOL_NAME", "III_DISABLE_TRACE_PAYLOADS", "III_TELEMETRY_ENABLED"})
         self.assertEqual(env["POOL_SECRETS_BACKEND"], {"Ref": "SecretsBackend"})
         self.assertEqual(env["POOL_DATABASE_URL_FILE"], "/private/gateway.dsn")
         for name in ("ledger", "watch", "access"):

@@ -245,13 +245,17 @@ def await_dependencies(engine, stopping, proxy, project):
 
 def compose_env(env):
     # Compose inherits its parent's environment and passes it to every worker.
-    keys = ("HOME", "PATH", "III_TELEMETRY_ENABLED", "III_DISABLE_TRACE_PAYLOADS", "POOL_NAME")
-    return {key: env[key] for key in keys if key in env}
+    keys = ("HOME", "PATH", "III_DISABLE_TRACE_PAYLOADS", "POOL_NAME")
+    return {
+        **{key: env[key] for key in keys if key in env},
+        "III_TELEMETRY_ENABLED": "false",
+    }
 
 
 def gateway_env(env, state):
     return {
         **{k: v for k, v in env.items() if k not in ("LEDGER_ZONE", "LEDGER_INTERVAL_DAYS")},
+        "III_TELEMETRY_ENABLED": "false",
         "EVENTS_ADMIN_KEY_FILE": str(state / "admin.key"),
         "POOL_USAGE_HEALTH": str(state / "usage.json"),
         "POOL_AUDIT_HEALTH": str(state / "audit.json"),
