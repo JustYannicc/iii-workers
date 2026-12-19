@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { Clock, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
@@ -13,7 +14,14 @@ import type { Route } from "pool-routing";
 import { beforeEach, test, vi } from "vitest";
 
 import { aliases } from "../src/aliases.ts";
+import { predictWeek } from "../src/calibration.ts";
 import { capture, expire, initialize, readings } from "../src/collector.ts";
+import { initialize as initializeIncidents } from "../src/incidents.ts";
+import { buildPlan } from "../src/planning.ts";
+import { latest } from "../src/queries.ts";
+import { forecast } from "../src/runway.ts";
+import { past, snapshot } from "./calibration-data.ts";
+import { from, minute, provider, week } from "./planning-data.ts";
 
 beforeEach(async ({ onTestFinished }) => {
   const folder = await mkdtemp(path.join(tmpdir(), "watch-"));
@@ -316,5 +324,115 @@ test("a missing scope, a different pool and a damaged proof block history", asyn
       yield* Effect.flip(initialize);
       yield* Effect.flip(write);
     }).pipe(Effect.provide(live))
+  );
+});
+
+test("an unverified account cannot disappear behind a healthy sibling", async () => {
+  const db = databaseInMemory();
+  const live = sqlClient().pipe(
+    Layer.provide(
+      db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+    )
+  );
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* verifyPartial() {
+        yield* initialize;
+        yield* initializeIncidents;
+        const clock = yield* TestClock.make();
+        const timed = Effect.provideService(Clock.Clock, clock);
+        const ok = { provider, account: "first", status: "connected" };
+        const other = { ...ok, account: "second" };
+        const disconnected = { ...other, status: "disconnected" };
+        const cases = [
+          [],
+          [other, other],
+          [{ ...other, status: "unknown_quota" }],
+          [{ ...other, status: "missing_permission" }],
+          [{ ...other, status: "unavailable" }],
+          [{ ...other, method: "unavailable" }],
+          [{ ...other, method: "unknown" }],
+          [{ ...disconnected, method: "unavailable" }],
+          [disconnected],
+        ];
+        for (const [index, caps] of cases.entries()) {
+          const at = from - (index + 1) * minute;
+          yield* clock.setTime(at);
+          const routes = [ok, other].map(({ account }): Route => ({
+            provider,
+            account,
+            model: "base",
+            aliases: [],
+            restriction: null,
+            connected: true,
+            healthy: true,
+            observedAt: at,
+            billing: "quota",
+            maxStreams: 2,
+            windows: [
+              {
+                bucket: account,
+                kind: "quota",
+                unit: "tokens",
+                limit: 100,
+                remaining: 100,
+                shared: false,
+                observedAt: at,
+                cadence: "fixed",
+                periodMs: week,
+                resetAt: from,
+              },
+            ],
+          }));
+          yield* capture(
+            routes,
+            { streams: [], charges: [] },
+            [ok, ...caps],
+            "regular"
+          ).pipe(timed);
+          const [sample] = yield* readings(at, at);
+          assert.ok(sample);
+          assert.equal(sample.routes.length, 2);
+          assert.equal(sample.regular, true);
+          const [first, second] = sample.routes;
+          assert.equal(first?.healthy, true);
+          assert.equal(second?.healthy, false);
+          assert.deepEqual(second?.windows, []);
+          assert.equal(
+            second?.unavailable,
+            caps[0] === disconnected ? undefined : true
+          );
+          assert.doesNotMatch(
+            JSON.stringify(sample),
+            /first|second|permission|unknown_quota/u
+          );
+          const visible = yield* latest.pipe(timed);
+          assert.equal(visible.routes.length, caps[0] === disconnected ? 2 : 1);
+          const status = forecast(provider, [sample], at);
+          assert.deepEqual(visible.status.providers, [status]);
+          assert.equal(status.healthy, 1);
+          assert.equal(
+            status.state,
+            caps[0] === disconnected ? "learning" : "stale"
+          );
+          const history = past.history.map((row) =>
+            row.at === at ? sample : row
+          );
+          const evidence = { ...past, history };
+          const { projection, breaches } = buildPlan(evidence, [1]);
+          assert.equal(breaches.size, 0);
+          for (const stage of projection.stages) {
+            assert.equal(stage.providers[0]?.quality, "learning");
+            assert.equal(stage.providers[0]?.demand, null);
+            assert.equal(stage.providers[0]?.required, null);
+            assert.equal(stage.annualUsd, null);
+          }
+          assert.equal(
+            predictWeek(evidence, provider, from, snapshot),
+            undefined
+          );
+        }
+      }).pipe(Effect.provide(live))
+    )
   );
 });

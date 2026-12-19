@@ -1,5 +1,5 @@
 import { nextBoundary } from "./calendar.ts";
-import { consistentScopes } from "./readings.ts";
+import { consistentScopes, observedInTime } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import type { ProviderStatus } from "./report.ts";
 
@@ -112,6 +112,44 @@ const consumed = (before: Known, after: Known) => {
   return after.limit - after.remaining;
 };
 
+const sampleMeters = (
+  provider: string,
+  row: Reading,
+  inventory: Set<string>
+) => {
+  const routes = row.routes.filter((route) => route.provider === provider);
+  if (
+    row.unavailable === true ||
+    routes.some(
+      (route) =>
+        route.unavailable === true ||
+        !route.connected ||
+        !observedInTime(route, row.at, row.at, 2 * minute) ||
+        route.windows.some((w) => w.resetAt !== null && w.resetAt <= row.at)
+    )
+  ) {
+    return;
+  }
+  // Shared buckets alone cannot reveal a missing sibling.
+  const keys = new Set(
+    routes.map((route) => JSON.stringify([route.account, route.model]))
+  );
+  if (keys.size !== routes.length) {
+    return;
+  }
+  if (inventory.size === 0) {
+    for (const key of keys) {
+      inventory.add(key);
+    }
+  } else if (
+    [...keys].some((key) => !inventory.has(key)) ||
+    keys.size !== inventory.size
+  ) {
+    return;
+  }
+  return meters(routes);
+};
+
 const measure = (
   provider: string,
   history: readonly Reading[],
@@ -120,11 +158,10 @@ const measure = (
   let prior: Map<string, Meter> | undefined;
   let previousAt = 0;
   const usage = new Map<string, Usage>();
+  const inventory = new Set<string>();
   for (const row of history) {
     const { at } = row;
-    const current = meters(
-      row.routes.filter((route) => route.provider === provider)
-    );
+    const current = sampleMeters(provider, row, inventory);
     if (!current || current.size === 0) {
       return;
     }
@@ -220,20 +257,20 @@ const aggregate = (samples: readonly Usage[], recent: boolean) => {
   return Math.max(shared, sum);
 };
 
-const forProvider = (provider: string, history: readonly Reading[]) =>
-  history
-    .filter((row) => row.routes.some((r) => r.provider === provider))
-    .toSorted((a, b) => a.at - b.at);
-
 export const estimateBurn = (
   provider: string,
   history: readonly Reading[],
   now: number
 ) => {
-  const ordered = forProvider(provider, history);
+  // Every capture describes a complete inventory. Do not bridge a missing
+  // provider by joining the balances on either side of the gap.
+  const ordered = history.toSorted((a, b) => a.at - b.at);
   const end = ordered.at(-1)?.at ?? now;
   const start = ordered.findLastIndex((row) => row.at <= end - hour);
-  const samples = measure(provider, ordered.slice(Math.max(0, start)), end);
+  const samples =
+    end > now || now - end >= 2 * minute
+      ? undefined
+      : measure(provider, ordered.slice(Math.max(0, start)), end);
   const demands = new Map<string, Map<string, Rate>>();
   const totals = new Map<string, Rate>();
   for (const [model, group] of Map.groupBy(
@@ -434,12 +471,22 @@ export const forecast = (
   history: readonly Reading[],
   now: number
 ): typeof ProviderStatus.Type => {
-  const last = forProvider(provider, history).at(-1);
+  const last = history.toSorted((a, b) => a.at - b.at).at(-1);
   const routes =
     last?.routes.filter((route) => route.provider === provider) ?? [];
   const paid = new Set(routes.map((r) => r.account)).size;
   const healthy = new Set(
-    routes.flatMap((r) => (r.connected && r.healthy ? [r.account] : []))
+    routes.flatMap((r) =>
+      last &&
+      last.unavailable !== true &&
+      r.unavailable !== true &&
+      r.connected &&
+      r.healthy &&
+      r.windows.length > 0 &&
+      observedInTime(r, last.at, now, 2 * minute)
+        ? [r.account]
+        : []
+    )
   ).size;
   const status = {
     provider,
@@ -450,7 +497,13 @@ export const forecast = (
     deficit: null,
     unit: null,
   };
-  const state = last ? statusOf(routes, last.at, now) : "stale";
+  const state =
+    !last ||
+    last.unavailable === true ||
+    !routes.length ||
+    routes.some((r) => r.unavailable === true)
+      ? "stale"
+      : statusOf(routes, last.at, now);
   if (state !== null) {
     return {
       ...status,

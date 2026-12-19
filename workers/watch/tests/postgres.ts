@@ -22,6 +22,7 @@ import { initialize as ledger } from "ledger/ingest";
 import { aliases } from "../src/aliases.ts";
 import {
   capture,
+  captureUnavailable,
   initialize as initializeCollector,
   readings,
 } from "../src/collector.ts";
@@ -550,6 +551,58 @@ await Effect.runPromise(
     assert.deepEqual(
       result.stages.map((stage) => stage.monthEndUsd),
       [25, 50]
+    );
+
+    // A failed read between two complete minutes must not look like an
+    // idle interval. Nor can it replace an already committed sample.
+    yield* Effect.scoped(
+      Effect.gen(function* verifyUnavailable() {
+        const token = yield* acquire(randomUUID(), randomUUID(), 30_000);
+        const clock = yield* TestClock.make();
+        const timed = Effect.provideService(Clock.Clock, clock);
+        const failure = captureUnavailable(token, "regular").pipe(timed);
+        yield* clock.setTime(start);
+        yield* Effect.flip(failure);
+        assert.equal((yield* readings(start, start))[0]?.routes.length, 1);
+        const gap = start + minute / 2;
+        yield* clock.setTime(gap);
+        yield* failure;
+        yield* failure;
+        assert.deepEqual(yield* readings(gap, gap), [
+          { at: gap, regular: true, unavailable: true, routes: [] },
+        ]);
+        const plan = yield* readProject({ teamSizes: [4] });
+        for (const stage of plan.stages) {
+          assert.equal(stage.providers[0]?.quality, "learning");
+          assert.equal(stage.providers[0]?.demand, null);
+          assert.equal(stage.providers[0]?.peakGap, null);
+          assert.equal(stage.providers[0]?.required, null);
+          assert.equal(stage.monthEndUsd, null);
+        }
+        const failedAt = current + minute;
+        yield* clock.setTime(failedAt);
+        yield* failure;
+        const status = yield* readStatus().pipe(timed);
+        assert.equal(status.asOf, failedAt);
+        assert.deepEqual(status.providers, []);
+        assert.ok(!Object.hasOwn(status, "readiness"));
+        yield* clock.setTime(failedAt + 1000);
+        yield* capture([], { streams: [], charges: [] }, [], "extra").pipe(
+          timed
+        );
+        assert.deepEqual(yield* readStatus().pipe(timed), status);
+        yield* Effect.flip(failure);
+        yield* clock.setTime(failedAt + 2000);
+        yield* capture([], { streams: [], charges: [] }, []).pipe(timed);
+        assert.deepEqual(yield* readStatus().pipe(timed), status);
+        yield* release(token);
+        yield* clock.setTime(failedAt + minute);
+        yield* Effect.flip(failure);
+        assert.equal(
+          (yield* readings(failedAt + minute, failedAt + minute)).length,
+          0
+        );
+      })
     );
   }).pipe(Effect.provide(db))
 );

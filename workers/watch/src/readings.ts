@@ -20,6 +20,7 @@ export interface WindowReading {
 
 /** Independent route health and account inventory from the provider integration. */
 export interface RouteReading {
+  readonly unavailable?: boolean;
   readonly provider: string;
   readonly account: string;
   readonly model: string;
@@ -32,11 +33,29 @@ export interface RouteReading {
   readonly windows: readonly WindowReading[];
 }
 
-/** One minute's complete provider reading. A missing reading is represented by a gap in history. */
+/** A failed capture carries no routes. Legacy captures have no cadence tag. */
 export interface Reading {
+  readonly regular?: boolean;
+  readonly unavailable?: boolean;
   readonly at: number;
   readonly routes: readonly RouteReading[];
 }
+
+// A recent poll does not make an old balance fresh.
+export const observedInTime = (
+  route: RouteReading,
+  at: number,
+  through: number,
+  gap: number
+) => {
+  const current = (timestamp: number) =>
+    timestamp <= at && through - timestamp < gap;
+  return (
+    at <= through &&
+    current(route.observedAt) &&
+    route.windows.every((w) => current(w.observedAt))
+  );
+};
 
 // Only one shared project per metered provider. Even a disconnected slot
 // must name the same shared windows, so adding a key cannot add capacity.

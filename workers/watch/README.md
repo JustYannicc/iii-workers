@@ -47,7 +47,13 @@ Watch checks weekly and peak demand against the healthy account count at the clo
 
 ## Private monitoring
 
-A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities)` inside the gateway’s generation-checked transaction each minute and at resets. Use the routing snapshot including outstanding reservations and settled project debits. Disabled or restricted models and inactive slots must be omitted from the available inventory. Only an authenticated administrator service should use `readStatus()` and `readProject({ teamSizes })` from `watch/queries`. Those reads use a private database connection and are unavailable over iii.
+A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities, "regular")` inside the gateway’s generation-checked transaction on a fixed one-minute schedule. Include outstanding reservations and settled project debits. Omit disabled or restricted models and inactive slots from the available inventory. Mark additional observations at resets with `"extra"`. They remain available to quota replay but cannot advance the monitor. The original three-argument call still works for untagged histories.
+
+If the route or capability read fails or the caller knows the inventory is incomplete, call `captureUnavailable(token, "regular")` for that tick. It checks the writer generation in its own transaction and records the time and a failure marker without routes, balances or error text. Never use it to retry an uncertain write. A different observation at the same timestamp is rejected. The caller must verify the expected inventory. Watch cannot infer a missing account from routes and capabilities that both omit it.
+
+For an eligible route, a missing, duplicate or unreadable capability leaves the quota unavailable. Only an explicit disconnect confirms a disconnected slot. Neither case carries forward an old balance. Missing evidence interrupts the burn estimate and can withhold capacity projections. An unavailable quota reading tells you nothing about service readiness.
+
+Only an authenticated administrator service should use `readStatus()` and `readProject({ teamSizes })` from `watch/queries`. Those reads use a private database connection and are unavailable over iii.
 
 The monitor writes only `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. An independent reader must alarm on failed delivery, an unhealthy reading, or a missing or stale file.
 

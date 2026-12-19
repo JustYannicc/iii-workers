@@ -2,6 +2,8 @@ import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 // Only the gateway writes these rows, in the transaction that checked its generation.
 // No iii function takes an inventory, a principal, or a credential.
+import { fenced } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { consistentBuckets, spendable } from "pool-routing";
 import type { Route, Snapshot } from "pool-routing";
@@ -23,6 +25,7 @@ interface Capability {
   readonly provider: string;
   readonly account: string;
   readonly status: string;
+  readonly method?: string;
 }
 
 class TimestampConflict extends Schema.TaggedError<TimestampConflict>()(
@@ -59,11 +62,63 @@ const insert = (
     }
   });
 
-// Unknown or unsupported products must never look like disconnected inventory.
+type Cadence = "regular" | "extra";
+const timing = (cadence: Cadence | undefined) =>
+  cadence === undefined ? {} : { regular: cadence === "regular" };
+
+// A failed inventory read has no balances, account labels or driver details.
+// A failed write is never retried as a failed read.
+export const captureUnavailable = (token: Generation, cadence?: Cadence) =>
+  fenced(
+    token,
+    Effect.gen(function* recordFailure() {
+      const names = yield* aliases;
+      const at = yield* Clock.currentTimeMillis;
+      const payload = yield* serialize({
+        at,
+        ...timing(cadence),
+        unavailable: true,
+        routes: [],
+      });
+      yield* insert(names, at, payload, []);
+    })
+  ).pipe(
+    privateSql,
+    Effect.mapError(
+      () => new WatchUnavailable({ message: "Quota capture unavailable" })
+    )
+  );
+
+const observation = (route: Route, capabilities: readonly Capability[]) => {
+  const matches = capabilities.filter(
+    (row) => row.provider === route.provider && row.account === route.account
+  );
+  const [state] = matches;
+  if (matches.length === 1 && state) {
+    if (state.status === "unsupported" || state.status === "inactive") {
+      return;
+    }
+    if (
+      state.method === undefined ||
+      state.method === "loopback" ||
+      state.method === "service"
+    ) {
+      if (state.status === "disconnected") {
+        return "disconnected";
+      }
+      if (state.status === "connected" && route.connected) {
+        return "connected";
+      }
+    }
+  }
+  return "unavailable";
+};
+
 export const capture = (
   routes: readonly Route[],
   snapshot: Snapshot,
-  capabilities: readonly Capability[]
+  capabilities: readonly Capability[],
+  cadence?: Cadence
 ) =>
   Effect.gen(function* recordMinute() {
     const names = yield* aliases;
@@ -81,20 +136,23 @@ export const capture = (
       if (route.restriction !== null || route.inactive === true) {
         return [];
       }
-      const matching = capabilities.filter(
-        (c) => c.provider === route.provider && c.account === route.account
-      );
-      const [capability] = matching;
-      if (
-        matching.length !== 1 ||
-        !capability ||
-        (capability.status !== "connected" &&
-          capability.status !== "disconnected")
-      ) {
+      const state = observation(route, capabilities);
+      if (state === undefined) {
         return [];
       }
-      const connected = capability.status === "connected" && route.connected;
-      return [{ ...route, connected, healthy: connected && route.healthy }];
+      if (state === "connected") {
+        return [{ ...route, unavailable: false }];
+      }
+      return [
+        {
+          ...route,
+          connected: false,
+          healthy: false,
+          observedAt: at,
+          windows: [],
+          unavailable: state === "unavailable",
+        },
+      ];
     });
     // Validate the complete accounting inventory before dropping inactive keys.
     // Pending project charges stay in the snapshot even after a key retires.
@@ -110,12 +168,13 @@ export const capture = (
     };
     const payload = yield* serialize({
       at,
+      ...timing(cadence),
       routes: available.map((route) => {
         const active = snapshot.streams.find(
           (row) =>
             row.provider === route.provider && row.account === route.account
         );
-        return {
+        const reading = {
           account: names.account(route.provider, route.account),
           billing: route.billing,
           connected: route.connected,
@@ -151,6 +210,9 @@ export const capture = (
               : { ...measured, timeZone: w.timeZone };
           }),
         };
+        return route.unavailable
+          ? { ...reading, unavailable: true as const }
+          : reading;
       }),
     });
     yield* insert(names, at, payload, ranks(available));

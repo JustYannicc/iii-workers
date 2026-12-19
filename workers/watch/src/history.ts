@@ -3,7 +3,7 @@ import type {
   ProjectionProvider,
   ProjectionWeek,
 } from "./projection.ts";
-import { consistentScopes } from "./readings.ts";
+import { consistentScopes, observedInTime } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 const MINUTE_MS = 60_000;
@@ -822,7 +822,8 @@ const weeklyWindowKeys = (
 const latestRoutes = (
   readings: readonly Reading[],
   provider: string,
-  now: number
+  now: number,
+  maxSampleGapMs: number
 ) => {
   const latest = readings.findLast((reading) => reading.at <= now);
   if (!latest) {
@@ -840,7 +841,15 @@ const latestRoutes = (
   return [...byAccount.values()].map((routes) => ({
     account: routes[0]?.account ?? "",
     connected: routes.every((route) => route.connected),
-    healthy: routes.every((route) => route.connected && route.healthy),
+    healthy: routes.every(
+      (route) =>
+        latest.unavailable !== true &&
+        route.unavailable !== true &&
+        route.connected &&
+        route.healthy &&
+        route.windows.length > 0 &&
+        observedInTime(route, latest.at, now, maxSampleGapMs)
+    ),
     routes,
   }));
 };
@@ -1063,19 +1072,15 @@ const sampleFresh = (
   if (routes.length === 0 || !consistentScopes(routes)) {
     return false;
   }
-  return routes.every(
-    (route) =>
-      route.observedAt <= reading.at &&
-      route.observedAt <= referenceAt &&
-      reading.at - route.observedAt < maxSampleGapMs &&
-      referenceAt - route.observedAt < maxSampleGapMs &&
-      route.windows.every(
-        (window) =>
-          window.observedAt <= reading.at &&
-          window.observedAt <= referenceAt &&
-          reading.at - window.observedAt < maxSampleGapMs &&
-          referenceAt - window.observedAt < maxSampleGapMs
-      )
+  return (
+    reading.unavailable !== true &&
+    routes.every(
+      (route) =>
+        route.unavailable !== true &&
+        route.connected &&
+        route.windows.length > 0 &&
+        observedInTime(route, reading.at, referenceAt, maxSampleGapMs)
+    )
   );
 };
 
@@ -1087,10 +1092,7 @@ const routeCoverage = (
   maxSampleGapMs: number
 ): boolean => {
   const samples = readings.filter(
-    (reading) =>
-      reading.at >= from &&
-      reading.at < to &&
-      reading.routes.some((route) => route.provider === provider)
+    (reading) => reading.at >= from && reading.at < to
   );
   if (samples.length < 2) {
     return false;
@@ -1321,9 +1323,10 @@ const weeklyMetrics = (
 const currentInventory = (
   readings: readonly Reading[],
   provider: string,
-  now: number
+  now: number,
+  maxSampleGapMs: number
 ) => {
-  const accounts = latestRoutes(readings, provider, now);
+  const accounts = latestRoutes(readings, provider, now, maxSampleGapMs);
   return {
     paid: accounts.length,
     healthy: accounts.filter((account) => account.healthy).length,
@@ -1464,7 +1467,8 @@ export const aggregateHistory = (
       const inventory = currentInventory(
         readings.filter((reading) => reading.at < range.to),
         provider,
-        range.to - 1
+        range.to - 1,
+        maxSampleGapMs
       );
       providerRows[provider] = {
         ...metrics,
@@ -1513,7 +1517,12 @@ export const aggregateHistory = (
         throw new Error(`No quota facts for provider ${provider}`);
       }
       const terms = termsByProvider.get(provider);
-      const inventory = currentInventory(readings, provider, input.now);
+      const inventory = currentInventory(
+        readings,
+        provider,
+        input.now,
+        maxSampleGapMs
+      );
       const latest = readings.at(-1);
       const stale =
         latest === undefined ||
