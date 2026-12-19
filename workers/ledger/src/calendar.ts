@@ -10,12 +10,15 @@ export const calendars = (now: number, days: number, zone: string) => {
     DateTime.makeZonedUnsafe(now, { timeZone: zone }),
     "day"
   );
+  // A skipped midnight can put today's start at 01:00. Resolve each
+  // date's own start instead of carrying that hour into earlier days.
+  const boundary = (before: number) =>
+    DateTime.toEpochMillis(
+      DateTime.startOf(DateTime.subtract(end, { days: before }), "day")
+    );
   return Array.from({ length: days * 2 }, (_, i) => {
     const before = days * 2 - i;
-    return {
-      from: DateTime.toEpochMillis(DateTime.subtract(end, { days: before })),
-      to: DateTime.toEpochMillis(DateTime.subtract(end, { days: before - 1 })),
-    };
+    return { from: boundary(before), to: boundary(before - 1) };
   });
 };
 
