@@ -1,0 +1,150 @@
+// What connect keeps of a sign-in its worker drives (`auth.type: "worker_steps"`), in iii's state:
+// the service (its id, name and the worker that registered it) and each account's name, identity
+// and state. Nothing else: the session stays where the worker keeps it, and nothing a step showed
+// or a person typed is ever written here. A service's steps are always its worker's own, built
+// from `worker` (`<worker>::sign-in::step`), never named by the description.
+import { Clock, Effect, Option, Schema } from "effect";
+import { call } from "iii-effect";
+
+import { Announce } from "./accounts.ts";
+import { functionsList, workersList } from "./callees.ts";
+import { AccountStatus } from "./contracts.ts";
+import { collection } from "./records.ts";
+import { SaidSpec } from "./said-spec.ts";
+import { fromSaying, knowService } from "./said.ts";
+import type { PhraseId, Said } from "./said.ts";
+import { workerSteps } from "./worker-steps.ts";
+
+const StepServiceRecord = Schema.Struct({
+  id: Schema.String,
+  kept: Schema.Literal("on_machine"),
+  name: Schema.String,
+  worker: Schema.String,
+});
+export type StepService = typeof StepServiceRecord.Type;
+
+const StepAccountRecord = Schema.Struct({
+  account: Schema.String,
+  connected_at: Schema.String,
+  identity: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  reason: Schema.optionalKey(SaidSpec),
+  service: Schema.String,
+  status: AccountStatus,
+});
+export type StepAccount = typeof StepAccountRecord.Type;
+
+export const stepServices = collection(
+  "connect.step-services",
+  StepServiceRecord
+);
+export const stepAccounts = collection(
+  "connect.step-accounts",
+  StepAccountRecord
+);
+
+export const accountKey = (service: string, account: string) =>
+  `${service}/${account}`;
+
+/** A service signed in by its worker's steps, its name said by connect's phrases from now on. */
+export const findStepService = (id: string) =>
+  stepServices.get(id).pipe(
+    Effect.tap(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (service) =>
+          Effect.sync(() => {
+            knowService(service);
+          }),
+      })
+    )
+  );
+
+/** Every account of a step service. */
+export const accountsOfStep = (service: string) =>
+  stepAccounts.list.pipe(
+    Effect.map((all) => all.filter((record) => record.service === service))
+  );
+
+/** A steps phrase whose one argument is the service, `{{service}}`. */
+export type ServicePhrase = PhraseId & `steps.${string}`;
+
+/**
+ * One of connect's phrases about a step service, by its id: checked against connect's table when
+ * it is made, so an id it does not hold, or one that takes other arguments, is said generically.
+ */
+export const saidOf = (id: ServicePhrase, service: StepService): Said => {
+  knowService(service);
+  return fromSaying({ args: { service: service.id }, id });
+};
+
+/** The account's name for a new sign-in of the service: main, then account-2, account-3, … */
+export const freeLabel = (taken: ReadonlySet<string>): string => {
+  if (!taken.has("main")) {
+    return "main";
+  }
+  let at = 2;
+  while (taken.has(`account-${at}`)) {
+    at += 1;
+  }
+  return `account-${at}`;
+};
+
+/**
+ * Which workers serve their own steps now: each whose `<worker>::sign-in::step` the engine lists
+ * once, as that worker's, while a worker by that name is connected. Asked of the engine once.
+ */
+export const servingSteps = Effect.gen(function* servingSteps() {
+  const [listed, running] = yield* Effect.all(
+    [
+      call(functionsList, { include_internal: true }).pipe(Effect.option),
+      call(workersList, {}).pipe(Effect.option),
+    ],
+    { concurrency: "unbounded" }
+  );
+  const functions = Option.match(listed, {
+    onNone: () => [],
+    onSome: ({ functions: all }) => all,
+  });
+  const connected = new Set(
+    Option.match(running, {
+      onNone: () => [],
+      onSome: ({ workers }) =>
+        workers.flatMap((worker) =>
+          worker.status === "connected" && worker.name !== null
+            ? [worker.name]
+            : []
+        ),
+    })
+  );
+  const known = Option.isSome(listed) && Option.isSome(running);
+  // Undefined when the engine could not say: never read as "not running".
+  return (worker: string): boolean | undefined => {
+    if (!known) {
+      return undefined;
+    }
+    const { id } = workerSteps(worker).step;
+    const rows = functions.filter((each) => each.function_id === id);
+    const [only] = rows;
+    return (
+      rows.length === 1 && only?.worker_name === worker && connected.has(worker)
+    );
+  };
+});
+
+/** Tells whoever observes connect's account events, in connect's words. */
+export const announce = (
+  service: StepService,
+  account: string,
+  status: "connected" | "needs_sign_in" | "removed",
+  message: ServicePhrase
+) =>
+  Effect.gen(function* announcing() {
+    const at = new Date(yield* Clock.currentTimeMillis).toISOString();
+    yield* (yield* Announce).send({
+      account,
+      at,
+      message: saidOf(message, service).text,
+      service: service.id,
+      status,
+    });
+  });

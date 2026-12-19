@@ -1,0 +1,170 @@
+// The rest of a sign-in a worker drives, for connect's page: the services and their accounts as the
+// person knows them, stopping a sign-in in progress, and removing an account once its worker has
+// signed it out. Each is idempotent: stopping one that is gone, or removing one that is gone,
+// answers so and changes nothing. An account stays while its worker cannot be told, so the page
+// never shows one as gone that may still be signed in on the machine, unless the person says so.
+import { Effect, Option } from "effect";
+import { call, EvlogLogger, implement } from "iii-effect";
+
+import {
+  stepsCancel,
+  stepsForget,
+  stepsList,
+  stepsWorkersChanged,
+  UnknownService,
+} from "./contracts.ts";
+import { fromSaying } from "./said.ts";
+import {
+  accountKey,
+  announce,
+  findStepService,
+  saidOf,
+  servingSteps,
+  stepAccounts,
+  stepServices,
+} from "./steps-records.ts";
+import type { StepAccount, StepService } from "./steps-records.ts";
+import { StepSignIns } from "./steps-sign-ins.ts";
+import { cancelAtWorker, ownerOf } from "./steps.ts";
+import { workerSteps } from "./worker-steps.ts";
+
+/** An account as the page lists it, its reason added when it has one. */
+type Listed =
+  (typeof stepsList.output.Type)["services"][number]["accounts"][number];
+type ListedAccount = { -readonly [K in keyof Listed]: Listed[K] };
+
+/** An account as connect keeps it, as the page lists it. */
+const listedOf = (record: StepAccount): ListedAccount => {
+  const shown: ListedAccount = {
+    account: record.account,
+    name: record.identity.name,
+    status: record.status,
+  };
+  if (record.reason !== undefined) {
+    shown.reason = fromSaying(record.reason).text;
+  }
+  return shown;
+};
+
+export const stepsListLive = implement(stepsList, () =>
+  Effect.gen(function* listing() {
+    const [known, accounts, serving] = yield* Effect.all(
+      [stepServices.list, stepAccounts.list, servingSteps],
+      { concurrency: "unbounded" }
+    );
+    const signIns = yield* StepSignIns;
+    const rows = yield* Effect.all(
+      known.map((service) =>
+        signIns.get(service.id).pipe(
+          Effect.map((held) => {
+            const own = accounts.filter(
+              (record) => record.service === service.id
+            );
+            const serves = serving(service.worker);
+            // Left out only when the engine says its worker does not run and nothing shows it: a
+            // read the engine could not answer, or a sign-in still held, never drops a row.
+            if (serves === false && own.length === 0 && held === undefined) {
+              return [];
+            }
+            // Its name and its accounts' reasons are said by its registered name.
+            saidOf("steps.connected", service);
+            return [
+              {
+                accounts: own.map(listedOf),
+                id: service.id,
+                name: service.name,
+                ready: serves === true,
+              },
+            ];
+          })
+        )
+      )
+    );
+    return { services: rows.flat() };
+  })
+);
+
+export const stepsWorkersChangedLive = implement(stepsWorkersChanged, () =>
+  Effect.succeed({})
+);
+
+export const stepsCancelLive = implement(stepsCancel, (input) =>
+  Effect.gen(function* cancelling() {
+    const log = yield* EvlogLogger;
+    log.set({ connect: { service: input.service } });
+    const signIns = yield* StepSignIns;
+    const held = yield* signIns.get(input.service);
+    const owner = yield* ownerOf(input.page);
+    // Without an id: this page's sign-in whose first step has not answered yet.
+    const named =
+      input.sign_in_id === undefined || held?.signInId === input.sign_in_id;
+    if (held === undefined || !named || held.owner !== owner) {
+      return { cancelled: false };
+    }
+    yield* signIns.release(held);
+    const service = yield* findStepService(input.service);
+    if (Option.isSome(service)) {
+      yield* cancelAtWorker(service.value, held);
+    }
+    return { cancelled: true };
+  })
+);
+
+/** Why the worker could not sign the account out now, if it could not. */
+const whyNotSignedOut = (service: StepService, account: string) =>
+  Effect.gen(function* signingOut() {
+    const serving = yield* servingSteps;
+    if (serving(service.worker) === false) {
+      return Option.some(saidOf("steps.forget-not-running", service).text);
+    }
+    const told = yield* call(workerSteps(service.worker).forget, {
+      account,
+      service: service.id,
+    }).pipe(Effect.option);
+    return Option.isNone(told)
+      ? Option.some(saidOf("steps.forget-not-answering", service).text)
+      : Option.none<string>();
+  });
+
+export const stepsForgetLive = implement(stepsForget, (input) =>
+  Effect.gen(function* forgetting() {
+    const log = yield* EvlogLogger;
+    log.set({
+      connect: {
+        account: input.account,
+        anyway: input.anyway === true,
+        service: input.service,
+      },
+    });
+    const found = yield* findStepService(input.service);
+    if (Option.isNone(found)) {
+      return yield* new UnknownService({ known: [], service: input.service });
+    }
+    const service = found.value;
+    const key = accountKey(service.id, input.account);
+    const signIns = yield* StepSignIns;
+    const held = yield* signIns.get(service.id);
+    const signingIn = held?.account === input.account;
+    if (Option.isNone(yield* stepAccounts.get(key)) && !signingIn) {
+      // Gone already: nothing to sign out, whoever answers.
+      return { removed: true };
+    }
+    if (input.anyway !== true) {
+      const why = yield* whyNotSignedOut(service, input.account);
+      if (Option.isSome(why)) {
+        return { removed: false, why: why.value };
+      }
+    }
+    // A sign-in of that account in progress stops with it.
+    if (held !== undefined && signingIn) {
+      yield* signIns.release(held);
+      yield* cancelAtWorker(service, held);
+    }
+    const removed = yield* stepAccounts.take(key);
+    if (Option.isSome(removed)) {
+      yield* announce(service, input.account, "removed", "steps.removed");
+    }
+    log.set({ connect: { was_kept: Option.isSome(removed) } });
+    return { removed: true };
+  })
+);

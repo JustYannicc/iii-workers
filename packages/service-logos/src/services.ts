@@ -48,6 +48,9 @@ export const SERVICES = {
   "jira-service-management": { title: "Jira Service Management" },
   linkedin: { title: "LinkedIn" },
   luma: { title: "Luma" },
+  // The networks messages-bridges signs in, each a service of its own.
+  "messages-bridges-twitter": { icon: "x", title: "X" },
+  "messages-bridges-whatsapp": { icon: "whatsapp", title: "WhatsApp" },
   migros: { title: "Migros" },
   miro: { icon: "miro", title: "Miro" },
   nebula: { icon: "nebula", title: "Nebula" },

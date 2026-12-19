@@ -155,3 +155,18 @@ test("a decorative logo is hidden from screen readers and has no title; a monogr
     /font-size="8.5"[^>]*>SBB<\/text>/u
   );
 });
+
+test("an id this package does not know takes the name it registered under, never the id's words", () => {
+  assert.deepEqual(logoOf("some-worker-chat", "Chat"), {
+    kind: "monogram",
+    letters: "CH",
+    title: "Chat",
+  });
+  assert.equal(logoOf("some-worker-chat", " ").title, "Some Worker Chat");
+  // A known id keeps its own entry, whatever name is given.
+  assert.equal(
+    logoOf("messages-bridges-whatsapp", "Anything").title,
+    "WhatsApp"
+  );
+  assert.equal(logoOf("messages-bridges-whatsapp").kind, "icon");
+});

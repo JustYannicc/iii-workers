@@ -62,6 +62,10 @@ rules:
   # page's own; each refuses every caller but connect and its page.
   - "!connect::accounts::can-sign-in-here"
   - "!connect::accounts::sign-in-here"
+  # A sign-in a service's own worker drives, from the page: its steps, stopping one, removing an
+  # account and the list of them. What a step shows (a QR code, a code) works as a sign-in while it
+  # lives, and an answer to it can be a password; each refuses every caller but connect's page.
+  - "!connect::steps::*"
   # The MCP door's clients: made and taken back on the page, read by mcp-server alone.
   - "!connect::mcp-clients::*"
   - "!connect::accounts::label"

@@ -32,7 +32,7 @@ import {
   setClient,
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
-import type { KeyField, Service } from "./contracts.ts";
+import type { KeyField, Service, ServiceDescription } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
@@ -62,6 +62,7 @@ import {
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
 import { atSite, isSite, sampleRegion, whyNotSite, placeOf } from "./sites.ts";
+import { registerSteps, whyStepsHold } from "./steps-register.ts";
 import {
   madeWithOf,
   markReplaced,
@@ -624,9 +625,25 @@ const whyNotOwnerRead = Effect.fnUntraced(function* whyNotOwnerRead(
     : say("services.owner-read-worker", { service: nameOf(service) });
 });
 
-export const registerServiceLive = implement(registerService, (service) =>
+/** A description as a service connect signs in: none for one its worker's steps sign in, or with no API. */
+const signedByConnect = (given: ServiceDescription): Service | undefined => {
+  const { api, auth } = given;
+  return api === undefined || auth.type === "worker_steps"
+    ? undefined
+    : { ...given, api, auth };
+};
+
+export const registerServiceLive = implement(registerService, (given) =>
   Effect.gen(function* registerServiceHandler() {
     const log = yield* EvlogLogger;
+    if (given.auth.type === "worker_steps") {
+      log.set({ connect: { service: given.id, signs_in: "worker_steps" } });
+      return yield* registerSteps(given);
+    }
+    const service = signedByConnect(given);
+    if (service === undefined) {
+      return yield* serviceRejected(say("steps.needs-api"));
+    }
     log.set({ connect: { service: service.id, suite: suiteOf(service) } });
     const reason = whyNot(service);
     if (reason !== undefined) {
@@ -672,6 +689,10 @@ const stored = (service: Service) =>
     // A path whose answers hold key material stays named while accounts use the service, its
     // description removed or not: read under the lock, so no registration between the read and the
     // write can drop it.
+    const held = yield* whyStepsHold(service.id);
+    if (Option.isSome(held)) {
+      return yield* serviceRejected(held.value);
+    }
     const before = yield* services.get(service.id);
     const narrowed = yield* whyDropsSecretAnswers(before, service);
     if (narrowed !== undefined) {

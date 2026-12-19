@@ -47,6 +47,7 @@ import type { Settings } from "../src/settings.ts";
 import { signInTabsLayer } from "../src/sign-in-here.ts";
 import { SignIns, signInsLive } from "../src/sign-in.ts";
 import { rolesLive } from "../src/signed.ts";
+import { stepSignInsLayer } from "../src/steps-sign-ins.ts";
 import { TokenStoreFailed } from "../src/token-store-failed.ts";
 import { TokenStore } from "../src/token-store.ts";
 import type { Provider } from "./provider.ts";
@@ -84,6 +85,8 @@ export const SCOPES = [
   "connect.key-bindings",
   "connect.secret-answers",
   "connect.suite-sign-ins",
+  "connect.step-services",
+  "connect.step-accounts",
 ] as const;
 type Scope = (typeof SCOPES)[number];
 
@@ -293,6 +296,7 @@ const makeLayer = (
       last: Effect.succeed(Option.none()),
     }),
     settings.of({ ...defaults, ...settingsOnly(changed) }),
+    stepSignInsLayer,
     FetchHttpClient.layer,
     Layer.sync(EvlogLogger, () => createLogger()),
     changed.onLog === undefined

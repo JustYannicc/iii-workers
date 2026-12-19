@@ -12,27 +12,34 @@ import { CurrentInvocation } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { AccountLabel, slug } from "./service-contract.ts";
+import {
+  Answers,
+  AskedField,
+  ExpiresAt,
+  Instead,
+  MOST_ASKED,
+  MOST_CODE,
+  MOST_QR,
+  MOST_TEXT,
+  MOST_WHY,
+  SignInId,
+  TabId,
+  Text,
+} from "./step-shapes.ts";
 
 /** The worker that calls every step function. */
 export const CONNECT = "connect";
 
-/** The most fields one step asks for. */
-export const MOST_ASKED = 4;
-/** The longest answer a person gives to one asked field. */
-export const MOST_ANSWER = 512;
-/** The longest QR payload a step shows. */
-export const MOST_QR = 2048;
-/** The longest code a step shows. */
-export const MOST_CODE = 16;
-/** The longest label, name or reason a step gives. */
-export const MOST_TEXT = 200;
-/** The longest refusal a step gives, as plain words. */
-export const MOST_WHY = 300;
-
-const Text = (most: number, description: string) =>
-  Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(most)).annotate(
-    { description }
-  );
+export {
+  AskedField,
+  MOST_ANSWER,
+  MOST_ASKED,
+  MOST_CODE,
+  MOST_QR,
+  MOST_TEXT,
+  MOST_WHY,
+  SignInId,
+} from "./step-shapes.ts";
 
 /**
  * The service whose row the sign-in is for: one worker may register several (one per network), and
@@ -43,41 +50,23 @@ const RowService = slug(
   "The service whose row it is, such as messages-matrix-whatsapp."
 );
 
-/** The id connect and the worker name one sign-in in progress by. */
-export const SignInId = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u)
-).annotate({ description: "The sign-in in progress, as the worker named it." });
-
-/** When what a step shows stops working, as ISO 8601. */
-const ExpiresAt = Schema.String.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u)
-).annotate({ description: "When it stops working, ISO 8601 in UTC." });
-
-/** One field a step asks the person for. */
-export const AskedField = Schema.Struct({
-  kind: Schema.Literals(["text", "password", "phone", "code"]).annotate({
-    description:
-      "How the page asks: a password is never shown again or logged; a phone number and a code get their own keyboards.",
-  }),
-  label: Text(MOST_TEXT, "What the person is asked, such as Phone number."),
-  name: slug("What the answer comes back under, such as phone."),
-});
-
-/** What one step answers: something to show, fields to ask, done, or refused. */
+/** What one step answers: something to show, fields to ask, a tab to sign in in, done, or refused. */
 export const StepAnswer = Schema.Union([
   Schema.Struct({
     data: Text(MOST_QR, "What the QR code holds."),
     expires_at: ExpiresAt,
+    instead: Schema.optionalKey(Instead),
     show: Schema.Literal("qr"),
     sign_in_id: SignInId,
   }),
   Schema.Struct({
     code: Text(MOST_CODE, "The code the person types at the network."),
     expires_at: ExpiresAt,
+    instead: Schema.optionalKey(Instead),
     link: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "Where the person types it: https, at an origin the service's description lists. Shown only then.",
+          "Where the person types it. Connect's page never draws it: the person goes there themselves, and nothing the step shows travels in an address.",
       })
     ),
     show: Schema.Literal("code"),
@@ -89,6 +78,13 @@ export const StepAnswer = Schema.Union([
       Schema.isMaxLength(MOST_ASKED)
     ),
     sign_in_id: SignInId,
+  }),
+  Schema.Struct({
+    browser: Schema.Struct({ tab: TabId }),
+    sign_in_id: SignInId,
+  }).annotate({
+    description:
+      "The person signs in on the network's own page, in a tab of iii's browser the worker opened: connect's page opens that tab in iii's Browser panel and asks for the next step until it answers something else.",
   }),
   Schema.Struct({
     done: Schema.Struct({
@@ -162,17 +158,7 @@ export const workerSteps = (worker: string) => ({
     input: Schema.Struct({
       account: AccountLabel,
       service: RowService,
-      input: Schema.optionalKey(
-        Schema.Record(
-          slug("An asked field's name."),
-          Schema.String.check(Schema.isMaxLength(MOST_ANSWER))
-        ).check(
-          Schema.makeFilter(
-            (answers) => Object.keys(answers).length <= MOST_ASKED,
-            { description: `At most ${MOST_ASKED} answers.` }
-          )
-        )
-      ),
+      input: Schema.optionalKey(Answers),
       sign_in_id: Schema.optionalKey(SignInId),
     }),
     internal: true,

@@ -65,10 +65,14 @@ export const serviceOf = (service: string): Service | undefined => {
   return undefined;
 };
 
-/** The logo of `service`, a service id such as `todoist` or `google-drive`. */
-export const logoOf = (service: string): Logo => {
+/**
+ * The logo of `service`, a service id such as `todoist` or `google-drive`. `name`, the name the
+ * service registered under, titles an id this package does not know, in place of the id's words.
+ */
+export const logoOf = (service: string, name?: string): Logo => {
   const entry = serviceOf(service);
-  const title = entry?.title ?? titleOf(service);
+  const given = name?.trim() ?? "";
+  const title = entry?.title ?? (given === "" ? titleOf(service) : given);
   const icon = entry?.icon === undefined ? undefined : icons[entry.icon];
   return icon === undefined
     ? { kind: "monogram", letters: entry?.letters ?? lettersOf(title), title }

@@ -1,0 +1,253 @@
+// What a row of a service whose own worker signs it in shows, as plain data: where its sign-in is
+// (nothing in progress, a QR code or a code to use, fields to fill, a tab of iii's browser, or why
+// it stopped) and the one thing the row says. No React and no calls here: steps-state.ts drives the
+// sign-in, step-row.tsx draws it. A row says one true thing at a time, and a step nobody answered
+// is never drawn as connected or as gone.
+import type { stepsList, StepShown } from "../../src/contracts.ts";
+
+/** One service whose worker signs it in, as connect lists it. */
+export type StepRow = (typeof stepsList.output.Type)["services"][number];
+export type StepAccountRow = StepRow["accounts"][number];
+
+/** What a sign-in that waits for the person shows. */
+type Showing =
+  | {
+      readonly kind: "qr";
+      readonly data: string;
+      readonly expiresAt: string;
+      readonly instead?: Instead;
+    }
+  | {
+      readonly kind: "code";
+      readonly code: string;
+      readonly expiresAt: string;
+      readonly instead?: Instead;
+    }
+  | {
+      readonly kind: "ask";
+      readonly fields: readonly AskedField[];
+    }
+  | { readonly kind: "browser"; readonly tab: string };
+
+export interface Instead {
+  readonly label: string;
+  readonly input: Readonly<Record<string, string>>;
+}
+
+export interface AskedField {
+  readonly kind: "text" | "password" | "phone" | "code";
+  readonly label: string;
+  readonly name: string;
+}
+
+/** Where a row's sign-in is now. */
+export type Phase =
+  | { readonly kind: "idle" }
+  | {
+      readonly kind: "asking";
+      /** The account the sign-in is for, when connect said; again: one already listed. */
+      readonly account: string | undefined;
+      readonly signInId: string | undefined;
+    }
+  | (Showing & {
+      readonly account: string;
+      readonly signInId: string;
+    })
+  /** Another page has this service's sign-in: start here instead, or leave it. */
+  | {
+      readonly kind: "elsewhere";
+      readonly why: string;
+      /** The account this page asked to sign in again, which Start here instead asks for. */
+      readonly account?: string;
+    }
+  /** It stopped: refused, run out, cancelled elsewhere. Nothing is in progress. */
+  | { readonly kind: "stopped"; readonly why: string }
+  /** Nothing was decided: try again, which goes on with the same sign-in when there is one. */
+  | {
+      readonly kind: "away";
+      readonly why: string;
+      readonly account: string | undefined;
+      readonly signInId: string | undefined;
+    };
+
+export const IDLE: Phase = { kind: "idle" };
+
+/** What one answer of connect's makes of the row: its next phase, and who signed in, if done. */
+export interface Answered {
+  readonly phase: Phase;
+  readonly signedIn?: string;
+}
+
+export const phaseOf = (shown: StepShown): Answered => {
+  if ("done" in shown) {
+    return { phase: IDLE, signedIn: shown.done.name };
+  }
+  if ("refused" in shown) {
+    return { phase: { kind: "stopped", why: shown.refused.why } };
+  }
+  if ("ended" in shown) {
+    return { phase: { kind: "stopped", why: shown.ended.why } };
+  }
+  if ("elsewhere" in shown) {
+    return { phase: { kind: "elsewhere", why: shown.elsewhere.why } };
+  }
+  if ("unavailable" in shown) {
+    return {
+      phase: {
+        account: undefined,
+        kind: "away",
+        signInId: undefined,
+        why: shown.unavailable.why,
+      },
+    };
+  }
+  const at = { account: shown.account, signInId: shown.sign_in_id };
+  if ("ask" in shown) {
+    return { phase: { ...at, fields: shown.ask, kind: "ask" } };
+  }
+  if ("browser" in shown) {
+    return { phase: { ...at, kind: "browser", tab: shown.browser.tab } };
+  }
+  const instead = shown.instead === undefined ? {} : { instead: shown.instead };
+  return shown.show === "qr"
+    ? {
+        phase: {
+          ...at,
+          ...instead,
+          data: shown.data,
+          expiresAt: shown.expires_at,
+          kind: "qr",
+        },
+      }
+    : {
+        phase: {
+          ...at,
+          ...instead,
+          code: shown.code,
+          expiresAt: shown.expires_at,
+          kind: "code",
+        },
+      };
+};
+
+/** Whether the row waits on the person with something shown, and asks again on its own. */
+export const keepsAsking = (phase: Phase): boolean =>
+  phase.kind === "qr" || phase.kind === "code" || phase.kind === "browser";
+
+/** Whether a sign-in is in progress on this page, whatever it shows. */
+export const inProgress = (phase: Phase): boolean =>
+  phase.kind === "asking" ||
+  phase.kind === "ask" ||
+  keepsAsking(phase) ||
+  (phase.kind === "away" && phase.signInId !== undefined);
+
+/** The sign-in this page has in progress, if it has one: what Cancel stops. */
+export const signInOf = (
+  phase: Phase
+): { readonly signInId: string; readonly account: string } | undefined => {
+  if (
+    phase.kind === "qr" ||
+    phase.kind === "code" ||
+    phase.kind === "ask" ||
+    phase.kind === "browser"
+  ) {
+    return { account: phase.account, signInId: phase.signInId };
+  }
+  return (phase.kind === "away" || phase.kind === "asking") &&
+    phase.signInId !== undefined &&
+    phase.account !== undefined
+    ? { account: phase.account, signInId: phase.signInId }
+    : undefined;
+};
+
+/** What the row's status says: one of the kit's, with the row's own words. */
+export interface RowLook {
+  readonly status: "connected" | "disconnected" | "error" | "importing";
+  readonly label: string;
+}
+
+/** The row's one status: waiting for the person first, then what its accounts are. */
+export const rowLook = (row: StepRow, phase: Phase): RowLook => {
+  if (inProgress(phase) || phase.kind === "elsewhere") {
+    return { label: "Waiting for you", status: "importing" };
+  }
+  if (row.accounts.some((account) => account.status === "connected")) {
+    return { label: "Connected", status: "connected" };
+  }
+  if (row.accounts.length > 0) {
+    return { label: "Needs sign-in", status: "error" };
+  }
+  return { label: "Not connected", status: "disconnected" };
+};
+
+/** What the row says under its name, in one sentence, when no step speaks for it. */
+export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
+  if (phase.kind !== "idle") {
+    return undefined;
+  }
+  if (!row.ready) {
+    return `${row.name} can't be signed in right now: it isn't running here.`;
+  }
+  return row.accounts.length === 0
+    ? `No account connected yet. Connect ${row.name} so your workers can use it.`
+    : undefined;
+};
+
+/** An account's line: who it is and its state, in the person's terms. */
+export const accountLine = (account: StepAccountRow): string =>
+  account.status === "connected"
+    ? `Connected as ${account.name}`
+    : `${account.name} needs signing in again`;
+
+/** What the person does with what is shown, in one sentence. */
+export const doThis = (phase: Phase, name: string): string | undefined => {
+  if (phase.kind === "qr") {
+    return `Scan this QR code with ${name} on your phone.`;
+  }
+  if (phase.kind === "code") {
+    return `Enter this code in ${name} on your phone.`;
+  }
+  if (phase.kind === "browser") {
+    return `Sign in to ${name} in the Browser panel. This row moves on when you're done.`;
+  }
+  if (phase.kind === "ask") {
+    return `${name} asks for this to go on.`;
+  }
+  return phase.kind === "asking" ? `Asking ${name}…` : undefined;
+};
+
+/** Seconds left until `expiresAt`, never below zero. */
+export const secondsLeft = (expiresAt: string, now: number): number =>
+  Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
+
+/** How long what is shown still works, in words; once it ran out, that a new one is coming. */
+export const lastsFor = (expiresAt: string, now: number): string => {
+  const left = secondsLeft(expiresAt, now);
+  if (left === 0) {
+    return "This one ran out. Waiting for a new one…";
+  }
+  return left >= 120
+    ? `Works for about ${Math.round(left / 60)} more minutes.`
+    : `Works for ${left} more seconds.`;
+};
+
+/** The rows under one of the page's tabs, as suitesUnder sorts the suites. */
+export const stepsUnder = (
+  rows: readonly StepRow[],
+  tab: "all" | "attention" | "connected" | "available"
+): readonly StepRow[] => {
+  if (tab === "attention") {
+    return rows.filter((row) =>
+      row.accounts.some((account) => account.status === "needs_sign_in")
+    );
+  }
+  if (tab === "connected") {
+    return rows.filter((row) =>
+      row.accounts.some((account) => account.status === "connected")
+    );
+  }
+  if (tab === "available") {
+    return rows.filter((row) => row.accounts.length === 0 && row.ready);
+  }
+  return rows;
+};

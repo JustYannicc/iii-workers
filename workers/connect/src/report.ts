@@ -21,6 +21,8 @@ import { NotOwner, reportAccount } from "./contracts.ts";
 import { nameOf, say } from "./said.ts";
 import type { RegisteredName, Said } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
+import { findStepService } from "./steps-records.ts";
+import { reportStep } from "./steps-report.ts";
 
 /** What the row says for each kind a worker may report, in connect's words, with what to do. */
 const reportSaid = (
@@ -46,6 +48,17 @@ const reportSaid = (
 export const reportAccountLive = implement(reportAccount, (input) =>
   Effect.gen(function* report() {
     const log = yield* EvlogLogger;
+    const steps = yield* findStepService(input.service);
+    if (Option.isSome(steps)) {
+      log.set({
+        connect: {
+          account: input.account,
+          ok: input.ok,
+          service: input.service,
+        },
+      });
+      return yield* reportStep(input, steps.value);
+    }
     const service = yield* findService(input.service);
     const caller = (yield* CurrentInvocation)?.caller?.worker;
     log.set({

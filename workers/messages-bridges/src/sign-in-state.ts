@@ -4,7 +4,7 @@
 import { StepUnavailable } from "connect/worker-steps";
 import { Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
-import { stateGet, stateSet, stateTake } from "iii-effect/state";
+import { stateGet, stateList, stateSet, stateTake } from "iii-effect/state";
 
 import { cancelLogin, logout } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
@@ -39,7 +39,8 @@ export const keepAccount = (row: Row, kept: typeof Kept.Type) =>
 
 /**
  * Logs an account's login out at its bridge and forgets which login it was; false when nothing
- * was kept for it, or the bridge no longer had that login.
+ * was kept for it, the bridge no longer had that login, or another account still keeps it (then
+ * only this account's name is forgotten).
  */
 export const forgetAccount = (row: Row) =>
   Effect.gen(function* forgetting() {
@@ -50,6 +51,28 @@ export const forgetAccount = (row: Row) =>
     );
     const kept = Schema.decodeUnknownOption(Kept)(raw);
     if (Option.isNone(kept)) {
+      return false;
+    }
+    // Another of connect's names keeping the same login (the same person signed in twice): the
+    // login is that account's too, so only this name goes.
+    const all = yield* call(stateList, { scope: SCOPE }).pipe(
+      Effect.mapError(() =>
+        unavailable("iii's state did not answer; try again")
+      )
+    );
+    const sharing = all.filter((value) =>
+      Option.exists(
+        Schema.decodeUnknownOption(Kept)(value),
+        (each) =>
+          each.login === kept.value.login && each.network === kept.value.network
+      )
+    );
+    if (sharing.length > 1) {
+      yield* call(stateTake, { key: keyOf(row), scope: SCOPE }).pipe(
+        Effect.mapError(() =>
+          unavailable("iii's state did not forget the account; try again")
+        )
+      );
       return false;
     }
     const { bridges } = yield* Machine;

@@ -236,6 +236,18 @@
     "why": "Opening a service's consent page in a tab of iii's browser allowed back to connect's callback. The person does it on the page; connect refuses every other caller."
   },
   {
+    "glob": "*::sign-in::step",
+    "why": "A step of a sign-in a worker drives for connect (connect/worker-steps): what it shows works as a sign-in while it lives and an answer to it can be a password. Connect alone calls it, for the person's page."
+  },
+  {
+    "glob": "*::sign-in::forget",
+    "why": "Signs an account out where a worker keeps it (connect/worker-steps): the person removes it on the Connections page, and connect alone calls it."
+  },
+  {
+    "glob": "connect::steps::*",
+    "why": "A sign-in a service's own worker drives, on the Connections page: what a step shows works as a sign-in while it lives and an answer to it can be a password, so starting, moving on, stopping and reading one are the person's on the page; connect refuses every other caller."
+  },
+  {
     "glob": "connect::mcp-clients::*",
     "why": "The MCP door's clients: a bearer is made, and the digests that let one in are listed."
   },

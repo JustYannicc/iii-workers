@@ -1,0 +1,257 @@
+// @vitest-environment happy-dom
+// The row of a service whose own worker signs it in (step-row.tsx), as the person sees it: one
+// status at a time in their terms, accounts by who they are, a QR code or a code only while it
+// works, fields nothing in React holds, a tab that opens in the Browser panel, and none of the words
+// for how the sign-in is built.
+import assert from "node:assert/strict";
+
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { onTestFinished, test } from "vitest";
+
+import { StepServiceRow } from "../../ui/src/step-row.tsx";
+import type { StepActions } from "../../ui/src/step-row.tsx";
+import { IDLE } from "../../ui/src/steps.ts";
+import type { Phase, StepRow } from "../../ui/src/steps.ts";
+
+declare global {
+  // React's switch for act() outside a test library.
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const ROW: StepRow = {
+  accounts: [],
+  id: "chat-bridge-chat",
+  name: "Chat",
+  ready: true,
+};
+
+const SOON = new Date(Date.now() + 60_000).toISOString();
+const PAST = new Date(Date.now() - 1000).toISOString();
+
+/** Words for how a sign-in is built, or who builds it: none may reach the person. */
+const INTERNAL = /bridge|matrix|\bworker\b|\bsteps?\b|sign_in|chat-bridge/iu;
+
+const recorder = () => {
+  const seen: unknown[][] = [];
+  const record =
+    (name: string) =>
+    (...args: unknown[]) => {
+      seen.push([name, ...args]);
+    };
+  const actions: StepActions = {
+    answer: record("answer"),
+    cancel: record("cancel"),
+    forget: record("forget"),
+    instead: record("instead"),
+    openTab: record("openTab"),
+    retry: record("retry"),
+    start: record("start"),
+  };
+  return { actions, seen };
+};
+
+const draw = (
+  row: StepRow,
+  phase: Phase,
+  problems: Readonly<Record<string, string>> = {}
+) => {
+  const { actions, seen } = recorder();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      createElement(StepServiceRow, { actions, phase, problems, row })
+    );
+  });
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+  const press = (name: string) => {
+    const found = [...container.querySelectorAll("button")].find(
+      (each) =>
+        each.getAttribute("aria-label") === name ||
+        each.textContent?.trim() === name
+    );
+    assert.ok(found, `it has ${name}`);
+    act(() => {
+      found.click();
+    });
+  };
+  const text = container.textContent ?? "";
+  return { container, press, seen, text };
+};
+
+test("not connected: says so, offers Connect, and names nothing internal", () => {
+  const { press, seen, text } = draw(ROW, IDLE);
+  assert.match(text, /Not connected/u);
+  assert.doesNotMatch(text, INTERNAL);
+  press("Connect Chat");
+  assert.deepEqual(seen, [["start"]]);
+});
+
+test("waiting for the person: the QR code while it works, what to do, how long it lasts, another way, and Cancel", () => {
+  const phase: Phase = {
+    account: "main",
+    data: "QR-PLANTED-dom",
+    expiresAt: SOON,
+    instead: { input: { use: "code" }, label: "Use a code instead" },
+    kind: "qr",
+    signInId: "si-1",
+  };
+  const { container, press, seen, text } = draw(ROW, phase);
+  assert.match(text, /Waiting for you/u);
+  assert.match(text, /Scan this QR code with Chat on your phone\./u);
+  assert.match(text, /Works for \d+ more seconds\./u);
+  assert.ok(container.querySelector("figure canvas"));
+  assert.equal(
+    container.querySelector("figcaption")?.textContent,
+    "QR code to sign in to Chat"
+  );
+  // Drawn, never written: the code is not in the page's text or attributes.
+  assert.equal(container.innerHTML.includes("QR-PLANTED-dom"), false);
+  assert.doesNotMatch(text, INTERNAL);
+  press("Use a code instead");
+  press("Cancel signing in to Chat");
+  assert.deepEqual(seen, [["instead", { use: "code" }], ["cancel"]]);
+});
+
+test("a code that ran out is no longer shown; the row says a new one is coming", () => {
+  const { container, text } = draw(ROW, {
+    account: "main",
+    code: "AB12-CD34",
+    expiresAt: PAST,
+    kind: "code",
+    signInId: "si-1",
+  });
+  assert.equal(text.includes("AB12-CD34"), false);
+  assert.match(text, /This one ran out\. Waiting for a new one/u);
+  assert.equal(container.querySelector("canvas"), null);
+});
+
+test("fields asked are read once on Continue and blanked; an empty one is asked for again", () => {
+  const { container, press, seen } = draw(ROW, {
+    account: "main",
+    fields: [
+      { kind: "phone", label: "Phone number", name: "phone" },
+      { kind: "password", label: "Two-step password", name: "password" },
+    ],
+    kind: "ask",
+    signInId: "si-1",
+  });
+  const phone = container.querySelector<HTMLInputElement>(
+    'input[name="phone"]'
+  );
+  const password = container.querySelector<HTMLInputElement>(
+    'input[name="password"]'
+  );
+  assert.ok(phone && password);
+  assert.equal(phone.type, "tel");
+  assert.equal(password.type, "password");
+  phone.value = "+41795550199";
+  press("Continue signing in to Chat");
+  assert.deepEqual(seen, []);
+  assert.match(container.textContent ?? "", /Fill in Two-step password/u);
+  phone.value = "+41795550199";
+  password.value = "pw-dom";
+  press("Continue signing in to Chat");
+  assert.deepEqual(seen, [
+    ["answer", { password: "pw-dom", phone: "+41795550199" }],
+  ]);
+  assert.equal(password.value, "");
+  assert.equal(phone.value, "");
+});
+
+test("a tab of iii's browser opens in the Browser panel as the step names it, and again on demand", () => {
+  const { press, seen, text } = draw(ROW, {
+    account: "main",
+    kind: "browser",
+    signInId: "si-1",
+    tab: "tab-sign-in",
+  });
+  assert.match(text, /Sign in to Chat in the Browser panel/u);
+  press("Open the Browser panel");
+  assert.deepEqual(seen, [
+    ["openTab", "tab-sign-in"],
+    ["openTab", "tab-sign-in"],
+  ]);
+});
+
+test("accounts by who they are: connected as, or needing sign-in with the reason, each with its buttons", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [
+      { account: "main", name: "+41 79 000 00 01", status: "connected" },
+      {
+        account: "account-2",
+        name: "+41 79 000 00 02",
+        reason: "Chat signed this account out. Sign in again.",
+        status: "needs_sign_in",
+      },
+    ],
+  };
+  const { press, seen, text } = draw(row, IDLE);
+  assert.match(text, /Connected as \+41 79 000 00 01/u);
+  assert.match(text, /\+41 79 000 00 02 needs signing in again/u);
+  assert.match(text, /Chat signed this account out\. Sign in again\./u);
+  assert.equal(text.includes("account-2"), false);
+  assert.doesNotMatch(text, INTERNAL);
+  press("Sign +41 79 000 00 02 in again");
+  press("Remove +41 79 000 00 01");
+  assert.deepEqual(seen, [
+    ["start", "account-2"],
+    ["forget", "main"],
+  ]);
+});
+
+test("a removal its worker could not do keeps the account, says why and offers to remove it here anyway", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [
+      { account: "main", name: "+41 79 000 00 01", status: "connected" },
+    ],
+  };
+  const { press, seen, text } = draw(row, IDLE, {
+    main: "Chat did not answer, so it may still be signed in on this machine.",
+  });
+  assert.match(text, /Connected as/u);
+  assert.match(text, /may still be signed in on this machine/u);
+  press("Remove here anyway");
+  assert.deepEqual(seen, [["forget", "main", true]]);
+});
+
+test("why it stopped, or that another page has it, or that it could not be reached: each with its one button", () => {
+  const elsewhere = draw(ROW, {
+    kind: "elsewhere",
+    why: "Chat is being signed in on another page.",
+  });
+  elsewhere.press("Start here instead");
+  assert.deepEqual(elsewhere.seen, [["start", undefined, true]]);
+  const away = draw(ROW, {
+    account: "main",
+    kind: "away",
+    signInId: "si-1",
+    why: "Chat did not answer, so nothing changed. Try again.",
+  });
+  assert.match(away.text, /did not answer/u);
+  away.press("Try again");
+  away.press("Cancel signing in to Chat");
+  assert.deepEqual(away.seen, [["retry"], ["cancel"]]);
+  const stopped = draw(ROW, {
+    kind: "stopped",
+    why: "This sign-in has ended. Start again.",
+  });
+  assert.match(stopped.text, /This sign-in has ended/u);
+  stopped.press("Connect Chat");
+});
+
+test("a service that is not running here says so and offers no sign-in", () => {
+  const { container, text } = draw({ ...ROW, ready: false }, IDLE);
+  assert.match(text, /can't be signed in right now: it isn't running here/u);
+  assert.equal(container.querySelectorAll("button").length, 0);
+});
