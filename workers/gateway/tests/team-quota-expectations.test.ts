@@ -114,6 +114,74 @@ test("the sampler checks a complete canonical inventory, independent of both rea
   assert.ok(!completeInventory(slots, routes, [], [route]));
 });
 
+test("a lone subscription must agree with the declared sharing of every window", () => {
+  for (const shared of [false, true]) {
+    const slots = expectedQuota(host, {
+      ...evidence,
+      accounts: [{ ...account, shared }],
+    });
+    assert.ok(slots);
+    const matches = (first: boolean, second: boolean) => {
+      const inventory = routes.map((r) => ({
+        ...r,
+        windows: r.windows.map((w, i) => ({
+          ...w,
+          shared: i === 0 ? first : second,
+        })),
+      }));
+      return completeInventory(
+        slots,
+        inventory,
+        [capability],
+        inventory.slice(0, 1)
+      );
+    };
+    assert.ok(matches(shared, shared));
+    assert.ok(!matches(!shared, !shared));
+    assert.ok(!matches(shared, !shared));
+  }
+});
+
+test("a disconnected subscription can omit balances but must retain a valid stream limit", () => {
+  const slots = expectedQuota(host, evidence);
+  assert.ok(slots);
+  const disconnected = routes.map((r) => ({
+    ...r,
+    connected: false,
+    healthy: false,
+    windows: [],
+  }));
+  const caps = [{ ...capability, status: "disconnected" as const }];
+  assert.ok(
+    completeInventory(slots, disconnected, caps, disconnected.slice(0, 1))
+  );
+  const invalid = disconnected.map((r) => ({ ...r, maxStreams: 0 }));
+  assert.ok(!completeInventory(slots, invalid, caps, invalid.slice(0, 1)));
+});
+
+test.each([
+  { maxStreams: 0 },
+  { observedAt: -1 },
+  { windows: route.windows.map((w) => ({ ...w, periodMs: 0 })) },
+  { windows: route.windows.map((w) => ({ ...w, limit: 0 })) },
+  { windows: route.windows.map((w) => ({ ...w, remaining: -1 })) },
+  { windows: route.windows.map((w) => ({ ...w, remaining: w.limit + 1 })) },
+  { windows: route.windows.map((w) => ({ ...w, timeZone: "" })) },
+  { windows: route.windows.map((w) => ({ ...w, timeZone: "x".repeat(129) })) },
+  { windows: route.windows.map((w) => ({ ...w, resetAt: -1 })) },
+  { windows: route.windows.map((w) => ({ ...w, observedAt: -1 })) },
+])(
+  "invalid inventory values withhold the reading before capture %#",
+  (change) => {
+    const slots = expectedQuota(host, evidence);
+    assert.ok(slots);
+    const bad = { ...route, ...change };
+    assert.ok(
+      !completeInventory(slots, [bad, blocked, hidden], [capability], [bad])
+    );
+  }
+);
+
 test("reject stale, future, unbound and changed policy evidence", () => {
   for (const change of [
     { pool: "other" },
@@ -294,6 +362,12 @@ test("metered slots retain both sets of limits and inactive models stay out", ()
     { ...retired, method: "unavailable", status: "inactive" },
   ];
   assert.ok(completeInventory(slots, [active, inactive], caps, [active]));
+  // The bucket IDs do not include the project. All keys might agree on
+  // the same wrong project, including a key retained for prior charges.
+  const other = { ...active, quotaScope: "other" };
+  const otherRetired = { ...inactive, quotaScope: "other" };
+  assert.ok(!completeInventory(slots, [other, otherRetired], caps, [other]));
+  assert.ok(!completeInventory(slots, [active, otherRetired], caps, [active]));
   const partial = { ...active, windows: active.windows.slice(1) };
   assert.ok(!completeInventory(slots, [partial, inactive], caps, [partial]));
   assert.equal(read({ shared: false }), undefined);
