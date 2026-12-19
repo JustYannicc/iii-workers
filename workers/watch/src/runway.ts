@@ -1,5 +1,9 @@
 import { nextBoundary } from "./calendar.ts";
-import { consistentScopes, observedInTime } from "./readings.ts";
+import {
+  consistentOwnership,
+  consistentScopes,
+  observedInTime,
+} from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import type { ProviderStatus } from "./report.ts";
 
@@ -124,8 +128,7 @@ const sampleMeters = (
       (route) =>
         route.unavailable === true ||
         !route.connected ||
-        !observedInTime(route, row.at, row.at, 2 * minute) ||
-        route.windows.some((w) => w.resetAt !== null && w.resetAt <= row.at)
+        !observedInTime(route, row.at, row.at, 2 * minute)
     )
   ) {
     return;
@@ -265,10 +268,14 @@ export const estimateBurn = (
   // Every capture describes a complete inventory. Do not bridge a missing
   // provider by joining the balances on either side of the gap.
   const ordered = history.toSorted((a, b) => a.at - b.at);
-  const end = ordered.at(-1)?.at ?? now;
+  const latest = ordered.at(-1);
+  const end = latest?.at ?? now;
   const start = ordered.findLastIndex((row) => row.at <= end - hour);
   const samples =
-    end > now || now - end >= 2 * minute
+    !latest ||
+    latest.routes.some(
+      (r) => r.provider === provider && !observedInTime(r, end, now, 2 * minute)
+    )
       ? undefined
       : measure(provider, ordered.slice(Math.max(0, start)), end);
   const demands = new Map<string, Map<string, Rate>>();
@@ -433,14 +440,19 @@ const simulate = (
   return { exhaustionAt: null, nextResetAt, deficit: null, unit: null };
 };
 
-const statusOf = (routes: readonly RouteReading[], at: number, now: number) => {
+const statusOf = (
+  routes: readonly RouteReading[],
+  at: number,
+  now: number,
+  consistent: boolean
+) => {
   const times = routes.flatMap((route) => [
     route.observedAt,
     ...route.windows.map((w) => w.observedAt),
   ]);
   if (
     at > now ||
-    times.some((t) => t > now) ||
+    times.some((t) => t > at) ||
     now > Number.MAX_SAFE_INTEGER - horizon
   ) {
     return "learning";
@@ -451,17 +463,17 @@ const statusOf = (routes: readonly RouteReading[], at: number, now: number) => {
   if (routes.every((r) => !r.connected)) {
     return "disconnected";
   }
+  // A refill between polls is not a missed poll or evidence of exhaustion.
+  if (
+    !consistent ||
+    routes.some((route) => !observedInTime(route, at, now, 2 * minute))
+  ) {
+    return "learning";
+  }
   if (
     routes.every((r) => !r.connected || !r.healthy || r.streams >= r.maxStreams)
   ) {
     return "exhausted";
-  }
-  if (
-    routes.some((r) =>
-      r.windows.some((w) => w.resetAt !== null && w.resetAt <= now)
-    )
-  ) {
-    return "learning";
   }
   return null;
 };
@@ -475,8 +487,10 @@ export const forecast = (
   const routes =
     last?.routes.filter((route) => route.provider === provider) ?? [];
   const paid = new Set(routes.map((r) => r.account)).size;
+  const consistent = consistentOwnership(routes);
   const healthy = new Set(
     routes.flatMap((r) =>
+      consistent &&
       last &&
       last.unavailable !== true &&
       r.unavailable !== true &&
@@ -503,13 +517,16 @@ export const forecast = (
     !routes.length ||
     routes.some((r) => r.unavailable === true)
       ? "stale"
-      : statusOf(routes, last.at, now);
+      : statusOf(routes, last.at, now, consistent);
   if (state !== null) {
     return {
       ...status,
       state,
       exhaustionAt: state === "exhausted" ? now : null,
     };
+  }
+  if (!consistentScopes(routes)) {
+    return { ...status, state: "learning" };
   }
   const simulation = simulate(
     routes,
