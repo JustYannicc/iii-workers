@@ -249,16 +249,44 @@ func (a *slot) windows(data []byte, now int64) []window {
 
 // Accounts sharing a grant must present one identical conservative snapshot.
 func (p *pool) inventory(ctx context.Context) []route {
-	routes := make([]route, 0, len(p.slots))
+	return p.collectInventory(ctx, (*slot).probe, nil)
+}
+
+type observeSlot func(*slot, context.Context) reading
+
+// A full inventory waits for every probe. A capability snapshot can stop
+// early, but must still include the unfinished slots in shared quota checks.
+func (p *pool) collectInventory(ctx context.Context, probe observeSlot, stop <-chan struct{}) []route {
 	results := make(chan route, len(p.slots))
 	for _, a := range p.slots {
-		go func() { results <- route{reading: a.probe(ctx), Account: a.Account} }()
+		go func() {
+			r := probe(a, ctx)
+			if stop != nil && ctx.Err() != nil {
+				return
+			}
+			// Each probe owns one buffered send, even if the caller has left.
+			results <- route{reading: r, Account: a.Account}
+		}()
 	}
 	snapshot := time.Now()
+	observed := make(map[string]reading, len(p.slots))
+collect:
 	for range p.slots {
-		got := <-results
-		a := p.slots[got.Account]
-		r := got.reading
+		select {
+		case got := <-results:
+			observed[got.Account] = got.reading
+		case <-stop:
+			// A completed observation can already be queued when both cases are ready.
+			for range len(results) {
+				got := <-results
+				observed[got.Account] = got.reading
+			}
+			break collect
+		}
+	}
+	routes := make([]route, 0, len(p.slots))
+	for _, a := range p.slots {
+		r := observed[a.Account]
 		for _, m := range a.Models {
 			row := a.project(m, r, snapshot)
 			routes = append(routes, row)
@@ -310,8 +338,17 @@ type capability struct {
 }
 
 func (p *pool) capabilities(ctx context.Context) []capability {
+	return p.observeCapabilities(ctx, (*slot).probe)
+}
+
+func (p *pool) observeCapabilities(ctx context.Context, probe observeSlot) []capability {
+	// Leave time to deliver the other slots within a ten-second request.
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	rows := p.collectInventory(ctx, probe, ctx.Done())
+	now := time.Now().UnixMilli()
 	var caps []capability
-	for _, r := range p.inventory(ctx) {
+	for _, r := range rows {
 		if len(caps) > 0 && caps[len(caps)-1].Account == r.Account {
 			continue
 		}
@@ -333,7 +370,7 @@ func (p *pool) capabilities(ctx context.Context) []capability {
 		case !r.Connected:
 			c.Method = "unavailable"
 			c.Status = "unavailable"
-		case !r.Healthy:
+		case !r.fresh(now):
 			c.Status = "unknown_quota"
 		}
 		caps = append(caps, c)

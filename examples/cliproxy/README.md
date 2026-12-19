@@ -50,6 +50,12 @@ An example of a slot for an operator-approved model follows.
 
 Use opaque account and bucket names starting with a lowercase letter and containing up to 48 lowercase letters, digits or hyphens. Keys under the same provider quota need the same bucket and `shared: true`. Give each model an explicit restriction. Use `null` only for unrestricted access. Otherwise supply `organization`, `workspace`, `project`, `product`, `group` and `expiresAt` in epoch milliseconds. Only canonical models are accepted for dispatch. The operator supplies the entitled model list. Quota and health come from the providers. The executor rejects incomplete windows and unsupported limits. A limit of 10,000 represents a full subscription window in basis points. Fractional Claude utilization through 1 is treated as a ratio, larger numbers as percentages.
 
+## Capability timing
+
+`POST /capabilities` waits up to eight seconds for concurrent observations, or less if the request ends sooner. A slot that has not answered is `unavailable`. Other slots keep their own results. A missing member of a shared subscription prevents the other members from confirming that quota. A known connection with an uncertain quota returns `unknown_quota`. A fresh, fully used quota still confirms a connection.
+
+The wait budget leaves time to deliver the response to a caller with a ten-second deadline. It does not shorten the wait for `POST /inventory` or extend the quota cache.
+
 ## Credential lifecycle
 
 Provision one existing `secret://pool.<account>` vault record per slot with the literal value `empty` and gateway as its only consumer. Never put a provider token in this file or in a request to an iii function. The private bridge resolves the record and conditionally updates it through stock secrets. It cannot create records or issue grants. The backing store must preserve compare-and-set across restarts and prevent rollback to a consumed grant.
