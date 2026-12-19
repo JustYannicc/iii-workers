@@ -172,10 +172,15 @@ pnpm install
 pnpm engine                        # a scratch engine of the pinned iii, on loopback; writes III_URL into .env
 pnpm --filter greeter dev
 pnpm call greeter::greet '{"name":"Ada"}'   # payload keys, the result, and the call's trace id on stderr
+pnpm call secrets::set --payload-file ./secret-payload.json
 pnpm engine stop
 ```
 
-`pnpm call` prints payload key paths instead of values. `--show-payload` prints payloads and protected results only when stdout is a terminal; protected error values stay hidden. A worker's `dev` and `pnpm call` refuse any engine but this checkout's scratch engine; `III_ALLOW_SHARED_ENGINE=1` is for whoever applies merged code to a shared one. `pnpm engine --with <worker>` adds more of iii's stock workers.
+`pnpm call` prints payload key paths instead of values. Use `--payload-file <path>` for a secret-bearing input; it accepts only a regular file owned by the current user with mode 0600, and never prints its contents. Non-empty inline payloads are refused for `secrets::set`, `*::sign-in::step`, `connect::steps::step`, and contracts with a `writeOnly` input field. An omitted payload or `{}` is still allowed.
+
+Full results print only when the function has a resolvable workspace contract, does not mark `returnsCredential`, and belongs to no service with `api.secret_answers`. The `secrets::*`, `*::sign-in::*` and `connect::steps::*` routes always show key paths. Contract and service metadata are the evidence that a result is safe to show; protected or unresolved functions print key paths and fixed errors. This hides every stock function without a workspace contract. `--show-payload` requires terminal stdout, shows only inline payloads for unprotected inputs, and never exposes protected results or errors. An agent never passes `--show-payload` or puts a secret value in a command; values come from a mode-0600 file written by a person or the secret card.
+
+A worker's `dev` and `pnpm call` refuse any engine but this checkout's scratch engine; `III_ALLOW_SHARED_ENGINE=1` is for whoever applies merged code to a shared one. `pnpm engine --with <worker>` adds more of iii's stock workers.
 
 A worker on the registry installs into any engine with `iii call compose::add worker=<name>`; its README says what else it needs.
 

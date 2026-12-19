@@ -8,7 +8,7 @@ import { exitUnlessScratch } from "./scratch-engine.ts";
 
 const args = process.argv.slice(2);
 const stdoutIsTTY = process.stdout.isTTY;
-const parsed = parseCallArguments(args, stdoutIsTTY);
+const parsed = await parseCallArguments(args, stdoutIsTTY);
 if (parsed.tag === "invalid") {
   process.stderr.write(`${parsed.message}\n`);
   process.exit(parsed.exitCode);

@@ -74,7 +74,10 @@ export const TabId = Schema.String.check(
 /** Answers to asked fields, at most as many as a step asks for. */
 export const Answers = Schema.Record(
   slug("An asked field's name."),
-  Schema.String.check(Schema.isMaxLength(MOST_ANSWER))
+  Schema.String.check(Schema.isMaxLength(MOST_ANSWER)).annotate({
+    description: "The secret answer to one sign-in field.",
+    writeOnly: true,
+  })
 ).check(
   Schema.makeFilter((answers) => Object.keys(answers).length <= MOST_ASKED, {
     description: `At most ${MOST_ASKED} answers.`,
