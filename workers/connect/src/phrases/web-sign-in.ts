@@ -23,4 +23,18 @@ export const webSignInPhrases = {
     "Signing in to websites did not answer just now. Try again in a moment.",
   "web-sign-in.why.other":
     "This sign-in cannot start right now. Try again in a moment.",
+  "web-sign-in.route.not-set-up":
+    "This site goes out through an exit node, and the server's connection to it isn't set up yet. The Tailscale setup steps say what's missing.",
+  "web-sign-in.route.down":
+    "This site goes out through an exit node, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.",
+  "web-sign-in.route.exit-offline":
+    "The exit node this site goes out through is offline. This comes back when it does.",
+  "web-sign-in.route.starting":
+    "The connection to the exit node this site goes out through is starting. Try again in a moment.",
+  "web-sign-in.route.no-tailscale":
+    "Tailscale on the server isn't answering, so this site can't go out through its exit node. This comes back once it runs.",
+  "web-sign-in.route.browser-takes-no-proxy":
+    "iii's browser here can't go out through an exit node, so this site can't sign in from here yet. Nothing for you to do.",
+  "web-sign-in.route.elsewhere":
+    "This site is set to sign in from another device, which iii can't do yet.",
 } as const satisfies Phrases<"web-sign-in">;

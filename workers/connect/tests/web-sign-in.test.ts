@@ -51,6 +51,8 @@ const theirSignIn = defineFunction({
     tab: Schema.optionalKey(Schema.String),
   }),
 });
+// The keys web-sessions' own contract answers (workers/web-sessions/src/account-contracts.ts,
+// canSignIn), route_state and route among them.
 const theirCanSignIn = defineFunction({
   description: "web-sessions' readiness, as it answers.",
   id: "web-sessions::accounts::can-sign-in",
@@ -58,6 +60,8 @@ const theirCanSignIn = defineFunction({
   output: Schema.Struct({
     reason: Schema.optionalKey(Schema.String),
     ready: Schema.Boolean,
+    route: Schema.optionalKey(Schema.String),
+    route_state: Schema.optionalKey(Schema.String),
     why: Schema.optionalKey(Schema.String),
   }),
 });
@@ -70,7 +74,12 @@ const theirContinue = defineFunction({
 
 interface Keeper {
   readonly signIn?: "answers" | "fails";
-  readonly ready?: { readonly ready: boolean; readonly why?: string };
+  readonly ready?: {
+    readonly ready: boolean;
+    readonly why?: string;
+    readonly route_state?: string;
+    readonly route?: string;
+  };
   readonly canSignIn?: "answers" | "fails";
   readonly continued?: boolean | "fails";
   readonly asked?: unknown[];
@@ -346,6 +355,84 @@ test("whether a web sign-in can start: each of web-sessions' codes in connect's 
       ready: false,
       reason: "This sign-in cannot start right now. Try again in a moment.",
       why: "other",
+    },
+  });
+  assert.ok(!seen(exit).includes(PLANTED));
+});
+
+/** Whether Network's sign-in can start while web-sessions says its route `route` is not up for `state`. */
+const routeAs = (state: string, route: string) =>
+  ask("web-sessions", {
+    ready: {
+      ready: false,
+      route,
+      route_state: state,
+      why: "route_unavailable",
+    },
+  });
+
+test("a route that is not up: why as connect's code, and the route's name only when it is a plain word", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* canSignIn() {
+      yield* services.set(network.id, network);
+      return {
+        down: yield* routeAs("down", "home"),
+        // A state connect does not know reads as down; a route's name that is no plain word is left out.
+        later: yield* routeAs("probe_failed", `home.${PLANTED}`),
+        offline: yield* routeAs("exit_offline", "home"),
+        // With another why, a route state means nothing.
+        other: yield* ask("web-sessions", {
+          ready: {
+            ready: false,
+            route: "home",
+            route_state: "down",
+            why: "unknown_site",
+          },
+        }),
+        starting: yield* routeAs("starting", "home"),
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    down: {
+      ready: false,
+      reason:
+        "This site goes out through an exit node, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.",
+      route: "home",
+      route_state: "down",
+      why: "route_unavailable",
+    },
+    later: {
+      ready: false,
+      reason:
+        "This site goes out through an exit node, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.",
+      route_state: "down",
+      why: "route_unavailable",
+    },
+    offline: {
+      ready: false,
+      reason:
+        "The exit node this site goes out through is offline. This comes back when it does.",
+      route: "home",
+      route_state: "exit_offline",
+      why: "route_unavailable",
+    },
+    other: {
+      ready: false,
+      reason:
+        "This site's worker is not running on this machine, so its sign-in is not set up here.",
+      why: "unknown_site",
+    },
+    starting: {
+      ready: false,
+      reason:
+        "The connection to the exit node this site goes out through is starting. Try again in a moment.",
+      route: "home",
+      route_state: "starting",
+      why: "route_unavailable",
     },
   });
   assert.ok(!seen(exit).includes(PLANTED));
