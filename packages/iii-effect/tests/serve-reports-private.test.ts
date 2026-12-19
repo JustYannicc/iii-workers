@@ -58,14 +58,9 @@ test("a nested call's failure is reported with its code, not its message", async
       message,
       holdsSecret,
     ]),
-    [
-      [
-        "CallFailed",
-        "test::callee failed with invalid_output (the message is withheld: payloads are off)",
-        false,
-      ],
-    ]
+    [["CallFailed", "CallFailed", false]]
   );
+  assert.equal(reports[0]?.code, "invalid_output");
 });
 
 test("a nested call's failure is withheld as a typed failure too", () => {
@@ -75,9 +70,13 @@ test("a nested call's failure is withheld as a typed failure too", () => {
     message: "s3cret",
   });
   const [reason] = reportable("test::probe", Cause.fail(failed)).reasons;
-  assert.ok(reason?._tag === "Fail" && reason.error instanceof CallFailed);
-  assert.equal(reason.error.code, "undecodable_failure");
-  assert.equal(reason.error.message.includes("s3cret"), false);
+  assert.ok(reason?._tag === "Fail" && reason.error instanceof Error);
+  assert.equal(reason.error.name, "CallFailed");
+  assert.equal(
+    "code" in reason.error ? reason.error.code : undefined,
+    "undecodable_failure"
+  );
+  assert.equal(reason.error.message, "CallFailed");
 });
 
 test("a defect made from a schema error is withheld", () => {

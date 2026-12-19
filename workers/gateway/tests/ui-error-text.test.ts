@@ -23,6 +23,12 @@ test("a failed read shows the SDK envelope's message, short, never the raw JSON"
     "main: connection refused"
   );
   assert.equal(
+    errorText(
+      '{"iii-effect":1,"origin":"gateway::accounts::list","redacted":true,"code":"InstanceUnreachable","failure":{"_tag":"InstanceUnreachable","next":"retry"},"reference":"0123456789abcdef0123456789abcdef"}'
+    ),
+    "Instance unreachable"
+  );
+  assert.equal(
     errorText('{"failure":{"_tag":"KeyUnavailable"}}'),
     "Key unavailable"
   );

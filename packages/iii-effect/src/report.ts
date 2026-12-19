@@ -3,6 +3,7 @@
 // and the rules' decisions (denied, held). Reporters skip interruptions themselves.
 import { Cause, Effect, ErrorReporter, Schema } from "effect";
 
+import { isExpectedError, isReportedError, reportedError } from "./errors.ts";
 import { CallFailed } from "./failures.ts";
 import { payloadsOffTraces } from "./payloads-off.ts";
 import { Denied, Held, InvalidInput } from "./wire.ts";
@@ -22,30 +23,20 @@ const withheldSchemaError = (functionId: string): Error => {
   return error;
 };
 
-// A nested call's failure says what went wrong further down in its message: a callee's schema
-// issue (`invalid_input`, `invalid_output`, `undecodable_failure`), a defect it passed on. With
-// payloads off only its code and the function it names reach the reporter.
-const withheldCallFailed = (failed: CallFailed): CallFailed =>
-  new CallFailed({
-    code: failed.code,
-    functionId: failed.functionId,
-    message: `${failed.functionId} failed with ${failed.code} (the message is withheld: payloads are off)`,
-  });
-
 /** With payloads off, what a reason becomes so that it holds no value of the person's. */
 const privateReason = (
   functionId: string,
   reason: Cause.Reason<unknown>
 ): Cause.Reason<unknown> => {
   if (reason._tag === "Fail" && reason.error instanceof CallFailed) {
-    return Cause.makeFailReason(withheldCallFailed(reason.error));
+    return Cause.makeFailReason(reportedError(reason.error));
   }
   if (reason._tag !== "Die") {
     return reason;
   }
   const { defect } = reason;
   if (defect instanceof CallFailed) {
-    return Cause.makeDieReason(withheldCallFailed(defect));
+    return Cause.makeDieReason(reportedError(defect));
   }
   // Also one wrapped once, as a defect made from a schema error's `cause`.
   const schemaError =
@@ -54,6 +45,42 @@ const privateReason = (
   return schemaError
     ? Cause.makeDieReason(withheldSchemaError(functionId))
     : reason;
+};
+
+const isTaggedError = Schema.is(Schema.Struct({ _tag: Schema.String }));
+
+const taggedReason = (reason: Cause.Reason<unknown>): Cause.Reason<unknown> => {
+  if (reason._tag === "Fail") {
+    if (Schema.isSchemaError(reason.error)) {
+      return reason;
+    }
+    if (reason.error instanceof Error && isExpectedError(reason.error)) {
+      return isReportedError(reason.error)
+        ? reason
+        : Cause.makeFailReason(reportedError(reason.error));
+    }
+    if (isTaggedError(reason.error)) {
+      return Cause.makeFailReason(reportedError(reason.error));
+    }
+  }
+  if (reason._tag === "Die") {
+    if (
+      Schema.isSchemaError(reason.defect) ||
+      (reason.defect instanceof Error &&
+        Schema.isSchemaError(reason.defect.cause))
+    ) {
+      return reason;
+    }
+    if (reason.defect instanceof Error && isExpectedError(reason.defect)) {
+      return isReportedError(reason.defect)
+        ? reason
+        : Cause.makeDieReason(reportedError(reason.defect));
+    }
+    if (isTaggedError(reason.defect)) {
+      return Cause.makeDieReason(reportedError(reason.defect));
+    }
+  }
+  return reason;
 };
 
 /** The cause a failed invocation of `functionId` reports. */
@@ -68,12 +95,40 @@ export const reportable = (
         reason._tag !== "Fail" ||
         !notTheWorkers.some((kind) => reason.error instanceof kind)
     )
-    .map((reason) => (off ? privateReason(functionId, reason) : reason));
+    .map((reason) => {
+      const tagged = taggedReason(reason);
+      if (tagged !== reason) {
+        return tagged;
+      }
+      if (off) {
+        return privateReason(functionId, reason);
+      }
+      return reason;
+    });
   const same =
     reasons.length === cause.reasons.length &&
     reasons.every((reason, index) => reason === cause.reasons[index]);
   return same ? cause : Cause.fromReasons(reasons);
 };
+
+/** Wrap each active reporter so explicit reports inside a handler get the same redaction. */
+export const safeErrorReporters = (
+  functionId: string,
+  reporters: ReadonlySet<ErrorReporter.ErrorReporter>
+): ReadonlySet<ErrorReporter.ErrorReporter> =>
+  new Set(
+    [...reporters].map((reporter) => ({
+      [ErrorReporter.TypeId]: ErrorReporter.TypeId,
+      report: (
+        options: Parameters<ErrorReporter.ErrorReporter["report"]>[0]
+      ) => {
+        reporter.report({
+          ...options,
+          cause: reportable(functionId, options.cause),
+        });
+      },
+    }))
+  );
 
 /** Report `self`'s failure to the reporters in its context, then fail with it unchanged. */
 export const reportFailure =

@@ -1,6 +1,5 @@
 // A failed read as a person reads it. A rejected call can arrive as the SDK's JSON envelope
-// ({"message":"…"}, {"error":{"message":"…"}} or {"failure":{"_tag":…,"reason":…}}); the page
-// shows only its message, short.
+// (a message, an error or a legacy/redacted failure); the page shows only its message or tag.
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

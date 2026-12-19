@@ -180,7 +180,11 @@ test("a view, a visibility, a read-only, an internal mark and a backend's hub be
 
 test("a worker without views registers no ui-read", async () => {
   const seen = await registrations(echo(plain));
-  assert.deepEqual([...seen.keys()], ["test::plain"]);
+  assert.deepEqual(
+    [...seen.keys()],
+    ["test::plain", "test-worker::failure-detail"]
+  );
+  assert.equal(seen.has("test-worker::ui-read"), false);
 });
 
 test("ui-read hands out the view with the helper first in its head", async () => {

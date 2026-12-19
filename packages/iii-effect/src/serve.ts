@@ -1,6 +1,6 @@
 // Functions served from Effect handlers: each call is decoded, run in its own scope as one wide
 // event in the caller's trace, encoded, and answered; failures leave through `wireError` only.
-import { Effect, Exit, Layer, Tracer } from "effect";
+import { Duration, Effect, ErrorReporter, Exit, Layer, Tracer } from "effect";
 import type { Scope } from "effect";
 import type { RequestLogger } from "evlog";
 import { EvlogLogger, set } from "evlog/effect";
@@ -10,6 +10,14 @@ import { appOnlyGuard } from "./caller.ts";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
+import { failureDetail } from "./failure-detail-contract.ts";
+import {
+  failureCallerOf,
+  makeFailureDetailStore,
+  readFailureDetail,
+} from "./failure-details.ts";
+import type { FailureDetailStore } from "./failure-details.ts";
+import { currentFailureWireMode } from "./failure-wire-mode.ts";
 import { functionFacts } from "./function-facts.ts";
 import { admission, Guarding } from "./guard.ts";
 import { checkOwnership } from "./ownership.ts";
@@ -18,7 +26,7 @@ import {
   noteChecked,
   unchecked,
 } from "./refusing-mark.ts";
-import { reportFailure } from "./report.ts";
+import { reportFailure, safeErrorReporters } from "./report.ts";
 import { makeRunning } from "./running.ts";
 import { CurrentInvocation, IIIWorker, InvocationNotes } from "./service.ts";
 import type { IncomingCall } from "./service.ts";
@@ -37,7 +45,39 @@ import {
   withViewClient,
 } from "./view.ts";
 import { asUnit, asWideEvent } from "./wide-event.ts";
-import { decodeInput, encodeOutput, wireError } from "./wire.ts";
+import {
+  decodeInput,
+  encodeOutput,
+  encodedDeclaredFailure,
+  wireError,
+} from "./wire.ts";
+import type { WireErrorOptions } from "./wire.ts";
+
+interface FailureDetailState {
+  readonly store: FailureDetailStore;
+}
+
+interface FailureDetailRegistration {
+  readonly first: boolean;
+  readonly state: FailureDetailState;
+}
+
+const failureDetailStates = new WeakMap<
+  IIIWorker["Service"],
+  FailureDetailState
+>();
+
+const failureDetailState = (
+  worker: IIIWorker["Service"]
+): FailureDetailRegistration => {
+  const existing = failureDetailStates.get(worker);
+  if (existing !== undefined) {
+    return { first: false, state: existing };
+  }
+  const state = { store: makeFailureDetailStore() };
+  failureDetailStates.set(worker, state);
+  return { first: true, state };
+};
 
 // On a runtime that fails the key self-test every function says so in its metadata, so a
 // listing of the engine's functions shows which workers run guarded; and so does whatever a
@@ -197,7 +237,15 @@ const invocation = (
     // Outside `CurrentInvocation`, so a reporter's fiber holds no payload; in the caller's trace.
     reportFailure(servable.spec.id)
   );
-  return inTrace(incoming, program);
+  const reporting = Effect.gen(function* safeReporters() {
+    const reporters = yield* ErrorReporter.CurrentErrorReporters;
+    return yield* Effect.provideService(
+      program,
+      ErrorReporter.CurrentErrorReporters,
+      safeErrorReporters(servable.spec.id, reporters)
+    );
+  });
+  return inTrace(incoming, reporting);
 };
 
 /**
@@ -254,6 +302,10 @@ export function serve(
       // with no `guard()` provided the guard does nothing.
       const policy = yield* Guarding;
       const guardOf = (servable: Servable<unknown>): Guard => {
+        if (servable.spec.id === `${worker.name}::failure-detail`) {
+          // Its handler checks the engine-stamped invocation and one-shot reference itself.
+          return () => Effect.void;
+        }
         const callers = appOnlyGuard(servable.spec, self);
         if (policy === undefined) {
           return callers;
@@ -268,10 +320,32 @@ export function serve(
       const context = yield* Effect.context<unknown>();
       const runFork = Effect.runForkWith(context);
       const runPromise = Effect.runPromiseWith(context);
-      // Finalizers run last-added first: refuse new calls, unregister, drain.
+      const failureDetails = failureDetailState(worker);
+      if (failureDetails.first) {
+        // Added before the drain finalizer so active callers can fetch until draining ends.
+        yield* Effect.addFinalizer(() =>
+          failureDetails.state.store.clear.pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                failureDetailStates.delete(worker);
+              })
+            )
+          )
+        );
+      }
+      // Finalizers run last-added first: refuse new calls, unregister, drain, then clear details.
       const running = makeRunning();
       yield* Effect.addFinalizer(() => running.drain(worker.shutdownGrace));
       const state = { closing: false };
+      if (failureDetails.first) {
+        yield* Effect.forkScoped(
+          Effect.forever(
+            Effect.sleep(Duration.seconds(1)).pipe(
+              Effect.andThen(failureDetails.state.store.prune)
+            )
+          )
+        );
+      }
       const handle = (servable: Servable<unknown>) => {
         const admitted = guardOf(servable);
         return async (
@@ -304,17 +378,53 @@ export function serve(
           if (Exit.isSuccess(exit)) {
             return exit.value;
           }
-          throw wireError(servable.spec, exit.cause);
+          const format = currentFailureWireMode();
+          const encodedFailure =
+            format === "redacted" &&
+            servable.spec.id !== `${worker.name}::failure-detail`
+              ? encodedDeclaredFailure(servable.spec, exit.cause)
+              : undefined;
+          const reference =
+            encodedFailure === undefined
+              ? undefined
+              : await runPromise(
+                  failureDetails.state.store
+                    .record(
+                      encodedFailure,
+                      failureCallerOf(incoming.invocation)
+                    )
+                    .pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+                );
+          const wireOptions: WireErrorOptions = { format };
+          if (encodedFailure !== undefined) {
+            wireOptions.encodedFailure = encodedFailure;
+          }
+          if (reference !== undefined) {
+            wireOptions.reference = reference;
+          }
+          throw wireError(servable.spec, exit.cause, wireOptions);
         };
       };
       // A `refuses` contract is served only as `implement` built it, around `refusing`.
-      const unbuilt = implementations.flatMap((each) => unchecked(each) ?? []);
+      const failureDetailLive = failureDetails.first
+        ? implement(
+            failureDetail(worker.name),
+            readFailureDetail(failureDetails.state.store)
+          )
+        : undefined;
+      const allImplementations =
+        failureDetailLive === undefined
+          ? implementations
+          : [...implementations, failureDetailLive];
+      const unbuilt = allImplementations.flatMap(
+        (each) => unchecked(each) ?? []
+      );
       if (unbuilt.length > 0) {
         return yield* Effect.die(new Error(unbuilt.join("; ")));
       }
       // A function with a view brings the worker's `ui-read`, hidden from the default listing.
       const { disagreeing, views } = viewsOf(
-        implementations.map(({ spec }) => spec),
+        allImplementations.map(({ spec }) => spec),
         worker.name
       );
       if (disagreeing.length > 0) {
@@ -323,7 +433,9 @@ export function serve(
       const reader =
         views.size === 0 ? undefined : yield* viewReading(worker.name, views);
       const served: readonly Servable<unknown>[] =
-        reader === undefined ? implementations : [...implementations, reader];
+        reader === undefined
+          ? allImplementations
+          : [...allImplementations, reader];
       for (const servable of served) {
         yield* worker.register(
           servable.spec.id,

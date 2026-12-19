@@ -35,9 +35,14 @@ export interface TestLayerOptions {
   /**
    * The caller of a call made from outside any invocation, as if that worker and function had
    * made it (such as `{ worker: "harness" }` for the agent harness). None when absent, as on the
-   * engine. A call made from inside an invocation names that invocation, either way.
+   * engine. Supply `invocation` to model the engine-stamped caller invocation. A call made from
+   * inside an invocation names that invocation, either way.
    */
-  readonly caller?: { readonly worker: string; readonly function?: string };
+  readonly caller?: {
+    readonly function?: string;
+    readonly invocation?: string;
+    readonly worker: string;
+  };
   /** Called with every wide event, after the same preparation the engine's copy gets. */
   readonly onEvent?: (event: WideEvent) => void;
   /**
@@ -144,7 +149,7 @@ const inMemory = (options: TestLayerOptions) =>
             ? undefined
             : {
                 function: options.caller.function,
-                invocation: undefined,
+                invocation: options.caller.invocation,
                 worker: options.caller.worker,
               };
         const incoming: IncomingCall = {

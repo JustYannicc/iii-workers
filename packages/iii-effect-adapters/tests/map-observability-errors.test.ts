@@ -29,7 +29,7 @@ test("serve reports a failed invocation's cause to the reporters in its context"
     seen.map(({ name, message }) => [name, message]),
     [
       ["Error", "broken"],
-      ["Refused", ""],
+      ["Refused", "Refused"],
     ]
   );
 });
@@ -46,7 +46,7 @@ test("a handler that reports its own failure is reported once", async () => {
   assert.deepEqual(
     seen.map(({ name, message }) => [name, message]),
     [
-      ["Refused", ""],
+      ["Refused", "Refused"],
       ["Error", "broken"],
     ]
   );
