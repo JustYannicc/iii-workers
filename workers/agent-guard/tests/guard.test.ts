@@ -307,6 +307,7 @@ test("the default list covers every known way around step A", () => {
     "messages-bridges::sign-in::forget",
     "messages::backends::deliver",
     "any-worker::sign-in::step",
+    "any-worker::sign-in::cancel",
     "any-worker::sign-in::forget",
     "connect::steps::step",
     "connect::steps::list",

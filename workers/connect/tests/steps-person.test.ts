@@ -5,12 +5,13 @@
 // only when they say nothing of how the sign-in is built.
 import assert from "node:assert/strict";
 
-import { Exit } from "effect";
+import { Effect, Exit, Option } from "effect";
 import { call } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { stepsStep } from "../src/contracts.ts";
 import type { StepShown } from "../src/contracts.ts";
+import { accountKey, stepAccounts } from "../src/steps-records.ts";
 import { IDENTITY, SERVICE } from "./steps-stand-in.ts";
 import { accountsNow, PAGE, rowNow, stepsWorld } from "./steps-world.ts";
 import type { StepsWorld } from "./steps-world.ts";
@@ -19,6 +20,18 @@ const opened = () => {
   const steps = stepsWorld();
   onTestFinished(steps.close);
   return steps;
+};
+
+/** The account's login went: its worker said so, and connect keeps it as needing a sign-in. */
+const needsSignIn = async (steps: StepsWorld, account: string) => {
+  const exit = await steps.run(
+    stepAccounts
+      .modify(accountKey(SERVICE, account), (record) =>
+        Option.some({ ...record, status: "needs_sign_in" as const })
+      )
+      .pipe(Effect.asVoid)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
 };
 
 const step = async (
@@ -46,10 +59,11 @@ test("the same person signed in again under a new name is refused as already con
   assert.deepEqual(steps.worker.forgotten, [`${SERVICE}/account-2`]);
 });
 
-test("another person signed in again under an account's name is refused; the account needs a sign-in, and that session is signed out", async () => {
+test("another person signed in on an account that needs a sign-in is refused; the account keeps who it was and why, and that session is signed out", async () => {
   const steps = opened();
   steps.worker.confirmed = true;
   await step(steps, { page: PAGE });
+  await needsSignIn(steps, "main");
   steps.worker.identity = { id: "chat:+41790000999", name: "+41 79 000 09 99" };
   const again = await step(steps, { account: "main", page: PAGE });
   const reason =

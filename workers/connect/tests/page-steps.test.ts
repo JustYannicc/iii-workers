@@ -357,7 +357,7 @@ test("a row whose worker went stops offering a sign-in as soon as the engine say
             ],
             id: SERVICE,
             name: "Chat",
-            ready,
+            reach: ready ? "running" : "not_running",
           },
         ],
       };
@@ -377,7 +377,7 @@ test("a row whose worker went stops offering a sign-in as soon as the engine say
     const rows = await Effect.runPromise(
       AtomRegistry.getResult(registry, stepRows, { suspendOnWaiting: true })
     );
-    return rows.services[0]?.ready;
+    return rows.services[0]?.reach === "running";
   };
   assert.equal(await readyNow(), true);
   // The worker goes: the engine says so, and the row reads again.

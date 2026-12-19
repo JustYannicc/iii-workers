@@ -245,7 +245,7 @@ const askOnce = (service: string, ask: StepInput) =>
     if (signedIn !== undefined) {
       registry.set(announcement, {
         seq: (registry.get(announcement)?.seq ?? 0) + 1,
-        text: `Connected as ${signedIn}.`,
+        text: signedIn === "" ? "Connected." : `Connected as ${signedIn}.`,
         urgency: "polite",
       });
       registry.refresh(stepRows);

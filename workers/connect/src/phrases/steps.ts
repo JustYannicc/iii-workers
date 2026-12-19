@@ -6,7 +6,6 @@ export const stepsPhrases = {
     "a service whose worker signs it in step by step is described by its id, its name and its auth alone: no API, address, identity, site, suite, delivery or inputs",
   "steps.auth-only":
     "a worker_steps sign-in's auth holds type and kept, and nothing else",
-  "steps.needs-api": "every sign-in but worker_steps names its API",
   "steps.no-worker": "the engine named no worker for this registration",
   "steps.worker-named":
     "{{service}} may be signed in by its own steps only from the worker named for it, or the one whoever runs the engine pins for it",
@@ -33,8 +32,18 @@ export const stepsPhrases = {
   "steps.connected": "{{service}} is connected.",
   "steps.already-connected":
     "{{service}} signed in as someone already connected here under another account. Nothing was added, and that sign-in was signed out again.",
+  "steps.already-connected-unanswered":
+    "{{service}} signed in as someone already connected here under another account. Nothing was added, but {{service}} did not answer when asked to sign that out, so it may still be on. Remove it below.",
+  "steps.sign-out-unanswered":
+    "{{service}} did not answer, so this sign-in may still be on. Remove it.",
   "steps.wrong-person":
     "{{service}} signed in as someone other than this account. Sign it in again as the same person.",
+  "steps.wrong-person-unanswered":
+    "{{service}} signed in as someone other than this account, and did not answer when asked to sign that out, so it may still be on. Remove it, or sign it in again as the same person.",
+  "steps.still-connected":
+    "{{service}} is still connected as this account, so it is not signed in again. To sign in as someone else, remove it first, then connect again.",
+  "steps.qr-too-large":
+    "{{service}} sent a QR code too large to scan here, so the sign-in stopped. Start again.",
   "steps.field.phone": "Phone number",
   "steps.field.password": "Password",
   "steps.field.code": "Code",

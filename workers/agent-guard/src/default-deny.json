@@ -244,6 +244,10 @@
     "why": "Signs an account out where a worker keeps it (connect/worker-steps): the person removes it on the Connections page, and connect alone calls it."
   },
   {
+    "glob": "*::sign-in::cancel",
+    "why": "Stops a sign-in a worker drives for connect (connect/worker-steps) while the person is in the middle of it on the Connections page: connect alone calls it."
+  },
+  {
     "glob": "connect::steps::*",
     "why": "A sign-in a service's own worker drives, on the Connections page: what a step shows works as a sign-in while it lives and an answer to it can be a password, so starting, moving on, stopping and reading one are the person's on the page; connect refuses every other caller."
   },

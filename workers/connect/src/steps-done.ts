@@ -16,6 +16,7 @@ import {
   stepAccounts,
 } from "./steps-records.ts";
 import type { StepAccount, StepService } from "./steps-records.ts";
+import { plain } from "./steps-words.ts";
 import { workerSteps } from "./worker-steps.ts";
 
 /** Who signed in, as the worker said. */
@@ -45,20 +46,89 @@ export const stepConflict = (
     : undefined;
 };
 
-/** Asks the worker to sign out a session no account keeps; said in connect's words when it cannot. */
+/**
+ * Asks the worker to sign out a session no account keeps: whether it answered. A sign-out that got
+ * no answer is not a sign-out, so the caller keeps a row that says so.
+ */
 const signOutAtWorker = (service: StepService, account: string) =>
   call(workerSteps(service.worker).forget, {
     account,
     service: service.id,
   }).pipe(
+    Effect.as(true),
     Effect.tapError(() =>
       Effect.logWarning(
         "a session no account keeps was not signed out at its worker"
       )
     ),
-    // Swallowed on purpose: said above; the sign-in is refused all the same.
-    Effect.ignore
+    // Said above, and answered as false: the caller keeps a row the person can remove.
+    Effect.orElseSucceed(() => false)
   );
+
+/** Who signed in, kept with a name only when the person may read it as the worker gave it. */
+const shownIdentity = (identity: Identity, service: StepService): Identity =>
+  plain(identity.name, service) ? identity : { id: identity.id, name: "" };
+
+/**
+ * The same person again under a new name: refused. When the worker signed that session out,
+ * nothing is kept; when it did not answer, the name stays as an account needing the person, saying
+ * the sign-in may still be on, so the person can remove it.
+ */
+const alreadyConnected = (
+  service: StepService,
+  account: string,
+  identity: Identity
+) =>
+  Effect.gen(function* refusing() {
+    if (yield* signOutAtWorker(service, account)) {
+      return {
+        refused: { why: saidOf("steps.already-connected", service).text },
+      };
+    }
+    const reason = saidOf("steps.sign-out-unanswered", service);
+    const at = new Date(yield* Clock.currentTimeMillis).toISOString();
+    yield* stepAccounts.set(accountKey(service.id, account), {
+      account,
+      connected_at: at,
+      identity: shownIdentity(identity, service),
+      reason: sayingOf(reason),
+      service: service.id,
+      status: "needs_sign_in",
+    });
+    yield* announce(service, account, "needs_sign_in", "steps.needs-sign-in");
+    return {
+      refused: {
+        why: saidOf("steps.already-connected-unanswered", service).text,
+      },
+    };
+  });
+
+/**
+ * Another person under an account's name: refused, and the account needs the person again, still
+ * as who connect kept it. Its reason says the new sign-in may still be on when the worker did not
+ * answer the sign-out.
+ */
+const wrongPerson = (service: StepService, account: string) =>
+  Effect.gen(function* refusing() {
+    const answered = yield* signOutAtWorker(service, account);
+    const reason = saidOf(
+      answered ? "steps.wrong-person" : "steps.wrong-person-unanswered",
+      service
+    );
+    const changed = yield* stepAccounts.modify(
+      accountKey(service.id, account),
+      (record) =>
+        Option.some({
+          ...record,
+          reason: sayingOf(reason),
+          status: "needs_sign_in" as const,
+        })
+    );
+    if (Option.isSome(changed)) {
+      yield* announce(service, account, "needs_sign_in", "steps.needs-sign-in");
+    }
+    return { refused: { why: reason.text } };
+  });
 
 /** The page's answer to a finished sign-in: the account kept, or why not. */
 export const finished = (
@@ -73,41 +143,22 @@ export const finished = (
       identity.id
     );
     if (conflict === "already_connected") {
-      yield* signOutAtWorker(service, account);
-      return {
-        refused: { why: saidOf("steps.already-connected", service).text },
-      };
+      return yield* alreadyConnected(service, account, identity);
     }
     if (conflict === "wrong_person") {
-      yield* signOutAtWorker(service, account);
-      const reason = saidOf("steps.wrong-person", service);
-      const changed = yield* stepAccounts.modify(
-        accountKey(service.id, account),
-        (record) =>
-          Option.some({
-            ...record,
-            reason: sayingOf(reason),
-            status: "needs_sign_in" as const,
-          })
-      );
-      if (Option.isSome(changed)) {
-        yield* announce(
-          service,
-          account,
-          "needs_sign_in",
-          "steps.needs-sign-in"
-        );
-      }
-      return { refused: { why: reason.text } };
+      return yield* wrongPerson(service, account);
     }
     const at = new Date(yield* Clock.currentTimeMillis).toISOString();
+    const kept = shownIdentity(identity, service);
     yield* stepAccounts.set(accountKey(service.id, account), {
       account,
       connected_at: at,
-      identity,
+      identity: kept,
       service: service.id,
       status: "connected",
     });
     yield* announce(service, account, "connected", "steps.connected");
-    return { account, done: { name: identity.name } };
+    return kept.name === ""
+      ? { account, done: {} }
+      : { account, done: { name: kept.name } };
   });

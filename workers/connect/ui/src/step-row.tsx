@@ -17,11 +17,14 @@ import { QrCode } from "./qr.tsx";
 import { SECRET_INPUT_CLASS } from "./secret-field.ts";
 import {
   accountLine,
+  accountLook,
+  accountWho,
   doThis,
   inProgress,
   lastsFor,
   rowLine,
   rowLook,
+  runs,
   secondsLeft,
   signInOf,
 } from "./steps.ts";
@@ -281,7 +284,7 @@ const RowActions = ({
       </Button>
     );
   }
-  if (!row.ready) {
+  if (!runs(row)) {
     return null;
   }
   const first = row.accounts.length === 0;
@@ -312,33 +315,33 @@ const AccountLine = ({
   problem: string | undefined;
   actions: StepActions;
 }) => {
-  const connected = account.status === "connected";
+  const running = runs(row);
+  const look = accountLook(account, running);
+  const who = accountWho(account);
+  // A live login is never replaced: a connected account is removed, then signed in.
+  const mayStart = running && account.status !== "connected";
   return (
     <li className="flex flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="min-w-0 flex-1 basis-40 text-sm font-medium break-words">
-          {accountLine(account)}
+          {accountLine(account, running)}
         </span>
-        <ConnectionStatusLabel
-          label={connected ? "Connected" : "Needs sign-in"}
-          status={connected ? "connected" : "error"}
-        />
+        <ConnectionStatusLabel label={look.label} status={look.status} />
         <div className="flex flex-wrap gap-2">
-          {row.ready && (
+          {mayStart && (
             <Button
-              aria-label={`Sign ${account.name} in again`}
+              aria-label={`Sign ${who} in again`}
               disabled={busy}
               onClick={() => {
                 actions.start(account.account);
               }}
               size="sm"
-              variant={connected ? "ghost" : "default"}
             >
               Sign in again
             </Button>
           )}
           <Button
-            aria-label={`Remove ${account.name}`}
+            aria-label={`Remove ${who}`}
             onClick={() => {
               actions.forget(account.account);
             }}

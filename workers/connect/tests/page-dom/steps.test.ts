@@ -24,7 +24,7 @@ const ROW: StepRow = {
   accounts: [],
   id: "chat-bridge-chat",
   name: "Chat",
-  ready: true,
+  reach: "running",
 };
 
 const SOON = new Date(Date.now() + 60_000).toISOString();
@@ -121,6 +121,22 @@ test("waiting for the person: the QR code while it works, what to do, how long i
   assert.deepEqual(seen, [["instead", { use: "code" }], ["cancel"]]);
 });
 
+test("a QR code that cannot be drawn is said in words, and the row and its other way stay", () => {
+  const phase: Phase = {
+    account: "main",
+    data: "€".repeat(2048),
+    expiresAt: SOON,
+    instead: { input: { use: "code" }, label: "Use a code instead" },
+    kind: "qr",
+    signInId: "si-1",
+  };
+  const { container, press, seen, text } = draw(ROW, phase);
+  assert.match(text, /This QR code can't be shown here\./u);
+  assert.equal(container.innerHTML.includes("€€€"), false);
+  press("Use a code instead");
+  assert.deepEqual(seen, [["instead", { use: "code" }]]);
+});
+
 test("a code that ran out is no longer shown; the row says a new one is coming", () => {
   const { container, text } = draw(ROW, {
     account: "main",
@@ -195,12 +211,20 @@ test("accounts by who they are: connected as, or needing sign-in with the reason
       },
     ],
   };
-  const { press, seen, text } = draw(row, IDLE);
+  const { container, press, seen, text } = draw(row, IDLE);
   assert.match(text, /Connected as \+41 79 000 00 01/u);
   assert.match(text, /\+41 79 000 00 02 needs signing in again/u);
   assert.match(text, /Chat signed this account out\. Sign in again\./u);
   assert.equal(text.includes("account-2"), false);
   assert.doesNotMatch(text, INTERNAL);
+  // A live login is never replaced: no "Sign in again" on the connected account.
+  assert.equal(
+    [...container.querySelectorAll("button")].some(
+      (button) =>
+        button.getAttribute("aria-label") === "Sign +41 79 000 00 01 in again"
+    ),
+    false
+  );
   press("Sign +41 79 000 00 02 in again");
   press("Remove +41 79 000 00 01");
   assert.deepEqual(seen, [
@@ -251,7 +275,65 @@ test("why it stopped, or that another page has it, or that it could not be reach
 });
 
 test("a service that is not running here says so and offers no sign-in", () => {
-  const { container, text } = draw({ ...ROW, ready: false }, IDLE);
+  const { container, text } = draw({ ...ROW, reach: "not_running" }, IDLE);
   assert.match(text, /can't be signed in right now: it isn't running here/u);
   assert.equal(container.querySelectorAll("button").length, 0);
+});
+
+test("a connected account whose worker went says Can't check, who it was, and offers no sign-in", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [
+      { account: "main", name: "+41 79 000 00 01", status: "connected" },
+    ],
+    reach: "not_running",
+  };
+  const { container, text } = draw(row, IDLE);
+  assert.match(
+    text,
+    /Was connected as \+41 79 000 00 01\. Chat isn't running on this machine right now\./u
+  );
+  assert.match(text, /Can't check/u);
+  assert.doesNotMatch(text, /Connected as|Connected(?! )/u);
+  assert.doesNotMatch(text, INTERNAL);
+  const labels = [...container.querySelectorAll("button")].map(
+    (button) => button.textContent
+  );
+  assert.deepEqual(labels, ["Remove"]);
+});
+
+test("a row the engine could not check says so, never connected and never gone", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [
+      { account: "main", name: "+41 79 000 00 01", status: "connected" },
+    ],
+    reach: "unknown",
+  };
+  const checked = draw(row, IDLE);
+  assert.match(
+    checked.text,
+    /Was connected as \+41 79 000 00 01\. Couldn't check Chat just now\./u
+  );
+  assert.match(checked.text, /Can't check/u);
+  assert.doesNotMatch(checked.text, /Connected as/u);
+  const empty = draw({ ...ROW, reach: "unknown" }, IDLE);
+  assert.match(
+    empty.text,
+    /Couldn't check whether Chat can be signed in right now\./u
+  );
+  assert.match(empty.text, /Can't check/u);
+  assert.equal(empty.container.querySelectorAll("button").length, 0);
+});
+
+test("an account without a name to show is drawn by its state alone, never by an id", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [{ account: "main", name: "", status: "connected" }],
+  };
+  const { press, seen, text } = draw(row, IDLE);
+  assert.match(text, /Connected/u);
+  assert.equal(text.includes("main"), false);
+  press("Remove this account");
+  assert.deepEqual(seen, [["forget", "main"]]);
 });

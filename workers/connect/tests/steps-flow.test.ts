@@ -69,7 +69,7 @@ test("a QR code reaches the page that asked and nothing else; done keeps the acc
   assert.deepEqual(row?.accounts, [
     { account: "main", name: IDENTITY.name, status: "connected" },
   ]);
-  assert.equal(row?.ready, true);
+  assert.equal(row?.reach, "running");
   // Kept: the identity, and nothing the step showed.
   const everything = steps.everything();
   assert.equal(everything.includes(QR), false);
@@ -213,7 +213,7 @@ test("the engine losing the worker mid-step says it is not running; the sign-in 
   });
   // Its sign-in is still held, so the row stays, offering nothing new until the worker is back.
   const row = await rowNow(steps);
-  assert.equal(row?.ready, false);
+  assert.equal(row?.reach, "not_running");
   steps.worker.running = true;
   const back = await step(steps, { page: PAGE, sign_in_id: id });
   assert.ok("show" in back);
@@ -296,9 +296,9 @@ test("when the engine cannot say whether the worker runs, the row stays and noth
   const steps = opened();
   steps.worker.listsDown = true;
   const row = await rowNow(steps);
-  assert.deepEqual(row && { id: row.id, ready: row.ready }, {
+  assert.deepEqual(row && { id: row.id, reach: row.reach }, {
     id: SERVICE,
-    ready: false,
+    reach: "unknown",
   });
   const shown = await step(steps, { page: PAGE });
   assert.deepEqual(shown, {

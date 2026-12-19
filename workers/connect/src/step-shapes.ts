@@ -10,8 +10,18 @@ import { slug } from "./service-contract.ts";
 export const MOST_ASKED = 4;
 /** The longest answer a person gives to one asked field. */
 export const MOST_ANSWER = 512;
-/** The longest QR payload a step shows. */
+/** The longest QR payload a step may send, in characters. */
 export const MOST_QR = 2048;
+/**
+ * The most UTF-8 bytes of a QR payload connect's page draws: the most that still encodes small
+ * enough (version 13 at error correction M) to give each module about 3 pixels in the page's
+ * 224-pixel box, which a phone scans. A larger one is never drawn.
+ */
+export const MOST_QR_BYTES = 331;
+
+/** How many UTF-8 bytes a text takes. */
+export const bytesOf = (text: string): number =>
+  new TextEncoder().encode(text).length;
 /** The longest code a step shows. */
 export const MOST_CODE = 16;
 /** The longest label, name or reason a step gives. */
@@ -25,6 +35,13 @@ export const Text = (most: number, description: string) =>
   Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(most)).annotate(
     { description }
   );
+
+/** A QR payload connect's page draws: at most MOST_QR_BYTES bytes of UTF-8. */
+export const DrawnQr = Text(MOST_QR, "What the QR code holds.").check(
+  Schema.makeFilter((data) => bytesOf(data) <= MOST_QR_BYTES, {
+    description: `At most ${MOST_QR_BYTES} bytes of UTF-8.`,
+  })
+);
 
 /** The id connect and the worker name one sign-in in progress by. */
 export const SignInId = Schema.String.check(

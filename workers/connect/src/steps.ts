@@ -11,13 +11,16 @@ import { browserSessions } from "./callees.ts";
 import { stepsStep, UnknownService } from "./contracts.ts";
 import type { StepShown } from "./contracts.ts";
 import { say } from "./said.ts";
+import { bytesOf, MOST_QR_BYTES } from "./step-shapes.ts";
 import { finished } from "./steps-done.ts";
 import {
+  accountKey,
   accountsOfStep,
   findStepService,
   freeLabel,
   saidOf,
   servingSteps,
+  stepAccounts,
 } from "./steps-records.ts";
 import type { ServicePhrase, StepService } from "./steps-records.ts";
 import { StepSignIns } from "./steps-sign-ins.ts";
@@ -74,6 +77,25 @@ const tabIsOpen = (tab: string) =>
     Effect.catch(() => Effect.succeed(Option.none<boolean>()))
   );
 
+/** A QR code or a code as the page draws it: the account added, a code's link left out. */
+const drawn = (
+  service: StepService,
+  account: string,
+  answer: Extract<typeof StepAnswer.Type, { show: string }>
+) => {
+  if (answer.show === "qr") {
+    const { instead, ...qr } = answer;
+    return instead === undefined
+      ? { ...qr, account }
+      : { ...qr, account, instead: insteadShown(instead, service) };
+  }
+  // A code's link is never drawn: nothing a step shows travels in an address.
+  const { instead, link: _link, ...code } = answer;
+  return instead === undefined
+    ? { ...code, account }
+    : { ...code, account, instead: insteadShown(instead, service) };
+};
+
 /** What the worker's answer comes to on the page, holding on to the sign-in while it goes on. */
 const shownFor = (
   service: StepService,
@@ -81,7 +103,9 @@ const shownFor = (
   account: string,
   answer: typeof StepAnswer.Type,
   /** Which of the sign-in's steps this answers. */
-  mine: number
+  mine: number,
+  /** Whether a QR code too large to draw may go on the other way the step offers. */
+  mayFollow: boolean
 ) =>
   Effect.gen(function* shown() {
     const signIns = yield* StepSignIns;
@@ -140,25 +164,30 @@ const shownFor = (
       };
     }
     log.set({ connect: { step: answer.show } });
-    if (answer.show === "qr") {
-      const { instead, ...qr } = answer;
-      return instead === undefined
-        ? { ...qr, account }
-        : { ...qr, account, instead: insteadShown(instead, service) };
+    if (answer.show === "qr" && bytesOf(answer.data) > MOST_QR_BYTES) {
+      // Too large to scan in the page's box: never drawn. The other way the step offers goes on
+      // at once, else the sign-in stops.
+      log.set({ connect: { qr: "too_large" } });
+      if (answer.instead !== undefined && mayFollow) {
+        return { follow: answer.instead.input };
+      }
+      yield* signIns.release(held);
+      yield* cancelAtWorker(service, held);
+      return { refused: { why: why("steps.qr-too-large", service) } };
     }
-    // A code's link is never drawn: nothing a step shows travels in an address.
-    const { instead, link: _link, ...code } = answer;
-    return instead === undefined
-      ? { ...code, account }
-      : { ...code, account, instead: insteadShown(instead, service) };
+    return drawn(service, account, answer);
   });
 
-/** Calls the worker's step for a held sign-in and says what it answered, in connect's words when it failed. */
-const advance = (
+/**
+ * Calls the worker's step for a held sign-in once and says what it answered, in connect's words
+ * when it failed; or, for a QR code too large to draw, the other way's input to go on with.
+ */
+const askOnce = (
   service: StepService,
   held: Held,
   account: string,
-  input: Readonly<Record<string, string>> | undefined
+  input: Readonly<Record<string, string>> | undefined,
+  mayFollow: boolean
 ) =>
   Effect.gen(function* advancing() {
     const signIns = yield* StepSignIns;
@@ -197,7 +226,33 @@ const advance = (
     if (Option.isNone(asked)) {
       return yield* unavailable("steps.not-answering");
     }
-    return yield* shownFor(service, held, account, asked.value, mine);
+    return yield* shownFor(
+      service,
+      held,
+      account,
+      asked.value,
+      mine,
+      mayFollow
+    );
+  });
+
+/** The next step of a held sign-in, going on once the other way when a QR code is too large. */
+const advance = (
+  service: StepService,
+  held: Held,
+  account: string,
+  input: Readonly<Record<string, string>> | undefined
+) =>
+  Effect.gen(function* advancing() {
+    const first = yield* askOnce(service, held, account, input, true);
+    if (!("follow" in first)) {
+      return first;
+    }
+    const then = yield* askOnce(service, held, account, first.follow, false);
+    // A second follow is never offered (mayFollow is false): the sign-in stopped there.
+    return "follow" in then
+      ? { refused: { why: why("steps.qr-too-large", service) } }
+      : then;
   });
 
 export const stepsStepLive = implement(stepsStep, (input) =>
@@ -226,6 +281,17 @@ export const stepsStepLive = implement(stepsStep, (input) =>
         return { ended: { why: say("steps.ended-elsewhere").text } };
       }
       return yield* advance(service, held, held.account, input.input);
+    }
+    if (input.account !== undefined) {
+      // A live login is never replaced: changing who a connected account is means removing it,
+      // then signing in. Refused before anything is held or the worker is asked.
+      const kept = yield* stepAccounts.get(
+        accountKey(service.id, input.account)
+      );
+      if (Option.isSome(kept) && kept.value.status === "connected") {
+        log.set({ connect: { refused: "still_connected" } });
+        return { refused: { why: why("steps.still-connected", service) } };
+      }
     }
     if (held !== undefined && held.owner !== owner && input.replace !== true) {
       return { elsewhere: { why: why("steps.elsewhere", service) } };

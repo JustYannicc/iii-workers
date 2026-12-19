@@ -41,10 +41,25 @@ interface SignIn {
 export interface StandIn {
   /** What the first step shows. */
   mode: Mode;
+  /** What its QR code holds. */
+  qr: string;
+  /** A sign-in id the next steps of a sign-in in progress answer under instead of their own. */
+  answerAs: string | undefined;
+  /** Whether its QR code offers a code instead. */
+  offersInstead: boolean;
   /** The person scanned the code, or confirmed it on their phone, or signed in in the tab. */
   confirmed: boolean;
   /** The worker answers every call as unavailable while this is set. */
   down: boolean;
+  /** The worker answers only its sign-outs (`forget`) as unavailable while this is set. */
+  forgetDown: boolean;
+  /**
+   * The workers the engine lists the step functions as served by: the stand-in itself unless set,
+   * so a test can have them listed as another worker's, or twice.
+   */
+  listedBy: readonly string[] | undefined;
+  /** Whether the engine lists the stand-in as connected now, unless set; else it follows running. */
+  connected: boolean | undefined;
   /** Whether the engine lists it as running and serving its steps. */
   running: boolean;
   /** The engine cannot list functions while this is set. */
@@ -65,6 +80,8 @@ export interface StandIn {
   readonly asked: { readonly input?: Readonly<Record<string, string>> }[];
   readonly cancelled: string[];
   readonly forgotten: string[];
+  /** Every sign-out asked of it, answered or not. */
+  readonly forgetsAsked: string[];
   /** The worker restarts: it forgets every sign-in in progress. */
   readonly restart: () => void;
 }
@@ -75,9 +92,16 @@ export const standIn = (mode: Mode = "qr"): StandIn => {
     asked: [],
     cancelled: [],
     confirmed: false,
+    connected: undefined,
     down: false,
+    forgetDown: false,
+    forgetsAsked: [],
     forgotten: [],
+    listedBy: undefined,
+    answerAs: undefined,
     mode,
+    offersInstead: true,
+    qr: QR,
     refuseWith: undefined,
     identity: IDENTITY,
     words: { instead: "Use a code instead", phone: "Phone number" },
@@ -133,17 +157,51 @@ const shown = (world: StandIn, id: string, sign: SignIn) => {
       sign_in_id: id,
     };
   }
-  return {
-    data: QR,
+  const qr = {
+    data: world.qr,
     expires_at: SOON(),
-    instead: { input: { use: "code" }, label: world.words.instead },
     show: "qr" as const,
     sign_in_id: id,
   };
+  return world.offersInstead
+    ? {
+        ...qr,
+        instead: { input: { use: "code" }, label: world.words.instead },
+      }
+    : qr;
 };
 
 const unavailable = () =>
   Effect.fail(new StepUnavailable({ reason: `${OWN_WORDS} at ${QR}` }));
+
+/** The next step of a sign-in in progress, from the answers to the last one. */
+const goOn = (
+  world: StandIn,
+  input: {
+    readonly account: string;
+    readonly service: string;
+    readonly sign_in_id: string;
+    readonly input?: Readonly<Record<string, string>>;
+  }
+) => {
+  const sign = world.signIns.get(input.sign_in_id);
+  if (sign?.account !== input.account || sign.service !== input.service) {
+    return { refused: { why: "This sign-in ended; start again." } };
+  }
+  const given = input.input ?? {};
+  if (given.use === "code") {
+    sign.stage = "phone";
+  } else if (sign.stage === "phone" && given.phone !== undefined) {
+    sign.stage = "code";
+  } else if (sign.stage === "password" && given.password !== undefined) {
+    world.signIns.delete(input.sign_in_id);
+    return { done: world.identity };
+  }
+  const answer = shown(world, input.sign_in_id, sign);
+  return world.answerAs !== undefined && "sign_in_id" in answer
+    ? { ...answer, sign_in_id: world.answerAs }
+    : answer;
+};
 
 /** The stand-in's steps, and the engine's lists that say whether it runs. */
 export const standInLayer = (
@@ -185,20 +243,7 @@ export const standInLayer = (
           world.signIns.set(id, sign);
           return shown(world, id, sign);
         }
-        const sign = world.signIns.get(input.sign_in_id);
-        if (sign?.account !== input.account || sign.service !== input.service) {
-          return { refused: { why: "This sign-in ended; start again." } };
-        }
-        const given = input.input ?? {};
-        if (given.use === "code") {
-          sign.stage = "phone";
-        } else if (sign.stage === "phone" && given.phone !== undefined) {
-          sign.stage = "code";
-        } else if (sign.stage === "password" && given.password !== undefined) {
-          world.signIns.delete(input.sign_in_id);
-          return { done: world.identity };
-        }
-        return shown(world, input.sign_in_id, sign);
+        return goOn(world, { ...input, sign_in_id: input.sign_in_id });
       })
     ),
     implement(cancel, (input) =>
@@ -214,7 +259,8 @@ export const standInLayer = (
     implement(forget, (input) =>
       Effect.gen(function* forgetting() {
         yield* fromConnect;
-        if (world.down) {
+        world.forgetsAsked.push(`${input.service}/${input.account}`);
+        if (world.down || world.forgetDown) {
           return yield* unavailable();
         }
         world.forgotten.push(`${input.service}/${input.account}`);
@@ -226,16 +272,21 @@ export const standInLayer = (
         ? Effect.die(new Error("the engine did not answer"))
         : Effect.sync(() => ({
             functions: world.running
-              ? [step, cancel, forget].map(({ id }) => ({
-                  function_id: id,
-                  worker_name: WORKER,
-                }))
+              ? [step, cancel, forget].flatMap(({ id }) =>
+                  (world.listedBy ?? [WORKER]).map((name) => ({
+                    function_id: id,
+                    worker_name: name,
+                  }))
+                )
               : [],
           }))
     ),
     implement(workersList, () =>
       Effect.sync(() => ({
-        workers: world.running ? [{ name: WORKER, status: "connected" }] : [],
+        workers:
+          (world.connected ?? world.running)
+            ? [{ name: WORKER, status: "connected" }]
+            : [],
       }))
     ),
     implement(browserSessions, () =>
