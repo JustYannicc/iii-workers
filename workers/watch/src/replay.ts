@@ -5,10 +5,10 @@ import type { BoundaryUsage } from "./boundary-usage.ts";
 import { nextBoundary } from "./calendar.ts";
 import {
   measurePeaks,
-  reserveGap,
   reserveUnits,
   scaledBalance,
   usageOf,
+  weeklyShortfall,
 } from "./projection.ts";
 import type {
   Balance,
@@ -602,7 +602,6 @@ const replayFor =
       enrollmentAt,
       provider.periods
     );
-    const weekly = provider.weeklyCapacityPerAccount;
     if (
       !steps ||
       provider.resetsAmbiguous ||
@@ -625,19 +624,23 @@ const replayFor =
     );
     const templateModels = new Set(template.map((route) => route.model));
     const limits = fixedLimits(template);
+    const cloned =
+      reference === undefined
+        ? undefined
+        : provider.weeklyByAccount?.get(reference);
     return (request) => {
       if (!canExpand(request, provider, templateModels)) {
         return { feasible: false, weeklyGap: 0, peakGap: 0, bindingAt: null };
       }
       const weeklyGap =
-        weekly === null
-          ? 0
-          : reserveGap(
-              usageOf(request),
-              weekly,
-              request.sharedCapacity ? 1 : request.accountCount,
-              request.reserve
-            );
+        weeklyShortfall(
+          usageOf(request),
+          provider,
+          request.reserve,
+          provider,
+          request.accountCount - provider.paid,
+          cloned
+        ) ?? 0;
       const { sharedMiss, missingTemplate, peakGap, bindingAt } = peakShortfall(
         request,
         provider,

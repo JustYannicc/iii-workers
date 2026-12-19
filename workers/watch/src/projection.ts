@@ -29,7 +29,9 @@ export interface ProjectionProvider {
   readonly fixedMonthlyUsd: number | null;
   /** Sharing of the weekly allowance. Older peaks can inherit this scope. */
   readonly sharedCapacity: boolean;
-  /** Null means no weekly quota applies. unknownLimit signals an unknown bound. */
+  readonly weeklyLimits?: readonly number[] | undefined;
+  readonly weeklyByAccount?: ReadonlyMap<string, readonly number[]> | undefined;
+  /** A declared, shared or uniform limit. Unequal slots use weeklyLimits. */
   readonly weeklyCapacityPerAccount: number | null;
   /** Oldest to newest comparable complete-week records. */
   readonly periods: readonly ProjectionWeek[];
@@ -47,6 +49,7 @@ export interface ProjectionWeek {
   readonly complete: boolean;
   /** Healthy accounts at the close of this week. Older inputs may omit it. */
   readonly healthy?: number | undefined;
+  readonly weeklyLimits?: readonly number[] | undefined;
   readonly incomparable?: boolean | undefined;
   readonly limits?: FixedLimits | undefined;
   readonly healthyModels?: readonly ReadonlySet<string>[] | undefined;
@@ -206,16 +209,67 @@ export const reserveGap = (
   ) {
     return Number.NaN;
   }
-  const capacity = Rational.multiplyAll([
-    amount(limit),
-    amount(accounts),
-    Rational.subtract(one, amount(reserve)),
-  ]);
+  return afterReserve(
+    used,
+    Rational.multiply(amount(limit), amount(accounts)),
+    reserve
+  );
+};
+
+const afterReserve = (
+  used: Rational.Rational,
+  total: Rational.Rational,
+  reserve: number
+) => {
+  const capacity = Rational.multiply(
+    total,
+    Rational.subtract(one, amount(reserve))
+  );
   const gap = Rational.subtract(used, capacity);
   // Keep a positive decision even if its numeric display would underflow.
   return Rational.isPositive(gap)
     ? Rational.toNumberUnsafe(gap) || Number.MIN_VALUE
     : 0;
+};
+
+// The last observation of each week supplies its own limits. Forward
+// trials start with today's inventory and add only copies of the verified
+// template. Peaks and minute replay still enforce model eligibility.
+export const weeklyShortfall = (
+  used: Rational.Rational,
+  provider: ProjectionProvider,
+  reserve: number,
+  inventory: Pick<ProjectionWeek, "healthy" | "weeklyLimits"> = provider,
+  extra = 0,
+  template?: readonly number[]
+) => {
+  const accounts = provider.sharedCapacity ? 1 : inventory.healthy;
+  if (
+    accounts === undefined ||
+    !Number.isSafeInteger(accounts) ||
+    accounts < 0 ||
+    !Number.isFinite(reserve)
+  ) {
+    return null;
+  }
+  if (inventory.weeklyLimits) {
+    const current = Rational.sumAll(inventory.weeklyLimits.map(amount));
+    const added = Rational.multiply(
+      amount(extra),
+      Rational.sumAll((template ?? []).map(amount))
+    );
+    return afterReserve(used, Rational.sum(current, added), reserve);
+  }
+  const limit = provider.weeklyCapacityPerAccount;
+  if (provider.weeklyLimits || !finiteNonNegative(limit)) {
+    return null;
+  }
+  return reserveGap(
+    used,
+    limit,
+    provider.sharedCapacity ? 1 : accounts + extra,
+    reserve
+  );
 };
 
 interface PeakBalance {
@@ -811,15 +865,13 @@ const forecastFor = (
   const baseline = baselineRate === null ? null : baselineRate * headcount;
   const demand =
     trend.replayRate === null ? null : trend.replayRate * headcount;
-  const weeklyGap =
-    !trend.projectedRate || provider.weeklyCapacityPerAccount === null
-      ? null
-      : reserveGap(
-          Rational.multiply(trend.projectedRate, amount(headcount)),
-          provider.weeklyCapacityPerAccount,
-          provider.sharedCapacity ? 1 : provider.healthy,
-          reserve
-        );
+  const weeklyGap = trend.projectedRate
+    ? weeklyShortfall(
+        Rational.multiply(trend.projectedRate, amount(headcount)),
+        provider,
+        reserve
+      )
+    : null;
   const projected = projectedPeaks(provider, headcount, reserve);
   return {
     trend,
@@ -848,18 +900,8 @@ const assessGrowth = (
   const misses = periods.map((period) => {
     // An absent close cannot establish an independent miss. A shared
     // balance still has exactly one allowance regardless of inventory.
-    const weekly = provider.sharedCapacity ? 1 : period.healthy;
     const weeklyMiss =
-      weekly !== undefined &&
-      Number.isSafeInteger(weekly) &&
-      weekly >= 0 &&
-      finiteNonNegative(provider.weeklyCapacityPerAccount) &&
-      reserveGap(
-        usageOf(period),
-        provider.weeklyCapacityPerAccount,
-        weekly,
-        reserve
-      ) > 0;
+      (weeklyShortfall(usageOf(period), provider, reserve, period) ?? 0) > 0;
     const measure = measurePeaks(
       period,
       provider.sharedCapacity,
