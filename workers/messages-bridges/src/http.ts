@@ -11,7 +11,6 @@ export const BACKEND = "bridges";
 /** The most of an answer read as JSON; a sync of every chat stays well below it. */
 const MOST_JSON_BYTES = 32 * 1024 * 1024;
 /** The longest error text passed on from the homeserver or a bridge. */
-const MOST_REASON = 200;
 
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 
@@ -65,23 +64,30 @@ const AnyJson = Schema.fromJsonString(Schema.Json);
 const ErrorBody = Schema.fromJsonString(
   Schema.Struct({
     errcode: Schema.optionalKey(Schema.String),
-    error: Schema.optionalKey(Schema.String),
   })
 );
 
-/** The homeserver's own words for a failure: its errcode and the start of its error, never more. */
+/** A Matrix or mautrix error code, such as M_FORBIDDEN or FI.MAU.BRIDGE_NOT_LOGGED_IN. */
+const ERRCODE = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/u;
+
+/**
+ * What a failure is, in this worker's words: the status, and the server's errcode when it gave one
+ * of the right form. Never the server's error text: it can name a room, a contact or a login, and a
+ * failure's fields reach the engine's traces.
+ */
 const reasonOf = async (response: Response) => {
-  const said = Option.match(
-    Schema.decodeUnknownOption(ErrorBody)(await response.text()),
-    {
-      onNone: () => "",
-      onSome: ({ errcode, error }) =>
-        [errcode, error].filter((each) => each !== undefined).join(": "),
-    }
+  const code = Schema.decodeUnknownOption(ErrorBody)(
+    await response.text()
+  ).pipe(
+    Option.flatMap(({ errcode }) =>
+      errcode === undefined ? Option.none() : Option.some(errcode)
+    ),
+    Option.filter((each) => ERRCODE.test(each)),
+    Option.getOrUndefined
   );
-  return said === ""
+  return code === undefined
     ? `it answered ${response.status}`
-    : said.slice(0, MOST_REASON);
+    : `it answered ${response.status} (${code})`;
 };
 
 /** Reads the rest of a body; past `most` bytes it stops, refused. */

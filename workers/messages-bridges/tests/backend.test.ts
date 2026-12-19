@@ -338,3 +338,35 @@ test("every function refuses a caller that is not the hub, before reaching the h
   assert.deepEqual(w.hs.recorded, []);
   assert.deepEqual(w.wa.recorded, []);
 });
+
+test("a refusal says the status and the errcode, never the server's own words", async () => {
+  const w = await signedIn();
+  // The server's text names a contact and a login: none of it may reach the failure.
+  w.hs.refusing.with = {
+    errcode: "M_FORBIDDEN",
+    error: `@whatsapp_${LOGIN}:chats.example.org is not in ${ALICE} with ${PHONE}`,
+    status: 403,
+  };
+  const result = await w.run(call(c.chat, { chat: ROOM }));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "Refused",
+    JSON.stringify(result)
+  );
+  assert.match(result.failure.reason, /it answered 403 \(M_FORBIDDEN\)$/u);
+  const said = JSON.stringify(result.failure);
+  for (const word of [LOGIN, PHONE, ALICE, "is not in"]) {
+    assert.ok(!said.includes(word), `the failure holds ${word}: ${said}`);
+  }
+  // An errcode not of the right form is left out too.
+  w.hs.refusing.with = {
+    errcode: "M_FORBIDDEN because +41",
+    error: "x",
+    status: 500,
+  };
+  const odd = await w.run(call(c.chat, { chat: ROOM }));
+  assert.ok(
+    odd._tag === "Failure" && odd.failure._tag === "BackendUnavailable",
+    JSON.stringify(odd)
+  );
+  assert.match(odd.failure.reason, /it answered 500$/u);
+});
