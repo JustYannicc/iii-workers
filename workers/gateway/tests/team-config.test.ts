@@ -22,6 +22,7 @@ test("personal is the default, team startup cannot silently fall back", () => {
   assert.equal(gatewayMode({ POOL_SIZE: "1" }), "personal");
   assert.throws(() => gatewayMode({ POOL_LISTEN: "" }));
   for (const setting of [
+    "POOL_TOOLS",
     "POOL_USAGE_HEALTH",
     "POOL_AUDIT_HEALTH",
     "POOL_SECRETS_BACKEND",
@@ -88,6 +89,13 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       ),
     };
     const config = teamConfig(env);
+    assert.equal(config.tools, false);
+    for (const value of ["", "true", "ENABLED", "enabled ", "enabled"]) {
+      assert.equal(
+        teamConfig({ ...env, POOL_TOOLS: value }).tools,
+        value === "enabled"
+      );
+    }
     assert.equal(config.expectedBackend, "secrets-store");
     for (const backend of [
       undefined,

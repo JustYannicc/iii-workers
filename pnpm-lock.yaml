@@ -1145,9 +1145,15 @@ importers:
       '@effect/sql-pg':
         specifier: 4.2.1
         version: 4.2.1(effect@4.2.1)
+      '@iii-workers/pools-tools':
+        specifier: workspace:*
+        version: link:../../packages/pools-tools
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
+      access:
+        specifier: workspace:*
+        version: link:../access
       effect:
         specifier: 4.2.1
         version: 4.2.1
