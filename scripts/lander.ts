@@ -28,7 +28,7 @@ import path from "node:path";
 
 import { Schema } from "effect";
 
-import { decodePullRequest, short } from "./land-decision.ts";
+import { short } from "./land-decision.ts";
 import type { Job, MergeAnswer, TrainVerdict } from "./lander-decision.ts";
 import {
   afterConflict,
@@ -73,7 +73,7 @@ import {
 } from "./lander-io.ts";
 import type { RateLimitPauseError } from "./lander-io.ts";
 import { parsePullReadPage, pullReadQuery } from "./lander-query.ts";
-import type { PullRead } from "./lander-query.ts";
+import type { PullRead, ReadCheck } from "./lander-query.ts";
 import type { NotedVerdict, Queued, Reread } from "./lander-queue.ts";
 import {
   ACTIONS_LOGIN,
@@ -195,6 +195,68 @@ type Permission = (login: string) => string | undefined;
 // Only these can hold write access; anyone else's comment is passed over without a lookup.
 const MAY_WRITE = '["OWNER", "MEMBER", "COLLABORATOR"]';
 
+const CandidatePullSchema = Schema.Struct({
+  baseRefName: Schema.optional(Schema.String),
+  headRefOid: Schema.String,
+  isDraft: Schema.Boolean,
+  state: Schema.String,
+});
+const decodeCandidatePull = Schema.decodeUnknownSync(
+  Schema.fromJsonString(CandidatePullSchema)
+);
+
+const CheckRunReadSchema = Schema.Struct({
+  completedAt: Schema.NullOr(Schema.String),
+  conclusion: Schema.NullOr(Schema.String),
+  name: Schema.String,
+  startedAt: Schema.NullOr(Schema.String),
+  status: Schema.String,
+});
+const decodeCheckRunRead = Schema.decodeUnknownSync(
+  Schema.fromJsonString(CheckRunReadSchema)
+);
+
+const CommitStatusReadSchema = Schema.Struct({
+  context: Schema.String,
+  state: Schema.String,
+});
+const decodeCommitStatusRead = Schema.decodeUnknownSync(
+  Schema.fromJsonString(CommitStatusReadSchema)
+);
+
+/** Every check-run attempt and commit status on a head, through GitHub's paginated REST API. */
+const readStatusChecks = (head: string): ReadCheck[] => {
+  const checkRuns = lines(
+    api([
+      "--paginate",
+      `repos/${repo()}/commits/${head}/check-runs?filter=all&per_page=100`,
+      "--jq",
+      ".check_runs[] | {name, status, conclusion, startedAt: .started_at, completedAt: .completed_at}",
+    ])
+  ).map((line) => {
+    const check = decodeCheckRunRead(line);
+    return {
+      completedAt: check.completedAt ?? undefined,
+      conclusion: check.conclusion?.toUpperCase(),
+      name: check.name,
+      startedAt: check.startedAt ?? undefined,
+      status: check.status.toUpperCase(),
+    };
+  });
+  const statuses = lines(
+    api([
+      "--paginate",
+      `repos/${repo()}/commits/${head}/statuses?per_page=100`,
+      "--jq",
+      ".[] | {context, state}",
+    ])
+  ).map((line) => {
+    const status = decodeCommitStatusRead(line);
+    return { context: status.context, state: status.state.toUpperCase() };
+  });
+  return [...checkRuns, ...statuses];
+};
+
 interface PickQueue {
   readonly currentByNumber: Map<number, Reread>;
   readonly queued: {
@@ -253,10 +315,16 @@ const listedPulls = (): readonly PullRead[] => {
   const pullsByNumber = new Map<number, PullRead>(
     pulls.map((pull): [number, PullRead] => [pull.number, pull])
   );
-  return read.flatMap((number) => {
-    const pull = pullsByNumber.get(number);
-    return pull === undefined ? [] : [pull];
-  });
+  return read
+    .flatMap((number) => {
+      const pull = pullsByNumber.get(number);
+      return pull === undefined ? [] : [pull];
+    })
+    .map((pull) =>
+      pull.statusChecksHaveNextPage
+        ? { ...pull, statusCheckRollup: readStatusChecks(pull.headRefOid) }
+        : pull
+    );
 };
 
 const pickQueue = (pulls: readonly PullRead[]): PickQueue => {
@@ -329,19 +397,19 @@ const entryOf = (
 
 /** A listed pull request as it is now: its checks, head, base and queue entry. */
 const candidateOf = (number: number, queued: Queued): Reread => {
-  const pull = decodePullRequest(
+  const pull = decodeCandidatePull(
     run("gh", [
       "pr",
       "view",
       String(number),
       "--json",
-      "baseRefName,headRefOid,isDraft,state,statusCheckRollup",
+      "baseRefName,headRefOid,isDraft,state",
     ])
   );
   return {
     candidate: {
       base: pull.baseRefName ?? "",
-      checks: pull.statusCheckRollup,
+      checks: readStatusChecks(pull.headRefOid),
       head: pull.headRefOid,
       isDraft: pull.isDraft,
       queued,
@@ -852,6 +920,7 @@ const retryLandingComments = (landings: readonly LandingNote[]): void => {
 
 const skipWorkflowRun = (): boolean => {
   const source = workflowRunSource();
+  // Fork workflow_run payloads carry no pull requests; the schedule or a dispatch picks their PRs up.
   if (source?.pull_requests?.length === 0) {
     console.log(
       "This workflow run has no associated pull requests; the queue is unchanged."

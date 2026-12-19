@@ -148,6 +148,7 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
   process.env.FAKE_GH_MODE === "pick-paginated" ||
   process.env.FAKE_GH_MODE === "pick-empty-history" ||
   process.env.FAKE_GH_MODE === "pick-queued" ||
+  process.env.FAKE_GH_MODE === "pick-many-checks" ||
   process.env.FAKE_GH_MODE === "pick-history"
 ) {
   if (joined.includes("graphql")) {
@@ -169,6 +170,15 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
     success(process.env.FAKE_RUNS);
   } else if (joined.includes("check-suites/")) {
     success(process.env.FAKE_CHECK_RUNS);
+  } else if (joined.includes("/commits/" + process.env.FAKE_HEAD + "/check-runs?")) {
+    const checkRuns = process.env.FAKE_COMMIT_CHECK_RUNS.split("\n");
+    success(
+      args.includes("--paginate")
+        ? checkRuns.join("\n")
+        : checkRuns.slice(0, 100).join("\n")
+    );
+  } else if (joined.includes("/commits/" + process.env.FAKE_HEAD + "/statuses?")) {
+    success("");
   } else if (/\/issues\/\d+\/comments\?/u.test(joined)) {
     success(comment + "\n");
   } else if (args[0] === "pr" && joined.includes("view")) {
@@ -178,7 +188,7 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
         headRefOid: process.env.FAKE_HEAD,
         isDraft: false,
         state: "OPEN",
-        statusCheckRollup: [],
+        statusCheckRollup: JSON.parse(process.env.FAKE_PULL_CHECKS || "[]"),
       })
     );
   } else {
@@ -300,6 +310,16 @@ if (args.includes("push")) {
   fs.appendFileSync(process.env.FAKE_GIT_LOG, JSON.stringify(args) + "\n");
   process.exit(0);
 }
+if (process.env.FAKE_GH_MODE === "pick-many-checks") {
+  const revParse = args.indexOf("rev-parse");
+  const ref = args[revParse + 1];
+  if (ref === "origin/main") process.stdout.write(process.env.FAKE_BASE);
+  else if (ref === "refs/land/head") process.stdout.write(process.env.FAKE_HEAD);
+  else if (ref === "HEAD") process.stdout.write(process.env.FAKE_MERGE_SHA);
+  else if (ref === "HEAD^{tree}") process.stdout.write(process.env.FAKE_MERGE_TREE);
+  else if (ref && ref.endsWith("^{tree}")) process.stdout.write("e".repeat(40));
+  process.exit(0);
+}
 if (args.includes("ls-remote")) {
   process.stdout.write("a\trefs/heads/land-queue/old\n");
 }
@@ -323,6 +343,7 @@ type Scenario =
   | "pick-paginated"
   | "pick-empty-history"
   | "pick-queued"
+  | "pick-many-checks"
   | "pick-invalidated-last-queue"
   | "pick-history"
   | "pick-no-prs"
@@ -343,6 +364,7 @@ type Scenario =
 
 const hasQueuedComment = (mode: Scenario, index: number): boolean =>
   mode === "pick-queued" ||
+  mode === "pick-many-checks" ||
   mode === "pick-history" ||
   (mode === "pick-invalidated-last-queue" && index === 0);
 
@@ -350,9 +372,20 @@ const pullResponse = (mode: Scenario, now: string, pageNumber = 0): string => {
   const hasNextPage = mode === "pick-paginated" && pageNumber < 3;
   const cursors = ["Y3Vyc29yLTE=", "Y3Vyc29yLTI=", "Y3Vyc29yLTM="];
   const start = pageNumber * 10;
-  const count = pageNumber === 0 ? 10 : 1;
+  const count = pageNumber === 0 && mode !== "pick-many-checks" ? 10 : 1;
   const updatedAt =
     mode === "pick-paginated" && pageNumber >= 2 ? "2026-12-01T00:00:00Z" : now;
+  const contexts =
+    mode === "pick-many-checks"
+      ? Array.from({ length: 100 }, (_, index) => ({
+          __typename: "CheckRun",
+          completedAt: now,
+          conclusion: "SUCCESS",
+          name: `context-${index + 1}`,
+          startedAt: now,
+          status: "COMPLETED",
+        }))
+      : [];
   return JSON.stringify({
     data: {
       repository: {
@@ -383,7 +416,12 @@ const pullResponse = (mode: Scenario, now: string, pageNumber = 0): string => {
             isDraft: false,
             number: start + index + 1,
             state: "OPEN",
-            statusCheckRollup: { contexts: { nodes: [] } },
+            statusCheckRollup: {
+              contexts: {
+                nodes: contexts,
+                pageInfo: { hasNextPage: mode === "pick-many-checks" },
+              },
+            },
             updatedAt,
           })),
         },
@@ -512,6 +550,22 @@ const runLander = async (
     }),
   ].join("\n");
   const pulls = pullResponse(mode, now);
+  const graphQLChecks = Array.from({ length: 100 }, (_, index) => ({
+    completedAt: now,
+    conclusion: "SUCCESS",
+    name: `context-${index + 1}`,
+    startedAt: now,
+    status: "COMPLETED",
+  }));
+  const commitCheckRuns = Array.from({ length: 101 }, (_, index) =>
+    JSON.stringify({
+      completedAt: now,
+      conclusion: index === 100 ? "failure" : "success",
+      name: `context-${index + 1}`,
+      startedAt: now,
+      status: "completed",
+    })
+  ).join("\n");
   writeFileSync(eventPath, eventFor(mode));
   const fakeRuns = runsFor(mode, runs, pendingRun);
   writeFileSync(output, "");
@@ -544,11 +598,14 @@ const runLander = async (
     FAKE_GIT_LOG: gitLog,
     FAKE_RUNS: fakeRuns,
     FAKE_CHECK_RUNS: checkRunsFor(mode, pendingCheckRun, checkRuns),
+    FAKE_COMMIT_CHECK_RUNS: mode === "pick-many-checks" ? commitCheckRuns : "",
     FAKE_PULLS: pulls,
     FAKE_PULLS_NEXT: pullResponse(mode, now, 1),
     FAKE_PULLS_LAST: pullResponse(mode, now, 2),
     FAKE_PULLS_EXTRA: pullResponse(mode, now, 3),
     FAKE_HEAD: HEAD,
+    FAKE_PULL_CHECKS:
+      mode === "pick-many-checks" ? JSON.stringify(graphQLChecks) : "[]",
     FAKE_MERGE_SHA: MERGE_SHA,
     FAKE_MERGE_TREE: MERGE_TREE,
     FAKE_JOBS: jobs.map((job) => JSON.stringify(job)).join("\n"),
@@ -630,6 +687,7 @@ const scenarioSetups: readonly ScenarioSetup[] = [
   { name: "pick-paginated", step: "pick", mode: "pick-paginated" },
   { name: "pick-empty-history", step: "pick", mode: "pick-empty-history" },
   { name: "pick-queued", step: "pick", mode: "pick-queued" },
+  { name: "pick-many-checks", step: "pick", mode: "pick-many-checks" },
   {
     name: "pick-invalidated-last-queue",
     step: "pick",
@@ -888,7 +946,7 @@ test("pick uses GraphQL for discovery and rechecks queued pull requests before s
     .trim()
     .split("\n")
     .map(parseArguments);
-  assert.equal(calls.length, 33);
+  assert.equal(calls.length, 53);
   const query = calls.find((args) => args.includes("graphql"));
   assert.ok(query !== undefined);
   assert.match(query.join(" "), /labels: \["land"\]/u);
@@ -912,6 +970,46 @@ test("pick uses GraphQL for discovery and rechecks queued pull requests before s
     calls.filter((args) => args[0] === "pr" && args.includes("view")).length,
     10
   );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) =>
+        argument.includes(`/commits/${HEAD}/check-runs?filter=all`)
+      )
+    ).length,
+    10
+  );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) => argument.includes("/statuses?per_page=100"))
+    ).length,
+    10
+  );
+});
+
+test("pick reads a failing check beyond GraphQL's first 100 contexts before staging", () => {
+  const { directory, run } = scenario("pick-many-checks");
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /checks that did not pass on its head: `context-101`/u
+  );
+  assert.doesNotMatch(run.stdout, /Train onto main/u);
+  assert.equal(readFileSync(path.join(directory, "git-log"), "utf-8"), "");
+
+  const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
+    .trim()
+    .split("\n")
+    .map(parseArguments);
+  const checkReads = calls.filter((args) =>
+    args.some((argument) => argument.includes(`/commits/${HEAD}/check-runs?`))
+  );
+  const statusReads = calls.filter((args) =>
+    args.some((argument) => argument.includes(`/commits/${HEAD}/statuses?`))
+  );
+  assert.equal(checkReads.length, 2);
+  assert.equal(statusReads.length, 2);
+  assert.ok(checkReads.every((args) => args.includes("--paginate")));
+  assert.ok(statusReads.every((args) => args.includes("--paginate")));
 });
 
 test("pick retries pending landing notes when earlier annotations cancel its last queue entry", () => {
@@ -934,7 +1032,7 @@ test("pick retries pending landing notes when earlier annotations cancel its las
   );
 });
 
-test("a ten pull request pick with thirty cancelled runs uses sixty three API reads", () => {
+test("a ten pull request pick with thirty cancelled runs uses eighty three API reads", () => {
   const { directory, run } = scenario("pick-history");
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /No queued pull request is ready yet/u);
@@ -942,7 +1040,7 @@ test("a ten pull request pick with thirty cancelled runs uses sixty three API re
     .trim()
     .split("\n")
     .map(parseArguments);
-  assert.equal(calls.length, 63);
+  assert.equal(calls.length, 83);
   assert.equal(calls.filter((args) => args.includes("graphql")).length, 1);
   assert.equal(
     calls.filter((args) => args.some((arg) => arg.includes("check-suites/")))
@@ -954,6 +1052,20 @@ test("a ten pull request pick with thirty cancelled runs uses sixty three API re
       args.some((arg) => arg.endsWith("/annotations?per_page=100"))
     ),
     false
+  );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) =>
+        argument.includes(`/commits/${HEAD}/check-runs?filter=all`)
+      )
+    ).length,
+    10
+  );
+  assert.equal(
+    calls.filter((args) =>
+      args.some((argument) => argument.includes("/statuses?per_page=100"))
+    ).length,
+    10
   );
 });
 
