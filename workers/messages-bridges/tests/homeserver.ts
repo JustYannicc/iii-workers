@@ -243,7 +243,9 @@ export const homeserver = (
   add(MANAGEMENT, member(MANAGEMENT, USER, "iii"), state);
 
   /** A message arriving in a room; its event. */
-  const arrive = (
+  /** A message arriving in a room, sent at `at` (milliseconds); its event. */
+  const arriveAt = (
+    at: number,
     room: string,
     sender: string,
     content: Content,
@@ -254,12 +256,27 @@ export const homeserver = (
       {
         content,
         event_id: `$e${seq + 1}`,
-        origin_server_ts: Date.parse("2026-12-01T10:00:00.000Z") + seq * 1000,
+        origin_server_ts: at,
         room_id: room,
         sender,
         type,
       },
       timeline
+    );
+
+  /** A message arriving in a room; its event. */
+  const arrive = (
+    room: string,
+    sender: string,
+    content: Content,
+    type = "m.room.message"
+  ) =>
+    arriveAt(
+      Date.parse("2026-12-01T10:00:00.000Z") + seq * 1000,
+      room,
+      sender,
+      content,
+      type
     );
 
   const all = () =>
@@ -560,6 +577,7 @@ export const homeserver = (
     account,
     all,
     arrive,
+    arriveAt,
     down,
     find,
     refusing,

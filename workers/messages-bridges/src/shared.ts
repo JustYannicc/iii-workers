@@ -19,7 +19,7 @@ import {
   selfOf,
 } from "./portals.ts";
 import type { PortalInfo } from "./portals.ts";
-import { keptLogins } from "./sign-in-state.ts";
+import { keptLogins, keptSince } from "./sign-in-state.ts";
 
 /** Counts, networks and flags only: message text, names and numbers never go on a wide event. */
 type Noted = Readonly<
@@ -109,20 +109,24 @@ export const everyKeptLogin = Effect.gen(function* keptOnly() {
 /**
  * The kept logins of each network, by network, from iii's state alone: no bridge is asked. What
  * the look needs to tell a kept login's portal from a found one's, so a bridge that is slow or
- * away for a pass never costs its network's messages.
+ * away for a pass never costs its network's messages. `since` gives, by account id, when each was
+ * kept (none for a record from before that was kept).
  */
-export const keptLoginsByNetwork = keptLogins.pipe(
+export const keptLoginsByNetwork = keptSince.pipe(
   Effect.map((kept) => {
     const byNetwork = new Map<string, BridgeLogin[]>();
-    for (const each of kept) {
-      const at = each.indexOf("/");
-      const network = each.slice(0, at);
+    const since = new Map<string, number | undefined>();
+    for (const [each, at] of kept) {
+      const cut = each.indexOf("/");
+      const network = each.slice(0, cut);
+      const login = each.slice(cut + 1);
       byNetwork.set(network, [
         ...(byNetwork.get(network) ?? []),
-        { id: each.slice(at + 1) },
+        { id: login },
       ]);
+      since.set(accountId(network, login), at);
     }
-    return byNetwork;
+    return { byNetwork, since };
   })
 );
 

@@ -93,6 +93,10 @@ export const look = defineFunction({
       description: "The event_id of each event this look gave up.",
     }),
     new: Schema.Int.annotate({ description: "Messages this look took." }),
+    older: Schema.Int.annotate({
+      description:
+        "Messages this look passed over as sent before their account was signed in here (the history a bridge copies in at a sign-in): never raised, and the sync token moves past them.",
+    }),
     raised: Schema.Int.annotate({ description: "Events the engine took." }),
     waiting: Schema.Int.annotate({
       description: "Events still waiting to be raised.",

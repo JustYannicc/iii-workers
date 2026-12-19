@@ -8,7 +8,7 @@
 // cannot be kept is ended; forget ends only a login no other name keeps; and a logout that gets no
 // answer is not a sign-out, so the name stays kept for a retry.
 import { StepUnavailable } from "connect/worker-steps";
-import { Duration, Effect, Option, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import {
   stateGet,
@@ -44,7 +44,15 @@ const keyOf = (row: Row) => `${row.service}/${row.account}`;
 /** The name that holds a network's account here: one at a time, so two names are never both kept. */
 const Claim = Schema.Struct({ account: Schema.String });
 
-const Kept = Schema.Struct({ login: Schema.String, network: Schema.String });
+/**
+ * Which login of which network a name keeps, and when it was kept (`kept_at`, ISO): the look
+ * raises only what was sent from then on. A record from before `kept_at` was kept has none.
+ */
+const Kept = Schema.Struct({
+  kept_at: Schema.optionalKey(Schema.String),
+  login: Schema.String,
+  network: Schema.String,
+});
 /** Which login of which network a name keeps. */
 export type KeptLogin = typeof Kept.Type;
 
@@ -158,6 +166,36 @@ export const keptLogins = call(stateList, { scope: SCOPE }).pipe(
         )
       )
   ),
+  Effect.mapError(notAnswering)
+);
+
+/**
+ * When each kept login was kept, as `<network>/<login>` to the time in milliseconds, or none for a
+ * record from before kept_at was kept. Two names keeping one login (kept so before one network
+ * kept one account) give the later time.
+ */
+export const keptSince = call(stateList, { scope: SCOPE }).pipe(
+  Effect.map((all) => {
+    const since = new Map<string, number | undefined>();
+    for (const value of all) {
+      const kept = Schema.decodeUnknownOption(Kept)(value);
+      if (Option.isSome(kept)) {
+        const key = `${kept.value.network}/${kept.value.login}`;
+        const at =
+          kept.value.kept_at === undefined
+            ? undefined
+            : Date.parse(kept.value.kept_at);
+        const before = since.get(key);
+        since.set(
+          key,
+          at === undefined || Number.isNaN(at)
+            ? before
+            : Math.max(at, before ?? at)
+        );
+      }
+    }
+    return since;
+  }),
   Effect.mapError(notAnswering)
 );
 
@@ -365,11 +403,14 @@ export const keepAccount = (
           )
         );
       }
+      // When it was kept: the look raises only what was sent from then on, so a sign-in's
+      // backfilled history is never raised as new, and a sign-in again moves that line.
+      const keptAt = new Date(yield* Clock.currentTimeMillis).toISOString();
       const swapped = yield* call(stateSwap, {
         expected: now.raw ?? undefined,
         key: keyOf(row),
         scope: SCOPE,
-        value: kept,
+        value: { kept_at: keptAt, login: kept.login, network: kept.network },
       }).pipe(
         Effect.mapError(() =>
           unavailable("iii's state did not keep the new account; sign in again")
