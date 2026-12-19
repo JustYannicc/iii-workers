@@ -25,7 +25,7 @@ import {
 import { signInEnded } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
-import { registerDeclared } from "../src/declared.ts";
+import { registerDeclared, replaceConsentLive } from "../src/declared.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { callbackPageLive } from "../src/routes.ts";
@@ -761,9 +761,14 @@ test("a sign-in in iii's browser carries the person's replace for a declared cop
         signs_in_at: signsInAt(slack.auth),
       });
       yield* registerDeclared;
+      // The person's yes on the row: a consent for this account's copy.
+      const { consent } = yield* replaceConsentLive.handler({
+        account: "work",
+        service: "slack",
+      });
       yield* signInHereLive.handler({
         account: "work",
-        replace: true,
+        replace: consent,
         service: "slack",
       });
       const [asked] = seen.started;

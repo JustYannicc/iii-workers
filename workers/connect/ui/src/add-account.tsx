@@ -167,19 +167,23 @@ export const KeyAdder = ({
   give,
   problem,
   label,
+  account,
 }: {
   suite: SuiteRow;
   give: Give;
   problem: string | null;
   /**
    * The button's words and look: the first key's, a new key's beside a saved one (a link, so the
-   * saved key stays the one action), or another account's.
+   * saved key stays the one action), another account's, or an account's whose declared copy waits
+   * on a key kept elsewhere (Reconnect, on its row).
    */
-  label: "first" | "paste" | "another";
+  label: "first" | "paste" | "another" | "reconnect";
+  /** The account the paste is for, when it is one account's: its copy's name binds the consent. */
+  account?: string;
 }) => {
   // The number of accounts when the sheet was opened (and when a key given once was given): it
   // closes once one more is connected, or the key was given again.
-  const mark = `${suite.accounts.length}:${suite.declared?.givenAt ?? ""}`;
+  const mark = `${suite.accounts.length}:${suite.declared?.givenAt ?? ""}:${suite.accounts.filter((row) => row.keptElsewhere === true).length}`;
   const [openAt, setOpenAt] = useState<string | null>(null);
   // Once the count moved (this key connected, or another tab changed the suite), the sheet is done
   // and stays shut until it is opened again.
@@ -203,13 +207,25 @@ export const KeyAdder = ({
           title,
           tone: "danger",
         }),
+      async (whose) => await give.consent(suite, whose),
       async (sent) => {
         await give.linkKey(suite, sent);
-      }
+      },
+      account
     );
   };
   let button = <AddButton onClick={open} suite={suite} />;
-  if (label === "first") {
+  if (label === "reconnect") {
+    button = (
+      <Button
+        aria-label={`Reconnect ${account ?? ""} at ${suite.name}`}
+        onClick={open}
+        size="sm"
+      >
+        Reconnect
+      </Button>
+    );
+  } else if (label === "first") {
     button = (
       <Button onClick={open} size="sm">
         {pasteWords(suite).button}

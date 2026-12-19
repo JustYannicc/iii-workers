@@ -6,4 +6,5 @@ export const declaredPhrases = {
   "declared.kept-elsewhere": "A key for this is already kept on this server.",
   "declared.paste-it": "Paste the key: it is given to {{service}} as it is.",
   "declared.not-kept": "connect could not keep the key. Try again.",
+  "declared.no-copy": "{{service}} keeps no copy whose key could be replaced.",
 } as const satisfies Phrases<"declared">;

@@ -79,6 +79,7 @@ import {
   openingNow,
   importHere,
   labelHere,
+  consentHere,
   linkKeyHere,
   makeDefault,
   problems as suiteProblems,
@@ -451,6 +452,7 @@ export const AccountsPage = ({
   // Promises, so a form that sends a credential stays inert until its call settles.
   const save = useAtomSet(saveApp, { mode: "promise" });
   const link = useAtomSet(linkKeyHere, { mode: "promise" });
+  const askConsent = useAtomSet(consentHere, { mode: "promise" });
   const giveOne = useAtomSet(giveInput, { mode: "promise" });
   const forgetOne = useAtomSet(forgetInput);
   const give = useMemo<Give>(
@@ -459,6 +461,21 @@ export const AccountsPage = ({
       // A pasted key, an input's reference or a file's bytes go in a holder the call empties, as
       // an app's secret does, so the atom keeps nothing of them.
       pending: (key) => sends.has(key),
+      // The service whose copy it is: a key's, or the one the row's sign-in starts with.
+      consent: async (suite, account) => {
+        const service =
+          suite.keyHere?.service ??
+          (suite.connect.kind === "sign-in"
+            ? suite.connect.input.service
+            : suite.id);
+        return Option.getOrUndefined(
+          await askConsent(
+            account === undefined
+              ? { service, suite }
+              : { account, service, suite }
+          )
+        );
+      },
       // Each send runs once per key at a time on the page, whatever is drawn again meanwhile.
       linkKey: async (suite, { key, ...given }) => {
         const service = suite.keyHere?.service ?? suite.id;
@@ -515,7 +532,7 @@ export const AccountsPage = ({
         });
       },
     }),
-    [forgetOne, giveOne, link, save, secretField, sends]
+    [askConsent, forgetOne, giveOne, link, save, secretField, sends]
   );
 
   const setDefault = useAtomSet(makeDefault);

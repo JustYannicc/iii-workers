@@ -1169,6 +1169,28 @@ export const registerService = defineFunction({
   output: Schema.Struct({ service: ServiceId, sign_in_url: Schema.String }),
 });
 
+/** A consent to replace one declared copy's key: an id nobody can guess, usable once. */
+export const ConsentId = Schema.String.check(
+  Schema.isMinLength(16),
+  Schema.isMaxLength(64)
+);
+
+export const replaceConsent = defineFunction({
+  callers: "app",
+  description:
+    "For connect's own page: a consent to replace the key kept, by someone other than connect, where one declared copy goes, for the service and the account (the default when none is named). Usable once, within five minutes, by the paste or sign-in that presents it, for that copy's name alone. Answers only its id, never the name.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::replace-consent",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    service: ServiceId,
+  }),
+  internal: true,
+  // Keeps a consent in memory for the person's own copy; it reaches nobody.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ consent: ConsentId }),
+});
+
 /**
  * One service whoever runs the engine declares in CONNECT_DESCRIPTIONS_FILE, for a worker that does
  * not register with connect itself (a stock worker, or a credential no worker reads): the worker it
@@ -1213,6 +1235,10 @@ export const DeclaredReason = Schema.Literals([
   "one_time_per_account",
   "address_not_public",
   "address_chosen_later",
+  "name_reserved",
+  "name_overlaps",
+  "name_delivered",
+  "delivery_elsewhere",
   "not_registered_yet",
 ]);
 export type DeclaredReason = typeof DeclaredReason.Type;
@@ -1685,9 +1711,9 @@ export const linkNewKey = defineFunction({
       })
     ),
     replace: Schema.optionalKey(
-      Schema.Literal(true).annotate({
+      ConsentId.annotate({
         description:
-          "For a declared service: replace a key kept where its copy goes that connect did not write, which the person confirmed.",
+          "For a declared service: the consent connect::accounts::replace-consent gave for the copy's name, which the person's yes on the page presents. The copy replaces a key kept there that connect did not write only with it; once, for that name alone.",
       })
     ),
     service: ServiceId,
@@ -2246,9 +2272,9 @@ export const signInHereFn = defineFunction({
       })
     ),
     replace: Schema.optionalKey(
-      Schema.Literal(true).annotate({
+      ConsentId.annotate({
         description:
-          "For a declared service: the person confirmed that this sign-in's copy replaces a key kept where it goes that connect did not write. It goes with this sign-in alone.",
+          "For a declared service: the consent connect::accounts::replace-consent gave for this account's copy, which the person's yes on the page presents. It goes with this sign-in alone, and is used as it starts.",
       })
     ),
     service: ServiceId,

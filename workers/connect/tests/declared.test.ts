@@ -20,12 +20,17 @@ import { syncDeclared } from "../src/declared-copies.ts";
 import { Declared, judge, loadDeclarations } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
 import { ownerState } from "../src/declared-rows.ts";
-import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
+import {
+  declaredStatusLive,
+  registerDeclared,
+  replaceConsentLive,
+} from "../src/declared.ts";
 import { deliveryStates } from "../src/deliver.ts";
 import {
   checkAccountLive,
   listAccountsLive,
   removeAccountLive,
+  signInLive,
 } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
@@ -287,6 +292,10 @@ test("the file is read from where CONNECT_DESCRIPTIONS_FILE says, relative to co
 const entryAt = (base_url: string, id: string) => ({
   ...DNS_ENTRY,
   description: { ...dns, api: { base_url }, id },
+  store_as: {
+    readers: [],
+    secret: `${id.toUpperCase().replaceAll("-", "_")}_TOKEN`,
+  },
 });
 
 test("every address a declared description names is HTTPS to a host on the internet, or the entry is refused", () => {
@@ -789,9 +798,13 @@ test("a secret connect did not write under the copy's name is kept elsewhere: a 
         linkNewKeyLive.handler({ key: "k-cy", service: "notes" })
       );
       const accountsAfterRefusal = made.records("connect.accounts").length;
+      // The person's yes on the sheet: a consent for this copy's name, presented by the paste.
+      const { consent } = yield* replaceConsentLive.handler({
+        service: "notes",
+      });
       const replaced = yield* linkNewKeyLive.handler({
         key: "k-cy",
-        replace: true,
+        replace: consent,
         service: "notes",
       });
       return { accountsAfterRefusal, listed, refused, replaced };
@@ -1059,44 +1072,73 @@ test("one sign-in's replace is its own: another, started beside it or after it, 
   );
 });
 
-test("connect's own page asks replace before a sign-in from a link, and a link's own replace is never carried", async () => {
+test("a declared sign-in begins only from the page: a bare start is refused whatever it says, and an attempt's link works once", async () => {
   provider.person = { email: "kai@example.com", id: "u-kai" };
   const { made, ready, run, within } = keptElsewhereWorld();
   const exit = await run(
     Effect.gen(function* page() {
       yield* ready;
-      const link = { account: "work", replace: "1", service: "slack" };
+      // A start no page began: a link, and a form posted with connect's own Origin, replace and all.
+      const link = yield* startPageLive.handler({
+        headers: {},
+        query_params: { account: "work", service: "slack" },
+      });
+      const forged = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { account: "work", replace: "1", service: "slack" },
+      });
+      // The page's own start: a link that carries an attempt's id alone.
+      const { url } = yield* signInLive.handler({
+        account: "work",
+        service: "slack",
+      });
+      const attempt = new URL(url).searchParams.get("attempt") ?? "";
       const asked = yield* startPageLive.handler({
         headers: {},
-        query_params: link,
+        query_params: { attempt },
       });
-      // The page's own form, posted without the box ticked: no consent, whatever the link said.
-      const { replace: _linked, ...carried } = link;
+      // Its button without the box: the sign-in starts, and replaces nothing.
       const plain = yield* startPageLive.handler({
-        ...POSTED,
-        query_params: carried,
+        headers: {},
+        query_params: { attempt, go: "1" },
       });
       const signIns = yield* SignIns;
       yield* signIns.finish(provider.consent(plain.headers?.location ?? ""));
       const untouched = made.secrets.get("SLACK_WORK_USER_TOKEN");
-      // Ticked on the page's own form: this sign-in replaces it.
+      // The same id again starts nothing.
+      const reused = yield* startPageLive.handler({
+        headers: {},
+        query_params: { attempt, go: "1", replace: "1" },
+      });
+      // A new attempt, its box ticked: this sign-in replaces it.
+      const fresh = new URL(
+        (yield* signInLive.handler({ account: "work", service: "slack" })).url
+      ).searchParams.get("attempt");
       const ticked = yield* startPageLive.handler({
-        ...POSTED,
-        query_params: { ...carried, replace: "1" },
+        headers: {},
+        query_params: { attempt: fresh ?? "", go: "1", replace: "1" },
       });
       yield* signIns.finish(provider.consent(ticked.headers?.location ?? ""));
-      return { asked, untouched };
+      return { asked, forged, link, reused, untouched, url };
     }).pipe(within)
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { asked, untouched } = exit.value;
+  const { asked, forged, link, reused, untouched, url } = exit.value;
+  for (const refused of [link, forged]) {
+    assert.equal(refused.status_code, 403);
+    assert.match(
+      refused.body,
+      /starts from the Connections page in iii&#39;s console/u
+    );
+  }
+  assert.match(url, /\/connect\/start\?attempt=[\w-]{20,}$/u);
   assert.match(
     asked.body,
     /<input type="checkbox" name="replace" value="1"> A key for this is already kept on this server\. Replace it\?/u
   );
-  assert.doesNotMatch(asked.body, /type="hidden" name="replace"/u);
   assert.doesNotMatch(asked.body, /SLACK_WORK|someone-elses/u);
   assert.equal(untouched, "someone-elses-token");
+  assert.equal(reused.status_code, 410);
   assert.notEqual(
     made.secrets.get("SLACK_WORK_USER_TOKEN"),
     "someone-elses-token"
@@ -1151,7 +1193,11 @@ test("an account whose copy waits on a key kept elsewhere is named, not in use, 
     declaredAccountLine(row, work),
     "Another Slack key for this account is already on this server. Reconnect to replace it."
   );
-  assert.deepEqual(reconnectPlace(row, work), { inMenu: false, onRow: true });
+  assert.deepEqual(reconnectPlace(row, work), {
+    byKey: false,
+    inMenu: false,
+    onRow: true,
+  });
   assert.deepEqual(accountLook(row, personal), { status: "connected" });
   assert.equal(declaredAccountLine(row, personal), undefined);
   assert.deepEqual(suiteLook(row), { status: "connected" });

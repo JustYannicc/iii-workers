@@ -1,6 +1,6 @@
 // Where connect may send a credential: HTTPS, or plain HTTP to this machine itself, which is what
 // tests do. oauth4webapi refuses plain HTTP everywhere else as well.
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 import { classOf } from "./discovered-bounds.ts";
 
@@ -42,9 +42,17 @@ export const publicHost = (hostname: string): boolean => {
   return !isNearName(bare) && bare.includes(".");
 };
 
+/** IPv6's discard-only prefix (RFC 6666): no server lives there. */
+const DISCARD = new BlockList();
+DISCARD.addSubnet("100::", 64, "ipv6");
+
+/** A host as it is judged: its brackets and every trailing dot gone, so neither hides it. */
+const bareHost = (hostname: string): string =>
+  hostname.replace(/^\[(?<inside>.*)\]$/u, "$<inside>").replace(/\.+$/u, "");
+
 /**
  * Where a declared service may send anything: HTTPS to a host on the internet (a name's trailing
- * dot does not hide a near name), or, only with `loopback` (CONNECT_DECLARED_LOOPBACK), plain
+ * dots do not hide a near name, and IPv6's discard prefix is no host), or, only with `loopback` (CONNECT_DECLARED_LOOPBACK), plain
  * HTTP to this machine. A public name that resolves to a near address is not seen here.
  */
 export const publicAddress = (address: string, loopback: boolean): boolean => {
@@ -55,10 +63,12 @@ export const publicAddress = (address: string, loopback: boolean): boolean => {
     return true;
   }
   const url = new URL(address);
+  const host = bareHost(url.hostname);
   return (
     url.protocol === "https:" &&
     url.username === "" &&
     url.password === "" &&
-    publicHost(url.hostname.replace(/\.$/u, ""))
+    !(isIP(host) === 6 && DISCARD.check(host, "ipv6")) &&
+    publicHost(host)
   );
 };

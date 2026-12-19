@@ -29,6 +29,7 @@ import {
   Declared,
   Declaring,
   declaredFor,
+  inFile,
   workerRefused,
 } from "./declared-entries.ts";
 import { takeBackService } from "./deliver.ts";
@@ -40,6 +41,8 @@ import type { RegisteredName } from "./said.ts";
 
 const Owner = Schema.Struct({ service: Schema.String, worker: Schema.String });
 const owners = collection("connect.service-owners", Owner);
+/** The owners a declaration set, by service id. */
+const declaredOwners = collection("connect.declared-owners", Owner);
 
 /**
  * The owners whoever runs the engine names, by service id, from CONNECT_SERVICE_OWNERS (JSON such
@@ -196,6 +199,13 @@ const claimDeclared = Effect.fnUntraced(function* claimDeclared(
   name: RegisteredName | undefined
 ) {
   const declared = yield* declaredFor(id);
+  // An id the file names is closed to workers whatever the judge made of its entry.
+  if (declared === undefined && (yield* inFile(id)) && !(yield* Declaring)) {
+    yield* workerRefused(id);
+    return yield* serviceRejected(
+      say("services.declared", { service: name ?? nameOf({ id }) })
+    );
+  }
   if (declared === undefined) {
     return false;
   }
@@ -210,8 +220,29 @@ const claimDeclared = Effect.fnUntraced(function* claimDeclared(
     yield* workerRefused(id);
   }
   yield* owners.set(id, { service: id, worker: declared.owner });
+  // Remembered as the declaration's, so the owner goes with the entry (releaseUndeclared).
+  yield* declaredOwners.set(id, { service: id, worker: declared.owner });
   return true;
 });
+
+/**
+ * At start, the owners a declaration set whose entry the file no longer names: forgotten, as the
+ * file is the authority both ways, unless the id has changed hands since.
+ */
+export const releaseUndeclared = Effect.fn("connect.releaseUndeclared")(
+  function* releaseUndeclared(named: ReadonlySet<string>) {
+    for (const each of yield* declaredOwners.list) {
+      if (named.has(each.service)) {
+        continue;
+      }
+      const owner = yield* owners.get(each.service);
+      if (Option.isSome(owner) && owner.value.worker === each.worker) {
+        yield* owners.remove(each.service);
+      }
+      yield* declaredOwners.remove(each.service);
+    }
+  }
+);
 
 /**
  * Let the calling worker register this service id. An id somebody owns (stored, or pinned by

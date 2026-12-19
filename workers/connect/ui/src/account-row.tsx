@@ -10,6 +10,7 @@ import { ServiceLogo } from "service-logos/react";
 
 import { inputSend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { KeyAdder } from "./add-account.tsx";
 import { declaredAccountLine } from "./declared.ts";
 import { InputForm } from "./give.tsx";
 import {
@@ -108,13 +109,15 @@ const AccountActions = ({
   suite,
   onStart,
   manage,
+  give,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
   manage: Manage;
+  give: Give;
 }) => {
-  const { inMenu, onRow } = reconnectPlace(suite, row);
+  const { byKey, inMenu, onRow } = reconnectPlace(suite, row);
   const again =
     suite.signInWith !== undefined && row.needsPerson
       ? "Sign in again"
@@ -135,7 +138,16 @@ const AccountActions = ({
           Turn on {service.name}
         </Button>
       ))}
-      {onRow && (
+      {byKey && (
+        <KeyAdder
+          account={row.account}
+          give={give}
+          label="reconnect"
+          problem={null}
+          suite={suite}
+        />
+      )}
+      {onRow && !byKey && (
         <Button
           aria-label={`${again} for ${row.who} at ${suite.name}`}
           onClick={() => {
@@ -147,7 +159,7 @@ const AccountActions = ({
           {again}
         </Button>
       )}
-      {onRow && (
+      {onRow && !byKey && (
         <PrivateTab
           action={row.again}
           label={`${again} for ${row.who} at ${suite.name} in a private tab`}
@@ -243,6 +255,7 @@ export const AccountItem = ({
         )}
       </div>
       <AccountActions
+        give={give}
         manage={manage}
         onStart={onStart}
         row={row}

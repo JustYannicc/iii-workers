@@ -37,6 +37,7 @@ import {
   removeInput,
   removeService,
   renameAccount,
+  replaceConsent,
   keepClientSecretFn,
   setClient,
   setDefaultAccount,
@@ -1029,6 +1030,49 @@ export const saveApp = consoleRuntime.fn<AppGiven>()(
   { concurrent: true }
 );
 
+/** A consent the page asks connect for, after the person said replace on a declared row. */
+export interface ConsentAsked {
+  readonly suite: SuiteRow;
+  readonly service: string;
+  /** The account whose copy it is for; the default when none. */
+  readonly account?: string;
+}
+
+/**
+ * Asks connect for a consent to replace the key kept where one account's copy goes
+ * (connect::accounts::replace-consent): its id, which the paste or sign-in then presents, or
+ * none, with why kept for the suite, when connect gave none.
+ */
+export const consentHere = consoleRuntime.fn<ConsentAsked>()(
+  ({ account, service, suite }) =>
+    Effect.gen(function* consentAsked() {
+      const registry = yield* AtomRegistry;
+      return yield* connectedFirst.pipe(
+        Effect.andThen(
+          inWords(
+            call(
+              replaceConsent,
+              account === undefined ? { service } : { account, service },
+              { timeout: WRITE_TIMEOUT }
+            ),
+            suite.name
+          )
+        ),
+        Effect.map(({ consent }) => Option.some(consent)),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            registry.set(problems, {
+              ...registry.get(problems),
+              [suite.id]: error.message,
+            });
+            return Option.none<string>();
+          })
+        )
+      );
+    }),
+  { concurrent: true }
+);
+
 /** A key service's key, given on the page, pasted into a masked field. */
 export interface KeyGiven {
   readonly suite: SuiteRow;
@@ -1039,8 +1083,8 @@ export interface KeyGiven {
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
-  /** For a declared service: the person said to replace a key kept where its copy goes. */
-  readonly replace?: true;
+  /** For a declared service: the consent connect gave, after the person's yes, to replace a key kept where its copy goes. */
+  readonly replace?: string;
 }
 
 const PASTE_KEY_AGAIN = "Paste the key again.";
@@ -1081,8 +1125,8 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
     if (fields !== undefined) {
       input.fields = fields;
     }
-    if (replace === true) {
-      input.replace = true;
+    if (replace !== undefined) {
+      input.replace = replace;
     }
     // The key was taken from the field when it was sent, so trying again means pasting it again.
     return forSuite(

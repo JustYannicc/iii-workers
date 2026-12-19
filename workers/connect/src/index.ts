@@ -41,9 +41,14 @@ import {
   webAccountChanged,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
+import { declaredAttemptsLive } from "./declared-attempts.ts";
 import { declaredChanged } from "./declared-copies.ts";
 import { Declared, loadDeclarations } from "./declared-entries.ts";
-import { declaredStatusLive, registerDeclared } from "./declared.ts";
+import {
+  declaredStatusLive,
+  registerDeclared,
+  replaceConsentLive,
+} from "./declared.ts";
 import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
 import { deviceSignInsLive } from "./device-sign-in.ts";
 import { discoveryLive } from "./discovered.ts";
@@ -244,7 +249,8 @@ const functions = serve(
   stepsCancelLive,
   stepsForgetLive,
   stepsWorkersChangedLive,
-  declaredStatusLive
+  declaredStatusLive,
+  replaceConsentLive
 );
 
 const route = (path: string, method = "GET") => ({
@@ -382,6 +388,7 @@ const services = amazonSignInsLive.pipe(
       publicUrl,
       operatorLayer(),
       stepSignInsLayer,
+      declaredAttemptsLive,
       // CONNECT_DESCRIPTIONS_FILE, read once, now.
       Layer.succeed(Declared, loadDeclarations(process.env))
     )

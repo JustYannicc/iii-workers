@@ -269,6 +269,7 @@ test("the default list covers every known way around step A", () => {
     "connect::pages::start",
     "connect::services::remove",
     "connect::declared::status",
+    "connect::accounts::replace-consent",
     "connect::web-sessions::session",
     "connect::web-sessions::on-changed",
     "connect::accounts::remove",

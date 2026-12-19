@@ -242,6 +242,7 @@ export const SuiteView = ({
           title,
           tone: "danger",
         }),
+      async (account) => await give.consent(row, account),
       (sent) => {
         onStart(row, sent, way);
       }

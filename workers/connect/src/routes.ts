@@ -44,7 +44,8 @@ import {
   isPin,
 } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
-import { keptElsewhereFor } from "./declared-copies.ts";
+import { DeclaredAttempts } from "./declared-attempts.ts";
+import { keptElsewhereFor, writesDeclaredCopy } from "./declared-copies.ts";
 import { deliverAll, deliveryStates } from "./deliver.ts";
 import { readSettings } from "./delivery-rules.ts";
 import type { SettingsRead } from "./delivery-rules.ts";
@@ -420,6 +421,106 @@ const mcpStart = (
         )
       );
 
+/** What a start a link or a form alone asks for, for a service whose sign-in writes a declared copy. */
+const START_IN_CONSOLE =
+  "This sign-in starts from the Connections page in iii's console. Open it there and press Connect or Reconnect.";
+
+/** What an attempt's id that is not live says. */
+const ATTEMPT_GONE =
+  "This sign-in link has been used or has run out. Start again from the Connections page in iii's console.";
+
+/**
+ * A sign-in connect's page began (declared-attempts.ts): its page first, which asks replace when a
+ * key connect did not write is kept where the account's copy goes; then, from that page's button,
+ * the sign-in itself, once. The id is the only proof; no header counts.
+ */
+const attemptStart = Effect.fnUntraced(function* attemptStart(
+  base: string,
+  query: Readonly<Record<string, string>>
+) {
+  const log = yield* EvlogLogger;
+  const attempts = yield* DeclaredAttempts;
+  const id = query.attempt ?? "";
+  const pending = yield* attempts.peek(id);
+  const service = Option.isSome(pending)
+    ? yield* findService(pending.value.service).pipe(Effect.option)
+    : Option.none<Service>();
+  if (Option.isNone(pending) || Option.isNone(service)) {
+    log.set({ connect: { refused: "attempt_gone" } });
+    return pages.failedPage(base, 410, ATTEMPT_GONE);
+  }
+  const { account, named, renew } = pending.value;
+  log.set({ connect: { account, service: service.value.id } });
+  if (query.go !== "1") {
+    return pages.attemptPage(
+      base,
+      suiteName(service.value),
+      new URL(
+        service.value.auth.type === "oauth2"
+          ? service.value.auth.issuer
+          : service.value.api.base_url
+      ).origin,
+      id,
+      yield* keptElsewhereFor(service.value, account)
+    );
+  }
+  // Used now, whatever follows: the same id never starts a second sign-in.
+  if (Option.isNone(yield* attempts.take(id))) {
+    return pages.failedPage(base, 410, ATTEMPT_GONE);
+  }
+  // Only this page's box says replace, for this attempt's account alone.
+  return yield* (yield* SignIns)
+    .begin(
+      service.value,
+      account,
+      [],
+      undefined,
+      named,
+      renew,
+      query.replace === "1"
+    )
+    .pipe(
+      Effect.map(pages.redirect),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          log.set({ connect: { refused: error.kind } });
+          return pages.failedPage(base, 502, error.reason);
+        })
+      )
+    );
+});
+
+/**
+ * What a start is for: a sign-in connect's own page began, by its id alone; else the service it
+ * names, unless there is none, or its sign-in ends in writing a declared copy, which begins only
+ * from connect's page in iii's console: whatever the request says, and whoever sends it, it
+ * starts nothing here.
+ */
+const startOf = Effect.fnUntraced(function* startOf(
+  base: string,
+  query: Readonly<Record<string, string>>
+) {
+  if (query.attempt !== undefined) {
+    return { page: yield* attemptStart(base, query) };
+  }
+  const found = yield* findService(query.service ?? "").pipe(Effect.option);
+  if (Option.isNone(found)) {
+    return {
+      page: pages.failedPage(
+        base,
+        404,
+        "That service is not available here right now."
+      ),
+    };
+  }
+  if (yield* writesDeclaredCopy(found.value)) {
+    const log = yield* EvlogLogger;
+    log.set({ connect: { refused: "declared_start" } });
+    return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
+  }
+  return { service: found.value };
+});
+
 export const startPageLive = implement(startPage, (request) =>
   Effect.gen(function* startPageHandler() {
     // Only through the http worker: called as a plain function, the headers mean nothing.
@@ -432,15 +533,11 @@ export const startPageLive = implement(startPage, (request) =>
     const query = yield* formOf(request);
     // Only a POST of this page's own form, from its own address, starts what a link may not.
     const fromThisPage = postedHere(request, base);
-    const found = yield* findService(query.service ?? "").pipe(Effect.option);
-    if (Option.isNone(found)) {
-      return pages.failedPage(
-        base,
-        404,
-        "That service is not available here right now."
-      );
+    const start = yield* startOf(base, query);
+    if ("page" in start) {
+      return start.page;
     }
-    const service = found.value;
+    const { service } = start;
     // An MCP server is signed in to by mcp-client: its sign-in starts here all the same, and only
     // from this page's own form; a link is shown first.
     if (service.auth.type === "mcp") {
@@ -521,21 +618,12 @@ export const startPageLive = implement(startPage, (request) =>
       const address = new URL(
         at.auth.type === "oauth2" ? at.auth.issuer : at.api.base_url
       ).origin;
-      return pages.confirmPage(
-        base,
-        suiteName(service),
-        address,
-        query,
-        yield* keptElsewhereFor(service, account)
-      );
+      return pages.confirmPage(base, suiteName(service), address, query);
     }
     const named = namedIn(query, account);
-    // Only the box this page asks, ticked on its own form, says replace: a link's is never
-    // carried, and the consent goes with this one sign-in.
-    const replace = query.replace === "1";
     // A renewal renews only what it has on (checked above, and again in SignIns.start).
     return yield* (yield* SignIns)
-      .begin(service, account, turnOn, site, named, renew, replace)
+      .begin(service, account, turnOn, site, named, renew)
       .pipe(
         Effect.map(pages.redirect),
         Effect.catch((error) =>
