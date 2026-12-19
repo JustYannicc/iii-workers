@@ -257,13 +257,25 @@ export const world = async (
     await Effect.runPromise(
       Effect.result(effect.pipe(Effect.provide(layerFor(caller))))
     );
-  /** Keeps `login` for connect's name `account`, as a finished sign-in does. */
-  const keep = async (account: string, login = LOGIN, network = "whatsapp") => {
+  /**
+   * Keeps `login` for connect's name `account`, as a finished sign-in does, kept at `keptAt` (long
+   * before the stand-in's messages, by default); `null` writes a record from before keep times
+   * were recorded.
+   */
+  const keep = async (
+    account: string,
+    login = LOGIN,
+    network = "whatsapp",
+    keptAt: string | null = "2026-01-01T00:00:00.000Z"
+  ) => {
     const kept = await run(
       call(stateSet, {
         key: `messages-bridges-${network}/${account}`,
         scope: "messages-bridges-accounts",
-        value: { login, network },
+        value:
+          keptAt === null
+            ? { login, network }
+            : { kept_at: keptAt, login, network },
       })
     );
     if (kept._tag !== "Success") {

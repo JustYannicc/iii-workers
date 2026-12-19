@@ -76,16 +76,23 @@ const portals = () => {
     });
 };
 
-/** The new messages a sync answered, in order, ids only; whether a room's were cut short. */
+/**
+ * The new messages a sync answered, in order, ids only; whether a room's were cut short; and how
+ * many were older than the line of the account they belong to (`lineOf`, in milliseconds): sent
+ * before it was signed in here, such as the history its bridge copies in at a sign-in. Those are
+ * not taken: they never wait and are never given up, and the sync token moves past them.
+ */
 const foundIn = (
   answer: Synced,
   portalOf: ReturnType<typeof portals>,
-  logins: ReadonlyMap<string, readonly BridgeLogin[]>
+  logins: ReadonlyMap<string, readonly BridgeLogin[]>,
+  lineOf: (account: string) => number
 ) =>
   Effect.gen(function* reading() {
     const { user } = yield* Machine;
     const found: Found[] = [];
     let cutShort = false;
+    let older = 0;
     for (const [room, joined] of Object.entries(answer.rooms?.join ?? {})) {
       const events = (joined.timeline?.events ?? []).filter(
         (each) => !isEdit(each) && each.unsigned?.redacted_because === undefined
@@ -99,8 +106,11 @@ const foundIn = (
         continue;
       }
       const self = selfOf(user, portal.account);
+      const line = lineOf(portal.account);
       for (const each of events) {
-        if (!botOf(portal.network)(each.sender)) {
+        if (each.origin_server_ts < line) {
+          older += 1;
+        } else if (!botOf(portal.network)(each.sender)) {
           found.push({
             account: portal.account,
             chat: room,
@@ -113,8 +123,30 @@ const foundIn = (
         }
       }
     }
-    return { cutShort, found };
+    return { cutShort, found, older };
   });
+
+/**
+ * Each account's line, in milliseconds: messages sent before it are not raised. It is when the
+ * account was kept (`since`), or, for one kept before keep times were recorded, when this worker's
+ * look first saw it (`firstSeen`, noted here), so the backlog already in its rooms then is never
+ * raised either.
+ */
+const linesOf = (
+  since: ReadonlyMap<string, number | undefined>,
+  firstSeen: Map<string, number>
+) =>
+  Clock.currentTimeMillis.pipe(
+    Effect.map((now) => {
+      for (const [account, at] of since) {
+        if (at === undefined && !firstSeen.has(account)) {
+          firstSeen.set(account, now);
+        }
+      }
+      return (account: string) =>
+        since.get(account) ?? firstSeen.get(account) ?? now;
+    })
+  );
 
 /**
  * One look, as a function of its own so each is one wide event: counts and codes, never what a
@@ -122,6 +154,12 @@ const foundIn = (
  */
 export const lookLive = (() => {
   const portalOf = portals();
+  /**
+   * When this worker's look first saw each kept account whose record has no keep time (kept
+   * before the time was recorded): its line, so the backlog already in its rooms then is never
+   * raised either. Held in memory: after a restart, the line is when the look first sees it again.
+   */
+  const firstSeen = new Map<string, number>();
   return implement(c.look, () =>
     Effect.gen(function* looking() {
       const { mostWaiting, raiseAttempts, raisesPerLook, syncSeconds } =
@@ -131,6 +169,7 @@ export const lookLive = (() => {
         readonly first: boolean;
         readonly given_up: readonly string[];
         readonly new: number;
+        readonly older: number;
         readonly raised: number;
         readonly waiting: number;
       }) =>
@@ -146,6 +185,7 @@ export const lookLive = (() => {
         first: false,
         given_up: [],
         new: 0,
+        older: 0,
         raised: 0,
         waiting: 0,
       };
@@ -193,6 +233,7 @@ export const lookLive = (() => {
       }
       let next: FollowedRecord = kept.record;
       let taken = 0;
+      let older = 0;
       const room = mostWaiting - next.waiting.length;
       // Only portals of logins an account here keeps are the hub's, as iii's state says: no bridge
       // is asked, so one that is slow or away never costs its network's messages. When the state
@@ -213,11 +254,14 @@ export const lookLive = (() => {
         if (Option.isNone(answer)) {
           codes.push("homeserver_unavailable");
         } else {
-          const { cutShort, found } = yield* foundIn(
+          const seen = yield* foundIn(
             answer.value,
             portalOf,
-            logins.value
+            logins.value.byNetwork,
+            yield* linesOf(logins.value.since, firstSeen)
           );
+          const { cutShort, found } = seen;
+          ({ older } = seen);
           if (cutShort) {
             codes.push("cut_short");
           }
@@ -250,6 +294,7 @@ export const lookLive = (() => {
         first: false,
         given_up: unwritten ? [] : kept.given,
         new: unwritten ? 0 : taken,
+        older: unwritten ? 0 : older,
         raised: run.took,
         waiting: run.waiting,
       });
