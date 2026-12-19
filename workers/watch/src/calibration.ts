@@ -343,3 +343,36 @@ export const predictWeek = (
   });
   return { forecast, compare: comparison(forecast, provider, expected, prior) };
 };
+
+// The last balance closes the last minute, but membership and operational
+// counters belong to the half-open range. Keep the same checks as calibration.
+export const quotaSeries = (
+  source: Observations,
+  range: EpochRange,
+  provider: string
+) => {
+  const period = observations(source, range);
+  const first = period?.history[0];
+  if (!period || !first) {
+    return;
+  }
+  const expected = inventory(first, provider, range.from);
+  const closing = orderedReadings(
+    source.history.filter((row) => row.at === range.to)
+  );
+  const [last] = closing.history;
+  if (!expected || !last || last.unavailable === true || closing.conflict) {
+    return;
+  }
+  const prior = orderedReadings(
+    source.history.filter((row) => row.at === range.from - minute)
+  );
+  if (prior.conflict || prior.history[0]?.unavailable === true) {
+    return;
+  }
+  const history = [...prior.history, ...period.history, last];
+  if (!matches(history, provider, expected, false)) {
+    return;
+  }
+  return { ...period, history };
+};
