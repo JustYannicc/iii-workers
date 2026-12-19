@@ -6,7 +6,9 @@
 // historyRetryMostSeconds, read on every try), and the store is used only once that worked. Every
 // use of the store goes through `stored`, which refuses before the migration worked and remembers
 // the kind of the last failure that says the store is away, so messages::backends::list can say
-// why. Only kinds are kept and said: PostgreSQL's own message can quote a row.
+// why. Only kinds are kept and said, and the code of an undefined table or column (42P01, 42703),
+// which reads as the store away: PostgreSQL's own message can quote a row. Every other class-42
+// code is a statement that is wrong, and stays a failure.
 import {
   Context,
   Deferred,
@@ -20,6 +22,7 @@ import type { Schema } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 import type { Migrator } from "effect/sql";
 import { sayingChanges } from "iii-effect";
+import { databaseCode } from "iii-effect-adapters/sql-client";
 
 import { DATABASE } from "./environment.ts";
 import { BackendUnavailable } from "./model.ts";
@@ -79,6 +82,20 @@ const AWAY = new Set([
 /** Whether a failure of the store says the database cannot be reached or used now. */
 const saysAway = (failed: SqlError.SqlError | Schema.SchemaError) =>
   failed._tag === "SqlError" && AWAY.has(failed.reason._tag);
+
+/**
+ * The database codes that say the store is not set up (an undefined table, an undefined column),
+ * the only codes the status names: any other code, and the database's own message, can say more.
+ */
+const NOT_SET_UP = new Set(["42P01", "42703"]);
+
+/** A failure of the store in words that hold nothing stored, naming only a code of NOT_SET_UP. */
+const whyFailed = (failed: SqlError.SqlError | Schema.SchemaError): string => {
+  const code = failed._tag === "SqlError" ? databaseCode(failed) : undefined;
+  return code !== undefined && NOT_SET_UP.has(code)
+    ? `history is away (database code ${code})`
+    : whatFailed(failed);
+};
 
 /** The history away, for `reason`: reads that can go to a backend do. */
 export const historyAway = (reason: string) => {
@@ -158,12 +175,12 @@ export const stored = <A, E extends SqlError.SqlError | Schema.SchemaError, R>(
       ),
       Effect.tapError((failed) =>
         saysAway(failed)
-          ? Ref.update(now, (at) => ({ ...at, failed: whatFailed(failed) }))
+          ? Ref.update(now, (at) => ({ ...at, failed: whyFailed(failed) }))
           : Effect.void
       ),
       Effect.mapError((failed) =>
         saysAway(failed)
-          ? historyAway(whatFailed(failed))
+          ? historyAway(whyFailed(failed))
           : new BackendUnavailable({
               backend: HISTORY,
               reason: `the message history could not be read or written: ${whatFailed(failed)}`,
@@ -177,7 +194,7 @@ const migrationFailed = (
   failed: Migrator.MigrationError | SqlError.SqlError
 ): string => {
   if (failed._tag === "SqlError") {
-    return whatFailed(failed);
+    return whyFailed(failed);
   }
   const cause =
     failed.cause instanceof SqlError.SqlError

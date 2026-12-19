@@ -29,7 +29,8 @@ const mappings = [
   ["postgres", "42601", "SqlSyntaxError"],
   ["postgres", "55P03", "LockTimeoutError"],
   ["postgres", "57014", "StatementTimeoutError"],
-  ["postgres", "42P01", "SqlSyntaxError"],
+  ["postgres", "42P01", "UnknownError"],
+  ["postgres", "42703", "UnknownError"],
   ["mysql", "1045", "AuthenticationError"],
   ["mysql", "1049", "ConnectionError"],
   ["mysql", "1129", "ConnectionError"],
@@ -46,7 +47,15 @@ const driverError = (driver: string, inner_code: string, message: string) => ({
   message,
 });
 
-const thrown = (body: ReturnType<typeof driverError>) =>
+/** The error body the database worker reports. */
+interface WorkerErrorBody {
+  readonly code: string;
+  readonly driver?: string;
+  readonly inner_code: string | null;
+  readonly message: string;
+}
+
+const thrown = (body: WorkerErrorBody) =>
   new CallFailed({
     code: "invocation_failed",
     functionId: "database::execute",
@@ -143,7 +152,11 @@ test("message text does not override a driver code", () => {
 test("a PostgreSQL state maps by its class whether it arrives whole or as its class, with or without the driver named", () => {
   const cases = [
     ["42804", "SqlSyntaxError"],
+    ["42601", "SqlSyntaxError"],
     ["42", "SqlSyntaxError"],
+    ["42501", "AuthorizationError"],
+    ["42P01", "UnknownError"],
+    ["42703", "UnknownError"],
     ["23P01", "ConstraintError"],
     ["23", "ConstraintError"],
     ["28000", "AuthenticationError"],
@@ -188,4 +201,71 @@ test("a PostgreSQL state maps by its class whether it arrives whole or as its cl
       );
     }
   }
+});
+
+const inTransaction = (
+  body: WorkerErrorBody
+): Database.TransactionErrorResult => ({
+  committed: false,
+  error: { ...body, failed_index: 0 },
+  failed_index: 0,
+});
+
+test("databaseCode returns the code the worker reported, thrown or in a transaction's result", () => {
+  for (const inner_code of [
+    "42P01",
+    "42703",
+    "42601",
+    "42",
+    "SQLITE_IOERR",
+    "1045",
+  ]) {
+    for (const body of [
+      driverError("postgres", inner_code, "relation does not exist"),
+      { code: "DRIVER_ERROR", inner_code, message: "relation does not exist" },
+    ]) {
+      assert.equal(
+        Database.databaseCode(Database.toSqlError(thrown(body))),
+        inner_code
+      );
+      assert.equal(
+        Database.databaseCode(
+          Database.toSqlErrorFromTransactionResult(
+            inTransaction(body),
+            "database::transaction"
+          )
+        ),
+        inner_code
+      );
+    }
+  }
+});
+
+test("databaseCode is undefined when the worker reported no code, whatever the message says", () => {
+  const inText = new CallFailed({
+    code: "invocation_failed",
+    functionId: "database::query",
+    message: 'handler error: SQLSTATE 42P01 relation "messages" does not exist',
+  });
+  assert.equal(Database.databaseCode(Database.toSqlError(inText)), undefined);
+  assert.equal(
+    Database.databaseCode(Database.toUnknownOutcome(inText)),
+    undefined
+  );
+  const noCode = thrown({
+    code: "DRIVER_ERROR",
+    driver: "postgres",
+    inner_code: null,
+    message: "SQLSTATE 42P01",
+  });
+  assert.equal(Database.databaseCode(Database.toSqlError(noCode)), undefined);
+  assert.equal(
+    Database.databaseCode(
+      Database.toSqlErrorFromTransactionResult(
+        { committed: false, error: "SQLSTATE 42P01" },
+        "database::transaction"
+      )
+    ),
+    undefined
+  );
 });
