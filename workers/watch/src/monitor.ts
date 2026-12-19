@@ -10,10 +10,16 @@ import { operations } from "ledger/queries";
 import { alerts, heartbeat, pausedRecoveries, timeAlerts } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { expire } from "./collector.ts";
-import { evaluate, initialize } from "./incidents.ts";
+import {
+  evaluate,
+  initialize,
+  observeLateFailures,
+  openIncidents,
+} from "./incidents.ts";
 import type { Signal } from "./incidents.ts";
 import { initializePolicy, savePolicy } from "./policy.ts";
 import type { PolicyValues } from "./policy.ts";
+import { exceedsFailureRate } from "./projection.ts";
 import { latest, plan } from "./queries.ts";
 import { collectReadiness, initializeReadiness } from "./readiness.ts";
 import { settings } from "./settings.ts";
@@ -49,7 +55,10 @@ const failuresAt = (now: number, threshold: number) =>
         .filter((row) => row.requests > 0)
         .map(
           (row) =>
-            [row.provider, row.failures > threshold * row.requests] as const
+            [
+              row.provider,
+              exceedsFailureRate(row.failures, row.requests, threshold),
+            ] as const
         )
     );
   });
@@ -158,12 +167,22 @@ export const checkMinute = (config: Monitor) =>
       token,
       Effect.gen(function* recordObservations() {
         yield* aliases;
-        if (
-          missing ||
-          status.asOf === null ||
-          !(yield* advanceCapture(status.asOf))
-        ) {
+        const late = signals.filter(
+          (signal) =>
+            signal.kind === "failures" &&
+            status.providers.some(
+              (row) => row.provider === signal.provider && row.state !== "stale"
+            )
+        );
+        const capture = status.asOf;
+        if (missing || capture === null || !(yield* advanceCapture(capture))) {
           const elapsed = timeAlerts(signals);
+          if (!missing && capture !== null && late.length > 0) {
+            yield* observeLateFailures(at, capture, late);
+            if (elapsed.length === 0) {
+              return yield* openIncidents;
+            }
+          }
           if (elapsed.length === 0) {
             return status.incidents;
           }
@@ -180,6 +199,9 @@ export const checkMinute = (config: Monitor) =>
           at,
           signals,
           observedProviders,
+          failureCaptures: new Map(
+            late.map((signal) => [signal.provider, capture] as const)
+          ),
           paused: pausedRecoveries(evidence),
         });
       })

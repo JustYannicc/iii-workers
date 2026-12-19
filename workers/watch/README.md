@@ -57,7 +57,7 @@ Only an authenticated administrator service should use `readStatus()` and `readP
 
 The monitor writes only `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. An independent reader must alarm on failed delivery, an unhealthy reading, or a missing or stale file.
 
-Watch opens an incident when a provider’s readings are two minutes old, even if the gateway has stopped sampling. An expired inventory also raises the pool heartbeat alarm. Rechecking the same capture cannot advance warning or recovery counts. Warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. Keep `delivery` set to `null`. The monitor records pending incident events and sends no notifications.
+Watch opens an incident when a provider’s readings are two minutes old, even if the gateway has stopped sampling. An expired inventory also raises the pool heartbeat alarm. Rechecking the same capture cannot advance warning or recovery counts. Watch opens a warning the first time it observes a provider’s failure rate above the configured threshold for the last completed 15-minute interval. Other warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. Keep `delivery` set to `null`. The monitor records pending incident events and sends no notifications.
 
 Grant simulations compare holding and redeeming a banked offer. The tests use synthetic inventory and an injected redemption boundary. No live grant adapter or redemption function is registered.
 

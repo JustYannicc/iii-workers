@@ -227,9 +227,48 @@ const processActiveSignal = (signal: Signal, at: number) =>
       yield* updateIncident(opened, signal, at);
     } else if (
       signal.severity === "critical" ||
+      signal.kind === "failures" ||
       streak >= WARNING_OBSERVATIONS
     ) {
       yield* createIncident(signal, at);
+    }
+  });
+
+// A completed interval can become visible after its inventory was processed.
+// Keep the provider clock available for a fresh capture in this same minute.
+export const observeLateFailures = (
+  at: number,
+  capture: number,
+  signals: readonly Signal[]
+) =>
+  Effect.gen(function* checkLateFailures() {
+    const sql = yield* SqlClient.SqlClient;
+    for (const signal of signals) {
+      if (
+        signal.kind !== "failures" ||
+        signal.state === "unknown" ||
+        signal.key !== undefined ||
+        signal.severity !== "warning"
+      ) {
+        continue;
+      }
+      const { provider, kind } = signal;
+      safeToken(provider, "provider");
+      const current = yield* sql`SELECT 1 FROM watch_evaluation_clock
+        WHERE provider='/capture' AND at_ms=${capture}
+        AND EXISTS (SELECT 1 FROM watch_evaluation_clock
+          WHERE provider=${provider} AND at_ms<=${at})`;
+      if (!current.length) {
+        continue;
+      }
+      const opened = yield* latestOpen(provider, kind, "");
+      if (!opened) {
+        yield* createIncident(signal, at);
+      } else if (opened.healthy_samples > 0 && opened.updated_at <= at) {
+        // A new breach breaks recovery but cannot send a reminder.
+        yield* sql`UPDATE watch_incidents SET healthy_samples=0, updated_at=${at}
+          WHERE incident_id=${opened.incident_id} AND state='open'`;
+      }
     }
   });
 
@@ -307,7 +346,8 @@ const processProvider = (
   signals: readonly Signal[],
   unknown: boolean,
   paused: ReadonlySet<string>,
-  connected: ReadonlySet<string> | undefined
+  connected: ReadonlySet<string> | undefined,
+  failureCapture: number | undefined
 ) =>
   Effect.gen(function* processProviderSample() {
     const sql = yield* SqlClient.SqlClient;
@@ -318,6 +358,9 @@ const processProvider = (
       Schema.Struct({ at_ms: Schema.Int })
     );
     if (advanced.length === 0) {
+      if (!unknown && failureCapture !== undefined) {
+        yield* observeLateFailures(at, failureCapture, signals);
+      }
       return;
     }
     for (const signal of signals) {
@@ -331,14 +374,18 @@ const processProvider = (
 
 /**
  * Records one minute of current signals. The owner must call this in the same fenced transaction
- * as the runtime-generation check. Replaying a timestamp is a no-op. A missing signal counts as
+ * as the runtime-generation check. A newer capture within the minute can supply a
+ * late failure without advancing the other signals again. A missing signal counts as
  * healthy only if that provider had a known reading; unknown markers pause shortfalls and
- * recovery. Warning signals need two consecutive observations; critical signals open at once.
+ * recovery. Critical signals and failures from a completed interval open at once.
+ * Other warnings need two consecutive observations.
  */
 export const evaluate = (input: {
   readonly at: number;
   /** Providers with a current inventory reading, including those with no active incident. */
   readonly observedProviders: readonly string[];
+  /** Fresh captures eligible for a failure verdict if this minute already ran. */
+  readonly failureCaptures?: ReadonlyMap<string, number>;
   readonly signals: readonly Signal[];
   /** Missing evidence for one kind must not hide unrelated recoveries. */
   /** When observing inventory, only confirmed connections can clear a disconnect. */
@@ -381,7 +428,8 @@ export const evaluate = (input: {
         unknownProviders.has(provider) ||
           !input.observedProviders.includes(provider),
         input.paused?.get(provider) ?? new Set<string>(),
-        input.connected
+        input.connected,
+        input.failureCaptures?.get(provider)
       );
     }
     return yield* openIncidents;
