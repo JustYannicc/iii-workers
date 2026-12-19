@@ -124,11 +124,19 @@ def compose_text(backend, ledger_catalog):
                             f"      LEDGER_RATE_PROVIDERS: '{mappings}'\n")
 
 
-def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False,
-          ledger_zone=None, ledger_interval_days=None, onepassword_vault=None):
+def validate_backend(backend):
     if (not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", backend)
             or backend in WORKERS or backend in {"cron", "secrets", "state", "tailscale", "configuration", "engine"}):
         raise ValueError("Expected a distinct secrets backend worker name")
+
+
+def backend_guard(backend):
+    return f'test "${{POOL_SECRETS_BACKEND:-}}" = "{backend}"'
+
+
+def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False,
+          ledger_zone=None, ledger_interval_days=None, onepassword_vault=None):
+    validate_backend(backend)
     if workers.is_symlink():
         raise ValueError("Expected a worker directory")
     workers = workers.resolve(strict=True)
@@ -213,7 +221,7 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
         '#!/bin/sh\nset -eu\n'
         'test "${GATEWAY_MODE:-}" = team\n'
         'test "${III_URL:-}" = ws://127.0.0.1:39869\n'
-        f'test "${{POOL_SECRETS_BACKEND:-}}" = "{backend}"\n'
+        f"{backend_guard(backend)}\n"
         f'{history}{calendar}'
         'cd "$(dirname "$0")/project/workers/gateway"\n'
         'exec node dist/index.js\n'

@@ -52,6 +52,26 @@ The supervisor starts one gateway outside Compose. Its launcher requires team mo
 
 The `onepassword` backend needs `dist/core_bg.wasm` beside `dist/index.js`. The assembler accepts only the module shipped in `@1password/sdk-core` 0.5.0 and checks its SHA-256 before staging it read-only. When upgrading the SDK, verify the digest of `nodejs/core_bg.wasm` in the pinned dependency and update the assembler with it. Other backends still supply a self-contained JavaScript bundle.
 
+### Check the task parameters offline
+
+Before packing, set `CONSOLE_HOST` and `SECRETS_BACKEND` to the exact strings you plan to pass as `ConsoleHost` and `SecretsBackend`. From the repository root with Python 3, PyYAML and Node 26.15.0 on PATH, run
+
+```sh
+python3 -B examples/pool-runtime/check_parameters.py -- "$CONSOLE_HOST" "$SECRETS_BACKEND"
+```
+
+Use a lowercase host, optionally with a port, without a scheme or path. Gateway requires the exact HTTPS origin that Node serializes. Use `example.org` in place of `example.org:443`. An explicit nondefault port such as `example.org:8443` works. Padded ports and abbreviated IPv4 addresses can pass the template pattern but change during parsing.
+
+Use the backend package name, starting with a lowercase letter and containing up to 48 lowercase letters, digits or hyphens in total. The assembler reserves `gateway`, `events`, `access`, `ledger`, `watch`, `cron`, `secrets`, `state`, `tailscale`, `configuration` and `engine`.
+
+After assembly, check the same task values against the trusted build before using it
+
+```sh
+python3 -B examples/pool-runtime/check_parameters.py --pool "$dir/base/pool" -- "$CONSOLE_HOST" "$SECRETS_BACKEND"
+```
+
+A zero exit status confirms the two name checks. With `--pool` the checker also compares the backend declarations in Compose and the generated launcher without executing them. The task does not run this check. Verify DNS, TLS, port reachability, image contents and backend operation separately.
+
 ### Optional 1Password settings
 
 For a compatible build using 1Password and private Watch history, use `--secrets-backend onepassword --watch-alias --onepassword-vault example-vault` in the assembly command. Replace the example label with a vault name or ID safe to publish in the image. Use 1–128 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Other backends reject this option.

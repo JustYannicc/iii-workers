@@ -12,6 +12,7 @@ from unittest.mock import patch
 import yaml
 
 from assemble import HERE, ONEPASSWORD_WASM_SHA256, WORKERS, assemble, main, stage
+from check_parameters import check_parameters
 from supervise import compose_env, gateway_env
 
 
@@ -301,6 +302,51 @@ class Assembly(unittest.TestCase):
             result = subprocess.run([launcher], env={"GATEWAY_MODE": mode, "III_URL": url}, check=False)
             self.assertEqual(result.returncode, 1)
 
+    def test_console_host_must_round_trip_as_the_task_origin(self):
+        for host in ("console", "example.org", "example.org.", "127.0.0.1",
+                     "example.org:80", "example.org:8443", "example.org:65535"):
+            with self.subTest(host=host):
+                check_parameters(host, "keeper")
+        for host in ("example.org:443", "example.org:0443", "example.org:080",
+                     "example.org:65536", "127.1", "console.123"):
+            with self.subTest(host=host), self.assertRaisesRegex(ValueError, "canonical HTTPS"):
+                check_parameters(host, "keeper")
+        for host in ("", "https://example.org", "Example.org", "example.org/",
+                     "example.org:", "example.org\n", "user@example.org"):
+            with self.subTest(host=host), self.assertRaisesRegex(ValueError, "ConsoleHost does not match"):
+                check_parameters(host, "keeper")
+
+    def test_backend_parameters_match_assembly_and_launcher(self):
+        for name in ("gateway", "access", "ledger", "watch", "events", "secrets", "tailscale",
+                     "state", "cron", "configuration", "engine"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "distinct secrets backend"):
+                check_parameters("example.org", name)
+            with self.assertRaisesRegex(ValueError, "distinct secrets backend"):
+                stage(self.workers, self.binary, self.pool, self.digest, name)
+        for name in ("", "2worker", "Keeper", "other_name", "k" * 49, "keeper\n"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "SecretsBackend does not match"):
+                check_parameters("example.org", name)
+        for name in ("x", "k" * 48, "watch-1", "onepassword", "on"):
+            check_parameters("example.org", name)
+
+        stage(self.workers, self.binary, self.pool, self.digest, "keeper")
+        check_parameters("example.org", "keeper", self.pool)
+        with self.assertRaisesRegex(ValueError, "assembled"):
+            check_parameters("example.org", "another", self.pool)
+        project = self.pool / "project/worker-compose.yaml"
+        rendered = project.read_text()
+        for field in ('worker: "keeper"', "path://./workers/keeper"):
+            project.unlink()
+            project.write_text(rendered.replace(field, field.replace("keeper", "another")))
+            with self.assertRaisesRegex(ValueError, "assembled"):
+                check_parameters("example.org", "keeper", self.pool)
+        project.write_text(rendered)
+        launcher = self.pool / "gateway"
+        launcher.unlink()
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        with self.assertRaisesRegex(ValueError, "assembled"):
+            check_parameters("example.org", "keeper", self.pool)
+
     def test_backend_must_match_the_trusted_build_and_task(self):
         for name in ("", "../other", "keeper\n", "bad name", "a" * 49, "secrets", "gateway", "configuration"):
             with self.assertRaisesRegex(ValueError, "distinct secrets backend"):
@@ -537,6 +583,7 @@ class Assembly(unittest.TestCase):
         inherited = compose_env(env)
         self.assertEqual(set(inherited), {"POOL_NAME", "III_DISABLE_TRACE_PAYLOADS", "III_TELEMETRY_ENABLED"})
         self.assertEqual(env["POOL_SECRETS_BACKEND"], {"Ref": "SecretsBackend"})
+        self.assertEqual(env["POOL_CONSOLE_ORIGIN"], {"Fn::Sub": "https://${ConsoleHost}"})
         self.assertEqual(env["POOL_DATABASE_URL_FILE"], "/private/gateway.dsn")
         for name in ("ledger", "watch", "access"):
             worker = spec[name]["environment"]
