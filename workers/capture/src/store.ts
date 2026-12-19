@@ -1,0 +1,189 @@
+// Durable captures, kept by the server. A capture is two parts: a small record in this worker's
+// private state namespace (store-state.ts), saved to disk before a write is confirmed, and its
+// text and audio as objects in iii's storage worker (store-objects.ts), moved only through signed
+// addresses. Contents go to storage first and the record last, so a record always points at
+// contents that are there; the record's compare-and-set decides which writer of an id wins, and
+// nothing ever replaces it.
+import { Context, Effect, Option, Schema } from "effect";
+import type { CallFailed, IIIWorker } from "iii-effect";
+
+import type { Item } from "./contracts.ts";
+import { getObject, putObject, refOf, removeObject } from "./store-objects.ts";
+import type { TransferFailed } from "./store-objects.ts";
+import { keysOf, sameRecord } from "./store-record.ts";
+import type { CaptureRecord } from "./store-record.ts";
+import { createRef, getRef, listRefs } from "./store-state.ts";
+
+/** The largest WAV kept: 256 MiB. */
+export const MAX_WAV_BYTES = 256 * 1024 * 1024;
+/** How many captures `recent` answers at most. */
+export const RECENT_LIMIT = 100;
+const RECENT_READS = 8;
+
+/** The storage worker's bucket for capture contents; `capture` unless provided otherwise. */
+export const StoreBucket = Context.Reference<string>("capture/StoreBucket", {
+  defaultValue: () => "capture",
+});
+
+export class StoreError extends Schema.TaggedError<StoreError>()("StoreError", {
+  reason: Schema.Literals(["missing", "conflict", "unavailable"]),
+}) {}
+
+const missing = new StoreError({ reason: "missing" });
+const conflict = new StoreError({ reason: "conflict" });
+const unavailable = new StoreError({ reason: "unavailable" });
+
+// Said with the failing function and code only: never a key's content, an address or a payload.
+const fromCall = (failed: CallFailed | TransferFailed) =>
+  Effect.logWarning("capture store unavailable").pipe(
+    Effect.annotateLogs({
+      code: failed._tag === "CallFailed" ? failed.code : failed.reason,
+      function: failed._tag === "CallFailed" ? failed.functionId : "transfer",
+    }),
+    Effect.andThen(Effect.fail(unavailable))
+  );
+
+const recordOf = (item: Item, audio: Uint8Array | undefined): CaptureRecord => {
+  const text = new TextEncoder().encode(item.text);
+  return {
+    audio: item.audio,
+    createdAt: item.createdAt,
+    id: item.id,
+    source: item.source,
+    text: text.byteLength === 0 ? null : refOf(item.id, "text", text),
+    version: 1,
+    wav: audio === undefined ? null : refOf(item.id, "wav", audio),
+  };
+};
+
+// A record whose own id is not the key it sits under is damage, not this capture.
+const recordAt = (id: string) =>
+  getRef(id).pipe(
+    Effect.filterOrFail(
+      (found) => Option.isNone(found) || found.value.id === id,
+      () => unavailable
+    )
+  );
+
+/**
+ * Keep `item` and its WAV. The same id with the same metadata and bytes is a retry and answers
+ * `created: false`; anything else under a kept id fails with `conflict` and changes nothing.
+ */
+export const save = (
+  item: Item,
+  audio: Uint8Array | undefined
+): Effect.Effect<
+  { readonly id: string; readonly created: boolean },
+  StoreError,
+  IIIWorker
+> =>
+  Effect.gen(function* saveCapture() {
+    const wanted = item.audio === "wav";
+    if (wanted !== (audio !== undefined)) {
+      return yield* conflict;
+    }
+    if (audio !== undefined && audio.byteLength > MAX_WAV_BYTES) {
+      return yield* conflict;
+    }
+    const mine = recordOf(item, audio);
+    const kept = yield* recordAt(item.id);
+    if (Option.isSome(kept)) {
+      if (sameRecord(kept.value, mine)) {
+        return { created: false, id: item.id };
+      }
+      return yield* conflict;
+    }
+    const bucket = yield* StoreBucket;
+    if (mine.text !== null) {
+      const text = new TextEncoder().encode(item.text);
+      yield* putObject(bucket, "text", mine.text, text);
+    }
+    if (mine.wav !== null && audio !== undefined) {
+      yield* putObject(bucket, "wav", mine.wav, audio);
+    }
+    const written = yield* createRef(item.id, mine);
+    if (written.swapped) {
+      return { created: true, id: item.id };
+    }
+    if (
+      Option.isSome(written.current) &&
+      sameRecord(written.current.value, mine)
+    ) {
+      return { created: false, id: item.id };
+    }
+    // Another writer won with other contents: take back only what the winner does not use.
+    const theirs = new Set(
+      Option.match(written.current, {
+        onNone: () => [],
+        onSome: keysOf,
+      })
+    );
+    const orphans = keysOf(mine).filter((key) => !theirs.has(key));
+    yield* Effect.forEach(
+      orphans,
+      (key) =>
+        removeObject(bucket, key).pipe(
+          Effect.catchTag("CallFailed", () =>
+            Effect.logWarning("a losing capture's object was left in storage")
+          )
+        ),
+      { discard: true }
+    );
+    return yield* conflict;
+  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
+
+const itemOf = (bucket: string, found: CaptureRecord) =>
+  Effect.gen(function* readItem() {
+    const text =
+      found.text === null
+        ? ""
+        : new TextDecoder().decode(yield* getObject(bucket, found.text));
+    const item: Item = {
+      audio: found.audio,
+      createdAt: found.createdAt,
+      id: found.id,
+      source: found.source,
+      text,
+    };
+    return item;
+  });
+
+/** The capture kept under `id`; `missing` when there is none. */
+export const read = (id: string): Effect.Effect<Item, StoreError, IIIWorker> =>
+  Effect.gen(function* readCapture() {
+    const found = yield* recordAt(id);
+    if (Option.isNone(found)) {
+      return yield* missing;
+    }
+    return yield* itemOf(yield* StoreBucket, found.value);
+  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
+
+/** The WAV kept with `id`; `missing` when there is no such capture or it has no audio. */
+export const audioBytes = (
+  id: string
+): Effect.Effect<Uint8Array, StoreError, IIIWorker> =>
+  Effect.gen(function* readAudio() {
+    const found = yield* recordAt(id);
+    if (Option.isNone(found) || found.value.wav === null) {
+      return yield* missing;
+    }
+    return yield* getObject(yield* StoreBucket, found.value.wav);
+  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
+
+const newestFirst = (a: CaptureRecord, b: CaptureRecord) =>
+  b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+
+/** Up to 100 kept captures, newest first (by `createdAt`, then id). */
+export const recent = (): Effect.Effect<
+  readonly Item[],
+  StoreError,
+  IIIWorker
+> =>
+  Effect.gen(function* readRecent() {
+    const stored = yield* listRefs;
+    const newest = stored.toSorted(newestFirst).slice(0, RECENT_LIMIT);
+    const bucket = yield* StoreBucket;
+    return yield* Effect.forEach(newest, (found) => itemOf(bucket, found), {
+      concurrency: RECENT_READS,
+    });
+  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));

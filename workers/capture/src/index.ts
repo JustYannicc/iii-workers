@@ -1,0 +1,34 @@
+import "iii-effect/private";
+import { Layer } from "effect";
+import { consolePage, layer, runMain, serve } from "iii-effect";
+
+import manifest from "../package.json" with { type: "json" };
+import {
+  getLive,
+  listLive,
+  putLive,
+  savedLive,
+  statusLive,
+  transcribeLive,
+} from "./handlers.ts";
+import { deviceListener } from "./listener.ts";
+import { StoreBucket } from "./store.ts";
+
+const worker = layer({
+  connections: manifest.connections,
+  description: "Keep original text and voice captures for later processing.",
+  name: manifest.name,
+  version: manifest.version,
+});
+runMain(
+  Layer.mergeAll(
+    serve(getLive, listLive, putLive, savedLive, statusLive, transcribeLive),
+    consolePage(new URL("../ui/dist/", import.meta.url)),
+    deviceListener
+  ).pipe(
+    Layer.provide(
+      Layer.succeed(StoreBucket, process.env.CAPTURE_BUCKET ?? "files")
+    ),
+    Layer.provide(worker)
+  )
+);

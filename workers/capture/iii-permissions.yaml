@@ -1,0 +1,9 @@
+version: 1
+rules:
+  - "!capture::put"
+  - "!capture::recent"
+  - "!capture::get"
+  - "!capture::transcribe"
+  - "!capture::on-saved"
+  - "!capture::ui-content"
+  - capture::status
