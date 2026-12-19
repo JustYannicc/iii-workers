@@ -108,6 +108,13 @@ const matchesProtectionRule = (
     (rule) => rule[protection] === true && rule.pattern.test(functionId)
   );
 
+// The engine's own reads that AGENTS.md's proof steps rely on: the wide events of a call chain
+// and the registered functions. Wide events are written to carry no private content.
+const ENGINE_READS_SHOWN = new Set([
+  "engine::functions::list",
+  "engine::logs::list",
+]);
+
 const isJsonObject = Schema.is(Schema.JsonObject);
 
 const hasWriteOnly = (schema: Schema.Json): boolean => {
@@ -137,6 +144,9 @@ export const protectsInput = async (functionId: string): Promise<boolean> => {
 export const protectsResult = async (functionId: string): Promise<boolean> => {
   if (matchesProtectionRule(functionId, "result")) {
     return true;
+  }
+  if (ENGINE_READS_SHOWN.has(functionId)) {
+    return false;
   }
   const [worker] = functionId.split("::");
   if (hasSecretAnswersService(worker ?? "")) {

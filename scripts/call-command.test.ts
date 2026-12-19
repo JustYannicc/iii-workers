@@ -482,6 +482,31 @@ test("--show-payload shows an unprotected inline payload on TTY stdout", async (
   assert.equal(failed.printed().includes(SENTINEL), false);
 });
 
+test("the engine reads the proof steps use still print their full results", async () => {
+  await Promise.all(
+    ["engine::logs::list", "engine::functions::list"].map(
+      async (functionId) => {
+        const output = harness({
+          call: async () => await Promise.resolve({ items: ["visible-entry"] }),
+        });
+
+        assert.equal(await output.result([functionId, "{}"]), 0);
+        assert.ok(output.printed().includes('"visible-entry"'));
+      }
+    )
+  );
+});
+
+test("other engine functions without a workspace contract print only key paths", async () => {
+  const output = harness({
+    call: async () => await Promise.resolve({ value: SENTINEL }),
+  });
+
+  assert.equal(await output.result(["engine::workers::list", "{}"]), 0);
+  assert.ok(output.printed().includes("result keys: {value}"));
+  assert.equal(output.printed().includes(SENTINEL), false);
+});
+
 test("a non-secret function still prints its full result", async () => {
   const output = harness({
     call: async () => await Promise.resolve({ greeting: "Hello Ada" }),
