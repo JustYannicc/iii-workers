@@ -59,7 +59,7 @@ const ioWithBatch = (api: EarlierRunsIo["api"]): EarlierRunsIo => ({
   api,
   apiBatch: async (requests) => {
     await Promise.resolve();
-    return requests.map(api);
+    return requests.map((request) => api(request));
   },
 });
 

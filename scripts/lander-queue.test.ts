@@ -165,7 +165,10 @@ test("a verdict that could not be posted still takes the pull request out, so th
       readiness(
         candidate({
           head: number === 1 ? HEAD : OTHER,
-          queued: entries.get(number) ?? { kind: "unknown" },
+          queued: entries.get(number) ?? {
+            kind: "unknown",
+            reason: "GitHub did not say who may write to the repository",
+          },
         })
       ).kind === "ready"
         ? number
@@ -227,7 +230,10 @@ test("an edited approval does not count; the newest unedited one by a writer doe
 
 test("when GitHub does not say who may write, it is not known, and it waits", () => {
   const entry = queueEntry(thread(approve(HEAD, "stranger")), [], roles);
-  assert.deepEqual(entry, { kind: "unknown" });
+  assert.deepEqual(entry, {
+    kind: "unknown",
+    reason: "GitHub did not say who may write to the repository",
+  });
   assert.equal(readiness(candidate({ queued: entry })).kind, "wait");
   // A verdict from the lander decides it whatever else is unknown.
   assert.equal(
@@ -356,7 +362,12 @@ test("a verdict whose re-read failed falls through to an annotation, never to no
   });
   assert.deepEqual(
     verdictStep(failed, {
-      candidate: candidate({ queued: { kind: "unknown" } }),
+      candidate: candidate({
+        queued: {
+          kind: "unknown",
+          reason: "GitHub did not say who may write to the repository",
+        },
+      }),
       open: true,
     }),
     { kind: "note", reason: "CI failed on it" }

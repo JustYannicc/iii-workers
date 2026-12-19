@@ -77,6 +77,8 @@ export const ACTIONS_LOGIN = "github-actions[bot]";
 
 /** Repository roles that may queue a pull request: those that can push to it anyway. */
 const WRITERS = new Set(["admin", "maintain", "write"]);
+const UNKNOWN_PERMISSION_REASON =
+  "GitHub did not say who may write to the repository";
 
 export const canWrite = (permission: string): boolean =>
   WRITERS.has(permission);
@@ -119,8 +121,8 @@ export type Queued =
     }
   /** No current approval: never queued, queued at another head, or a verdict came after it. */
   | { readonly kind: "none" }
-  /** GitHub did not say who may write, so it is not known. */
-  | { readonly kind: "unknown" };
+  /** GitHub did not let the lander read enough queue state to decide. */
+  | { readonly kind: "unknown"; readonly reason: string };
 
 const after = (
   verdict: { readonly id?: number; readonly at: string },
@@ -161,7 +163,9 @@ export const queueEntry = (
         writes(each.by)
     );
   if (approval === undefined) {
-    return unknown ? { kind: "unknown" } : { kind: "none" };
+    return unknown
+      ? { kind: "unknown", reason: UNKNOWN_PERMISSION_REASON }
+      : { kind: "none" };
   }
   const head = queuedHead(approval.body) ?? "";
   const verdicts = [
@@ -176,7 +180,7 @@ export const queueEntry = (
     return { kind: "none" };
   }
   return unknown
-    ? { kind: "unknown" }
+    ? { kind: "unknown", reason: UNKNOWN_PERMISSION_REASON }
     : { at: approval.at, by: approval.by, head, kind: "approved" };
 };
 

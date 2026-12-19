@@ -68,6 +68,7 @@ import {
   output,
   reportRequestCounts,
   reportDiagnosticLine,
+  recordCandidateRead,
   rateLimitResetAt,
   repo,
   run,
@@ -75,7 +76,7 @@ import {
   SHA,
   throwIfRateLimited,
 } from "./lander-io.ts";
-import type { RateLimitPauseError } from "./lander-io.ts";
+import type { RateLimitPauseError, RestRequestTerm } from "./lander-io.ts";
 import { parsePullReadPage, pullReadQuery } from "./lander-query.ts";
 import type { PullRead, ReadCheck } from "./lander-query.ts";
 import type { NotedVerdict, Queued, Reread } from "./lander-queue.ts";
@@ -109,12 +110,15 @@ const ghSaid = (message: string): string => {
   return said.findLast((line) => line.startsWith("gh:")) ?? said.at(-1) ?? "";
 };
 
-const comment = (number: number, body: string): boolean =>
-  attemptApi([
-    `repos/${repo()}/issues/${number}/comments`,
-    "-f",
-    `body=${body}`,
-  ]);
+const comment = (
+  number: number,
+  body: string,
+  term: RestRequestTerm = "other"
+): boolean =>
+  attemptApi(
+    [`repos/${repo()}/issues/${number}/comments`, "-f", `body=${body}`],
+    { firstPage: term }
+  );
 
 const ListedSchema = Schema.Struct({
   number: Schema.Int,
@@ -164,16 +168,22 @@ const decodeComment = Schema.decodeUnknownSync(
 );
 
 /** What GitHub says someone may do in the repository; undefined when it did not answer. */
-const permissionOf = (login: string): string | undefined => {
+const permissionOf = (
+  login: string,
+  term: RestRequestTerm = "other"
+): string | undefined => {
   if (!/^[\w-]+(?:\[bot\])?$/u.test(login)) {
     return "none";
   }
   try {
-    return api([
-      `repos/${repo()}/collaborators/${login}/permission`,
-      "--jq",
-      ".permission",
-    ]);
+    return api(
+      [
+        `repos/${repo()}/collaborators/${login}/permission`,
+        "--jq",
+        ".permission",
+      ],
+      { firstPage: term }
+    );
   } catch (error) {
     throwIfRateLimited();
     // Someone GitHub does not know as a collaborator; anything else (a rate limit, a 5xx) is no
@@ -190,7 +200,7 @@ const permissionOf = (login: string): string | undefined => {
 const permissions = new Map<string, string | undefined>();
 const cachedPermission = (login: string): string | undefined => {
   if (!permissions.has(login)) {
-    permissions.set(login, permissionOf(login));
+    permissions.set(login, permissionOf(login, "U"));
   }
   return permissions.get(login);
 };
@@ -230,14 +240,25 @@ const decodeCommitStatusRead = Schema.decodeUnknownSync(
 );
 
 /** Every check-run attempt and commit status on a head, through GitHub's paginated REST API. */
-const readStatusChecks = (head: string): ReadCheck[] => {
+const readStatusChecks = (
+  head: string,
+  firstPageTerm: RestRequestTerm = "K",
+  subsequentPageTerm: RestRequestTerm = firstPageTerm
+): ReadCheck[] => {
+  const accounting = {
+    firstPage: firstPageTerm,
+    subsequentPages: subsequentPageTerm,
+  };
   const checkRuns = lines(
-    api([
-      "--paginate",
-      `repos/${repo()}/commits/${head}/check-runs?filter=all&per_page=100`,
-      "--jq",
-      ".check_runs[] | {name, status, conclusion, startedAt: .started_at, completedAt: .completed_at}",
-    ])
+    api(
+      [
+        "--paginate",
+        `repos/${repo()}/commits/${head}/check-runs?filter=all&per_page=100`,
+        "--jq",
+        ".check_runs[] | {name, status, conclusion, startedAt: .started_at, completedAt: .completed_at}",
+      ],
+      accounting
+    )
   ).map((line) => {
     const check = decodeCheckRunRead(line);
     return {
@@ -249,12 +270,15 @@ const readStatusChecks = (head: string): ReadCheck[] => {
     };
   });
   const statuses = lines(
-    api([
-      "--paginate",
-      `repos/${repo()}/commits/${head}/statuses?per_page=100`,
-      "--jq",
-      ".[] | {context, state}",
-    ])
+    api(
+      [
+        "--paginate",
+        `repos/${repo()}/commits/${head}/statuses?per_page=100`,
+        "--jq",
+        ".[] | {context, state}",
+      ],
+      accounting
+    )
   ).map((line) => {
     const status = decodeCommitStatusRead(line);
     return { context: status.context, state: status.state.toUpperCase() };
@@ -264,12 +288,19 @@ const readStatusChecks = (head: string): ReadCheck[] => {
 
 interface PickQueue {
   readonly currentByNumber: Map<number, Reread>;
+  readonly unreadable: number;
   readonly queued: {
     readonly entry: Queued;
     readonly number: number;
     readonly queuedAt: string;
   }[];
 }
+
+const reportUnreadableQueue = (number: number, reason: string): void => {
+  reportDiagnosticLine(
+    `lander passed over #${number} (queue state unreadable: ${reason}); the next pick reads it again`
+  );
+};
 
 const listedPulls = (): readonly PullRead[] => {
   const query = pullReadQuery(repo());
@@ -335,6 +366,7 @@ const listedPulls = (): readonly PullRead[] => {
 const pickQueue = (pulls: readonly PullRead[]): PickQueue => {
   const currentByNumber = new Map<number, Reread>();
   const queued: PickQueue["queued"] = [];
+  let unreadable = 0;
   for (const pull of pulls) {
     const { number } = pull;
     const entry = pull.commentsHavePrevious
@@ -356,6 +388,11 @@ const pickQueue = (pulls: readonly PullRead[]): PickQueue => {
       open: pull.state === "OPEN",
     };
     currentByNumber.set(number, current);
+    if (entry.kind === "unknown") {
+      unreadable += 1;
+      reportUnreadableQueue(number, entry.reason);
+      continue;
+    }
     if (entry.kind === "none") {
       console.log(`#${number} is listed but not queued`);
       continue;
@@ -366,7 +403,7 @@ const pickQueue = (pulls: readonly PullRead[]): PickQueue => {
       queuedAt: entry.kind === "approved" ? entry.at : "",
     });
   }
-  return { currentByNumber, queued: queueOrder(queued) };
+  return { currentByNumber, queued: queueOrder(queued), unreadable };
 };
 
 /** The verdicts earlier runs left as annotations, read once by pick; finish needs none. */
@@ -383,12 +420,15 @@ const entryOf = (
 ): Queued => {
   try {
     const comments = lines(
-      api([
-        "--paginate",
-        `repos/${repo()}/issues/${number}/comments?per_page=100`,
-        "--jq",
-        `.[] | select(((.body | startswith("Queued to land at ")) or (.body | startswith("Not landed at "))) and ((.author_association as $a | ${MAY_WRITE} | index($a)) or .user.login == "${ACTIONS_LOGIN}")) | {id, at: .created_at, updatedAt: .updated_at, body: .body, by: (.user.login // "")}`,
-      ])
+      api(
+        [
+          "--paginate",
+          `repos/${repo()}/issues/${number}/comments?per_page=100`,
+          "--jq",
+          `.[] | select(((.body | startswith("Queued to land at ")) or (.body | startswith("Not landed at "))) and ((.author_association as $a | ${MAY_WRITE} | index($a)) or .user.login == "${ACTIONS_LOGIN}")) | {id, at: .created_at, updatedAt: .updated_at, body: .body, by: (.user.login // "")}`,
+        ],
+        { firstPage: "C" }
+      )
     ).map((line) => decodeComment(line));
     return queueEntry(comments, noted.get(number) ?? [], permission, OLDEST);
   } catch (error) {
@@ -396,12 +436,16 @@ const entryOf = (
     console.log(
       `#${number}: reading its queue entry failed: ${firstLine(String(error))}`
     );
-    return { kind: "unknown" };
+    return { kind: "unknown", reason: "queue comments could not be read" };
   }
 };
 
 /** A listed pull request as it is now: its checks, head, base and queue entry. */
-const candidateOf = (number: number, queued: Queued): Reread => {
+const candidateOf = (
+  number: number,
+  queued: Queued,
+  firstPageTerm: RestRequestTerm = "K"
+): Reread => {
   const pull = decodeCandidatePull(
     run("gh", [
       "pr",
@@ -414,13 +458,42 @@ const candidateOf = (number: number, queued: Queued): Reread => {
   return {
     candidate: {
       base: pull.baseRefName ?? "",
-      checks: readStatusChecks(pull.headRefOid),
+      checks: readStatusChecks(pull.headRefOid, firstPageTerm, "K"),
       head: pull.headRefOid,
       isDraft: pull.isDraft,
       queued,
     },
     open: pull.state === "OPEN",
   };
+};
+
+interface RecheckedQueue {
+  readonly currentByNumber: Map<number, Reread>;
+  readonly queued: PickQueue["queued"];
+}
+
+/** Reads queue approval before spending the PR and status reads on each confirmed candidate. */
+const recheckCandidates = (candidates: PickQueue["queued"]): RecheckedQueue => {
+  const currentByNumber = new Map<number, Reread>();
+  const queued: PickQueue["queued"] = [];
+  for (const { number } of candidates) {
+    const entry = entryOf(number, (login) => permissionOf(login, "V"));
+    if (entry.kind === "unknown") {
+      reportUnreadableQueue(number, entry.reason);
+      continue;
+    }
+    if (entry.kind === "none") {
+      console.log(`#${number} is no longer queued`);
+      continue;
+    }
+    recordCandidateRead();
+    const current = measurePhase("pick", "candidate-reread", () =>
+      candidateOf(number, entry, "N")
+    );
+    currentByNumber.set(number, current);
+    queued.push({ entry, number, queuedAt: entry.at });
+  }
+  return { currentByNumber, queued };
 };
 
 /** Whether anything this run had to say went to an annotation: the run then fails, so it shows. */
@@ -819,23 +892,32 @@ const duplicateWorkflowRun = (source: WorkflowRunSource): boolean => {
   const title = `Land ${source.id} attempt ${source.run_attempt}`;
   return (
     lines(
-      api([
-        `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&per_page=100&event=workflow_run&status=completed`,
-        "--jq",
-        `.workflow_runs[] | select(.display_title == ${JSON.stringify(title)}) | .id`,
-      ])
+      api(
+        [
+          `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&per_page=100&event=workflow_run&status=completed`,
+          "--jq",
+          `.workflow_runs[] | select(.display_title == ${JSON.stringify(title)}) | .id`,
+        ],
+        { firstPage: "D" }
+      )
     ).length > 0
   );
 };
 
-const landingCommentExists = (landing: LandingNote): boolean =>
+const landingCommentExists = (
+  landing: LandingNote,
+  term: RestRequestTerm
+): boolean =>
   lines(
-    api([
-      "--paginate",
-      `repos/${repo()}/issues/${landing.number}/comments?per_page=100`,
-      "--jq",
-      `.[] | select(.user.login == "${ACTIONS_LOGIN}" and (.body | startswith("Landed as ${landing.sha}"))) | .id`,
-    ])
+    api(
+      [
+        "--paginate",
+        `repos/${repo()}/issues/${landing.number}/comments?per_page=100`,
+        "--jq",
+        `.[] | select(.user.login == "${ACTIONS_LOGIN}" and (.body | startswith("Landed as ${landing.sha}"))) | .id`,
+      ],
+      { firstPage: term }
+    )
   ).length > 0;
 
 const landingComment = (landing: LandingNote): string =>
@@ -875,7 +957,10 @@ const pullMergeState = (
 };
 
 /** Retries missing landing comments that an earlier rate-limited finish could not post. */
-const retryLandingComments = (landings: readonly LandingNote[]): void => {
+const retryLandingComments = (
+  landings: readonly LandingNote[],
+  term: RestRequestTerm
+): void => {
   for (const landing of landings) {
     if (currentRateLimitPause() !== undefined) {
       return;
@@ -894,23 +979,24 @@ const retryLandingComments = (landings: readonly LandingNote[]): void => {
         );
         continue;
       }
-      if (landingCommentExists(landing)) {
+      if (landingCommentExists(landing, term)) {
         continue;
       }
-      const tree = api([
-        `repos/${repo()}/git/commits/${landing.sha}`,
-        "--jq",
-        ".tree.sha",
-      ]);
+      const tree = api(
+        [`repos/${repo()}/git/commits/${landing.sha}`, "--jq", ".tree.sha"],
+        { firstPage: term }
+      );
       if (tree === landing.tree) {
-        if (!comment(landing.number, landingComment(landing))) {
+        if (!comment(landing.number, landingComment(landing), term)) {
           unsaidNote(LANDING_TITLE, landingNoteMessage(landing));
         }
         continue;
       }
       const where = `${quoted(prefixLabel(landing.prefix))} of ${landing.runUrl}`;
       const unmatched = `Landed as ${landing.sha}, but its tree could not be matched to the one CI passed (${where}): main moved while it merged; ${ciOnMain()}. The rest of this train stays queued.`;
-      if (verdictRecord(comment(landing.number, unmatched)) === "annotation") {
+      if (
+        verdictRecord(comment(landing.number, unmatched, term)) === "annotation"
+      ) {
         unsaidNote(UNMATCHED_TITLE, `#${landing.number}: ${unmatched}`);
       }
     } catch (error) {
@@ -993,7 +1079,7 @@ const pick = async (): Promise<void> => {
     }
     reportNotRetriedLandings(earlier.notRetriedLandings, retryCutoff);
     measurePhase("pick", "retry-landings", () => {
-      retryLandingComments(earlier.landings);
+      retryLandingComments(earlier.landings, "L6");
     });
     if (currentRateLimitPause() !== undefined) {
       return;
@@ -1027,14 +1113,14 @@ const pick = async (): Promise<void> => {
     }
     reportNotRetriedLandings(earlier.notRetriedLandings, retryCutoff);
     measurePhase("pick", "retry-landings", () => {
-      retryLandingComments(earlier.landings);
+      retryLandingComments(earlier.landings, "L6");
     });
     if (currentRateLimitPause() !== undefined) {
       return;
     }
     measurePhase("pick", "cleanup-branches", clearQueueBranches);
     console.log(
-      queueProbe.queued.length === 0
+      queueProbe.unreadable === 0
         ? "Nothing is queued."
         : "No queue entry is confirmed."
     );
@@ -1071,7 +1157,7 @@ const pick = async (): Promise<void> => {
   );
   if (initiallyQueued.length === 0) {
     measurePhase("pick", "retry-landings", () => {
-      retryLandingComments(earlier.landings);
+      retryLandingComments(earlier.landings, "L");
     });
     if (currentRateLimitPause() !== undefined) {
       return;
@@ -1080,29 +1166,23 @@ const pick = async (): Promise<void> => {
     console.log("Nothing is queued.");
     return;
   }
-  const currentByNumber = new Map<number, Reread>();
-  for (const { number } of initiallyQueued) {
-    currentByNumber.set(
-      number,
-      measurePhase("pick", "candidate-reread", () =>
-        candidateOf(number, entryOf(number, permissionOf))
-      )
-    );
-  }
+  const { currentByNumber, queued } = recheckCandidates(initiallyQueued);
   // Finish every API read before a verdict or a queue-branch push. A rate limit during this pass
   // leaves the queue for the next scheduled run instead of acting on a partial read.
   verdictReads = currentByNumber;
-  const queued = initiallyQueued.map(({ number }) => {
-    const current = currentByNumber.get(number);
-    const entry = current?.candidate.queued ?? { kind: "unknown" as const };
-    return {
-      entry,
-      number,
-      queuedAt: entry.kind === "approved" ? entry.at : "",
-    };
-  });
+  if (queued.length === 0) {
+    measurePhase("pick", "retry-landings", () => {
+      retryLandingComments(earlier.landings, "L");
+    });
+    if (currentRateLimitPause() !== undefined) {
+      return;
+    }
+    measurePhase("pick", "cleanup-branches", clearQueueBranches);
+    console.log("Nothing is queued.");
+    return;
+  }
   measurePhase("pick", "retry-landings", () => {
-    retryLandingComments(earlier.landings);
+    retryLandingComments(earlier.landings, "L");
   });
   if (currentRateLimitPause() !== undefined) {
     return;

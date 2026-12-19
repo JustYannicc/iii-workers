@@ -177,6 +177,8 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
   process.env.FAKE_GH_MODE === "pick-unknown-permission" ||
   process.env.FAKE_GH_MODE === "pick-queued" ||
   process.env.FAKE_GH_MODE === "pick-many-checks" ||
+  process.env.FAKE_GH_MODE === "pick-unknown-and-confirmed" ||
+  process.env.FAKE_GH_MODE === "pick-reread-unknown" ||
   process.env.FAKE_GH_MODE === "pick-history"
 ) {
   if (joined.includes("graphql")) {
@@ -192,6 +194,13 @@ if (process.env.FAKE_GH_MODE === "pick-duplicate") {
             ? process.env.FAKE_PULLS_EXTRA
             : process.env.FAKE_PULLS;
     success(page);
+  } else if (
+    ["pick-unknown-and-confirmed", "pick-reread-unknown"].includes(
+      process.env.FAKE_GH_MODE
+    ) &&
+    joined.includes("/issues/1/comments?")
+  ) {
+    unavailable();
   } else if (joined.includes("collaborators/owner/permission")) {
     if (process.env.FAKE_GH_MODE === "pick-unknown-permission") {
       unavailable();
@@ -377,7 +386,10 @@ if (args.includes("push")) {
   fs.appendFileSync(process.env.FAKE_GIT_LOG, JSON.stringify(args) + "\n");
   process.exit(0);
 }
-if (process.env.FAKE_GH_MODE === "pick-many-checks") {
+if (
+  process.env.FAKE_GH_MODE === "pick-many-checks" ||
+  process.env.FAKE_GH_MODE === "pick-unknown-and-confirmed"
+) {
   const revParse = args.indexOf("rev-parse");
   const ref = args[revParse + 1];
   if (ref === "origin/main") process.stdout.write(process.env.FAKE_BASE);
@@ -411,6 +423,8 @@ type Scenario =
   | "pick-empty-history"
   | "pick-empty-stale-history"
   | "pick-unknown-permission"
+  | "pick-unknown-and-confirmed"
+  | "pick-reread-unknown"
   | "pick-queued"
   | "pick-many-checks"
   | "pick-invalidated-last-queue"
@@ -436,6 +450,8 @@ const hasQueuedComment = (mode: Scenario, index: number): boolean =>
   mode === "pick-queued" ||
   mode === "pick-many-checks" ||
   mode === "pick-history" ||
+  (mode === "pick-unknown-and-confirmed" && index === 1) ||
+  (mode === "pick-reread-unknown" && index === 0) ||
   (mode === "pick-expired-landing" && index === 0) ||
   (mode === "pick-unknown-permission" && index === 0) ||
   (mode === "pick-invalidated-last-queue" && index === 0);
@@ -492,7 +508,10 @@ const pullResponse = (mode: Scenario, now: string, pageNumber = 0): string => {
                     },
                   ]
                 : [],
-              pageInfo: { hasPreviousPage: false },
+              pageInfo: {
+                hasPreviousPage:
+                  mode === "pick-unknown-and-confirmed" && index === 0,
+              },
             },
             headRefOid: HEAD,
             isDraft: false,
@@ -547,6 +566,26 @@ const checkRunsFor = (
   mode === "pick-expired-landing"
     ? pendingCheckRun
     : checkRuns;
+
+const commitCheckRunsFor = (
+  mode: Scenario,
+  now: string,
+  manyChecks: string
+): string => {
+  if (mode === "pick-many-checks") {
+    return manyChecks;
+  }
+  if (mode === "pick-unknown-and-confirmed") {
+    return JSON.stringify({
+      completedAt: now,
+      conclusion: "success",
+      name: "CI",
+      startedAt: now,
+      status: "completed",
+    });
+  }
+  return "";
+};
 
 const landingStateFor = (mode: Scenario): string =>
   mode === "pick-pending-landing-forged-open" ? "OPEN" : "MERGED";
@@ -705,7 +744,7 @@ const runLander = async (
     FAKE_GIT_LOG: gitLog,
     FAKE_RUNS: fakeRuns,
     FAKE_CHECK_RUNS: checkRunsFor(mode, pendingCheckRun, checkRuns),
-    FAKE_COMMIT_CHECK_RUNS: mode === "pick-many-checks" ? commitCheckRuns : "",
+    FAKE_COMMIT_CHECK_RUNS: commitCheckRunsFor(mode, now, commitCheckRuns),
     FAKE_PULLS: pulls,
     FAKE_PULLS_NEXT: pullResponse(mode, now, 1),
     FAKE_PULLS_LAST: pullResponse(mode, now, 2),
@@ -803,6 +842,16 @@ const scenarioSetups: readonly ScenarioSetup[] = [
     step: "pick",
     mode: "pick-unknown-permission",
   },
+  {
+    name: "pick-unknown-and-confirmed",
+    step: "pick",
+    mode: "pick-unknown-and-confirmed",
+  },
+  {
+    name: "pick-reread-unknown",
+    step: "pick",
+    mode: "pick-reread-unknown",
+  },
   { name: "pick-queued", step: "pick", mode: "pick-queued" },
   { name: "pick-many-checks", step: "pick", mode: "pick-many-checks" },
   {
@@ -895,6 +944,35 @@ const scenario = (name: Scenario): LandRunFixture => {
   const fixture = scenarios.get(name);
   assert.ok(fixture, `scenario ${name} ran in beforeAll`);
   return fixture;
+};
+
+const assertRestTerms = (
+  output: string,
+  expected: Readonly<Record<string, number>>
+): void => {
+  const line = output
+    .split("\n")
+    .find((each) => each.startsWith("lander requests step=pick "));
+  assert.ok(line !== undefined, "pick request counts are reported");
+  const totalText =
+    /\brest_calls=(?<count>\d+)/u.exec(line)?.groups?.count ?? "";
+  assert.ok(totalText !== "", "the total REST count is present");
+  const total = Number(totalText);
+  const actual = Object.fromEntries(
+    [
+      ...line.matchAll(
+        /\b(?<term>2N|W6?|M6?|S6?|P|A6?|N|K|C|U|V|L6?|D|E|other)=(?<count>\d+(?:\.\d+)?)/gu
+      ),
+    ].map((match) => [match.groups?.term ?? "", Number(match.groups?.count)])
+  );
+  assert.deepEqual(actual, expected);
+  assert.equal(
+    Object.entries(actual).reduce(
+      (sum, [term, count]) => sum + (term === "N" ? 0 : count),
+      0
+    ),
+    total
+  );
 };
 
 const parseArguments = (line: string): string[] => {
@@ -1024,6 +1102,29 @@ test("an empty pick limits its REST reads to the landing retry window", () => {
     run.stdout,
     /lander requests step=pick rest_calls=1 graphql_calls=1 git_fetch=0 git_push=1/u
   );
+  const expectedTerms = {
+    W: 0,
+    W6: 1,
+    M: 0,
+    M6: 0,
+    S: 0,
+    S6: 0,
+    P: 0,
+    A: 0,
+    A6: 0,
+    N: 0,
+    "2N": 0,
+    K: 0,
+    C: 0,
+    U: 0,
+    V: 0,
+    L: 0,
+    L6: 0,
+    D: 0,
+    E: 0,
+    other: 0,
+  };
+  assertRestTerms(run.stdout, expectedTerms);
   const summary = readFileSync(path.join(directory, "summary"), "utf-8");
   assert.match(
     summary,
@@ -1033,6 +1134,7 @@ test("an empty pick limits its REST reads to the landing retry window", () => {
     summary,
     /lander requests step=pick rest_calls=1 graphql_calls=1 git_fetch=0 git_push=1/u
   );
+  assertRestTerms(summary, expectedTerms);
   const calls = readFileSync(path.join(directory, "gh-log"), "utf-8")
     .trim()
     .split("\n")
@@ -1052,12 +1154,53 @@ test("an unknown permission cannot supply a candidate queue cutoff", () => {
   assert.match(run.stdout, /No queue entry is confirmed\./u);
   assert.match(
     run.stdout,
+    /lander passed over #1 \(queue state unreadable: GitHub did not say who may write to the repository\); the next pick reads it again/u
+  );
+  assert.match(
+    readFileSync(path.join(directory, "summary"), "utf-8"),
+    /lander passed over #1 \(queue state unreadable: GitHub did not say who may write to the repository\); the next pick reads it again/u
+  );
+  assert.match(
+    run.stdout,
     /lander requests step=pick rest_calls=2 graphql_calls=1 git_fetch=0 git_push=1/u
   );
   const calls = readFileSync(path.join(directory, "gh-log"), "utf-8");
   assert.match(calls, /collaborators\/owner\/permission/u);
   assert.match(calls, /actions\/workflows\/land\.yml\/runs\?/u);
   assert.doesNotMatch(calls, /check-suites\/|\/commits\//u);
+});
+
+test("an unreadable queue entry is named and skipped while a confirmed entry proceeds", () => {
+  const { directory, run } = scenario("pick-unknown-and-confirmed");
+  assert.equal(run.status, 0, run.stderr);
+  const passedOver =
+    "lander passed over #1 (queue state unreadable: queue comments could not be read); the next pick reads it again";
+  assert.ok(run.stdout.includes(passedOver));
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.ok(summary.includes(passedOver));
+  assert.match(run.stdout, /#2: .*prefix-1/u);
+  const ghCalls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.doesNotMatch(ghCalls, /"pr","view","1"/u);
+  assert.match(ghCalls, /"pr","view","2"/u);
+  const gitCalls = readFileSync(path.join(directory, "git-log"), "utf-8");
+  assert.match(gitCalls, /refs\/heads\/land-queue\/train-77-1/u);
+});
+
+test("a queue entry unreadable on final reread is not read or staged as a candidate", () => {
+  const { directory, run } = scenario("pick-reread-unknown");
+  assert.equal(run.status, 0, run.stderr);
+  const passedOver =
+    "lander passed over #1 (queue state unreadable: queue comments could not be read); the next pick reads it again";
+  assert.ok(run.stdout.includes(passedOver));
+  const summary = readFileSync(path.join(directory, "summary"), "utf-8");
+  assert.ok(summary.includes(passedOver));
+  const ghCalls = readFileSync(path.join(directory, "gh-log"), "utf-8");
+  assert.doesNotMatch(ghCalls, /"pr","view","1"/u);
+  assert.doesNotMatch(ghCalls, /\/commits\//u);
+  assert.doesNotMatch(
+    readFileSync(path.join(directory, "git-log"), "utf-8"),
+    /refs\/heads\/land-queue\/train-77-/u
+  );
 });
 
 test("a queued duplicate workflow_run skips the queue scan after one cheap API read", () => {
@@ -1278,6 +1421,33 @@ test("a ten pull request pick with thirty failed runs counts candidate reads and
       `lander requests step=pick rest_calls=${expectedRestCalls} graphql_calls=11 git_fetch=1 git_push=1`,
       "u"
     )
+  );
+  const expectedTerms = {
+    W: 1,
+    W6: 0,
+    M: 30,
+    M6: 0,
+    S: 0,
+    S6: 0,
+    P: 0,
+    A: 2,
+    A6: 0,
+    N: 10,
+    "2N": 20,
+    K: 0,
+    C: 10,
+    U: 1,
+    V: 10,
+    L: 0,
+    L6: 0,
+    D: 0,
+    E: 0,
+    other: 0,
+  };
+  assertRestTerms(run.stdout, expectedTerms);
+  assertRestTerms(
+    readFileSync(path.join(directory, "summary"), "utf-8"),
+    expectedTerms
   );
   assert.equal(
     calls.filter((args) =>
