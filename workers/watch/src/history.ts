@@ -1483,6 +1483,7 @@ export const aggregateHistory = (
         const record = period.providers[provider];
         return {
           complete: record?.complete ?? false,
+          healthy: record?.healthy,
           enrolled: record?.enrolled ?? 0,
           personWeeks: record?.personWeeks ?? 0,
           burn: record?.burn ?? 0,

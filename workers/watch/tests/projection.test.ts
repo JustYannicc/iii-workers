@@ -318,11 +318,65 @@ test("reports growth only with complete evidence and uses the median of the thre
   assert.equal(unknown?.breach, false);
 });
 
+test("historical inventory affects reserve misses but leaves forward replay unchanged", () => {
+  const { periods } = provider();
+  const legacy = input({ paid: 1, healthy: 1 });
+  const historical = input({
+    paid: 1,
+    healthy: 1,
+    periods: periods.map((week) => ({ ...week, healthy: 8 })),
+  });
+  assert.deepEqual(
+    projectCapacity(historical, capacityReplay),
+    projectCapacity(legacy, capacityReplay)
+  );
+  for (const request of [legacy, historical]) {
+    const result = growthBreach(request, "synthetic", capacityReplay);
+    assert.ok(result);
+    assert.equal(result.missedReservePeriods, 0);
+    assert.equal(result.breach, false);
+  }
+});
+
+test("only observed counts can establish per-account weekly or peak misses", () => {
+  const { periods } = provider();
+  // The first week always misses. In the second, one account covers
+  // the peak but falls short of weekly demand.
+  for (const [healthy, weeklyMisses, peakMisses] of [
+    [undefined, 1, 1],
+    [-1, 1, 1],
+    [0.5, 1, 1],
+    [Number.NaN, 1, 1],
+    [0, 2, 2],
+    [1, 2, 1],
+    [8, 1, 1],
+  ] as const) {
+    const weeks = periods.map((week, index) => ({
+      ...week,
+      healthy: index === 0 ? 0 : healthy,
+    }));
+    const weekly = input({
+      periods: weeks.map((week) => ({ ...week, peaks: [] })),
+    });
+    const peak = input({ periods: weeks, weeklyCapacityPerAccount: null });
+    for (const [request, misses] of [
+      [weekly, weeklyMisses],
+      [peak, peakMisses],
+    ] as const) {
+      const result = growthBreach(request, "synthetic", capacityReplay);
+      assert.ok(result);
+      assert.equal(result.missedReservePeriods, misses);
+      assert.equal(result.breach, misses === 2);
+    }
+  }
+});
+
 test("counts peak-window reserve misses for shared provider limits", () => {
   const constrained = provider({
     sharedCapacity: true,
     weeklyCapacityPerAccount: 1000,
-    periods: [40, 50].map((burn) => ({
+    periods: [40, 50].map((burn, index) => ({
+      healthy: index === 0 ? 0 : 12,
       complete: true,
       enrolled: 5,
       personWeeks: 5,

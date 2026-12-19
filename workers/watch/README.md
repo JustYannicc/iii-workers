@@ -43,6 +43,8 @@ Weekdays start at zero for Sunday. Each price row has a `provider`, a `priceAsOf
 
 Settings control the capacity reserve, failure threshold, and history retention. Defaults are 20%, 5% over a complete quarter hour and 36 days.
 
+Watch checks weekly and peak demand against the healthy account count at the close of each week. A recorded zero means no healthy accounts. Without a count, that week cannot establish a per-account reserve miss. A shared quota counts once regardless of account count. Two consecutive reserve misses can raise a warning. Forward projections still replay demand against current inventory.
+
 ## Private monitoring
 
 A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities)` inside the gateway’s generation-checked transaction each minute and at resets. Use the routing snapshot including outstanding reservations and settled project debits. Disabled or restricted models and inactive slots must be omitted from the available inventory. Only an authenticated administrator service should use `readStatus()` and `readProject({ teamSizes })` from `watch/queries`. Those reads use a private database connection and are unavailable over iii.
