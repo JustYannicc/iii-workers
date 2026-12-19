@@ -152,6 +152,8 @@ export interface DeclaredRow {
   readonly keptElsewhere: boolean;
   /** For a one_time key: when it was given. */
   readonly givenAt?: string;
+  /** Connect cannot keep it current now (its declaration was refused, or did not read). */
+  readonly held?: true;
 }
 
 export interface SuiteRow {
@@ -426,6 +428,9 @@ const declaredRowOf = (
   };
   if (given.given_at !== undefined) {
     row.givenAt = given.given_at;
+  }
+  if (given.held === true) {
+    row.held = true;
   }
   return row;
 };

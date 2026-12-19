@@ -38,7 +38,6 @@ import {
   giveOnce,
   mayPaste,
 } from "./declared-copies.ts";
-import type { Put } from "./declared-copies.ts";
 import { acceptedFor } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { deliverAll } from "./deliver.ts";
@@ -595,7 +594,7 @@ const keptElsewhere = () =>
 const notKept = () => signInFailed("store", say("declared.not-kept"));
 
 /** What a copy that could not be written is said as: never its name. */
-const copyRefused = (put: Put) =>
+const copyRefused = (put: string) =>
   put === "kept_elsewhere" ? keptElsewhere() : notKept();
 
 /** A declared one_time key: kept only as its copy, unchecked, with no account. */
@@ -617,7 +616,7 @@ const givenOnce = Effect.fnUntraced(function* givenOnce(
     Redacted.make(key),
     replace
   ).pipe(Effect.mapError(notKept));
-  if (given.result === "kept_elsewhere" || given.result === "name_taken") {
+  if (given.result !== "written" && given.result !== "same") {
     return yield* copyRefused(given.result);
   }
   if (Option.isNone(given.at)) {
@@ -664,7 +663,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
       ),
       Effect.mapError(notKept)
     );
-    if (put === "kept_elsewhere" || put === "name_taken") {
+    if (put !== "written" && put !== "same") {
       return yield* copyRefused(put);
     }
     return account;

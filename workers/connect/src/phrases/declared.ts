@@ -7,4 +7,6 @@ export const declaredPhrases = {
   "declared.paste-it": "Paste the key: it is given to {{service}} as it is.",
   "declared.not-kept": "connect could not keep the key. Try again.",
   "declared.no-copy": "{{service}} keeps no copy whose key could be replaced.",
+  "declared.start-in-console":
+    "{{service}} is connected from the Connections page in iii's console, not with a link.",
 } as const satisfies Phrases<"declared">;
