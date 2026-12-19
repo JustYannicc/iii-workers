@@ -389,6 +389,9 @@ test("a network that keeps one account starts no other while one is there: conne
       why: `Chat is already connected as ${IDENTITY.name}. To use a different account, remove this one first, then connect again.`,
     },
   });
+  // By any other name too.
+  const named = await step(steps, { account: "account-2", page: PAGE });
+  assert.deepEqual(named, second);
   await needsSignIn(steps, "main");
   const whileDead = await step(steps, { page: PAGE });
   assert.deepEqual(whileDead, {
@@ -401,6 +404,9 @@ test("a network that keeps one account starts no other while one is there: conne
   const row = await rowNow(steps);
   assert.equal(row?.accounts_kept, "one");
   assert.equal(row?.worker, WORKER);
+  // The account itself is signed in again under its own name.
+  const own = await step(steps, { account: "main", page: PAGE });
+  assert.deepEqual(own, { account: "main", done: { name: IDENTITY.name } });
 });
 
 test("while its worker cannot be asked, an account that needs the person says when it can be signed in again; one kept for an unanswered sign-out keeps saying so", async () => {

@@ -304,10 +304,14 @@ export const stepsStepLive = implement(stepsStep, (input) =>
           refused: { why: connectedAs(service, kept.value.identity.name) },
         };
       }
-    } else if (service.accounts === "one") {
-      // A network that keeps one account on the machine: another is not started while one is
-      // there, whatever its state; changing who it is means removing it, then signing in.
-      const [first] = yield* accountsOfStep(service.id);
+    }
+    if (service.accounts === "one") {
+      // A network that keeps one account on the machine: another, by any name, is not started
+      // while one is there, whatever its state; changing who it is means removing it, then
+      // signing in. The account itself is signed in again under its own name.
+      const first = (yield* accountsOfStep(service.id)).find(
+        (record) => record.account !== input.account
+      );
       if (first !== undefined) {
         log.set({ connect: { refused: "one_account" } });
         return {

@@ -90,10 +90,16 @@ export const stepRows = consoleRuntime.atom((get) => {
 const rowState = (row: StepRow): string =>
   JSON.stringify([row.reach, row.accounts_kept, row.accounts]);
 
+/** Why removing an account did not go through, by `service/account`. */
+export const forgetProblems = Atom.make<Readonly<Record<string, string>>>(
+  {}
+).pipe(Atom.keepAlive);
+
 /**
  * A row's state changed (its accounts, or whether its worker runs): a row that only said why it
  * stopped, or that another page had its sign-in, has nothing true left to say, and goes back to
- * what its accounts are. Mounted by the rows; a reload starts with nothing said.
+ * what its accounts are, and why a removal of one of its accounts did not go through goes too.
+ * Mounted by the rows; a reload starts with nothing said.
  */
 export const rowsSettle = Atom.make((get) => {
   let seen: Readonly<Record<string, string>> = {};
@@ -108,16 +114,29 @@ export const rowsSettle = Atom.make((get) => {
       const states = Object.fromEntries(
         rows.map((row) => [row.id, rowState(row)])
       );
+      const changed = new Set(
+        rows
+          .filter((row) => {
+            const was = seen[row.id];
+            return was !== undefined && was !== states[row.id];
+          })
+          .map((row) => row.id)
+      );
       const moved = rows.filter((row) => {
         const kind = now[row.id]?.kind;
-        const was = seen[row.id];
         return (
-          (kind === "stopped" || kind === "elsewhere") &&
-          was !== undefined &&
-          was !== states[row.id]
+          changed.has(row.id) && (kind === "stopped" || kind === "elsewhere")
         );
       });
       seen = states;
+      // Why a removal did not go through says nothing true once its row has changed.
+      const problems = get.once(forgetProblems);
+      const kept = Object.entries(problems).filter(
+        ([key]) => !changed.has(key.slice(0, key.indexOf("/")))
+      );
+      if (kept.length !== Object.keys(problems).length) {
+        get.set(forgetProblems, Object.fromEntries(kept));
+      }
       if (moved.length > 0) {
         get.set(phases, {
           ...now,
@@ -128,11 +147,6 @@ export const rowsSettle = Atom.make((get) => {
     { immediate: true }
   );
 });
-
-/** Why removing an account did not go through, by `service/account`. */
-export const forgetProblems = Atom.make<Readonly<Record<string, string>>>(
-  {}
-).pipe(Atom.keepAlive);
 
 /** Answers to the fields a step asked, handed over once: taking them leaves nothing behind. */
 export interface AnswersOnce {
