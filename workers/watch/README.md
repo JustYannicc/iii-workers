@@ -132,3 +132,22 @@ JS
 The synthetic example predicts a five-token peak shortfall and observes fifteen. Each phase needs an observation at every minute boundary, complete enrollment and sealed quarter-hour totals. Matching accounts must have equivalent independent quotas in one unit. A missing observation, conflicting inventory, ambiguous reset or unattributable opening debit can leave the forecast or comparison undefined. Shared quotas and metered spend are outside this comparison.
 
 Set `capturedAt` to the Unix millisecond timestamp when the entire policy was recorded, strictly before the cutoff. The selected catalog price must be dated no later than that snapshot. For the forecast, use only the policy, readings, enrollment history and sealed totals available before the cutoff. Use the following week’s observations only for comparison. The caller must verify when each record was available. This in-memory calculation checks event times but cannot detect late arrivals, backfills or later corrections. It adds nothing to worker reports.
+
+## Compare two observed weeks offline
+
+Run this example from the repository root with dependencies installed.
+
+```sh
+pnpm exec node --input-type=module <<'JS'
+import { compareWeeklyBurn } from "./workers/watch/src/week-change.ts";
+import { normal, basis } from "./workers/watch/tests/week-change-data.ts";
+
+console.log(compareWeeklyBurn(normal, basis));
+JS
+```
+
+Quota burn rises from 40 to 45 while exposure rises from four to six enrolled person-weeks. At the first week's rate of 10 units per person-week, enrollment accounts for +20. The rate falls to 7.5 at the new exposure, contributing −15. This order assigns the interaction to usage. The two effects sum to +5 before rounding. They describe measured movement without establishing its cause. Growth percentages use unrounded totals and rates. A zero baseline gives `New` when usage starts and `—` when both values are zero.
+
+Supply synthetic `Evidence` and a separately verified basis for one provider over two consecutive completed local weeks. The policy supplies the zone and first weekday. Each day contributes one day of exposure, including idle members. Partial days use their actual elapsed fraction. The basis gives the opening and closing instants, the common unit and every expected account, weekly bucket and limit. Verify stable allowance terms, complete inventory, roster, observations across refills and sealed quarters independently. Samples alone cannot establish those facts or recover consumption hidden between samples.
+
+The comparison accepts equivalent independent accounts with one route and one fixed seven-day quota each. Shorter windows do not add to burn. It requires aligned minute observations through the closing boundary and an earlier observation for a debit at the first refill. A boundary debit needs a verified reset and belongs to the new week. Missing evidence, ambiguous changes or totals that fail to reconcile return `undefined`. A measured zero remains zero. Prices, invoices, metered spend, shared balances and forecasts are outside this calculation. It has no worker function or delivery path.
