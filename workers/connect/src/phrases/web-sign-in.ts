@@ -14,7 +14,7 @@ export const webSignInPhrases = {
   "web-sign-in.why.unknown-site":
     "This site's worker is not running on this machine, so its sign-in is not set up here.",
   "web-sign-in.why.route-unavailable":
-    "The exit node this site goes through is not up yet.",
+    "This site goes out through an exit node, and the server's connection to it isn't up.",
   "web-sign-in.why.browser-unavailable":
     "iii's browser is not answering, so the sign-in page cannot open. Nothing for you to do; this comes back once the browser runs.",
   "web-sign-in.why.no-keeper":
