@@ -98,10 +98,13 @@ interface Route {
   socksProxy?: string;
   httpProxy?: string;
   /**
-   * The status of a route that is not up, shaped from the tailscale worker's real answers: an
-   * exit node it reports offline, or none at all when the route's node has not joined.
+   * The status of a route that is not up, shaped from the tailscale worker's real answers (as
+   * its thread describes them at the deployed pin): a route with nothing started still reports
+   * its first exit node, offline, with `daemon: false`; `daemon` is true only while the route's
+   * own tailscaled runs, and an older worker leaves it out.
    */
-  exitNode?: { name: string; online: boolean; in_use: boolean } | null;
+  exitNode?: { name: string; online: boolean; in_use: boolean };
+  daemon?: boolean;
   downReason?: string;
 }
 
@@ -110,6 +113,13 @@ interface StatusAnswer {
   listening?: { http: boolean | null; socks: boolean };
   proxy: string;
   up: boolean;
+}
+
+interface NotUpAnswer {
+  daemon?: boolean;
+  exit_node?: { name: string; online: boolean; in_use: boolean };
+  reason: string;
+  up: false;
 }
 
 interface VerifyAnswer {
@@ -123,16 +133,17 @@ const tailscale = (route: Route) =>
     implement(egressStatus, () =>
       Effect.sync(() => {
         if (!route.up) {
-          return route.exitNode === undefined
-            ? {
-                reason: route.downReason ?? "its exit node is offline",
-                up: false,
-              }
-            : {
-                exit_node: route.exitNode,
-                reason: route.downReason ?? "its exit node is offline",
-                up: false,
-              };
+          const notUp: NotUpAnswer = {
+            reason: route.downReason ?? "its exit node is offline",
+            up: false,
+          };
+          if (route.exitNode !== undefined) {
+            notUp.exit_node = route.exitNode;
+          }
+          if (route.daemon !== undefined) {
+            notUp.daemon = route.daemon;
+          }
+          return notUp;
         }
         const status: StatusAnswer = {
           proxy: route.socksProxy ?? "socks5h://127.0.0.1:1055",
@@ -346,11 +357,12 @@ for (const [what, route, says] of [
 
 for (const [what, route, routes, takesProxy, state] of [
   [
-    "has not joined (no exit node reported)",
+    "has nothing running (its exit node still listed, offline)",
     {
+      daemon: false,
       downReason:
         "the route's node has not joined and its auth key is not available: nothing is started",
-      exitNode: null,
+      exitNode: { in_use: false, name: "exit-1", online: false },
       http: true,
       proves: true,
       up: false,
@@ -361,8 +373,9 @@ for (const [what, route, routes, takesProxy, state] of [
     "down",
   ],
   [
-    "has its exit node offline",
+    "runs its daemon but its exit node is offline",
     {
+      daemon: true,
       exitNode: { in_use: false, name: "exit-1", online: false },
       http: true,
       proves: true,
@@ -372,6 +385,33 @@ for (const [what, route, routes, takesProxy, state] of [
     { "stand-in": { egress: "home-s2", runs_on: "engine" } },
     true,
     "exit_offline",
+  ],
+  [
+    "runs its daemon with its exit node online but is not up yet",
+    {
+      daemon: true,
+      exitNode: { in_use: false, name: "exit-1", online: true },
+      http: true,
+      proves: true,
+      up: false,
+      verified: 0,
+    },
+    { "stand-in": { egress: "home-s7", runs_on: "engine" } },
+    true,
+    "starting",
+  ],
+  [
+    "is down on an older tailscale worker that does not report its daemon",
+    {
+      exitNode: { in_use: false, name: "exit-1", online: false },
+      http: true,
+      proves: true,
+      up: false,
+      verified: 0,
+    },
+    { "stand-in": { egress: "home-s8", runs_on: "engine" } },
+    true,
+    "down",
   ],
   [
     "is up without its SOCKS gate held yet",

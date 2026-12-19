@@ -86,6 +86,22 @@ const isLoopbackProxy = (proxy: string) => {
   }
 };
 
+/**
+ * Why a route that is not up is not up, from what the status says structurally. A route with
+ * nothing started still reports its exit node, offline, so the route's own daemon is what tells
+ * "not running" (`down`: never set up, or failed to start) from an exit node that is offline. An
+ * older tailscale worker that does not report the daemon gets `down`.
+ */
+const notUpState = (
+  daemon: boolean | null | undefined,
+  exitOnline: boolean | undefined
+): RouteState => {
+  if (daemon !== true) {
+    return "down";
+  }
+  return exitOnline === true ? "starting" : "exit_offline";
+};
+
 const down = (site: Site, route: string, state: RouteState, reason: string) =>
   new RouteUnavailable({
     egress: route,
@@ -154,12 +170,10 @@ const throughRoute = (site: Site, name: string, use?: RouteUse) =>
       )
     );
     if (!status.up) {
-      // Only an exit node reported offline is told apart; anything else not up is `down`,
-      // because the status says why only in words.
       return yield* down(
         site,
         name,
-        status.exit_node?.online === false ? "exit_offline" : "down",
+        notUpState(status.daemon, status.exit_node?.online),
         status.reason ?? "the route is down"
       );
     }
