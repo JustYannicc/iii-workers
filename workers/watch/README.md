@@ -82,3 +82,9 @@ Agents can run a simulation. It has no access to stored readings. Only a schedul
 ## PostgreSQL check
 
 Run `node workers/watch/tests/postgres.ts` from the repository root with `WATCH_TEST_PORT` and `WATCH_TEST_PASSWORD` and the private alias inputs above set for an empty disposable PostgreSQL instance on a random loopback port. The check uses the postgres database and role, creates test tables, exercises concurrent claims, lease loss, private reads and crash recovery, and leaves teardown to the test environment.
+
+## Offline stream replay
+
+The internal `makeCoincidentReplay` stress test starts each sample with the observed stream count on each account. Every projected load, even a fractional copy, holds another stream until the next sample. Models on one account share that count. A new account has its own streams. The next sample replaces stream counts while quota debits carry forward until reset. The ordinary planner continues to use observed occupancy alone.
+
+One balance change for an account and model represents one load. A minute cannot establish actual arrival times or durations. `observedReplay` checks the scenario at recorded enrollment and declines a load that explicitly covers multiple requests. Token or currency amounts alone cannot establish request counts. A stress result alone cannot justify a purchase.

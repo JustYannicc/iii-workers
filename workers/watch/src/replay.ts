@@ -194,11 +194,14 @@ const candidates = (
     reference === undefined ? undefined : accounts.get(reference);
   // Only the selector uses transient per-model positions. Keep aliases for
   // all history, template and window joins and keep generated IDs intact.
-  const inventory = step.routes.map((route) =>
-    route.selectorName === undefined
-      ? route
-      : { ...route, account: route.selectorName + JSON.stringify(route.model) }
-  );
+  const inventory = step.routes.map((route) => ({
+    ...route,
+    slot: JSON.stringify([route.provider, "observed", route.account]),
+    account:
+      route.selectorName === undefined
+        ? route.account
+        : route.selectorName + JSON.stringify(route.model),
+  }));
   if (!template) {
     return inventory;
   }
@@ -206,6 +209,7 @@ const candidates = (
     for (const route of template) {
       inventory.push({
         ...route,
+        slot: JSON.stringify([route.provider, "extra", i]),
         account: JSON.stringify(["extra", i]),
         streams: 0,
         windows: route.windows.map((w) =>
@@ -229,18 +233,27 @@ const minuteSupply = (
   count: number,
   balances: Map<string, Credit>,
   reserve: number,
-  reference: string | undefined
+  reference: string | undefined,
+  coincident: boolean
 ) => {
   const inventory = candidates(step, count, reference);
   const charges = new Map<string, Snapshot["charges"][number]>();
-  const streams = new Map<string, Snapshot["streams"][number]>();
+  // Models can have different selector ranks for the same physical slot.
+  // Start each step from its observed occupancy, once per slot.
+  const occupied = new Map<string, number>();
+  const slots = new Map<string, string>();
   for (const route of inventory) {
-    streams.set(route.account, {
-      provider: route.provider,
-      account: route.account,
-      count: route.streams,
-      retryAt: 0,
-    });
+    const key = coincident ? route.slot : route.account;
+    const prior = occupied.get(key);
+    const named = slots.get(route.account);
+    if (
+      (coincident && prior !== undefined && prior !== route.streams) ||
+      (named !== undefined && named !== key)
+    ) {
+      return;
+    }
+    occupied.set(key, route.streams);
+    slots.set(route.account, key);
     for (const w of route.windows) {
       const balance = balances.get(w.bucket);
       if (!balance || balance.resetAt <= step.at) {
@@ -265,32 +278,39 @@ const minuteSupply = (
   }
   return {
     inventory,
-    snapshot: {
-      streams: [...streams.values()],
-      charges: [...charges.values()],
-    },
+    occupied,
+    slots,
+    charges: [...charges.values()],
   };
 };
 
 const admits = (
   steps: readonly Step[],
-  request: ProjectionReplayRequest,
-  reference: string | undefined
+  request: Pick<ProjectionReplayRequest, "accountCount" | "reserve"> & {
+    readonly headcount: number | null;
+  },
+  reference: string | undefined,
+  coincident: boolean
 ) => {
   const balances = new Map<string, Credit>();
   for (const step of steps) {
-    const { inventory, snapshot } = minuteSupply(
+    const supply = minuteSupply(
       step,
       request.accountCount,
       balances,
       request.reserve,
-      reference
+      reference,
+      coincident
     );
+    if (!supply) {
+      return step.at;
+    }
+    const { inventory, occupied, slots, charges } = supply;
     for (const load of step.work) {
       const matching = inventory.filter((r) => r.model === load.model);
       // Scale both sides by enrollment so every fractional burst can pass
       // through the same integer selector without rounding up every minute.
-      let members = request.headcount;
+      let members = request.headcount ?? step.enrolled;
       // An observed account-minute is a coincident burst. Replay each copy
       // against the balances left by earlier bursts, including this minute.
       if (!Number.isSafeInteger(members) || members > 10_000 * step.enrolled) {
@@ -316,10 +336,22 @@ const admits = (
           estimate,
           maxAgeMs: 120_000,
           now: step.at,
-          snapshot,
+          snapshot: {
+            charges,
+            streams: matching.map(({ provider, account, slot }) => ({
+              provider,
+              account,
+              count: occupied.get(coincident ? slot : account) ?? 0,
+              retryAt: 0,
+            })),
+          },
         });
-        if (!selected) {
+        const slot = selected && slots.get(selected.account);
+        if (!selected || slot === undefined) {
           return step.at;
+        }
+        if (coincident) {
+          occupied.set(slot, (occupied.get(slot) ?? 0) + 1);
         }
         for (const w of selected.windows) {
           const b = balances.get(w.bucket);
@@ -333,6 +365,29 @@ const admits = (
     }
   }
   return null;
+};
+
+// Stress the loads at actual enrollment. A minute cannot establish the
+// arrival times or duration of the underlying turns. An explicit count of
+// several requests in a single load cannot validate them individually.
+export const observedReplay = (
+  readings: readonly Reading[],
+  provider: string,
+  enrollmentAt: (at: number) => number
+) => {
+  const steps = timeline(readings, provider, enrollmentAt);
+  return (
+    steps !== undefined &&
+    !steps.some((step) =>
+      step.work.some((load) => (load.amount.requests ?? 0) > 1)
+    ) &&
+    admits(
+      steps,
+      { accountCount: 0, reserve: 0, headcount: null },
+      undefined,
+      true
+    ) === null
+  );
 };
 
 // Historical demand cannot be assigned to a retired model or to a former
@@ -384,50 +439,59 @@ const currentRoutesCover = (
   return true;
 };
 
-export const makeReplay = (
-  provider: ProjectionProvider,
-  history: readonly Reading[],
-  enrollmentAt: (at: number) => number,
-  reference?: string,
-  latest = history.at(-1)
-): ProjectionReplay | undefined => {
-  const steps = timeline(history, provider.provider, enrollmentAt);
-  const weekly = provider.weeklyCapacityPerAccount;
-  if (
-    !steps ||
-    provider.unknownLimit ||
-    !latest ||
-    !currentRoutesCover(steps, provider.provider, latest)
-  ) {
-    return;
-  }
-  return (request) => {
-    const adding = request.accountCount > provider.paid;
-    if (adding && (reference === undefined || request.sharedCapacity)) {
-      return { feasible: false, weeklyGap: 0, peakGap: 0, bindingAt: null };
+const replayFor =
+  (coincident: boolean) =>
+  (
+    provider: ProjectionProvider,
+    history: readonly Reading[],
+    enrollmentAt: (at: number) => number,
+    reference?: string,
+    latest = history.at(-1)
+  ): ProjectionReplay | undefined => {
+    const steps = timeline(history, provider.provider, enrollmentAt);
+    const weekly = provider.weeklyCapacityPerAccount;
+    if (
+      !steps ||
+      provider.unknownLimit ||
+      !latest ||
+      !currentRoutesCover(steps, provider.provider, latest)
+    ) {
+      return;
     }
-    const usable =
-      (request.sharedCapacity ? 1 : request.accountCount) *
-      (1 - request.reserve);
-    const weeklyGap =
-      weekly === null ? 0 : Math.max(0, request.weeklyDemand - weekly * usable);
-    let peakGap = 0;
-    let bindingAt: number | null = null;
-    for (const peak of request.peaks) {
-      const gap = peak.demand - peak.capacityPerAccount * usable;
-      if (gap > peakGap) {
-        peakGap = gap;
-        bindingAt = peak.at;
+    return (request) => {
+      const adding = request.accountCount > provider.paid;
+      if (adding && (reference === undefined || request.sharedCapacity)) {
+        return { feasible: false, weeklyGap: 0, peakGap: 0, bindingAt: null };
       }
-    }
-    if (weeklyGap === 0 && peakGap === 0) {
-      bindingAt = admits(steps, request, reference);
-    }
-    return {
-      feasible: weeklyGap === 0 && peakGap === 0 && bindingAt === null,
-      weeklyGap,
-      peakGap,
-      bindingAt,
+      const usable =
+        (request.sharedCapacity ? 1 : request.accountCount) *
+        (1 - request.reserve);
+      const weeklyGap =
+        weekly === null
+          ? 0
+          : Math.max(0, request.weeklyDemand - weekly * usable);
+      let peakGap = 0;
+      let bindingAt: number | null = null;
+      for (const peak of request.peaks) {
+        const gap = peak.demand - peak.capacityPerAccount * usable;
+        if (gap > peakGap) {
+          peakGap = gap;
+          bindingAt = peak.at;
+        }
+      }
+      if (weeklyGap === 0 && peakGap === 0) {
+        bindingAt = admits(steps, request, reference, coincident);
+      }
+      return {
+        feasible: weeklyGap === 0 && peakGap === 0 && bindingAt === null,
+        weeklyGap,
+        peakGap,
+        bindingAt,
+      };
     };
   };
-};
+
+// Only the offline stress scenario holds each projected load until the
+// next sample. The existing planner uses observed occupancy alone.
+export const makeReplay = replayFor(false);
+export const makeCoincidentReplay = replayFor(true);
