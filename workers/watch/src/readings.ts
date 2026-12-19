@@ -53,8 +53,33 @@ export const observedInTime = (
   return (
     at <= through &&
     current(route.observedAt) &&
-    route.windows.every((w) => current(w.observedAt))
+    route.windows.every(
+      (w) =>
+        current(w.observedAt) && (w.resetAt === null || w.resetAt > through)
+    )
   );
+};
+
+// Unambiguous ownership is enough to count fresh, usable routes and to
+// detect saturation. Sizing also needs to attribute demand across limits.
+export const consistentOwnership = (routes: readonly RouteReading[]) => {
+  const owners = new Map<string, string | null>();
+  const billing = new Set(routes.map((route) => route.billing));
+  if (billing.size > 1) {
+    return false;
+  }
+  for (const route of routes) {
+    // Bucket identities span models. A private balance belongs to one account.
+    for (const w of route.windows) {
+      const owner = w.shared ? null : route.account;
+      const previous = owners.get(w.bucket);
+      if (previous !== undefined && previous !== owner) {
+        return false;
+      }
+      owners.set(w.bucket, owner);
+    }
+  }
+  return true;
 };
 
 // Only one shared project per metered provider. Even a disconnected slot
@@ -63,8 +88,7 @@ export const observedInTime = (
 // alternative routes do not establish how much demand belongs to each.
 export const consistentScopes = (routes: readonly RouteReading[]) => {
   const scopes = new Map<string, string>();
-  const billing = new Set(routes.map((route) => route.billing));
-  if (billing.size > 1) {
+  if (!consistentOwnership(routes)) {
     return false;
   }
   for (const route of routes) {

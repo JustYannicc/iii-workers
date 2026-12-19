@@ -3,7 +3,11 @@ import type {
   ProjectionProvider,
   ProjectionWeek,
 } from "./projection.ts";
-import { consistentScopes, observedInTime } from "./readings.ts";
+import {
+  consistentOwnership,
+  consistentScopes,
+  observedInTime,
+} from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 const MINUTE_MS = 60_000;
@@ -838,18 +842,21 @@ const latestRoutes = (
     routes.push(route);
     byAccount.set(route.account, routes);
   }
+  const consistent = consistentOwnership([...byAccount.values()].flat());
   return [...byAccount.values()].map((routes) => ({
     account: routes[0]?.account ?? "",
     connected: routes.every((route) => route.connected),
-    healthy: routes.every(
-      (route) =>
-        latest.unavailable !== true &&
-        route.unavailable !== true &&
-        route.connected &&
-        route.healthy &&
-        route.windows.length > 0 &&
-        observedInTime(route, latest.at, now, maxSampleGapMs)
-    ),
+    healthy:
+      consistent &&
+      routes.every(
+        (route) =>
+          latest.unavailable !== true &&
+          route.unavailable !== true &&
+          route.connected &&
+          route.healthy &&
+          route.windows.length > 0 &&
+          observedInTime(route, latest.at, now, maxSampleGapMs)
+      ),
     routes,
   }));
 };
@@ -1341,6 +1348,24 @@ const operationHasBlocked = (
     (operation) => operation.provider === provider && operation.blocked > 0
   );
 
+const inventoryTime = (
+  input: AggregateHistoryOptions,
+  latest: Reading | undefined,
+  weekFrom: number,
+  maxSampleGapMs: number
+) => {
+  // Offline training can end just before the opening refill. Evaluate
+  // that inventory at the close of the last week, keeping the age bound.
+  const closing =
+    input.coincident === true &&
+    input.now === weekFrom &&
+    latest !== undefined &&
+    latest.at < input.now;
+  const asOf = closing ? input.now - 1 : input.now;
+  const gap = closing ? maxSampleGapMs - 1 : maxSampleGapMs;
+  return { asOf, gap };
+};
+
 /**
  * Builds week-level projection inputs from private minute readings, enrollment intervals and
  * sealed operational buckets. Time boundaries follow a supplied local calendar and zone.
@@ -1510,6 +1535,13 @@ export const aggregateHistory = (
     input.now + 1,
     timezone
   );
+  const latest = readings.at(-1);
+  const { asOf, gap } = inventoryTime(
+    input,
+    latest,
+    ranges.current.from,
+    maxSampleGapMs
+  );
   const projectionProviders: ProjectionProvider[] = providers.map(
     (provider) => {
       const facts = factsByProvider.get(provider);
@@ -1517,16 +1549,9 @@ export const aggregateHistory = (
         throw new Error(`No quota facts for provider ${provider}`);
       }
       const terms = termsByProvider.get(provider);
-      const inventory = currentInventory(
-        readings,
-        provider,
-        input.now,
-        maxSampleGapMs
-      );
-      const latest = readings.at(-1);
+      const inventory = currentInventory(readings, provider, asOf, gap);
       const stale =
-        latest === undefined ||
-        !sampleFresh(latest, provider, input.now, maxSampleGapMs);
+        latest === undefined || !sampleFresh(latest, provider, asOf, gap);
       const monthlyUsdPerAccount =
         terms?.priceAsOf !== null &&
         terms?.priceAsOf !== undefined &&

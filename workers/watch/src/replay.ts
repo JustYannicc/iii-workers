@@ -8,7 +8,7 @@ import type {
   ProjectionReplayRequest,
 } from "./projection.ts";
 import { replayPosition } from "./reading-order.ts";
-import { consistentScopes } from "./readings.ts";
+import { consistentScopes, observedInTime } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 type ObservedWindow = WindowReading &
@@ -145,7 +145,13 @@ const timeline = (
         continue;
       }
       const route = forReplay(sample);
-      if (!route) {
+      if (
+        !route ||
+        minute.unavailable === true ||
+        sample.unavailable === true ||
+        !sample.connected ||
+        !observedInTime(sample, minute.at, minute.at, 120_000)
+      ) {
         return;
       }
       routes.push(route);
