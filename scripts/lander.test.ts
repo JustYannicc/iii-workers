@@ -467,6 +467,14 @@ test("only a merge GitHub confirmed says landed; an uncertain one does not start
   assert.match(land, /needs\.finish\.outputs\.landed == 'true'/u);
 });
 
+test("the lander documents when old landing notes can be seen", () => {
+  const instructions = readFileSync("AGENTS.md", "utf-8");
+  assert.match(
+    instructions,
+    /A landing note older than six hours is reported as not retried only when a run that old is read for verdicts; with nothing queued, it is never seen\./u
+  );
+});
+
 test("a train with an unknown prefix, or none known, makes the next run's train one", () => {
   assert.equal(wantsSmallTrain(["passed", "unknown"]), true);
   assert.equal(wantsSmallTrain(["passed", "failed"]), false);

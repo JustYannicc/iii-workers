@@ -9,12 +9,14 @@ import { finishSettled, previousTrain } from "./lander-decision.ts";
 import {
   api,
   apiBatch,
+  apiAsync,
   firstLine,
   lines,
   repo,
   SHA,
   throwIfRateLimited,
 } from "./lander-io.ts";
+import type { RestRequestAccounting } from "./lander-io.ts";
 import type { NotedVerdict } from "./lander-queue.ts";
 import {
   isLandRun,
@@ -112,26 +114,38 @@ export const landingRetrySince = (nowMs = Date.now()): string =>
 
 /** The earlier-run reader's API seam, used to count the calls the queue needs. */
 export interface EarlierRunsIo {
-  readonly api: (args: readonly string[]) => string;
+  readonly api: (
+    args: readonly string[],
+    accounting?: RestRequestAccounting
+  ) => string;
   readonly apiBatch: (
-    requests: readonly (readonly string[])[]
+    requests: readonly (readonly string[])[],
+    accounting?: RestRequestAccounting
   ) => Promise<readonly string[]>;
 }
-const defaultIo: EarlierRunsIo = { api, apiBatch };
+const defaultIo: EarlierRunsIo = {
+  api,
+  apiBatch: async (requests, accounting) =>
+    await apiBatch(requests, apiAsync, undefined, accounting),
+};
 
 /** The completed Land runs created since `since`, newest first, other than this one. */
 const landRuns = (
   runId: string,
   since: string,
+  accounting: RestRequestAccounting,
   io: EarlierRunsIo
 ): (typeof RunSchema.Type)[] =>
   lines(
-    io.api([
-      "--paginate",
-      `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&status=completed&created=%3E%3D${encodeURIComponent(since)}&per_page=100`,
-      "--jq",
-      '.workflow_runs[] | {id, checkSuiteId: .check_suite_id, conclusion, createdAt: .created_at, event, path, runStartedAt: .run_started_at, headBranch: .head_branch, updatedAt: .updated_at, repository: (.repository.full_name // ""), headRepository: (.head_repository.full_name // "")}',
-    ])
+    io.api(
+      [
+        "--paginate",
+        `repos/${repo()}/actions/workflows/land.yml/runs?branch=main&status=completed&created=%3E%3D${encodeURIComponent(since)}&per_page=100`,
+        "--jq",
+        '.workflow_runs[] | {id, checkSuiteId: .check_suite_id, conclusion, createdAt: .created_at, event, path, runStartedAt: .run_started_at, headBranch: .head_branch, updatedAt: .updated_at, repository: (.repository.full_name // ""), headRepository: (.head_repository.full_name // "")}',
+      ],
+      accounting
+    )
   )
     .map((line) => decodeRun(line))
     .filter(
@@ -199,10 +213,12 @@ const failureSuiteIds = (
 const loadCheckRuns = async (
   suiteIds: readonly number[],
   checkRuns: Map<number, RunCheck[]>,
-  io: EarlierRunsIo
+  io: EarlierRunsIo,
+  accounting: RestRequestAccounting
 ): Promise<void> => {
   const responses = await io.apiBatch(
-    suiteIds.map((id) => landChecksRequest(id))
+    suiteIds.map((id) => landChecksRequest(id)),
+    accounting
   );
   for (const [index, id] of suiteIds.entries()) {
     checkRuns.set(id, decodeLandChecks(responses[index] ?? ""));
@@ -212,26 +228,29 @@ const loadCheckRuns = async (
 const checkRunsFor = async (
   id: number,
   checkRuns: Map<number, RunCheck[]>,
-  io: EarlierRunsIo
+  io: EarlierRunsIo,
+  accounting: RestRequestAccounting
 ): Promise<RunCheck[]> => {
   const known = checkRuns.get(id);
   if (known !== undefined) {
     return known;
   }
-  await loadCheckRuns([id], checkRuns, io);
+  await loadCheckRuns([id], checkRuns, io, accounting);
   return checkRuns.get(id) ?? [];
 };
 
 const loadAnnotations = async (
   checks: readonly RunCheck[],
   checkAnnotations: Map<number, (typeof AnnotationSchema.Type)[]>,
-  io: EarlierRunsIo
+  io: EarlierRunsIo,
+  accounting: RestRequestAccounting
 ): Promise<void> => {
   const unread = checks.filter(
     (checkRun) => !checkAnnotations.has(checkRun.id)
   );
   const responses = await io.apiBatch(
-    unread.map((checkRun) => annotationsRequest(checkRun))
+    unread.map((checkRun) => annotationsRequest(checkRun)),
+    accounting
   );
   for (const [index, checkRun] of unread.entries()) {
     checkAnnotations.set(
@@ -244,10 +263,11 @@ const loadAnnotations = async (
 const annotationsFor = async (
   checkRun: RunCheck,
   checkAnnotations: Map<number, (typeof AnnotationSchema.Type)[]>,
-  io: EarlierRunsIo
+  io: EarlierRunsIo,
+  accounting: RestRequestAccounting
 ): Promise<(typeof AnnotationSchema.Type)[]> => {
   if (!checkAnnotations.has(checkRun.id)) {
-    await loadAnnotations([checkRun], checkAnnotations, io);
+    await loadAnnotations([checkRun], checkAnnotations, io, accounting);
   }
   return checkAnnotations.get(checkRun.id) ?? [];
 };
@@ -400,9 +420,16 @@ export const earlierRuns = async (
       readVerdicts && verdictsSince < landingSince
         ? verdictsSince
         : landingSince;
-    const runs = landRuns(runId, readSince, io);
+    const windowTerm = readVerdicts ? "W" : "W6";
+    const checkSuiteTerms: RestRequestAccounting = readVerdicts
+      ? { firstPage: "M", subsequentPages: "S" }
+      : { firstPage: "M6", subsequentPages: "S6" };
+    const annotationTerms: RestRequestAccounting = {
+      firstPage: readVerdicts ? "A" : "A6",
+    };
+    const runs = landRuns(runId, readSince, { firstPage: windowTerm }, io);
     const checkRuns = new Map<number, RunCheck[]>();
-    await loadCheckRuns(failureSuiteIds(runs), checkRuns, io);
+    await loadCheckRuns(failureSuiteIds(runs), checkRuns, io, checkSuiteTerms);
     const checkAnnotations = new Map<
       number,
       (typeof AnnotationSchema.Type)[]
@@ -416,7 +443,8 @@ export const earlierRuns = async (
         landingSince
       ),
       checkAnnotations,
-      io
+      io,
+      annotationTerms
     );
     const { landings, notRetriedLandings, verdicts } = notesFromRuns(
       runs,
@@ -427,11 +455,11 @@ export const earlierRuns = async (
       landingSince
     );
     const checkRunsOf = async (id: number): Promise<RunCheck[]> =>
-      await checkRunsFor(id, checkRuns, io);
+      await checkRunsFor(id, checkRuns, io, { firstPage: "P" });
     const annotationsOf = async (
       checkRun: RunCheck
     ): Promise<(typeof AnnotationSchema.Type)[]> =>
-      await annotationsFor(checkRun, checkAnnotations, io);
+      await annotationsFor(checkRun, checkAnnotations, io, annotationTerms);
     return {
       landings: [...landings.values()],
       notRetriedLandings,

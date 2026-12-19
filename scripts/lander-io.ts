@@ -17,20 +17,80 @@ const REST_ENDPOINT = /^\/?[a-z\d_.-]+(?:\/[a-z\d_.-]+)+(?:\?.*)?$/iu;
 
 export type LanderStep = "pick" | "finish";
 
+const REST_REQUEST_TERMS = [
+  "W",
+  "W6",
+  "M",
+  "M6",
+  "S",
+  "S6",
+  "P",
+  "A",
+  "A6",
+  "N",
+  "K",
+  "C",
+  "U",
+  "V",
+  "L",
+  "L6",
+  "D",
+  "E",
+  "other",
+] as const;
+
+export type RestRequestTerm = (typeof REST_REQUEST_TERMS)[number];
+
+/** How a paginated REST request is split between its first and later pages. */
+export interface RestRequestAccounting {
+  readonly firstPage: RestRequestTerm;
+  readonly subsequentPages?: RestRequestTerm;
+}
+
+const OTHER_REQUEST: RestRequestAccounting = { firstPage: "other" };
+
+const emptyRestRequestCounts = (): Record<RestRequestTerm, number> => ({
+  W: 0,
+  W6: 0,
+  M: 0,
+  M6: 0,
+  S: 0,
+  S6: 0,
+  P: 0,
+  A: 0,
+  A6: 0,
+  N: 0,
+  K: 0,
+  C: 0,
+  U: 0,
+  V: 0,
+  L: 0,
+  L6: 0,
+  D: 0,
+  E: 0,
+  other: 0,
+});
+
 /** Counts one request for each command sent through the lander's IO seam. */
 export interface IoRequestCounts {
   readonly rest: number;
+  readonly restTerms: Readonly<Record<RestRequestTerm, number>>;
+  readonly candidateReads: number;
   readonly graphql: number;
   readonly gitFetch: number;
   readonly gitPush: number;
 }
 
-let ioRequestCounts: IoRequestCounts = {
+const emptyIoRequestCounts = (): IoRequestCounts => ({
   rest: 0,
+  restTerms: emptyRestRequestCounts(),
+  candidateReads: 0,
   graphql: 0,
   gitFetch: 0,
   gitPush: 0,
-};
+});
+
+let ioRequestCounts = emptyIoRequestCounts();
 
 const ghRequestKind = (
   args: readonly string[]
@@ -45,14 +105,28 @@ const ghRequestKind = (
   return undefined;
 };
 
-const countRequest = (command: string, args: readonly string[]): void => {
+const countRequest = (
+  command: string,
+  args: readonly string[],
+  restTerm: RestRequestTerm
+): void => {
   if (command === "gh") {
     const kind = ghRequestKind(args);
     if (kind !== undefined) {
-      ioRequestCounts = {
-        ...ioRequestCounts,
-        [kind]: ioRequestCounts[kind] + 1,
-      };
+      ioRequestCounts =
+        kind === "rest"
+          ? {
+              ...ioRequestCounts,
+              rest: ioRequestCounts.rest + 1,
+              restTerms: {
+                ...ioRequestCounts.restTerms,
+                [restTerm]: ioRequestCounts.restTerms[restTerm] + 1,
+              },
+            }
+          : {
+              ...ioRequestCounts,
+              graphql: ioRequestCounts.graphql + 1,
+            };
     }
     return;
   }
@@ -126,17 +200,39 @@ export const measurePhaseAsync = async <Value>(
 
 export const reportRequestCounts = (step: LanderStep): void => {
   const { gitFetch, gitPush, graphql, rest } = ioRequestCounts;
+  const terms =
+    step === "pick"
+      ? ` ${REST_REQUEST_TERMS.flatMap((term) =>
+          term === "N"
+            ? [
+                `N=${ioRequestCounts.candidateReads}`,
+                `2N=${ioRequestCounts.restTerms.N}`,
+              ]
+            : [`${term}=${ioRequestCounts.restTerms[term]}`]
+        ).join(" ")}`
+      : "";
   diagnosticLine(
-    `lander requests step=${step} rest_calls=${rest} graphql_calls=${graphql} git_fetch=${gitFetch} git_push=${gitPush}`
+    `lander requests step=${step} rest_calls=${rest} graphql_calls=${graphql} git_fetch=${gitFetch} git_push=${gitPush}${terms}`
   );
 };
 
+/** One confirmed candidate whose current PR state and check/status pages are being re-read. */
+export const recordCandidateRead = (): void => {
+  ioRequestCounts = {
+    ...ioRequestCounts,
+    candidateReads: ioRequestCounts.candidateReads + 1,
+  };
+};
+
 /** Read-only snapshot for tests. */
-export const requestCounts = (): IoRequestCounts => ({ ...ioRequestCounts });
+export const requestCounts = (): IoRequestCounts => ({
+  ...ioRequestCounts,
+  restTerms: { ...ioRequestCounts.restTerms },
+});
 
 /** Clear counters only between isolated tests. */
 export const resetRequestCountsForTests = (): void => {
-  ioRequestCounts = { rest: 0, graphql: 0, gitFetch: 0, gitPush: 0 };
+  ioRequestCounts = emptyIoRequestCounts();
 };
 
 export class RateLimitPauseError extends Error {
@@ -236,9 +332,10 @@ export const throwIfRateLimited = (): void => {
 const execute = (
   command: string,
   args: readonly string[],
-  cwd?: string
+  cwd?: string,
+  restTerm: RestRequestTerm = "other"
 ): string => {
-  countRequest(command, args);
+  countRequest(command, args, restTerm);
   try {
     return execFileSync(command, args, {
       cwd,
@@ -260,9 +357,10 @@ const execute = (
 const executeAsync = async (
   command: string,
   args: readonly string[],
-  cwd?: string
+  cwd?: string,
+  restTerm: RestRequestTerm = "other"
 ): Promise<string> => {
-  countRequest(command, args);
+  countRequest(command, args, restTerm);
   const timeoutMs = command === "git" ? GIT_TIMEOUT_MS : GH_TIMEOUT_MS;
   const child = spawn(command, [...args], {
     cwd,
@@ -323,30 +421,33 @@ const executeAsync = async (
 export const run = (
   command: string,
   args: readonly string[],
-  cwd?: string
+  cwd?: string,
+  restTerm: RestRequestTerm = "other"
 ): string => {
   if (command === "gh" && rateLimitPause !== undefined) {
     throw rateLimitPause;
   }
-  return execute(command, args, cwd);
+  return execute(command, args, cwd, restTerm);
 };
 
 /** Used only to confirm a merge that may have completed before a rate limit response. */
 export const runAfterRateLimit = (
   command: string,
   args: readonly string[],
-  cwd?: string
-): string => execute(command, args, cwd);
+  cwd?: string,
+  restTerm: RestRequestTerm = "other"
+): string => execute(command, args, cwd, restTerm);
 
 const runAsync = async (
   command: string,
   args: readonly string[],
-  cwd?: string
+  cwd?: string,
+  restTerm: RestRequestTerm = "other"
 ): Promise<string> => {
   if (command === "gh" && rateLimitPause !== undefined) {
     throw rateLimitPause;
   }
-  return await executeAsync(command, args, cwd);
+  return await executeAsync(command, args, cwd, restTerm);
 };
 
 interface IncludedResponse {
@@ -534,26 +635,52 @@ export const paginatedArgs = (
   return paginated;
 };
 
-const apiPage = (args: readonly string[], page: number): IncludedResponse =>
+const restTermForPage = (
+  accounting: RestRequestAccounting,
+  page: number
+): RestRequestTerm =>
+  page === 1
+    ? accounting.firstPage
+    : (accounting.subsequentPages ?? accounting.firstPage);
+
+const apiPage = (
+  args: readonly string[],
+  page: number,
+  accounting: RestRequestAccounting
+): IncludedResponse =>
   apiIncludedResponse(
     args,
-    run("gh", ["api", "--include", ...paginatedArgs(args, page)])
+    run(
+      "gh",
+      ["api", "--include", ...paginatedArgs(args, page)],
+      undefined,
+      restTermForPage(accounting, page)
+    )
   );
 
 const apiPageAsync = async (
   args: readonly string[],
-  page: number
+  page: number,
+  accounting: RestRequestAccounting
 ): Promise<IncludedResponse> =>
   apiIncludedResponse(
     args,
-    await runAsync("gh", ["api", "--include", ...paginatedArgs(args, page)])
+    await runAsync(
+      "gh",
+      ["api", "--include", ...paginatedArgs(args, page)],
+      undefined,
+      restTermForPage(accounting, page)
+    )
   );
 
-const apiPaginated = (args: readonly string[]): string => {
+const apiPaginated = (
+  args: readonly string[],
+  accounting: RestRequestAccounting
+): string => {
   const pages: string[] = [];
   let page = 1;
   while (true) {
-    const response = apiPage(args, page);
+    const response = apiPage(args, page, accounting);
     if (response.body !== "") {
       pages.push(response.body);
     }
@@ -564,9 +691,12 @@ const apiPaginated = (args: readonly string[]): string => {
   }
 };
 
-const apiPaginatedAsync = async (args: readonly string[]): Promise<string> => {
+const apiPaginatedAsync = async (
+  args: readonly string[],
+  accounting: RestRequestAccounting
+): Promise<string> => {
   const read = async (page: number, output: string): Promise<string> => {
-    const response = await apiPageAsync(args, page);
+    const response = await apiPageAsync(args, page, accounting);
     let combined = output;
     if (response.body !== "") {
       combined = output === "" ? response.body : `${output}\n${response.body}`;
@@ -576,21 +706,47 @@ const apiPaginatedAsync = async (args: readonly string[]): Promise<string> => {
   return await read(1, "");
 };
 
-export const api = (args: readonly string[]): string =>
+export const api = (
+  args: readonly string[],
+  accounting: RestRequestAccounting = OTHER_REQUEST
+): string =>
   args.includes("--paginate")
-    ? apiPaginated(args)
-    : apiResponse(args, run("gh", ["api", "--include", ...args]));
+    ? apiPaginated(args, accounting)
+    : apiResponse(
+        args,
+        run(
+          "gh",
+          ["api", "--include", ...args],
+          undefined,
+          accounting.firstPage
+        )
+      );
 
-export const apiAsync = async (args: readonly string[]): Promise<string> =>
+export const apiAsync = async (
+  args: readonly string[],
+  accounting: RestRequestAccounting = OTHER_REQUEST
+): Promise<string> =>
   args.includes("--paginate")
-    ? await apiPaginatedAsync(args)
-    : apiResponse(args, await runAsync("gh", ["api", "--include", ...args]));
+    ? await apiPaginatedAsync(args, accounting)
+    : apiResponse(
+        args,
+        await runAsync(
+          "gh",
+          ["api", "--include", ...args],
+          undefined,
+          accounting.firstPage
+        )
+      );
 
 /** Bounded parallel reads for the earlier-run history; no write uses this path. */
 export const apiBatch = async (
   requests: readonly (readonly string[])[],
-  request: (args: readonly string[]) => Promise<string> = apiAsync,
-  concurrency = API_BATCH_CONCURRENCY
+  request: (
+    args: readonly string[],
+    accounting?: RestRequestAccounting
+  ) => Promise<string> = apiAsync,
+  concurrency = API_BATCH_CONCURRENCY,
+  accounting: RestRequestAccounting = OTHER_REQUEST
 ): Promise<string[]> => {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
     throw new Error("API batch concurrency must be a positive integer");
@@ -613,7 +769,7 @@ export const apiBatch = async (
       return;
     }
     try {
-      results[index] = await request(args);
+      results[index] = await request(args, accounting);
     } catch (error) {
       if (!failed) {
         failed = true;
@@ -638,10 +794,18 @@ export const apiBatch = async (
 };
 
 /** Makes one recovery request after a rate limit, such as CI for an uncertain merge. */
-export const apiAfterRateLimit = (args: readonly string[]): string =>
+export const apiAfterRateLimit = (
+  args: readonly string[],
+  accounting: RestRequestAccounting = OTHER_REQUEST
+): string =>
   apiResponseAfterRateLimit(
     args,
-    runAfterRateLimit("gh", ["api", "--include", ...args])
+    runAfterRateLimit(
+      "gh",
+      ["api", "--include", ...args],
+      undefined,
+      accounting.firstPage
+    )
   );
 
 /** The primary budget's reset, read after a rate-limited call when its response had no header. */
@@ -654,13 +818,18 @@ export const rateLimitResetAt = (
   }
   try {
     const response = includedResponse(
-      runAfterRateLimit("gh", [
-        "api",
-        "--include",
-        "rate_limit",
-        "--jq",
-        "[.resources.core, .resources.graphql] | map(select(.remaining == 0)) | first | .reset",
-      ])
+      runAfterRateLimit(
+        "gh",
+        [
+          "api",
+          "--include",
+          "rate_limit",
+          "--jq",
+          "[.resources.core, .resources.graphql] | map(select(.remaining == 0)) | first | .reset",
+        ],
+        undefined,
+        "E"
+      )
     );
     const reset = Number(response.body);
     return Number.isFinite(reset) && reset > 0 ? reset : response.resetAt;
@@ -670,9 +839,12 @@ export const rateLimitResetAt = (
 };
 
 /** A best-effort API write that still stops on exhausted rate-limit responses. */
-export const attemptApi = (args: readonly string[]): boolean => {
+export const attemptApi = (
+  args: readonly string[],
+  accounting: RestRequestAccounting = OTHER_REQUEST
+): boolean => {
   try {
-    api(args);
+    api(args, accounting);
     return true;
   } catch {
     throwIfRateLimited();

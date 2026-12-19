@@ -24,6 +24,7 @@ import {
   RateLimitPauseError,
   reportRequestCounts,
   requestCounts,
+  recordCandidateRead,
   resetRequestCountsForTests,
   resetRateLimitPauseForTests,
   run,
@@ -158,13 +159,39 @@ test("request counts and timings come from the IO seam and reach the step summar
     ]);
     assert.equal(batchedPages, '{"page":1}\n{"page":2}');
     assert.deepEqual(batchedRequests, ['{"page":1}', '{"page":1}']);
+    recordCandidateRead();
+    api(["repos/owner/repo/commits/head/check-runs?filter=all&per_page=100"], {
+      firstPage: "N",
+    });
     git(["fetch", "origin", "main"]);
     git(["push", "origin", "main"]);
     measurePhase("pick", "probe", () => {});
     reportRequestCounts("pick");
 
     assert.deepEqual(requestCounts(), {
-      rest: 8,
+      rest: 9,
+      restTerms: {
+        W: 0,
+        W6: 0,
+        M: 0,
+        M6: 0,
+        S: 0,
+        S6: 0,
+        P: 0,
+        A: 0,
+        A6: 0,
+        N: 1,
+        K: 0,
+        C: 0,
+        U: 0,
+        V: 0,
+        L: 0,
+        L6: 0,
+        D: 0,
+        E: 0,
+        other: 8,
+      },
+      candidateReads: 1,
       graphql: 3,
       gitFetch: 1,
       gitPush: 1,
@@ -173,8 +200,9 @@ test("request counts and timings come from the IO seam and reach the step summar
     assert.match(reported, /lander phase=pick\.probe duration_ms=\d+/u);
     assert.match(
       reported,
-      /lander requests step=pick rest_calls=8 graphql_calls=3 git_fetch=1 git_push=1/u
+      /lander requests step=pick rest_calls=9 graphql_calls=3 git_fetch=1 git_push=1/u
     );
+    assert.match(reported, /N=1 2N=1/u);
     assert.doesNotMatch(reported, /GH_TOKEN|#\d+/u);
   } finally {
     process.env.PATH = previousPath;
