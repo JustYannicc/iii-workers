@@ -1,0 +1,341 @@
+import assert from "node:assert/strict";
+
+import { Effect } from "effect";
+import type { Route } from "pool-routing";
+import { test } from "vitest";
+
+import type { Capability } from "../src/proxy/client.ts";
+import type { TeamConfig } from "../src/team/config.ts";
+import { expectedQuota } from "../src/team/quota-expectations.ts";
+import { completeInventory } from "../src/team/quota-sampling.ts";
+import type { sampleQuota } from "../src/team/quota-sampling.ts";
+import { meter } from "./routing-meter.ts";
+
+const now = 1_800_000_001_000;
+const scope = { pool: "example", generation: 2, revision: 1 };
+const slot = {
+  account: "first",
+  provider: "codex",
+  service: false,
+  inactive: false,
+};
+const host = {
+  ...scope,
+  now,
+  exclusions: [{ provider: "codex", model: "two" }],
+  maxAgeMs: 500,
+  slots: [slot] satisfies TeamConfig["slots"],
+};
+const model = { model: "one", restricted: false };
+const disabled = { model: "two", restricted: false };
+const restricted = { model: "three", restricted: true };
+const account = {
+  ...slot,
+  bucket: "quota",
+  shared: false,
+  models: [model, disabled, restricted],
+};
+const evidence = {
+  ...scope,
+  observedAt: now - 10,
+  validUntil: now + 1000,
+  accounts: [account],
+};
+const route: Route = {
+  account: "first",
+  provider: "codex",
+  model: "one",
+  aliases: ["other"],
+  restriction: null,
+  billing: "quota",
+  connected: true,
+  healthy: true,
+  observedAt: now,
+  maxStreams: 2,
+  windows: ["quota-primary", "quota-secondary"].map((bucket) => ({
+    bucket,
+    kind: "quota",
+    unit: "basis_points",
+    limit: 10_000,
+    remaining: 0,
+    periodMs: 60_000,
+    observedAt: now,
+    resetAt: now + 60_000,
+    shared: false,
+  })),
+};
+const blocked = { ...route, model: "two" };
+const hidden = {
+  ...route,
+  model: "three",
+  restriction: {
+    organization: "org",
+    workspace: "ws",
+    project: "project",
+    product: "product",
+    group: "group",
+    expiresAt: now + 1000,
+  },
+};
+const routes = [route, blocked, hidden];
+const capability: Capability = {
+  account: "first",
+  provider: "codex",
+  status: "connected",
+  method: "loopback",
+};
+
+test("the sampler checks a complete canonical inventory, independent of both reads", () => {
+  const expected: Parameters<typeof sampleQuota>[1]["expected"] = Effect.sync(
+    () => expectedQuota(host, evidence)
+  );
+  const slots = Effect.runSync(expected);
+  assert.ok(slots);
+  assert.deepEqual(
+    slots[0]?.models.map((m) => [m.model, m.billing, m.eligible]),
+    [
+      ["one", "quota", true],
+      ["two", "quota", false],
+      ["three", "quota", false],
+    ]
+  );
+  assert.ok(completeInventory(slots, routes, [capability], [route]));
+  assert.ok(!completeInventory(slots, [route], [capability], [route]));
+  assert.ok(!completeInventory(slots, routes, [capability], [route, blocked]));
+  const partial = { ...route, windows: route.windows.slice(0, 1) };
+  assert.ok(
+    !completeInventory(
+      slots,
+      [partial, blocked, hidden],
+      [capability],
+      [partial]
+    )
+  );
+  assert.ok(!completeInventory(slots, routes, [], [route]));
+});
+
+test("reject stale, future, unbound and changed policy evidence", () => {
+  for (const change of [
+    { pool: "other" },
+    { generation: 1 },
+    { revision: 0 },
+    { observedAt: now + 1 },
+    { observedAt: now - 501 },
+    { validUntil: now },
+    { validUntil: null },
+    { exclusions: null },
+    { exclusions: [] },
+  ]) {
+    assert.equal(expectedQuota(host, { ...evidence, ...change }), undefined);
+  }
+  assert.equal(
+    expectedQuota({ ...host, now: now + 1000 }, evidence),
+    undefined
+  );
+  assert.equal(expectedQuota({ ...host, revision: 2 }, evidence), undefined);
+  assert.equal(expectedQuota({ ...host, maxAgeMs: 0 }, evidence), undefined);
+  const updated = expectedQuota(
+    { ...host, revision: 2, exclusions: [] },
+    { ...evidence, revision: 2 }
+  );
+  assert.ok(updated);
+  assert.ok(completeInventory(updated, routes, [capability], [route, blocked]));
+  assert.ok(!completeInventory(updated, routes, [capability], [route]));
+});
+
+test("omissions, duplicate labels, sparse lists and unknown exclusions cannot become evidence", () => {
+  const sparse = [model];
+  sparse.length = 2;
+  const missing = [...host.exclusions];
+  missing.length = 3;
+  for (const exclusions of [
+    [],
+    [{ provider: "codex", model: "other" }],
+    [...host.exclusions, ...host.exclusions],
+    [{ provider: "claude", model: "two" }],
+    missing,
+  ]) {
+    assert.equal(expectedQuota({ ...host, exclusions }, evidence), undefined);
+  }
+  for (const change of [
+    { accounts: [] },
+    { accounts: [account, account] },
+    { accounts: [{ ...account, provider: "meta" }] },
+    { accounts: [{ ...account, models: [model, model] }] },
+    { accounts: [{ ...account, models: sparse }] },
+    { accounts: [{ ...account, models: [{ model: "one" }, disabled] }] },
+    {
+      accounts: [
+        { ...account, models: [{ ...model, restricted: true }, disabled] },
+      ],
+    },
+    {
+      accounts: [
+        { ...account, models: [{ ...model, aliases: ["two"] }, disabled] },
+      ],
+    },
+    { accounts: [{ ...account, bucket: "" }] },
+    { accounts: [{ ...account, service: true }] },
+    { accounts: [slot] },
+  ]) {
+    assert.equal(expectedQuota(host, { ...evidence, ...change }), undefined);
+  }
+  assert.equal(
+    expectedQuota({ ...host, slots: [slot, slot] }, evidence),
+    undefined
+  );
+  assert.equal(
+    expectedQuota(
+      { ...host, slots: [slot, { ...slot, account: "missing" }] },
+      evidence
+    ),
+    undefined
+  );
+  assert.equal(expectedQuota(host, undefined), undefined);
+});
+
+test("Claude requires independent membership even when both mandatory windows are present", () => {
+  const claude = { ...slot, provider: "claude", account: "second" };
+  const declaration = { ...account, ...claude, models: [disabled] };
+  const current = { ...host, slots: [slot, claude] };
+  const from = (windows?: readonly string[]) =>
+    expectedQuota(current, {
+      ...evidence,
+      accounts: [
+        account,
+        windows === undefined
+          ? declaration
+          : { ...declaration, claudeWindows: windows },
+      ],
+    });
+  for (const missing of [
+    undefined,
+    [],
+    ["five_hour"],
+    ["seven_day"],
+    ["five_hour", "seven_day", "other"],
+    ["five_hour", "seven_day", "seven_day"],
+  ]) {
+    assert.equal(from(missing), undefined);
+  }
+  const slots = from(["five_hour", "seven_day", "seven_day_sonnet"]);
+  assert.ok(slots);
+  const second = {
+    ...route,
+    ...claude,
+    model: "two",
+    windows: route.windows.map((w, i) => ({
+      ...w,
+      bucket: i === 0 ? "quota-five_hour" : "quota-seven_day",
+    })),
+  };
+  const caps = [
+    capability,
+    { ...capability, provider: claude.provider, account: claude.account },
+  ];
+  assert.ok(
+    !completeInventory(slots, [...routes, second], caps, [route, second])
+  );
+  const [base] = second.windows;
+  assert.ok(base);
+  const full = {
+    ...second,
+    windows: [...second.windows, { ...base, bucket: "quota-seven_day_sonnet" }],
+  };
+  assert.ok(completeInventory(slots, [...routes, full], caps, [route, full]));
+});
+
+test("metered slots retain both sets of limits and inactive models stay out", () => {
+  const service = {
+    account: "paid",
+    provider: "gemini-api",
+    service: true,
+    inactive: false,
+  };
+  const retired = { ...service, account: "retired", inactive: true };
+  const paid = {
+    ...service,
+    shared: true,
+    bucket: "project",
+    models: [{ ...model, model: "gemini-3.6-flash" }],
+  };
+  const current = { ...host, slots: [service, retired] };
+  const inactiveAccount = { ...paid, ...retired };
+  const declared = {
+    ...evidence,
+    accounts: [paid, inactiveAccount],
+    revision: 0,
+  };
+  const read = (overrides = {}) =>
+    expectedQuota(
+      { ...current, revision: 0, exclusions: [] },
+      {
+        ...declared,
+        accounts: [{ ...paid, ...overrides }, inactiveAccount],
+      }
+    );
+  const slots = read();
+  assert.ok(slots);
+  assert.equal(slots[0]?.models[0]?.buckets.length, 8);
+  assert.equal(slots[1]?.models[0]?.eligible, false);
+  const active = meter(
+    { ...route, model: "gemini-3.6-flash", provider: service.provider },
+    service.account,
+    now
+  );
+  const inactive = {
+    ...meter(active, retired.account, now),
+    inactive: true,
+    connected: false,
+    healthy: false,
+  };
+  const caps: Capability[] = [
+    { ...service, method: "service", status: "connected" },
+    { ...retired, method: "unavailable", status: "inactive" },
+  ];
+  assert.ok(completeInventory(slots, [active, inactive], caps, [active]));
+  const partial = { ...active, windows: active.windows.slice(1) };
+  assert.ok(!completeInventory(slots, [partial, inactive], caps, [partial]));
+  assert.equal(read({ shared: false }), undefined);
+  assert.equal(read({ models: [model] }), undefined);
+  assert.equal(read({ bucket: "elsewhere" }), undefined);
+});
+
+test("shared account declarations agree on the full window set", () => {
+  const peer = { ...slot, account: "peer" };
+  const current = { ...host, slots: [slot, peer] };
+  const two = { ...account, ...peer };
+  assert.equal(
+    expectedQuota(current, { ...evidence, accounts: [account, two] }),
+    undefined
+  );
+  assert.ok(
+    expectedQuota(current, {
+      ...evidence,
+      accounts: [
+        { ...account, shared: true },
+        { ...two, shared: true },
+      ],
+    })
+  );
+  const claude = { ...slot, provider: "claude" };
+  const other = { ...peer, provider: "claude" };
+  const same = {
+    ...account,
+    ...claude,
+    shared: true,
+    claudeWindows: ["five_hour", "seven_day"],
+  };
+  const bound = {
+    ...host,
+    slots: [claude, other],
+    exclusions: [{ provider: "claude", model: "two" }],
+  };
+  const from = (claudeWindows: string[]) =>
+    expectedQuota(bound, {
+      ...evidence,
+      accounts: [same, { ...same, ...other, claudeWindows }],
+    });
+  assert.ok(from(["seven_day", "five_hour"]));
+  assert.equal(from(["seven_day", "five_hour", "seven_day_opus"]), undefined);
+});

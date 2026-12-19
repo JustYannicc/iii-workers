@@ -436,3 +436,69 @@ test("an unverified account cannot disappear behind a healthy sibling", async ()
     )
   );
 });
+
+test("quota evidence is checked against the stored timestamp before the single insert", async ({
+  onTestFinished,
+}) => {
+  const db = databaseInMemory();
+  onTestFinished(() => {
+    db.main.close();
+  });
+  const live = sqlClient().pipe(
+    Layer.provide(
+      db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+    )
+  );
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* captureAtBoundary() {
+        yield* initialize;
+        const clock = yield* TestClock.make();
+        const timed = Effect.provideService(Clock.Clock, clock);
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE writes (at_ms BIGINT)`;
+        yield* sql`CREATE TRIGGER count_read BEFORE INSERT ON watch_readings BEGIN INSERT INTO writes VALUES (NEW.at_ms); END`;
+        const observed: number[] = [];
+        const valid = (at: number) => {
+          observed.push(at);
+          return at < from;
+        };
+        const slot = { account: "one", provider, status: "connected" };
+        const route: Route = {
+          ...slot,
+          model: "base",
+          billing: "quota",
+          restriction: null,
+          aliases: [],
+          connected: true,
+          healthy: true,
+          observedAt: from - 1,
+          maxStreams: 1,
+          windows: [],
+        };
+        for (const [at, cadence] of [
+          [from - 1, "regular"],
+          [from, "regular"],
+          [from + 1, "extra"],
+        ] as const) {
+          yield* clock.setTime(at);
+          yield* capture(
+            [route],
+            { charges: [], streams: [] },
+            [slot],
+            cadence,
+            valid
+          ).pipe(timed);
+        }
+        assert.deepEqual(observed, [from - 1, from, from + 1]);
+        assert.equal((yield* sql`SELECT 1 FROM writes`).length, 3);
+        const [fresh, ...expired] = yield* readings(from - 1, from + 1);
+        assert.equal(fresh?.routes.length, 1);
+        assert.deepEqual(expired, [
+          { at: from, regular: true, unavailable: true, routes: [] },
+          { at: from + 1, regular: false, unavailable: true, routes: [] },
+        ]);
+      })
+    ).pipe(Effect.provide(live))
+  );
+});

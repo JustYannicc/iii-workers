@@ -1,0 +1,213 @@
+import { Schema } from "effect";
+
+import type { State } from "../routing/store.ts";
+import type { TeamConfig } from "./config.ts";
+import type { ExpectedQuotaSlot } from "./quota-sampling.ts";
+
+const positive = Schema.Int.check(Schema.isGreaterThan(0));
+const slug = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,47}$/u));
+const Provider = Schema.Literals(["codex", "claude", "gemini-api"]);
+const Model = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u)
+);
+const slot = {
+  account: slug,
+  provider: Provider,
+  service: Schema.Boolean,
+  inactive: Schema.Boolean,
+};
+const scope = {
+  pool: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._-]{1,128}$/u)),
+  generation: positive,
+  revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+};
+const Host = Schema.Struct({
+  ...scope,
+  exclusions: Schema.Array(Schema.Struct({ provider: Provider, model: Model })),
+  now: positive,
+  maxAgeMs: positive,
+  slots: Schema.NonEmptyArray(Schema.Struct(slot)),
+});
+const ClaudeWindow = Schema.Literals([
+  "five_hour",
+  "seven_day",
+  "seven_day_opus",
+  "seven_day_sonnet",
+  "seven_day_oauth_apps",
+  "seven_day_cowork",
+]);
+const Account = Schema.Struct({
+  ...slot,
+  bucket: slug,
+  shared: Schema.Boolean,
+  models: Schema.NonEmptyArray(
+    Schema.Struct({ model: Model, restricted: Schema.Boolean })
+  ),
+  // Exact independent set, including optional windows. Never guess the
+  // set from a balance, even if both mandatory windows are present.
+  claudeWindows: Schema.optionalKey(
+    Schema.NonEmptyArray(ClaudeWindow).check(Schema.isUnique())
+  ),
+});
+const Evidence = Schema.Struct({
+  ...scope,
+  observedAt: positive,
+  validUntil: positive,
+  accounts: Schema.NonEmptyArray(Account),
+});
+const decode = Schema.decodeUnknownOption(
+  Schema.Struct({ host: Host, evidence: Evidence }),
+  {
+    onExcessProperty: "error",
+  }
+);
+
+const windows = (entry: typeof Account.Type) => {
+  const { bucket, account, service, inactive, claudeWindows } = entry;
+  if (service !== (entry.provider === "gemini-api") || (inactive && !service)) {
+    return;
+  }
+  if (entry.provider === "claude") {
+    if (
+      claudeWindows === undefined ||
+      !claudeWindows.includes("five_hour") ||
+      !claudeWindows.includes("seven_day")
+    ) {
+      return;
+    }
+    return claudeWindows.toSorted().map((name) => `${bucket}-${name}`);
+  }
+  if (claudeWindows !== undefined) {
+    return;
+  }
+  if (!service) {
+    return [`${bucket}-primary`, `${bucket}-secondary`];
+  }
+  if (
+    !entry.shared ||
+    entry.models.length !== 1 ||
+    entry.models[0].model !== "gemini-3.6-flash"
+  ) {
+    return;
+  }
+  return ["project", `account:${account}`].flatMap((prefix) =>
+    ["rpm", "tpm", "rpd", "usd"].map((name) => `${prefix}:${name}`)
+  );
+};
+
+const target = (entry: { provider: string; model: string }) =>
+  `${entry.provider}:${entry.model}`;
+
+// Each policy transition adds or removes exactly one provider/model pair.
+const validExclusions = (
+  excluded: ReadonlySet<string>,
+  host: typeof Host.Type
+) =>
+  excluded.size === host.exclusions.length &&
+  excluded.size <= host.revision &&
+  (host.revision - excluded.size) % 2 === 0;
+
+const method = (entry: typeof Account.Type) => {
+  if (entry.inactive) {
+    return "inactive";
+  }
+  return entry.service ? "service" : "loopback";
+};
+
+const project = (
+  host: typeof Host.Type,
+  evidence: typeof Evidence.Type
+): readonly ExpectedQuotaSlot[] | undefined => {
+  const pending = new Map(host.slots.map((s) => [s.account, s]));
+  const excluded = new Set(host.exclusions.map(target));
+  if (pending.size !== host.slots.length || !validExclusions(excluded, host)) {
+    return;
+  }
+  const known = new Set<string>();
+  const groups = new Map<string, string>();
+  const projects = new Set<string>();
+  const result: ExpectedQuotaSlot[] = [];
+  for (const entry of evidence.accounts) {
+    const { provider, account, inactive, service, bucket, shared } = entry;
+    const expected = pending.get(account);
+    const buckets = windows(entry);
+    if (
+      !expected ||
+      !buckets ||
+      expected.provider !== provider ||
+      expected.inactive !== inactive ||
+      expected.service !== service ||
+      new Set(entry.models.map((m) => m.model)).size !== entry.models.length
+    ) {
+      return;
+    }
+    pending.delete(account);
+    if (service) {
+      projects.add(bucket);
+    } else {
+      const key = `${provider}:${bucket}`;
+      const previous = groups.get(key);
+      const membership = shared ? JSON.stringify(buckets) : "";
+      if (previous !== undefined && (!shared || previous !== membership)) {
+        return;
+      }
+      groups.set(key, membership);
+    }
+    result.push({
+      provider,
+      account,
+      method: method(entry),
+      models: entry.models.map(({ model, restricted }) => {
+        const id = target({ provider, model });
+        known.add(id);
+        return {
+          model,
+          billing: service ? "metered" : "quota",
+          eligible: !inactive && !restricted && !excluded.has(id),
+          buckets,
+        };
+      }),
+    });
+  }
+  if (
+    pending.size ||
+    projects.size > 1 ||
+    [...excluded].some((id) => !known.has(id)) ||
+    !result.some((s) => s.models.some((m) => m.eligible))
+  ) {
+    return;
+  }
+  return result;
+};
+
+type Current = Pick<TeamConfig, "pool" | "maxAgeMs" | "slots"> &
+  Pick<State, "generation" | "revision" | "exclusions"> & {
+    readonly now: number;
+  };
+
+// Accept only a complete projection of the pinned account declaration,
+// independently verified window membership and the full exclusion policy.
+// Supply the generation, revision and exclusions together from the checked
+// store. Recheck the same evidence with current state and time inside the
+// sampling transaction. This function performs no I/O.
+export const expectedQuota = (
+  current: Current,
+  input: Schema.Json | undefined
+): readonly ExpectedQuotaSlot[] | undefined => {
+  const parsed = decode({ host: current, evidence: input });
+  if (parsed._tag === "None") {
+    return;
+  }
+  const { host, evidence } = parsed.value;
+  if (
+    host.pool !== evidence.pool ||
+    host.generation !== evidence.generation ||
+    host.revision !== evidence.revision ||
+    evidence.observedAt > host.now ||
+    host.now - evidence.observedAt > host.maxAgeMs ||
+    host.now >= evidence.validUntil
+  ) {
+    return;
+  }
+  return project(host, evidence);
+};

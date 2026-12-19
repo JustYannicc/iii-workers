@@ -66,6 +66,17 @@ type Cadence = "regular" | "extra";
 const timing = (cadence: Cadence | undefined) =>
   cadence === undefined ? {} : { regular: cadence === "regular" };
 
+const insertUnavailable = (names: Aliases, at: number, cadence?: Cadence) =>
+  Effect.gen(function* emptyReading() {
+    const payload = yield* serialize({
+      at,
+      ...timing(cadence),
+      unavailable: true,
+      routes: [],
+    });
+    yield* insert(names, at, payload, []);
+  });
+
 // A failed inventory read has no balances, account labels or driver details.
 // A failed write is never retried as a failed read.
 export const captureUnavailable = (token: Generation, cadence?: Cadence) =>
@@ -74,13 +85,7 @@ export const captureUnavailable = (token: Generation, cadence?: Cadence) =>
     Effect.gen(function* recordFailure() {
       const names = yield* aliases;
       const at = yield* Clock.currentTimeMillis;
-      const payload = yield* serialize({
-        at,
-        ...timing(cadence),
-        unavailable: true,
-        routes: [],
-      });
-      yield* insert(names, at, payload, []);
+      yield* insertUnavailable(names, at, cadence);
     })
   ).pipe(
     privateSql,
@@ -118,11 +123,17 @@ export const capture = (
   routes: readonly Route[],
   snapshot: Snapshot,
   capabilities: readonly Capability[],
-  cadence?: Cadence
+  cadence?: Cadence,
+  validAt?: (at: number) => boolean
 ) =>
   Effect.gen(function* recordMinute() {
     const names = yield* aliases;
     const at = yield* Clock.currentTimeMillis;
+    // An alias lookup can outlast the evidence. Decide at the timestamp
+    // being stored, before either kind of reading reaches the database.
+    if (validAt !== undefined && !validAt(at)) {
+      return yield* insertUnavailable(names, at, cadence);
+    }
     if (
       routes.some(
         (route) =>

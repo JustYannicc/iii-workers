@@ -25,6 +25,7 @@ export interface ExpectedQuotaSlot {
 }
 
 interface Source {
+  readonly validAt?: (at: number) => boolean;
   readonly expected: Effect.Effect<
     readonly ExpectedQuotaSlot[] | undefined,
     unknown
@@ -200,7 +201,13 @@ export const sampleQuota = (
             return { enabled: selected, snapshot: yield* router.snapshot };
           })
         );
-        yield* capture(enabled, snapshot, capabilities, cadence);
+        yield* capture(
+          enabled,
+          snapshot,
+          capabilities,
+          cadence,
+          source.validAt
+        );
         yield* check(token);
       })
     );
