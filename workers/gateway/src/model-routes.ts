@@ -30,16 +30,27 @@ const NOT_A_MODEL_CALL = [
 ];
 
 /**
+ * The gateway's own segment, `/v1/iii` and everything under it, in any letter case: answered by the
+ * front door itself (`GET /v1/iii/limits`) or refused, and never relayed to the proxy.
+ */
+const RESERVED = /^\/v1\/iii(?:\/|$)/iu;
+
+/** Whether `url` is in the gateway's own segment, which is matched before any relay or upgrade. */
+export const isReservedRoute = (url: string | undefined): boolean =>
+  RESERVED.test(pathOf(url));
+
+/**
  * Whether the front door relays a request for `url`. Only plain paths under the model routes,
  * in origin form (an absolute target such as `http://example.com/…` is refused): no `.` or `..`
  * segment, no empty segment and no percent-encoding, so no spelling of another route gets
- * through; and none of the proxy's routes there that are no model call.
+ * through; and none of the proxy's routes there that are no model call, nor the gateway's own.
  */
 export const isModelRoute = (url: string | undefined): boolean => {
   const path = pathOf(url);
   return (
     MODEL_ROUTE.test(path) &&
     !WALKS.test(path) &&
+    !RESERVED.test(path) &&
     !NOT_A_MODEL_CALL.some((route) => route.test(path))
   );
 };
