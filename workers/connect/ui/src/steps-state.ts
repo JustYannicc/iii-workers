@@ -6,6 +6,8 @@
 // step on its own, never faster than every two seconds; closing the page stops it.
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
@@ -30,7 +32,7 @@ import {
 import { inWords, NOT_CONNECTED } from "./failure-words.ts";
 import { announcement } from "./state.ts";
 import { IDLE, keepsAsking, phaseOf, signInOf } from "./steps.ts";
-import type { Phase } from "./steps.ts";
+import type { Phase, StepRow } from "./steps.ts";
 
 /** This page, for as long as it is open: made at random when it loads, kept only in memory. */
 export const PAGE = crypto.randomUUID().replaceAll("-", "");
@@ -82,6 +84,49 @@ export const stepRows = consoleRuntime.atom((get) => {
   get(workersChanged);
   get.mount(settled);
   return inWords(call(stepsList, {}, { timeout: READ_TIMEOUT }));
+});
+
+/** What a row is now, as far as why it stopped can still be true: its accounts and its worker's reach. */
+const rowState = (row: StepRow): string =>
+  JSON.stringify([row.reach, row.accounts_kept, row.accounts]);
+
+/**
+ * A row's state changed (its accounts, or whether its worker runs): a row that only said why it
+ * stopped, or that another page had its sign-in, has nothing true left to say, and goes back to
+ * what its accounts are. Mounted by the rows; a reload starts with nothing said.
+ */
+export const rowsSettle = Atom.make((get) => {
+  let seen: Readonly<Record<string, string>> = {};
+  get.subscribe(
+    stepRows,
+    (result) => {
+      const rows = Option.getOrUndefined(AsyncResult.value(result))?.services;
+      if (rows === undefined) {
+        return;
+      }
+      const now = get.once(phases);
+      const states = Object.fromEntries(
+        rows.map((row) => [row.id, rowState(row)])
+      );
+      const moved = rows.filter((row) => {
+        const kind = now[row.id]?.kind;
+        const was = seen[row.id];
+        return (
+          (kind === "stopped" || kind === "elsewhere") &&
+          was !== undefined &&
+          was !== states[row.id]
+        );
+      });
+      seen = states;
+      if (moved.length > 0) {
+        get.set(phases, {
+          ...now,
+          ...Object.fromEntries(moved.map((row) => [row.id, IDLE])),
+        });
+      }
+    },
+    { immediate: true }
+  );
 });
 
 /** Why removing an account did not go through, by `service/account`. */
@@ -324,18 +369,23 @@ export const cancelOf = Atom.family((service: string) =>
   )
 );
 
-/** What Remove on an account asks: its worker signs it out first, unless `anyway`. */
+/** What Remove on an account asks: its worker signs it out first, and until then it stays. */
 export interface ForgetAsked {
   readonly service: string;
   readonly account: string;
-  readonly anyway?: boolean;
 }
 
 export const forgetStepAccount = consoleRuntime.fn<ForgetAsked>()(
-  ({ account, anyway, service }) =>
+  ({ account, service }) =>
     Effect.gen(function* forgetting() {
       const registry = yield* AtomRegistry;
       const key = `${service}/${account}`;
+      // The person acted on the row: why an earlier sign-in stopped has nothing true left to say.
+      const now = registry.get(phases);
+      const kind = now[service]?.kind;
+      if (kind === "stopped" || kind === "elsewhere") {
+        registry.set(phases, { ...now, [service]: IDLE });
+      }
       registry.set(
         forgetProblems,
         Object.fromEntries(
@@ -344,14 +394,9 @@ export const forgetStepAccount = consoleRuntime.fn<ForgetAsked>()(
           )
         )
       );
-      const asked: Mutable<typeof stepsForget.input.Type> = {
-        account,
-        service,
-      };
-      if (anyway === true) {
-        asked.anyway = true;
-      }
-      const out = yield* inWords(call(stepsForget, asked)).pipe(Effect.result);
+      const out = yield* inWords(call(stepsForget, { account, service })).pipe(
+        Effect.result
+      );
       if (out._tag === "Failure" || !out.success.removed) {
         registry.set(forgetProblems, {
           ...registry.get(forgetProblems),

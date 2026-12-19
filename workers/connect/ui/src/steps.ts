@@ -188,9 +188,9 @@ export const rowLook = (row: StepRow, phase: Phase): RowLook => {
   return { label: "Not connected", status: "disconnected" };
 };
 
-/** Who an account is in a sentence: its name, or "this account" when it has none to show. */
-export const accountWho = (account: StepAccountRow): string =>
-  account.name === "" ? "this account" : account.name;
+/** Who an account is: its name, or the network's account when it has none to show. */
+export const accountWho = (account: StepAccountRow, network: string): string =>
+  account.name === "" ? `${network} account` : account.name;
 
 /** The accounts that were connected, named, as a list in words. */
 const wasConnected = (row: StepRow): string | undefined => {
@@ -237,22 +237,24 @@ export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
     : undefined;
 };
 
-/** An account's line: who it is and its state, in the person's terms. */
+/**
+ * An account's line: who it is and its state, in the person's terms. Without a name to show, it is
+ * the network's account, and its badge alone says its state.
+ */
 export const accountLine = (
   account: StepAccountRow,
+  network: string,
   running = true
 ): string => {
+  if (account.name === "") {
+    return `${network} account`;
+  }
   if (account.status !== "connected") {
-    return account.name === ""
-      ? "Needs signing in again"
-      : `${account.name} needs signing in again`;
+    return `${account.name} needs signing in again`;
   }
-  if (!running) {
-    return account.name === ""
-      ? "Was connected"
-      : `Was connected as ${account.name}`;
-  }
-  return account.name === "" ? "Connected" : `Connected as ${account.name}`;
+  return running
+    ? `Connected as ${account.name}`
+    : `Was connected as ${account.name}`;
 };
 
 /** An account's status beside it: never connected while its worker could not vouch for it. */
@@ -280,7 +282,7 @@ export const doThis = (phase: Phase, name: string): string | undefined => {
     return `Sign in to ${name} in the Browser panel. This row moves on when you're done.`;
   }
   if (phase.kind === "ask") {
-    return `${name} asks for this to go on.`;
+    return `${name} needs this to continue.`;
   }
   return phase.kind === "asking" ? `Asking ${name}…` : undefined;
 };

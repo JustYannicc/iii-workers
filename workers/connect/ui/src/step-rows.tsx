@@ -18,10 +18,11 @@ import {
   forgetProblems,
   forgetStepAccount,
   phases,
+  rowsSettle,
   stepRows,
 } from "./steps-state.ts";
 import type { Drive } from "./steps-state.ts";
-import { IDLE } from "./steps.ts";
+import { accountWho, IDLE } from "./steps.ts";
 import type { StepRow } from "./steps.ts";
 
 /** The rows as last read, and why the last read failed. */
@@ -30,6 +31,7 @@ export const useStepRows = (): {
   readonly error: string | null;
 } => {
   const result = useAtomValue(stepRows);
+  useAtomValue(rowsSettle);
   const rows = Option.getOrUndefined(AsyncResult.value(result))?.services;
   const error = AsyncResult.isFailure(result)
     ? "Couldn't read the services that sign in on this machine."
@@ -81,14 +83,14 @@ export const StepRowView = ({
       cancel: () => {
         cancel(null);
       },
-      forget: (account, anyway) => {
-        if (anyway === true) {
-          forget({ account, anyway, service: row.id });
+      forget: (account, again) => {
+        if (again === true) {
+          forget({ account, service: row.id });
           return;
         }
+        const found = row.accounts.find((each) => each.account === account);
         const who =
-          row.accounts.find((each) => each.account === account)?.name ??
-          "this account";
+          found === undefined ? "this account" : accountWho(found, row.name);
         const asking = async () => {
           const sure = await confirm({
             confirmLabel: "Remove",

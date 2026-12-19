@@ -22,9 +22,11 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ROW: StepRow = {
   accounts: [],
+  accounts_kept: "several",
   id: "chat-bridge-chat",
   name: "Chat",
   reach: "running",
+  worker: "chat-bridge",
 };
 
 const SOON = new Date(Date.now() + 60_000).toISOString();
@@ -169,6 +171,7 @@ test("fields asked are read once on Continue and blanked; an empty one is asked 
   assert.ok(phone && password);
   assert.equal(phone.type, "tel");
   assert.equal(password.type, "password");
+  assert.match(container.textContent ?? "", /Chat needs this to continue\./u);
   phone.value = "+41795550199";
   press("Continue signing in to Chat");
   assert.deepEqual(seen, []);
@@ -233,20 +236,29 @@ test("accounts by who they are: connected as, or needing sign-in with the reason
   ]);
 });
 
-test("a removal its worker could not do keeps the account, says why and offers to remove it here anyway", () => {
+test("a removal its worker did not answer keeps the account and says why, with Try again as its one way on", () => {
   const row: StepRow = {
     ...ROW,
     accounts: [
       { account: "main", name: "+41 79 000 00 01", status: "connected" },
     ],
   };
-  const { press, seen, text } = draw(row, IDLE, {
-    main: "Chat did not answer, so it may still be signed in on this machine.",
-  });
-  assert.match(text, /Connected as/u);
-  assert.match(text, /may still be signed in on this machine/u);
-  press("Remove here anyway");
-  assert.deepEqual(seen, [["forget", "main", true]]);
+  for (const [reach, why] of [
+    [
+      "running",
+      "Chat did not answer the sign-out, so it may still be signed in on this machine. Try again.",
+    ],
+    [
+      "not_running",
+      "Chat is not running here, so the sign-out did not get an answer and it may still be signed in on this machine. Try again once it runs.",
+    ],
+  ] as const) {
+    const { press, seen, text } = draw({ ...row, reach }, IDLE, { main: why });
+    assert.match(text, /may still be signed in on this machine/u);
+    assert.doesNotMatch(text, /anyway/iu);
+    press("Try removing +41 79 000 00 01 again");
+    assert.deepEqual(seen, [["forget", "main", true]]);
+  }
 });
 
 test("why it stopped, or that another page has it, or that it could not be reached: each with its one button", () => {
@@ -326,14 +338,33 @@ test("a row the engine could not check says so, never connected and never gone",
   assert.equal(empty.container.querySelectorAll("button").length, 0);
 });
 
-test("an account without a name to show is drawn by its state alone, never by an id", () => {
+test("an account without a name to show is the network's account, its badge alone saying its state, never an id", () => {
   const row: StepRow = {
     ...ROW,
     accounts: [{ account: "main", name: "", status: "connected" }],
   };
   const { press, seen, text } = draw(row, IDLE);
-  assert.match(text, /Connected/u);
+  assert.match(text, /Chat account/u);
+  // "Connected" is said once, by the badge, not again as the account's title.
+  assert.equal(text.match(/Connected/gu)?.length, 2);
   assert.equal(text.includes("main"), false);
-  press("Remove this account");
+  press("Remove Chat account");
   assert.deepEqual(seen, [["forget", "main"]]);
+});
+
+test("a network that keeps one account offers no other while one is there; one that keeps several does", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [
+      { account: "main", name: "+41 79 000 00 01", status: "connected" },
+    ],
+  };
+  const one = draw({ ...row, accounts_kept: "one" }, IDLE);
+  assert.doesNotMatch(one.text, /Add another account/u);
+  const several = draw(row, IDLE);
+  several.press("Add another account");
+  assert.deepEqual(several.seen, [["start"]]);
+  // With none there yet, one is offered either way.
+  const empty = draw({ ...ROW, accounts_kept: "one" }, IDLE);
+  empty.press("Connect Chat");
 });

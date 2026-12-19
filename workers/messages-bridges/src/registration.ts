@@ -16,8 +16,9 @@ import { networkOf, serviceIdOf } from "./networks/index.ts";
 
 /**
  * Connect's `connect::services::register`, with the description this worker gives: its id, its
- * name and `auth: { type: "worker_steps", kept: "on_machine" }`, and nothing else, as connect asks
- * of a service whose worker signs it in.
+ * name and `auth: { type: "worker_steps", kept: "on_machine", accounts: "one" }` (a network keeps
+ * one login on this machine), and nothing else, as connect asks of a service whose worker signs it
+ * in.
  */
 export const register = defineFunction({
   description:
@@ -26,6 +27,7 @@ export const register = defineFunction({
   id: "connect::services::register",
   input: Schema.Struct({
     auth: Schema.Struct({
+      accounts: Schema.Literal("one"),
       kept: Schema.Literal("on_machine"),
       type: Schema.Literal("worker_steps"),
     }),
@@ -65,7 +67,7 @@ export const registerOnce = (service: {
   readonly name: string;
 }) =>
   call(register, {
-    auth: { kept: "on_machine", type: "worker_steps" },
+    auth: { accounts: "one", kept: "on_machine", type: "worker_steps" },
     id: service.id,
     name: service.name,
   }).pipe(

@@ -212,7 +212,7 @@ const Services = ({
           }}
           value={tab}
         >
-          <TabsList className="max-w-full justify-start overflow-x-auto">
+          <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
             {TABS.map((each) => {
               const count = countOf(each.value);
               return (
@@ -627,7 +627,12 @@ export const AccountsPage = ({
               </ReadinessContext>
               <McpClientsView />
               {declared !== undefined && (
-                <InstalledView installed={installedOf(declared)} />
+                <InstalledView
+                  installed={installedOf(
+                    declared,
+                    new Set(steps.rows.map((row) => row.worker))
+                  )}
+                />
               )}
             </PaneContext>
           </div>

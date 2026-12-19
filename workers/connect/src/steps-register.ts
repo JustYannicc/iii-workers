@@ -20,7 +20,7 @@ import { stepServices } from "./steps-records.ts";
 
 /** The keys a worker_steps description may hold, and the keys its auth may hold. */
 const DESCRIPTION_KEYS: ReadonlySet<string> = new Set(["auth", "id", "name"]);
-const AUTH_KEYS: ReadonlySet<string> = new Set(["kept", "type"]);
+const AUTH_KEYS: ReadonlySet<string> = new Set(["accounts", "kept", "type"]);
 
 /** What the engine itself puts beside what a worker sent, such as `_caller_worker_id`. */
 const fromEngine = (key: string) => key.startsWith("_caller_");
@@ -39,7 +39,7 @@ interface SentKeys {
 /**
  * Why a worker_steps description cannot be taken, judged on the keys it was sent with (as the
  * call arrived, before decoding dropped anything): anything beyond the id, the name and
- * `{ type, kept }` is refused rather than dropped, so a worker learns at once that connect holds
+ * `{ type, kept, accounts }` is refused rather than dropped, so a worker learns at once that connect holds
  * none of it.
  */
 export const whyNotSteps = (
@@ -92,6 +92,7 @@ export const registerSteps = (given: StepsDescription) =>
       }
       yield* claim(given.id, nameOf(given));
       yield* stepServices.set(given.id, {
+        accounts: given.auth.accounts ?? "several",
         id: given.id,
         kept: "on_machine",
         name: given.name,

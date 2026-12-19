@@ -37,8 +37,8 @@ export interface StepActions {
   readonly instead: (input: Readonly<Record<string, string>>) => void;
   readonly retry: () => void;
   readonly cancel: () => void;
-  /** Remove: asks the person first, unless `anyway` after a removal its worker could not do. */
-  readonly forget: (account: string, anyway?: boolean) => void;
+  /** Remove: asks the person first, unless `again` after a removal its worker did not answer. */
+  readonly forget: (account: string, again?: boolean) => void;
   readonly openTab: (tab: string) => void;
 }
 
@@ -288,6 +288,10 @@ const RowActions = ({
     return null;
   }
   const first = row.accounts.length === 0;
+  // A network that keeps one account offers no other while one is there.
+  if (!first && row.accounts_kept === "one") {
+    return null;
+  }
   return (
     <Button
       onClick={() => {
@@ -317,14 +321,14 @@ const AccountLine = ({
 }) => {
   const running = runs(row);
   const look = accountLook(account, running);
-  const who = accountWho(account);
+  const who = accountWho(account, row.name);
   // A live login is never replaced: a connected account is removed, then signed in.
   const mayStart = running && account.status !== "connected";
   return (
     <li className="flex flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="min-w-0 flex-1 basis-40 text-sm font-medium break-words">
-          {accountLine(account, running)}
+          {accountLine(account, row.name, running)}
         </span>
         <ConnectionStatusLabel label={look.label} status={look.status} />
         <div className="flex flex-wrap gap-2">
@@ -359,13 +363,14 @@ const AccountLine = ({
         <div className="flex flex-wrap items-center gap-2" role="alert">
           <p className={`${QUIET} min-w-0 flex-1 basis-48`}>{problem}</p>
           <Button
+            aria-label={`Try removing ${who} again`}
             onClick={() => {
               actions.forget(account.account, true);
             }}
             size="sm"
             variant="outline"
           >
-            Remove here anyway
+            Try again
           </Button>
         </div>
       )}
