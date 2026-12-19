@@ -86,9 +86,13 @@ export const world = async (
     readonly secondBridge?: boolean;
     readonly raiseAttempts?: number;
     readonly hub?: "takes" | "refuses";
+    /** The environment is incomplete: why, as the machine says it. */
+    readonly unset?: string;
+    /** The token the homeserver takes, when not the one iii's secrets hand the worker. */
+    readonly accepts?: string;
   } = {}
 ) => {
-  const hs = homeserver(MATRIX_TOKEN);
+  const hs = homeserver(given.accepts ?? MATRIX_TOKEN);
   const wa = bridge(BRIDGE_SECRET);
   const whatsapp = {
     network: "whatsapp",
@@ -101,12 +105,14 @@ export const world = async (
     secret: "secret://SIGNAL",
     url: "http://127.0.0.1:9",
   };
-  const machine: MachineEnvironment = {
+  const complete: MachineEnvironment = {
     bridges: given.secondBridge === true ? [whatsapp, second] : [whatsapp],
     homeserver: await listen(serving(hs.handle)),
     token: "secret://MATRIX_TOKEN",
     user: USER,
   };
+  const machine: MachineEnvironment =
+    given.unset === undefined ? complete : { ...complete, unset: given.unset };
   const state = memoryState();
   const events: WideEvent[] = [];
   const handed: Event[] = [];

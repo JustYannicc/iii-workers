@@ -169,6 +169,8 @@ export const homeserver = (token: string) => {
   const timeline = new Map<string, Event[]>();
   const media = new Map<string, File>();
   const recorded: Recorded[] = [];
+  /** Who whoami says the token is, and whether the homeserver hangs up instead of answering. */
+  const account = { down: false, user: USER };
   const add = (
     room: string,
     each: Omit<Event, "seq">,
@@ -358,6 +360,11 @@ export const homeserver = (token: string) => {
     (asked: Asked) => Answer,
   ])[] = [
     ["GET", /^\/_matrix\/client\/v3\/sync$/u, syncOf],
+    [
+      "GET",
+      /^\/_matrix\/client\/v3\/account\/whoami$/u,
+      () => ({ user_id: account.user }),
+    ],
     ["GET", new RegExp(`^${ROOMS}/messages$`, "u"), historyOf],
     ["GET", new RegExp(`^${ROOMS}/event/(?<event>[^/]+)$`, "u"), one],
     [
@@ -423,6 +430,10 @@ export const homeserver = (token: string) => {
       path: url.pathname,
       query,
     });
+    if (account.down) {
+      response.destroy();
+      return;
+    }
     if (request.headers.authorization !== `Bearer ${token}`) {
       send(response, 401, {
         errcode: "M_UNKNOWN_TOKEN",
@@ -450,7 +461,7 @@ export const homeserver = (token: string) => {
     media.set(id, new File(data, type));
   };
 
-  return { all, arrive, find, handle, media, recorded, store };
+  return { account, all, arrive, find, handle, media, recorded, store };
 };
 
 export type Homeserver = ReturnType<typeof homeserver>;

@@ -76,6 +76,17 @@ In the **web-sessions** worker's environment, add `"messages-bridges-twitter":"m
 
 The intended flow opens X's own sign-in page in iii Browser. After the hand-over, the only field the X row accepts is the existing four-digit X Chat PIN, masked. Set up a new PIN in X itself. The bridge holds the session and X Chat keys, and the local homeserver stores readable message history.
 
+## Checking the worker's own account
+
+`messages-bridges::account::check` tells whoever runs the machine whether the homeserver still accepts the token this worker holds. The token is a secret only this worker resolves, so a check from outside cannot use it; this function asks for it. It is internal, any caller but an agent may call it (`callers: "any"`, so `iii call` reaches it), and agent-guard and `iii-permissions.yaml` deny it to agents.
+
+```sh
+iii call messages-bridges::account::check
+# { "user_id": "@iii:chats.example.org", "ok": true }
+```
+
+It runs Matrix `GET /_matrix/client/v3/account/whoami` with the worker's own token, resolved from iii's secrets as for every other request. `ok` is true only when the homeserver answered and named the account `MESSAGES_BRIDGES_USER` names; a token of another account answers that account with `ok: false`, and a token the homeserver refuses (401 or 403) answers `{ "user_id": null, "ok": false }`. A homeserver that does not answer, a token that cannot be read from iii's secrets, an answer that is not whoami's, or a worker that is not set up on this machine is `BackendUnavailable`, whose reason names only which of those it was: never the token, a header, the address or the homeserver's own words.
+
 ## How it works: the model on Matrix
 
 - **Accounts** are the bridges' logins (`GET /_matrix/provision/v3/whoami` per bridge): `<network>:<login id>`, with the bridge's state as `connected`, `connecting`, `needs_person` or `disconnected`.

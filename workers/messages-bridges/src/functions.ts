@@ -1,7 +1,8 @@
 // Every function the backend serves. Every one the hub calls answers only the hub (`fromHub`),
 // where every rule a write passes is checked, the person's approval of a write others see included
 // (`approvedBy`). The sign-in steps answer only connect (`fromConnect`); the look is this worker's
-// own timer.
+// own timer. The account check is for the machine's verify.
+import { accountCheckLive } from "./account.ts";
 import { lookLive } from "./events.ts";
 import {
   accountsLive,
@@ -78,4 +79,5 @@ export const functions = [
   cancelLive,
   forgetLive,
   lookLive,
+  accountCheckLive,
 ] as const;
