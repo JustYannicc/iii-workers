@@ -286,7 +286,7 @@ test("a web sign-in connect refuses keeps the page's sentence for it, opens noth
   // The page's sentence for the phrase, named from the row; nothing that came with it.
   assert.deepEqual(registry.get(problems), {
     network:
-      "Network's sign-in could not be started: the worker that keeps web sessions is not running.",
+      "Network's sign-in could not be started: signing in to websites is not running on this machine. Nothing for you to do; try again once it runs.",
   });
   assert.equal(JSON.stringify(registry.get(problems)).includes(PLANTED), false);
   assert.deepEqual(registry.get(waitState).waiting, []);
@@ -311,7 +311,8 @@ test("an OAuth sign-in still opens its own tab, and no panel", async () => {
 });
 
 test("a web suite whose sign-in cannot start says why in the page's words for connect's code, and offers no sign-in", async () => {
-  const why = "iii's browser does not answer. Start it, then come back.";
+  const why =
+    "iii's browser is not answering, so the sign-in page cannot open. Nothing for you to do; this comes back once the browser runs.";
   const console = fakeConsole(
     connect({
       "connect::accounts::web-can-sign-in": () => ({
@@ -374,7 +375,8 @@ test("Continue connect refuses keeps the page's sentence for it, never what came
     })
   );
   assert.deepEqual(registry.get(problems), {
-    network: "Network's sign-in could not go on: web-sessions did not answer.",
+    network:
+      "Network's sign-in could not go on: signing in to websites did not answer. Try again in a moment.",
   });
   assert.equal(JSON.stringify(registry.get(problems)).includes(PLANTED), false);
 });

@@ -11,5 +11,5 @@ export const web = defineService({
   api: { base_url: "https://www.linkedin.com" },
   auth: { site: manifest.name, type: "web_session" },
   id: manifest.name,
-  name: "LinkedIn (signed in on linkedin.com)",
+  name: "LinkedIn",
 });
