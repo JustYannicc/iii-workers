@@ -26,7 +26,7 @@ import {
 } from "console-blocks/ui/card";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
-import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import { PageScroll, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { ServiceLogo } from "service-logos/react";
 
@@ -221,12 +221,14 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
         title="Sample Service"
       />
       <PageMain>
-        <Blocks>
-          <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
-            <AccountCard account={account} />
-            <ItemsCard account={account} result={result} />
-          </div>
-        </Blocks>
+        <PageScroll>
+          <Blocks>
+            <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
+              <AccountCard account={account} />
+              <ItemsCard account={account} result={result} />
+            </div>
+          </Blocks>
+        </PageScroll>
       </PageMain>
     </PageShell>
   );

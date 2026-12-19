@@ -36,6 +36,7 @@ import {
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
+  PageScroll,
   useAtom,
   useAtomRefresh,
   useAtomSet,
@@ -600,43 +601,45 @@ export const AccountsPage = ({
         title="Connections"
       />
       <PageMain>
-        <Blocks>
-          <div
-            className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"
-            ref={rootRef}
-          >
-            <PaneContext value={pane}>
-              <ReadinessContext value={readiness}>
-                <Body
-                  clickedHere={clickedHere}
-                  data={data}
-                  panels={panels}
-                  steps={steps}
-                  fallen={fallen}
-                  error={error}
-                  give={give}
-                  manage={manage}
-                  notReady={notReady}
-                  onContinue={onContinue}
-                  onStart={onStart}
-                  onStopWaiting={onStopWaiting}
-                  problems={problems}
-                  refresh={refresh}
-                  waiting={waiting}
-                />
-              </ReadinessContext>
-              <McpClientsView />
-              {declared !== undefined && (
-                <InstalledView
-                  installed={installedOf(
-                    declared,
-                    new Set(steps.rows.map((row) => row.worker))
-                  )}
-                />
-              )}
-            </PaneContext>
-          </div>
-        </Blocks>
+        <PageScroll>
+          <Blocks>
+            <div
+              className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"
+              ref={rootRef}
+            >
+              <PaneContext value={pane}>
+                <ReadinessContext value={readiness}>
+                  <Body
+                    clickedHere={clickedHere}
+                    data={data}
+                    panels={panels}
+                    steps={steps}
+                    fallen={fallen}
+                    error={error}
+                    give={give}
+                    manage={manage}
+                    notReady={notReady}
+                    onContinue={onContinue}
+                    onStart={onStart}
+                    onStopWaiting={onStopWaiting}
+                    problems={problems}
+                    refresh={refresh}
+                    waiting={waiting}
+                  />
+                </ReadinessContext>
+                <McpClientsView />
+                {declared !== undefined && (
+                  <InstalledView
+                    installed={installedOf(
+                      declared,
+                      new Set(steps.rows.map((row) => row.worker))
+                    )}
+                  />
+                )}
+              </PaneContext>
+            </div>
+          </Blocks>
+        </PageScroll>
       </PageMain>
       <LiveRegion announcement={announcement} />
     </PageShell>

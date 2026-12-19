@@ -3,11 +3,13 @@
 [Dashboard Blocks](https://www.dashboardblocks.com)' free blocks and the [shadcn/ui](https://ui.shadcn.com) components under them, for a worker's page in iii's console, with the build that makes them work there: Tailwind compiled for the page's own class names, every rule under the page's `[data-iii-ui="<worker>"]`, and shadcn's colours, radii and type drawn from the console's tokens, so a page follows the console's light and dark with no theme code of its own.
 
 ```tsx
-// ui/src/page.tsx: iii's frame, blocks inside the kit's <Blocks>
+// ui/src/page.tsx: iii's frame, a column that scrolls, blocks inside the kit's <Blocks>
+//   <PageShell><PageHeader … /><PageMain><PageScroll><Blocks>…</Blocks></PageScroll></PageMain></PageShell>
 import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
+import { PageScroll } from "iii-effect-ui/react";
 ```
 
 ```js
@@ -23,7 +25,7 @@ await buildConsoleBlocksPage({ root, scope: "<worker>" });
 
 1. Add `"console-blocks": "workspace:*"` to the worker's `devDependencies`.
 2. In `ui/build.mjs`, build with `buildConsoleBlocksPage({ root, scope })` from `console-blocks/build` in place of iii's `buildWorkerUi`.
-3. Inside iii's `PageShell`, draw with `console-blocks/blocks/*` and `console-blocks/ui/*` inside `<Blocks>` from `console-blocks/react`, and pass a read's state to a block with `blockState` from `console-blocks/state`.
+3. Inside iii's `PageMain`, in `<PageScroll>` from `iii-effect-ui/react` (`PageMain` clips what overflows the pane, so the page scrolls only in a column of its own), draw with `console-blocks/blocks/*` and `console-blocks/ui/*` inside `<Blocks>` from `console-blocks/react`, and pass a read's state to a block with `blockState` from `console-blocks/state`.
 
 ## What is here
 
