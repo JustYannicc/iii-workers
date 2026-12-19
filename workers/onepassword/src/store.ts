@@ -4,7 +4,15 @@
 // are `Redacted` from here on, so a stray log line prints `<redacted>`.
 import { setTimeout as pause } from "node:timers/promises";
 
-import { Context, Data, Effect, Layer, Option, Redacted } from "effect";
+import {
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Semaphore,
+} from "effect";
 
 /** Why a call to 1Password failed, as the functions answer it. Never the SDK's own message. */
 export type FailureKind =
@@ -91,6 +99,12 @@ export interface ItemStore {
     },
     StoreFailed
   >;
+  /** Run the last checks inside the write queue. Never retry a deletion on a stale decision. */
+  readonly removeIf: <E, R>(
+    vaultId: string,
+    itemId: string,
+    check: Effect.Effect<boolean, E, R>
+  ) => Effect.Effect<boolean, E | StoreFailed, R>;
   readonly remove: (
     vaultId: string,
     itemId: string
@@ -162,15 +176,6 @@ export const CONFLICT_PAUSE_MS = 250;
 /** A usable token, or why there is none. */
 export type TokenState = "present" | "token_missing" | "token_file_exposed";
 
-/** Waits for `pending` to finish, whatever its outcome: its failure is its own caller's. */
-const settled = async (pending: Promise<unknown>) => {
-  try {
-    await pending;
-  } catch {
-    // Reported to the write that failed; the next one only waits for it.
-  }
-};
-
 /**
  * The store over a port. `connect` makes the client (and signs in). It is asked again after a
  * failed sign-in, after 1Password refuses the token (revoked or expired), and when `stale` says
@@ -208,16 +213,7 @@ export const storeOver = (
   // measured with the SDK 0.5: three of four simultaneous creates failed). So this worker writes
   // one at a time, and a write that still meets a conflict (another client writing the vault)
   // is tried again, a little later each time.
-  let writing: Promise<unknown> = Promise.resolve();
-  const oneAtATime = async <A>(write: () => Promise<A>): Promise<A> => {
-    const previous = writing;
-    const run = (async () => {
-      await settled(previous);
-      return await write();
-    })();
-    writing = settled(run);
-    return await run;
-  };
+  const writes = Semaphore.makeUnsafe(1);
   const retryingConflicts = async <A>(
     write: () => Promise<A>,
     attempt = 1
@@ -235,8 +231,6 @@ export const storeOver = (
       return await retryingConflicts(write, attempt + 1);
     }
   };
-  const writeOnce = async <A>(write: () => Promise<A>) =>
-    await oneAtATime(async () => await retryingConflicts(write));
   const use = <A>(f: (each: Port) => Promise<A>) =>
     Effect.tryPromise({
       // What a promise rejects with is not typed; anything but an Error becomes one.
@@ -254,14 +248,16 @@ export const storeOver = (
         })
       )
     );
+  // An interrupted invocation cannot cancel the SDK promise. Keep the permit until it settles.
+  const write = <A>(f: (each: Port) => Promise<A>) =>
+    use(
+      async (each) => await retryingConflicts(async () => await f(each))
+    ).pipe(Effect.uninterruptible, writes.withPermits(1));
   return {
     create: ({ value, ...item }) =>
-      use(
+      write(
         async (each) =>
-          await writeOnce(
-            async () =>
-              await each.create({ ...item, value: Redacted.value(value) })
-          )
+          await each.create({ ...item, value: Redacted.value(value) })
       ),
     items: (vaultId) => use(async (each) => await each.items(vaultId)),
     read: (vaultId, itemId) =>
@@ -272,11 +268,21 @@ export const storeOver = (
         }))
       ),
     remove: (vaultId, itemId) =>
-      use(async (each) => {
-        await writeOnce(async () => {
-          await each.remove(vaultId, itemId);
-        });
+      write(async (each) => {
+        await each.remove(vaultId, itemId);
       }),
+    removeIf: (vaultId, itemId, check) =>
+      writes.withPermits(1)(
+        Effect.gen(function* checkedRemoval() {
+          if (!(yield* check)) {
+            return false;
+          }
+          yield* use(async (each) => {
+            await each.remove(vaultId, itemId);
+          }).pipe(Effect.uninterruptible);
+          return true;
+        })
+      ),
     token: state,
     tokenTag: tag,
     vaults: use(async (each) => await each.vaults()),

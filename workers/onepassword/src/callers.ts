@@ -39,7 +39,7 @@ const identities = (
 ): ReadonlyMap<string, Identity> =>
   new Map(
     listed.workers.flatMap(({ id, name, namespace }) => {
-      const named = name?.trim() ?? "";
+      const named = name ?? "";
       return id === undefined || id === null || id === "" || named === ""
         ? []
         : [[id, { name: named, namespace: namespace ?? undefined }] as const];
@@ -49,7 +49,7 @@ const identities = (
 export interface CallerNames {
   /**
    * The calling worker's name, when the engine stamped an id, the id is a connected worker, and
-   * that worker is in this worker's namespace (or the engine reports no namespace). Fails only
+   * that worker is in this worker's namespace. Fails only
    * when the engine could not be asked.
    */
   readonly nameOf: (
@@ -72,14 +72,13 @@ export const callersLayer = Layer.effect(
     );
     const cache = yield* Ref.make<ReadonlyMap<string, Identity>>(new Map());
     const admitted = (identity: Identity | undefined) =>
-      identity === undefined ||
-      (identity.namespace !== undefined && identity.namespace !== own)
+      identity === undefined || identity.namespace !== own
         ? Option.none()
         : Option.some(identity.name);
     return {
       nameOf: (callerId) =>
         Effect.gen(function* nameOf() {
-          const id = callerId?.trim() ?? "";
+          const id = callerId ?? "";
           if (id === "") {
             return Option.none();
           }

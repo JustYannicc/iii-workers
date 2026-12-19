@@ -8,7 +8,7 @@ Keeps the values of iii's [`secrets`](https://github.com/iii-hq/workers/tree/mai
 iii call compose::add worker=onepassword
 ```
 
-It needs `secrets` with worker backends (`backend: {provider: worker, …}`), and a 1Password service account allowed to read and write one vault. The optional `onepassword::items` check also requires a `secrets` worker that provides `secrets::backend-references`.
+It needs `secrets` with worker backends (`backend: {provider: worker, …}`), and a 1Password service account allowed to read and write one vault. Listing and removing unreferenced items also require a `secrets` worker that provides `secrets::backend-references`.
 
 ## Quickstart
 
@@ -42,6 +42,7 @@ Entry `onepassword` in iii's configuration worker. A change applies on the next 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `orphanAgeHours` | 24 | Minimum age in whole hours (1 to 8760) before an unreferenced item can be removed. A day gives ordinary saves, including retries, ample time to record a new reference |
 | `vault` | empty | The vault new items go to, by name or id. Required. Items are read and deleted only in this vault: a reference into any other is refused, so changing it strands the items made before until it is changed back. The vault it names is remembered for 10 minutes, so a put does not list vaults each time |
 
 | Environment | What it is |
@@ -58,7 +59,8 @@ The worker sets `III_DISABLE_TRACE_PAYLOADS=1` for its own process, whatever the
 | `onepassword::secrets::put` | Stores `{name, value}` as a new item, always: a rotation in `secrets` is a new item, and the old one is deleted once `secrets` has saved the switch | `{reference}` |
 | `onepassword::secrets::get` | Reads the value of the item at `reference` | `{value}` |
 | `onepassword::secrets::delete` | Deletes the item at `reference` | `{deleted}`, false when it was gone |
-| `onepassword::items` | Lists unreferenced items by default. Set `includeReferenced: true` for all owned items. Only `iii call` may ask | `{items: [{id, title, createdAt, updatedAt, referenced}]}` or `{error: {code, message}}` |
+| `onepassword::items` | Lists unreferenced items by default. Set `includeReferenced: true` for all owned items. Only the console and `iii call` may ask | `{items: [{id, title, createdAt, updatedAt, referenced, removableAt?}]}` or `{error: {code, message}}` |
+| `onepassword::items::remove` | Checks one exact item `id` again and removes it only if it is old enough, tagged and still unreferenced | `{count, ids}` with zero or one removal. An unavailable check fails with `RemovalFailed` and a fixed code |
 | `onepassword::status` | Whether a usable token is there, a vault is configured, and that vault is reachable. The vault's answer is reused for 15 seconds, so polling it does not cost a 1Password request each time. It is remembered by a hash of the token and the `vault` setting, so a new token or setting is asked about at once, and forgotten when 1Password refuses the token on any call | `{token, vault, reachable, reason}` |
 | `onepassword::caller-check` | Proves the `secrets` worker refuses a worker that is not one of its managers: asks `secrets::access` to share the reserved name `IIIVERIFY_CALLER_CHECK_PROBE`, which no secret has, and reports the answer. A `secrets` with caller checks refuses; a `secrets` without this check answers `SECRET_NOT_FOUND`. Nothing is written either way, and nothing is tried while that name exists | `{refused, code}` |
 | `onepassword::round-trip` | Proves the whole path end to end, as a worker of its own: creates a probe secret under a name of the run's own (`IIIVERIFY_ONEPASSWORD_ROUND_TRIP_` and a random part) with itself as its only reader, checks the record says this worker keeps it, reads it back, rotates it, reads it again, deletes it, and waits until every 1Password item made for it is gone. A run that fails part way deletes the probe it made before it answers, and touches no other secret: a probe an interrupted run left stays, under its own name, for a person to delete. Each run spends about six 1Password requests, so only `iii call` runs it (a caller the engine names `iii-cli:…`, as the CLI registers by default; anything else answers step `caller`, code `CALLER_REFUSED`), one run at a time (step `busy` while another runs). The name is a claim, as every worker name is: this keeps honest workers and agents from spending the account's requests, not a process that registers as the CLI. Never a value | `{ok, step, itemsLeft, code?}` |
@@ -82,7 +84,7 @@ The first three are the `secrets` worker's backend contract (see its README, "Wo
 
 1Password limits service accounts: per token, 1,000 reads and 100 writes an hour on Individual, Families and Teams (10,000 and 1,000 on Business), and per account 1,000 requests a day on Individual and Families, 5,000 on Teams, 50,000 on Business. A call over a limit answers `RATE_LIMITED`. This worker asks only what a call needs (the vault is remembered, `status` reused), and the `secrets` worker reads each item once and keeps the value in memory, so a model request or an API call does not cost a 1Password request.
 
-1Password also refuses simultaneous writes to one vault ("data conflict occurred on the server"; with the SDK 0.5, three of four simultaneous creates failed). The worker therefore creates and deletes items one at a time, and a write that still meets a conflict, from another client writing the vault, is tried again up to three times, 250 ms later each time. After that the call answers `ONEPASSWORD_UNAVAILABLE`, and `secrets` keeps the item and logs it, so nothing that may still be in use is lost.
+1Password also refuses simultaneous writes to one vault ("data conflict occurred on the server"; with the SDK 0.5, three of four simultaneous creates failed). The worker therefore creates and deletes items one at a time. A conflicting backend write gets up to three attempts with increasing delays. Orphan removal stops at the first conflict so another attempt must repeat the checks. After that the call answers `ONEPASSWORD_UNAVAILABLE`, and `secrets` keeps the item and logs it, so nothing that may still be in use is lost.
 
 ## Items
 
@@ -90,13 +92,19 @@ The service account token is never kept in a `secrets` store whose backend is th
 
 Each secret is a Password item titled with the secret's name, its value in the item's concealed `password` field, tagged `iii-secret`, with a note saying `secrets` keeps it. The reference `secrets` stores is `<vault id>/<item id>`. The worker reads and deletes only items that carry the tag, and never writes over one, so a reference cannot reach another item the service account sees. Editing the value in 1Password works (the next `secrets::resolve` returns it), but `secrets` fingerprints the value it stored, so change values through `secrets::set`.
 
-Run `iii call onepassword::items` as the owner. It reads only active and archived item overviews in the configured vault, keeps those tagged `iii-secret` and compares vault and item ids with `secrets::backend-references`. Times are milliseconds since the Unix epoch. Two items with the same title may have different references. A write may still be committing, so an unreferenced item warrants investigation only. Nothing is deleted.
+Open **1Password** in the console or run `iii call onepassword::items` as the owner. It reads only active and archived item overviews in the configured vault, keeps those tagged `iii-secret` and compares vault and item ids with `secrets::backend-references`. Times are milliseconds since the Unix epoch. Two items with the same title may have different references. Listing never deletes anything.
 
-The call is internal and refuses observers. It requires the CLI's default registered name `iii-cli:call` (`CALLER_REFUSED` otherwise), with the same trust in worker names as the round trip. A missing or failed index read returns `INDEX_UNAVAILABLE` and a malformed reference returns `REFERENCE_INVALID`. Treat either as an unknown result.
+Review the item id and creation date before pressing **Remove** and confirming the id. The page shows when a protected item becomes eligible (`removableAt` in Unix milliseconds). Refresh after that time. The worker serializes removal with its other writes, lists the configured vault again, checks the exact id and `iii-secret` tag, checks age from creation and reads the complete reference index immediately before deleting. There is no pattern or bulk operation. Missing, untagged, protected or referenced items yield zero removals. An unavailable index (`INDEX_UNAVAILABLE`) or malformed reference (`REFERENCE_INVALID`) stops the operation. Refresh after a lost reply.
+
+A commit suspended longer than the safety interval could lose its item, and closing that gap requires the secrets worker to fence pending writes.
 
 ## Permissions
 
-Agents may call `onepassword::status`. They may not list items. The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::on-config-change` only re-reads the settings.
+Agents may call `onepassword::status`. Deny them both `onepassword::items` and `onepassword::items::remove` in the guard and approval gate. Both functions are internal and refuse observers. The console can list and remove items. The default CLI identity (`iii-cli:call`) may only list them. The `secrets` worker in the same namespace can request removal by id for its own retries. Other workers, including secret consumers, have no direct access. The worker checks registered names exactly and requires the engine to report the matching namespace for `secrets`.
+
+As with other console pages, the engine identifies the tab by a `browser:` name. It cannot distinguish pages in that tab or prove that a person clicked. Only run this worker on an engine whose connections and console pages you trust.
+
+The three backend functions are denied to agents, and refuse every caller but `secrets` anyway; `onepassword::on-config-change` only re-reads the settings.
 
 ## Observability
 

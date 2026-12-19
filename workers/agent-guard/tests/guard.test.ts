@@ -232,6 +232,7 @@ test("the default list covers every known way around step A", () => {
     "secrets::access",
     "secrets::backend-references",
     "onepassword::items",
+    "onepassword::items::remove",
     "secrets::resolve",
     "shell::exec",
     "coder::read-file",
