@@ -68,16 +68,21 @@ export const canSignInLive = implement(
       const routed = yield* tabRoute(site.value, account ?? "").pipe(
         Effect.as(undefined),
         Effect.catchTag("RouteUnavailable", (refused) =>
-          Effect.succeed(refused.message)
+          Effect.succeed(refused)
         )
       );
       if (routed !== undefined) {
-        log.set({ web: { ready: "route_unavailable" } });
-        return {
+        const state = routed.state ?? "down";
+        log.set({ web: { ready: "route_unavailable", route_state: state } });
+        const answer = {
           ready: false,
-          reason: routed,
+          reason: routed.message,
+          route_state: state,
           why: "route_unavailable" as const,
         };
+        return routed.egress === undefined
+          ? answer
+          : { ...answer, route: routed.egress };
       }
       if (!(yield* browserAnswers)) {
         log.set({ web: { ready: "browser_unavailable" } });
