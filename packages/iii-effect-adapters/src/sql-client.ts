@@ -12,6 +12,8 @@ import { makeStatements, unsupported } from "./sql-connection.ts";
 import type { Transaction } from "./sql-connection.ts";
 import { postgresCompiler } from "./sql-postgres.ts";
 
+export { databaseCode } from "./database.ts";
+
 /** Which driver and named connection to use on the database worker. */
 export interface Options {
   /** The driver of the named connection. Defaults to SQLite. */

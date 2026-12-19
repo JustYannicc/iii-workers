@@ -3,8 +3,7 @@
 import { Option, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { SqlError } from "effect/sql";
-import { defineFunction } from "iii-effect/contract";
-import type { CallFailed } from "iii-effect/contract";
+import { CallFailed, defineFunction } from "iii-effect/contract";
 
 /** The worker's connection name; omitted, the worker takes its sole connection, or `primary`. */
 const Db = { db: Schema.optionalKey(Schema.String) };
@@ -257,6 +256,7 @@ const unique: Reason = (props) =>
 const serialization: Reason = (props) => new SqlError.SerializationError(props);
 const deadlock: Reason = (props) => new SqlError.DeadlockError(props);
 const syntax: Reason = (props) => new SqlError.SqlSyntaxError(props);
+const unknown: Reason = (props) => new SqlError.UnknownError(props);
 
 // The engine's and the worker's error codes. A Map, so a code never reaches Object's prototype.
 const byCode = new Map<string, Reason>([
@@ -281,6 +281,9 @@ const postgresByCode = new Map<string, Reason>([
   ["23505", unique],
   ["40P01", deadlock],
   ["42501", authorization],
+  // An undefined table or column says the store is not set up, not that a statement is wrong.
+  ["42P01", unknown],
+  ["42703", unknown],
 ]);
 const postgresByClass = new Map<string, Reason>([
   ["23", constraint],
@@ -389,10 +392,6 @@ const reasonOf = (failed: CallFailed): SqlError.SqlErrorReason => {
   return new SqlError.UnknownError(props);
 };
 
-/** A failed call as Effect's `SqlError`, the `CallFailed` kept as the reason's cause. */
-export const toSqlError = (failed: CallFailed) =>
-  new SqlError.SqlError({ reason: reasonOf(failed) });
-
 /**
  * An error nested in the result of `database::transaction` or `database::executeBatch`.
  * The worker returns this envelope instead of throwing when a statement fails.
@@ -402,6 +401,39 @@ export interface TransactionErrorResult {
   readonly error: unknown;
   readonly failed_index?: number | undefined;
 }
+
+const isTransactionErrorResult = (
+  cause: unknown
+): cause is TransactionErrorResult =>
+  typeof cause === "object" &&
+  cause !== null &&
+  "committed" in cause &&
+  cause.committed === false &&
+  "error" in cause &&
+  cause.error !== undefined;
+
+/**
+ * The code the database worker reported for this failure (its `inner_code`: a PostgreSQL SQLSTATE
+ * or bare class, a MySQL server code, an SQLite code name), or `undefined` when it reported none.
+ * Only what crossed the worker's boundary, never read from message text.
+ */
+export const databaseCode = (error: SqlError.SqlError): string | undefined => {
+  const { cause } = error.reason;
+  if (cause instanceof CallFailed) {
+    return workerError(cause)?.inner_code ?? undefined;
+  }
+  if (isTransactionErrorResult(cause)) {
+    return (
+      Option.getOrUndefined(decodeWorkerErrorBody(cause.error))?.inner_code ??
+      undefined
+    );
+  }
+  return undefined;
+};
+
+/** A failed call as Effect's `SqlError`, the `CallFailed` kept as the reason's cause. */
+export const toSqlError = (failed: CallFailed) =>
+  new SqlError.SqlError({ reason: reasonOf(failed) });
 
 /** Maps the worker error object returned by an atomic transaction or batch. */
 export const toSqlErrorFromTransactionResult = (

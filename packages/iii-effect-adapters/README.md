@@ -542,7 +542,8 @@ Driver error reasons are selected by `inner_code`:
 | PostgreSQL | `40P01` | `DeadlockError` |
 | PostgreSQL | class `40`, including `40001`, except `40P01` | `SerializationError` |
 | PostgreSQL | `42501` | `AuthorizationError` |
-| PostgreSQL | class `42`, including `42601`, except `42501` | `SqlSyntaxError` |
+| PostgreSQL | `42P01` (undefined table), `42703` (undefined column): the store is not set up | `UnknownError` |
+| PostgreSQL | class `42`, including `42601` and a bare `42`, except `42501`, `42P01`, `42703` | `SqlSyntaxError` |
 | PostgreSQL | class `55` | `LockTimeoutError` |
 | PostgreSQL | class `57` | `StatementTimeoutError` |
 | MySQL | `1045`, `1251`, `1698` | `AuthenticationError` |
@@ -550,6 +551,8 @@ Driver error reasons are selected by `inner_code`:
 | MySQL | `1130` | `AuthorizationError` |
 
 Unrecognized driver codes produce `UnknownError`. A PostgreSQL pool network refusal without an `inner_code` produces `ConnectionError`.
+
+`databaseCode(error)`, from `iii-effect-adapters/sql-client`, returns the `inner_code` the worker reported for a `SqlError` (thrown or in a transaction's result), or `undefined` when it reported none; it never reads message text.
 
 - Tagged parameters bind whole numbers as int8, fractions as float8, booleans as boolean, strings as text, bigint as int8, Date as timestamptz and Uint8Array as bytea. Use bigint for exact integers beyond the JavaScript safe range.
 - **SqlModel and record helpers need matching columns.** A string field needs a text-compatible column. An encoded UUID, timestamp or JSON document string cannot be assigned to a uuid, timestamptz or jsonb column with `sql.insert`, `sql.update` or `sql.in`. Use a tagged statement with an explicit cast, for example ``sql`WHERE id = ${id}::uuid```.
