@@ -2,6 +2,8 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 
+import { delayFor, initializeGate, lockDestination } from "./delivery-gate.ts";
+
 const MAX_ATTEMPTS = 12;
 const BASE_BACKOFF_MS = 30_000;
 const MAX_BACKOFF_MS = 6 * 60 * 60 * 1000;
@@ -92,6 +94,7 @@ const rows = <A, I>(
 /** Durable notification records. Callers place mutations in their fenced transaction. */
 export const initialize = Effect.gen(function* initializeOutbox() {
   const sql = yield* SqlClient.SqlClient;
+  yield* initializeGate;
   yield* sql`CREATE TABLE IF NOT EXISTS watch_outbox (
     delivery_id TEXT PRIMARY KEY,
     dedupe_key TEXT NOT NULL UNIQUE,
@@ -207,10 +210,29 @@ export const claim = (input: {
 }) =>
   Effect.gen(function* claimDelivery() {
     const sql = yield* SqlClient.SqlClient;
+    if (
+      !Number.isSafeInteger(input.now) ||
+      input.now < 0 ||
+      !Number.isSafeInteger(input.leaseMs) ||
+      input.leaseMs <= 0 ||
+      !Number.isSafeInteger(input.now + input.leaseMs)
+    ) {
+      return yield* Effect.die(new Error("Invalid delivery lease"));
+    }
+    if ((yield* lockDestination) > input.now) {
+      return;
+    }
+    // A missing acknowledgment leaves the outcome unknown. Exhaustion
+    // still applies when every attempt ended in a lost reply.
+    yield* sql`UPDATE watch_outbox SET status = 'dead', failure = 'transient',
+      failed_at = ${input.now}, lease_owner = NULL, lease_until = NULL
+      WHERE status = 'claimed' AND lease_until <= ${input.now} AND attempts >= ${MAX_ATTEMPTS}`;
     const due = yield* rows(
       sql`SELECT delivery_id FROM watch_outbox
         WHERE ((status = 'pending' AND available_at <= ${input.now})
            OR (status = 'claimed' AND lease_until <= ${input.now}))
+          AND NOT EXISTS (SELECT 1 FROM watch_outbox active
+            WHERE active.status = 'claimed' AND active.lease_until > ${input.now})
           AND (incident_id IS NULL OR NOT EXISTS (
             SELECT 1 FROM watch_outbox prior
             WHERE prior.incident_id = watch_outbox.incident_id
@@ -219,7 +241,7 @@ export const claim = (input: {
               AND (prior.created_at < watch_outbox.created_at OR
                 (prior.created_at = watch_outbox.created_at AND prior.delivery_id < watch_outbox.delivery_id))
           ))
-        ORDER BY available_at, created_at LIMIT 1`,
+        ORDER BY available_at, created_at, delivery_id LIMIT 1`,
       Schema.Struct({ delivery_id: Schema.String })
     );
     const [candidate] = due;
@@ -256,19 +278,29 @@ export const claim = (input: {
 
 /** Records success or schedules bounded retry. Returns false for an expired or superseded claim. */
 export const acknowledge = (input: {
+  readonly attempt: number;
   readonly eventId: string;
   readonly owner: string;
   readonly now: number;
   readonly result: DeliveryResult;
 }) =>
   Effect.gen(function* acknowledgeDelivery() {
+    if (
+      !Number.isSafeInteger(input.now) ||
+      input.now < 0 ||
+      !Number.isSafeInteger(input.now + 86_400_000)
+    ) {
+      return yield* Effect.die(new Error("Invalid acknowledgment time"));
+    }
+    const blockedUntil = yield* lockDestination;
     const sql = yield* SqlClient.SqlClient;
     if (input.result.kind === "sent") {
       const changed =
         yield* sql`UPDATE watch_outbox SET status = 'sent', sent_at = ${input.now},
         lease_owner = NULL, lease_until = NULL, failure = NULL
         WHERE delivery_id = ${input.eventId} AND status = 'claimed'
-          AND lease_owner = ${input.owner} AND lease_until > ${input.now} RETURNING delivery_id`;
+          AND attempts = ${input.attempt} AND lease_owner = ${input.owner}
+          AND lease_until > ${input.now} RETURNING delivery_id`;
       if (changed.length > 0 && input.result.threadTs !== undefined) {
         yield* sql`UPDATE watch_incidents SET thread_ts = COALESCE(thread_ts, ${input.result.threadTs})
           WHERE incident_id = (SELECT incident_id FROM watch_outbox WHERE delivery_id = ${input.eventId})`;
@@ -276,26 +308,31 @@ export const acknowledge = (input: {
       return changed.length > 0;
     }
 
-    const claimed = yield* rows(
-      sql`SELECT attempts FROM watch_outbox WHERE delivery_id = ${input.eventId}
-        AND status = 'claimed' AND lease_owner = ${input.owner} AND lease_until > ${input.now}`,
-      Schema.Struct({ attempts: Schema.Int })
-    );
-    const [claimRow] = claimed;
-    const attempt = claimRow?.attempts;
-    if (attempt === undefined) {
-      return false;
-    }
+    // The attempt also fences delayed replies when an owner name is reused.
+    const { attempt } = input;
     const exhausted =
       input.result.failure === "permanent" || attempt >= MAX_ATTEMPTS;
-    const retryAt =
-      input.now + Math.max(backoff(attempt), input.result.retryAfterMs ?? 0);
+    const cooldown = delayFor(input.result.retryAfterMs);
+    const retryAt = input.now + Math.max(backoff(attempt), cooldown);
     const changed = yield* sql`UPDATE watch_outbox SET
       status = ${exhausted ? "dead" : "pending"},
       available_at = ${retryAt}, lease_owner = NULL, lease_until = NULL,
       failed_at = ${input.now}, failure = ${input.result.failure}
       WHERE delivery_id = ${input.eventId} AND status = 'claimed'
-        AND lease_owner = ${input.owner} AND lease_until > ${input.now} RETURNING delivery_id`;
+        AND attempts = ${input.attempt} AND lease_owner = ${input.owner}
+        AND lease_until > ${input.now} RETURNING delivery_id`;
+    if (changed.length > 0 && cooldown > 0) {
+      const deadline = Math.max(blockedUntil, input.now + cooldown);
+      const written = yield* sql<{
+        blocked_until: number;
+      }>`UPDATE watch_delivery_gate SET blocked_until = ${deadline}
+        WHERE singleton = 1 RETURNING blocked_until`;
+      if (written.length !== 1 || written[0]?.blocked_until !== deadline) {
+        return yield* Effect.die(
+          new Error("Delivery deadline was not recorded")
+        );
+      }
+    }
     return changed.length > 0;
   });
 

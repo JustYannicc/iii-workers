@@ -122,12 +122,14 @@ await Effect.runPromise(
     const retry = yield* sql.withTransaction(
       claim({ owner, now: at, leaseMs: 30_000 })
     );
-    assert.equal(retry?.eventId, lost.eventId);
+    assert.ok(retry);
+    assert.equal(retry.eventId, lost.eventId);
     assert.equal(retry?.attempt, 2);
     const success = { kind: "sent", threadTs: "1234567890.123456" } as const;
     const ack = (id: string) =>
       sql.withTransaction(
         acknowledge({
+          attempt: retry.attempt,
           owner: id,
           now: at,
           eventId: lost.eventId,

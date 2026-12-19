@@ -16,6 +16,7 @@ import { beforeEach, test, vi } from "vitest";
 import { aliases } from "../src/aliases.ts";
 import { predictWeek } from "../src/calibration.ts";
 import { capture, expire, initialize, readings } from "../src/collector.ts";
+import { initializeGate } from "../src/delivery-gate.ts";
 import { initialize as initializeIncidents } from "../src/incidents.ts";
 import { buildPlan } from "../src/planning.ts";
 import { latest } from "../src/queries.ts";
@@ -294,6 +295,72 @@ test("disconnected capability overrides an old healthy route and retired buckets
       ["alpha", false, false],
       ["beta", true, false],
     ]
+  );
+});
+
+test.each(["watch_migrations", "watch_delivery_gate", "both"])(
+  "a partial restore with %s cannot establish a new history scope",
+  async (remaining) => {
+    const db = databaseInMemory();
+    const live = sqlClient().pipe(
+      Layer.provide(
+        db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+      )
+    );
+    await Effect.runPromise(
+      Effect.gen(function* partialRestore() {
+        const sql = yield* SqlClient.SqlClient;
+        yield* initializeGate;
+        if (remaining === "watch_delivery_gate") {
+          yield* sql`DROP TABLE watch_migrations`;
+        }
+        if (remaining === "watch_migrations") {
+          yield* sql`DROP TABLE watch_delivery_gate`;
+        }
+        const tables = sql`SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'watch_%' ORDER BY name`;
+        const before = yield* tables;
+        assert.deepEqual(
+          before,
+          remaining === "both"
+            ? [{ name: "watch_delivery_gate" }, { name: "watch_migrations" }]
+            : [{ name: remaining }]
+        );
+        const outcome = yield* initialize.pipe(
+          Effect.match({
+            onFailure: (error) => error._tag,
+            onSuccess: () => "created",
+          })
+        );
+        assert.equal(outcome, "WatchUnavailable");
+        assert.deepEqual(yield* tables, before);
+      }).pipe(Effect.provide(live))
+    );
+  }
+);
+
+test("a valid history can reopen after the delivery migration", async () => {
+  const db = databaseInMemory();
+  const live = sqlClient().pipe(
+    Layer.provide(
+      db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+    )
+  );
+  await Effect.runPromise(
+    Effect.gen(function* upgradeHistory() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* initialize;
+      const { pin } = yield* aliases;
+      yield* capture([], { charges: [], streams: [] }, []);
+      yield* initializeGate;
+      yield* sql`UPDATE watch_delivery_gate SET blocked_until=120000`;
+      yield* initialize;
+      assert.equal((yield* aliases).pin, pin);
+      assert.equal((yield* readings(0, Number.MAX_SAFE_INTEGER)).length, 1);
+      assert.deepEqual(
+        yield* sql`SELECT blocked_until FROM watch_delivery_gate`,
+        [{ blocked_until: 120_000 }]
+      );
+    }).pipe(Effect.provide(live))
   );
 });
 
