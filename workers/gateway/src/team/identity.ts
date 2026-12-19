@@ -4,6 +4,8 @@ import { finished } from "node:stream/promises";
 
 import * as Schema from "effect/Schema";
 
+import { verificationFailure } from "./verification.ts";
+
 const ACCESS_PATHS = new Set([
   "/access/v1/device/start",
   "/access/v1/device/poll",
@@ -320,15 +322,10 @@ const handleTools = async (
         sendJson(res, 400, { error: "invalid_request" });
       }
     }
-  } catch {
+  } catch (error) {
     if (!clientClosed(res)) {
-      sendJson(
-        res,
-        signal.aborted ? 503 : 401,
-        signal.aborted
-          ? { error: "tools_unavailable" }
-          : { error: "unauthorized" }
-      );
+      const failure = verificationFailure(error);
+      sendJson(res, failure.status, { error: failure.code });
     }
   } finally {
     controller.abort();
