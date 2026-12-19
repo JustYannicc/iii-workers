@@ -339,7 +339,10 @@ const NOT_READY = new Map<typeof WebNotReady.Type, string>([
     "Signing in to websites did not answer just now. Try again in a moment.",
   ],
   ["other", "This sign-in cannot start right now. Try again in a moment."],
-  ["route_unavailable", "The exit node this site goes through is not up yet."],
+  [
+    "route_unavailable",
+    "This site goes out through an exit node, and the server's connection to it isn't up.",
+  ],
   [
     "unknown_site",
     "This site's worker is not running on this machine, so its sign-in is not set up here.",

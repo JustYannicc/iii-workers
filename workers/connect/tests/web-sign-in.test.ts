@@ -332,7 +332,8 @@ test("whether a web sign-in can start: each of web-sessions' codes in connect's 
     ready: { ready: true },
     route: {
       ready: false,
-      reason: "The exit node this site goes through is not up yet.",
+      reason:
+        "This site goes out through an exit node, and the server's connection to it isn't up.",
       why: "route_unavailable",
     },
     site: {
