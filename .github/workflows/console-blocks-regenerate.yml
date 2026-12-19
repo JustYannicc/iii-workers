@@ -37,7 +37,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: packages/console-blocks/regenerate/pnpm-lock.yaml
       # Its own pnpm-workspace.yaml makes this folder a workspace of its own.
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test

@@ -32,7 +32,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - id: check
         run: pnpm registry-check
 
@@ -57,7 +57,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - uses: ./.github/actions/registry-engine
       # publish-worker refuses a worker without a valid proof, skips a version the registry has
       # with these bytes, and passes the key on to the registry CLI and no other child.

@@ -49,7 +49,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - id: plan
         env:
           BASE: ${{ github.base_ref }}
@@ -78,7 +78,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - run: pnpm check
       # A pull request does not raise a lint count, add one, or turn a rule off for a file.
       - if: github.event_name == 'pull_request' || inputs.since != ''
@@ -140,7 +140,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - name: Check pins that need an independent read
         env:
           BASE: ${{ github.base_ref || inputs.since || 'main' }}
@@ -172,7 +172,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       # The anki worker's tests run Anki's own library and sync server, which uv fetches. Its
       # cache is keyed on anki's lockfile alone: the default pattern searches node_modules too.
       - if: matrix.python
@@ -225,7 +225,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - env:
           WORKERS: ${{ needs.affected.outputs.workers }}
         run: for worker in $WORKERS; do pnpm pack-worker "$worker"; done
@@ -247,7 +247,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - run: pnpm registry-check
       - if: needs.affected.outputs.workers != ''
         uses: ./.github/actions/registry-engine
@@ -291,7 +291,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --reporter=default
       - run: pnpm check:templates
 
   # The one regular check the lander reads for each prefix (`prefix-<n> / all-green`): every other
