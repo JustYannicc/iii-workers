@@ -69,8 +69,10 @@ test("a suite with no working account shows what it waits for", () => {
 });
 
 test("an account needing the person says so; one that works is connected", () => {
-  assert.deepEqual(accountLook(googleAccount("main")), { status: "connected" });
-  assert.deepEqual(accountLook(googleAccount("work")), {
+  assert.deepEqual(accountLook(suite("google"), googleAccount("main")), {
+    status: "connected",
+  });
+  assert.deepEqual(accountLook(suite("google"), googleAccount("work")), {
     label: "Needs sign-in",
     status: "error",
   });

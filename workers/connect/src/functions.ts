@@ -52,6 +52,7 @@ import {
 } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { syncDeclared } from "./declared-copies.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
@@ -154,6 +155,8 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     const result = yield* checkAll(input.force === true);
     // Stock workers read their credential themselves: keep each delivered one current.
     yield* deliverAll();
+    // The copies whoever runs the engine declared: kept current, or taken back.
+    yield* syncDeclared();
     yield* syncWebSessions;
     log.set({ connect: result });
     return result;
@@ -258,6 +261,15 @@ export const removeAccountLive = implement(removeAccount, (input) =>
       Effect.catchCause((cause) =>
         Effect.logWarning(
           "its deliveries were not taken back yet; the next check does",
+          cause
+        )
+      )
+    );
+    // A declared copy of its credential goes with it now.
+    yield* syncDeclared().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "its declared copies were not taken back yet; the next check does",
           cause
         )
       )

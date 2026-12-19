@@ -23,6 +23,10 @@ export const servicesPhrases = {
     "api.client_id_header may not be a header that belongs to the request or carries the credential",
   "services.client-id-header-oauth":
     "api.client_id_header is for a service people sign in to with an OAuth app",
+  "services.declared":
+    "{{service}} is declared by whoever runs the engine: no worker registers it.",
+  "services.store-as-declared":
+    "store_as is named only beside a description whoever runs the engine declares, never in one a worker registers.",
   "services.deliver-secret":
     "deliver.secret names where connect keeps a sign-in",
   "services.deliver-account":

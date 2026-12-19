@@ -43,7 +43,7 @@ A person opens the `url`; `connect::accounts::list` then shows the account as `c
 
 They are changed in iii while the worker runs, for example `pnpm call configuration::set '{"id":"connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
 
-Eight choices are not settings, because any worker on the engine can write a settings entry: only whoever runs the engine makes them, in the environment the server definition gives the worker (the compose file's `environment`).
+Ten choices are not settings, because any worker on the engine can write a settings entry: only whoever runs the engine makes them, in the environment the server definition gives the worker (the compose file's `environment`).
 
 | Variable | Unset | What it decides |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ Eight choices are not settings, because any worker on the engine can write a set
 | `CONNECT_SIGN_IN_HERE_LOOPBACK` | unset | `1` lets a sign-in open in iii's browser with `public_url` an http address on this machine (`127.0.0.1`, `localhost`), for a scratch engine. Unset, only a configured https `public_url` does |
 | `CONNECT_AMAZON_API_URL` | Amazon's own, `https://api.<domain>` | For a proof against a stand-in of Amazon's device API on the engine's own machine: its address, taken only as plain HTTP to `127.0.0.1` or `localhost`, and anything else ignored. Only while it is set may an `amazon_device` description list stores on this machine; otherwise its stores are HTTPS host names |
 | `CONNECT_WEB_SESSION_KEEPERS` | `web-sessions` | The workers that keep web accounts' sessions: they may ask where one is kept, and connect reads their list of accounts. Separated by spaces or commas |
+| `CONNECT_DESCRIPTIONS_FILE` | nothing is declared | A JSON file, relative to connect's working directory or absolute, of services no worker registers, each with the worker it belongs to and where a copy of its credential is kept: see [Services whoever runs the engine declares](#services-whoever-runs-the-engine-declares). Read once, at start |
 
 ## What a person does
 
@@ -97,6 +98,7 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 | `connect::request-secret` | `connect::request` for the answers that hold key material, at the paths the description names in `api.secret_answers` (an Audible download's voucher): the same input and answer, and it refuses every other path, as `connect::request` refuses those. It answers only the worker that registered the service (`NotOwner` for any other, or a call that names no worker, before any account or token is read), as `connect::accounts::device` does. It registers unobservable, so the engine gives no observer its input or answer, and it is denied to agents in connect's permissions and agent-guard's defaults: the key material is for the service worker's own SDK. The kit (`send`, `download`) picks it by the path a worker declares |
 | `connect::services::register` | A service worker declaring its service. Its id belongs to one worker for good (see Who owns a service); another worker's registration is refused |
 | `connect::services::remove` | For whoever runs the engine: forget the description of a service no worker serves. Its owner and accounts stay; what it delivered is taken back |
+| `connect::declared::status` | For whoever runs the engine, and its CLI: where each service declared in `CONNECT_DESCRIPTIONS_FILE` stands, by id, owner, `accepted` or `refused` with its code, and whether its owner runs. Internal and read-only; denied to agents. See [Services whoever runs the engine declares](#services-whoever-runs-the-engine-declares) |
 | `auth::get_token` | iii's credential slot, for stock workers that ask it for a sign-in: an account's current token or key, only to the worker a person allowed that account to on the Accounts page; `null` to anyone else. Never for agents. See [iii's credential slot](#iiis-credential-slot) |
 | `connect::web-sessions::session` | For the workers in `CONNECT_WEB_SESSION_KEEPERS` only: where a web account's session is kept. Refuses any other caller (`NotAKeeper`), a site no `web_session` service uses (`UnknownService`) and an account connect does not keep (`AccountNotFound`) |
 | `connect::clients::list`, `connect::clients::set` | Which suites need an OAuth app, and giving one: `set` is the Accounts page's alone |
@@ -106,7 +108,7 @@ Two rules keep names honest, per suite. Signing in again under an existing name 
 
 `connect::pages::*` are the pages under `/connect`, served through iii's `http` worker (`/connect/marker` answers a random value made at start, by which connect recognises the http worker serving it), `connect::tokens::on-store-changed` is how the token store tells connect that a secret changed, and an internal function hands the console the Accounts page's files.
 
-**Only what can be used is offered.** `connect::services::list`, the Accounts page and the sign-in page list a service while a worker serves it: its owner runs, or, while nobody owns it yet, a worker named for it runs (see Who owns a service) or it has accounts. A description no worker serves any more (a test run's, an old worker's) stays stored and is offered to nobody; whoever runs the engine removes it with `iii call connect::services::remove --json '{"service":"<id>"}'`, and its accounts stay. When the engine cannot say which workers run, every service is listed and connect logs why.
+**Only what can be used is offered.** `connect::services::list`, the Accounts page and the sign-in page list a service while a worker serves it (a declared service always, with a row that says whether its worker runs): its owner runs, or, while nobody owns it yet, a worker named for it runs (see Who owns a service) or it has accounts. A description no worker serves any more (a test run's, an old worker's) stays stored and is offered to nobody; whoever runs the engine removes it with `iii call connect::services::remove --json '{"service":"<id>"}'`, and its accounts stay. When the engine cannot say which workers run, every service is listed and connect logs why.
 
 **Who owns a service.** A service id belongs to one worker, by the name the engine knows it by, and stays its: another worker's registration is refused whether the owner runs or not, and so is one that names no worker. An id connect has never seen goes to the first worker that registers it; a registration the engine names no worker for is refused. Of two workers registering a new id at the same moment, the first to write its owner wins and the other is refused. One connect already describes but nobody owns (registered before connect kept owners, or whose pin was taken away) goes only to a worker named for it, as a service worker is named for its service: named exactly like the id, or the id is the worker's name, a dash and more, as `luma` registers `luma-feed` and `google-contacts` registers `google-contacts-directory`. Any other worker needs a pin. Once accounts have turned such an id on, or its suite has accounts, only a worker named exactly like it may take it, since a shorter name that merely begins it (`google` for `google-drive`) could otherwise take the accounts' service while the real worker is stopped; a worker named otherwise needs a pin. An id an account has turned on counts as seen even after its description is removed, and `connect::services::remove` keeps the description of an id with no stored owner whose suite has accounts until its worker has registered it; a pin does not count, since it keeps nothing once taken away. Such an id is offered while a worker named for it runs, or while it has accounts. Where one worker's name begins another's (`jira` and `jira-service-management`), the shorter one counts as named for the longer one's ids that have no accounts yet, so it can take such an id first when the longer one is not running; a pin moves it back. `connect::services::remove` forgets a description, never its owner, so removing a service and registering it again from elsewhere does not work either. A worker started under another name (from `pnpm dev` to Compose, say) gets its service back only when whoever runs the engine names it in `CONNECT_SERVICE_OWNERS`, the worker's environment, which no worker can write (connect's records are another matter; see Trust): JSON by service id, such as `{"todoist": "todoist-2"}`; the pin stays for as long as the worker runs under that name, and once the pinned worker has registered, taking the pin away gives the id to a worker named for it (named exactly like it, when accounts use it). An account's token goes only to the address and token endpoint it was connected for; when a service's description names another, its accounts need a sign-in, and the sign-in page shows the new address and asks before going there. Owning an id does not stop a worker registering a new id in the same suite, so a person turning a service on for an account should know the worker it comes from.
 
@@ -175,6 +177,82 @@ What works today, and what waits:
 | A stock worker (`deliver`) | Once a person allows it on the page, connect keeps `secret://NAME` current and readable by the worker. Tested on stand-ins, not yet with a stock worker running. An Allow can be forged from the engine's own machine (see above). | A stock worker whose setting takes `secret://NAME` and re-reads it when it changes; forks where it does not. A check on **Allow** that only a person's own device can pass, such as a passkey with user verification. |
 | An MCP server | The page starts `mcp-client::login::start` and shows each entry's state. Tested on stand-ins, not against a running `mcp-client`. The entry has to exist in mcp-client's settings and be approved (`mcp-client::servers::approve`) first, by hand today; the sign-in then ends on mcp-client's own page, in a browser on the engine's own machine. | An `mcp-client` that takes its redirect as a setting, so the sign-in comes back to this page from any device; and adding and removing an account's entry from this page. |
 | From the vault | The page offers it and falls back to the form. | The secrets layer's `vault::pick::offer`, which does not exist yet. |
+
+## Services whoever runs the engine declares
+
+Some services have no worker that registers them with connect: a stock worker such as iii's `slack`, which reads its token from its own settings by reference, a worker not built on connect such as `tailscale`, or a credential no worker on the engine reads at all, such as a DNS provider's token read by the server's front from the secret store. Whoever runs the engine declares them in the file `CONNECT_DESCRIPTIONS_FILE` names, and each gets its row on the Connections page like any registered service.
+
+```json
+{
+  "services": [
+    {
+      "owner": "slack",
+      "description": {
+        "id": "slack",
+        "name": "Slack",
+        "auth": {
+          "type": "oauth2",
+          "client": { "type": "operator" },
+          "…": "…"
+        },
+        "identity": {
+          "path": "/api/auth.test",
+          "id": "user_id",
+          "name": "user"
+        },
+        "deliver": { "worker": "slack", "secret": "SLACK_{ACCOUNT}_USER_TOKEN" }
+      }
+    },
+    {
+      "owner": "connect",
+      "description": { "id": "dns", "name": "DNS provider", "…": "…" },
+      "store_as": { "secret": "DNS_API_TOKEN", "readers": [] }
+    },
+    {
+      "owner": "tailscale",
+      "version": "0.3.0",
+      "kind": "one_time",
+      "description": {
+        "id": "home-exit-node",
+        "name": "Home exit node",
+        "auth": { "type": "api_key", "in": "header", "name": "Authorization" },
+        "…": "…"
+      },
+      "store_as": { "secret": "TS_AUTH_KEY", "readers": ["tailscale"] }
+    }
+  ]
+}
+```
+
+- **Read once.** Connect reads the file at start; no function writes it and no worker can add to it. Each entry's `description` is what `connect::services::register` takes, and connect registers it at start through that function's own handler with `owner` as the registering worker, so it gets every check a registration gets: addresses, headers, identity, suite, `read_by`, everything.
+- **A bad entry stops nothing else.** An entry that is not one, an id given twice, a copy declared both ways, readers other than `[]` or `[owner]`, a description register refuses: each is refused with a reason code, said once in connect's log, and the other entries and connect start as usual. `connect::declared::status` answers each entry's id, owner, `accepted` or `refused` with its code (and, for a refused description, the id of the phrase register said), whether its owner runs (`yes`, `no`, `unknown`), and `worker_refused` when a worker registered the id too. It never answers a description or a secret's name. It is internal and read-only, for whoever runs the engine: agent-guard's defaults and connect's permissions deny it to agents, and the CLI can call it.
+
+  | Code | Why |
+  | --- | --- |
+  | `entry_unreadable` | not an entry: no `owner`, no description of `connect::services::register`'s shape, or a field of the wrong kind |
+  | `id_twice` | an id an earlier entry declares |
+  | `description_refused` | `connect::services::register` refused the description; `phrase` says which of its phrases |
+  | `store_as_and_deliver` | both `store_as` and the description's `deliver` |
+  | `store_as_name` | a name connect keeps for itself (`connect.…`, `IMPORT_…`) |
+  | `store_as_auth` | a sign-in connect does not hold (`web_session`, `mcp`) |
+  | `readers_not_owner` | `readers` other than `[]` or `[owner]` |
+  | `deliver_not_owner` | the description's `deliver.worker` is not `owner` |
+  | `one_time_not_key` | `kind: "one_time"` on a service that is not an API key |
+  | `one_time_without_store_as` | `kind: "one_time"` with no copy to keep |
+  | `one_time_identity` | `kind: "one_time"` with an `identity`: such a key is never checked |
+  | `one_time_per_account` | `kind: "one_time"` with `{ACCOUNT}`: such a key has no account |
+  | `not_registered_yet` | connect has not got to it since it started |
+
+- **The id is its owner's for good.** A declared id belongs to `owner` (`CONNECT_SERVICE_OWNERS` does not move it), and only the declaration writes it: a worker that registered it before is overwritten at start, and any worker's registration of it afterwards, the owner's included, is refused (`ServiceRejected`), whatever became of the declared description. The status marks such an id `worker_refused`.
+- **Its owner running.** The owner runs when `engine::workers::list` lists a running worker of that name, at `version` when the entry gives one and the engine reports a version for that worker. A declared row is on the page whether its owner runs or not: while it does not, the row says **Can't check**, in the neutral look, and "<name> isn't running on the server right now." A key can still be pasted, and the row never says Connected.
+- **Its copy.** `store_as: { secret, readers }` beside the description, or the description's own `deliver` (whose `worker` must be `owner`), say where connect keeps a copy of the account's credential: in iii's secrets worker under that name, readable by connect and by exactly `readers` (nobody, or `owner`). `{ACCOUNT}` makes one per account, as for `deliver`. The declaration is the allow: no person allows it on the page, and `CONNECT_DELIVER_TO` and the settings check of a delivery do not apply; a name connect keeps for itself, or one that holds an account's key or an app's secret, is never written. A pasted key is kept for its account as any key is, then copied; a sign-in's token is copied when it connects and kept current with connect's check and every change of the sign-in, renewed ahead of time as a delivery's. Connect writes only over what it wrote last (a fingerprint, as for a delivery). A secret already under the name that connect did not write is left as it is, and the row says "A key for this is already kept on this server.": a paste replaces it only after the person confirms "A key for this is already kept on this server. Replace it?", and nothing else does, so for a sign-in someone has to delete it in the secret store first. When the entry, its readers or its name change, or the account goes, connect deletes the copy it wrote, at start, at its next check, or at once on removing the account. A delivery a person allowed for the id before it was declared is taken back: the declaration's copy takes its place.
+- **A copy nothing in iii reads** (`readers: []`) says **Kept**, never Connected: nothing in iii uses it, and a consumer outside iii picks up a replaced value only when it restarts. When the description's identity check names what the key can see, the row adds it ("Kept · can see example.com"); a failed check says why, as for any key. For a credential with no user in it, `identity` names what it can see: for a DNS provider's token, the first zone's name (`"identity": { "path": "/zones", "id": "result.0.id", "name": "result.0.name" }`), never the token's own id.
+- **A key given once** (`kind: "one_time"`, such as an auth key a worker uses once to join a network) keeps no account: the pasted key goes only to the copy, is never checked and names nobody, and the row says "Given to <name> on 19 December." while the copy is still what connect wrote.
+- **What the page says.** The row's name is the description's `name`. No worker's name and no secret's name is shown on the row, in the sheet, in a failure or in an error.
+
+**The gap this leaves open.** The paste goes through `connect::accounts::link-new-key`, a page-only function (`callers: "app"`). Every page in iii's console calls under the tab's one `browser:` name, so another worker's page can call it too ([iii-hq/iii#2783](https://github.com/iii-hq/iii/issues/2783)). A worker's page could therefore replace a declared key with one of its own choosing, confirming the replace itself: for a network's auth key, that means the owner joins someone else's network the next time it uses the key. This change does not widen that gap, which every key pasted on the page has today; it holds until the console tells a worker's own page apart from another's.
+
+**Later.** Each declared key is kept twice today, once for its account and once as its copy. Keeping it only under the declared name would halve the items in the secret store (and in a 1Password vault behind it); it needs the account to point at the declared name and the take-back rules to tell the two apart.
 
 ## iii's credential slot
 
@@ -647,6 +725,7 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | `src/records.ts`, `src/accounts.ts` | What is kept in `state`, suites, and which account a call means |
 | `src/services.ts` | Registering a service, and the OAuth apps an operator sets |
 | `src/service-owners.ts`, `src/callees.ts` | Which worker a service belongs to, which are offered now, and removing one |
+| `src/declared-entries.ts`, `src/declared.ts`, `src/declared-copies.ts`, `ui/src/declared.ts` | Services whoever runs the engine declares: reading and judging the file, registering each entry and its status, the copies of their credentials, and how their rows read |
 | `ui/`, `src/console-ui.ts` | The Accounts page in iii's console, built with `@iii-dev/console-ui` (`pnpm build:ui`; `pnpm pack-worker` builds it), and how connect serves its files |
 | `src/oauth.ts` | Discovery, client registration, the code exchange and renewal, on `oauth4webapi` |
 | `src/grant.ts`, `src/credentials.ts` | The sign-in as it is stored, keys, and the one place a credential is handed out and renewed |

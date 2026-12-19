@@ -33,6 +33,9 @@ rules:
   - "!connect::clients::keep-secret"
   # For whoever runs the engine: forgetting the description of a service no worker serves.
   - "!connect::services::remove"
+  # For whoever runs the engine: where each service it declared stands. It names the workers they
+  # belong to, which an agent has no need of.
+  - "!connect::declared::status"
   # A service's own worker says whether its account works; it refuses every other caller.
   - "!connect::accounts::report"
   # The device an Amazon sign-in registered as, for the service's own worker: with a download's

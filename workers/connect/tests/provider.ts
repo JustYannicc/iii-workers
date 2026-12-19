@@ -377,6 +377,20 @@ export const startProvider = async (): Promise<Provider> => {
     "/api/gone": (_request, response) => {
       response.writeHead(204).end();
     },
+    // Who a token with no user in it is, by what it can see: its zones, as a DNS provider lists them.
+    "/api/zones": (_request, response) => {
+      json(response, 200, {
+        result: [{ id: "zone-1", name: "example.com" }],
+        success: true,
+      });
+    },
+    // A redirect to a host of the local network over plain HTTP, which connect never follows.
+    "/api/to-near": (_request, response) => {
+      response
+        // check-public: allow-next-line a made-up host of a local network, which connect never follows to
+        .writeHead(302, { location: "http://printer.local/api/me" })
+        .end();
+    },
     // A redirect within the API, and one to another origin (localhost against 127.0.0.1).
     "/api/hop": (_request, response) => {
       response.writeHead(302, { location: "/api/me" }).end();

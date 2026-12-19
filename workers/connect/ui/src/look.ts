@@ -4,6 +4,7 @@
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 import { serviceOf } from "service-logos";
 
+import { declaredAccountLook, declaredLook, vouched } from "./declared.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
 
 /** Quiet text under a row: what it needs next, where a thing comes from. */
@@ -45,12 +46,14 @@ export const renameStart = (
     ? { initial: row.account, placeholder: "work" }
     : { initial: "", placeholder: row.who };
 
-export const accountLook = (row: AccountRow): Look =>
-  row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" };
+/** An account's status: never connected on a declared row connect cannot vouch for. */
+export const accountLook = (suite: SuiteRow, row: AccountRow): Look =>
+  declaredAccountLook(suite, row) ??
+  (row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" });
 
-/** Whether an account of the suite works now. */
+/** Whether an account of the suite works now, as connect can vouch for it. */
 const works = (suite: SuiteRow): boolean =>
-  suite.accounts.some((row) => !row.needsPerson);
+  vouched(suite) && suite.accounts.some((row) => !row.needsPerson);
 
 /**
  * A suite's status: Connected while any account works, even when new sign-ins wait for an app;
@@ -59,6 +62,14 @@ const works = (suite: SuiteRow): boolean =>
 export const suiteLook = (suite: SuiteRow): Look => {
   if (suite.notYet !== undefined) {
     return { label: "Not connectable yet", status: "disconnected" };
+  }
+  // A failed check on a declared row still says Needs sign-in, below.
+  const declared = declaredLook(
+    suite,
+    suite.accounts.filter((row) => !row.needsPerson)
+  );
+  if (declared !== undefined) {
+    return declared;
   }
   if (works(suite)) {
     return { status: "connected" };

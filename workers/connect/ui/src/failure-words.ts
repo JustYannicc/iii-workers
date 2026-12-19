@@ -106,6 +106,9 @@ const PLAIN = new Map<string, string>([
     "This account was connected or changed while the key was checked. Look at it, then try again.",
   ],
   ["keys.not-kept", "The key could not be kept. Try again in a moment."],
+  // A declared service's copy (declared-copies.ts): never the name it is kept under.
+  ["declared.kept-elsewhere", "A key for this is already kept on this server."],
+  ["declared.not-kept", "The key could not be kept. Try again in a moment."],
   [
     "keys.store-refused",
     "The key could not be kept in the secret store. Try again in a moment.",
@@ -188,6 +191,8 @@ const PLAIN = new Map<string, string>([
 
 /** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
+  // A declared one_time key sent without a key (declared-copies.ts).
+  ["declared.paste-it", (name) => `Paste the key to give it to ${name}.`],
   // Signing an account in again asked for a service it does not have on (sign-in.ts).
   [
     "sign-in.renew-widens",

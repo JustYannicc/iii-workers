@@ -22,6 +22,7 @@ import { checkPhrases } from "./phrases/check.ts";
 import { clientSecretsPhrases } from "./phrases/client-secrets.ts";
 import { connectingPhrases } from "./phrases/connecting.ts";
 import { credentialsPhrases } from "./phrases/credentials.ts";
+import { declaredPhrases } from "./phrases/declared.ts";
 import { deviceSignInPhrases } from "./phrases/device-sign-in.ts";
 import { discoveredAnswersPhrases } from "./phrases/discovered-answers.ts";
 import { discoveredPhrases } from "./phrases/discovered.ts";
@@ -146,6 +147,7 @@ const PHRASES = {
   ...clientSecretsPhrases,
   ...connectingPhrases,
   ...credentialsPhrases,
+  ...declaredPhrases,
   ...deviceSignInPhrases,
   ...discoveredPhrases,
   ...functionsPhrases,

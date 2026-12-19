@@ -176,6 +176,10 @@
     "why": "Act as any connected account, or change where its tokens go."
   },
   {
+    "glob": "connect::declared::status",
+    "why": "For whoever runs the engine: where each declared service stands, by the worker it belongs to."
+  },
+  {
     "glob": "connect::pages::*",
     "why": "The pages a browser opens: called as functions, a caller sets every header itself."
   },

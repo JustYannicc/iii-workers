@@ -1,0 +1,144 @@
+// How a declared service's row reads: a service whoever runs the engine declared for a worker that
+// does not register with connect. Connect says Connected only where it can vouch for it: while the
+// worker it belongs to runs, and only for a copy that worker reads. A copy nothing in iii reads is
+// Kept; a key given once is Given. No sentence names a worker or where a key is kept. Plain data, so
+// its tests need no browser.
+import type { ConnectionStatus } from "console-blocks/blocks/settings";
+
+import type { AccountRow, SuiteRow } from "./suites.ts";
+
+/** A row's status, with the words shown in place of the status's own (look.ts's Look). */
+interface Look {
+  readonly status: ConnectionStatus;
+  readonly label?: string;
+}
+
+/** Neutral, never the connected look: what connect cannot vouch for. */
+const CANT_CHECK: Look = { label: "Can't check", status: "disconnected" };
+
+/** The person's words for a key already kept where a declared copy goes. */
+export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
+
+/** What a paste over that key asks first. */
+export const REPLACE_IT = `${KEPT_ELSEWHERE} Replace it?`;
+
+/** A day as a person reads it: 19 December. */
+export const dayOf = (at: string): string =>
+  new Date(at).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+  });
+
+/** Whether connect may say a declared row's accounts are connected: its worker runs and reads the copy. */
+export const vouched = (suite: SuiteRow): boolean =>
+  suite.declared === undefined ||
+  (suite.declared.owner === "running" &&
+    suite.declared.kind === "key" &&
+    suite.declared.readers !== "none");
+
+/** A declared row's status, or none for a row that is not declared or reads as any other. */
+export const declaredLook = (
+  suite: SuiteRow,
+  working: readonly AccountRow[]
+): Look | undefined => {
+  const { declared } = suite;
+  if (declared === undefined) {
+    return undefined;
+  }
+  if (declared.owner !== "running") {
+    return CANT_CHECK;
+  }
+  if (declared.kind === "one_time") {
+    return declared.givenAt === undefined
+      ? { label: "Not given yet", status: "disconnected" }
+      : { label: "Given", status: "disconnected" };
+  }
+  if (declared.readers !== "none" || working.length === 0) {
+    return undefined;
+  }
+  // What the key can see, when there is one account to say it of.
+  const [only] = working;
+  return working.length === 1 && only !== undefined && only.who !== ""
+    ? { label: `Kept · can see ${only.who}`, status: "disconnected" }
+    : { label: "Kept", status: "disconnected" };
+};
+
+/** A declared row's account's status, or none for one that reads as any other. */
+export const declaredAccountLook = (
+  suite: SuiteRow,
+  row: AccountRow
+): Look | undefined => {
+  const { declared } = suite;
+  if (declared === undefined || row.needsPerson) {
+    return undefined;
+  }
+  if (declared.owner !== "running") {
+    return CANT_CHECK;
+  }
+  return declared.readers === "none"
+    ? { label: "Kept", status: "disconnected" }
+    : undefined;
+};
+
+/** What a declared row says under its name, one sentence each. */
+export const declaredLines = (suite: SuiteRow): readonly string[] => {
+  const { declared, name } = suite;
+  if (declared === undefined) {
+    return [];
+  }
+  const lines: string[] = [];
+  if (declared.owner === "not_running") {
+    lines.push(`${name} isn't running on the server right now.`);
+  } else if (declared.owner === "unknown") {
+    lines.push(`Couldn't check whether ${name} is running on the server.`);
+  }
+  if (declared.keptElsewhere) {
+    lines.push(KEPT_ELSEWHERE);
+  }
+  if (declared.kind === "one_time") {
+    lines.push(
+      declared.givenAt === undefined
+        ? `Not given yet. Paste the key to give it to ${name}.`
+        : `Given to ${name} on ${dayOf(declared.givenAt)}.`
+    );
+  } else if (declared.readers === "none" && suite.accounts.length > 0) {
+    lines.push("Kept on this server, for use outside iii.");
+  }
+  return lines;
+};
+
+/** The words on a declared row's key sheet: a key given once is given, any other connected. */
+export const pasteWords = (
+  suite: SuiteRow
+): { readonly button: string; readonly title: string } =>
+  suite.declared?.kind === "one_time"
+    ? {
+        button:
+          suite.declared.givenAt === undefined
+            ? "Give the key"
+            : "Give a new key",
+        title: `Give ${suite.name} its key`,
+      }
+    : { button: `Connect ${suite.name}`, title: `Connect ${suite.name}` };
+
+/** What a paste's confirm is asked as: the question, and whether the person said yes. */
+export type AskReplace = (question: string) => Promise<boolean>;
+
+/**
+ * Sends a pasted key: over a key kept where a declared copy goes that connect did not write, only
+ * once the person said replace, and then saying so; else as it is. Nothing is sent on a no.
+ */
+export const pasteKey = async <K extends object>(
+  suite: SuiteRow,
+  key: K,
+  ask: AskReplace,
+  send: (key: K & { readonly replace?: true }) => Promise<void>
+): Promise<void> => {
+  if (suite.declared?.keptElsewhere !== true) {
+    await send(key);
+    return;
+  }
+  if (await ask(REPLACE_IT)) {
+    await send({ ...key, replace: true });
+  }
+};

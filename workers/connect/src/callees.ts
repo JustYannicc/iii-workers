@@ -65,7 +65,12 @@ export const configurationGet = defineFunction({
   output: Schema.Struct({ id: Schema.String, value: Schema.Unknown }),
 });
 
-/** The engine: the workers connected to it, by the name each runs under. */
+/**
+ * The engine: the workers connected to it, by the name each runs under, with the version each
+ * reports when it connects. Only the fields read here: the engine's rows carry more (`id`,
+ * `namespace`), as iii-effect's connection-name.ts and onepassword's callers.ts read them, and
+ * agent-guard reads `version` (a string, or null or absent for a worker that reports none).
+ */
 export const workersList = defineFunction({
   description: "Lists the workers connected to the engine.",
   id: "engine::workers::list",
@@ -75,6 +80,7 @@ export const workersList = defineFunction({
       Schema.Struct({
         name: Schema.NullOr(Schema.String),
         status: Schema.String,
+        version: Schema.optionalKey(Schema.NullOr(Schema.String)),
       })
     ),
   }),
