@@ -125,10 +125,36 @@ export class UnknownSite extends Schema.TaggedError<UnknownSite>()(
   }
 }
 
+/**
+ * Why a route is not available, as a code a page can say something true about without reading
+ * `reason`. `down`: the route is not up and its cause is not stated (an exit node not joined, a
+ * daemon not started); `exit_offline`: its exit node is offline; `starting`: up, but its gates,
+ * proxy or exit proof are not there yet; `no_tailscale`: the tailscale worker does not answer;
+ * `browser_takes_no_proxy`: iii's browser here takes no proxy per tab; `elsewhere`: the route
+ * runs on another device, which iii cannot reach yet.
+ */
+export const RouteState = Schema.Literals([
+  "down",
+  "exit_offline",
+  "starting",
+  "no_tailscale",
+  "browser_takes_no_proxy",
+  "elsewhere",
+]);
+export type RouteState = typeof RouteState.Type;
+
 /** The account's route (another machine, a hosted browser) is not available yet. */
 export class RouteUnavailable extends Schema.TaggedError<RouteUnavailable>()(
   "RouteUnavailable",
-  { reason: Schema.String, route: Schema.String, site: Schema.String }
+  {
+    reason: Schema.String,
+    route: Schema.String,
+    site: Schema.String,
+    /** Why, as a code; older producers leave it out. */
+    state: Schema.optionalKey(RouteState),
+    /** The route's name as the person set it (`home`), when it is an egress route. */
+    egress: Schema.optionalKey(Schema.String),
+  }
 ) {
   override get message() {
     return `${this.site} is set to run on ${this.route}, which is not available: ${this.reason}`;

@@ -13,6 +13,7 @@ import {
 
 import { forHost, NotAllowed, RouteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
+import type { RouteState } from "./failures.ts";
 import { callerName } from "./owners.ts";
 import { recentSiteEntries } from "./registry.ts";
 import { settings } from "./settings.ts";
@@ -85,11 +86,29 @@ const isLoopbackProxy = (proxy: string) => {
   }
 };
 
-const down = (site: Site, route: string, reason: string) =>
+/**
+ * Why a route that is not up is not up, from what the status says structurally. A route with
+ * nothing started still reports its exit node, offline, so the route's own daemon is what tells
+ * "not running" (`down`: never set up, or failed to start) from an exit node that is offline. An
+ * older tailscale worker that does not report the daemon gets `down`.
+ */
+const notUpState = (
+  daemon: boolean | null | undefined,
+  exitOnline: boolean | undefined
+): RouteState => {
+  if (daemon !== true) {
+    return "down";
+  }
+  return exitOnline === true ? "starting" : "exit_offline";
+};
+
+const down = (site: Site, route: string, state: RouteState, reason: string) =>
   new RouteUnavailable({
+    egress: route,
     reason,
     route: `egress route ${route}`,
     site: site.id,
+    state,
   });
 
 /** The route's proof that traffic leaves at its exit node, asked now unless a fresh one is kept. */
@@ -110,6 +129,7 @@ const prove = (site: Site, route: string) =>
         return down(
           site,
           route,
+          "no_tailscale",
           `the tailscale worker could not prove where it leaves: ${failed.message}`
         );
       })
@@ -122,6 +142,8 @@ const prove = (site: Site, route: string) =>
       return yield* down(
         site,
         route,
+        // Not proven can mean traffic left at another address, which does not heal itself.
+        "down",
         verified.reason === undefined || verified.reason === null
           ? "the route's exit address is not proven"
           : `the route's exit address is not proven: ${verified.reason}`
@@ -142,17 +164,24 @@ const throughRoute = (site: Site, name: string, use?: RouteUse) =>
         down(
           site,
           name,
+          "no_tailscale",
           `the tailscale worker does not answer: ${failed.message}`
         )
       )
     );
     if (!status.up) {
-      return yield* down(site, name, status.reason ?? "the route is down");
+      return yield* down(
+        site,
+        name,
+        notUpState(status.daemon, status.exit_node?.online),
+        status.reason ?? "the route is down"
+      );
     }
     if (use === "tab" && status.listening?.socks !== true) {
       return yield* down(
         site,
         name,
+        "starting",
         "the route's SOCKS gate is not held by the tailscale worker"
       );
     }
@@ -160,18 +189,25 @@ const throughRoute = (site: Site, name: string, use?: RouteUse) =>
       return yield* down(
         site,
         name,
+        "starting",
         "the route's HTTP gate is not held by the tailscale worker"
       );
     }
     let leave: Leave;
     if (use === "tab") {
       if (status.proxy === undefined || status.proxy === null) {
-        return yield* down(site, name, "the route offers no SOCKS proxy");
+        return yield* down(
+          site,
+          name,
+          "starting",
+          "the route offers no SOCKS proxy"
+        );
       }
       if (!isLoopbackProxy(status.proxy)) {
         return yield* down(
           site,
           name,
+          "down",
           "the route's SOCKS proxy is not on loopback"
         );
       }
@@ -182,12 +218,18 @@ const throughRoute = (site: Site, name: string, use?: RouteUse) =>
       };
     } else if (use === "http") {
       if (status.http_proxy === undefined || status.http_proxy === null) {
-        return yield* down(site, name, "the route offers no HTTP proxy");
+        return yield* down(
+          site,
+          name,
+          "starting",
+          "the route offers no HTTP proxy"
+        );
       }
       if (!isLoopbackProxy(status.http_proxy)) {
         return yield* down(
           site,
           name,
+          "down",
           "the route's HTTP proxy is not on loopback"
         );
       }
@@ -219,6 +261,7 @@ export const leaveFor = (
         reason: `iii's browser worker runs only on its own machine; a ${route.runs_on} browser needs the remote engine it does not have yet`,
         route: route.runs_on,
         site: site.id,
+        state: "elsewhere",
       });
     }
     const name = route.egress;

@@ -8,6 +8,7 @@ import {
   Failure,
   NeedsPerson,
   NotAllowed,
+  RouteState,
   RouteUnavailable,
   SiteUnavailable,
   TooFast,
@@ -178,6 +179,18 @@ export const canSignIn = defineFunction({
     reason: Schema.optionalKey(
       Schema.String.annotate({
         description: "What is missing, in words a person reads",
+      })
+    ),
+    route_state: Schema.optionalKey(
+      RouteState.annotate({
+        description:
+          "With route_unavailable, why, as a code: down (not up, cause not stated), exit_offline (its exit node is offline), starting (up, gates or proxy or exit proof not there yet), no_tailscale (the tailscale worker does not answer), browser_takes_no_proxy (iii's browser here takes no proxy per tab), elsewhere (the route runs on another device)",
+      })
+    ),
+    route: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "With route_unavailable, the egress route's name as the person set it in web-sessions' routes setting, such as home",
       })
     ),
   }),
