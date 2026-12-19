@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { Effect, Layer } from "effect";
+import { Data, Effect, Layer } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
@@ -185,6 +185,10 @@ export const makeListener = (login: string) =>
     );
   });
 
+class ListenerBindFailed extends Data.TaggedError("ListenerBindFailed")<{
+  readonly port: number;
+}> {}
+
 export const deviceListener = Layer.effectDiscard(
   Effect.gen(function* bindDevices() {
     const login = process.env.CAPTURE_ALLOWED_LOGIN?.trim();
@@ -202,7 +206,7 @@ export const deviceListener = Layer.effectDiscard(
           server.listen(port, "127.0.0.1");
           await once(server, "listening");
         },
-        catch: () => new Error("Could not bind capture device listener"),
+        catch: () => new ListenerBindFailed({ port }),
       }),
       () =>
         Effect.sync(() => {
