@@ -109,7 +109,10 @@ const comparableInventory = (
 
 // Internal stress calculation over synthetic evidence. Never feed this
 // result to the report reader, monitor or notification queue.
-export const buildPlan = (evidence: Evidence, additions: readonly number[]) => {
+export const planWithHistory = (
+  evidence: Evidence,
+  additions: readonly number[]
+) => {
   const { teamSizes } = Schema.decodeUnknownSync(ProjectInput)({
     teamSizes: additions,
   });
@@ -209,5 +212,10 @@ export const buildPlan = (evidence: Evidence, additions: readonly number[]) => {
       growthBreach(request, provider, verify)?.breach === true ? [provider] : []
     )
   );
+  return { projection, breaches, aggregate };
+};
+
+export const buildPlan = (evidence: Evidence, additions: readonly number[]) => {
+  const { projection, breaches } = planWithHistory(evidence, additions);
   return { projection, breaches };
 };
