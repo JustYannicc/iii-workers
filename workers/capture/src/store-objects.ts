@@ -1,0 +1,156 @@
+// Capture contents as objects in iii's storage worker. Bytes go only through signed addresses,
+// straight between this host and the storage worker's listener: the engine carries the bucket,
+// an opaque key and the signed address, never text or audio. Keys hold no person's words: they
+// are the hash of the capture id and the hash of the content, so two different contents for one
+// id can never land on one key.
+import { createHash } from "node:crypto";
+
+import { Duration, Effect, Schema } from "effect";
+import { call, defineFunction } from "iii-effect";
+import type { CallFailed, IIIWorker } from "iii-effect";
+
+import type { ObjectRef } from "./store-record.ts";
+
+const SIGNED_SECONDS = 900;
+const CALL_TIMEOUT = Duration.seconds(15);
+/** Long enough for 256 MiB on a slow link; a stuck transfer fails rather than hangs. */
+const TRANSFER_TIMEOUT = Duration.minutes(10);
+
+export const presignUrl = defineFunction({
+  description: "A signed address for one object (iii's storage worker).",
+  id: "storage::presignUrl",
+  input: Schema.Struct({
+    bucket: Schema.String,
+    content_type: Schema.optionalKey(Schema.String),
+    expires_in_seconds: Schema.Int,
+    key: Schema.String,
+    method: Schema.Literals(["GET", "PUT"]),
+  }),
+  output: Schema.Struct({ expires_at: Schema.String, url: Schema.String }),
+});
+
+export const deleteObject = defineFunction({
+  description: "Delete an object (iii's storage worker).",
+  id: "storage::deleteObject",
+  input: Schema.Struct({ bucket: Schema.String, key: Schema.String }),
+  output: Schema.Struct({ deleted: Schema.Boolean }),
+});
+
+/** Why a transfer failed, without the address (it is signed) or the content. */
+export class TransferFailed extends Schema.TaggedError<TransferFailed>()(
+  "TransferFailed",
+  {
+    reason: Schema.Literals(["not_found", "failed", "mismatch"]),
+    status: Schema.optional(Schema.Int),
+  }
+) {}
+
+export const sha256 = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** The ref `bytes` will be kept under, for the capture `id`, as `kind`. */
+export const refOf = (
+  id: string,
+  kind: "text" | "wav",
+  bytes: Uint8Array
+): ObjectRef => {
+  const digest = sha256(bytes);
+  return {
+    bytes: bytes.byteLength,
+    key: `captures/${sha256(new TextEncoder().encode(id))}/${kind}-${digest}`,
+    sha256: digest,
+  };
+};
+
+const CONTENT_TYPES = { text: "text/plain; charset=utf-8", wav: "audio/wav" };
+
+const sign = (request: typeof presignUrl.input.Type) =>
+  call(presignUrl, request, { timeout: CALL_TIMEOUT }).pipe(
+    Effect.map((signed) => signed.url)
+  );
+
+const transfer = <A>(run: (signal: AbortSignal) => Promise<A>) =>
+  Effect.tryPromise({
+    catch: (error) =>
+      error instanceof TransferFailed
+        ? error
+        : new TransferFailed({ reason: "failed" }),
+    try: run,
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: TRANSFER_TIMEOUT,
+      orElse: () => Effect.fail(new TransferFailed({ reason: "failed" })),
+    })
+  );
+
+/** Put `bytes` at `ref` through a signed PUT. */
+export const putObject = (
+  bucket: string,
+  kind: "text" | "wav",
+  ref: ObjectRef,
+  bytes: Uint8Array
+): Effect.Effect<void, CallFailed | TransferFailed, IIIWorker> =>
+  Effect.gen(function* put() {
+    const contentType = CONTENT_TYPES[kind];
+    const url = yield* sign({
+      bucket,
+      content_type: contentType,
+      expires_in_seconds: SIGNED_SECONDS,
+      key: ref.key,
+      method: "PUT",
+    });
+    yield* transfer(async (signal) => {
+      const answer = await fetch(url, {
+        body: bytes,
+        headers: {
+          "Content-Length": String(bytes.byteLength),
+          "Content-Type": contentType,
+        },
+        method: "PUT",
+        signal,
+      });
+      // The answer's body may echo what was sent; it is read only to free the connection.
+      await answer.arrayBuffer();
+      if (!answer.ok) {
+        throw new TransferFailed({ reason: "failed", status: answer.status });
+      }
+    });
+  });
+
+/** The bytes at `ref` through a signed GET, refused unless they are exactly what was kept. */
+export const getObject = (
+  bucket: string,
+  ref: ObjectRef
+): Effect.Effect<Uint8Array, CallFailed | TransferFailed, IIIWorker> =>
+  Effect.gen(function* get() {
+    const url = yield* sign({
+      bucket,
+      expires_in_seconds: SIGNED_SECONDS,
+      key: ref.key,
+      method: "GET",
+    });
+    return yield* transfer(async (signal) => {
+      const answer = await fetch(url, { signal });
+      if (!answer.ok) {
+        await answer.arrayBuffer();
+        throw new TransferFailed({
+          reason: answer.status === 404 ? "not_found" : "failed",
+          status: answer.status,
+        });
+      }
+      const declared = Number(answer.headers.get("content-length") ?? "-1");
+      if (declared > ref.bytes) {
+        await answer.body?.cancel();
+        throw new TransferFailed({ reason: "mismatch" });
+      }
+      const bytes = new Uint8Array(await answer.arrayBuffer());
+      if (bytes.byteLength !== ref.bytes || sha256(bytes) !== ref.sha256) {
+        throw new TransferFailed({ reason: "mismatch" });
+      }
+      return bytes;
+    });
+  });
+
+/** Delete the object at `key`; used only for a losing writer's own content. */
+export const removeObject = (bucket: string, key: string) =>
+  call(deleteObject, { bucket, key }, { timeout: CALL_TIMEOUT });
