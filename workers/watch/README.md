@@ -115,7 +115,7 @@ for (const stage of projection.stages) {
 JS
 ```
 
-The columns show headcount, provider, data quality, required accounts and total projected monthly cost across providers in USD. Run `pnpm --filter watch test tests/planning-growth.test.ts` for the regression checks.
+The columns show headcount, provider, data quality, required accounts and the normalized monthly run rate across providers in USD. See [Calendar spend](#calendar-spend) for a forecast using actual dates. Run `pnpm --filter watch test tests/planning-growth.test.ts` for the regression checks.
 
 ### Compare a forecast with the following week
 
@@ -157,3 +157,42 @@ Quota burn rises from 40 to 45 while exposure rises from four to six enrolled pe
 Supply synthetic `Evidence` and a separately verified basis for one provider over two consecutive completed local weeks. The policy supplies the zone and first weekday. Each day contributes one day of exposure, including idle members. Partial days use their actual elapsed fraction. The basis gives the opening and closing instants, the common unit and every expected account, weekly bucket and limit. Verify stable allowance terms, complete inventory, roster, observations across refills and sealed quarters independently. Samples alone cannot establish those facts or recover consumption hidden between samples.
 
 The comparison accepts equivalent independent accounts with one route and one fixed seven-day quota each. Shorter windows do not add to burn. It requires aligned minute observations through the closing boundary and an earlier observation for a debit at the first refill. A boundary debit needs a verified reset and belongs to the new week. Missing evidence, ambiguous changes or totals that fail to reconcile return `undefined`. A measured zero remains zero. Prices, invoices, metered spend, shared balances and forecasts are outside this calculation. It has no worker function or delivery path.
+
+## Calendar spend
+
+The capacity stages report run rates. `annualUsd` counts twelve months of required subscriptions, provider fees and other recurring commitments, plus 52 weeks of projected metered spend. Despite its name, `monthEndUsd` is that annual rate divided by twelve. Neither uses accrued charges or renewal dates. `incrementalMonthlyUsd` is the added monthly rate relative to the previous stage, starting with additional subscriptions needed at current enrollment.
+
+For a separate offline scenario, call `projectCalendarSpend` from `src/calendar-spend.ts` with one pool's aggregate USD costs. Supply UTC epoch milliseconds for the start of each local date in the policy zone. Each interval includes `from` and excludes `to`. Mark it complete only when it covers the entire pool and all charges in that interval, including explicit zeroes.
+
+- Before the cutoff, supply incurred subscriptions, provider fees and other commitments together as `fixedUsd`, plus actual project spend in integer USD micros as `meteredMicros`. Count each shared project once across all its keys.
+- From the cutoff onward, group known fixed charges by due date into one USD total per date. Use an empty list only for a verified absence of charges. Supply a separate assumption for the combined project spend in whole USD micros per week. Each remaining local date contributes one seventh, even across a clock change.
+- Keep accrued costs out of the remaining schedule. Never add a capacity stage total, proposed purchase, invoice covering charges already counted, or token price comparison. No currency conversion or purchase approval is implied.
+
+This example uses UTC. The first fourteen dates cost USD 165. The remaining fourteen add USD 140 in projected usage and one USD 15 commitment. The month comes to USD 320. The year stays unknown.
+
+```ts
+import { projectCalendarSpend } from "./workers/watch/src/calendar-spend.ts";
+
+const asOf = Date.parse("2027-02-15T00:00Z");
+const result = projectCalendarSpend({
+  scope: "pool",
+  zone: "UTC",
+  asOf,
+  monthToDate: {
+    from: Date.parse("2027-02-01T00:00Z"),
+    to: asOf,
+    complete: true,
+    fixedUsd: 25,
+    meteredMicros: 140_000_000,
+  },
+  monthRemaining: {
+    from: asOf,
+    to: Date.parse("2027-03-01T00:00Z"),
+    complete: true,
+    commitments: [{ at: Date.parse("2027-02-25T00:00Z"), usd: 15 }],
+    meteredMicrosPerWeek: 70_000_000,
+  },
+});
+```
+
+For the calendar year, also supply `beforeMonth` from January 1 to month start in the accrued format and `afterMonth` from next month to next January 1 in the remaining format. Give empty intervals explicit zeroes. The results `calendarMonthUsd` and `calendarYearUsd` are exact Effect rationals. Missing or invalid month evidence leaves both null. A gap confined to the rest of the year leaves only the year null. The helper checks dates and amounts. It cannot independently verify completeness.

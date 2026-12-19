@@ -64,6 +64,14 @@
         ],
         "overrides": [
           {
+            // Preserve fractional USD micros when spreading weekly spend over local dates.
+            "include": [
+              "workers/watch/src/calendar-spend.ts",
+              "workers/watch/tests/calendar-spend.test.ts"
+            ],
+            "options": { "allowedUnstableApis": ["effect/Rational"] }
+          },
+          {
             // Keep metered burn per person-week exact through the annual budget comparison.
             "include": ["workers/watch/src/projection.ts"],
             "options": { "allowedUnstableApis": ["effect/Rational"] }
