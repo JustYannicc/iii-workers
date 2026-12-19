@@ -417,23 +417,42 @@ const routeKey = (route: RouteReading) =>
 const currentRoutesCover = (
   steps: readonly Step[],
   provider: string,
-  latest: Reading
+  latest: Reading,
+  reference: string | undefined
 ) => {
-  const keys = new Set(
-    latest.routes.filter((route) => route.provider === provider).map(routeKey)
-  );
-  const knownKeys = new Map<string, string>();
+  const keys = new Set<string>();
+  let expected = 0;
+  for (const route of latest.routes) {
+    if (route.provider !== provider) {
+      continue;
+    }
+    keys.add(routeKey(route));
+    if (route.account === reference) {
+      expected += 1;
+    }
+  }
+
+  // A cloned account must cover the complete current template in every
+  // sample. Reuse the route keys and mark matches by step so duplicates
+  // cannot stand in for a missing model.
+  const matched = new Map<string, Step>();
   for (const step of steps) {
+    let count = 0;
     for (const route of step.routes) {
-      const id = JSON.stringify([route.account, route.model]);
       const key = routeKey(route);
-      if (knownKeys.get(id) === key) {
-        continue;
-      }
       if (!keys.has(key)) {
         return false;
       }
-      knownKeys.set(id, key);
+      if (route.account === reference) {
+        if (matched.get(key) === step) {
+          return false;
+        }
+        matched.set(key, step);
+        count += 1;
+      }
+    }
+    if (count !== expected) {
+      return false;
     }
   }
   return true;
@@ -454,7 +473,12 @@ const replayFor =
       !steps ||
       provider.unknownLimit ||
       !latest ||
-      !currentRoutesCover(steps, provider.provider, latest)
+      !currentRoutesCover(
+        steps,
+        provider.provider,
+        latest,
+        coincident ? reference : undefined
+      )
     ) {
       return;
     }
