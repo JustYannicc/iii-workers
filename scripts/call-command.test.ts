@@ -1,17 +1,36 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
-import { Cause, Schema } from "effect";
-import { beforeAll, test } from "vitest";
+import { Cause } from "effect";
+import type * as Schema from "effect/Schema";
+import { afterAll, beforeAll, test } from "vitest";
 
-import { defineFunction } from "../packages/iii-effect/src/contract.ts";
-import { publicInRedactedFailure } from "../packages/iii-effect/src/failure-redaction.ts";
+import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import { wireError } from "../packages/iii-effect/src/wire.ts";
-import { runCall } from "./call-command.ts";
+import { BlankName } from "../workers/greeter/src/contracts.ts";
+import {
+  hasSecretAnswerInput,
+  nodePayloadFileSystem,
+  runCall,
+} from "./call-command.ts";
+import type { PayloadFileSystem } from "./call-command.ts";
+import { namedContracts } from "./worker-contracts.ts";
 
 const SENTINEL = "sentinel-7f3a-secret-value";
 const TRACE_ID = "0123456789abcdef0123456789abcdef";
+const payloadDirectory = mkdtempSync(
+  path.join(os.tmpdir(), "iii-call-payload-")
+);
 
 type Call = (
   functionId: string,
@@ -24,12 +43,7 @@ let pnpmCallOutput = "";
 beforeAll(() => {
   const result = spawnSync(
     "pnpm",
-    [
-      "call",
-      "secrets::set",
-      JSON.stringify({ value: SENTINEL }),
-      "--show-payload",
-    ],
+    ["call", "secrets::set", JSON.stringify({ value: SENTINEL })],
     {
       cwd: path.resolve(import.meta.dirname, ".."),
       encoding: "utf-8",
@@ -39,27 +53,47 @@ beforeAll(() => {
   pnpmCallOutput = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
 });
 
+afterAll(() => {
+  rmSync(payloadDirectory, { force: true, recursive: true });
+});
+
+const payloadFile = (name: string, contents: string, mode = 0o600): string => {
+  const file = path.join(payloadDirectory, name);
+  writeFileSync(file, contents, { mode: 0o600 });
+  chmodSync(file, mode);
+  return file;
+};
+
 const harness = (
   options: {
     readonly call?: Call;
+    readonly payloadFileSystem?: PayloadFileSystem;
     readonly stdoutIsTTY?: boolean;
   } = {}
 ) => {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const printed = () => [...stdout, ...stderr].join("\n");
+  const baseRuntime = {
+    call: options.call ?? (async () => await Promise.resolve({ ok: true })),
+    runWithSpan: async (
+      _name: string,
+      run: (traceId: string) => Promise<number>
+    ) => await run(TRACE_ID),
+    stdoutIsTTY: options.stdoutIsTTY ?? false,
+    writeStderr: (line: string) => {
+      stderr.push(line);
+    },
+    writeStdout: (line: string) => {
+      stdout.push(line);
+    },
+  };
+  const runtime =
+    options.payloadFileSystem === undefined
+      ? baseRuntime
+      : { ...baseRuntime, payloadFileSystem: options.payloadFileSystem };
   const result = async (args: readonly string[]) =>
-    await runCall(args, {
-      call: options.call ?? (async () => await Promise.resolve({ ok: true })),
-      runWithSpan: async (_name, run) => await run(TRACE_ID),
-      stdoutIsTTY: options.stdoutIsTTY ?? false,
-      writeStderr: (line) => {
-        stderr.push(line);
-      },
-      writeStdout: (line) => {
-        stdout.push(line);
-      },
-    });
+    await runCall(args, runtime);
   return {
     printed,
     result,
@@ -68,24 +102,30 @@ const harness = (
   };
 };
 
-test("a secrets::set call prints payload keys, including nested paths, but no values", async () => {
+test("a 0600 payload file is accepted and prints key paths without values", async () => {
   let received: Schema.Json | undefined;
   const output = harness({
     call: async (_functionId, payload) => {
       received = payload;
       return await Promise.resolve({ saved: true });
     },
+    stdoutIsTTY: true,
   });
 
   assert.equal(
     await output.result([
       "secrets::set",
-      JSON.stringify({
-        name: "service-key",
-        value: SENTINEL,
-        settings: { token: SENTINEL },
-        recipients: [{ credential: SENTINEL }],
-      }),
+      "--payload-file",
+      payloadFile(
+        "secret.json",
+        JSON.stringify({
+          name: "service-key",
+          value: SENTINEL,
+          settings: { token: SENTINEL },
+          recipients: [{ credential: SENTINEL }],
+        })
+      ),
+      "--show-payload",
     ]),
     0
   );
@@ -102,6 +142,85 @@ test("a secrets::set call prints payload keys, including nested paths, but no va
         "$ iii call secrets::set {name, value, settings.token, recipients[].credential}"
       )
   );
+  assert.equal(output.printed().includes(SENTINEL), false);
+});
+
+test("payload files with mode 0644 are refused without echoing contents", async () => {
+  const output = harness();
+
+  assert.equal(
+    await output.result([
+      "greeter::greet",
+      "--payload-file",
+      payloadFile(
+        "public-mode.json",
+        JSON.stringify({ name: SENTINEL }),
+        0o644
+      ),
+    ]),
+    2
+  );
+  assert.match(output.printed(), /mode is not 0600/u);
+  assert.equal(output.printed().includes(SENTINEL), false);
+});
+
+test("payload files owned by another uid are refused without echoing contents", async () => {
+  const files: PayloadFileSystem = {
+    ...nodePayloadFileSystem,
+    fstat: (fd) => {
+      const stat = nodePayloadFileSystem.fstat(fd);
+      return {
+        dev: stat.dev,
+        ino: stat.ino,
+        isFile: () => stat.isFile(),
+        mode: stat.mode,
+        uid: stat.uid + 1,
+      };
+    },
+  };
+  const output = harness({ payloadFileSystem: files });
+
+  assert.equal(
+    await output.result([
+      "greeter::greet",
+      "--payload-file",
+      payloadFile("other-owner.json", JSON.stringify({ name: SENTINEL })),
+    ]),
+    2
+  );
+  assert.match(output.printed(), /not yours/u);
+  assert.equal(output.printed().includes(SENTINEL), false);
+});
+
+test("payload file symlinks and directories are refused without echoing contents", async () => {
+  const target = payloadFile("target.json", JSON.stringify({ name: SENTINEL }));
+  const link = path.join(payloadDirectory, "link.json");
+  const directory = path.join(payloadDirectory, "directory");
+  symlinkSync(target, link);
+  mkdirSync(directory);
+
+  await Promise.all(
+    [link, directory].map(async (file) => {
+      const output = harness();
+      assert.equal(
+        await output.result(["greeter::greet", "--payload-file", file]),
+        2
+      );
+      assert.match(output.printed(), /not a regular file/u);
+      assert.equal(output.printed().includes(SENTINEL), false);
+    })
+  );
+});
+
+test("invalid payload-file JSON is refused without echoing contents", async () => {
+  const output = harness();
+  const file = payloadFile("invalid.json", `{ "secret": "${SENTINEL}"`);
+
+  assert.equal(
+    await output.result(["greeter::greet", "--payload-file", file]),
+    2
+  );
+  assert.match(output.printed(), /payload file is not valid JSON/u);
   assert.equal(output.printed().includes(SENTINEL), false);
 });
 
@@ -135,48 +254,39 @@ test("keeps the legacy failure display", async () => {
     call: async () =>
       await Promise.reject(
         new Error(
-          '{"iii-effect":1,"origin":"books::lookup","failure":{"_tag":"NotFound","next":"search"}}'
+          '{"iii-effect":1,"origin":"greeter::greet","failure":{"_tag":"NotFound","next":"search"}}'
         )
       ),
   });
 
-  assert.equal(await output.result(["books::lookup", "{}"]), 1);
+  assert.equal(await output.result(["greeter::greet", "{}"]), 1);
   assert.ok(
     output
       .stderr()
-      .includes('books::lookup failed with NotFound {"next":"search"}')
+      .includes('greeter::greet failed with NotFound {"next":"search"}')
   );
 });
 
-test("redacted failure text includes its code and safe fields, never withheld values", async () => {
+test("a workspace failure remains readable without withheld values", async () => {
   const sentinel = "SENTINEL-PRIVATE-9483";
-  class PrivateFailure extends Schema.TaggedError<PrivateFailure>()(
-    "PrivateFailure",
-    {
-      invalid_id: publicInRedactedFailure(Schema.String),
-      message: Schema.String,
-    }
-  ) {}
-  const spec = defineFunction({
-    description: "Fails with private words and a rejected identifier.",
-    error: PrivateFailure,
-    id: "cli::private-failure",
-    input: Schema.Struct({}),
-    output: Schema.Void,
-  });
+  const contracts = await namedContracts(
+    path.resolve(import.meta.dirname, "../workers/greeter")
+  );
+  const greet = contracts.find(({ spec }) => spec.id === "greeter::greet");
+  assert.ok(greet);
   const error = wireError(
-    spec,
-    Cause.fail(new PrivateFailure({ invalid_id: sentinel, message: sentinel })),
+    greet.spec,
+    Cause.fail(new BlankName({ given: sentinel })),
     { format: "redacted" }
   );
   const output = harness({
     call: async () => await Promise.reject(error),
   });
 
-  assert.equal(await output.result([spec.id, "{}"]), 1);
+  assert.equal(await output.result([greet.spec.id, "{}"]), 1);
   assert.match(
     output.stderr(),
-    /cli::private-failure failed \(PrivateFailure\) with PrivateFailure/u
+    /greeter::greet failed \(BlankName\) with BlankName/u
   );
   assert.equal(output.printed().includes(sentinel), false);
   assert.equal(output.printed().includes("reference"), false);
@@ -198,6 +308,20 @@ test("a result from a workspace contract marked returnsCredential is redacted", 
   assert.equal(output.printed().includes(SENTINEL), false);
 });
 
+test("a workspace contract's writeOnly input is recognized as a secret answer", async () => {
+  const contracts = await namedContracts(
+    path.resolve(import.meta.dirname, "../workers/connect")
+  );
+  const step = contracts.find(({ spec }) => spec.id === "connect::steps::step");
+
+  assert.ok(step);
+  assert.equal(
+    hasSecretAnswerInput(step.spec),
+    true,
+    JSON.stringify(jsonFormat(step.spec.input))
+  );
+});
+
 test("a function whose service declares api.secret_answers has its result redacted", async () => {
   const output = harness({
     call: async () => await Promise.resolve({ answer: SENTINEL }),
@@ -208,25 +332,83 @@ test("a function whose service declares api.secret_answers has its result redact
   assert.equal(output.printed().includes(SENTINEL), false);
 });
 
-test("a sign-in step payload and a connect step result are redacted", async () => {
-  const signIn = harness({
-    call: async () => await Promise.resolve({ accepted: true }),
-  });
-  assert.equal(
-    await signIn.result([
+test("protected input functions refuse non-empty inline payloads", async () => {
+  await Promise.all(
+    [
+      "secrets::set",
       "google-calendar::sign-in::step",
-      JSON.stringify({ answers: { code: SENTINEL } }),
-    ]),
-    0
-  );
-  assert.equal(signIn.printed().includes(SENTINEL), false);
+      "connect::steps::step",
+    ].map(async (functionId) => {
+      let called = false;
+      const output = harness({
+        call: async () => {
+          called = true;
+          return await Promise.resolve({ ok: true });
+        },
+      });
 
-  const connectStep = harness({
-    call: async () =>
-      await Promise.resolve({ answer: { access_token: SENTINEL } }),
-  });
-  assert.equal(await connectStep.result(["connect::steps::answer", "{}"]), 0);
-  assert.equal(connectStep.printed().includes(SENTINEL), false);
+      assert.equal(
+        await output.result([functionId, JSON.stringify({ answer: SENTINEL })]),
+        2
+      );
+      assert.match(output.printed(), /pass --payload-file/u);
+      assert.equal(output.printed().includes(SENTINEL), false);
+      assert.equal(called, false);
+    })
+  );
+});
+
+test("protected inputs may be passed from a payload file", async () => {
+  await Promise.all(
+    [
+      "secrets::set",
+      "google-calendar::sign-in::step",
+      "connect::steps::step",
+    ].map(async (functionId, index) => {
+      const output = harness();
+      assert.equal(
+        await output.result([
+          functionId,
+          "--payload-file",
+          payloadFile(
+            `protected-${index}.json`,
+            JSON.stringify({ answer: SENTINEL })
+          ),
+        ]),
+        0
+      );
+      assert.equal(output.printed().includes(SENTINEL), false);
+      assert.match(output.printed(), /result keys: \{ok\}/u);
+    })
+  );
+});
+
+test("unresolvable configuration and state results print only key paths", async () => {
+  await Promise.all(
+    ["configuration::get", "state::get"].map(async (functionId) => {
+      const output = harness({
+        call: async () =>
+          await Promise.resolve({
+            value: SENTINEL,
+            nested: { token: SENTINEL },
+          }),
+      });
+
+      assert.equal(await output.result([functionId, "{}"]), 0);
+      assert.ok(
+        output.printed().includes("result keys: {value, nested.token}")
+      );
+      assert.equal(output.printed().includes(SENTINEL), false);
+    })
+  );
+});
+
+test("empty inline payloads remain allowed for protected input functions", async () => {
+  const none = harness();
+  assert.equal(await none.result(["secrets::set"]), 0);
+
+  const empty = harness();
+  assert.equal(await empty.result(["secrets::set", "{}"]), 0);
 });
 
 test("--show-payload refuses on non-TTY stdout without calling or printing the payload", async () => {
@@ -255,13 +437,11 @@ test("--show-payload refuses on non-TTY stdout without calling or printing the p
 
 test("pnpm call does not echo a payload in its script banner", () => {
   assert.equal(pnpmCallStatus, 2);
-  assert.ok(
-    pnpmCallOutput.includes("--show-payload requires stdout to be a terminal")
-  );
+  assert.ok(pnpmCallOutput.includes("pass --payload-file"));
   assert.equal(pnpmCallOutput.includes(SENTINEL), false);
 });
 
-test("--show-payload shows the full payload on TTY stdout and keeps the trace line", async () => {
+test("--show-payload shows an unprotected inline payload on TTY stdout", async () => {
   const output = harness({
     call: async () => await Promise.resolve({ accepted: true }),
     stdoutIsTTY: true,
@@ -269,8 +449,8 @@ test("--show-payload shows the full payload on TTY stdout and keeps the trace li
 
   assert.equal(
     await output.result([
-      "secrets::set",
-      JSON.stringify({ value: SENTINEL }),
+      "greeter::greet",
+      JSON.stringify({ name: SENTINEL }),
       "--show-payload",
     ]),
     0
@@ -288,7 +468,8 @@ test("--show-payload shows the full payload on TTY stdout and keeps the trace li
     await result.result(["secrets::get", "{}", "--show-payload"]),
     0
   );
-  assert.ok(result.printed().includes(SENTINEL));
+  assert.ok(result.printed().includes("result keys: {value}"));
+  assert.equal(result.printed().includes(SENTINEL), false);
 
   const failed = harness({
     call: async () => await Promise.reject(new Error(SENTINEL)),
