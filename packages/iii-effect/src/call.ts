@@ -50,20 +50,17 @@ const handOver = <I, O, E>(
     );
     const inherited = withHarnessSession(options.metadata, parentMetadata);
     const payload = yield* encodeInput(spec, input);
-    return {
-      ...inherited,
-      request: worker.invoke({
-        dispatch: options.dispatch,
-        functionId: spec.id,
-        metadata: inherited.metadata,
-        namespace: options.namespace,
-        payload,
-        timeout:
-          options.timeout === undefined
-            ? undefined
-            : Duration.fromInputUnsafe(options.timeout),
-      }),
-    };
+    return worker.invoke({
+      dispatch: options.dispatch,
+      functionId: spec.id,
+      metadata: inherited.metadata,
+      namespace: options.namespace,
+      payload,
+      timeout:
+        options.timeout === undefined
+          ? undefined
+          : Duration.fromInputUnsafe(options.timeout),
+    });
   });
 
 /** Forward only the harness session stamp so nested calls can bind their failure details. */
@@ -102,6 +99,59 @@ const sessionOnlyMetadata = (metadata: CallMetadata): CallMetadata => {
     : { [HARNESS_SESSION_METADATA_KEY]: session };
 };
 
+/** A failed invoke as the call surfaces it, by the callee's contract. */
+const failureOf =
+  <I, O, E>(
+    spec: FunctionSpec<I, O, E>,
+    options: CallOptions,
+    resolveReferences: boolean
+  ) =>
+  (error: CallFailed) =>
+    Effect.gen(function* decodeCallFailure() {
+      const invocation = yield* CurrentInvocation;
+      const parentMetadata = Option.getOrUndefined(
+        Schema.decodeUnknownOption(Schema.Json)(invocation?.metadata)
+      );
+      const inherited = withHarnessSession(options.metadata, parentMetadata);
+      const resolveDetail =
+        resolveReferences && inherited.canResolveDetails
+          ? (reference: string) => {
+              const detailSpec = failureDetail(
+                spec.id.split("::")[0] ?? spec.id
+              );
+              const base: CallOptions = {
+                dispatch: "remote",
+                metadata: sessionOnlyMetadata(inherited.metadata),
+                timeout: Duration.millis(FAILURE_DETAIL_TIMEOUT_MS),
+              };
+              const detailOptions: CallOptions =
+                options.namespace === undefined
+                  ? base
+                  : { ...base, namespace: options.namespace };
+              return callInternal(
+                detailSpec,
+                { reference },
+                detailOptions,
+                false
+              ).pipe(
+                Effect.map(({ secret }) => secret),
+                Effect.catchCause((cause) =>
+                  Cause.hasInterrupts(cause)
+                    ? Effect.interrupt
+                    : Effect.fail(
+                        new CallFailed({
+                          code: "failure_detail_unavailable",
+                          functionId: detailSpec.id,
+                          message: "failure detail is unavailable",
+                        })
+                      )
+                )
+              );
+            }
+          : undefined;
+      return yield* callFailure(spec, error, resolveDetail);
+    });
+
 /**
  * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
  * the answer is outstanding nothing of the call holds the input or the payload it sent (a client
@@ -115,48 +165,8 @@ const callInternal = <I, O, E>(
   resolveReferences: boolean
 ): Effect.Effect<O, E | CallFailed, IIIWorker> =>
   handOver(spec, input, options).pipe(
-    Effect.flatMap(({ canResolveDetails, metadata, request }) => {
-      const onFailure = (error: CallFailed) => {
-        const resolveDetail =
-          resolveReferences && canResolveDetails
-            ? (reference: string) => {
-                const detailSpec = failureDetail(
-                  spec.id.split("::")[0] ?? spec.id
-                );
-                const base: CallOptions = {
-                  dispatch: "remote",
-                  metadata: sessionOnlyMetadata(metadata),
-                  timeout: Duration.millis(FAILURE_DETAIL_TIMEOUT_MS),
-                };
-                const detailOptions: CallOptions =
-                  options.namespace === undefined
-                    ? base
-                    : { ...base, namespace: options.namespace };
-                return callInternal(
-                  detailSpec,
-                  { reference },
-                  detailOptions,
-                  false
-                ).pipe(
-                  Effect.map(({ secret }) => secret),
-                  Effect.catchCause((cause) =>
-                    Cause.hasInterrupts(cause)
-                      ? Effect.interrupt
-                      : Effect.fail(
-                          new CallFailed({
-                            code: "failure_detail_unavailable",
-                            functionId: detailSpec.id,
-                            message: "failure detail is unavailable",
-                          })
-                        )
-                  )
-                );
-              }
-            : undefined;
-        return callFailure(spec, error, resolveDetail);
-      };
-      return request.pipe(Effect.catch(onFailure));
-    }),
+    Effect.flatten,
+    Effect.catch(failureOf(spec, options, resolveReferences)),
     Effect.flatMap((result) => decodeOutput(spec, result)),
     Effect.withSpan(`call ${spec.id}`)
   );

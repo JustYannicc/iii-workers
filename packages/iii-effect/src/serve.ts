@@ -1,6 +1,6 @@
 // Functions served from Effect handlers: each call is decoded, run in its own scope as one wide
 // event in the caller's trace, encoded, and answered; failures leave through `wireError` only.
-import { Duration, Effect, ErrorReporter, Exit, Layer, Tracer } from "effect";
+import { Effect, ErrorReporter, Exit, Layer, Tracer } from "effect";
 import type { Scope } from "effect";
 import type { RequestLogger } from "evlog";
 import { EvlogLogger, set } from "evlog/effect";
@@ -69,15 +69,21 @@ const failureDetailStates = new WeakMap<
 
 const failureDetailState = (
   worker: IIIWorker["Service"]
-): FailureDetailRegistration => {
-  const existing = failureDetailStates.get(worker);
-  if (existing !== undefined) {
-    return { first: false, state: existing };
-  }
-  const state = { store: makeFailureDetailStore() };
-  failureDetailStates.set(worker, state);
-  return { first: true, state };
-};
+): Effect.Effect<FailureDetailRegistration> =>
+  Effect.gen(function* failureDetailStateForWorker() {
+    const existing = failureDetailStates.get(worker);
+    if (existing !== undefined) {
+      return { first: false, state: existing };
+    }
+    const state = { store: yield* makeFailureDetailStore() };
+    const shared = failureDetailStates.get(worker);
+    if (shared !== undefined) {
+      yield* state.store.clear;
+      return { first: false, state: shared };
+    }
+    failureDetailStates.set(worker, state);
+    return { first: true, state };
+  });
 
 // On a runtime that fails the key self-test every function says so in its metadata, so a
 // listing of the engine's functions shows which workers run guarded; and so does whatever a
@@ -320,7 +326,7 @@ export function serve(
       const context = yield* Effect.context<unknown>();
       const runFork = Effect.runForkWith(context);
       const runPromise = Effect.runPromiseWith(context);
-      const failureDetails = failureDetailState(worker);
+      const failureDetails = yield* failureDetailState(worker);
       if (failureDetails.first) {
         // Added before the drain finalizer so active callers can fetch until draining ends.
         yield* Effect.addFinalizer(() =>
@@ -338,13 +344,7 @@ export function serve(
       yield* Effect.addFinalizer(() => running.drain(worker.shutdownGrace));
       const state = { closing: false };
       if (failureDetails.first) {
-        yield* Effect.forkScoped(
-          Effect.forever(
-            Effect.sleep(Duration.seconds(1)).pipe(
-              Effect.andThen(failureDetails.state.store.prune)
-            )
-          )
-        );
+        yield* Effect.forkScoped(failureDetails.state.store.expiration);
       }
       const handle = (servable: Servable<unknown>) => {
         const admitted = guardOf(servable);
