@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 
-import { Effect, Fiber, Stream } from "effect";
+import { Effect, Fiber } from "effect";
 import { Reactivity } from "effect/reactivity";
-import { SqlClient, Statement } from "effect/sql";
-import type { SqlConnection } from "effect/sql";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { test, vi } from "vitest";
 
@@ -12,6 +11,7 @@ import { quarter } from "../src/contracts.ts";
 import { day } from "../src/ingest.ts";
 import { report } from "../src/queries.ts";
 import type { PeakHistory } from "../src/queries.ts";
+import { reportClient } from "./report-client.ts";
 
 const writer = { pool: "example", owner: "writer", generation: 1 };
 const end = Date.UTC(2026, 11, 17);
@@ -61,42 +61,18 @@ const rows = seals.map(({ bucket, digest }) => {
   };
 });
 
-// Compile actual statements with an in-memory connection. No lease or
-// commitment query should run on behalf of an ordinary caller.
-const unsupported = () => Effect.die("unexpected query");
-const unexpectedFragment = () => {
-  throw new Error("expected only bound values in report queries");
-};
+// Ordinary callers should never read leases or commitments.
 const verify = Effect.gen(function* testOptionalRead() {
   const calls: string[] = [];
-  const connection: SqlConnection.Connection = {
-    execute(text, params) {
-      if (text.includes("FROM pool_leases")) {
-        assert.deepEqual(params, [writer.pool, writer.owner]);
-        calls.push("lease");
-        return Effect.succeed([{ generation: "1" }]);
-      }
-      assert.deepEqual(params, [first, end]);
-      calls.push(text.includes("AS digest") ? "commitments" : "ordinary");
-      return Effect.succeed(rows);
-    },
-    executeRaw: unsupported,
-    executeStream: () => Stream.empty,
-    executeUnprepared: unsupported,
-    executeValues: unsupported,
-    executeValuesUnprepared: unsupported,
-  };
-  const sql = yield* SqlClient.make({
-    acquirer: Effect.succeed(connection),
-    compiler: Statement.makeCompiler({
-      dialect: "pg",
-      onCustom: unexpectedFragment,
-      onIdentifier: unexpectedFragment,
-      onRecordUpdate: unexpectedFragment,
-      placeholder: (index) => `$${index}`,
-    }),
-    driver: "pg",
-    spanAttributes: [],
+  const sql = yield* reportClient((text, params) => {
+    if (text.includes("FROM pool_leases")) {
+      assert.deepEqual(params, [writer.pool, writer.owner]);
+      calls.push("lease");
+      return Effect.succeed([{ generation: "1" }]);
+    }
+    assert.deepEqual(params, [first, end]);
+    calls.push(text.includes("AS digest") ? "commitments" : "ordinary");
+    return Effect.succeed(rows);
   });
   const weekly = (history?: PeakHistory) =>
     report(
