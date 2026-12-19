@@ -4,7 +4,9 @@ import { Effect, Layer, Schema } from "effect";
 import { waitFor } from "iii-effect";
 import { test } from "vitest";
 
+import { LIMITS_TIMING } from "../src/limits-door.ts";
 import type { LimitsTiming } from "../src/limits-door.ts";
+import { staleRetrySeconds } from "../src/limits-read.ts";
 import { isModelRoute, isReservedRoute } from "../src/model-routes.ts";
 import { bearer, KEYS, limitsDoor, raw } from "./limits-door-fixture.ts";
 import type { Answer, DoorOptions } from "./limits-door-fixture.ts";
@@ -97,6 +99,8 @@ test("nothing under /v1/iii reaches the proxy: other paths 404, other methods 40
         "/v1/iii/other",
         "/v1/iii/limits/x",
         "/v1/III/limits",
+        "/V1/iii/limits",
+        "/v1/iii/Limits",
         "/v1/iii/limits?probe=1",
       ]) {
         answers.push([path, yield* ask(door.port, path, bearer(KEYS.wide))]);
@@ -121,7 +125,10 @@ test("nothing under /v1/iii reaches the proxy: other paths 404, other methods 40
           ["/v1/iii/", 404],
           ["/v1/iii/other", 404],
           ["/v1/iii/limits/x", 404],
+          // Reserved in any letter case; only the lowercase spelling is served.
           ["/v1/III/limits", 404],
+          ["/V1/iii/limits", 404],
+          ["/v1/iii/Limits", 404],
           // The query is not part of the path: still the route, which has no reading yet.
           ["/v1/iii/limits?probe=1", 503],
           ["POST", 405],
@@ -130,7 +137,7 @@ test("nothing under /v1/iii reaches the proxy: other paths 404, other methods 40
           ["HEAD", 405],
         ]
       );
-      assert.equal(answers[6]?.[1].headers.allow, "GET");
+      assert.equal(answers[8]?.[1].headers.allow, "GET");
       assert.equal(upgrade.status, 404);
       // Only the key check went out, as the door's own `GET /v1/models`.
       assert.deepEqual(
@@ -244,13 +251,22 @@ test("more reads than the rate in a minute are 429, per key", async () => {
   );
 });
 
+test("the door's own timer reads every 30 seconds, so a caller with no reading is told 35", () => {
+  assert.equal(LIMITS_TIMING.refreshMs, 30_000);
+  assert.equal(staleRetrySeconds(LIMITS_TIMING.refreshMs), 35);
+});
+
 test("callers never cause a management request: with no timer tick there is no reading", async () => {
   await withDoor({ timing: IDLE }, (door) =>
     Effect.gen(function* noReads() {
       for (let read = 0; read < 10; read += 1) {
         const answer = yield* ask(door.port, PATH, bearer(KEYS.wide));
         assert.equal(answer.status, 503);
-        assert.equal(answer.headers["retry-after"], "30");
+        // One refresh interval of the door's own timer and a margin.
+        assert.equal(
+          answer.headers["retry-after"],
+          String(staleRetrySeconds(IDLE.refreshMs))
+        );
       }
       assert.deepEqual(door.managementAsked, []);
     })
@@ -316,7 +332,10 @@ test("a reading the proxy listed more than 90 seconds ago is 503", async () => {
       );
       const answer = yield* ask(door.port, PATH, bearer(KEYS.wide));
       assert.equal(answer.status, 503);
-      assert.equal(answer.headers["retry-after"], "30");
+      assert.equal(
+        answer.headers["retry-after"],
+        String(staleRetrySeconds(BRISK.refreshMs))
+      );
     })
   );
 });
@@ -326,6 +345,8 @@ test("the gateway's own segment is no model route, in any spelling of its letter
     "/v1/iii",
     "/v1/iii/limits",
     "/v1/III/limits",
+    "/V1/iii/limits",
+    "/v1/iii/Limits",
     "/v1/iii/limits?probe=1",
   ]) {
     assert.equal(isReservedRoute(path), true, path);

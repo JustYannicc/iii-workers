@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { FRESH_MS, limitsAnswer } from "../src/limits-read.ts";
+import {
+  FRESH_MS,
+  limitsAnswer,
+  staleRetrySeconds,
+} from "../src/limits-read.ts";
 import type { LimitsAnswer } from "../src/limits-read.ts";
 import { codexKind, meaningOf } from "../src/limits-windows.ts";
 import {
@@ -72,19 +76,21 @@ for (const { expected, keyModels, name, reading: pool } of LIMITS_CASES) {
 }
 
 test("F6 a reading older than 90 seconds is not answered; one at the bound is", () => {
+  // One refresh interval (30 s) and a margin.
+  assert.equal(staleRetrySeconds(30_000), 35);
   const pool = reading(
     { A: { models: [OPUS] } },
     Date.parse("2026-12-20T11:55:00.000Z")
   );
-  assert.deepEqual(limitsAnswer(pool, [OPUS], NOW), { retryAfterSeconds: 30 });
+  assert.deepEqual(limitsAnswer(pool, [OPUS], NOW), { retryAfterSeconds: 35 });
   assert.deepEqual(limitsAnswer(undefined, [OPUS], NOW), {
-    retryAfterSeconds: 30,
+    retryAfterSeconds: 35,
   });
   const atBound = answerOf(pool, [OPUS], pool.observedAt + FRESH_MS);
   assert.equal(atBound.observedAt, "2026-12-20T11:55:00.000Z");
   assert.equal(atBound.freshUntil, "2026-12-20T11:56:30.000Z");
   assert.deepEqual(limitsAnswer(pool, [OPUS], pool.observedAt + FRESH_MS + 1), {
-    retryAfterSeconds: 30,
+    retryAfterSeconds: 35,
   });
 });
 
@@ -151,36 +157,93 @@ test("a model no account lists is unavailable, and a model cooldown for another 
   ]);
 });
 
-test("of two accounts behind one subscription, the newer figure counts", () => {
+/** Two accounts behind one subscription, A's figure first; `B` answered at `bAt`. */
+const sharedPool = (
+  first: number,
+  second: number,
+  bAt = "2026-12-20T11:50:00.000Z"
+) => {
   const pool = reading({
     A: {
       email: "one@example.com",
       models: [OPUS],
-      windows: [win("7d", 40, "2026-12-22T14:00:00.000Z")],
+      windows: [win("7d", first, "2026-12-22T14:00:00.000Z")],
     },
     B: {
       email: "One@example.com",
       models: [OPUS],
-      windows: [win("7d", 60, "2026-12-22T14:00:00.000Z")],
+      windows: [win("7d", second, "2026-12-22T14:00:00.000Z")],
     },
   });
-  const [older] = pool.accounts;
-  assert.ok(older !== undefined);
-  const accounts = pool.accounts.map((each) =>
-    each === older
-      ? {
-          ...each,
-          limits: { ...each.limits, observedAt: "2026-12-20T11:40:00.000Z" },
-        }
-      : each
+  const accounts = pool.accounts.map((each, at) =>
+    at === 1 ? { ...each, limits: { ...each.limits, observedAt: bAt } } : each
   );
-  const answer = answerOf({ ...pool, accounts }, [OPUS], NOW);
-  assert.equal(answer.display.windows[0]?.usedPercent, 60);
-  // The figure rests on the newer answer only.
-  assert.equal(
-    answer.display.windows[0]?.observedAt,
-    "2026-12-20T11:50:00.000Z"
+  return { ...pool, accounts };
+};
+
+const reversed = (pool: ReturnType<typeof sharedPool>) => ({
+  ...pool,
+  accounts: pool.accounts.toReversed(),
+});
+
+test("of two accounts behind one subscription answered at the same time, conflicting figures are withheld in either order", () => {
+  const pool = sharedPool(40, 60);
+  for (const each of [pool, reversed(pool)]) {
+    const [window] = answerOf(each, [OPUS], NOW).display.windows;
+    assert.equal(window?.usedPercent, null);
+    assert.equal(window?.effectiveUsedPercent, null);
+  }
+});
+
+test("of two accounts behind one subscription, a figure without its time cannot win either", () => {
+  const pool = sharedPool(40, 60);
+  const [, second] = pool.accounts;
+  assert.ok(second !== undefined);
+  const { observedAt: _, ...untimed } = second.limits;
+  const accounts = [pool.accounts[0], { ...second, limits: untimed }].filter(
+    (each) => each !== undefined
   );
+  for (const each of [{ ...pool, accounts }, reversed({ ...pool, accounts })]) {
+    const [window] = answerOf(each, [OPUS], NOW).display.windows;
+    assert.equal(window?.usedPercent, null);
+    assert.equal(window?.effectiveUsedPercent, null);
+  }
+});
+
+test("of two accounts behind one subscription with the same figure, it counts once", () => {
+  const pool = reading({
+    ...Object.fromEntries(
+      Object.entries({ A: "one@example.com", B: "one@example.com" }).map(
+        ([handle, email]) => [
+          handle,
+          {
+            email,
+            models: [OPUS],
+            windows: [win("7d", 40, "2026-12-22T14:00:00.000Z")],
+          },
+        ]
+      )
+    ),
+    C: {
+      email: "two@example.com",
+      models: [OPUS],
+      windows: [win("7d", 100, "2026-12-22T14:00:00.000Z")],
+    },
+  });
+  const [window] = answerOf(pool, [OPUS], NOW).display.windows;
+  // (40 + 100) / 2, not (40 + 40 + 100) / 3.
+  assert.equal(window?.usedPercent, 70);
+  assert.equal(window?.resetsAt, "2026-12-22T14:00:00.000Z");
+});
+
+test("of two accounts behind one subscription, the strictly newer figure counts, in either order", () => {
+  const pool = sharedPool(40, 60, "2026-12-20T11:55:00.000Z");
+  for (const each of [pool, reversed(pool)]) {
+    const [window] = answerOf(each, [OPUS], NOW).display.windows;
+    assert.equal(window?.usedPercent, 60);
+    // The figure rests on the newer answer only.
+    assert.equal(window?.observedAt, "2026-12-20T11:55:00.000Z");
+  }
 });
 
 test("a session's effective refill is omitted when a clock it needs is gone", () => {
@@ -198,6 +261,53 @@ test("a session's effective refill is omitted when a clock it needs is gone", ()
   const [session] = answerOf(pool, [OPUS], NOW).display.windows;
   assert.equal(session?.effectiveUsedPercent, 100);
   assert.equal(session?.resetsAt, "2026-12-20T14:00:00.000Z");
+  assert.equal(session?.effectiveResetsAt, undefined);
+});
+
+test("a spent session's effective refill is omitted when either clock it needs is past, whichever is later", () => {
+  const past = "2026-12-20T11:00:00.000Z";
+  const ahead = "2026-12-20T15:00:00.000Z";
+  for (const [session, week] of [
+    [past, ahead],
+    [ahead, past],
+  ]) {
+    const pool = reading({
+      A: {
+        cooldowns: [credentialQuota(ahead)],
+        down: true,
+        models: [OPUS],
+        windows: [win("5h", 100, session), win("7d", 100, week)],
+      },
+    });
+    const five = answerOf(pool, [OPUS], NOW).display.windows.find(
+      (window) => window.id === "five_hour"
+    );
+    assert.equal(five?.effectiveUsedPercent, 100, `${session} ${week}`);
+    assert.equal(five?.effectiveResetsAt, undefined, `${session} ${week}`);
+  }
+});
+
+test("a session's effective refill is omitted when any of its spent weeks has a past clock", () => {
+  // The model's own session sits under two spent weeks: its own (ahead) and the account's (past).
+  const pool = reading({
+    A: {
+      cooldowns: [credentialQuota("2026-12-20T15:00:00.000Z")],
+      down: true,
+      models: [OPUS],
+      modelLimits: {
+        [OPUS]: [
+          win("5h", 30, "2026-12-20T14:00:00.000Z"),
+          win("7d", 100, "2026-12-20T15:00:00.000Z"),
+        ],
+      },
+      windows: [win("7d", 100, "2026-12-20T11:00:00.000Z")],
+    },
+  });
+  const session = answerOf(pool, [OPUS], NOW).display.windows.find(
+    (window) => window.id === "five_hour"
+  );
+  assert.deepEqual(session?.modelIds, [OPUS]);
+  assert.equal(session?.effectiveUsedPercent, 100);
   assert.equal(session?.effectiveResetsAt, undefined);
 });
 

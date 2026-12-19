@@ -83,9 +83,34 @@ export const poolHolder = () => {
 export type PoolHolder = ReturnType<typeof poolHolder>;
 
 /**
- * Every `refreshMs`, a reading of the first instance when a key asked within `activeMs`. It runs
- * only where the worker has the management client (the worker's own layers give it); without it
- * there is never a reading, and the route answers 503.
+ * The timer: every `refreshMs`, `read` when a key asked within `activeMs`, keeping what it read. A
+ * caller only marks that it asked; this loop is the only thing that reads. A failed read leaves the
+ * last reading as it was until the next tick.
+ */
+export const pollPool = <E, R>(
+  holder: PoolHolder,
+  timing: ReadingTiming,
+  read: Effect.Effect<PoolReading, E, R>
+) =>
+  Effect.forever(
+    Effect.gen(function* poolTick() {
+      const now = yield* Clock.currentTimeMillis;
+      if (holder.askedSince(now - timing.activeMs)) {
+        const reading = yield* read.pipe(
+          saidOnce("the limits reading", { say: "kind" })
+        );
+        if (Option.isSome(reading)) {
+          holder.keep(reading.value);
+        }
+      }
+      yield* Effect.sleep(timing.refreshMs);
+    })
+  );
+
+/**
+ * The timer on the first instance, forked for as long as the scope lasts. It runs only where the
+ * worker has the management client (the worker's own layers give it); without it there is never a
+ * reading, and the route answers 503.
  */
 export const refreshPool = (holder: PoolHolder, timing: ReadingTiming) =>
   Effect.gen(function* refresher() {
@@ -94,20 +119,11 @@ export const refreshPool = (holder: PoolHolder, timing: ReadingTiming) =>
     if (Option.isNone(keys) || Option.isNone(http)) {
       return;
     }
-    const tick = Effect.gen(function* poolTick() {
-      const now = yield* Clock.currentTimeMillis;
-      if (holder.askedSince(now - timing.activeMs)) {
-        const read = yield* connect(undefined).pipe(
-          Effect.flatMap(readPool),
-          saidOnce("the limits reading", { say: "kind" })
-        );
-        if (Option.isSome(read)) {
-          holder.keep(read.value);
-        }
-      }
-      yield* Effect.sleep(timing.refreshMs);
-    });
-    yield* Effect.forever(tick).pipe(
+    yield* pollPool(
+      holder,
+      timing,
+      connect(undefined).pipe(Effect.flatMap(readPool))
+    ).pipe(
       Effect.provideService(ManagementKeys, keys.value),
       Effect.provideService(HttpClient.HttpClient, http.value),
       Effect.forkScoped

@@ -7,7 +7,7 @@ import { Effect } from "effect";
 
 import { checkKey, clientKeyOf, keyGuard } from "./limits-keys.ts";
 import type { KeyLimits } from "./limits-keys.ts";
-import { limitsAnswer } from "./limits-read.ts";
+import { limitsAnswer, REFRESH_MS } from "./limits-read.ts";
 import type { LimitsAnswer } from "./limits-read.ts";
 import { poolHolder, refreshPool } from "./limits-reading.ts";
 import type { ReadingTiming } from "./limits-reading.ts";
@@ -21,7 +21,7 @@ export type LimitsTiming = KeyLimits & ReadingTiming;
 export const LIMITS_TIMING: LimitsTiming = {
   activeMs: 5 * 60_000,
   perMinute: 60,
-  refreshMs: 30_000,
+  refreshMs: REFRESH_MS,
   refusedMs: 10_000,
 };
 
@@ -115,7 +115,8 @@ export const limitsDoor = (timing: LimitsTiming) =>
       const outcome = limitsAnswer(
         reading?.instance === target.instance ? reading : undefined,
         check.visible,
-        now
+        now,
+        timing.refreshMs
       );
       if ("answer" in outcome) {
         reply(res, 200, outcome.answer);
