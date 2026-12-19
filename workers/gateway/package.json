@@ -26,6 +26,7 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
+    "ledger": "workspace:*",
     "pool-routing": "workspace:*",
     "ws": "8.23.1"
   },
