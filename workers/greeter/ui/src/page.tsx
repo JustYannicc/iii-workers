@@ -27,7 +27,7 @@ import { Input } from "console-blocks/ui/input";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { failureOf } from "iii-effect-ui";
-import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { PageScroll, useAtom, useAtomValue } from "iii-effect-ui/react";
 import { CircleAlert, Hand } from "lucide-react";
 
 import { BlankName } from "../../src/contracts.ts";
@@ -152,60 +152,62 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
         title="Greeter"
       />
       <PageMain>
-        <Blocks>
-          <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>Greet someone</CardTitle>
-                <CardDescription>
-                  The greeting word is a setting of the greeter worker.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <FormSection
-                  description="Who the greeting is for."
-                  title="Name"
-                >
-                  <Field>
-                    <FieldLabel className="sr-only" htmlFor="greeter-name">
-                      Name
-                    </FieldLabel>
-                    <Input
-                      autoComplete="off"
-                      id="greeter-name"
-                      onChange={(event) => {
-                        setWho(event.target.value);
-                      }}
-                      value={who}
-                    />
-                    <FieldDescription>
-                      The greeting follows as you type.
-                    </FieldDescription>
-                  </Field>
-                </FormSection>
-                <FormSection
-                  description="What greeter::greet says for it."
-                  title="Greeting"
-                >
-                  <Preview />
-                </FormSection>
-              </CardContent>
-              <CardFooter className="flex justify-end">
-                <Button
-                  onClick={() => {
-                    // A fresh sheet: the last answer was for the name as it was then.
-                    welcome(Atom.Reset);
-                    setWelcoming(true);
-                  }}
-                  variant="outline"
-                >
-                  Welcome…
-                </Button>
-              </CardFooter>
-            </Card>
-            <WelcomeSheet />
-          </div>
-        </Blocks>
+        <PageScroll>
+          <Blocks>
+            <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Greet someone</CardTitle>
+                  <CardDescription>
+                    The greeting word is a setting of the greeter worker.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-4">
+                  <FormSection
+                    description="Who the greeting is for."
+                    title="Name"
+                  >
+                    <Field>
+                      <FieldLabel className="sr-only" htmlFor="greeter-name">
+                        Name
+                      </FieldLabel>
+                      <Input
+                        autoComplete="off"
+                        id="greeter-name"
+                        onChange={(event) => {
+                          setWho(event.target.value);
+                        }}
+                        value={who}
+                      />
+                      <FieldDescription>
+                        The greeting follows as you type.
+                      </FieldDescription>
+                    </Field>
+                  </FormSection>
+                  <FormSection
+                    description="What greeter::greet says for it."
+                    title="Greeting"
+                  >
+                    <Preview />
+                  </FormSection>
+                </CardContent>
+                <CardFooter className="flex justify-end">
+                  <Button
+                    onClick={() => {
+                      // A fresh sheet: the last answer was for the name as it was then.
+                      welcome(Atom.Reset);
+                      setWelcoming(true);
+                    }}
+                    variant="outline"
+                  >
+                    Welcome…
+                  </Button>
+                </CardFooter>
+              </Card>
+              <WelcomeSheet />
+            </div>
+          </Blocks>
+        </PageScroll>
       </PageMain>
     </PageShell>
   );
