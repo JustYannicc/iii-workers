@@ -75,12 +75,13 @@ export const IDLE: Phase = { kind: "idle" };
 /** What one answer of connect's makes of the row: its next phase, and who signed in, if done. */
 export interface Answered {
   readonly phase: Phase;
+  /** Who signed in, if done: empty when connect had no name to show. */
   readonly signedIn?: string;
 }
 
 export const phaseOf = (shown: StepShown): Answered => {
   if ("done" in shown) {
-    return { phase: IDLE, signedIn: shown.done.name };
+    return { phase: IDLE, signedIn: shown.done.name ?? "" };
   }
   if ("refused" in shown) {
     return { phase: { kind: "stopped", why: shown.refused.why } };
@@ -166,10 +167,17 @@ export interface RowLook {
   readonly label: string;
 }
 
+/** Whether the row's worker serves its steps now: only then can a sign-in start or an account be vouched for. */
+export const runs = (row: StepRow): boolean => row.reach === "running";
+
 /** The row's one status: waiting for the person first, then what its accounts are. */
 export const rowLook = (row: StepRow, phase: Phase): RowLook => {
   if (inProgress(phase) || phase.kind === "elsewhere") {
     return { label: "Waiting for you", status: "importing" };
+  }
+  if (!runs(row) && (row.accounts.length > 0 || row.reach === "unknown")) {
+    // Nothing answered for it: never shown as connected, nor as gone.
+    return { label: "Can't check", status: "disconnected" };
   }
   if (row.accounts.some((account) => account.status === "connected")) {
     return { label: "Connected", status: "connected" };
@@ -180,13 +188,49 @@ export const rowLook = (row: StepRow, phase: Phase): RowLook => {
   return { label: "Not connected", status: "disconnected" };
 };
 
+/** Who an account is in a sentence: its name, or "this account" when it has none to show. */
+export const accountWho = (account: StepAccountRow): string =>
+  account.name === "" ? "this account" : account.name;
+
+/** The accounts that were connected, named, as a list in words. */
+const wasConnected = (row: StepRow): string | undefined => {
+  const named = row.accounts.filter(
+    (account) => account.status === "connected" && account.name !== ""
+  );
+  if (named.length === 0) {
+    return row.accounts.some((account) => account.status === "connected")
+      ? "Was connected."
+      : undefined;
+  }
+  const names = named.map((account) => account.name);
+  const last = names.pop();
+  const listed =
+    names.length === 0 ? last : `${names.join(", ")} and ${last ?? ""}`;
+  return `Was connected as ${listed ?? ""}.`;
+};
+
 /** What the row says under its name, in one sentence, when no step speaks for it. */
 export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
   if (phase.kind !== "idle") {
     return undefined;
   }
-  if (!row.ready) {
-    return `${row.name} can't be signed in right now: it isn't running here.`;
+  const was = wasConnected(row);
+  if (row.reach === "not_running") {
+    const notRunning = `${row.name} isn't running on this machine right now.`;
+    if (was !== undefined) {
+      return `${was} ${notRunning}`;
+    }
+    return row.accounts.length === 0
+      ? `${row.name} can't be signed in right now: it isn't running here.`
+      : notRunning;
+  }
+  if (row.reach === "unknown") {
+    if (was !== undefined) {
+      return `${was} Couldn't check ${row.name} just now.`;
+    }
+    return row.accounts.length === 0
+      ? `Couldn't check whether ${row.name} can be signed in right now.`
+      : `Couldn't check ${row.name} just now.`;
   }
   return row.accounts.length === 0
     ? `No account connected yet. Connect ${row.name} so your workers can use it.`
@@ -194,10 +238,35 @@ export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
 };
 
 /** An account's line: who it is and its state, in the person's terms. */
-export const accountLine = (account: StepAccountRow): string =>
-  account.status === "connected"
-    ? `Connected as ${account.name}`
-    : `${account.name} needs signing in again`;
+export const accountLine = (
+  account: StepAccountRow,
+  running = true
+): string => {
+  if (account.status !== "connected") {
+    return account.name === ""
+      ? "Needs signing in again"
+      : `${account.name} needs signing in again`;
+  }
+  if (!running) {
+    return account.name === ""
+      ? "Was connected"
+      : `Was connected as ${account.name}`;
+  }
+  return account.name === "" ? "Connected" : `Connected as ${account.name}`;
+};
+
+/** An account's status beside it: never connected while its worker could not vouch for it. */
+export const accountLook = (
+  account: StepAccountRow,
+  running: boolean
+): RowLook => {
+  if (account.status !== "connected") {
+    return { label: "Needs sign-in", status: "error" };
+  }
+  return running
+    ? { label: "Connected", status: "connected" }
+    : { label: "Can't check", status: "disconnected" };
+};
 
 /** What the person does with what is shown, in one sentence. */
 export const doThis = (phase: Phase, name: string): string | undefined => {
@@ -242,12 +311,14 @@ export const stepsUnder = (
     );
   }
   if (tab === "connected") {
-    return rows.filter((row) =>
-      row.accounts.some((account) => account.status === "connected")
+    return rows.filter(
+      (row) =>
+        runs(row) &&
+        row.accounts.some((account) => account.status === "connected")
     );
   }
   if (tab === "available") {
-    return rows.filter((row) => row.accounts.length === 0 && row.ready);
+    return rows.filter((row) => row.accounts.length === 0 && runs(row));
   }
   return rows;
 };

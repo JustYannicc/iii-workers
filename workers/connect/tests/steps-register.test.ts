@@ -154,7 +154,8 @@ test("every other sign-in still names its API", async () => {
     })
   );
   assert.ok(Exit.isFailure(exit));
-  assert.match(String(exit.cause), /names its API/u);
+  // Refused as it decodes: only a worker_steps description goes without one.
+  assert.match(String(exit.cause), /\["api"\]/u);
 });
 
 test("an id is one kind of sign-in: a service connect signs in and a worker's steps never take each other's id", async () => {

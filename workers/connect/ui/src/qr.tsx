@@ -1,24 +1,41 @@
 // A QR code drawn on the page from what it holds, dark on light whatever the theme, so a phone
-// reads it: its modules painted on a canvas here, sent nowhere and kept nowhere.
-import { useLayoutEffect, useRef } from "react";
+// reads it: its modules painted on a canvas here, sent nowhere and kept nowhere. Connect sends
+// only one small enough to scan in the box (MOST_QR_BYTES); one that still cannot be drawn is
+// said in words, never taken down with the page.
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { encode } from "uqr";
 
-/** A QR code's modules, its quiet border included: true is dark. */
-export const qrModules = (data: string): readonly (readonly boolean[])[] =>
-  encode(data, { border: 2, ecc: "M" }).data;
+import { QUIET } from "./look.ts";
+
+/** A QR code's modules, its quiet border included: true is dark; none when it cannot be drawn. */
+export const qrModules = (
+  data: string
+): readonly (readonly boolean[])[] | undefined => {
+  try {
+    return encode(data, { border: 2, ecc: "M" }).data;
+  } catch {
+    return undefined;
+  }
+};
 
 /** How many canvas pixels one module takes, so the code stays sharp on a dense screen. */
 const PIXELS_PER_MODULE = 8;
 
 export const QrCode = ({ data, label }: { data: string; label: string }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const modules = useMemo(() => qrModules(data), [data]);
+  const drawable = modules !== undefined;
   useLayoutEffect(() => {
     const drawn = canvas.current;
     const paint = drawn?.getContext("2d");
-    if (drawn === null || paint === null || paint === undefined) {
+    if (
+      drawn === null ||
+      paint === null ||
+      paint === undefined ||
+      modules === undefined
+    ) {
       return;
     }
-    const modules = qrModules(data);
     const size = modules.length * PIXELS_PER_MODULE;
     drawn.width = size;
     drawn.height = size;
@@ -41,15 +58,19 @@ export const QrCode = ({ data, label }: { data: string; label: string }) => {
       // Gone with the step: nothing of the code stays painted.
       paint.clearRect(0, 0, drawn.width, drawn.height);
     };
-  }, [data]);
+  }, [modules]);
   return (
-    <figure className="m-0 flex flex-col">
+    <figure className="m-0 flex flex-col gap-2">
       <canvas
         aria-hidden
-        className="size-48 shrink-0 rounded-md bg-white"
+        className={drawable ? "size-56 shrink-0 rounded-md bg-white" : "hidden"}
         ref={canvas}
       />
-      <figcaption className="sr-only">{label}</figcaption>
+      <figcaption className={drawable ? "sr-only" : QUIET}>
+        {drawable
+          ? label
+          : "This QR code can't be shown here. Use the other way to sign in, or start again."}
+      </figcaption>
     </figure>
   );
 };

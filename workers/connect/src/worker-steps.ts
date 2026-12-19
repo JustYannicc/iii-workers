@@ -20,6 +20,7 @@ import {
   MOST_ASKED,
   MOST_CODE,
   MOST_QR,
+  MOST_QR_BYTES,
   MOST_TEXT,
   MOST_WHY,
   SignInId,
@@ -36,6 +37,7 @@ export {
   MOST_ASKED,
   MOST_CODE,
   MOST_QR,
+  MOST_QR_BYTES,
   MOST_TEXT,
   MOST_WHY,
   SignInId,
@@ -47,13 +49,16 @@ export {
  * service, never one a page or a caller chose.
  */
 const RowService = slug(
-  "The service whose row it is, such as messages-matrix-whatsapp."
+  "The service whose row it is, such as messages-bridges-whatsapp."
 );
 
 /** What one step answers: something to show, fields to ask, a tab to sign in in, done, or refused. */
 export const StepAnswer = Schema.Union([
   Schema.Struct({
-    data: Text(MOST_QR, "What the QR code holds."),
+    data: Text(
+      MOST_QR,
+      `What the QR code holds. Connect's page draws at most ${MOST_QR_BYTES} bytes of UTF-8, the most a phone still scans in its box: a longer one is not drawn, and the person is offered \`instead\` when the step gives it, or told the sign-in stopped.`
+    ),
     expires_at: ExpiresAt,
     instead: Schema.optionalKey(Instead),
     show: Schema.Literal("qr"),
@@ -89,8 +94,14 @@ export const StepAnswer = Schema.Union([
   Schema.Struct({
     done: Schema.Struct({
       id: Text(MOST_TEXT, "Who signed in, as the network names them for good."),
-      name: Text(MOST_TEXT, "Who signed in, as the person knows them."),
+      name: Text(
+        MOST_TEXT,
+        "Who signed in, as the person knows them, such as a phone number. Shown only when it says nothing of how the sign-in is built or where; else the account is shown without a name."
+      ),
     }),
+  }).annotate({
+    description:
+      "The sign-in finished. For a name whose login needed the person, the worker ends that old login here and records the new one. If connect then refuses who signed in, it calls forget for the name, which ends the new login, and the account stays as connect kept it, needing a sign-in again.",
   }),
   Schema.Struct({
     refused: Schema.Struct({
@@ -121,7 +132,10 @@ export class NotConnect extends Schema.TaggedError<NotConnect>()("NotConnect", {
  * A worker's step functions: `<worker>::sign-in::step` takes the next step (with the answers to
  * the last one's asked fields), `::cancel` stops one in progress, `::forget` signs the account out
  * where it is kept. Connect alone calls them; none is offered to agents, and none may be observed,
- * since a step's input can hold a password.
+ * since a step's input can hold a password. A live login is never replaced (a first step for a
+ * name whose login is connected or connecting is refused before anything is touched); a dead one
+ * is replaced at `done`; `forget` ends only its name's login; and no login is left that no name
+ * keeps.
  */
 export const workerSteps = (worker: string) => ({
   cancel: defineFunction({
@@ -141,7 +155,7 @@ export const workerSteps = (worker: string) => ({
   }),
   forget: defineFunction({
     description:
-      "Signs an account out where it is kept, for connect alone, as the person removes it. Connect forgets the account whatever this answers.",
+      "Signs an account out where it is kept, for connect alone: as the person removes it, or when connect refuses who a finished sign-in was. It ends only that name's login, never one another name also keeps, and a worker never leaves a login that no name keeps. A sign-out that got no answer is not a sign-out: connect keeps the account, saying the sign-in may still be on, until this answers or the person removes it anyway.",
     error: Schema.Union([NotConnect, StepUnavailable]),
     id: `${worker}::sign-in::forget`,
     input: Schema.Struct({ account: AccountLabel, service: RowService }),
@@ -152,7 +166,7 @@ export const workerSteps = (worker: string) => ({
   }),
   step: defineFunction({
     description:
-      "The next step of signing an account in, for connect alone: something to show, fields to ask, done or refused. The answers to asked fields come back in input.",
+      "The next step of signing an account in, for connect alone: something to show, fields to ask, done or refused. The answers to asked fields come back in input. A live login is never replaced: a first step (no sign_in_id) for a name whose login the worker has connected or connecting is refused at once, before the worker touches the network or its stored login; changing who an account is means forget, then a new sign-in.",
     error: Schema.Union([NotConnect, StepUnavailable]),
     id: `${worker}::sign-in::step`,
     input: Schema.Struct({

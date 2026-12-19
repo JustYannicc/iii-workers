@@ -18,11 +18,11 @@ import {
 import {
   Answers,
   AskedField,
+  DrawnQr,
   ExpiresAt,
   Instead,
   MOST_ASKED,
   MOST_CODE,
-  MOST_QR,
   MOST_TEXT,
   MOST_WHY,
   SignInId,
@@ -887,21 +887,23 @@ export const WorkerStepsAuth = Schema.Struct({
   type: Schema.Literal("worker_steps"),
 });
 
-/**
- * What a worker registers: a service as Service describes it, or one whose sign-in its own steps
- * drive, which names only its id, its name and that auth, and no API, secret or address.
- */
-export const ServiceDescription = Schema.Struct({
-  ...Service.fields,
-  api: Schema.optionalKey(
-    Service.fields.api.annotate({
-      description:
-        "Where the service's API lives. Required for every sign-in but worker_steps, which takes none.",
-    })
-  ),
-  auth: Schema.Union([...Service.fields.auth.members, WorkerStepsAuth]),
+/** A service whose sign-in its own worker's steps drive: its id, its name and that auth, nothing else. */
+export const StepsDescription = Schema.Struct({
+  auth: WorkerStepsAuth,
+  id: Service.fields.id,
+  name: Service.fields.name,
 });
+export type StepsDescription = typeof StepsDescription.Type;
+
+/**
+ * What a worker registers: a service as Service describes it (its API required), or one whose
+ * sign-in its own steps drive, which names only its id, its name and that auth, and no API,
+ * secret or address.
+ */
+export const ServiceDescription = Schema.Union([Service, StepsDescription]);
 export type ServiceDescription = typeof ServiceDescription.Type;
+/** Whether a description is one whose worker's steps sign it in. */
+export const isStepsDescription = Schema.is(StepsDescription);
 /** A service people sign in to, as against one that takes a key. */
 export type OAuthService = Service & { readonly auth: typeof OAuth2.Type };
 export const isOAuth = (service: Service): service is OAuthService =>
@@ -2485,7 +2487,7 @@ const Why = (description: string) => Text(MOST_WHY, description);
 export const StepShown = Schema.Union([
   Schema.Struct({
     account: AccountLabel,
-    data: Text(MOST_QR, "What the QR code holds."),
+    data: DrawnQr,
     expires_at: ExpiresAt,
     instead: Schema.optionalKey(Instead),
     show: Schema.Literal("qr"),
@@ -2515,7 +2517,12 @@ export const StepShown = Schema.Union([
   Schema.Struct({
     account: AccountLabel,
     done: Schema.Struct({
-      name: Text(MOST_TEXT, "Who signed in, as the person knows them."),
+      name: Schema.optionalKey(
+        Text(
+          MOST_TEXT,
+          "Who signed in, as the person knows them; left out when the worker's name for them says how the sign-in is built."
+        )
+      ),
     }),
   }),
   Schema.Struct({
@@ -2562,7 +2569,7 @@ export const stepsList = defineFunction({
             account: AccountLabel,
             name: Schema.String.annotate({
               description:
-                "Who it is, as the network named them when they signed in, such as a phone number.",
+                "Who it is, as the network named them when they signed in, such as a phone number; empty when that name could not be shown.",
             }),
             reason: Schema.optionalKey(
               SaidReason.annotate({
@@ -2575,9 +2582,9 @@ export const stepsList = defineFunction({
         ),
         id: ServiceId,
         name: Schema.String,
-        ready: Schema.Boolean.annotate({
+        reach: Schema.Literals(["running", "not_running", "unknown"]).annotate({
           description:
-            "Whether its worker runs now and serves its steps: a sign-in can start.",
+            "Whether its worker runs now and serves its steps (running: a sign-in can start), does not (not_running), or the engine could not say (unknown). Only running vouches for its accounts.",
         }),
       })
     ),

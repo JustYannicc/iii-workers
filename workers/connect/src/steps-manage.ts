@@ -46,6 +46,14 @@ const listedOf = (record: StepAccount): ListedAccount => {
   return shown;
 };
 
+/** Whether a worker serves its steps, as the page is told: an engine that did not say is unknown. */
+const reachOf = (serves: boolean | undefined) => {
+  if (serves === undefined) {
+    return "unknown" as const;
+  }
+  return serves ? ("running" as const) : ("not_running" as const);
+};
+
 export const stepsListLive = implement(stepsList, () =>
   Effect.gen(function* listing() {
     const [known, accounts, serving] = yield* Effect.all(
@@ -73,7 +81,7 @@ export const stepsListLive = implement(stepsList, () =>
                 accounts: own.map(listedOf),
                 id: service.id,
                 name: service.name,
-                ready: serves === true,
+                reach: reachOf(serves),
               },
             ];
           })

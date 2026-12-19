@@ -39,7 +39,8 @@ test("the worker registers LinkedIn with Connect as the web_session service of t
   assert.equal(described.id, site);
   assert.equal(described.id, manifest.name);
   assert.deepEqual(described.auth, { site, type: "web_session" });
-  assert.equal(described.api?.base_url, "https://www.linkedin.com");
+  assert.ok("api" in described);
+  assert.equal(described.api.base_url, "https://www.linkedin.com");
 });
 
 test("LINKEDIN_SITE_ORIGIN moves the site only to a loopback stand-in", () => {

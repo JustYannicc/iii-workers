@@ -160,7 +160,7 @@ const listAccountsLive = implement(listAccounts, (given) =>
 );
 
 const registerLive = implement(registerService, (service) => {
-  if (service.suite?.id !== SUITE) {
+  if (!("suite" in service) || service.suite?.id !== SUITE) {
     return Effect.fail(
       new ServiceRejected({
         reason: `${service.id} is not in the ${SUITE} suite; the stand-in only plays Google`,

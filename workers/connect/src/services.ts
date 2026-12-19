@@ -25,6 +25,7 @@ import { keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
   isOAuth,
+  isStepsDescription,
   listClients,
   listServices,
   registerService,
@@ -32,7 +33,7 @@ import {
   setClient,
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
-import type { KeyField, Service, ServiceDescription } from "./contracts.ts";
+import type { KeyField, Service } from "./contracts.ts";
 import { classOf, groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
@@ -625,24 +626,12 @@ const whyNotOwnerRead = Effect.fnUntraced(function* whyNotOwnerRead(
     : say("services.owner-read-worker", { service: nameOf(service) });
 });
 
-/** A description as a service connect signs in: none for one its worker's steps sign in, or with no API. */
-const signedByConnect = (given: ServiceDescription): Service | undefined => {
-  const { api, auth } = given;
-  return api === undefined || auth.type === "worker_steps"
-    ? undefined
-    : { ...given, api, auth };
-};
-
-export const registerServiceLive = implement(registerService, (given) =>
+export const registerServiceLive = implement(registerService, (service) =>
   Effect.gen(function* registerServiceHandler() {
     const log = yield* EvlogLogger;
-    if (given.auth.type === "worker_steps") {
-      log.set({ connect: { service: given.id, signs_in: "worker_steps" } });
-      return yield* registerSteps(given);
-    }
-    const service = signedByConnect(given);
-    if (service === undefined) {
-      return yield* serviceRejected(say("steps.needs-api"));
+    if (isStepsDescription(service)) {
+      log.set({ connect: { service: service.id, signs_in: "worker_steps" } });
+      return yield* registerSteps(service);
     }
     log.set({ connect: { service: service.id, suite: suiteOf(service) } });
     const reason = whyNot(service);

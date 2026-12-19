@@ -9,7 +9,7 @@ import { Effect, Option, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
 
 import { publicUrl, services, signInUrl } from "./accounts.ts";
-import type { ServiceDescription } from "./contracts.ts";
+import type { StepsDescription } from "./contracts.ts";
 import { serviceRejected } from "./failures.ts";
 import { registering } from "./registering.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
@@ -43,7 +43,7 @@ interface SentKeys {
  * none of it.
  */
 export const whyNotSteps = (
-  given: ServiceDescription,
+  given: StepsDescription,
   sent: SentKeys
 ): Said | undefined => {
   if (!NAME_PATTERN.test(given.name)) {
@@ -58,7 +58,7 @@ export const whyNotSteps = (
 };
 
 /** Registers a worker_steps service for the calling worker. */
-export const registerSteps = (given: ServiceDescription) =>
+export const registerSteps = (given: StepsDescription) =>
   Effect.gen(function* registerStepsService() {
     const invocation = yield* CurrentInvocation;
     // As sent, where the engine handed it over; else as decoded, which holds every key it kept.
