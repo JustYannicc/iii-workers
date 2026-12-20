@@ -3057,7 +3057,7 @@ export const listClients = defineFunction({
 
 export const setClient = defineFunction({
   description:
-    "Sets a suite's default OAuth client (a suite such as google, or a single service): the client with this client id gets the secret and becomes the default, an unused default changes its id, and otherwise a new client is added as the default, so no client an account signed in with is ever replaced. Everyone on the engine then signs in with one click. The client secret is named by reference and never passed. For operators; not for agents.",
+    "Sets a suite's default OAuth client (a suite such as google, or a single service): the client with this ID becomes the default or a new one is added. Pending sign-ins and existing accounts keep their client. Everyone on the engine then signs in with one click. The client secret is named by reference and never passed. For operators; not for agents.",
   error: Schema.Union([UnknownService, ServiceRejected]),
   id: "connect::clients::set",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
@@ -3104,11 +3104,7 @@ export const keepClientSecretFn = defineFunction({
   internal: true,
   observable: false,
   onBehalf: "nobody_else",
-  // A committed paste whose read-back failed can only report what was saved.
-  output: Schema.Struct({
-    ...NamedClient.fields,
-    accounts_bound: Schema.optionalKey(NamedClient.fields.accounts_bound),
-  }),
+  output: NamedClient,
   visibility: ["app"],
 });
 

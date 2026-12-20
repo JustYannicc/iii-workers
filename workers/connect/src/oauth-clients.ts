@@ -156,7 +156,8 @@ interface Bound {
  */
 export const boundClient = (
   view: Clients,
-  record: Bound
+  record: Bound,
+  accountAddress?: string
 ):
   | { readonly _tag: "client"; readonly client: Client }
   | { readonly _tag: "missing" }
@@ -171,11 +172,12 @@ export const boundClient = (
   if (record.client_id === undefined) {
     return { _tag: "none" };
   }
-  const client = view.clients.find(
-    (each) =>
-      each.client_id === record.client_id &&
-      (record.signed_in_at === undefined ||
-        clientServes(each, record.signed_in_at))
+  // A record older than signed_in_at still has its own site. Never use default order
+  // to disambiguate a client ID shared by two sites.
+  const client = byClientId(
+    view,
+    record.client_id,
+    record.signed_in_at ?? accountAddress
   );
   return client === undefined ? { _tag: "none" } : { _tag: "client", client };
 };
@@ -187,8 +189,13 @@ export const clientBinding = (
   ref === undefined ? {} : { client_ref: ref };
 
 /** Whether an account is bound to this client. */
-export const boundTo = (view: Clients, client: Client, record: Bound) => {
-  const bound = boundClient(view, record);
+export const boundTo = (
+  view: Clients,
+  client: Client,
+  record: Bound,
+  accountAddress: string | undefined
+) => {
+  const bound = boundClient(view, record, accountAddress);
   return (
     bound._tag === "client" && bound.client.client_ref === client.client_ref
   );

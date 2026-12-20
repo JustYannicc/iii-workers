@@ -701,8 +701,12 @@ test("connect::clients::set still sets the default client, and never replaces on
     Effect.gen(function* setting() {
       yield* services.set(desk.id, desk);
       const first = yield* setDesk("first-app");
-      // Unused: its id changes in place.
-      const moved = yield* setDesk("first-app-2");
+      // Only an explicit edit changes an unused client's ID in place.
+      const moved = yield* updateClientLive.handler({
+        client_ref: first.client_ref,
+        client_id: "first-app-2",
+        suite: "desk",
+      });
       yield* connect(provider, "main", desk);
       // Bound now: a new id is a new default client beside it.
       const second = yield* setClientLive.handler({

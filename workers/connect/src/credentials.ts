@@ -716,7 +716,11 @@ const credentialsOnly: Layer.Layer<
       if (service.auth.type !== "oauth2") {
         return clientBinding(undefined);
       }
-      const bound = boundClient(yield* clientsOf(record.service), record);
+      const bound = boundClient(
+        yield* clientsOf(record.service),
+        record,
+        signedInAt(service)
+      );
       if (bound._tag === "missing") {
         return yield* Effect.fail(
           say("credentials.client-gone", { suite: suiteNameOf(service) })

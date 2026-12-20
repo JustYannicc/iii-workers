@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import {
   accountsOf,
+  membersOf,
   publicUrl,
   services,
   signsInAt,
@@ -59,11 +60,18 @@ const stateWithout = (registers: boolean) =>
 export const boundAccounts = (
   view: Clients,
   client: Client,
-  records: readonly AccountRecord[]
+  records: readonly AccountRecord[],
+  service: OAuthService | undefined
 ) =>
-  records.flatMap((record) =>
-    boundTo(view, client, record) ? [record.account] : []
-  );
+  records.flatMap((record) => {
+    const address =
+      service !== undefined &&
+      record.signed_in_at === undefined &&
+      record.client_ref === undefined
+        ? signsInAt(atSite(service, record.site).auth)
+        : undefined;
+    return boundTo(view, client, record, address) ? [record.account] : [];
+  });
 
 /** Recover only the site's value, including for clients saved before they had names. */
 const clientSite = (
@@ -91,13 +99,15 @@ const clientSite = (
 };
 
 /** A suite's rows: one per client, the default first, or the suite's own when it has none. */
-const suiteRows = Effect.fnUntraced(function* suiteRows(
+const suiteRows = (
   members: readonly OAuthService[],
   name: string,
   suite: string,
   redirect: Effect.Success<typeof redirects>,
-  records: readonly AccountRecord[]
-) {
+  records: readonly AccountRecord[],
+  view: Clients,
+  place: Place
+) => {
   const [first] = members;
   const registers =
     first?.auth.type === "oauth2" && first.auth.client.type === "dynamic";
@@ -107,19 +117,17 @@ const suiteRows = Effect.fnUntraced(function* suiteRows(
     services: members.map((member) => member.id),
     suite,
   };
-  const view = yield* clientsOf(suite);
   const at = first === undefined ? undefined : signsInAt(first.auth);
-  const place = first?.site === undefined ? {} : yield* ownPlace;
   const rows = view.clients.map((client): Row => {
     const site = clientSite(first, client.signs_in_at, place);
     const usable =
-      first?.site === undefined
-        ? clientServes(client, at)
-        : site.site !== undefined;
+      at?.includes("{site}") === true
+        ? site.site !== undefined
+        : clientServes(client, at);
     return {
       ...base,
       ...site,
-      accounts_bound: boundAccounts(view, client, records),
+      accounts_bound: boundAccounts(view, client, records, first),
       ...recordedRedirect(
         redirect.redirect_uri,
         usable ? client.registered_redirect_uri : undefined
@@ -150,26 +158,28 @@ const suiteRows = Effect.fnUntraced(function* suiteRows(
     });
   }
   return rows;
-});
+};
 
 /** Every suite people sign in to with OAuth, one row per client, or one for a suite with none. */
-const clientRows = Effect.fnUntraced(function* clientRows(only?: string) {
-  const accounts = Map.groupBy(
-    yield* accountsOf(only),
-    (record) => record.service
-  );
+const clientRows = Effect.fnUntraced(function* clientRows() {
+  const accounts = Map.groupBy(yield* accountsOf(), (record) => record.service);
   const redirect = yield* redirects;
+  const place = yield* ownPlace;
   const rows = yield* Effect.forEach(
-    suitesOf((yield* services.list).filter(isOAuth)).filter(
-      ({ suite }) => only === undefined || suite === only
-    ),
+    suitesOf((yield* services.list).filter(isOAuth)),
     ({ members, name, suite }) =>
-      suiteRows(
-        members.filter(isOAuth),
-        name,
-        suite,
-        redirect,
-        accounts.get(suite) ?? []
+      clientsOf(suite).pipe(
+        Effect.map((view) =>
+          suiteRows(
+            members.filter(isOAuth),
+            name,
+            suite,
+            redirect,
+            accounts.get(suite) ?? [],
+            view,
+            place
+          )
+        )
       ),
     { concurrency: "unbounded" }
   );
@@ -194,17 +204,34 @@ export const listClientsLive = implement(listClients, () =>
   })
 );
 
-/** The row of one client of a suite, as the list has it. */
-export const rowOf = Effect.fnUntraced(function* rowOf(
-  suite: string,
-  ref: string
+/** Do all reads before a write. Build its answer from the exact clients the write committed. */
+export const prepareAnswer = Effect.fnUntraced(function* prepareAnswer(
+  suite: string
 ) {
-  const rows = yield* clientRows(suite);
-  const found = rows.find((row) => row.client_ref === ref);
-  if (found?.client_id === undefined) {
-    return yield* serviceRejected(
-      say("services.no-services", { suite: suiteNameOf({ id: suite }) })
+  const members = (yield* membersOf(suite)).filter(isOAuth);
+  const redirect = yield* redirects;
+  const place = yield* ownPlace;
+  const records = yield* accountsOf(suite);
+  return (view: Clients, ref: string) => {
+    const rows = suiteRows(
+      members,
+      suite,
+      suite,
+      redirect,
+      records,
+      view,
+      place
     );
-  }
-  return { ...found, client_id: found.client_id, client_ref: ref };
+    const found = rows.find((row) => row.client_ref === ref);
+    if (found?.client_id === undefined) {
+      return serviceRejected(
+        say("services.no-services", { suite: suiteNameOf({ id: suite }) })
+      );
+    }
+    return Effect.succeed({
+      ...found,
+      client_id: found.client_id,
+      client_ref: ref,
+    });
+  };
 });
