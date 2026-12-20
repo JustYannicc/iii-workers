@@ -2,29 +2,52 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
 import { call, serve, testLayer } from "iii-effect";
+import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
 
 import { dailyEnrollment, DailyEnrollmentError } from "../src/contracts.ts";
-import { dateRange, offlineDaily, summarize } from "../src/daily.ts";
+import {
+  dailyHandler,
+  offlineDaily,
+  summarize,
+  validateWindows,
+} from "../src/daily.ts";
 
-test("the range covers only real calendar dates and at most 181 days", () => {
-  const from = "2024-01-01";
-  assert.deepEqual(Effect.runSync(dateRange({ from, to: "2024-06-30" })), {
-    start: Date.UTC(2024, 0, 1),
-    end: Date.UTC(2024, 5, 30),
-  });
-  const reason = (to: string) =>
-    Effect.runSync(Effect.flip(dateRange({ from, to }))).reason;
-  assert.equal(reason("2024-07-01"), "range_too_long");
-  for (const to of [
-    from,
-    "2023-12-31",
-    "2024-02-30",
-    "2024-2-29",
-    "2024-02-29T00:00:00Z",
-    "",
+const hour = 3_600_000;
+const day = { from: 0, to: 24 * hour };
+
+test("accepts ordered local days including both clock changes and gaps", () => {
+  const windows = [
+    { from: 0, to: 23 * hour },
+    { from: 23 * hour, to: 48 * hour },
+    { from: 52 * hour, to: 76 * hour },
+  ];
+  assert.equal(Effect.runSync(validateWindows(windows)), 76 * hour);
+  const limit = Array.from({ length: 181 }, (_, i) => ({
+    from: i * day.to,
+    to: (i + 1) * day.to,
+  }));
+  assert.equal(Effect.runSync(validateWindows(limit)), 181 * day.to);
+  assert.equal(
+    Effect.runSync(Effect.flip(validateWindows([...limit, day]))).reason,
+    "range_too_long"
+  );
+});
+
+test("rejects empty, overlapping, reversed, fractional and out-of-range windows", () => {
+  for (const windows of [
+    [],
+    [day, { from: day.to - 1, to: 2 * day.to - 1 }],
+    [{ from: day.to, to: 2 * day.to }, day],
+    [{ from: 0, to: 22 * hour }],
+    [{ from: 0, to: 25 * hour + 1 }],
+    [{ from: 0.5, to: day.to }],
+    [{ from: 2 ** 53, to: 2 ** 53 + day.to }],
   ]) {
-    assert.equal(reason(to), "invalid_range");
+    assert.equal(
+      Effect.runSync(Effect.flip(validateWindows(windows))).reason,
+      "invalid_range"
+    );
   }
 });
 
@@ -32,9 +55,8 @@ test("pool sums include small teams without leaving a lone suppressed row", () =
   const visible = { team: "gamma", enrolled: 3 };
   const small = { team: "beta", enrolled: 2 };
   const companion = { team: "alpha", enrolled: 4 };
-  const day = "2024-01-01";
   assert.deepEqual(summarize(day, [companion, small, visible]), {
-    day,
+    ...day,
     total: 9,
     teams: [
       { team: "alpha", enrolled: "unavailable" },
@@ -43,7 +65,7 @@ test("pool sums include small teams without leaving a lone suppressed row", () =
     ],
   });
   assert.deepEqual(summarize(day, [small]), {
-    day,
+    ...day,
     total: 2,
     teams: [{ team: "beta", enrolled: "unavailable" }],
   });
@@ -55,7 +77,7 @@ test("pool sums include small teams without leaving a lone suppressed row", () =
       { team: "zeta", enrolled: 5 },
     ]),
     {
-      day,
+      ...day,
       total: 10,
       teams: [
         { team: "alpha", enrolled: "unavailable" },
@@ -72,7 +94,7 @@ test("without configuration the internal read fails closed", async () => {
     Layer.provideMerge(testLayer({ name: "access" }))
   );
   const failure = await Effect.runPromise(
-    call(dailyEnrollment, { from: "2024-01-01", to: "2024-01-02" }).pipe(
+    call(dailyEnrollment, { windows: [day] }).pipe(
       Effect.flip,
       Effect.provide(worker)
     )
@@ -80,3 +102,41 @@ test("without configuration the internal read fails closed", async () => {
   assert.ok(failure instanceof DailyEnrollmentError);
   assert.equal(failure.reason, "unavailable");
 });
+
+test.each([
+  undefined,
+  "",
+  "harness",
+  "browser:tab",
+  "mcp-apps",
+  "other-worker",
+  "ledger",
+])(
+  "only Ledger reaches validation regardless of metadata (caller %s)",
+  async (name) => {
+    const worker = serve(
+      dailyHandler({ pool: "pool", owner: "owner", generation: 1 })
+    ).pipe(
+      Layer.provide(sqlLayer()),
+      Layer.provideMerge(
+        testLayer(
+          name === undefined
+            ? { name: "access" }
+            : { name: "access", caller: { worker: name } }
+        )
+      )
+    );
+    const failure = await Effect.runPromise(
+      call(
+        dailyEnrollment,
+        { windows: [] },
+        { metadata: { worker: "ledger" } }
+      ).pipe(Effect.flip, Effect.provide(worker))
+    );
+    assert.ok(failure instanceof DailyEnrollmentError);
+    assert.equal(
+      failure.reason,
+      name === "ledger" ? "invalid_range" : "unavailable"
+    );
+  }
+);

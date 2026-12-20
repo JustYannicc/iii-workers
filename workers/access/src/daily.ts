@@ -1,6 +1,6 @@
 import { Effect, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
-import { EvlogLogger, implement } from "iii-effect";
+import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
@@ -12,25 +12,19 @@ import {
   maxDays,
   maxTeams,
 } from "./contracts.ts";
+import type { EnrollmentWindow } from "./contracts.ts";
 
-const dayMs = 86_400_000;
-const calendarDate = /^\d{4}-\d{2}-\d{2}$/u;
-const midnight = (value: string) => {
-  if (!calendarDate.test(value)) {
-    return Number.NaN;
-  }
-  const ms = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(value)
-    ? ms
-    : Number.NaN;
-};
+const hour = 3_600_000;
 
 interface Count {
   team: string;
   enrolled: number;
 }
 
-export const summarize = (day: string, counts: readonly Count[]) => {
+export const summarize = (
+  { from, to }: EnrollmentWindow,
+  counts: readonly Count[]
+) => {
   // Withhold one more team so subtracting the visible counts from the
   // total cannot isolate a single hidden row. Choose it independently of size.
   const small = counts.some(({ enrolled }) => enrolled < 3);
@@ -38,7 +32,8 @@ export const summarize = (day: string, counts: readonly Count[]) => {
     ? counts.find(({ enrolled }) => enrolled >= 3)
     : undefined;
   return {
-    day,
+    from,
+    to,
     total: counts.reduce((sum, row) => sum + row.enrolled, 0),
     teams: counts.map((row) => ({
       team: row.team,
@@ -54,56 +49,70 @@ const fail = (reason: DailyEnrollmentError["reason"]) =>
   Effect.fail(new DailyEnrollmentError({ reason }));
 
 // One statement sees both sides of a transfer at the same snapshot. The
-// (team, at_ms) index finds the last observation before each midnight.
-const snapshots = (from: number, to: number) =>
+// (team, at_ms) index finds the last observation before each closing instant.
+const snapshots = (cutoffs: readonly number[], end: number) =>
   Effect.gen(function* readSnapshots() {
     const sql = yield* SqlClient.SqlClient;
     return yield* sql<Count & { cutoff: number }>`
       WITH teams AS MATERIALIZED (
         SELECT DISTINCT team FROM access_enrollment
-        WHERE at_ms < ${to}::bigint
+        WHERE at_ms < ${end}::bigint
         LIMIT ${maxTeams + 1}
       )
       SELECT d.cutoff::float8 AS cutoff, t.team, c.enrolled
-      FROM generate_series(${from + dayMs}::bigint, ${to}::bigint, ${dayMs}::bigint) AS d(cutoff)
+      FROM jsonb_array_elements_text(${JSON.stringify(cutoffs)}::jsonb) AS d(cutoff)
       CROSS JOIN teams t
       CROSS JOIN LATERAL (
         SELECT enrolled FROM access_enrollment
-        WHERE team = t.team AND at_ms < d.cutoff
+        WHERE team = t.team AND at_ms < d.cutoff::bigint
         ORDER BY at_ms DESC LIMIT 1
       ) c
-      WHERE ${to}::bigint <= extract(epoch FROM statement_timestamp()) * 1000
-      ORDER BY d.cutoff, t.team COLLATE "C"`;
+      WHERE ${end}::bigint <= extract(epoch FROM statement_timestamp()) * 1000
+      ORDER BY d.cutoff::bigint, t.team COLLATE "C"`;
   });
 
-export const dateRange = ({ from, to }: { from: string; to: string }) =>
-  Effect.gen(function* parseDates() {
-    const start = midnight(from);
-    const end = midnight(to);
-    if (!(start < end)) {
-      return yield* fail("invalid_range");
-    }
-    if (end - start > maxDays * dayMs) {
+export const validateWindows = (windows: readonly EnrollmentWindow[]) =>
+  Effect.gen(function* validate() {
+    if (windows.length > maxDays) {
       return yield* fail("range_too_long");
     }
-    return { start, end };
+    let end: number | undefined;
+    for (const { from, to } of windows) {
+      if (
+        !Number.isSafeInteger(from) ||
+        !Number.isSafeInteger(to) ||
+        to - from < 23 * hour ||
+        to - from > 25 * hour ||
+        (end !== undefined && from < end)
+      ) {
+        return yield* fail("invalid_range");
+      }
+      end = to;
+    }
+    if (end === undefined) {
+      return yield* fail("invalid_range");
+    }
+    return end;
   });
 
 export const readDaily = (
-  input: { from: string; to: string },
+  { windows }: { windows: readonly EnrollmentWindow[] },
   token: Generation
 ) =>
   Effect.gen(function* collectDays() {
-    const { start, end } = yield* dateRange(input);
-    const rows = yield* snapshots(start, end).pipe(
+    const end = yield* validateWindows(windows);
+    const rows = yield* snapshots(
+      windows.map(({ to }) => to),
+      end
+    ).pipe(
       Effect.tap(() => check(token)),
       privateSql,
       Effect.mapError(() => new DailyEnrollmentError({ reason: "unavailable" }))
     );
     const days = [];
     const byCutoff = Map.groupBy(rows, (row) => row.cutoff);
-    for (let cutoff = start + dayMs; cutoff <= end; cutoff += dayMs) {
-      const counts = byCutoff.get(cutoff);
+    for (const window of windows) {
+      const counts = byCutoff.get(window.to);
       if (!counts) {
         return yield* fail("incomplete_history");
       }
@@ -113,9 +122,7 @@ export const readDaily = (
       if (!counts.every(({ team }) => Schema.is(Team)(team))) {
         return yield* fail("unavailable");
       }
-      days.push(
-        summarize(new Date(cutoff - dayMs).toISOString().slice(0, 10), counts)
-      );
+      days.push(summarize(window, counts));
     }
     return { days };
   });
@@ -128,6 +135,10 @@ export const dailyHandler = (token: Generation) => {
   const gate = Semaphore.makeUnsafe(1);
   return implement(dailyEnrollment, (input) =>
     Effect.gen(function* serveDaily() {
+      // A routing check only. Keep suppression here even for named callers.
+      if ((yield* CurrentInvocation)?.caller?.worker !== "ledger") {
+        return yield* fail("unavailable");
+      }
       const log = yield* EvlogLogger;
       const result = yield* readDaily(input, token).pipe(
         gate.withPermits(1),
