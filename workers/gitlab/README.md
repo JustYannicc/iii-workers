@@ -50,7 +50,13 @@ Open `<public_url>/connect`, give the account a name and the GitLab address (`gi
 
 ## Functions
 
-Every function takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`). A list takes `page` and `per_page` and answers `next_page`, the page to ask for next, or null on the last one, read from the `rel="next"` entry of GitLab's `link` header. An older worker may omit `next_page`. In that case the caller cannot tell whether the list is complete. A malformed link header or a next link without a single later page number fails as `UnexpectedAnswer`.
+Every function takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
+
+A list takes `page` and `per_page`. Pass `next_page` back as `page` until it is null, keeping the same filters and ordering. Merge request and issue lists take `order_by` (`created_at` or `updated_at`) and `sort` (`asc` or `desc`), newest created first by default. The worker reads `next_page` from `rel="next"` in GitLab's `link` header. An older worker may omit `next_page`. In that case the caller cannot tell whether the list is complete. A malformed link header or a next link without a single later page number fails as `UnexpectedAnswer`.
+
+`gitlab::issue::notes` lists comments and system notes together, oldest first. Use `activity_filter: "only_activity"` for system notes or `"only_comments"` for comments. With `sort: "desc"`, the first page holds the newest notes and each page runs from newest to oldest. Reverse each page for chronological display and prepend older pages.
+
+Merge request and commit diffs keep the Git file modes before and after the change (`a_mode` and `b_mode`) when GitLab supplies them. An empty `diff` can mean only the mode changed or a file was renamed. If the diff is empty and either `too_large` or `collapsed` is true, GitLab withheld the file's diff. This also applies to added, deleted and renamed files.
 
 `gitlab::pipeline::view` and `gitlab::commit::view` read up to ten pages of jobs or changed files. They follow the next link even on a short page. Without one, they check the following page after a full page of 100 items. If a page may still remain after ten requests, `more_jobs` or `more_diffs` is true.
 
@@ -63,14 +69,14 @@ Every function takes `account`, the name of a connected GitLab account, and uses
 | `gitlab::repo::commit` | Commit file changes without a clone, as the Web IDE does |
 | `gitlab::repo::archive` | The repository at a ref, as one archive |
 | `gitlab::branch::list`, `gitlab::branch::create`, `gitlab::branch::delete` | Branches with their last commit; make or delete one |
-| `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff |
-| `gitlab::mr::list`, `gitlab::mr::view` | Merge requests; one with whether it can merge, its pipeline and approvals |
-| `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time; its comments and review threads |
-| `gitlab::mr::commits` | Its commits, a page at a time |
+| `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff and any per-file `too_large` and `collapsed` flags |
+| `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, approvals and `changes_count` when available (text ending in `+` if capped) |
+| `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags; its comments and review threads |
+| `gitlab::mr::commits` | Its commits, a page at a time. Each has a `committed_date`. If GitLab omits it or leaves it blank, the worker uses `created_at`. If both are missing or blank, the page fails with `UnexpectedAnswer`. |
 | `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes |
 | `gitlab::mr::approve` | Approve, or take the approval back |
 | `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff (`line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread |
-| `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues; one issue; its comments |
+| `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
 | `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment |
 | `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there |
 | `gitlab::pipeline::list`, `gitlab::pipeline::view` | A project's or merge request's pipelines; one with all its jobs |

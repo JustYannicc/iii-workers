@@ -5,6 +5,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import {
   account,
+  dateOrder,
   Failure,
   GroupId,
   Iid,
@@ -47,7 +48,7 @@ const DueDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
 
 export const listIssues = defineFunction({
   description:
-    "Lists GitLab issues: of one project or group, or across GitLab those the account opened or is assigned. Newest first.",
+    "Lists GitLab issues: of one project or group, or across GitLab those the account opened or is assigned. Newest first by default.",
   error: Failure,
   id: "gitlab::issue::list",
   input: Schema.Struct({
@@ -79,6 +80,7 @@ export const listIssues = defineFunction({
       Schema.Literals(["opened", "closed", "all"]),
       "opened unless given."
     ),
+    ...dateOrder,
     ...paging,
   }),
   output: Schema.Struct({
@@ -98,10 +100,22 @@ export const viewIssue = defineFunction({
 });
 
 export const listIssueNotes = defineFunction({
-  description: "Reads a GitLab issue's comments, oldest first.",
+  description:
+    "Reads a GitLab issue's comments and system notes, oldest first by default.",
   error: Failure,
   id: "gitlab::issue::notes",
-  input: Schema.Struct({ ...issue, ...paging }),
+  input: Schema.Struct({
+    ...issue,
+    ...paging,
+    activity_filter: optional(
+      Schema.Literals(["only_comments", "only_activity"]),
+      "Choose comments or system notes. Leave out for both."
+    ),
+    sort: optional(
+      Schema.Literals(["asc", "desc"]),
+      "Order by creation time, oldest first (asc, the default) or newest first (desc)."
+    ),
+  }),
   output: Schema.Struct({
     notes: Schema.Array(Note),
     next_page: Schema.optionalKey(NextPage),

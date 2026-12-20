@@ -7,6 +7,7 @@ import { PipelineSummary } from "./ci.ts";
 import {
   account,
   Commit,
+  dateOrder,
   Diff,
   Failure,
   FilePath,
@@ -68,7 +69,7 @@ const mr = { account, iid: Iid, project: ProjectId };
 
 export const listMrs = defineFunction({
   description:
-    "Lists GitLab merge requests: of one project or group, or across GitLab those the account opened, is assigned or reviews. Newest first.",
+    "Lists GitLab merge requests: of one project or group, or across GitLab those the account opened, is assigned or reviews. Newest first by default.",
   error: Failure,
   id: "gitlab::mr::list",
   input: Schema.Struct({
@@ -99,6 +100,7 @@ export const listMrs = defineFunction({
     source_branch: optional(Ref, "Only those from this branch."),
     state: optional(State, "opened unless given."),
     target_branch: optional(Ref, "Only those into this branch."),
+    ...dateOrder,
     ...paging,
   }),
   output: Schema.Struct({
@@ -118,6 +120,10 @@ export const viewMr = defineFunction({
     ...MergeRequest.fields,
     approved_by: Schema.Array(User),
     approvals_left: Schema.optionalKey(Schema.Int),
+    changes_count: optional(
+      Schema.String,
+      "Number of changes as text. It can end in + when GitLab caps the count, for example 1000+."
+    ),
     head_pipeline: Schema.NullOr(PipelineSummary),
   }),
   readOnly: true,
@@ -136,6 +142,14 @@ export const diffMr = defineFunction({
   readOnly: true,
 });
 
+const MergeRequestCommit = Schema.Struct({
+  ...Commit.fields,
+  committed_date: Schema.String.check(Schema.isPattern(/\S/u)).annotate({
+    description:
+      "When the commit was made, using GitLab's created_at if committed_date is absent or blank.",
+  }),
+});
+
 export const listMrCommits = defineFunction({
   description:
     "Lists a GitLab merge request's commits, newest first, a page at a time.",
@@ -143,7 +157,7 @@ export const listMrCommits = defineFunction({
   id: "gitlab::mr::commits",
   input: Schema.Struct({ ...mr, ...paging }),
   output: Schema.Struct({
-    commits: Schema.Array(Commit),
+    commits: Schema.Array(MergeRequestCommit),
     next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,

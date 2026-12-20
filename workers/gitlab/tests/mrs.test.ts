@@ -272,6 +272,7 @@ test("a list says the page to read next from GitLab's link header, and null on t
 test("a merge request's commits come a page at a time, with the page after", async () => {
   const commit = {
     author_name: "Ada",
+    committed_date: "2026-12-02T10:15:00Z",
     id: "a".repeat(40),
     short_id: "aaaaaaaa",
     title: "Fix the thing",

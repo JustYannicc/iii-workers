@@ -13,6 +13,8 @@ It needs `connect` running on the same engine, with an OAuth app set up there fo
 ## When to Use
 
 - A person asks what needs their attention: `gitlab::todo::list` first, then `gitlab::mr::list` (`reviewer` with their username for reviews) and `gitlab::issue::list`.
+- For the newest issue comments, use `gitlab::issue::notes` with `activity_filter: only_comments` and `sort: desc`. Use `only_activity` for system notes. By default both kinds appear oldest first.
+- For recent activity on merge requests or issues, use `order_by: updated_at` and `sort: desc`. The default puts newly created items first.
 - A person wants a file shown in an issue or comment: `gitlab::upload::create`, then put its `markdown` in the text.
 - A person wants a file changed without a checkout: `gitlab::repo::commit` on a new branch (`start_branch`), then `gitlab::mr::create`.
 - A function fails with `NotOffered`: tell the person what its `route` says; do not retry.
@@ -34,7 +36,9 @@ It needs `connect` running on the same engine, with an OAuth app set up there fo
 - `gitlab::api` refuses, with `NotOffered`, a GraphQL query that selects `value` or a field ending in `token`, `secret`, `password`, `apiKey` or another credential's name, whatever alias it is given: select other fields.
 - A job log or download above 10 MB fails with `NotOffered`, naming connect's setting; `lines` only cuts what was read.
 - A masked CI/CD variable cannot be set and no variable's value can be read: secrets never pass through a function.
-- Pass a numeric `next_page` back as `page`. Null means the last page. If an older worker omits the field, report that the list may be incomplete.
+- Pass a numeric `next_page` back as `page`, keeping the same filters and ordering. Null means the last page. If an older worker omits the field, report that the list may be incomplete.
+- Only `gitlab::mr::view` gives `changes_count` when available. Keep the trailing `+` on a capped count; a missing count is not zero.
+- If a file has `too_large` or `collapsed` set to true, report its `diff` as incomplete, even if it is empty.
 - Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
 - Anything that changes GitLab acts in the person's name where their colleagues see it, and needs approval. `gitlab::api` can change anything the account can.
 - GitHub is iii's `github` worker, not this one.
