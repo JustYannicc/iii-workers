@@ -49,10 +49,29 @@ export const webObserver = {
 
 type File = string | Buffer | { location: string };
 
-// web 1.4.1: completed HTTP errors are ok, a blocked host has no HTTP status.
+// Relevant fields from iii 0.28.0 with the public-only web fork. Stock 1.4.1
+// has the same info envelope but omits public_only from the request properties.
+export const webInfo = {
+  function_id: "web::fetch",
+  request_schema: {
+    properties: { public_only: { type: "boolean", default: false } },
+  },
+};
+
+export const notPublic = {
+  error: "not_public",
+  hop: 0,
+  message: "Public destination required at hop 0",
+  ok: false,
+};
+
 export const web =
   (files: Record<string, File>, visited: string[]): Intercept =>
   ({ functionId, payload }, proceed) => {
+    if (functionId === "engine::functions::info") {
+      assert.deepEqual(payload, { function_id: "web::fetch" });
+      return Effect.succeed(webInfo);
+    }
     if (functionId === "engine::observers::list") {
       return Effect.succeed({ observers: [webObserver] });
     }
@@ -67,22 +86,18 @@ export const web =
       return proceed;
     }
     const request = Schema.decodeUnknownSync(fetchIconPart.input)(payload);
+    assert.equal(request.public_only, true);
+    assert.equal(request.follow_redirects, false);
     const url = new URL(request.url);
     visited.push(url.href);
     const file = files[url.pathname];
-    if (file === "blocked") {
-      return Effect.succeed({
-        ok: false,
-        error: "blocked_host",
-        message: "blocked",
-      });
-    }
     const redirect =
       file !== undefined && !Buffer.isBuffer(file) && !Predicate.isString(file);
     const bytes = redirect ? Buffer.alloc(0) : Buffer.from(file ?? "");
     const status = redirect ? 302 : 200;
     return Effect.succeed({
       ok: true,
+      public_only: true,
       status: file === undefined ? 404 : status,
       headers: redirect ? file : {},
       response_format: "base64",

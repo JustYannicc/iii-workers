@@ -1,11 +1,52 @@
-// web 1.4.1 always blocks private networks. Its loopback exception defaults to on and
-// cannot be disabled per request. Find the entry web itself observes, including custom
-// III_CONFIG_NAME values, instead of guessing it from Connect's namespace.
+// Stock web ignores unknown request fields. Check support before sending any URL.
 import { Effect, Option, Schema } from "effect";
 import { call, defineFunction, EvlogLogger } from "iii-effect";
 
 import { configurationGet } from "./callees.ts";
 
+const info = defineFunction({
+  id: "engine::functions::info",
+  description: "Reads the registered request schema for web::fetch.",
+  input: Schema.Struct({ function_id: Schema.Literal("web::fetch") }),
+  output: Schema.Struct({
+    function_id: Schema.String,
+    request_schema: Schema.Unknown,
+  }),
+});
+
+const supportsPublicOnly = Schema.is(
+  Schema.Struct({
+    properties: Schema.Struct({
+      public_only: Schema.Struct({ type: Schema.Literal("boolean") }),
+    }),
+  })
+);
+
+export const declaresPublicOnly = Effect.gen(function* checkSchema() {
+  const log = yield* EvlogLogger;
+  const answer = yield* call(info, { function_id: "web::fetch" }).pipe(
+    Effect.catch(() =>
+      Effect.logWarning("Could not read web's request schema").pipe(
+        Effect.as(null)
+      )
+    )
+  );
+  if (
+    answer?.function_id === "web::fetch" &&
+    supportsPublicOnly(answer.request_schema)
+  ) {
+    return true;
+  }
+  log.set({
+    site_icon: {
+      skipped:
+        answer === null ? "web_schema_unreadable" : "public_only_unsupported",
+    },
+  });
+  return false;
+});
+
+// Find the entry web itself observes, including custom III_CONFIG_NAME values.
 const observers = defineFunction({
   id: "engine::observers::list",
   description: "Lists observers of configuration changes.",

@@ -9,7 +9,7 @@ import { publicAddress } from "./addresses.ts";
 import type { Service } from "./contracts.ts";
 import type { Settings } from "./settings.ts";
 import { raster, thumbnail } from "./site-icon-image.ts";
-import { webIsRestricted } from "./site-icon-policy.ts";
+import { declaresPublicOnly, webIsRestricted } from "./site-icon-policy.ts";
 
 const address = (value: string | undefined, base?: URL) => {
   if (
@@ -56,13 +56,19 @@ export const fetchIconPart = defineFunction({
   input: Schema.Struct({
     follow_redirects: Schema.Literal(false),
     max_bytes: Schema.Int,
+    public_only: Schema.Literal(true),
     response_format: Schema.Literal("base64"),
     url: Schema.String,
   }),
   output: Schema.Union([
-    Schema.Struct({ ok: Schema.Literal(false), error: Schema.String }),
+    Schema.Struct({
+      ok: Schema.Literal(false),
+      error: Schema.String,
+      hop: Schema.optionalKey(Schema.Int),
+    }),
     Schema.Struct({
       ok: Schema.Literal(true),
+      public_only: Schema.optionalKey(Schema.Unknown),
       status: Schema.Int,
       body: Schema.String,
       bytes_truncated: Schema.Boolean,
@@ -83,18 +89,31 @@ const reader = (limit: number) => {
         return null;
       }
       seen.add(url.href);
-      (yield* EvlogLogger).set({ site_icon: { requests: seen.size } });
+      const log = yield* EvlogLogger;
+      log.set({ site_icon: { requests: seen.size } });
       const answer = yield* call(
         fetchIconPart,
         {
           follow_redirects: false,
           max_bytes: max,
+          public_only: true,
           response_format: "base64",
           url: url.href,
         },
         { timeout: "35 seconds" }
       );
       if (!answer.ok) {
+        blocked = true;
+        if (answer.error === "not_public") {
+          log.set({ site_icon: { skipped: "not_public", hop: answer.hop } });
+        } else {
+          log.set({ site_icon: { skipped: "web_fetch_failed" } });
+        }
+        return null;
+      }
+      if (answer.public_only !== true) {
+        blocked = true;
+        log.set({ site_icon: { skipped: "public_only_unconfirmed" } });
         return null;
       }
       if ([301, 302, 303, 307, 308].includes(answer.status)) {
@@ -170,6 +189,9 @@ export const findIcon = Effect.fnUntraced(function* findIcon(
   site: URL,
   options: Settings
 ) {
+  if (!(yield* declaresPublicOnly)) {
+    return null;
+  }
   const limit = options.site_icon_requests;
   const read = reader(limit);
   const page = yield* read(site, options.site_icon_html_bytes);
