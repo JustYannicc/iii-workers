@@ -1,12 +1,13 @@
+import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
 import * as Schema from "effect/Schema";
 
 import { present } from "./fields.ts";
 import { callerOf, pathOf } from "./relay-headers.ts";
-import { responseEnding } from "./team/answer.ts";
+import { responseEnding, responseUsage } from "./team/answer.ts";
 import { decodeObject } from "./team/request.ts";
-import type { TurnFacts } from "./turn-contract.ts";
+import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 
 type Message = typeof Schema.JsonObject.Type;
 type Ending = NonNullable<ReturnType<typeof responseEnding>>;
@@ -20,24 +21,23 @@ const read = (bytes: Buffer) => {
   }
 };
 
+const object = (value: Schema.Json | undefined) =>
+  Schema.is(Schema.JsonObject)(value) ? value : undefined;
+
 const identifier = (value: Schema.Json | undefined) =>
-  Schema.is(Schema.String)(value) && value.length <= 256 ? value : undefined;
+  Schema.is(Schema.NonEmptyString)(value) && value.trim() ? value : undefined;
 
-const responseId = (event: Message) =>
-  Schema.is(Schema.JsonObject)(event.response)
-    ? identifier(event.response.id)
-    : identifier(event.response_id);
+const fingerprint = (id: string) =>
+  createHash("sha256").update(id).digest("hex").slice(0, 32);
 
-interface Pending {
+const MAX_CLIENT_EVENTS = 128;
+
+interface ResponseRecord {
+  readonly clientKey: string | undefined;
   readonly started: number;
   readonly preparation: boolean;
-  id?: string;
-  firstByteMs?: number;
-}
-
-interface Control {
-  readonly control: "interrupt" | "other";
-  readonly target?: string | undefined;
+  readonly requestAttribution: NonNullable<TurnFacts["requestAttribution"]>;
+  tokens?: TurnFacts["tokens"];
 }
 
 const outcomeOf = (ending: Ending) => {
@@ -47,14 +47,14 @@ const outcomeOf = (ending: Ending) => {
   return ending.failed ? "upstream-failed" : "completed";
 };
 
-const MAX_PENDING = 128;
 export type RecordTurn = (facts: TurnFacts) => void;
 
 export const socketTurns = (
   req: IncomingMessage,
   instance: string,
   record: RecordTurn,
-  prepare: RecordTurn
+  prepare: RecordTurn,
+  socketError: (facts: SocketErrorFacts) => void
 ) => {
   const started = performance.now();
   const socket = {
@@ -74,18 +74,35 @@ export const socketTurns = (
       durationMs: Math.round(performance.now() - started),
     });
   };
+
+  // Only the proxy opens a response. Keep finished keys until socket close
+  // so a repeated terminal or a late event cannot open it again.
+  const open = new Map<string, ResponseRecord>();
+  const finished = new Set<string>();
+  // Only recent client metadata is needed for explicit references. Once a
+  // response opens, its link lives until that response ends.
+  const requests = new Map<string, "prepare" | "generate" | "control">();
+  const linked = new Map<string, string>();
+
   const finish = (
-    current: Pending,
+    responseKey: string,
+    current: ResponseRecord,
     outcome: TurnFacts["outcome"],
     ending?: Ending
   ) => {
+    open.delete(responseKey);
+    if (current.clientKey !== undefined) {
+      linked.delete(current.clientKey);
+    }
+    finished.add(responseKey);
     const facts: TurnFacts = {
       ...socket,
       ...present({
-        firstByteMs: current.firstByteMs,
         model: ending?.model,
-        tokens: ending?.tokens,
+        tokens: ending ? ending.tokens : current.tokens,
       }),
+      responseKey,
+      requestAttribution: current.requestAttribution,
       durationMs: Math.round(performance.now() - current.started),
       outcome,
       status: 101,
@@ -93,86 +110,93 @@ export const socketTurns = (
     setImmediate(current.preparation ? prepare : record, facts);
   };
 
-  // CLIProxyAPI starts one response at a time. Its reader handles interrupts
-  // immediately, even when another create is already waiting in the queue.
-  const unanswered: (Pending | Control)[] = [];
-  let active: Pending | undefined;
-  let discarded = 0;
-
   const sent = (bytes: Buffer) => {
     const message = read(bytes);
-    if (!message || !Schema.is(Schema.String)(message.type)) {
+    if (!message || identifier(message.type) === undefined) {
       return false;
     }
-    const type = message.type.trim();
-    if (!type) {
-      return false;
-    }
-    if (unanswered.length >= MAX_PENDING) {
-      const oldest = unanswered.shift();
-      if (oldest && !("control" in oldest)) {
-        finish(oldest, "unknown");
+    // No queue of client messages. A late interrupt may get no reply at all.
+    const id = identifier(message.event_id);
+    if (id !== undefined && message.type !== "response.interrupt") {
+      const key = fingerprint(id);
+      if (requests.size >= MAX_CLIENT_EVENTS) {
+        const oldest = requests.keys().next().value;
+        if (oldest !== undefined) {
+          requests.delete(oldest);
+        }
       }
-      // Its eventual reply must not be charged to the next request.
-      discarded += 1;
-    }
-    if (type === "response.create" || type === "response.append") {
-      unanswered.push({
-        started: performance.now(),
-        preparation: type === "response.create" && message.generate === false,
-      });
-    } else {
-      unanswered.push(
-        type === "response.interrupt"
-          ? {
-              control: "interrupt",
-              target: identifier(message.response_id)?.trim(),
-            }
-          : { control: "other" }
-      );
+      if (message.type === "response.create" && message.generate === false) {
+        requests.set(key, "prepare");
+      } else {
+        const generate =
+          message.type === "response.create" ||
+          message.type === "response.append";
+        requests.set(key, generate ? "generate" : "control");
+      }
     }
     return true;
   };
 
-  const nextResponse = (
+  const begin = (
+    responseKey: string,
+    prewarm: boolean,
     event: Message,
-    ending: Ending | undefined,
-    anonymousError: boolean
+    response: Message | undefined
   ) => {
-    if (discarded > 0) {
-      if (ending) {
-        discarded -= 1;
-      }
+    if (finished.has(responseKey)) {
       return;
     }
-    if (anonymousError) {
-      const next = unanswered.shift();
-      return next && !("control" in next) ? next : undefined;
+    const current = open.get(responseKey);
+    if (current) {
+      return current;
     }
-    if (!ending && event.type !== "response.created") {
-      return;
+    const eventId =
+      identifier(response?.event_id) ?? identifier(event.client_event_id);
+    const key = eventId === undefined ? undefined : fingerprint(eventId);
+    const request = key === undefined ? undefined : requests.get(key);
+    let clientKey: string | undefined;
+    if (
+      key !== undefined &&
+      (request === "prepare" || request === "generate") &&
+      !linked.has(key)
+    ) {
+      clientKey = key;
+      requests.delete(key);
+      linked.set(key, responseKey);
     }
-    const next = unanswered.find(
-      (item): item is Pending => !("control" in item)
-    );
-    if (next) {
-      unanswered.splice(unanswered.indexOf(next), 1);
-    }
-    return next;
+    const association = clientKey === undefined ? "unknown" : "client-event";
+    const opened: ResponseRecord = {
+      clientKey,
+      started: performance.now(),
+      preparation:
+        prewarm || (clientKey !== undefined && request === "prepare"),
+      requestAttribution: prewarm ? "prewarm" : association,
+    };
+    open.set(responseKey, opened);
+    return opened;
   };
 
-  const takeInterrupt = (target?: string) => {
-    const at = unanswered.findIndex(
-      (item) =>
-        "control" in item &&
-        item.control === "interrupt" &&
-        (target === undefined || item.target === target)
-    );
-    if (at === -1) {
-      return false;
+  const refused = (event: Message, ending: Ending) => {
+    const error = object(event.error) ?? object(object(event.response)?.error);
+    const eventId = identifier(error?.event_id) ?? identifier(event.event_id);
+    const key = eventId === undefined ? undefined : fingerprint(eventId);
+    const responseKey = key === undefined ? undefined : linked.get(key);
+    if (responseKey !== undefined) {
+      const current = open.get(responseKey);
+      if (current) {
+        finish(responseKey, current, "upstream-failed", ending);
+        return;
+      }
     }
-    unanswered.splice(at, 1);
-    return true;
+    const matched = key !== undefined && requests.delete(key);
+    const status = Schema.is(Schema.Int)(event.status)
+      ? event.status
+      : undefined;
+    setImmediate(socketError, {
+      instance,
+      attribution: matched ? "client-event" : "unattributed",
+      ...present({ status }),
+    });
   };
 
   const received = (bytes: Buffer) => {
@@ -180,52 +204,46 @@ export const socketTurns = (
     if (!event) {
       return;
     }
-    const id = responseId(event);
+    const response = object(event.response);
     const ending = responseEnding(event);
-    const anonymousError = event.type === "error" && id === undefined;
-    // The reader rejects an interrupt with an ID-less 400. Other errors
-    // end the active turn, even when the duplex connection stays open.
-    if (anonymousError && event.status === 400 && takeInterrupt()) {
+    const id =
+      identifier(response?.id) ??
+      identifier(event.response_id) ??
+      identifier(object(event.error)?.response_id);
+    if (id === undefined) {
+      if (ending?.failed === true) {
+        refused(event, ending);
+      }
       return;
     }
-    active ??= nextResponse(event, ending, anonymousError);
-    if (!active) {
+    // CLIProxyAPI's synthetic prewarm emits created and completed with
+    // the same resp_prewarm_ ID. A zero token count alone proves nothing.
+    const responseKey = fingerprint(id);
+    const current = begin(
+      responseKey,
+      id.startsWith("resp_prewarm_"),
+      event,
+      response
+    );
+    if (!current) {
       return;
     }
-    // HTTP fallback echoes the interrupt's target, which can differ from
-    // the active response ID. Only a matching interrupt permits that.
-    const target = id ?? active.id;
-    const acknowledged =
-      ending?.interrupted === true &&
-      target !== undefined &&
-      takeInterrupt(target);
-    if (
-      !acknowledged &&
-      id !== undefined &&
-      active.id !== undefined &&
-      id !== active.id
-    ) {
-      return;
-    }
-    if (id !== undefined) {
-      active.id = id;
-    }
-    active.firstByteMs ??= Math.round(performance.now() - active.started);
     if (ending) {
-      finish(active, outcomeOf(ending), ending);
-      active = undefined;
+      finish(responseKey, current, outcomeOf(ending), ending);
+    } else {
+      const usage = responseUsage(event);
+      if (usage) {
+        current.tokens = { ...current.tokens, ...usage };
+      }
     }
   };
 
   const close = (outcome: TurnFacts["outcome"]) => {
-    if (active) {
-      finish(active, outcome);
+    for (const [key, current] of open) {
+      finish(key, current, outcome);
     }
-    for (const current of unanswered) {
-      if (!("control" in current)) {
-        finish(current, outcome);
-      }
-    }
+    requests.clear();
+    finished.clear();
   };
   return { sent, received, close, handshake };
 };

@@ -126,3 +126,50 @@ test("a charged estimate explains its reason and amounts on the turn and its spa
     { usage: { turns: 1 }, estimatedUsage: { turns: 1, input: 10, output: 4 } }
   );
 });
+
+test("raw model upgrades retain their own event but add no socket duration to conversation usage", async () => {
+  const events: WideEvent[] = [];
+  const worker = serve(turnLive).pipe(
+    Layer.provideMerge(conversation.layer),
+    Layer.provideMerge(
+      testLayer({
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  const { model: _model, tokens: _tokens, ...base } = facts();
+  const socket = {
+    ...base,
+    method: "GET",
+    path: "/v1/models",
+    status: 101,
+    websocket: true,
+    transport: "websocket",
+  } as const;
+  await Effect.runPromise(
+    Effect.gen(function* rawAndResponse() {
+      yield* call(turn, { ...socket, durationMs: 60_000 });
+      yield* call(turn, {
+        ...socket,
+        path: "/v1/responses",
+        responseKey: "0".repeat(32),
+        durationMs: 31,
+        requestAttribution: "unknown",
+      });
+      yield* conversation.close(socket.conversation, {});
+      yield* waitFor("conversation usage", () =>
+        events.some((event) => event.action === "conversation")
+      );
+    }).pipe(Effect.scoped, Effect.provide(worker))
+  );
+  assert.equal(
+    events.filter((event) => event.action === "gateway::turn").length,
+    2
+  );
+  assert.partialDeepStrictEqual(
+    events.find((event) => event.action === "conversation"),
+    { usage: { durationMs: 31, turns: 1, failed: 0 } }
+  );
+});

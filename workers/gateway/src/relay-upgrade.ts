@@ -11,7 +11,7 @@ import type { Target } from "./relay.ts";
 import { socketTurns } from "./socket-turns.ts";
 import type { RecordTurn } from "./socket-turns.ts";
 import { bodyLimit as bufferThreshold } from "./team/request.ts";
-import type { TurnFacts } from "./turn-contract.ts";
+import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 import { upstreamHeaders } from "./upstream-request.ts";
 
 /** A WebSocket key: 16 bytes, base64 (RFC 6455 4.1). */
@@ -83,9 +83,10 @@ export const relayUpgrade = (
   head: Buffer,
   target: Target,
   record: RecordTurn,
-  prepare: RecordTurn
+  prepare: RecordTurn,
+  socketError: (facts: SocketErrorFacts) => void
 ) => {
-  const turns = socketTurns(req, target.instance, record, prepare);
+  const turns = socketTurns(req, target.instance, record, prepare, socketError);
   if (pathOf(req.url) !== "/v1/responses") {
     relayRawUpgrade(req, socket, head, target, turns.handshake);
     return;

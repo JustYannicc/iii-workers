@@ -3,12 +3,10 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import path from "node:path";
 
-import { Option, Schema } from "effect";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { freePort, poll } from "../../../../scripts/engine-process.ts";
 import { repoRoot } from "../../../../scripts/scratch-engine.ts";
-import { Turn } from "../../src/turn-contract.ts";
 import {
   append,
   created,
@@ -23,39 +21,18 @@ import {
   relay,
   warmup,
 } from "../responses-peer.ts";
+import {
+  automaticSuccessor,
+  rejectedBeforeWarmup,
+  silentInterrupt,
+  subscriptionLimit,
+  twoInterrupts,
+  unsupportedControl,
+} from "../socket-sequences.ts";
 import { checkCanaries, marker } from "./privacy.ts";
 import { origin } from "./provider.ts";
 import { launch, scratch } from "./scratch.ts";
-
-const expectedTurns = [
-  "30/4",
-  "12/7",
-  "19/8",
-  "101 client-gone",
-  "3/1",
-  "8/5",
-  "101 client-gone",
-  "10/7",
-  "101 upstream-failed",
-  "9/6",
-  "429 upstream-failed",
-];
-
-const readEvent = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      body: Schema.fromJsonString(
-        Schema.Struct({
-          action: Schema.Literals(["gateway::turn", "gateway.preparation"]),
-          gateway: Schema.Struct({
-            turn: Schema.optionalKey(Turn),
-            preparation: Schema.optionalKey(Turn),
-          }),
-        })
-      ),
-    })
-  )
-);
+import { socketRecords } from "./socket-records.ts";
 
 const run = async () => {
   await using scope = new AsyncDisposableStack();
@@ -73,8 +50,10 @@ const run = async () => {
     prompt: marker(),
     reply: marker(),
     session: marker(),
+    response: marker(),
   };
   const box = marker();
+  const expected = socketRecords(canaries.response);
   const upstream = new WebSocketServer({
     host: "127.0.0.1",
     port: proxy,
@@ -107,8 +86,7 @@ const run = async () => {
       III_URL: engine.url,
     }
   );
-  const signal = AbortSignal.timeout(10_000);
-  const connected = once(upstream, "connection", { signal });
+  const signal = AbortSignal.timeout(30_000);
   const open = (key: string) =>
     new WebSocket(`ws://127.0.0.1:${door}/v1/responses`, {
       headers: {
@@ -118,14 +96,19 @@ const run = async () => {
         "x-signalbox-box": box,
       },
     });
-  const client = open(canaries.key);
-  scope.defer(() => {
-    client.terminate();
-  });
-  await once(client, "open", { signal });
-  const connection: unknown[] = await connected;
-  const [peer] = connection;
-  assert.ok(peer instanceof WebSocket);
+  const connectPeer = async () => {
+    const connected = once(upstream, "connection", { signal });
+    const client = open(canaries.key);
+    scope.defer(() => {
+      client.terminate();
+    });
+    await once(client, "open", { signal });
+    const connection: unknown[] = await connected;
+    const [peer] = connection;
+    assert.ok(peer instanceof WebSocket);
+    return { client, upstream: peer };
+  };
+  const { client, upstream: peer } = await connectPeer();
   const answer = async (
     id: string,
     input: number,
@@ -138,9 +121,9 @@ const run = async () => {
   await relay(client, peer, warmup);
   await answer("resp_prewarm_1", 0, 0);
   await relay(client, peer, createMessage(canaries.prompt));
-  await answer("one", 30, 4, canaries.reply);
-  await relay(client, peer, interrupt("one"));
-  await relay(client, peer, createMessage(canaries.prompt, "one"));
+  await answer(canaries.response, 30, 4, canaries.reply);
+  await relay(client, peer, interrupt(canaries.response));
+  await relay(client, peer, createMessage(canaries.prompt, canaries.response));
   await relay(
     peer,
     client,
@@ -159,6 +142,22 @@ const run = async () => {
   await recoverOnSocket(peers);
   client.close();
   await once(peer, "close", { signal });
+  // These source fixtures reuse IDs. Response identity is local to a socket.
+  const replay = async (sequence: typeof silentInterrupt) => {
+    const pair = await connectPeer();
+    await sequence(pair);
+    const closed = once(pair.upstream, "close", { signal });
+    pair.client.close();
+    await closed;
+  };
+  await replay(silentInterrupt);
+  await replay(twoInterrupts);
+  await replay(rejectedBeforeWarmup);
+  await replay(unsupportedControl);
+  await replay(async (pair) => {
+    await automaticSuccessor(pair, true);
+  });
+  await subscriptionLimit(await connectPeer());
   await assert.rejects(
     once(open(canaries.refused), "open", { signal }),
     /Unexpected server response: 429/u
@@ -168,7 +167,7 @@ const run = async () => {
       const lines = engine.read("logs");
       return lines.filter((line) =>
         line.includes('"iii.function":"gateway::turn"')
-      ).length === expectedTurns.length
+      ).length === expected.turnCount
         ? lines
         : undefined;
     },
@@ -183,7 +182,7 @@ const run = async () => {
       const lines = engine.read("spans");
       return lines.filter((line) =>
         line.includes('"name":"call gateway::turn"')
-      ).length === expectedTurns.length
+      ).length === expected.turnCount
         ? lines
         : undefined;
     },
@@ -193,36 +192,12 @@ const run = async () => {
   assert.ok(spans, "Expected one span per turn");
   checkCanaries("engine spans", spans.join("\n"), { ...canaries, box });
   const logs = engine.read("logs");
-  // The box may occur only on the turns and the preparation.
   checkCanaries("engine logs", logs.join("\n"), canaries);
   checkCanaries("worker", gateway.output(), canaries);
-  assert.equal(logs.join("\n").split(box).length - 1, expectedTurns.length + 1);
-  const events = logs.flatMap((line) => Option.toArray(readEvent(line)));
-  assert.equal(events.length, expectedTurns.length + 1);
-  const usage = events
-    .map(({ body: { action, gateway: event } }) => {
-      const facts = action === "gateway::turn" ? event.turn : event.preparation;
-      assert.ok(facts);
-      assert.equal(facts.transport, "websocket");
-      assert.equal(facts.websocket, true);
-      assert.equal(facts.priority, "low");
-      assert.equal(facts.box, box);
-      if (facts.outcome !== "completed") {
-        assert.equal(facts.tokens, undefined);
-        assert.equal(facts.model, undefined);
-        return `${action} ${facts.status} ${facts.outcome}`;
-      }
-      assert.equal(facts.model, "test-model");
-      return `${action} ${facts.tokens?.input}/${facts.tokens?.output}`;
-    })
-    .toSorted();
-  assert.deepEqual(usage, [
-    "gateway.preparation 0/0",
-    ...expectedTurns.toSorted().map((turn) => `gateway::turn ${turn}`),
-  ]);
+  expected.verify(logs, box);
+  process.stdout.write(
+    `WebSocket acceptance passed. ${expected.turnCount} turn records, two preparations and eight separate socket errors. No private data in spans.\n`
+  );
 };
 
 await run();
-process.stdout.write(
-  `WebSocket acceptance passed. One preparation and ${expectedTurns.length} turn records including queued creates, interrupts, recovery and a 429. No private data in spans.\n`
-);

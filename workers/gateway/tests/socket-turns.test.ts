@@ -22,7 +22,6 @@ const create = createMessage("first");
 
 test.for([
   '{"type":"response.failed","response":{"id":"r-1","error":{"type":"invalid_request_error","code":"subscription_sharing_usage_limit_exceeded","message":"limit reached"}},"sequence_number":3}',
-  '{"type":"error","status":429,"error":{"type":"usage_limit_reached","message":"exhausted"}}',
   '{"type":"response.incomplete","response":{"id":"r-1","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}}',
 ])("failure ending %# leaves missing usage unknown", async (event, ctx) => {
   const { open, facts } = await sockets(ctx);
@@ -73,8 +72,8 @@ test.for([
   }
 );
 
-test("an interrupted response cancels its turn and consumes its interrupt", async (ctx) => {
-  const { open, facts } = await sockets(ctx);
+test("an interrupted response and a later anonymous refusal stay separate", async (ctx) => {
+  const { open, facts, errors } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(client, upstream, create);
   await relay(upstream, client, created("r1"));
@@ -88,8 +87,11 @@ test("an interrupted response cancels its turn and consumes its interrupt", asyn
   );
   assert.deepEqual(
     facts.map((item) => item.outcome),
-    ["client-gone", "upstream-failed"]
+    ["client-gone"]
   );
+  assert.deepEqual(errors, [
+    { instance: "main", attribution: "unattributed", status: 400 },
+  ]);
 });
 
 test("an interrupt targeting an unknown ID leaves the active response running", async (ctx) => {
@@ -124,19 +126,30 @@ test("a rejected interrupt bypasses a queued create and preserves both turns", a
 });
 
 test.for([
-  rejected("bad request"),
-  '{"type":"error","status":429,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"rate limit exceeded"}}',
-])(
-  "a recoverable duplex error %# ends the active response before the queued one",
-  async (frame, ctx) => {
-    const { open, facts } = await sockets(ctx);
-    await recoverOnSocket(await open(), frame);
+  [rejected("bad request"), 400],
+  [
+    '{"type":"error","status":429,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"rate limit exceeded"}}',
+    429,
+  ],
+] as const)(
+  "a recoverable anonymous error %# leaves the original response open and the next completes",
+  async ([frame, status], ctx) => {
+    const { open, facts, errors } = await sockets(ctx);
+    const peers = await open();
+    await recoverOnSocket(peers, frame);
+    assert.deepEqual(errors, [
+      { instance: "main", attribution: "unattributed", status },
+    ]);
     assert.deepEqual(
       facts.map(({ outcome, tokens }) => [outcome, tokens]),
-      [
-        ["upstream-failed", undefined],
-        ["completed", { input: 9, output: 6, cacheRead: 0 }],
-      ]
+      [["completed", { input: 9, output: 6, cacheRead: 0 }]]
+    );
+    const closed = once(peers.upstream, "close");
+    peers.client.close();
+    await closed;
+    assert.deepEqual(
+      facts.map(({ outcome }) => outcome),
+      ["completed", "client-gone"]
     );
   }
 );
@@ -168,7 +181,7 @@ test("an unrelated incomplete response cannot cancel the running turn", async (c
   await relay(upstream, client, ending("current", 16, 4));
   assert.deepEqual(
     facts.map((fact) => fact.tokens?.input),
-    [16]
+    [undefined, 16]
   );
 });
 
@@ -184,7 +197,7 @@ test("the proxy's response.done alias settles the turn", async (ctx) => {
   assert.equal(facts[0]?.outcome, "completed");
 });
 
-test("client metadata does not split the proxy's FIFO", async (ctx) => {
+test("client metadata does not affect response records", async (ctx) => {
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(
@@ -203,7 +216,7 @@ test("client metadata does not split the proxy's FIFO", async (ctx) => {
   );
 });
 
-test("full accounting queue never cuts the client off or shifts usage to the next turn", async (ctx) => {
+test("129 creates without replies keep relaying and open no turns", async (ctx) => {
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   const received = Promise.withResolvers<number>();
@@ -223,9 +236,13 @@ test("full accounting queue never cuts the client off or shifts usage to the nex
   assert.equal(await received.promise, 129);
   await relay(upstream, client, ending("old", 1, 1));
   await relay(upstream, client, ending("next", 2, 2));
-  assert.equal(facts[0]?.outcome, "unknown");
-  assert.equal(facts[0]?.tokens, undefined);
-  assert.equal(facts[1]?.tokens?.input, 2);
+  const closed = once(upstream, "close");
+  client.close();
+  await closed;
+  assert.deepEqual(
+    facts.map(({ tokens }) => tokens?.input),
+    [1, 2]
+  );
 });
 
 test("a reconnected client can replay more than 8 MiB of input", async (ctx) => {

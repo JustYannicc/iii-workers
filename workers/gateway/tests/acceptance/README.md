@@ -14,7 +14,7 @@ This exercises personal mode, where the gateway records caller and conversation 
 
 ## Personal WebSocket turns
 
-Run `pnpm exec node workers/gateway/tests/acceptance/personal-sockets.ts` from the repository root. This starts a fresh scratch engine, the gateway and a loopback WebSocket peer. It verifies preparation, creates, an append and cancellation on one socket, plus a 429 refusal on a new handshake. It checks the next turn’s usage after a rejected interrupt with a create already queued, an HTTP fallback interruption with a stale target ID and a recoverable error on the running turn. It checks the usage and labels on the recorded events and scans the engine’s spans for the synthetic key, session ID, request text, answer text and box label. It requires no proxy installation or account.
+Run `pnpm exec node workers/gateway/tests/acceptance/personal-sockets.ts` from the repository root. This starts a fresh scratch engine, the gateway and a loopback WebSocket peer. It checks response fingerprints, usage and outcomes through reconnects, silent and rejected interrupts, two competing HTTP fallback interrupts, a refused create followed by preparation, an unsupported control, an automatic successor before a queued create, a subscription limit error followed by close and a refused handshake. It verifies separate preparation and socket error events and checks engine spans for the synthetic key, session ID, response ID, request text, answer text and box label. It requires no proxy installation or account.
 
 ## Egress and lease replacement
 

@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect";
 import { waitFor } from "iii-effect";
 
 import { relayHttp, relayUpgrade } from "../src/relay.ts";
-import type { TurnFacts } from "../src/turn-contract.ts";
+import type { SocketErrorFacts, TurnFacts } from "../src/turn-contract.ts";
 import { framingOf } from "../src/upstream-request.ts";
 
 export const until = async (what: string, done: () => boolean) => {
@@ -37,6 +37,7 @@ export const setUp = async (
 ) => {
   const facts: TurnFacts[] = [];
   const preparations: TurnFacts[] = [];
+  const errors: SocketErrorFacts[] = [];
   const seen: { headers: string[]; body: string; closed: boolean }[] = [];
   const proxy = createServer((req, res) => {
     const entry = { body: "", closed: false, headers: req.rawHeaders };
@@ -75,6 +76,9 @@ export const setUp = async (
       },
       (f) => {
         preparations.push(f);
+      },
+      (f) => {
+        errors.push(f);
       }
     );
   });
@@ -85,7 +89,7 @@ export const setUp = async (
     proxy.close();
     door.close();
   };
-  return { close, doorPort, facts, preparations, proxy, seen };
+  return { close, doorPort, facts, preparations, errors, proxy, seen };
 };
 
 export const SSE = [

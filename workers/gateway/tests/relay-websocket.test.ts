@@ -48,6 +48,7 @@ test("Codex prepares, generates, follows up on the same socket and retries on a 
   await relay(upstream, client, ending("two", 13, 7, reply));
 
   await relay(client, upstream, create);
+  await relay(upstream, client, created("dropped"));
   const closed: Promise<unknown[]> = once(client, "close");
   upstream.terminate();
   await closed;
@@ -106,6 +107,7 @@ test("interrupting a turn closes the upstream immediately", async (ctx) => {
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(client, upstream, create);
+  await relay(upstream, client, created("interrupted"));
   const closed = once(upstream, "close");
   client.close();
   await closed;
@@ -118,6 +120,7 @@ test("the proxy closing cancels the client with its code", async (ctx) => {
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(client, upstream, create);
+  await relay(upstream, client, created("closed"));
   const closed: Promise<unknown[]> = once(client, "close");
   upstream.close(4012);
   const [code] = await closed;

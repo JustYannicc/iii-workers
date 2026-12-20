@@ -228,14 +228,19 @@ const readUsage = (into: UsageValues, json: JsonObject, anthropic: boolean) => {
   }
 };
 
+/** A usage snapshot, for an open response when its socket drops. */
+export const responseUsage = (event: JsonObject) => {
+  const tokens: UsageValues = {};
+  readUsage(tokens, event, false);
+  return Object.keys(tokens).length > 0 ? tokens : undefined;
+};
+
 /** A complete WebSocket event. Only a Responses ending can supply the turn's usage. */
 export const responseEnding = (event: JsonObject) => {
   if (!isResponsesEnding(event.type) && event.type !== "response.done") {
     return;
   }
   const answer = objectAt(event, "response") ?? event;
-  const tokens: UsageValues = {};
-  readUsage(tokens, event, false);
   return {
     interrupted:
       event.type === "response.incomplete" &&
@@ -244,7 +249,7 @@ export const responseEnding = (event: JsonObject) => {
     model: Schema.is(Schema.NonEmptyString)(answer.model)
       ? answer.model
       : undefined,
-    tokens: Object.keys(tokens).length > 0 ? tokens : undefined,
+    tokens: responseUsage(event),
   };
 };
 
