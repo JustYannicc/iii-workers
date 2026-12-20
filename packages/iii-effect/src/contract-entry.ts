@@ -3,6 +3,7 @@
 // export here is also on `iii-effect`; a worker's `src/contracts.ts` imports from here.
 export { defineFunction, Facts } from "./contract.ts";
 export {
+  ConnectionDeclaration,
   Connections,
   connectionsContract,
   Need,

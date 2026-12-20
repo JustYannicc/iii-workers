@@ -36,8 +36,25 @@ export const Need = Schema.Union([
   }),
 ]);
 
-/** What a worker needs to be connected: [] for nothing. */
-export const Connections = Schema.Struct({ needs: Schema.Array(Need) });
+const settingsField = Schema.optionalKey(Schema.NonEmptyString);
+
+/** What a worker declares in its manifest, with [] for no needs. */
+export const Connections = Schema.Struct({
+  name: Schema.optionalKey(Schema.NonEmptyString),
+  needs: Schema.Array(Need),
+  settings: Schema.optionalKey(Schema.Struct({ field: settingsField })),
+});
+
+/** The running worker adds the actual configuration entry to its settings link. */
+export const ConnectionDeclaration = Schema.Struct({
+  ...Connections.fields,
+  settings: Schema.optionalKey(
+    Schema.Struct({
+      configuration_id: Schema.NonEmptyString,
+      field: settingsField,
+    })
+  ),
+});
 
 /** The contract of a worker's `<worker>::connections`. */
 export const connectionsContract = (worker: string) =>
@@ -50,6 +67,6 @@ export const connectionsContract = (worker: string) =>
     id: connectionsId(worker),
     input: Schema.Struct({}),
     internal: true,
-    output: Connections,
+    output: ConnectionDeclaration,
     readOnly: true,
   });

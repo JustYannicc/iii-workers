@@ -30,7 +30,7 @@ const ASK_WITHIN = "10 seconds";
  * What each of onepassword::status's reasons means for the row. A reason it adds fails the type
  * check here, and one connect's contract lacks fails it where the reason is answered.
  */
-const STATE_OF: Readonly<Record<typeof StatusReason.Type, Answer["state"]>> = {
+const STATE_OF = {
   auth_failed: "needs_attention",
   ok: "working",
   permission_denied: "needs_attention",
@@ -41,7 +41,9 @@ const STATE_OF: Readonly<Record<typeof StatusReason.Type, Answer["state"]>> = {
   vault_ambiguous: "needs_attention",
   vault_not_found: "needs_attention",
   vault_not_set: "needs_attention",
-};
+} as const satisfies Readonly<
+  Record<typeof StatusReason.Type, Answer["state"]>
+>;
 
 /** The part of the secrets worker's settings read here: `backend`, as its src/config.rs takes it. */
 const SecretsSettings = Schema.Struct({
@@ -132,15 +134,24 @@ const askOnePassword = (fresh: boolean) =>
 /** The answer for a keeper that is 1Password, from what it said. */
 const onePasswordAnswer = (
   said: Option.Option<typeof onePasswordStatus.output.Type>
-): Pick<Answer, "reason" | "state"> => {
+): Pick<Answer, "reason"> & {
+  readonly state: (typeof STATE_OF)[keyof typeof STATE_OF];
+} => {
   if (Option.isNone(said)) {
     return { state: "cant_check" };
   }
-  const { reason } = said.value;
+  const { reason, reachable, token, vault } = said.value;
+  if (reason === "ok" && !(reachable && token && vault)) {
+    return { state: "cant_check" };
+  }
   return reason === "ok"
     ? { state: STATE_OF[reason] }
     : { reason, state: STATE_OF[reason] };
 };
+
+/** Availability alone, without reading settings, accounts or secret records. */
+export const onePasswordAvailability = (fresh: boolean) =>
+  askOnePassword(fresh).pipe(Effect.map(onePasswordAnswer));
 
 /** Where new keys are kept and whether that works. */
 const keeperAnswer = (fresh: boolean) =>
@@ -159,13 +170,13 @@ const keeperAnswer = (fresh: boolean) =>
     if (worker === undefined) {
       // The server keeps new keys; 1Password answering means it is set up but not used.
       const [counts, said] = yield* Effect.all(
-        [counted(undefined), askOnePassword(fresh)],
+        [counted(undefined), onePasswordAvailability(fresh)],
         { concurrency: 2 }
       );
       if (!("kept_on_server" in counts)) {
         return { keeper: "server", state: "cant_check" } as const;
       }
-      const answers = Option.exists(said, ({ reason }) => reason === "ok");
+      const answers = said.state === "working";
       return {
         ...counts,
         keeper: "server",
@@ -177,12 +188,12 @@ const keeperAnswer = (fresh: boolean) =>
       return { ...counts, keeper: "other", state: "cant_check" } as const;
     }
     const [counts, said] = yield* Effect.all(
-      [counted(worker), askOnePassword(fresh)],
+      [counted(worker), onePasswordAvailability(fresh)],
       { concurrency: 2 }
     );
     return {
       ...counts,
-      ...onePasswordAnswer(said),
+      ...said,
       keeper: "onepassword",
     } as const;
   });

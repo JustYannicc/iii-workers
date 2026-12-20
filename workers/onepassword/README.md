@@ -10,6 +10,8 @@ iii call compose::add worker=onepassword
 
 It needs `secrets` with worker backends (`backend: {provider: worker, …}`), and a 1Password service account allowed to read and write one vault. The optional `onepassword::items` check also requires a `secrets` worker that provides `secrets::backend-references`.
 
+The worker declares its display name and the `vault` field of its settings to Connections. Connect checks availability through `onepassword::status` without requesting a fresh lookup. This can use cached status or look up vault metadata. It reads no items. Whether the secrets worker uses 1Password for new keys is a separate question answered by `connect::keeper::status`.
+
 ## Quickstart
 
 1. In 1Password, create a vault for the secrets and a service account that may read, create and delete items in it. Give the worker the token in its environment as `OP_SERVICE_ACCOUNT_TOKEN`, or in a file only the worker's user can read, named by `OP_SERVICE_ACCOUNT_TOKEN_FILE`: never in a file in the project.

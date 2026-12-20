@@ -159,7 +159,7 @@ test("the installed list uses each worker ID before any step rows are shown", ()
   );
   const workers = globSync("../*/package.json").map((file) => {
     const { name, connections } = manifest(readFileSync(file, "utf-8"));
-    return { ...connections, worker: name };
+    return { needs: connections.needs, worker: name };
   });
   const installed = installedOf(workers);
   const page = draw(createElement(InstalledView, { installed }));

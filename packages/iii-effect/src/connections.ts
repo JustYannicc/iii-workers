@@ -7,6 +7,7 @@ import { Effect, Layer, Schema } from "effect";
 import { connectionsContract, Connections } from "./connections-contract.ts";
 import { implement, serve } from "./serve.ts";
 import { IIIWorker } from "./service.ts";
+import { entryId } from "./settings-entry.ts";
 
 const decodeConnections = Schema.decodeUnknownEffect(Connections);
 
@@ -19,6 +20,8 @@ interface KeyGiven {
 
 /** A worker's package.json `connections` as a JSON import types it: decoded at start. */
 export interface ConnectionsGiven {
+  readonly name?: string;
+  readonly settings?: { readonly field?: string };
   readonly needs: readonly (string | KeyGiven)[];
 }
 
@@ -30,7 +33,17 @@ export const servedConnections = (given: ConnectionsGiven) =>
   Layer.unwrap(
     Effect.gen(function* connectionsLayer() {
       const worker = yield* IIIWorker;
-      const declared = yield* decodeConnections(given);
+      const { settings, ...description } = yield* decodeConnections(given);
+      const declared =
+        settings === undefined
+          ? description
+          : {
+              ...description,
+              settings: {
+                ...settings,
+                configuration_id: yield* entryId(worker.name),
+              },
+            };
       return serve(
         implement(connectionsContract(worker.name), () =>
           Effect.succeed(declared)
