@@ -15,6 +15,7 @@ import {
   membersOf,
   namedBy,
   now,
+  onOf,
   boundOf,
   pageMarkOf,
   personConflict,
@@ -25,6 +26,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
+import { canConnect } from "./connection-status.ts";
 import { importAccount, isOAuth } from "./contracts.ts";
 import type { OAuthService, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -38,7 +40,7 @@ import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { IMPORT_PREFIX } from "./secret-names.ts";
 import { atSite, siteOf } from "./sites.ts";
-import { canConnect, mayStart } from "./start-service.ts";
+import { mayStart } from "./start-service.ts";
 import {
   keyName,
   secretRef,
@@ -164,10 +166,10 @@ const turnedOn = (
   members: readonly OAuthService[],
   service: OAuthService,
   granted: readonly string[] | undefined,
-  existing: AccountRecord | undefined
+  already: Readonly<Record<string, string>>
 ): OAuthService[] => {
   const onAlready = (member: OAuthService) =>
-    member.id === service.id || existing?.on?.[member.id] !== undefined;
+    member.id === service.id || Object.hasOwn(already, member.id);
   return members.filter((member) =>
     granted === undefined
       ? onAlready(member)
@@ -196,7 +198,10 @@ export const importNeedsSignIn = (service: OAuthService) =>
 export const importLive = implement(importAccount, (input) =>
   Effect.gen(function* importHandler() {
     const log = yield* EvlogLogger;
-    const { service: given, suite } = yield* findSuite(input.service);
+    const { service: given, suite } = yield* findSuite(
+      input.service,
+      canConnect
+    );
     yield* mayStart(given);
     if (!isOAuth(given)) {
       return yield* refused(
@@ -212,6 +217,7 @@ export const importLive = implement(importAccount, (input) =>
     log.set({ connect: { account, imported: true, service: given.id } });
     const others = yield* accountsOf(suite);
     const existing = others.find((record) => record.account === account);
+    const already = existing === undefined ? {} : onOf(existing);
     const site = yield* siteOf(
       given,
       account,
@@ -269,7 +275,8 @@ export const importLive = implement(importAccount, (input) =>
         .map((member) => atSite(member, site))
         .filter(
           (member): member is OAuthService =>
-            isOAuth(member) && canConnect(member)
+            isOAuth(member) &&
+            (canConnect(member) || Object.hasOwn(already, member.id))
         );
       // What the answer says was granted is kept only where some service of the suite asks for it.
       const asked = members.flatMap((member) => member.auth.scopes);
@@ -277,8 +284,8 @@ export const importLive = implement(importAccount, (input) =>
         Option.map((said) => askedOnly(said, asked))
       );
       const granted = Option.getOrUndefined(scopes);
-      const on = turnedOn(members, service, granted, existing);
-      const [first] = on;
+      const on = turnedOn(members, service, granted, already);
+      const first = on.find(canConnect) ?? on[0];
       if (first === undefined) {
         return yield* refused(
           "service",

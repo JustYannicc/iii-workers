@@ -3,13 +3,10 @@
 import { Effect } from "effect";
 
 import { findService } from "./accounts.ts";
+import { canConnect } from "./connection-status.ts";
 import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { nameOf, say } from "./said.ts";
-
-/** Also applies when one sign-in would turn on several members of the suite. */
-export const canConnect = (service: Service) =>
-  service.connecting?.not_yet === undefined;
 
 export const notYet = (service: Service) =>
   canConnect(service)

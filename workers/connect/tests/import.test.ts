@@ -5,7 +5,12 @@ import assert from "node:assert/strict";
 import { Effect, Exit, Option, Schema } from "effect";
 import { test } from "vitest";
 
-import { findAccount, services, signsInAt } from "../src/accounts.ts";
+import {
+  findAccount,
+  saveAccount,
+  services,
+  signsInAt,
+} from "../src/accounts.ts";
 import { requestLive } from "../src/functions.ts";
 import { checkImportLive } from "../src/import-check.ts";
 import { importLive } from "../src/importer.ts";
@@ -91,6 +96,59 @@ test("an exported sign-in becomes an account without signing in again", async ()
     "the exported copy is gone"
   );
   assert.ok(world.secrets.has(tokenName("tasks", "main")));
+});
+
+test("importing a suite keeps a waiting member only when it was on and the grant covers it", async ({
+  onTestFinished,
+}) => {
+  const { clientId, refreshToken } = await elsewhere();
+  const world = makeWorld();
+  world.secrets.set("IMPORT_OFFICE", refreshToken);
+  const { close, run } = open(world);
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* imported() {
+      const suite = { id: "office", name: "Office" };
+      const mail = {
+        ...keeps,
+        auth: { ...keeps.auth, scopes: ["read"] },
+        id: "mail",
+        suite,
+      };
+      const files = {
+        ...mail,
+        auth: { ...keeps.auth, scopes: ["write"] },
+        connecting: { not_yet: "Files is waiting." },
+        id: "files",
+        identity: { id: "id", name: "email", path: "/unavailable" },
+      };
+      yield* services.set(mail.id, mail);
+      yield* services.set(files.id, files);
+      yield* services.set("docs", { ...files, id: "docs" });
+      yield* operatorClients.set(suite.id, {
+        client_id: clientId,
+        signs_in_at: signsInAt(mail.auth),
+      });
+      yield* saveAccount({
+        account: "main",
+        connected_at: "2026-01-01T00:00:00.000Z",
+        identity: { id: provider.person.id, name: provider.person.email },
+        on: { mail: mail.api.base_url, files: files.api.base_url },
+        scopes: ["read", "write"],
+        service: suite.id,
+        status: "needs_sign_in",
+      });
+      return yield* importLive.handler({
+        account: "main",
+        client_id: clientId,
+        refresh_token: "secret://IMPORT_OFFICE",
+        service: suite.id,
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.services, ["files", "mail"]);
+  assert.deepEqual(exit.value.scopes.toSorted(), ["read", "write"]);
 });
 
 test("an imported account keeps only the granted scopes some service of its suite asks for", async ({

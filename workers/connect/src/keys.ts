@@ -29,6 +29,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
+import { canConnect } from "./connection-status.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -58,7 +59,7 @@ import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { keptKeyName } from "./secret-names.ts";
 import { atSite, siteOf } from "./sites.ts";
-import { canConnect, findForStart } from "./start-service.ts";
+import { findForStart } from "./start-service.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
 const refused = (reason: Said): SignInFailed => signInFailed("key", reason);

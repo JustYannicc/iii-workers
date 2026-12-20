@@ -6,7 +6,7 @@ import { test } from "vitest";
 
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
-import { suiteLook, suitesUnder } from "../ui/src/look.ts";
+import { reconnectPlace, suiteLook, suitesUnder } from "../ui/src/look.ts";
 import { nextStep } from "../ui/src/next-step.ts";
 import { secretName, suitesOf, tidyName } from "../ui/src/suites.ts";
 import type { Account, ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
@@ -56,6 +56,26 @@ test("reconnecting an account is a renewal of that account, which connect makes 
     input: { account: "main", again: true, service: "todoist" },
     kind: "sign-in",
   });
+});
+
+test("Reconnect skips a waiting service and disappears when only that service is on", () => {
+  const services = sample.services.map((service) =>
+    service.id === "gmail"
+      ? { ...service, connecting: { not_yet: "Mail is waiting." } }
+      : service
+  );
+  const google = suitesOf(services, sample.accounts).find(
+    (each) => each.id === "google"
+  );
+  assert.ok(google);
+  const [both, onlyMail] = google.accounts;
+  assert.deepEqual(both?.again, {
+    input: { account: "main", again: true, service: "google-drive" },
+    kind: "sign-in",
+  });
+  assert.ok(onlyMail);
+  assert.equal(reconnectPlace(google, onlyMail).onRow, false);
+  assert.equal(reconnectPlace(google, onlyMail).inMenu, false);
 });
 
 /** A Google suite of four services, one of them another worker's, with these accounts. */

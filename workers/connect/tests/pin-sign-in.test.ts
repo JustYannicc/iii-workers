@@ -556,6 +556,39 @@ test("signing a code account in again turns on nothing it did not have, even a s
   assert.deepEqual(Object.keys(renewed.value.on ?? {}), ["plex-tv"]);
 });
 
+test("a code renewal keeps a waiting member already on", async () => {
+  const { discover, plex, run, stand } = await setUp();
+  const exit = await run(
+    Effect.gen(function* renewal() {
+      const { id } = yield* signIn(plex, [discover]);
+      stand.confirmed = true;
+      assert.equal((yield* settled(id))?._tag, "Done");
+      const waiting = {
+        ...discover,
+        connecting: { not_yet: "Discover is waiting." },
+      };
+      yield* services.set(discover.id, waiting);
+      // Only Discover can identify the account now.
+      const { identity: _identity, ...withoutIdentity } = plex;
+      yield* services.set(plex.id, withoutIdentity);
+      const again = yield* (yield* PinSignIns).begin(
+        withoutIdentity,
+        "home",
+        false,
+        true
+      );
+      const renewed = yield* settled(again);
+      assert.ok(renewed?._tag === "Done");
+      return renewed.record;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(Object.keys(exit.value.on ?? {}).toSorted(), [
+    "plex-discover",
+    "plex-tv",
+  ]);
+});
+
 test("a renewal whose account was removed while its code waited makes no account again", async () => {
   const { discover, plex, run, stand } = await setUp();
   const exit = await run(

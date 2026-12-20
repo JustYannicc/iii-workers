@@ -12,18 +12,24 @@ import type { OAuthService, Service } from "../src/contracts.ts";
 import { DeclaredAttempts } from "../src/declared-attempts.ts";
 import { replaceConsentLive } from "../src/declared.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
-import { signInLive } from "../src/functions.ts";
+import { listAccountsLive, signInLive } from "../src/functions.ts";
 import { checkImportLive } from "../src/import-check.ts";
 import { importLive } from "../src/importer.ts";
 import { link, linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
-import { linkPageLive, pickPageLive, startPageLive } from "../src/routes.ts";
+import {
+  callbackPageLive,
+  homePageLive,
+  linkPageLive,
+  pickPageLive,
+  startPageLive,
+} from "../src/routes.ts";
 import { fromSaying } from "../src/said.ts";
-import { setClientLive } from "../src/services.ts";
 import { canSignInHereLive, signInHereLive } from "../src/sign-in-here.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { webCanSignInLive, webSignInLive } from "../src/web-sign-in.ts";
-import { inScope, makeWorld, open, POSTED } from "./harness.ts";
+import { inScope, makeWorld, open, POSTED, PUBLIC_URL } from "./harness.ts";
+import { startProvider } from "./provider.ts";
 
 const reason =
   "We need to confirm which fields identify the account before you can sign in.";
@@ -217,76 +223,163 @@ test("even an internal start checks the description before selecting a sign-in m
   }
 });
 
-test("a ready service starts as before, but a waiting member cannot be added to its sign-in", async () => {
-  const { run, close } = open(makeWorld());
-  onTestFinished(close);
-  const result = await run(
-    Effect.gen(function* suite() {
-      const office = { id: "office", name: "Office" };
-      const service = ready.id;
-      yield* services.set(service, { ...ready, suite: office });
-      yield* services.set("files", {
-        ...oauth,
-        id: "files",
-        name: "Files",
-        suite: office,
-      });
-      yield* setClientLive.handler({ client_id: "client", service });
-      const start = (query: Record<string, string>) =>
-        startPageLive.handler({
-          ...POSTED,
-          query_params: { account: "main", service, ...query },
-        });
-      return {
-        blocked: yield* start({ "on.files": "1" }),
-        started: yield* start({}),
-      };
-    }).pipe(offline)
-  );
-  assert.ok(Exit.isSuccess(result), String(result));
-  assert.equal(result.value.blocked.status_code, 409);
-  assert.ok(result.value.blocked.body.includes(reason));
-  assert.equal(result.value.started.status_code, 302);
-  assert.match(
-    result.value.started.headers.location ?? "",
-    /^https:\/\/login\.example\.com\/authorize\?/u
-  );
+const provider = await startProvider();
+const office = { id: "office", name: "Office" };
+const member = (id: string, name: string): OAuthService => ({
+  ...provider.service,
+  auth: { ...provider.service.auth, scopes: [`${id}.read`] },
+  id,
+  name,
+  suite: office,
 });
+const mail = member("mail", "Mail");
+const files = { ...member("files", "Files"), connecting: waiting };
 
-test("a service the account already has on that cannot connect yet does not block its reconnect", async () => {
+const officeAccount = async (on: readonly string[]) => {
   const { run, close } = open(makeWorld());
   onTestFinished(close);
   const result = await run(
-    Effect.gen(function* reconnect() {
-      const office = { id: "office", name: "Office" };
-      const service = ready.id;
-      yield* services.set(service, { ...ready, suite: office });
-      yield* services.set("files", {
-        ...oauth,
-        auth: { ...oauth.auth, scopes: ["files.read"] },
-        id: "files",
-        name: "Files",
-        suite: office,
-      });
-      yield* setClientLive.handler({ client_id: "client", service });
+    Effect.gen(function* saved() {
+      yield* services.set(mail.id, mail);
+      yield* services.set(files.id, files);
       yield* saveAccount({
         account: "main",
         connected_at: "2026-01-01T00:00:00.000Z",
-        identity: { id: "u1", name: "ada@example.com" },
-        on: { files: ready.api.base_url, [service]: ready.api.base_url },
-        scopes: ["read", "files.read"],
+        identity: { id: provider.person.id, name: provider.person.email },
+        on: Object.fromEntries(on.map((id) => [id, mail.api.base_url])),
+        scopes: on.map((id) => `${id}.read`),
         service: office.id,
         status: "needs_sign_in",
       });
-      return yield* startPageLive.handler({
-        ...POSTED,
-        query_params: { account: "main", again: "1", service },
+    })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+  return run;
+};
+
+const row = Effect.gen(function* row() {
+  const [account] = (yield* listAccountsLive.handler({})).accounts;
+  assert.ok(account);
+  return account;
+});
+
+const start = (query: Record<string, string>) =>
+  startPageLive.handler({ ...POSTED, query_params: query });
+
+const reconnect = (query: Record<string, string>) =>
+  Effect.gen(function* consent() {
+    const page = yield* start(query);
+    assert.equal(page.status_code, 302);
+    const finished = yield* callbackPageLive.handler({
+      headers: {},
+      query_params: provider.consent(page.headers.location ?? ""),
+    });
+    assert.equal(finished.status_code, 200);
+    const account = yield* row;
+    assert.equal(account.status, "connected");
+    return account;
+  });
+
+const both = ["files", "mail"];
+const scopes = ["files.read", "mail.read"];
+
+test("renewal finishes with the waiting member and its scopes still on", async () => {
+  const run = await officeAccount(both);
+  const result = await run(
+    reconnect({ account: "main", again: "1", service: "mail" })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.deepEqual(result.value.services, both);
+  assert.deepEqual(result.value.scopes.toSorted(), scopes);
+  assert.deepEqual(provider.asked.toSorted(), scopes);
+});
+
+test("the account link starts through Mail when Files sorts first but cannot start", async () => {
+  const run = await officeAccount(both);
+  const result = await run(
+    Effect.gen(function* follow() {
+      const url = new URL((yield* row).sign_in_url);
+      assert.equal(url.searchParams.get("again"), "1");
+      return yield* reconnect(Object.fromEntries(url.searchParams));
+    })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.deepEqual(result.value.services, both);
+});
+
+test("a reconnect without again keeps a waiting member on", async () => {
+  const run = await officeAccount(both);
+  const result = await run(reconnect({ account: "main", service: "mail" }));
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.deepEqual(result.value.services, both);
+  assert.deepEqual(result.value.scopes.toSorted(), scopes);
+  assert.deepEqual(provider.asked.toSorted(), scopes);
+});
+
+test("explicitly starting or ticking Files still refuses even when already on", async () => {
+  const run = await officeAccount(both);
+  const result = await run(
+    Effect.gen(function* explicit() {
+      const account = "main";
+      const refused = yield* (yield* SignIns)
+        .begin(mail, account, ["files"])
+        .pipe(Effect.flip);
+      const direct = yield* start({ account, again: "1", service: "files" });
+      const ticked = yield* start({
+        account,
+        again: "1",
+        "on.files": "1",
+        service: "mail",
       });
+      return { direct, refused, ticked };
     }).pipe(offline)
   );
   assert.ok(Exit.isSuccess(result), String(result));
-  assert.equal(result.value.status_code, 302);
-  const location = new URL(result.value.headers.location ?? "");
-  assert.equal(location.origin, "https://login.example.com");
-  assert.doesNotMatch(location.searchParams.get("scope") ?? "", /files\.read/u);
+  assert.equal(result.value.refused.kind, "not_set_up");
+  assert.equal(result.value.refused.reason, reason);
+  for (const page of [result.value.direct, result.value.ticked]) {
+    assert.equal(page.status_code, 409);
+    assert.ok(page.body.includes(reason));
+  }
+});
+
+test("a waiting member that was off stays off and its scopes are never requested", async () => {
+  const run = await officeAccount(["mail"]);
+  const result = await run(
+    Effect.gen(function* off() {
+      const query = { account: "main", service: "mail" };
+      for (const again of ["0", "1"]) {
+        const blocked = yield* start({ ...query, again, "on.files": "1" });
+        assert.equal(blocked.status_code, 409);
+        assert.ok(blocked.body.includes(reason));
+      }
+      return yield* reconnect(query);
+    })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.deepEqual(result.value.services, ["mail"]);
+  assert.deepEqual(result.value.scopes, ["mail.read"]);
+  assert.deepEqual(provider.asked, ["mail.read"]);
+});
+
+test("when only Files is on the row explains why there is no renewal link", async () => {
+  const run = await officeAccount(["files"]);
+  const result = await run(
+    Effect.gen(function* waitingOnly() {
+      const account = yield* row;
+      const page = yield* homePageLive.handler({
+        headers: {},
+        query_params: {},
+      });
+      return { account, page };
+    })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.equal(
+    result.value.account.sign_in_url,
+    `${PUBLIC_URL}/connect#office`
+  );
+  assert.equal(result.value.account.reason, reason);
+  assert.ok(result.value.page.body.includes(reason));
+  assert.doesNotMatch(result.value.page.body, />Sign in again</u);
 });
