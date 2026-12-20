@@ -71,7 +71,12 @@ Run `pools sign-in <account>` for a configured slot, including when a provider r
 
 Browser launch supports macOS or Linux with Python 3 and PyGObject. The CLI reserves both loopback addresses for the provider callback. Codex uses port 1455 and Claude uses 54545. Close competing sign-ins first. Complete the provider login within five minutes. Never copy a redirect address into a command or a support request.
 
-If sign-in is blocked or the result is unconfirmed, run `pools admin status <account> --url <same-origin>` before doing anything else. This reads the current slot state. It cannot confirm which attempt succeeded. If pending, wait for completion or expiry and check again. If uncertain, stop and reconcile the journal with the private audit log. If connected, an older credential may still be active. When switching accounts, verify the account on the provider's sign-in page. If disconnected, start a fresh sign-in on the same gateway. Never resubmit a callback.
+If sign-in is blocked or the result is unconfirmed, run `pools admin status <account> --url <same-origin>` before doing anything else. This reads the current slot state. It cannot confirm which attempt succeeded. Never resubmit a callback.
+
+- `pending` — Wait for completion or expiry and check again.
+- `uncertain` — Stop and reconcile the journal with the private audit log.
+- `connected` — Status can't tell which provider account is connected. An older credential may still be active. If you tried to switch accounts, confirm with the account owner or start a new sign-in on the same gateway and check the identity on the provider's consent page.
+- `disconnected` — Start a fresh sign-in on the same gateway.
 
 ### Revoke one key
 

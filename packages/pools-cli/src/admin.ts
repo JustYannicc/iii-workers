@@ -197,7 +197,7 @@ export const connectAccount = async (
         pending:
           "Wait for completion or expiry, then check status again on the same gateway.",
         connected:
-          "An older credential may still be active. This status cannot confirm which sign-in succeeded. When switching accounts, verify the account on the provider's sign-in page.",
+          "Status can't tell which provider account is connected. An older credential may still be active. If you tried to switch accounts, confirm with the account owner or start a new sign-in on the same gateway and check the identity on the provider's consent page.",
         disconnected:
           "Start a new sign-in with pools sign-in <account> --url <same-origin>.",
       };
