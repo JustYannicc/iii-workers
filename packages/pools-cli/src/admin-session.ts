@@ -8,6 +8,8 @@ import type { AdminSession } from "./admin-http.ts";
 import { loopbackCode } from "./admin-loopback.ts";
 import type { Terminal } from "./cli.ts";
 
+export const adminWarning =
+  "Approve only an administrator sign-in you started. Never share the callback address. Whoever started the sign-in can use it to finish.";
 const token = /^[\w-]{43}$/u;
 const Start = Schema.Struct({
   url: Schema.String,
@@ -76,7 +78,9 @@ const authenticate = async (rt: Terminal, origin: string) => {
         redirectUri,
         codeChallenge,
       });
-      return authorization(data, redirectUri, codeChallenge, started);
+      const flow = authorization(data, redirectUri, codeChallenge, started);
+      rt.tell(adminWarning);
+      return flow;
     }
   );
   const data = await adminPost(rt, origin, "complete", {
@@ -88,7 +92,14 @@ const authenticate = async (rt: Terminal, origin: string) => {
   if ([state, code, codeVerifier, codeChallenge].includes(grant.session)) {
     throw unconfirmed("complete");
   }
-  return grant;
+  // An admin catalog can contain arbitrary names. Never render a reflected login value.
+  return {
+    ...grant,
+    containsLoginValue: (text: string) =>
+      [grant.session, code, state, codeVerifier].some((value) =>
+        text.includes(value)
+      ),
+  };
 };
 
 export const withAdmin = async (
@@ -98,7 +109,10 @@ export const withAdmin = async (
 ) => {
   const member = url === undefined ? await current(rt, true) : undefined;
   const origin = member?.origin ?? originOf(url);
-  const { session, expiresAt } = await authenticate(rt, origin);
+  const { session, expiresAt, containsLoginValue } = await authenticate(
+    rt,
+    origin
+  );
   if (session === member?.session) {
     throw unconfirmed("complete");
   }
@@ -116,7 +130,7 @@ export const withAdmin = async (
     await action({
       expiresAt,
       containsSecret: (text) =>
-        text.includes(session) ||
+        containsLoginValue(text) ||
         (member !== undefined && text.includes(member.session)),
       post: async (route, body) => {
         checkTime();

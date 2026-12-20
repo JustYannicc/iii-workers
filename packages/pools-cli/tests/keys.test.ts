@@ -125,7 +125,7 @@ it("treats a lost revoke reply as unknown without echoing the request or retryin
   const f = fixture();
   await f.signed();
   const outcome = run(f.rt, revoke);
-  await expect(outcome).rejects.toThrow("unconfirmed");
+  await expect(outcome).rejects.toThrow("pools admin keys --url <same-origin>");
   await expect(outcome).rejects.not.toThrow(f.session);
   expect(f.requests).toHaveLength(1);
   expect(f.notes).toEqual([]);

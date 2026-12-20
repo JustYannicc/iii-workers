@@ -57,11 +57,11 @@ A server error or a lost response can leave a credential change unconfirmed. Sto
 
 When issuing a key, add `--show-reference` to `pools key --url <origin>` (with or without `--static`) or to `pools rotate --static`. Keep stdout piped directly to the trusted importer. The CLI prints the new key's full UUID on interactive stderr only. Keep the full reference and key kind so an administrator can identify this key for revocation. Never share the key or the session.
 
-The CLI requests no reference when stderr is redirected or combined with stdout. It stores no reference and cannot look up a previous key. If an older gateway omits the reference or returns an invalid one, the valid key still goes to the importer and the terminal reports that the reference is unavailable. Do not guess from a partial match or repeat issuance or rotation to recover an ID.
+The CLI requests no reference when stderr is redirected or combined with stdout. It stores no reference. The member session cannot look up a previous key. If an older gateway omits the reference or returns an invalid one, the valid key still goes to the importer and the terminal reports that the reference is unavailable. Do not guess from a partial match or repeat issuance or rotation to recover an ID.
 
 ## Administrator commands
 
-Each command opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Check the origin before approving anything. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
+Each command opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Use the same origin for every step. If you set `--url`, repeat it for recovery reads and changes, even if you also have a saved login. Check the origin before approving anything. Never approve a sign-in you did not start or share the callback address. Whoever started the sign-in could use that address to finish it. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
 
 Access needs an authorization endpoint and a public client that accepts `http://127.0.0.1/callback` on a dynamically assigned port with PKCE S256. Use the browser on the machine running the CLI. The CLI listens on IPv4 loopback, validates the returned state and sends the code and verifier to Access once. It holds the administrator session in memory for one command and requests logout even on failure. Your saved member session and its keys stay in place. If logout is unconfirmed, check the audit log. The administrator session expires after 15 minutes.
 
@@ -71,23 +71,23 @@ Run `pools sign-in <account>` for a configured slot, including when a provider r
 
 Browser launch supports macOS or Linux with Python 3 and PyGObject. The CLI reserves both loopback addresses for the provider callback. Codex uses port 1455 and Claude uses 54545. Close competing sign-ins first. Complete the provider login within five minutes. Never copy a redirect address into a command or a support request.
 
-If sign-in is blocked or the result is unconfirmed, run `pools admin status <account>` before doing anything else. This reads the current slot state. It cannot confirm which attempt succeeded. For a pending sign-in, check again later. For an uncertain one, reconcile the journal with the private audit log before trying again. Never resubmit a callback.
+If sign-in is blocked or the result is unconfirmed, run `pools admin status <account> --url <same-origin>` before doing anything else. This reads the current slot state. It cannot confirm which attempt succeeded. For a pending sign-in, check again later. For an uncertain one, reconcile the journal with the private audit log before trying again. Never resubmit a callback.
 
 ### Revoke one key
 
 Administrators can revoke a member's key across teams in the directory. Run `pools admin keys` in a private terminal. It lists active key references, their kinds and expiry times in UTC. It cannot identify an owner. Obtain the entire UUID and key kind from a trusted source. Pages can shift, so list again before deciding.
 
-Run `pools admin revoke <uuid>` only after an exact match. Supply the reference alone. Other keys and the member's session remain active. If the outcome is unknown, check the list and the private audit log before any further action. A missing key may have expired or already been revoked.
+Run `pools admin revoke <uuid>` only after an exact match. Supply the reference alone. Other keys and the member's session remain active. If the outcome is unknown, run `pools admin keys --url <same-origin>` and check the private audit log before any further action. A missing key may have expired or already been revoked.
 
 ### Change model policy
 
-Run `pools admin models` to read the policy revision and the enabled state of each provider and model visible to you. Use those exact names and the revision you reviewed.
+Run `pools admin models` to read the policy revision and the enabled state of each provider and model visible to you. Use those exact names and the revision you reviewed. Quote each name for your shell. For names starting with a dash, put `--revision <n> --` before the two names.
 
 ```sh
 pools admin models set <provider> <model> <enable|disable> --revision <n>
 ```
 
-A change advances the revision by one. An unchanged setting keeps the revision. After a conflict, read the policy again and decide whether the change still applies. Check the private audit log too if the result was unconfirmed. The CLI never retries the write automatically.
+A change advances the revision by one. An unchanged setting keeps the revision. After a conflict, run `pools admin models --url <same-origin>` and decide whether the change still applies. Check the private audit log too if the result was unconfirmed. The CLI never retries the write automatically.
 
 ## Optional MCP counters
 

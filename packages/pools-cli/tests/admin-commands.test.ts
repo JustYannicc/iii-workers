@@ -109,6 +109,9 @@ it.each([
   "a b",
   "a\tb",
   "a\u007Fb",
+  "a\u0080b",
+  "a\u00A0b",
+  "a\u0000b",
   "a".repeat(257),
   `${"a".repeat(255)}🚲`,
 ])("rejects invalid provider %s before sign-in", async (name) => {
@@ -119,7 +122,7 @@ it.each([
   expect(f.adminRequests).toEqual([]);
 });
 
-it.each(["a", "a".repeat(256), `${"a".repeat(254)}🚲`])(
+it.each(["a", "Case/V1:beta+🦉", "a".repeat(256), `${"a".repeat(254)}🚲`])(
   "preserves the exact allowed name %s",
   async (name) => {
     const f = adminFixture();
@@ -178,3 +181,72 @@ it("never starts sign-in for a missing status target or malformed reply", async 
   expect(f.notes).toEqual([]);
   expect(f.requests).toHaveLength(1);
 });
+
+it("preserves leading dashes after the option terminator", async () => {
+  const f = adminFixture();
+  await f.signed();
+  f.replies.push(Response.json({ revision: 1 }));
+  await run(f.rt, [
+    ...models,
+    "set",
+    "--revision",
+    "0",
+    "--",
+    "-provider",
+    "--model",
+    "enable",
+  ]);
+  expect(await f.requests[0]?.json()).toEqual({
+    provider: "-provider",
+    model: "--model",
+    enabled: true,
+    revision: 0,
+  });
+});
+
+it.each(["a b", "x\u0080y", "name\n", "a".repeat(257)])(
+  "refuses an invalid model before login (%s)",
+  async (value) => {
+    const f = adminFixture();
+    await expect(
+      run(f.rt, [...models, "set", "ok", value, "enable", "--revision", "1"])
+    ).rejects.toThrow("revision");
+    expect(f.adminRequests).toHaveLength(0);
+  }
+);
+
+it("keeps policy recovery on an explicit origin even with another saved login", async () => {
+  const f = adminFixture();
+  await f.signed();
+  const saved = await f.rt.vault.getPassword();
+  const origin = "https://admin.example.org";
+  f.replies.push(
+    Response.json({ error: "conflict" }, { status: 409 }),
+    Response.json({ revision: 19, models: [pair] })
+  );
+  await expect(run(f.rt, [...set, "--url", origin])).rejects.toThrow(
+    "pools admin models --url <same-origin>"
+  );
+  await run(f.rt, [...models, "--url", origin]);
+  expect(
+    [...f.adminRequests, ...f.requests].every(
+      (r) => new URL(r.url).origin === origin
+    )
+  ).toBe(true);
+  expect(await f.rt.vault.getPassword()).toBe(saved);
+});
+
+it.each(["code", "state", "codeVerifier", "session"] as const)(
+  "keeps a reflected administrator %s out of a catalog",
+  async (reflect) => {
+    const f = adminFixture({ reflect });
+    await f.signed();
+    await expect(run(f.rt, models)).rejects.toThrow("Unexpected");
+    expect(f.requests).toHaveLength(1);
+    expect(f.notes).toEqual([]);
+    expect(f.output).toEqual([]);
+    expect(f.adminRequests.at(-1)?.url).toBe(
+      "https://example.com/access/v1/logout"
+    );
+  }
+);

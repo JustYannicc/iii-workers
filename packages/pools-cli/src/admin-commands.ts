@@ -63,7 +63,7 @@ const revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const name = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(256),
-  Schema.isPattern(/^[^\s\p{Cc}]+$/u)
+  Schema.makeFilter((value) => !/[\s\p{Cc}]/u.test(value))
 );
 const providerName = name.check(Schema.makeFilter((s) => s !== "*"));
 const modelRow = Schema.Struct({

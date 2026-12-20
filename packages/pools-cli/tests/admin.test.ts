@@ -287,6 +287,9 @@ it("never resubmits an unconfirmed provider callback", async () => {
     await send(pending.callback);
   };
   const result = run(f.browser(openBrowser), login);
+  await expect(result).rejects.toThrow(
+    "pools admin status <account> --url <same-origin>"
+  );
   await expect(result).rejects.toThrow("audit log before retrying");
   await expect(result).rejects.not.toThrow(pending.code);
   expect(f.requests).toHaveLength(2);

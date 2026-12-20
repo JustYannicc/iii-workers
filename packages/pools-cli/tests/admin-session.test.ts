@@ -37,6 +37,8 @@ it("uses ephemeral loopback, a fresh verifier and memory-only admin session per 
   );
   expect(input.codeChallenge).toMatch(/^[\w-]{43}$/u);
   expect(f.sessions).toHaveLength(2);
+  expect(f.warnings).toHaveLength(2);
+  expect(f.warnings[0]).toContain("Never share the callback address");
   expect(new Set(f.secrets).size).toBe(10);
   expect(f.notes).toEqual(["No active keys.", "No active keys."]);
   expect(f.output).toEqual([]);
@@ -47,6 +49,7 @@ it("uses ephemeral loopback, a fresh verifier and memory-only admin session per 
     f.notes,
     f.output,
     f.launchTargets,
+    f.warnings,
     f.adminRequests.map((r) => r.url),
     saved,
   ]);

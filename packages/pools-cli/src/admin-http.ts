@@ -33,10 +33,10 @@ export interface AdminSession {
 export const unconfirmed = (route: Route) => {
   const messages: Partial<Record<Route, string>> = {
     revoke:
-      "Key revocation unconfirmed. Check pools admin keys and the private audit log before deciding whether to try again.",
-    set: "Policy change unconfirmed. Read pools admin models and check the private audit log before deciding whether to try again.",
+      "Key revocation unconfirmed. Check pools admin keys --url <same-origin> and the private audit log before deciding whether to try again.",
+    set: "Policy change unconfirmed. Read pools admin models --url <same-origin> and check the private audit log before deciding whether to try again.",
     finish:
-      "Account connection unconfirmed. Run pools admin status <account>. Compare the account slot with the private audit log before retrying. Never resubmit the callback.",
+      "Account connection unconfirmed. Run pools admin status <account> --url <same-origin>. Compare the account slot with the private audit log before retrying. Never resubmit the callback.",
     complete:
       "Administrator sign-in unconfirmed. The code may have been used. Never resubmit it.",
   };
@@ -96,12 +96,12 @@ const failure = (route: Route, status: number, body: Schema.Json) => {
   }
   if (status === 409 && route === "set") {
     return new NoticeError(
-      "Policy revision conflict. Read pools admin models again before deciding whether to change it."
+      "Policy revision conflict. Read pools admin models --url <same-origin> again before deciding whether to change it."
     );
   }
   if (status === 409 && (route === "connect" || route === "finish")) {
     return new NoticeError(
-      "Sign-in blocked (HTTP 409). Check the account slot and the private audit log before starting a new sign-in."
+      "Sign-in blocked (HTTP 409). Check the account slot with pools admin status <account> --url <same-origin> and the private audit log before starting a new sign-in."
     );
   }
   if (status === 429) {
