@@ -1,12 +1,26 @@
 // What the plugin keeps in its data.json, read back through a schema: a file edited by hand, or
 // written by an older version, decodes or starts fresh, never half.
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import type { SyncState } from "./types.ts";
 
 const Baseline = Schema.Struct({ at: Schema.String, blob: Schema.String });
 
+// Added after the first version: missing in data an older version saved, and read as nothing kept.
+const nothingKept = Effect.succeed({});
+
+const Applying = Schema.Record(
+  Schema.String,
+  Schema.Struct({ at: Schema.String, target: Schema.NullOr(Schema.String) })
+).pipe(Schema.withDecodingDefaultKey(nothingKept));
+
+const Refused = Schema.Record(Schema.String, Schema.NullOr(Schema.String)).pipe(
+  Schema.withDecodingDefaultKey(nothingKept)
+);
+
 const State = Schema.Struct({
+  applying: Applying,
   files: Schema.Record(Schema.String, Baseline),
   frozen: Schema.Record(
     Schema.String,
@@ -18,7 +32,7 @@ const State = Schema.Struct({
   ),
   head: Schema.NullOr(Schema.String),
   recheck: Schema.Array(Schema.String),
-  refused: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  refused: Refused,
   pending: Schema.NullOr(
     Schema.Struct({
       base: Schema.NullOr(Schema.String),

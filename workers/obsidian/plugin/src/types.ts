@@ -73,17 +73,30 @@ export interface Frozen {
   readonly commit: string;
 }
 
+/** A write or trash a pull is about to make: what the file becomes (null: no file), at which revision. */
+export interface Applying {
+  readonly target: string | null;
+  readonly at: string;
+}
+
+/**
+ * Everything the device keeps between runs. Every record is keyed by a file's identity (`same`: the
+ * path as the vault compares it, NFC and lowercase), never by a spelling: the spelling here is read
+ * from the device's files each time, so a rename only in case changes nothing kept.
+ */
 export interface SyncState {
   /** The vault's revision the device last pulled to; null before its first sync. */
   readonly head: string | null;
   readonly files: Readonly<Record<string, Baseline>>;
+  /** A push sent whose answer is not known yet; its paths are as they were sent. */
   readonly pending: Pending | null;
-  /** Paths whose push conflicted: kept as they are here until a person resolves the conflict. */
+  /** Files whose push conflicted: kept as they are here until a person resolves the conflict. */
   readonly frozen: Readonly<Record<string, Frozen>>;
   /**
-   * Paths to compare with the vault's own tree on the next pull, whatever its changes say: those
-   * passed over for an edit here, and those just pushed (a merge may have changed them, or not
-   * changed the vault at all). Holds no blob of the vault's, so nothing in it can go stale.
+   * Files to compare with the vault's own tree on the next pull, whatever its changes say: every
+   * file a pull touches until the pull is saved, those passed over for an edit here, and those just
+   * pushed (a merge may have changed them, or not changed the vault at all). Holds no blob of the
+   * vault's, so nothing in it can go stale.
    */
   readonly recheck: readonly string[];
   /**
@@ -91,9 +104,15 @@ export interface SyncState {
    * that was refused, null for a delete: they stay here, named in every report, until they change.
    */
   readonly refused: Readonly<Record<string, string | null>>;
+  /**
+   * Writes and trashes a pull was making, recorded before each is made: one left from a run cut
+   * short is settled by what the file is now, so it is never taken for an edit or a delete here.
+   */
+  readonly applying: Readonly<Record<string, Applying>>;
 }
 
 export const emptyState: SyncState = {
+  applying: {},
   files: {},
   frozen: {},
   head: null,

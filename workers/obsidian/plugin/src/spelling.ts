@@ -1,99 +1,42 @@
 // Which file a path names. The vault compares paths as most disks do, in Unicode NFC and ignoring
-// case, so `note.md` and `Note.md` are one file to it. Here they can be two files (a clash, which
-// neither side can sync until one goes) or one file renamed only in case (bookkeeping here, never a
-// delete and an add for the vault).
-import { withKey } from "./steps.ts";
-import type { SyncState } from "./types.ts";
+// case, so `note.md` and `Note.md` are one file to it: one identity. The device keeps everything by
+// identity and reads each file's spelling from its own files when it needs one, so a file renamed
+// here only in case is the same file. Two files here with one identity (a clash) cannot sync, and
+// neither is pushed, written or put aside until one goes.
 
-/** A path as the vault compares it: Unicode NFC and lowercase. */
+/** A path's identity: as the vault compares it, Unicode NFC and lowercase. */
 export const same = (path: string) => path.normalize("NFC").toLowerCase();
 
 export interface LocalIndex {
-  /** Every file here, by its own spelling. */
-  readonly listed: ReadonlySet<string>;
-  /** The device's spelling of each identity: the one file here, else the one it last agreed on. */
-  readonly spelling: ReadonlyMap<string, string>;
-  /** Identities two or more files here share. */
-  readonly clashing: ReadonlySet<string>;
+  /** Each identity of a file here, by the one file's own spelling; clashing identities left out. */
+  readonly here: ReadonlyMap<string, string>;
+  /** Identities two or more files here share, with their spellings. */
+  readonly clashing: ReadonlyMap<string, readonly string[]>;
 }
 
-/** The files listed here, and the paths the device has baselines for, by identity. */
-export const localIndex = (
-  listed: readonly string[],
-  known: readonly string[]
-): LocalIndex => {
+/** The files listed here, by identity. */
+export const localIndex = (listed: readonly string[]): LocalIndex => {
   const byIdentity = new Map<string, string[]>();
   for (const path of listed) {
     byIdentity.set(same(path), [...(byIdentity.get(same(path)) ?? []), path]);
   }
-  const spelling = new Map(known.map((path) => [same(path), path] as const));
-  const clashing = new Set<string>();
+  const here = new Map<string, string>();
+  const clashing = new Map<string, readonly string[]>();
   for (const [identity, paths] of byIdentity) {
     const [only] = paths;
     if (paths.length === 1 && only !== undefined) {
-      spelling.set(identity, only);
+      here.set(identity, only);
     } else {
-      clashing.add(identity);
+      clashing.set(identity, paths);
     }
   }
-  return { clashing, listed: new Set(listed), spelling };
+  return { clashing, here };
 };
 
-/** The device's spelling of a path the vault names. */
-export const localPath = (index: LocalIndex, path: string) =>
-  index.spelling.get(same(path)) ?? path;
+/** The spelling of the file here with this identity, if there is one file. */
+export const spelledHere = (index: LocalIndex, identity: string) =>
+  index.here.get(identity);
 
-/** Whether a path names a file two files here share. */
-export const clashes = (index: LocalIndex, path: string) =>
-  index.clashing.has(same(path));
-
-/** The one file here a path names under another spelling, when the path itself is gone. */
-const renamedTo = (index: LocalIndex, path: string) => {
-  if (index.listed.has(path) || clashes(index, path)) {
-    return;
-  }
-  const here = index.spelling.get(same(path));
-  return here === undefined || here === path || !index.listed.has(here)
-    ? undefined
-    : here;
-};
-
-const moved = <V>(record: Readonly<Record<string, V>>, index: LocalIndex) => {
-  let out = record;
-  for (const [path, value] of Object.entries(record)) {
-    const to = renamedTo(index, path);
-    if (to !== undefined && !(to in out)) {
-      out = withKey(withKey(out, path, undefined), to, value);
-    }
-  }
-  return out;
-};
-
-/**
- * The state with each path renamed here only in case (or Unicode form) moved to its new spelling:
- * its baseline, its waiting conflict, its place on the recheck list and its refusal. The same
- * state, unchanged, when nothing was renamed.
- */
-export const followRenames = (
-  state: SyncState,
-  index: LocalIndex
-): SyncState => {
-  const keys = [
-    ...Object.keys(state.files),
-    ...Object.keys(state.frozen),
-    ...Object.keys(state.refused),
-    ...state.recheck,
-  ];
-  if (!keys.some((path) => renamedTo(index, path) !== undefined)) {
-    return state;
-  }
-  return {
-    ...state,
-    files: moved(state.files, index),
-    frozen: moved(state.frozen, index),
-    recheck: [
-      ...new Set(state.recheck.map((path) => renamedTo(index, path) ?? path)),
-    ],
-    refused: moved(state.refused, index),
-  };
-};
+/** Whether two or more files here share this identity. */
+export const clashes = (index: LocalIndex, identity: string) =>
+  index.clashing.has(identity);

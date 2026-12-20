@@ -160,8 +160,9 @@ const expected = JSON.stringify({
     { content: "\uFEFFa note\n", path: "Note.md" },
     { content: "AAEC/w==", encoding: "base64", path: "photo.png" },
   ],
+  // Kept by identity, as the vault compares names; sent by the device's own spelling.
   files: {
-    "Note.md": { at: "1".repeat(40), blob: gitBlob(note) },
+    "note.md": { at: "1".repeat(40), blob: gitBlob(note) },
     "photo.png": {
       at: "1".repeat(40),
       blob: gitBlob(Uint8Array.from([0, 1, 2, 255])),
