@@ -48,13 +48,28 @@ export const segmentTrack = (
   source,
   kind,
   precision: "segment",
-  cues: segments.map(({ start, end, text }) => ({
-    text,
-    range: {
-      start_ms: source.origin_ms + Math.round(start * 1000),
-      end_ms: source.origin_ms + Math.round(end * 1000),
-    },
-  })),
+  cues: segments.flatMap(({ start, end, text }) => {
+    const from = Math.round(start * 1000);
+    const to = Math.round(end * 1000);
+    // A superseded caption or a missing end can leave no playable interval.
+    if (
+      start >= 0 &&
+      end >= start &&
+      Number.isSafeInteger(from) &&
+      from === to
+    ) {
+      return [];
+    }
+    return [
+      {
+        text,
+        range: {
+          start_ms: source.origin_ms + from,
+          end_ms: source.origin_ms + to,
+        },
+      },
+    ];
+  }),
 });
 
 /** Check timed text against the exact bytes even when the container cannot be cut here. */
