@@ -28,7 +28,7 @@ export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
 
 /** The person's words for a key kept there that connect may not read, with what has to happen. */
 export const KEPT_UNREADABLE =
-  "A key for this is already kept on this server, and this page can't replace it. Ask whoever runs this server to remove it first.";
+  "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then paste the key here.";
 
 /** What a row says when the store could not say what is kept where its copy goes. */
 export const KEPT_UNKNOWN =
@@ -215,7 +215,7 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
   // Its entry refused, or the file unread: nothing else of it can be vouched for.
   if (declared.held === true) {
     return [
-      `${name} can't be kept current right now, and there's nothing to do for it on this page: whoever runs this server needs to look at how it is set up.`,
+      `${name} can't be kept current right now, and there's nothing to do for it on this page: how it is set up on the server needs a look.`,
     ];
   }
   // A key kept there that no paste here replaces: one line, whatever the worker's state.

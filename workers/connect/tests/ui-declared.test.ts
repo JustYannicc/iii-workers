@@ -504,7 +504,7 @@ test("a held declared row offers nothing to do: no next step, no key to paste, n
       replaceKey: false,
     });
     assert.deepEqual(declaredLines(fresh), [
-      "Notes can't be kept current right now, and there's nothing to do for it on this page: whoever runs this server needs to look at how it is set up.",
+      "Notes can't be kept current right now, and there's nothing to do for it on this page: how it is set up on the server needs a look.",
     ]);
   }
 });

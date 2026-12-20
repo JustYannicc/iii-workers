@@ -120,7 +120,7 @@ const PLAIN = new Map<string, string>([
   ["declared.kept-elsewhere", "A key for this is already kept on this server."],
   [
     "declared.kept-unreadable",
-    "A key for this is already kept on this server, and this page can't replace it. Ask whoever runs this server to remove it first.",
+    "A key for this is already kept on this server, and this page can't replace it. Remove it on the server first, then paste the key here.",
   ],
   ["declared.not-kept", "The key could not be kept. Try again in a moment."],
   [
@@ -467,7 +467,7 @@ const NOT_READY = new Map<typeof WebNotReady.Type, string>([
   ],
   [
     "unknown_site",
-    "Signing in to this site isn't set up on this server yet. Ask whoever runs this server to set it up.",
+    "Signing in to this site isn't set up on this server yet. It's set up on the server itself, not here.",
   ],
 ]);
 
@@ -489,7 +489,7 @@ const ROUTE_NOT_UP: Record<
   down: (name, node) =>
     `${name} goes out through ${node}, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.`,
   elsewhere: (name) =>
-    `${name} is set to sign in from another device, which iii can't do yet. Ask whoever runs this server to change where it signs in from.`,
+    `${name} is set to sign in from another device, which iii can't do yet. Change where it signs in from in the server's settings.`,
   exit_offline: (_name, node) =>
     `${node.charAt(0).toUpperCase()}${node.slice(1)} is offline. This comes back when it does.`,
   no_tailscale: (name, node) =>

@@ -4,7 +4,7 @@ import { dayOf } from "./declared.ts";
 
 /** What the card says once an agent is added: its key stays on this server for now. */
 export const agentAdded = (label: string): string =>
-  `${label} is added. Its key is kept on this server, and this page can't hand it over yet. Ask whoever runs this server to give it to the agent.`;
+  `${label} is added. Its key is kept on this server, and this page can't hand it over yet: it's given to the agent from the server itself.`;
 
 /** What the card says once Revoke went through, or found the agent already gone. */
 export const agentRevoked = (label: string, revoked: boolean): string =>
