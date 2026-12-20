@@ -72,6 +72,7 @@ export { NoSuchView, viewFiles, viewReader, ViewResource } from "./view.ts";
 export { consolePage, uiContent, UiAssetMissing } from "./console-page.ts";
 export { configChangeId, connectionsId, uiContentId } from "./ids.ts";
 export {
+  ConnectionDeclaration,
   Connections,
   Need,
   connectionsContract,

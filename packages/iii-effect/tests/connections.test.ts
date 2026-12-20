@@ -2,7 +2,7 @@
 // read-only, for the Connections overview; one that is not a declaration stops the worker.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer } from "effect";
+import { ConfigProvider, Effect, Exit, Layer } from "effect";
 import { test } from "vitest";
 
 import type { ConnectionsGiven } from "../src/connections.ts";
@@ -68,3 +68,35 @@ test("the function is read-only and internal, so listings and agents' permission
   assert.equal(readOnly, true);
   assert.equal(internal, true);
 });
+
+test.each([
+  ["", "test"],
+  ["custom-example", "custom-example"],
+])(
+  "settings use the worker's entry when III_CONFIG_NAME is '%s'",
+  async (configured, expected) => {
+    const definition = {
+      name: "Example",
+      needs: [],
+      settings: { field: "region" },
+    };
+    const answer = await Effect.runPromise(
+      call(connectionsContract("test"), {}).pipe(
+        Effect.provide(
+          servedConnections(definition).pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({ env: { III_CONFIG_NAME: configured } })
+              )
+            ),
+            Layer.provideMerge(testLayer({ name: "test" }))
+          )
+        )
+      )
+    );
+    assert.deepEqual(answer, {
+      ...definition,
+      settings: { configuration_id: expected, field: "region" },
+    });
+  }
+);

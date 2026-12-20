@@ -3,7 +3,7 @@
 // Schemas derived from these, and a service worker imports this file to call `connect::request`.
 import { constUndefined } from "effect/Function";
 import * as Schema from "effect/Schema";
-import { defineFunction, Need } from "iii-effect/contract";
+import { ConnectionDeclaration, defineFunction } from "iii-effect/contract";
 
 import { KeptSchema } from "./answer-kept.ts";
 import { SaidReason, SaidSpec } from "./said-spec.ts";
@@ -1448,7 +1448,22 @@ export const listConnections = defineFunction({
   output: Schema.Struct({
     workers: Schema.Array(
       Schema.Struct({
-        needs: Schema.Array(Need),
+        ...ConnectionDeclaration.fields,
+        status: Schema.optionalKey(
+          Schema.Struct({
+            state: Schema.Literals([
+              "working",
+              "needs_attention",
+              "cant_check",
+            ]),
+            said: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "A brief explanation in Connect's words, never a service message.",
+              })
+            ),
+          })
+        ),
         worker: Schema.String.annotate({ description: "The worker's name." }),
       })
     ),
