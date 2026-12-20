@@ -11,7 +11,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import uuid
 
@@ -207,17 +206,56 @@ def prepare(state, outbound, private):
     return owner
 
 
-def stop(process, seconds):
+# Leave a second of the engine's 120-second stop timeout for supervisor exit.
+SHUTDOWN_SECONDS = 119
+COMPOSE_SECONDS = 8
+
+
+class Shutdown:
+    def __init__(self):
+        self.deadline = None
+
+    def begin(self, *_):
+        # The first signal or cleanup, whichever comes first, starts the clock.
+        if self.deadline is None:
+            self.deadline = time.monotonic() + SHUTDOWN_SECONDS
+        return self.deadline
+
+    def is_set(self):
+        return self.deadline is not None
+
+    def wait(self, seconds):
+        # Keep the signal handler lock-free even if it interrupts this wait.
+        until = time.monotonic() + seconds
+        while not self.is_set():
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(0.1, remaining))
+
+
+def force_stop(process, deadline):
+    process.kill()
+    try:
+        process.wait(timeout=max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        # A forced stop is a failure even if we manage to reap the child.
+        pass
+
+
+def stop(process, seconds, deadline):
     status = process.poll()
     if status is not None:
         return status == 0
-    process.terminate()
     try:
-        return process.wait(timeout=seconds) == 0
+        process.terminate()
+        return process.wait(timeout=min(seconds, max(0, deadline - time.monotonic()))) == 0
     except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+        force_stop(process, deadline)
         return False
+    except OSError:
+        force_stop(process, deadline)
+        raise
 
 
 def vault_workers_registered(backend, project):
@@ -334,26 +372,30 @@ def supervise(service, state, outbound, project, gateway, stopping, private):
     # Child stdout/stderr may contain diagnostics. Only numeric health records
     # go to the container log driver.
     quiet = subprocess.DEVNULL
-    with subprocess.Popen(
+    # Popen's context manager would wait without a timeout on exit.
+    engine = subprocess.Popen(
         ["iii", "--no-update-check", "compose", "--up", "--frozen"],
         cwd=project, env=compose_env(os.environ), stdin=quiet, stdout=quiet, stderr=quiet,
-    ) as engine:
+    )
+    try:
+        if not await_dependencies(engine, stopping, Path(os.environ["POOL_PROXY_SOCKET"]), project):
+            return 1
+        relay = subprocess.Popen(
+            gateway, env=gateway_env(os.environ, state), stdin=quiet, stdout=quiet, stderr=quiet,
+        )
         try:
-            if not await_dependencies(engine, stopping, Path(os.environ["POOL_PROXY_SOCKET"]), project):
-                return 1
-            with subprocess.Popen(gateway, env=gateway_env(os.environ, state), stdin=quiet, stdout=quiet, stderr=quiet) as relay:
-                try:
-                    while not stopping.is_set():
-                        if engine.poll() is not None or relay.poll() is not None:
-                            return 1
-                        report_health(service, state, availability, stopping)
-                        stopping.wait(10)
-                finally:
-                    # Stop the gateway while its Compose dependencies are still available.
-                    gateway_clean = stop(relay, 96)
+            while not stopping.is_set():
+                if engine.poll() is not None or relay.poll() is not None:
+                    return 1
+                report_health(service, state, availability, stopping)
+                stopping.wait(10)
         finally:
-            compose_clean = stop(engine, 8)
-    return 0 if gateway_clean and compose_clean else 1
+            # Drain first, reserving time to stop the Compose dependencies.
+            gateway_clean = stop(relay, 96, stopping.begin() - COMPOSE_SECONDS)
+    finally:
+        deadline = stopping.begin()
+        compose_clean = stop(engine, COMPOSE_SECONDS, deadline)
+    return 0 if gateway_clean and compose_clean and time.monotonic() < deadline else 1
 
 
 def require_restored_vault(vault, key):
@@ -375,9 +417,9 @@ def main():
     if sys.argv[1:]:
         return 2
     require_restored_vault(Path("/run/pool/vault"), Path("/private/secrets.key"))
-    stopping = threading.Event()
+    stopping = Shutdown()
     for event in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(event, lambda *_: stopping.set())
+        signal.signal(event, stopping.begin)
     return supervise(
         os.environ["POOL_NAME"], Path("/run/pool/state"), Path("/run/pool/out"),
         Path("/opt/pool/project"), ["/opt/pool/gateway"], stopping, Path("/private"),
