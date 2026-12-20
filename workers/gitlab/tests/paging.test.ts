@@ -6,7 +6,7 @@ import { UnexpectedAnswer } from "connect/service";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { listMrs } from "../src/contracts.ts";
+import { apiGet, listMrs } from "../src/contracts.ts";
 import { gitlab, mergeRequest, ok } from "./fixtures.ts";
 
 const URL_BASE = "https://gitlab.example.com/api/v4/merge_requests";
@@ -135,4 +135,60 @@ test("a full page at the last representable number cannot signal completion", as
   assert.ok(
     result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
   );
+});
+
+test.each([
+  { headers: { "X-Next-Page": "2", "X-Per-Page": "1" }, next: 2 },
+  { headers: { "X-Next-Page": "7" }, next: 7 },
+  { headers: { "X-Per-Page": "1" }, next: 2 },
+  { headers: { "X-Per-Page": "1", "X-Next-Page": "" }, next: 2 },
+  { headers: { "X-Per-Page": "2", "X-Next-Page": "" }, next: null },
+  {
+    headers: { Link: "</items?page=4>; rel=next", "X-Next-Page": "2" },
+    next: 4,
+  },
+  {
+    headers: { Link: "</items?page=1>; rel=first", "X-Next-Page": "5" },
+    next: 5,
+  },
+])(
+  "a request for two items respects the server's paging headers %j",
+  async ({ headers, next }) => {
+    const { run, sent } = gitlab({ ...ok([mergeRequest]), headers });
+    const result = await run(call(listMrs, { per_page: 2 }));
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.next_page, next);
+    assert.equal(sent[0]?.query?.per_page, "2");
+  }
+);
+
+test.each([
+  { "X-Next-Page": "1" },
+  { "X-Next-Page": "2, 3" },
+  { "X-Next-Page": "9007199254740992" },
+  { "X-Per-Page": "0" },
+  { "X-Per-Page": "invalid" },
+  { Link: "</items?cursor=abc>; rel=next", "X-Next-Page": "2" },
+])("unusable paging metadata fails the page %j", async (headers) => {
+  const { run } = gitlab({ ...ok([mergeRequest]), headers });
+  const result = await run(call(listMrs, { per_page: 2 }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
+  );
+});
+
+test("the raw API keeps its existing response headers", async () => {
+  const { run } = gitlab({
+    ...ok([]),
+    headers: {
+      Link: "</items?page=2>; rel=next",
+      "X-Next-Page": "2",
+      "X-Per-Page": "1",
+    },
+  });
+  const result = await run(call(apiGet, { path: "/api/v4/issues" }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.headers, {
+    link: "</items?page=2>; rel=next",
+  });
 });

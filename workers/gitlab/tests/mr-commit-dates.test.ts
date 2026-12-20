@@ -20,6 +20,7 @@ test("MR commits keep their commit date and fall back to GitLab's created_at", a
   const { run } = gitlab(
     ok([
       { ...commit, committed_date: date, created_at: earlier },
+      { ...commit, committed_date: date, created_at: 42 },
       { ...commit, created_at: earlier },
       { ...commit, committed_date: null, created_at: earlier },
       { ...commit, committed_date: "  ", created_at: earlier },
@@ -29,7 +30,7 @@ test("MR commits keep their commit date and fall back to GitLab's created_at", a
   assert.ok(result._tag === "Success");
   assert.deepEqual(
     result.success.commits,
-    [date, earlier, earlier, earlier].map((committed_date) => ({
+    [date, date, earlier, earlier, earlier].map((committed_date) => ({
       ...commit,
       committed_date,
     }))
@@ -40,6 +41,7 @@ test.each([
   {},
   { committed_date: "  ", created_at: "" },
   { committed_date: null, created_at: null },
+  { committed_date: null, created_at: 42 },
 ])(
   "one undated MR commit fails the page even when its author date is known (%j)",
   async (dates) => {

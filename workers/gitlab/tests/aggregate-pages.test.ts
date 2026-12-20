@@ -28,7 +28,11 @@ describe.each(["jobs", "diffs"])("reading all %s", (kind) => {
   const jobs = kind === "jobs";
   const suffix = jobs ? "/jobs" : "/diff";
   const read = async (
-    answer: (page: number) => { count: number; link?: string }
+    answer: (page: number) => {
+      count: number;
+      link?: string;
+      headers?: Record<string, string>;
+    }
   ) => {
     const pages: number[] = [];
     const { run } = gitlab(({ path, query }) => {
@@ -37,9 +41,12 @@ describe.each(["jobs", "diffs"])("reading all %s", (kind) => {
       }
       const page = Number(query?.page);
       pages.push(page);
-      const { count, link } = answer(page);
+      const { count, link, headers } = answer(page);
       const rows = Array.from({ length: count }, () => (jobs ? job : diff));
-      return link === undefined ? ok(rows) : { ...ok(rows), headers: { link } };
+      return {
+        ...ok(rows),
+        headers: link === undefined ? (headers ?? {}) : { link },
+      };
     });
     const result = await run(
       jobs
@@ -58,6 +65,18 @@ describe.each(["jobs", "diffs"])("reading all %s", (kind) => {
     );
     return { pages, result };
   };
+
+  test("a server with a smaller page size can send a next page and then omit it", async () => {
+    const { pages, result } = await read((page) => {
+      if (page === 1) {
+        return { count: 1, headers: { "X-Next-Page": "4", "X-Per-Page": "1" } };
+      }
+      return { count: page === 4 ? 1 : 0, headers: { "X-Per-Page": "1" } };
+    });
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success, { count: 2, more: false });
+    assert.deepEqual(pages, [1, 4, 5]);
+  });
 
   test("a full page without a link can have another item", async () => {
     const { pages, result } = await read((page) => ({

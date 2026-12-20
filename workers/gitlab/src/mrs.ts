@@ -104,7 +104,7 @@ export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
           at,
           Schema.Struct({
             ...MergeRequest.fields,
-            changes_count: maybe(Schema.String),
+            changes_count: maybe(Schema.Union([Schema.String, Schema.Finite])),
             head_pipeline: maybe(PipelineSummary),
           })
         ),
@@ -123,7 +123,7 @@ export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
     };
     return changes_count === null || changes_count === undefined
       ? result
-      : { ...result, changes_count };
+      : { ...result, changes_count: String(changes_count) };
   })
 );
 
@@ -143,10 +143,12 @@ export const diffMrLive = implement(
     })
 );
 
+const isDateText = Schema.is(Schema.String);
 const commitFromGitLab = Schema.Struct({
   ...Commit.fields,
   committed_date: maybe(Schema.String),
-  created_at: maybe(Schema.String),
+  // Only validate the fallback when the commit date is missing.
+  created_at: Schema.optionalKey(Schema.Unknown),
 });
 
 export const listMrCommitsLive = implement(
@@ -164,7 +166,10 @@ export const listMrCommitsLive = implement(
       const commits = [];
       for (const { committed_date, created_at, ...commit } of found.items) {
         const primary = committed_date?.trim() ?? "";
-        const date = primary === "" ? (created_at?.trim() ?? "") : primary;
+        const date =
+          primary === "" && isDateText(created_at)
+            ? created_at.trim()
+            : primary;
         if (date === "") {
           return yield* new UnexpectedAnswer({
             reason:

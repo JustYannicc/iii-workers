@@ -78,6 +78,13 @@ const parameters = (text: string, at: number) => {
 };
 
 const PAGE = /^[1-9]\d*$/u;
+const pageNumber = (text: string | undefined) => {
+  const number = Number(text);
+  return text !== undefined && PAGE.test(text) && Number.isSafeInteger(number)
+    ? number
+    : undefined;
+};
+
 const INVALID_TARGET = /[\s<>"\\]|%(?![\da-f]{2})/iu;
 // check-public: allow-next-line a placeholder base for relative links, never fetched
 const BASE = "https://gitlab.example.com";
@@ -103,7 +110,7 @@ const entryAt = (text: string, at: number) => {
  * Validate every nonempty entry, even after finding next. Null means no next link.
  * Undefined means the header is malformed or the next page is ambiguous.
  */
-export const nextPageIn = (
+const nextPageIn = (
   link: string | undefined,
   asked: number
 ): number | null | undefined => {
@@ -124,14 +131,11 @@ export const nextPageIn = (
     }
     if (entry.rels.includes("next")) {
       const pages = new URL(entry.target, BASE).searchParams.getAll("page");
-      const [page] = pages;
-      const number = Number(page);
+      const number = pageNumber(pages[0]);
       if (
         next !== null ||
         pages.length !== 1 ||
-        page === undefined ||
-        !PAGE.test(page) ||
-        !Number.isSafeInteger(number) ||
+        number === undefined ||
         number <= asked
       ) {
         return undefined;
@@ -141,4 +145,31 @@ export const nextPageIn = (
     at = entry.end;
   }
   return next;
+};
+
+/** A next link wins. Without it GitLab can still name a page or report a smaller page size. */
+export const pageAfter = (
+  headers: Readonly<Record<string, string>>,
+  query: { readonly page?: number | undefined; readonly per_page: number },
+  count: number
+): number | null | undefined => {
+  const asked = query.page ?? 1;
+  const linked = nextPageIn(headers.link, asked);
+  if (linked !== null) {
+    return linked;
+  }
+  const named = headers["x-next-page"];
+  if (named !== undefined && named !== "") {
+    const next = pageNumber(named);
+    return next !== undefined && next > asked ? next : undefined;
+  }
+  const applied = headers["x-per-page"];
+  const size = applied === undefined ? query.per_page : pageNumber(applied);
+  if (size === undefined) {
+    return undefined;
+  }
+  if (count < Math.min(size, query.per_page)) {
+    return null;
+  }
+  return asked < Number.MAX_SAFE_INTEGER ? asked + 1 : undefined;
 };
