@@ -79,10 +79,10 @@ Vercel puts environment variable values in a project's `env` and in the env list
 
 | Failure | Means | What helps |
 | --- | --- | --- |
-| `AccountNotFound` | No Vercel token is linked, or none has that name | A person links one |
-| `SignInRequired` | Vercel refused the token at the last check, or it is gone from the secret store | A person puts a working token in its place in the store; the account reconnects by itself |
+| `AccountNotFound` | The requested account is missing or there is no default | Check `available` for the intended `account`. Add a missing account under **Connections** → **Vercel** |
+| `SignInRequired` | Connect needs a working token for this account | In **Connections**, choose **Reconnect** on that Vercel account's row and enter a working token |
 | `ServiceUnavailable` | Vercel or connect could not be reached | Try again later |
-| `ServiceRefused` | Vercel answered with an error. A 403 naming a scope means the thing belongs to another team: pass `team`. A 403 on every call means the token was revoked or expired, and the next check marks the account | Read its `reason` |
+| `ServiceRefused` | Connect reports the HTTP `status` and its own `reason`. It omits Vercel's message | For a 403, check the intended `team` and the account's access. A 403 alone identifies neither the owning team nor an expired token |
 | `UnexpectedAnswer` | Vercel answered with something this worker cannot read | Report it; Vercel may have changed a field |
 
 ## Permissions
