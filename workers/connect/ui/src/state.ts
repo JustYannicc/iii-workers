@@ -183,29 +183,61 @@ export const installed = consoleRuntime.atom((get) => {
   );
 });
 
-// The listing reads the cached status. Ask the keeper for a fresh check first,
-// then read the listing again for the app's own message and settings.
+type VaultState = NonNullable<Installation["status"]>["state"];
+
+/**
+ * The state 1Password's last fresh check answered. The listing reads a cached status
+ * that can disagree for minutes, so a fresh answer wins until the next Check now.
+ */
+export const freshVaultState = Atom.make<VaultState | undefined>(undefined);
+
+// Ask the keeper for a fresh check first, keep what it said, then read the listing
+// again for the app's own message and settings.
 export const checkInstalledVault = consoleRuntime.fn<undefined>()(() =>
   Effect.gen(function* freshVault() {
     const registry = yield* AtomRegistry;
     const result = yield* call(keeperStatus, CHECK_NOW, READ).pipe(
       Effect.option
     );
+    const answer = Option.getOrUndefined(result);
+    const state =
+      answer?.keeper === "onepassword" && answer.state !== "not_in_use"
+        ? answer.state
+        : undefined;
+    registry.set(freshVaultState, state);
     registry.refresh(installed);
     return (
-      Option.isSome(result) &&
-      (result.value.keeper === "onepassword" ||
-        result.value.keeper === "server")
+      answer !== undefined &&
+      (answer.keeper === "onepassword" || answer.keeper === "server")
     );
   })
 );
 
+// A fresh answer that disagrees with the cached listing replaces its state; the
+// listing's sentence describes the cached state, so it goes with it.
+const withFresh = (
+  apps: readonly Installation[],
+  fresh: VaultState | undefined
+): readonly Installation[] =>
+  fresh === undefined
+    ? apps
+    : apps.map((app) =>
+        app.worker === "onepassword" &&
+        app.status !== undefined &&
+        app.status.state !== fresh
+          ? { ...app, status: { state: fresh } }
+          : app
+      );
+
 // An app that reports its own availability needs no separate vault probe on load.
 export const installations = Atom.make((get) => {
   const read = get(installed);
-  const apps: readonly Installation[] = Option.getOrElse(
-    AsyncResult.value(read),
-    () => []
+  const apps = withFresh(
+    Option.getOrElse(
+      AsyncResult.value(read),
+      (): readonly Installation[] => []
+    ),
+    get(freshVaultState)
   );
   const fallback =
     reportsVault(apps) || AsyncResult.isInitial(read)

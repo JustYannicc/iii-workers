@@ -13,12 +13,15 @@ export const readable = (text: string | undefined): string | undefined => {
 
 export const identityName = (account: Account) => {
   const { identity, identity_unknown } = account;
+  // Only connect's own placeholder shapes: its marker, a key's opaque id, the
+  // `<service>:<label>` id a web account is given, and a name copied from the label.
+  // A vendor may use one value as id and name (Home Assistant's location name), so
+  // that alone says nothing.
   if (
     identity_unknown ||
-    identity.id === `${account.service}:${account.account}` ||
-    identity.name === account.account ||
     identity.id.startsWith("key:") ||
-    (identity.id === identity.name && !identity.name.includes("@"))
+    identity.id === `${account.service}:${account.account}` ||
+    identity.name === account.account
   ) {
     return;
   }

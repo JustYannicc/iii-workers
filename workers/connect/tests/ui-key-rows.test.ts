@@ -252,7 +252,10 @@ test("key identities from current and older pastes never show the member, provis
         identity: { id: "u7", name: "new-1234abcd" },
       },
       { ...legacy, identity: { id: "u7", name: "0123456789abcdef" } },
-      { ...legacy, identity: { id: "opaque-id", name: "opaque-id" } },
+      {
+        ...legacy,
+        identity: { id: "0123456789abcdef", name: "0123456789abcdef" },
+      },
     ]) {
       const [suite] = suitesOf([member, ...others], [entry]);
       assert.ok(suite);
