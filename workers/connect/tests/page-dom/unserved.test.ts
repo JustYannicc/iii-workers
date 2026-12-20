@@ -13,7 +13,12 @@ import { UnservedList } from "../../ui/src/unserved.tsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const notes = { id: "notes", name: "Notes" };
+const notes = {
+  id: "notes",
+  name: "Notes",
+  suite: "notes",
+  suite_name: "Notes",
+};
 
 type RemovalFailure =
   | Pick<ServiceKept, "_tag" | "said" | "reason">

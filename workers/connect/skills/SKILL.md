@@ -15,7 +15,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 ## When to Use
 
 - A function of a service worker failed with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` from the failure.
-- When a person asks to connect a service or add an account, give them its `sign_in_url` from `connect::services::list`. For `unserved: true`, explain that the service is unavailable until its worker runs again.
+- When a person asks to connect a service or add an account, give them the `sign_in_url` from its entry in the `services` array of `connect::services::list`. Entries in `unserved` have no sign-in link. Explain that the service is unavailable until its worker runs again.
 - You need to know which accounts exist before choosing an `account` argument: `connect::accounts::list`. Leave `account` out to use the service's default; with several accounts and no default the failure lists the names.
 - You want to tell a person what is waiting for them: `connect::accounts::list` with `needs_person: true`.
 - You are writing a worker for a new service and need its requests signed: register the service once and send requests through `connect::request`.
@@ -32,7 +32,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 ## Functions
 
 - `auth::get_token` — not for agents (denied to them): iii's credential slot, which stock workers such as `email` ask for a sign-in; it answers only a worker a person allowed an account to on the Accounts page, and `null` to anyone else.
-- `connect::services::list` — services with sign-in links, plus stored descriptions marked `unserved: true` without links.
+- `connect::services::list` — the `services` array with sign-in links and an optional `unserved` array of stored descriptions.
 - `connect::accounts::list` — the connected accounts with their state; `needs_person: true` returns only those waiting for someone.
 - `connect::accounts::get` — which account a call for a service would use, the one named or the default, with its labels, state and `account_id` (kept through renames). For a worker that has to know before it acts.
 - `connect::accounts::sign-in` — not for agents (denied to them): the link a person opens to connect an account, for service workers and the Accounts page.

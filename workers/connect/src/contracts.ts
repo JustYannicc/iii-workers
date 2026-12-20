@@ -1426,23 +1426,15 @@ export const listConnections = defineFunction({
 
 export const listServices = defineFunction({
   description:
-    "Lists services with their sign-in links and accounts. Stored services no worker offers are marked unserved and have only their id, name and suite.",
+    "Lists services with their sign-in links and accounts. Stored descriptions no running worker offers appear separately in unserved.",
   id: "connect::services::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
     services: Schema.Array(
       Schema.Struct({
-        accounts: Schema.optionalKey(
-          Schema.Array(AccountLabel).annotate({
-            description: "The accounts this service is turned on for.",
-          })
-        ),
-        unserved: Schema.optionalKey(
-          Schema.Literal(true).annotate({
-            description:
-              "No running worker offers this stored service. Only its id, name, suite and suite_name accompany this flag.",
-          })
-        ),
+        accounts: Schema.Array(AccountLabel).annotate({
+          description: "The accounts this service is turned on for.",
+        }),
         connecting: Schema.optionalKey(
           Connecting.annotate({
             description:
@@ -1481,7 +1473,7 @@ export const listServices = defineFunction({
               "The worker that registered it: a suite's row takes its forms and links from its own worker's services.",
           })
         ),
-        sign_in_url: Schema.optionalKey(Schema.String),
+        sign_in_url: Schema.String,
         sign_in_with: Schema.optionalKey(
           Schema.String.annotate({
             description:
@@ -1606,12 +1598,23 @@ export const listServices = defineFunction({
           description:
             "What people call that sign-in, such as Google. The service's own name when it shares none.",
         }),
-        takes: Schema.optionalKey(
-          Schema.Literals(["sign_in", "key", "mcp", "web"]).annotate({
-            description:
-              "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one. mcp: an MCP server iii's mcp-client signs in to; the link starts that sign-in. web: the site's own pages, signed in by web-sessions; the link starts that sign-in in iii's Browser app.",
-          })
-        ),
+        takes: Schema.Literals(["sign_in", "key", "mcp", "web"]).annotate({
+          description:
+            "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one. mcp: an MCP server iii's mcp-client signs in to; the link starts that sign-in. web: the site's own pages, signed in by web-sessions; the link starts that sign-in in iii's Browser app.",
+        }),
+      })
+    ),
+    unserved: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          id: ServiceId,
+          name: Schema.String,
+          suite: ServiceId,
+          suite_name: Schema.String,
+        })
+      ).annotate({
+        description:
+          "Stored descriptions no running worker offers. These have no sign-in link and can be removed on the Connections page.",
       })
     ),
     warning: Schema.optionalKey(
