@@ -84,7 +84,7 @@ func TestReadiness(t *testing.T) {
 	}
 	s.MaxStreams--
 	a := f.slots["one"]
-	if _, err := a.swap(ctx, "empty", credential{Access: "expired", Refresh: "grant", Expires: time.Now().Add(-time.Hour)}, refresh); err != nil {
+	if _, err := a.swap(ctx, "empty", credential{Access: "expired", Refresh: "grant", Expires: time.Now().Add(-time.Hour)}, refreshCommit); err != nil {
 		t.Fatal(err)
 	}
 	res := request("/vault-ready", f.key)

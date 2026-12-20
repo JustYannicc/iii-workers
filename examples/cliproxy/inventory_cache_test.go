@@ -35,7 +35,7 @@ func quotaSlot(t *testing.T, provider string, usage http.HandlerFunc) (*lab, *sl
 	a := &slot{vault: v, transport: inMemory(usage), account: account{
 		Provider: provider, Account: "one", Bucket: "one", Models: []model{{Model: "test"}},
 	}}
-	if _, err := a.swap(t.Context(), "empty", credential{Access: "test", Refresh: "test", Subject: "test", Expires: time.Now().Add(time.Hour)}, signIn); err != nil {
+	if _, err := a.swap(t.Context(), "empty", credential{Access: "test", Refresh: "test", Subject: "test", Expires: time.Now().Add(time.Hour), Issued: time.Now()}, signIn); err != nil {
 		t.Fatal(err)
 	}
 	return &lab{pool: &pool{key: key, slots: map[string]*slot{"one": a}}, store: s}, a
@@ -137,7 +137,7 @@ func TestQuotaCacheInvalidation(t *testing.T) {
 				check(3)
 				// Another writer changes the credential without clearing this slot's cache.
 				other := &slot{account: a.account, vault: a.vault}
-				next := credential{Access: "replacement", Refresh: "test", Subject: "test", Expires: time.Now().Add(time.Hour)}
+				next := credential{Access: "replacement", Refresh: "test", Subject: "test", Expires: time.Now().Add(time.Hour), Issued: time.Now()}
 				if _, err := other.swap(t.Context(), a.reading.version, next, signIn); err != nil {
 					t.Fatal(err)
 				}

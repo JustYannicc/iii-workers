@@ -7,7 +7,7 @@ import (
 
 // Serialize access to a slot's reading and credentials. An ordinary reader
 // waits for another reader, but must not wait behind a credential change.
-// The reader that discovers an expired grant wakes its waiters before CAS.
+// The reader that finds a grant due for refresh wakes its waiters before CAS.
 type activity struct {
 	mu       sync.Mutex
 	done     chan struct{}
@@ -44,6 +44,14 @@ func (g *activity) rotating() {
 	g.changing = true
 	close(g.done)
 	g.done = make(chan struct{})
+}
+
+// The change did not happen: later readers wait for this one instead of
+// being refused.
+func (g *activity) unchanged() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.changing = false
 }
 
 func (g *activity) leave() {

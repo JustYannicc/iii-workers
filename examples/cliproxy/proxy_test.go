@@ -57,7 +57,13 @@ type store struct {
 	failAt     int
 	writes     int
 	operations []string
+	steps      []string
 	wantProbe  string
+	// Answer writes as a drain the gateway gave up on, with this body; only
+	// writes of drainStep when it is set.
+	drain, drainStep string
+	// When set, a claim waits for it to close before it is answered.
+	hold chan struct{}
 }
 
 func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -88,6 +94,30 @@ func (s *store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.writes++
 	s.operations = append(s.operations, r.Header.Get("X-Pool-Operation"))
+	s.steps = append(s.steps, r.Header.Get("X-Pool-Step"))
+	if hold := s.hold; hold != nil && r.Header.Get("X-Pool-Step") == "claim" {
+		s.mu.Unlock()
+		// As the gateway does, a drain whose client has gone writes nothing.
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			s.mu.Lock()
+			return
+		}
+		s.mu.Lock()
+		if r.Context().Err() != nil {
+			return
+		}
+		if old != s.data[account] && !(old == "empty" && s.data[account] == "") {
+			w.WriteHeader(409)
+			return
+		}
+	}
+	if s.drain != "" && (s.drainStep == "" || s.drainStep == r.Header.Get("X-Pool-Step")) {
+		w.WriteHeader(409)
+		io.WriteString(w, s.drain)
+		return
+	}
 	if old != in["expected"] || s.writes == s.failAt {
 		w.WriteHeader(409)
 		return
@@ -359,7 +389,7 @@ func TestRefresh(t *testing.T) {
 					t.Fatal(e)
 				}
 				c.Expires = time.Now()
-				if _, e = a.swap(t.Context(), raw, c, refresh); e != nil {
+				if _, e = a.swap(t.Context(), raw, c, refreshCommit); e != nil {
 					t.Fatal(e)
 				}
 			}
