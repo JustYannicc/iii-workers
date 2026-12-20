@@ -6,13 +6,21 @@ import { defineSession, EvlogLogger, implement } from "iii-effect";
 
 import { present } from "./fields.ts";
 import { turn } from "./turn-contract.ts";
-import type { TurnFacts } from "./turn-contract.ts";
+import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 
 // A warm-up gets its own wide event so observers counting gateway::turn never count it.
 export const recordPreparation = (facts: TurnFacts) =>
   Effect.void.pipe(
     withLogger("gateway.preparation", {
       fields: { gateway: { preparation: facts } },
+    })
+  );
+
+// Socket errors without a response have no turn or conversation usage.
+export const recordSocketError = (facts: SocketErrorFacts) =>
+  Effect.void.pipe(
+    withLogger("gateway.socket-error", {
+      fields: { gateway: { socketError: facts } },
     })
   );
 
@@ -56,13 +64,13 @@ export const turnLive = implement(turn, (facts) =>
     if (facts.usageEstimated) {
       yield* annotateEstimate(facts);
     }
-    // A conversation is its model turns and its failures. Listing models and the token counts the
-    // proxy does not offer (404) keep their own event and do not count.
+    // A response counts even without a model. A successful raw upgrade
+    // or model listing keeps its event without adding time to a conversation.
     const status = facts.status ?? 0;
     const failed =
       facts.outcome !== "completed" || status === 429 || status >= 500;
     if (
-      !facts.websocket &&
+      facts.responseKey === undefined &&
       facts.model === undefined &&
       !failed &&
       !facts.usageEstimated

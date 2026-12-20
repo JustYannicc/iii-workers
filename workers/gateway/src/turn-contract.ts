@@ -34,7 +34,6 @@ export const Turn = Schema.Struct({
     "interrupted",
     "upstream-failed",
     "timed-out",
-    "unknown",
   ]),
   priority: Schema.optionalKey(
     Schema.Literals(["high", "normal", "low"]).annotate({
@@ -49,6 +48,18 @@ export const Turn = Schema.Struct({
     Schema.String.annotate({
       description:
         "The proxy's X-Cpa-Trace-Id, to find its own record of the request",
+    })
+  ),
+  requestAttribution: Schema.optionalKey(
+    Schema.Literals(["prewarm", "client-event", "unknown"]).annotate({
+      description:
+        "How the proxy response was linked to a request. Unknown responses still count as turns.",
+    })
+  ),
+  responseKey: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/u)).annotate({
+      description:
+        "The first 32 hex digits of the SHA-256 of the upstream response ID.",
     })
   ),
   status: Schema.optionalKey(Schema.Int),
@@ -92,6 +103,13 @@ export const Turn = Schema.Struct({
   websocket: Schema.Boolean,
 });
 export type TurnFacts = typeof Turn.Type;
+
+export const SocketError = Schema.Struct({
+  attribution: Schema.Literals(["client-event", "unattributed"]),
+  instance: Schema.String,
+  status: Schema.optionalKey(Schema.Int),
+});
+export type SocketErrorFacts = typeof SocketError.Type;
 
 export const turn = defineFunction({
   description:

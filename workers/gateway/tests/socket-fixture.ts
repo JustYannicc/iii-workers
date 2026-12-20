@@ -8,7 +8,7 @@ import { setUp } from "./relay-fixtures.ts";
 
 export const key = "synthetic-client";
 export const sockets = async (ctx: TestContext, totalMs?: number) => {
-  const { proxy, doorPort, close, facts, preparations } = await setUp(
+  const { proxy, doorPort, close, facts, preparations, errors } = await setUp(
     (_req, res) => {
       res.writeHead(404).end();
     },
@@ -52,5 +52,5 @@ export const sockets = async (ctx: TestContext, totalMs?: number) => {
     const { ws: upstream, req } = await peer.promise;
     return { client, upstream, req };
   };
-  return { facts, preparations, open };
+  return { facts, preparations, errors, open };
 };

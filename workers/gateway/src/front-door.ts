@@ -34,9 +34,9 @@ import type { Target } from "./relay.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings, Instance } from "./settings.ts";
 import { turn } from "./turn-contract.ts";
-import type { TurnFacts } from "./turn-contract.ts";
+import type { SocketErrorFacts, TurnFacts } from "./turn-contract.ts";
 import { turnDrain } from "./turn-drain.ts";
-import { recordPreparation } from "./turns.ts";
+import { recordPreparation, recordSocketError } from "./turns.ts";
 import { framingOf } from "./upstream-request.ts";
 
 type Current = typeof settings.schema.Type;
@@ -142,6 +142,12 @@ export const frontDoorWith = (
         }
       };
 
+      const prepare = (facts: TurnFacts) => {
+        runFork(recordPreparation(facts));
+      };
+      const socketError = (facts: SocketErrorFacts) => {
+        runFork(recordSocketError(facts));
+      };
       // Both listeners use the same routing, request framing and upgrade checks.
       const server = () => {
         const next = createServer(
@@ -214,9 +220,7 @@ export const frontDoorWith = (
           // A capped key is refused here, before the socket is opened or counted.
           capped.relay(req, socket, (done) => {
             arrived(live.instance);
-            relayUpgrade(req, socket, head, live, done, (facts) => {
-              runFork(recordPreparation(facts));
-            });
+            relayUpgrade(req, socket, head, live, done, prepare, socketError);
           });
         });
         next.maxConnections = limits.maxConnections;

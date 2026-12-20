@@ -151,10 +151,15 @@ test("the front door relays on its listen address, and shutting down does not wa
   proxy.on("upgrade", (req, socket, head) => {
     const accept = () => {
       upgrades.handleUpgrade(req, socket, head, (ws) => {
-        ws.on("message", () => {
+        ws.once("message", () => {
           ws.send(
-            '{"type":"response.completed","response":{"model":"example"}}'
+            '{"type":"response.completed","response":{"id":"resp_prewarm_test","model":"example"}}'
           );
+          ws.once("message", () => {
+            ws.send(
+              '{"type":"response.completed","response":{"id":"example","model":"example"}}'
+            );
+          });
         });
       });
     };
