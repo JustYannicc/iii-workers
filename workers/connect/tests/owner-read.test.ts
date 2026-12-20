@@ -81,11 +81,11 @@ test("the fields beside a key take their default, refuse a name not asked for, a
         fields: { colour: "blue" },
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: "vaultkeeper",
-      }).pipe(Effect.exit);
+      }).pipe(as("vaultkeeper"), Effect.exit);
       const linked = yield* link({
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: "vaultkeeper",
-      });
+      }).pipe(as("vaultkeeper"));
       return { linked, unknown };
     })
   );
@@ -104,7 +104,7 @@ test("auth::get_token hands the key and its fields to the service's own worker, 
         fields: { vault: "work secrets" },
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: "vaultkeeper",
-      });
+      }).pipe(as("vaultkeeper"));
       const own = yield* authGetTokenLive
         .handler({ provider: "vaultkeeper" })
         .pipe(as("vaultkeeper"));
@@ -138,7 +138,7 @@ test("the worker's report is the account's state, it still reads the key after a
       yield* link({
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: "vaultkeeper",
-      });
+      }).pipe(as("vaultkeeper"));
       const stranger = yield* reportAccountLive
         .handler({ account: "main", ok: false, service: "vaultkeeper" })
         .pipe(as("gateway"), Effect.exit);
@@ -208,7 +208,10 @@ test("no worker sets the state of a suite's accounts through a service of its ow
   const exit = await run(
     Effect.gen(function* sneak() {
       yield* registerServiceLive.handler(chores).pipe(as("chores"));
-      yield* link({ secret: "secret://CHORES_MAIN_KEY", service: "chores" });
+      yield* link({
+        secret: "secret://CHORES_MAIN_KEY",
+        service: "chores",
+      }).pipe(as("chores"));
       // Another worker's new id in the same suite: it owns that id, and nothing of the suite.
       yield* registerServiceLive
         .handler({ ...chores, id: "sneak", name: "Sneak" })
@@ -252,7 +255,7 @@ test("a reported reason that names an address or a domain reaches the person as 
       yield* link({
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: "vaultkeeper",
-      });
+      }).pipe(as("vaultkeeper"));
       return yield* Effect.all(
         reasons.map((reason) =>
           reportAccountLive
@@ -343,16 +346,43 @@ test("a description stored before the registration rule, first taken by another 
     Effect.gen(function* stored() {
       // As before the rule: gateway took the id first, and the description was kept as it came.
       yield* claim("vaultkeeper").pipe(as("gateway"));
-      yield* services.set("vaultkeeper", vault);
+      // Its key linked while any caller could, then read by its owner alone.
+      yield* services.set("vaultkeeper", {
+        ...vault,
+        auth: { in: "header", name: "authorization", type: "api_key" },
+      });
       yield* link({
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: "vaultkeeper",
       });
-      return yield* authGetTokenLive
-        .handler({ provider: "vaultkeeper" })
-        .pipe(as("gateway"));
+      yield* services.set("vaultkeeper", vault);
+      // Neither the worker that took it nor the one named like it reads it, nor links a key.
+      const relinked = yield* link({
+        account: "again",
+        secret: "secret://VAULTKEEPER_MAIN_KEY",
+        service: "vaultkeeper",
+      }).pipe(
+        as("gateway"),
+        Effect.flip,
+        Effect.map((failed) => failed._tag)
+      );
+      const tokens = yield* Effect.forEach(["gateway", "vaultkeeper"], (name) =>
+        authGetTokenLive.handler({ provider: "vaultkeeper" }).pipe(as(name))
+      );
+      const reported = yield* reportAccountLive
+        .handler({ account: "main", ok: false, service: "vaultkeeper" })
+        .pipe(
+          as("gateway"),
+          Effect.flip,
+          Effect.map((failed) => failed._tag)
+        );
+      return { relinked, reported, tokens };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.equal(exit.value, null);
+  assert.deepEqual(exit.value, {
+    relinked: "SignInFailed",
+    reported: "NotOwner",
+    tokens: [null, null],
+  });
 });

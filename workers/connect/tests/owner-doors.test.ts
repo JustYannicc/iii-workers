@@ -100,7 +100,11 @@ const world = async (service: Service) => {
     Effect.gen(function* describe() {
       yield* services.set(service.id, service);
       yield* claim(service.id).pipe(as(callers.owner));
-      yield* link({ secret: "secret://HOME_MAIN_KEY", service: service.id });
+      // A key already in the store is linked for a key only its owner reads by its owner alone.
+      yield* link({
+        secret: "secret://HOME_MAIN_KEY",
+        service: service.id,
+      }).pipe(as(callers.owner));
     })
   );
   assert.ok(Exit.isSuccess(ready), String(ready));

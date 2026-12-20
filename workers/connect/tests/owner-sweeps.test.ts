@@ -75,7 +75,11 @@ const world = async (service: Service) => {
     Effect.gen(function* describe() {
       yield* services.set(service.id, service);
       yield* claim(service.id).pipe(as(worker("home")));
-      yield* link({ secret: "secret://HOME_MAIN_KEY", service: service.id });
+      // A key already in the store is linked for a key only its owner reads by its owner alone.
+      yield* link({
+        secret: "secret://HOME_MAIN_KEY",
+        service: service.id,
+      }).pipe(as(worker("home")));
     })
   );
   assert.ok(Exit.isSuccess(ready), String(ready));
@@ -327,7 +331,9 @@ test("a pinned owner is the owner, and the worker named like the id is not", asy
   const exit = await opened.run(
     Effect.gen(function* pinned() {
       yield* services.set(home.id, home);
-      yield* link({ secret: "secret://HOME_MAIN_KEY", service: home.id });
+      yield* link({ secret: "secret://HOME_MAIN_KEY", service: home.id }).pipe(
+        as(worker("home-2"))
+      );
       const seen: Record<string, string> = {};
       for (const name of ["home", "home-2"]) {
         seen[name] = yield* outcome(

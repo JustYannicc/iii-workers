@@ -96,13 +96,10 @@ export const deliveryStates = Effect.fn("connect.deliveryStates")(
           const allowed = yield* deliveries.get(
             deliveryKey(service.id, target.account, perAccount(service))
           );
-          const checked = yield* checkDelivery(service.id, target, read).pipe(
-            Effect.orElseSucceed(() => ({
-              bindings: [],
-              unreadable: true,
-              why: Option.some(""),
-            }))
-          );
+          // checkDelivery fails with nothing typed: a state read that dies fails this whole read,
+          // so auth::get_token hands out nothing then. What it cannot read it says (unreadable),
+          // after the rules that need no settings, a key only its owner reads among them.
+          const checked = yield* checkDelivery(service.id, target, read);
           const confirmed =
             Option.isSome(allowed) &&
             sameTarget(target, allowed.value) &&

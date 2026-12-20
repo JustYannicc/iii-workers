@@ -951,7 +951,7 @@ export type AmazonService = Service & {
 export const isAmazon = (service: Service): service is AmazonService =>
   service.auth.type === "amazon_device";
 /** Whether a service's key is its own worker's alone to use (auth.read_by: owner). */
-export const readByOwner = (service: Service): boolean =>
+export const readByOwner = (service: Pick<Service, "auth">): boolean =>
   service.auth.type === "api_key" && service.auth.read_by === "owner";
 /** Where an Amazon device registers and renews: api.<domain>, amazon.com unless given. */
 export const amazonDomain = (service: AmazonService): string =>

@@ -30,6 +30,7 @@ import {
   keepClientSecretFn,
   setClient,
   MOST_KEY_FIELDS,
+  readByOwner,
 } from "./contracts.ts";
 import type { KeyField, Service } from "./contracts.ts";
 import {
@@ -867,8 +868,16 @@ export const listServicesLive = implement(listServices, () =>
             .readersOf(savedKeyName(service.id))
             .pipe(Effect.orElseSucceed(() => Option.none()))
         : Option.none();
+      // A suite whose key only its owner reads connects a key only as pasted: the page asks again.
       if (Option.isSome(kept)) {
-        saved.set(service.id, savedKeyUsable(service, known));
+        saved.set(
+          service.id,
+          savedKeyUsable(service, known) &&
+            !known.some(
+              (member) =>
+                suiteOf(member) === suiteOf(service) && readByOwner(member)
+            )
+        );
       }
     }
     // A declared service's row: whether its owner runs, and where its copy stands. The engine is

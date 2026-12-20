@@ -53,6 +53,7 @@ import {
   takenTogether,
 } from "./key-bindings.ts";
 import { operatorClients } from "./oauth.ts";
+import { mayUseKeyOf } from "./owner-only.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { keptKeyName } from "./secret-names.ts";
@@ -416,6 +417,26 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
   return yield* meanwhile();
 });
 
+/**
+ * A key already in the store, of a suite whose key only its owner reads, is sent only for its
+ * owner: the page connects such a key by pasting it, which sends what the person typed (`fresh`).
+ */
+const storedKeyForOwner = Effect.fnUntraced(function* storedKeyForOwner(
+  given: Service,
+  suite: string,
+  fresh: boolean
+) {
+  if (fresh || (yield* mayUseKeyOf(yield* membersOf(suite)))) {
+    return;
+  }
+  const log = yield* EvlogLogger;
+  log.set({ connect: { refused: "stored_key_not_owner", service: given.id } });
+  return yield* signInFailed(
+    "key",
+    say("keys.stored-owner-only", { service: nameOf(given) })
+  );
+});
+
 export const link = (
   input: typeof linkKey.input.Type,
   options: LinkOptions = {}
@@ -432,6 +453,7 @@ export const link = (
       );
     }
     const keptAs = yield* givenKey(input.secret);
+    yield* storedKeyForOwner(given, suite, options.fresh === keptAs);
     const others = yield* accountsOf(suite);
     const byIdentity =
       options.nameByIdentity === true && input.account === undefined;

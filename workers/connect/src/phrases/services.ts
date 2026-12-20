@@ -97,7 +97,7 @@ export const servicesPhrases = {
   "services.is": "is",
   "services.is-not": "is not",
   "services.suite-kind":
-    "a suite is one or the other: {{service}} {{kind}} used through a site's own pages and {{service2}} in {{suite}} is the other kind; connect::services::remove forgets {{service2}} first",
+    "a suite is one or the other: {{service}} {{kind}} used through a site's own pages and {{service2}} in {{suite}} is the other kind; {{service2}} has to be forgotten first, by its own worker or on the Connections page",
   "services.suite-is-service":
     "{{suite}} is a service of its own and cannot be a suite",
   "services.suite-of-others":
