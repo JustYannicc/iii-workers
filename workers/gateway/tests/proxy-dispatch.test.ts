@@ -18,6 +18,7 @@ import type {
   AccountAudit,
   VaultOperation,
 } from "../src/proxy/account-audit.ts";
+import { DrainTimeout } from "../src/proxy/account-drain.ts";
 import { serveVault } from "../src/proxy/vault.ts";
 
 class Lost extends Schema.TaggedError<Lost>()("Lost", {}) {}
@@ -27,6 +28,9 @@ type Fault =
   | "readback"
   | "SECRET_FORBIDDEN"
   | "FORBIDDEN"
+  | "missing"
+  | "invalid"
+  | "timeout"
   | "lease"
   | "tracing"
   | "reply"
@@ -37,7 +41,12 @@ const post = (
   socket: string,
   key: string,
   account: string,
-  write: { operation: string; expected: string; value: string }
+  write: {
+    step?: string | undefined;
+    operation: string;
+    expected: string;
+    value: string;
+  }
 ) =>
   Effect.promise(async () => {
     const answer = Promise.withResolvers<number>();
@@ -52,12 +61,26 @@ const post = (
         },
       },
       (response) => {
-        response.resume();
+        const chunks: Buffer[] = [];
+        response.on("data", (bytes: Buffer) => {
+          chunks.push(bytes);
+        });
         response.on("end", () => {
+          if (
+            response.statusCode === 409 &&
+            Buffer.concat(chunks).toString() !==
+              JSON.stringify({ status: "not_rotated", reason: "drain_timeout" })
+          ) {
+            answer.reject(new Error("unexpected timeout body"));
+            return;
+          }
           answer.resolve(response.statusCode ?? 0);
         });
       }
     );
+    if (write.step !== undefined) {
+      req.setHeader("X-Pool-Step", write.step);
+    }
     req.on("error", answer.reject);
     req.end(
       JSON.stringify({ account, expected: write.expected, value: write.value })
@@ -90,6 +113,9 @@ const exercise = (operation: VaultOperation, fault: Fault, ttlMs = 30_000) =>
       isAvailable: () => Effect.succeed(true),
       perform: (_account, _operation, swap) =>
         Effect.gen(function* recordIntent() {
+          if (fault === "timeout") {
+            return yield* new DrainTimeout();
+          }
           inIntent = true;
           const outcome = yield* swap.pipe(
             Effect.catchCause(() => Effect.succeed("uncertain" as const))
@@ -206,12 +232,14 @@ const exercise = (operation: VaultOperation, fault: Fault, ttlMs = 30_000) =>
       matchesSlots: async () => await Promise.resolve(true),
       readiness: async () => await Promise.resolve(false),
     }).pipe(Effect.updateService(IIIWorker, queued), Effect.provide(backend));
+    const step = fault === "invalid" ? "unknown" : "claim";
     const status = yield* Effect.gen(function* openAndWrite() {
       yield* opened;
       if (retiring) {
         return 200;
       }
       return yield* post(`${dir}/vault`, key, target, {
+        step: operation === "refresh" && fault !== "missing" ? step : undefined,
         operation,
         expected,
         value,
@@ -254,6 +282,21 @@ for (const operation of operations) {
     assert.deepEqual(run, { status: 200, swaps: 1, outcomes: ["applied"] });
   });
 }
+
+test("an abandoned refresh says not rotated and sends no swap", async () => {
+  assert.deepEqual(await Effect.runPromise(exercise("refresh", "timeout")), {
+    status: 409,
+    swaps: 0,
+    outcomes: [],
+  });
+});
+
+test("refresh refuses a missing or unknown step before it records an intent", async () => {
+  const absent = await Effect.runPromise(exercise("refresh", "missing"));
+  const invalid = await Effect.runPromise(exercise("refresh", "invalid"));
+  assert.deepEqual(absent, { status: 403, swaps: 0, outcomes: [] });
+  assert.deepEqual(invalid, absent);
+});
 
 test("a held swap expires before dispatch and leaves an uncertain intent", async () => {
   const result = await Effect.runPromise(
