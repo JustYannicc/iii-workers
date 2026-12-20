@@ -1,0 +1,76 @@
+// The device as an iii worker, through iii-browser-sdk: a native WebSocket and no Node, the same
+// on laptop and phone. It calls the vault's `obsidian::sync::*` functions and offers
+// `obsidian-device::<id>::on-head`, which the vault calls when it moves: a hint to sync. The hint
+// is at most once, so the plugin also syncs whenever the connection comes back.
+import { registerWorker } from "iii-browser-sdk";
+
+import type { Remote } from "./types.ts";
+
+/** What the vault answers to the call a `Remote` member makes. */
+type Answer<K extends keyof Remote> = Awaited<ReturnType<Remote[K]>>;
+
+export interface Engine {
+  readonly remote: Remote;
+  /** Stops the connection. */
+  readonly close: () => Promise<void>;
+}
+
+export const connectEngine = (options: {
+  readonly url: string;
+  readonly device: string;
+  /** Called when the vault moved, and each time the connection is back. */
+  readonly onHint: () => void;
+  readonly onState?: (state: string) => void;
+}): Engine => {
+  const sdk = registerWorker(options.url, {
+    workerName: `obsidian-device-${options.device}`,
+  });
+  // The hint returns at once: the sync runs on its own, and the vault does not wait for it.
+  sdk.registerFunction(`obsidian-device::${options.device}::on-head`, () => {
+    options.onHint();
+    return {};
+  });
+  sdk.addConnectionStateListener((state) => {
+    options.onState?.(state);
+    if (state === "connected") {
+      options.onHint();
+    }
+  });
+  return {
+    close: async () => {
+      await sdk.shutdown();
+    },
+    remote: {
+      changes: async (input) =>
+        await sdk.call<typeof input, Answer<"changes">>({
+          function_id: "obsidian::sync::changes",
+          payload: input,
+        }),
+      conflicts: async () =>
+        await sdk.call<Record<string, never>, Answer<"conflicts">>({
+          function_id: "obsidian::conflicts::list",
+          payload: {},
+        }),
+      hello: async (input) =>
+        await sdk.call<typeof input, Answer<"hello">>({
+          function_id: "obsidian::sync::hello",
+          payload: input,
+        }),
+      push: async (input) =>
+        await sdk.call<typeof input, Answer<"push">>({
+          function_id: "obsidian::sync::push",
+          payload: input,
+        }),
+      read: async (input) =>
+        await sdk.call<typeof input, Answer<"read">>({
+          function_id: "obsidian::sync::read",
+          payload: input,
+        }),
+      status: async (input) =>
+        await sdk.call<typeof input, Answer<"status">>({
+          function_id: "obsidian::sync::status",
+          payload: input,
+        }),
+    },
+  };
+};

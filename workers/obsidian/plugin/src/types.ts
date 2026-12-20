@@ -1,0 +1,84 @@
+// What the sync core works with: the device's files, the vault on the engine, and the state the
+// core keeps between runs. The engine's shapes come from the worker's own contracts, as types only,
+// so the plugin carries no Effect and the two cannot drift apart.
+import type { FunctionSpec } from "iii-effect/contract";
+
+import type {
+  fetch,
+  hello,
+  pull,
+  push,
+  status,
+} from "../../src/contract/sync.ts";
+import type { conflicts } from "../../src/contract/writes.ts";
+
+type In<F> = F extends FunctionSpec<infer I, unknown, unknown> ? I : never;
+type Out<F> = F extends FunctionSpec<unknown, infer O, unknown> ? O : never;
+
+/** The vault on the engine, as `obsidian::sync::*` and `obsidian::conflicts::list` offer it. */
+export interface Remote {
+  readonly hello: (input: In<typeof hello>) => Promise<Out<typeof hello>>;
+  readonly changes: (input: In<typeof pull>) => Promise<Out<typeof pull>>;
+  readonly read: (input: In<typeof fetch>) => Promise<Out<typeof fetch>>;
+  readonly push: (input: In<typeof push>) => Promise<Out<typeof push>>;
+  readonly status: (input: In<typeof status>) => Promise<Out<typeof status>>;
+  readonly conflicts: () => Promise<Out<typeof conflicts>>;
+}
+
+export type Landing = Out<typeof push>;
+
+/** The device's vault: its files by path (hidden ones never listed), read, written, put aside. */
+export interface LocalVault {
+  /** Every file that syncs: no hidden file or folder, nothing in Obsidian's trash. */
+  readonly list: () => readonly string[];
+  /** The file's bytes, or undefined when there is no such file. */
+  readonly read: (path: string) => Promise<Uint8Array | undefined>;
+  /**
+   * Writes `bytes` at `path` only if its current bytes still hash to `expected` (undefined: there
+   * must be no file), so an edit made while a download ran is never overwritten. False when the
+   * file moved on.
+   */
+  readonly write: (
+    path: string,
+    bytes: Uint8Array,
+    expected: string | undefined
+  ) => Promise<boolean>;
+  /** Moves the file to Obsidian's trash instead of deleting it. */
+  readonly trash: (path: string) => Promise<void>;
+}
+
+/** What the device knows of a file: the blob it last agreed with the vault on, and at which revision. */
+export interface Baseline {
+  readonly blob: string;
+  readonly at: string;
+}
+
+/** A push sent whose answer is not known yet. */
+export interface Pending {
+  readonly operation: string;
+  readonly base: string | null;
+  /** Each pushed path and the blob it sent, null for a delete. */
+  readonly sent: Readonly<Record<string, string | null>>;
+}
+
+export interface SyncState {
+  /** The vault's revision the device last pulled to; null before its first sync. */
+  readonly head: string | null;
+  readonly files: Readonly<Record<string, Baseline>>;
+  readonly pending: Pending | null;
+  /** Paths whose push conflicted, by conflict id: kept as they are here until it is resolved. */
+  readonly frozen: Readonly<Record<string, string>>;
+}
+
+export const emptyState: SyncState = {
+  files: {},
+  frozen: {},
+  head: null,
+  pending: null,
+};
+
+/** Where the state lives between runs (the plugin's data.json). */
+export interface StateStore {
+  readonly load: () => Promise<SyncState>;
+  readonly save: (state: SyncState) => Promise<void>;
+}

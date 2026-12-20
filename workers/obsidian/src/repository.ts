@@ -14,6 +14,8 @@ import { git, gitFields, gitText } from "./git.ts";
 import type { GitFailed } from "./git.ts";
 
 export const MAIN = "refs/heads/main";
+// check-public: allow-next-line a placeholder under .invalid, the domain reserved for exactly that
+const START = { email: "start@obsidian.invalid", name: "Vault" };
 const lock = Semaphore.makeUnsafe(1);
 
 /** Runs `effect` as the vault's only writer. */
@@ -63,11 +65,29 @@ export const refOf = (dir: string, ref: string) =>
 /** main's commit, or undefined before the first one. */
 export const headOf = (dir: string) => refOf(dir, MAIN);
 
-/** The first commit of main's history: what a device with nothing has. */
-export const rootOf = (dir: string) =>
-  gitText(dir, ["rev-list", "--max-parents=0", MAIN]).pipe(
-    Effect.map((roots) => roots.split("\n").at(-1) ?? "")
-  );
+/**
+ * The commit a device with nothing yet edits on: an empty tree with no parent, the same every time
+ * (fixed name and date), so a retry of its push makes the same commit. Its history shares nothing
+ * with main, so a note the device adds that main also has meets as a conflict, never an
+ * overwrite, whatever main started with.
+ */
+export const emptyStart = (dir: string) =>
+  Effect.gen(function* emptyStartEffect() {
+    const tree = yield* gitText(dir, ["hash-object", "-t", "tree", "--stdin"], {
+      input: "",
+    });
+    return yield* gitText(
+      dir,
+      ["commit-tree", tree, "-m", "A device's empty start"],
+      {
+        env: {
+          ...identity(START),
+          GIT_AUTHOR_DATE: "1970-01-01T00:00:00Z",
+          GIT_COMMITTER_DATE: "1970-01-01T00:00:00Z",
+        },
+      }
+    );
+  });
 
 /** Whether `ancestor` is in `of`'s history (or is it). */
 export const isAncestor = (dir: string, ancestor: string, of: string) =>
@@ -225,6 +245,8 @@ export const mergeOf = (dir: string, head: string, commit: string) =>
       "-z",
       "--name-only",
       "--no-messages",
+      // A device's first push shares no history with main: its notes meet main's as additions.
+      "--allow-unrelated-histories",
       head,
       commit,
     ],

@@ -1,0 +1,9 @@
+{
+  "id": "iii-vault-sync",
+  "name": "Vault sync for iii",
+  "version": "0.1.0",
+  "minAppVersion": "1.12.3",
+  "description": "Keeps this vault in step with the copy an iii engine holds, so agents on the engine read and edit the same notes, with history.",
+  "author": "iii-workers",
+  "isDesktopOnly": false
+}

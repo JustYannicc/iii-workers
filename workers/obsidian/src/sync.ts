@@ -27,6 +27,7 @@ import {
   commitEdits,
   conflictId,
   conflictRef,
+  emptyStart,
   exclusively,
   fileAt,
   fingerprint,
@@ -35,7 +36,6 @@ import {
   mergeOf,
   pathsAt,
   receiptOf,
-  rootOf,
 } from "./repository.ts";
 import type { Edit, Landing } from "./repository.ts";
 import { devicePath, staysInside } from "./vault.ts";
@@ -232,9 +232,9 @@ export const pushLive = implement(
       const landing = yield* vaultIo(
         exclusively(
           Effect.gen(function* landPush() {
-            // A device with nothing yet edits on the vault's first commit, so the same path on
-            // both sides meets as a conflict, never an overwrite.
-            const from = base ?? (yield* rootOf(dir));
+            // A device with nothing yet edits on an empty start that shares no history with main,
+            // so the same path on both sides meets as a conflict, never an overwrite.
+            const from = base ?? (yield* emptyStart(dir));
             const spelled = yield* spellAsVault(dir, edits);
             const earlier = yield* receiptOf(dir, operation);
             if (
