@@ -151,7 +151,7 @@ export const startProvider = async (): Promise<Provider> => {
     apiCalls: [] as string[],
     asked: [] as string[],
     clientSecrets: [] as string[],
-    clientIds: [] as string[],
+    clientIds: Array.of<string>(),
     headers: [] as Record<string, string | string[] | undefined>[],
     keys: new Map<string, { id: string; email: string }>(),
     withhold: [] as string[],
