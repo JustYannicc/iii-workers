@@ -4,7 +4,11 @@ import { Effect, Exit } from "effect";
 import { test } from "vitest";
 
 import { PublicUrl, services } from "../src/accounts.ts";
-import { setClientLive } from "../src/oauth-client-functions.ts";
+import {
+  addClientLive,
+  setClientLive,
+  updateClientLive,
+} from "../src/oauth-client-functions.ts";
 import { listClientsLive } from "../src/oauth-client-list.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -161,4 +165,53 @@ test("a new token endpoint does not inherit the previous app's callback or move 
   assert.ok(!("client_id" in row));
   assert.ok(!("registered_redirect_uri" in row));
   assert.ok(!("redirect_changed" in row));
+  const previous = exit.value.clients.find(
+    (client) => client.client_id === "old-app"
+  );
+  assert.ok(previous?.client_ref !== undefined);
+  assert.equal(previous.default, false);
+  assert.ok(!("registered_redirect_uri" in previous));
+  assert.ok(!("redirect_changed" in previous));
+});
+
+test("each named client keeps its own setup address across a rename and a change of default", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* twoApps() {
+      yield* services.set(service.id, service);
+      yield* operatorClients.set(service.id, {
+        client_id: "original",
+        registered_redirect_uri: HERE,
+      });
+      const second = yield* addClientLive
+        .handler({
+          suite: service.id,
+          client_id: "second",
+          name: "Second",
+          make_default: true,
+        })
+        .pipe(moved);
+      yield* updateClientLive.handler({
+        suite: service.id,
+        client_ref: second.client_ref,
+        name: "Renamed",
+      });
+      return yield* listClientsLive.handler({}).pipe(moved);
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.clients.map((row) => [
+      row.name,
+      row.default,
+      row.redirect_uri,
+      row.registered_redirect_uri,
+      row.redirect_changed,
+    ]),
+    [
+      ["Renamed", true, THERE, THERE, undefined],
+      ["Default", false, THERE, HERE, true],
+    ]
+  );
 });

@@ -108,44 +108,48 @@ const suiteRows = Effect.fnUntraced(function* suiteRows(
     suite,
   };
   const view = yield* clientsOf(suite);
-  if (view.clients.length === 0) {
-    const row: Row = {
+  const at = first === undefined ? undefined : signsInAt(first.auth);
+  const place = first?.site === undefined ? {} : yield* ownPlace;
+  const rows = view.clients.map((client): Row => {
+    const site = clientSite(first, client.signs_in_at, place);
+    const usable =
+      first?.site === undefined
+        ? clientServes(client, at)
+        : site.site !== undefined;
+    return {
+      ...base,
+      ...site,
+      accounts_bound: boundAccounts(view, client, records),
+      ...recordedRedirect(
+        redirect.redirect_uri,
+        usable ? client.registered_redirect_uri : undefined
+      ),
+      client_id: client.client_id,
+      client_ref: client.client_ref,
+      default:
+        usable &&
+        pickFor(view, client.signs_in_at ?? at)?.client_ref ===
+          client.client_ref,
+      name: client.name,
+      secret_set: client.client_secret !== undefined,
+      state: usable ? "set" : stateWithout(registers),
+    };
+  });
+  rows.sort(
+    (a, b) =>
+      Number(b.default) - Number(a.default) || a.name.localeCompare(b.name)
+  );
+  // Old apps remain manageable after a service moves. Their details do not belong on the setup row.
+  if (!rows.some((row) => row.state === "set")) {
+    rows.unshift({
       ...base,
       accounts_bound: [],
       secret_set: false,
       default: false,
       state: stateWithout(registers),
-    };
-    return [row];
+    });
   }
-  const at = first === undefined ? undefined : signsInAt(first.auth);
-  // Set only where it would be used: where the suite signs in now, or, for a suite whose sign-in
-  // is each account's own, at some site.
-  const sited = first?.site !== undefined;
-  const place = sited ? yield* ownPlace : {};
-  const chosen = (client: Client) =>
-    pickFor(view, client.signs_in_at ?? at)?.client_ref === client.client_ref;
-  return view.clients
-    .toSorted(
-      (a, b) =>
-        Number(chosen(b)) - Number(chosen(a)) || a.name.localeCompare(b.name)
-    )
-    .map((client): Row => ({
-      ...base,
-      ...clientSite(first, client.signs_in_at, place),
-      accounts_bound: boundAccounts(view, client, records),
-      ...recordedRedirect(
-        redirect.redirect_uri,
-        client.registered_redirect_uri
-      ),
-      client_id: client.client_id,
-      client_ref: client.client_ref,
-      default: chosen(client),
-      name: client.name,
-      secret_set: client.client_secret !== undefined,
-      state:
-        sited || clientServes(client, at) ? "set" : stateWithout(registers),
-    }));
+  return rows;
 });
 
 /** Every suite people sign in to with OAuth, one row per client, or one for a suite with none. */
@@ -180,7 +184,9 @@ export const listClientsLive = implement(listClients, () =>
       connect: {
         clients: clients.filter((row) => row.client_ref !== undefined).length,
         needed: clients.flatMap((row) =>
-          row.state === "needed" ? [row.suite] : []
+          row.state === "needed" && row.client_ref === undefined
+            ? [row.suite]
+            : []
         ),
       },
     });
