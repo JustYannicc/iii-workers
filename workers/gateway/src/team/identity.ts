@@ -535,6 +535,10 @@ export const managedBearer = (req: IncomingMessage, required: boolean) => {
     ?.session;
 };
 
+const managedSignIn = Schema.is(
+  Schema.Literals(["/access/v1/admin/start", "/access/v1/admin/complete"])
+);
+
 // A managed request is sent only through the exchange bound to the
 // worker's lease. Never fall back to a loopback address after a lost reply.
 export const boundAccessRoute = async (
@@ -546,11 +550,17 @@ export const boundAccessRoute = async (
   res.setHeader("connection", "close");
   const path = req.url;
   // Key administration stays closed until the bound key relay is available.
-  if (req.method !== "POST" || (!isAccessPath(path) && path !== TOOLS_PATH)) {
+  if (
+    req.method !== "POST" ||
+    (!isAccessPath(path) && !managedSignIn(path) && path !== TOOLS_PATH)
+  ) {
     sendJson(res, 404, { error: "not_found" });
     return;
   }
-  const session = managedBearer(req, !path.startsWith("/access/v1/device/"));
+  const session = managedBearer(
+    req,
+    !path.startsWith("/access/v1/device/") && !managedSignIn(path)
+  );
   if (session === undefined) {
     sendJson(res, 400, { error: "invalid_request" });
     return;

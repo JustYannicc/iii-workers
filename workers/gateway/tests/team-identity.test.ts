@@ -441,3 +441,52 @@ test("Node fetch can relay a device sign-in but a browser site is refused", asyn
     await close(server);
   }
 });
+
+test("both administrator sign-in steps use the bound exchange without a bearer and keys preserve Access refusal", async () => {
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    void boundAccessRoute(req, res, async (path, _bytes, session) => {
+      seen.push(path);
+      if (path.startsWith("/access/v1/admin/")) {
+        assert.equal(session, undefined);
+        return await Promise.resolve(Response.json({ accepted: true }));
+      }
+      assert.equal(session, "s".repeat(43));
+      return Response.json({ error: "access_denied" }, { status: 401 });
+    });
+  });
+  const port = await listenOn(server);
+  try {
+    const send = async (path: string, withBearer: boolean) => {
+      const headers = new Headers({ "content-type": "application/json" });
+      if (withBearer) {
+        headers.set("authorization", `Bearer ${"s".repeat(43)}`);
+      }
+      return await fetch(`http://127.0.0.1:${port}/access/v1/${path}`, {
+        method: "POST",
+        body,
+        headers,
+      });
+    };
+    await Promise.all(
+      ["admin/start", "admin/complete"].map(async (path) => {
+        const valid = await send(path, false);
+        assert.equal(valid.status, 200);
+        await valid.text();
+        const invalid = await send(path, true);
+        assert.equal(invalid.status, 400);
+        await invalid.text();
+      })
+    );
+    await Promise.all(
+      ["keys/issue", "keys/rotate"].map(async (path) => {
+        const rejected = await send(path, true);
+        assert.equal(rejected.status, 401);
+        assert.deepEqual(await rejected.json(), { error: "access_denied" });
+      })
+    );
+    assert.equal(seen.length, 4);
+  } finally {
+    await close(server);
+  }
+});
