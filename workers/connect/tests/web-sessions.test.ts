@@ -116,6 +116,7 @@ interface Keeper {
   readonly firstRead?: Deferred.Deferred<true>;
   readonly read?: { count: number };
   readonly signIn?: "answers" | "fails";
+  readonly beforeAnswer?: Effect.Effect<void>;
   readonly opened?: () => {
     tab: string;
     sign_in_id?: string;
@@ -136,6 +137,7 @@ const keeperAs = (
     firstRead,
     read = { count: 0 },
     signIn = "answers",
+    beforeAnswer = Effect.void,
     opened = () => ({ tab: "t1" }),
     forgotten = [],
   }: Keeper
@@ -164,7 +166,7 @@ const keeperAs = (
       Effect.suspend(() => {
         asked.push(input);
         return signIn === "answers"
-          ? Effect.succeed({
+          ? Effect.as(beforeAnswer, {
               how: "",
               state: "signing_in" as const,
               ...opened(),
@@ -1178,6 +1180,45 @@ test("a new web account under the same name cannot complete an older sign-in", a
       yield* applyWebState(state("work", "connected"));
       yield* expectWaiting(attempt, network.id);
     }).pipe(Effect.provide(keeperAs("web-sessions", {})))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("a tab can finish before the keeper returns its sign-in id", async () => {
+  const { run, close } = open(makeWorld());
+  const opening = Effect.runSync(Deferred.make<true>());
+  const answer = Effect.runSync(Deferred.make<true>());
+  const keeper = keeperAs("web-sessions", {
+    beforeAnswer: Deferred.succeed(opening, true).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.asVoid
+    ),
+    opened: () => ({ tab: "t1", sign_in_id: "early" }),
+    accounts: () => [
+      state("work", "needs_person", {
+        sign_ins: [
+          { id: "early", state: "needs_person", why: "sign_in_failed" },
+          { id: "other", state: "needs_person", why: "consent" },
+        ],
+        why: "consent",
+      }),
+    ],
+  });
+  const result = await run(
+    Effect.gen(function* early() {
+      yield* services.set(network.id, network);
+      const start = yield* Effect.forkChild(
+        posted({ account: "work", service: network.id })
+      );
+      yield* Deferred.await(opening);
+      yield* reconcileWebAccounts(network.id);
+      yield* Deferred.succeed(answer, true);
+      const { attempt } = yield* Fiber.join(start);
+      yield* expectEnded(attempt, network.id, {
+        key: "web-accounts.reason.sign-in-failed",
+      });
+    }).pipe(Effect.provide(keeper))
   );
   await close();
   assert.ok(Exit.isSuccess(result), String(result));

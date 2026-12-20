@@ -81,6 +81,8 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     }
     const accountId = yield* accountIdOf(made.kept.value);
     const request = again ? { account, site, again } : { account, site };
+    const attempts = yield* Attempts;
+    const opening = yield* attempts.opening(site, accountId);
     const started = yield* call(webSignIn, request).pipe(Effect.option);
     if (Option.isNone(started)) {
       if (made.created) {
@@ -94,10 +96,9 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     const { expires_at: expiresAt, state, tab } = started.value;
     const log = yield* EvlogLogger;
     log.set({ connect: { web: { state } } });
-    const progress = yield* (yield* Attempts).web(
+    const progress = yield* attempts.web(
       service.id,
-      site,
-      accountId,
+      opening,
       started.value.sign_in_id,
       expiresAt
     );
@@ -112,7 +113,8 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       answer.expires_at = expiresAt;
     }
     return answer;
-  }
+  },
+  Effect.scoped
 );
 
 type NotReady = typeof WebNotReady.Type;
