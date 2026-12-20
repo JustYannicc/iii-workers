@@ -34,6 +34,7 @@ const token = () => `1000.${randomBytes(16).toString("hex")}`;
 const idToken = (client: Client, person: Person) => {
   const issued = Math.floor(Date.now() / 1000);
   const claims = {
+    name: person.first,
     aud: client.id,
     azp: client.id,
     email: person.email,
@@ -43,9 +44,11 @@ const idToken = (client: Client, person: Person) => {
     iss: "accounts.zoho.com",
     sub: person.subject,
   };
-  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWS" }));
+  const header = Buffer.from(
+    JSON.stringify({ key_id: "example", alg: "RS256", typ: "JWS" })
+  );
   const payload = Buffer.from(JSON.stringify(claims));
-  return `${header.toString("base64url")}.${payload.toString("base64url")}.c2ln`;
+  return `${header.toString("base64")}.${payload.toString("base64")}.+/8=`;
 };
 
 /** The accounts server, and the access tokens the API accepts. */
