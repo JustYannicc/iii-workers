@@ -13,6 +13,7 @@ import { publicAddress } from "../src/addresses.ts";
 import { workersList } from "../src/callees.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
+import { copies } from "../src/declared-copy-records.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
 import { consented } from "../src/declared-gate.ts";
@@ -514,6 +515,58 @@ test("a copy connect wrote that someone has since overwritten is not deleted whe
     made.secrets.get("NOTES_ANN_EXAMPLE_COM_COPY"),
     "someone-elses-now"
   );
+});
+
+test("a hand-over onto a copy that already remembers a name it left keeps that name until its delete is confirmed", async () => {
+  provider.keys.set("k-pat", { email: "pat@example.com", id: "u-pat" });
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* handedOntoLeftovers() {
+      yield* registerDeclared;
+      const account = yield* linkNewKeyLive
+        .handler({ key: "k-pat", service: "notes" })
+        .pipe(Effect.flatMap(asAccount));
+      // A copy this one moved away from, still holding what connect wrote there.
+      const store = yield* TokenStore;
+      yield* store.write("NOTES_OLD", Redacted.make("k-pat"), Option.none());
+      const written = yield* fingerprintOf(Redacted.make("k-pat"));
+      const marked = yield* copies.modify("notes", (copy) =>
+        Option.some({
+          ...copy,
+          leaving: [{ secret: "NOTES_OLD", written }],
+        })
+      );
+      assert.ok(
+        Option.isSome(marked),
+        "the copy record is there to remember it"
+      );
+      yield* deliveries.set("notes", {
+        account: account.account,
+        bindings: [],
+        confirmed_at: "2026-12-01T00:00:00.000Z",
+        key: "notes",
+        secret: "NOTES_DELIVERED",
+        service: "notes",
+        suite: "notes",
+        worker: "notes-worker",
+        written,
+      });
+      yield* syncDeclared();
+      return yield* copies.get("notes");
+    }).pipe(
+      declared(
+        declarationsOf({ description: delivered, owner: "notes-worker" })
+      )
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  // Either its delete went through, or the name is still remembered: never left behind forgotten.
+  const remembered = Option.match(exit.value, {
+    onNone: () => false,
+    onSome: (copy) =>
+      (copy.leaving ?? []).some((left) => left.secret === "NOTES_OLD"),
+  });
+  assert.ok(!made.secrets.has("NOTES_OLD") || remembered);
 });
 
 test("a delivery of a declared id that appears later is never deleted by the check: it changes hands", async () => {
