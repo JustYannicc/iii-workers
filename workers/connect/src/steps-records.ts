@@ -9,6 +9,7 @@ import { call } from "iii-effect";
 import { Announce } from "./accounts.ts";
 import { functionsList, workersList } from "./callees.ts";
 import { AccountStatus } from "./contracts.ts";
+import { displayName } from "./display-name.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import { fromSaying, knowService } from "./said.ts";
@@ -60,9 +61,18 @@ export const keptNames = (
   return kept;
 };
 
-/** The title the page shows for an account: the name the person gave it, if they gave one. */
-export const titleOf = (record: StepAccount): string | undefined =>
-  record.title ?? (record.named === true ? record.account : undefined);
+/** The page and the worker's account report use the same names. */
+export const stepDisplayName = (
+  record: StepAccount,
+  peers: readonly StepAccount[],
+  service: StepService
+) =>
+  displayName(
+    record,
+    peers,
+    service.name,
+    (other) => other.identity.name === other.identity.id
+  );
 
 export const stepServices = collection(
   "connect.step-services",

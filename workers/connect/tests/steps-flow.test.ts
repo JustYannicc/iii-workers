@@ -68,7 +68,12 @@ test("a QR code reaches the page that asked and nothing else; done keeps the acc
   assert.deepEqual(done, { account: "main", done: { name: IDENTITY.name } });
   const row = await rowNow(steps);
   assert.deepEqual(row?.accounts, [
-    { account: "main", name: IDENTITY.name, status: "connected" },
+    {
+      account: "main",
+      display_name: IDENTITY.name,
+      name: IDENTITY.name,
+      status: "connected",
+    },
   ]);
   assert.equal(row?.reach, "running");
   // Kept: the identity, and nothing the step showed.

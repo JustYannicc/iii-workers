@@ -1,0 +1,224 @@
+// Account reads share a display name. The stored label and identity still serve their own callers.
+import assert from "node:assert/strict";
+
+import { Effect, Exit, Schema } from "effect";
+import { CurrentInvocation } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import { airQuality, geocoding } from "../../google-maps/src/service.ts";
+import {
+  deleteAccount,
+  saveAccount,
+  services,
+  unnamedId,
+} from "../src/accounts.ts";
+import type { AccountRecord } from "../src/accounts.ts";
+import { Account } from "../src/contracts.ts";
+import type { Service } from "../src/contracts.ts";
+import {
+  getAccountLive,
+  listAccountsLive,
+  renameAccountLive,
+} from "../src/functions.ts";
+import { linkNewKeyLive } from "../src/keys.ts";
+import { registerServiceLive } from "../src/services.ts";
+import { asAccount, makeWorld, open } from "./harness.ts";
+
+const exa: Service = {
+  api: { base_url: "https://api.example.com" },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  id: "exa",
+  name: "Exa",
+};
+
+const key = (
+  account: string,
+  day: number,
+  service = exa.id
+): AccountRecord => ({
+  account,
+  connected_at: `2026-01-0${day}T00:00:00.000Z`,
+  identity: { id: unnamedId(account), name: account },
+  on: { [service]: exa.api.base_url },
+  scopes: [],
+  service,
+  status: "connected",
+});
+
+const opened = () => {
+  const { close, run } = open(makeWorld());
+  onTestFinished(close);
+  return run;
+};
+
+test("the name from the service stays beside the name a person chooses", async () => {
+  const run = opened();
+  const identity = { id: "u7", name: "ada@example.com" };
+  const exit = await run(
+    Effect.gen(function* rename() {
+      yield* services.set(exa.id, exa);
+      yield* saveAccount({ ...key("ada", 1), identity });
+      const before = yield* getAccountLive.handler({ service: exa.id });
+      yield* renameAccountLive.handler({
+        account: "ada",
+        service: exa.id,
+        to: "work",
+      });
+      const after = yield* getAccountLive.handler({
+        account: "work",
+        service: exa.id,
+      });
+      const listed = yield* listAccountsLive.handler({});
+      return { before, after, listed };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { before, after, listed } = exit.value;
+  const { display_name: display, ...older } =
+    Schema.encodeSync(Account)(before);
+  assert.equal(display, identity.name);
+  assert.equal(
+    Schema.decodeUnknownSync(Account)(older).display_name,
+    undefined
+  );
+  for (const row of [after, listed.accounts[0]]) {
+    assert.equal(row?.account, "work");
+    assert.equal(row.display_name, "work");
+    assert.deepEqual(row.identity, identity);
+  }
+});
+
+test("only unnamed accounts count, by suite, connection time and label, until removed", async () => {
+  const run = opened();
+  const first = key("new-1a2b3c4d", 2);
+  const exit = await run(
+    Effect.gen(function* numbered() {
+      yield* services.set(exa.id, exa);
+      yield* services.set("notes", { ...exa, id: "notes", name: "Notes" });
+      yield* saveAccount(key("exa-3", 3));
+      yield* saveAccount({ ...key("exa-2", 3), status: "needs_sign_in" });
+      yield* saveAccount(first);
+      yield* saveAccount({ ...key("personal", 1), named: true });
+      yield* saveAccount({
+        ...key("ada", 1),
+        identity: { id: "u1", name: "Ada" },
+      });
+      yield* saveAccount(key("main", 4, "notes"));
+      const all = yield* listAccountsLive.handler({});
+      const single = yield* getAccountLive.handler({
+        service: exa.id,
+        account: "exa-2",
+      });
+      const filtered = yield* listAccountsLive.handler({ needs_person: true });
+      yield* deleteAccount(first);
+      const remaining = yield* listAccountsLive.handler({ service: exa.id });
+      return { all, single, filtered, remaining };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { all, single, filtered, remaining } = exit.value;
+  assert.deepEqual(
+    all.accounts.map((row) => [row.account, row.display_name]),
+    [
+      ["ada", "Ada"],
+      ["exa-2", "Exa 2"],
+      ["exa-3", "Exa 3"],
+      [first.account, "Exa"],
+      ["personal", "personal"],
+      ["main", "Notes"],
+    ]
+  );
+  assert.equal(single.identity_unknown, true);
+  assert.notEqual(single.display_name, "exa-2");
+  assert.equal(single.display_name, "Exa 2");
+  assert.equal(filtered.accounts[0]?.display_name, single.display_name);
+  assert.deepEqual(
+    remaining.accounts.map((row) => row.display_name),
+    ["Ada", "Exa", "Exa 2", "personal"]
+  );
+});
+
+test("an email declared as both id and name is a service name", async () => {
+  const run = opened();
+  const email = "ada@example.com";
+  const exit = await run(
+    Effect.gen(function* emailName() {
+      yield* services.set(exa.id, {
+        ...exa,
+        identity: { id: "email", name: "email", path: "/me" },
+      });
+      yield* saveAccount({
+        ...key("ada", 1),
+        identity: { id: email, name: email },
+      });
+      return yield* getAccountLive.handler({ service: exa.id });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.display_name, email);
+});
+
+test("a missing name, provisional name or old key reference never supplies a display name", async () => {
+  const run = opened();
+  const exit = await run(
+    Effect.gen(function* unnamed() {
+      yield* services.set(exa.id, exa);
+      yield* saveAccount({
+        ...key("a", 1),
+        identity: { id: "u1", name: "u1" },
+      });
+      yield* saveAccount({
+        ...key("b", 2),
+        identity: { id: "u2", name: "new-abcdef12" },
+      });
+      yield* saveAccount({
+        ...key("c", 3),
+        identity: { id: "secret://OLD_KEY", name: "old" },
+      });
+      return yield* listAccountsLive.handler({});
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.accounts.map((row) => row.display_name),
+    ["Exa", "Exa 2", "Exa 3"]
+  );
+});
+
+test("a key turning on several Google Maps services takes the suite name", async () => {
+  const run = opened();
+  const exit = await run(
+    Effect.gen(function* maps() {
+      for (const service of [airQuality.service, geocoding.service]) {
+        yield* registerServiceLive.handler(service).pipe(
+          Effect.provideService(CurrentInvocation, {
+            caller: {
+              function: undefined,
+              invocation: undefined,
+              worker: "google-maps",
+            },
+            functionId: "connect::services::register",
+            invocationId: "test",
+            within: undefined,
+          })
+        );
+      }
+      const linked = yield* linkNewKeyLive
+        .handler({ key: "synthetic-maps-key", service: airQuality.service.id })
+        .pipe(Effect.flatMap(asAccount));
+      const other = yield* getAccountLive.handler({
+        service: geocoding.service.id,
+      });
+      return { linked, other };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { linked, other } = exit.value;
+  assert.deepEqual(linked.services, [
+    airQuality.service.id,
+    geocoding.service.id,
+  ]);
+  assert.equal(linked.display_name, "Google Maps");
+  assert.equal(other.display_name, linked.display_name);
+  assert.equal(other.account, linked.account);
+});

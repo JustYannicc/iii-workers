@@ -39,6 +39,7 @@ import {
   UnknownService,
 } from "./contracts.ts";
 import type { AccountEvent } from "./contracts.ts";
+import { displayName } from "./display-name.ts";
 import { collection } from "./records.ts";
 import { SaidSpec } from "./said-spec.ts";
 import {
@@ -97,6 +98,7 @@ const RecordFields = {
     "reason",
     "named",
     // Worked out for each answer, never stored.
+    "display_name",
     "site_blocked",
     "identity_unknown",
     "key_unchecked",
@@ -1361,8 +1363,23 @@ const shown = (
   base: string,
   place: Place,
   isDefault: boolean,
-  registered: readonly Service[]
+  registered: readonly Service[],
+  peers: readonly AccountRecord[]
 ) => {
+  const member = registered.find(
+    (service) => suiteOf(service) === record.service
+  );
+  const suite = member === undefined ? "Account" : suiteName(member);
+  // An identity without a usable name falls back to its id. Some services explicitly
+  // name the same field twice (an email address, for example).
+  const fields = member?.identity;
+  const idIsName = fields !== undefined && fields.name === fields.id;
+  const placeholder = (other: AccountRecord) =>
+    unnamedIdentity(other) ||
+    (!idIsName && other.identity.name === other.identity.id) ||
+    other.identity_hashed === true ||
+    isVendorNumbered(other, registered) ||
+    member?.auth.type === "web_session";
   const turnedOn = Object.keys(onOf(record)).toSorted();
   const refusal = blockedSite(record, place, registered);
   const status = refusal === undefined ? record.status : "needs_sign_in";
@@ -1389,6 +1406,7 @@ const shown = (
     ...keyShown({ ...record, status }),
     status,
     default: isDefault,
+    display_name: displayName(record, peers, suite, placeholder),
     identity: shownIdentity(record, isVendorNumbered(record, registered)),
     labels: record.labels ?? [],
     named: record.named === true,
@@ -1408,14 +1426,15 @@ export const publicAccount = Effect.fnUntraced(function* publicAccount(
   // The registry, read now: a stored reason names services by the names registered under them,
   // and an identity is shown as its suite's sign-in says.
   const registered = yield* services.list;
-  const fallback = yield* defaultOf(record.service);
+  const { fallback, records } = yield* accountsAndDefault(record.service);
   const base = yield* publicUrl;
   return shown(
     record,
     base,
     yield* placeHere(base),
-    Option.contains(fallback, record.account),
-    registered
+    Option.isSome(fallback) && fallback.value.account === record.account,
+    registered,
+    records
   );
 });
 
@@ -1442,7 +1461,8 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
       base,
       place,
       Option.isSome(fallback) && fallback.value.account === record.account,
-      registered
+      registered,
+      mine
     );
   });
 });

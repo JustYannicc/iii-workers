@@ -70,6 +70,7 @@ test("a name given at the start is the account's for good, and its title on the 
   assert.deepEqual(row?.accounts, [
     {
       account: "work",
+      display_name: "work",
       name: IDENTITY.name,
       status: "connected",
       title: "work",
@@ -84,7 +85,12 @@ test("an account started without a name has no title until the person names it",
   await step(steps, { page: PAGE });
   const row = await rowNow(steps);
   assert.deepEqual(row?.accounts, [
-    { account: "main", name: IDENTITY.name, status: "connected" },
+    {
+      account: "main",
+      display_name: IDENTITY.name,
+      name: IDENTITY.name,
+      status: "connected",
+    },
   ]);
   const kept = await recordOf(steps, "main");
   assert.equal(kept?.named, undefined);
@@ -106,10 +112,15 @@ test("Rename changes only the title: the account stays as it is, and its worker 
   assert.equal(kept?.named, true);
   assert.equal(kept?.status, "connected");
   const row = await rowNow(steps);
-  assert.deepEqual(
-    row?.accounts.map(({ account, title }) => ({ account, title })),
-    [{ account: "work", title: "Work phone" }]
-  );
+  assert.deepEqual(row?.accounts, [
+    {
+      account: "work",
+      display_name: "Work phone",
+      name: IDENTITY.name,
+      status: "connected",
+      title: "Work phone",
+    },
+  ]);
 });
 
 test("Rename of an account connect does not keep answers renamed: false and keeps nothing", async () => {

@@ -1,0 +1,57 @@
+// A display name is worked out from the suite's current accounts. It is never a handle or stored.
+interface Row {
+  readonly account: string;
+  readonly connected_at: string;
+  readonly identity: { readonly id: string; readonly name: string };
+  readonly named?: boolean;
+  readonly title?: string;
+}
+
+const PROVISIONAL = /^new-[0-9a-f]{8}$/u;
+
+/** A step account keeps its chosen title separately. Other accounts use the chosen label. */
+export const titleOf = (record: Row): string | undefined =>
+  record.title ?? (record.named === true ? record.account : undefined);
+
+const preferred = <A extends Row>(
+  record: A,
+  placeholder: (row: A) => boolean
+) => {
+  const title = titleOf(record);
+  if (title !== undefined) {
+    return title;
+  }
+  const { name } = record.identity;
+  if (
+    placeholder(record) ||
+    name.trim() === "" ||
+    PROVISIONAL.test(name) ||
+    name.startsWith("secret://")
+  ) {
+    return;
+  }
+  return name;
+};
+
+/** Number only accounts that need the suite name, independent of list order and filtering. */
+export const displayName = <A extends Row>(
+  record: A,
+  suiteAccounts: readonly A[],
+  suiteName: string,
+  placeholder: (row: A) => boolean
+): string => {
+  const name = preferred(record, placeholder);
+  if (name !== undefined) {
+    return name;
+  }
+  const earlier = suiteAccounts.filter(
+    (other) =>
+      (other.connected_at < record.connected_at ||
+        (other.connected_at === record.connected_at &&
+          other.account < record.account)) &&
+      preferred(other, placeholder) === undefined
+  );
+  return earlier.length === 0
+    ? suiteName
+    : `${suiteName} ${earlier.length + 1}`;
+};

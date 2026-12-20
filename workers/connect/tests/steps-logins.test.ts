@@ -94,7 +94,12 @@ test("a sign-in for an account connected now is refused before its worker is ask
   assert.deepEqual(steps.worker.forgetsAsked, []);
   const row = await rowNow(steps);
   assert.deepEqual(row?.accounts, [
-    { account: "main", name: IDENTITY.name, status: "connected" },
+    {
+      account: "main",
+      display_name: IDENTITY.name,
+      name: IDENTITY.name,
+      status: "connected",
+    },
   ]);
 });
 
@@ -137,9 +142,15 @@ test("the same person under a new name, whose sign-out the worker did not answer
   });
   const row = await rowNow(steps);
   assert.deepEqual(row?.accounts, [
-    { account: "main", name: IDENTITY.name, status: "connected" },
+    {
+      account: "main",
+      display_name: IDENTITY.name,
+      name: IDENTITY.name,
+      status: "connected",
+    },
     {
       account: "account-2",
+      display_name: IDENTITY.name,
       name: IDENTITY.name,
       reason:
         "Chat did not answer, so this sign-in may still be on. Remove it.",
@@ -175,6 +186,7 @@ test("another person on an account that needs a sign-in, whose sign-out the work
   assert.deepEqual(row?.accounts, [
     {
       account: "main",
+      display_name: IDENTITY.name,
       name: IDENTITY.name,
       reason,
       status: "needs_sign_in",
@@ -279,7 +291,7 @@ test("a name for who signed in that says how the sign-in is built is never shown
   assert.deepEqual(done, { account: "main", done: {} });
   const row = await rowNow(steps);
   assert.deepEqual(row?.accounts, [
-    { account: "main", name: "", status: "connected" },
+    { account: "main", display_name: "Chat", name: "", status: "connected" },
   ]);
   const again = await step(steps, { account: "main", page: PAGE });
   assert.deepEqual(again, {

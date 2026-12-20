@@ -11,10 +11,12 @@ import type { Account, reportAccount } from "./contracts.ts";
 import { sayingOf } from "./said.ts";
 import {
   accountKey,
+  accountsOfStep,
   announce,
   heldUnanswered,
   saidOf,
   stepAccounts,
+  stepDisplayName,
 } from "./steps-records.ts";
 import type {
   ServicePhrase,
@@ -34,10 +36,15 @@ const REASONS: Readonly<
 };
 
 /** A step account as connect's account listings show one. */
-const shownAccount = (record: StepAccount, base: string): Account => ({
+const shownAccount = (
+  record: StepAccount,
+  base: string,
+  name: string
+): Account => ({
   account: record.account,
   connected_at: record.connected_at,
   default: false,
+  display_name: name,
   identity: record.identity,
   labels: [],
   scopes: [],
@@ -80,8 +87,9 @@ export const reportStep = (input: Report, service: StepService) =>
         input.ok ? "steps.connected" : "steps.needs-sign-in"
       );
     }
-    const now = yield* stepAccounts.get(key);
-    if (Option.isNone(now)) {
+    const peers = yield* accountsOfStep(service.id);
+    const now = peers.find((record) => record.account === input.account);
+    if (now === undefined) {
       return yield* new AccountNotFound({
         account: input.account,
         available: [],
@@ -89,8 +97,6 @@ export const reportStep = (input: Report, service: StepService) =>
         sign_in_url: signInUrl(base, service.id),
       });
     }
-    const shown = shownAccount(now.value, base);
-    return now.value.reason === undefined
-      ? shown
-      : { ...shown, reason: reason.text };
+    const shown = shownAccount(now, base, stepDisplayName(now, peers, service));
+    return now.reason === undefined ? shown : { ...shown, reason: reason.text };
   });

@@ -294,11 +294,13 @@ test("only the service's own worker reports whether an account still works, said
   const out = await steps.run(seeded.pipe(Effect.andThen(report(false))));
   assert.ok(Exit.isSuccess(out), String(out));
   assert.equal(out.value.status, "needs_sign_in");
+  assert.equal(out.value.display_name, IDENTITY.name);
   const row = await steps.run(stepsListLive.handler({}));
   assert.ok(Exit.isSuccess(row));
   assert.deepEqual(row.value.services[0]?.accounts, [
     {
       account: "main",
+      display_name: IDENTITY.name,
       name: IDENTITY.name,
       reason: "Chat signed this account out. Sign in again.",
       status: "needs_sign_in",
