@@ -120,7 +120,10 @@ const draw = (suite: SuiteRow, label: KeyButtonLabel, answer?: string) => {
         open: sheet.open,
         pending: false,
         problem,
-        replacing: label === "replace" ? ACCOUNT.who : undefined,
+        target:
+          label === "replace" || label === "reconnect"
+            ? { action: label, title: ACCOUNT.who }
+            : undefined,
         suite,
       })
     );

@@ -24,6 +24,8 @@ import {
   registerServiceLive,
   whyNot,
 } from "../src/services.ts";
+import { nextStep } from "../ui/src/next-step.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import { connect, inScope, makeWorld, open, POSTED } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -891,4 +893,33 @@ test("a description nobody owns in a suite with accounts is kept, so its id neve
     failure(exit.value.stranger).message,
     /only a worker named exactly like its id/u
   );
+});
+
+test("both pages give the service's reason sign-in must wait, even before app setup", async () => {
+  const { close, run } = open(makeWorld());
+  const reason =
+    "We need to confirm which fields identify the account before you can sign in.";
+  const waiting: OAuthService = {
+    ...chat,
+    auth: { ...chat.auth, client: { type: "operator" } },
+    connecting: { not_yet: reason },
+  };
+  const exit = await run(
+    Effect.gen(function* pages() {
+      yield* registerServiceLive.handler(waiting).pipe(asWorker("chat"));
+      const listed = yield* listServicesLive.handler({});
+      const home = yield* homePageLive.handler({
+        headers: {},
+        query_params: {},
+      });
+      return { home, listed };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [suite] = suitesOf(exit.value.listed.services, []);
+  assert.ok(suite);
+  assert.equal(nextStep(suite), reason);
+  assert.ok(exit.value.home.body.includes(reason));
+  assert.doesNotMatch(exit.value.home.body, /one click|<form/u);
 });

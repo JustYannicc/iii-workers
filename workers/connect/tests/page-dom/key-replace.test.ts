@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Replace key on a key service's account rows, drawn with the kit in a DOM as the page draws it:
+// Replace key and Reconnect on a key service's account rows, drawn with the kit in a DOM as the page draws it:
 // each account's button and sheet name that account by its title, so two accounts' sheets never
 // read alike and the person sees whose key they overwrite before they paste.
 import assert from "node:assert/strict";
@@ -69,10 +69,11 @@ const give: Give = {
 
 const dialog = () => document.querySelector("[role=dialog]");
 
-/** One account's Replace key as its row draws it: opened, its button's name and sheet's title read. */
-const openReplace = (
+/** One account's key sheet as its row draws it: opened, its button's name and sheet's title read. */
+const openSheet = (
   suite: ReturnType<typeof suitesOf>[number],
-  row: AccountRow
+  row: AccountRow,
+  label: "replace" | "reconnect" = "replace"
 ) => {
   const container = document.createElement("div");
   document.body.append(container);
@@ -83,7 +84,7 @@ const openReplace = (
         account: row.account,
         ask: async () => await Promise.resolve(true),
         give,
-        label: "replace",
+        label,
         problem: null,
         suite,
         title: accountTitle(row).title,
@@ -91,8 +92,11 @@ const openReplace = (
     );
   });
   const open = container.querySelector("button");
-  assert.ok(open, "the row offers Replace key");
-  assert.equal(open.textContent?.trim(), "Replace key");
+  assert.ok(open, "the row offers its key form");
+  assert.equal(
+    open.textContent?.trim(),
+    label === "replace" ? "Replace key" : "Reconnect"
+  );
   act(() => {
     open.click();
   });
@@ -116,11 +120,31 @@ test("Replace key on each of two accounts names the account whose key it replace
   assert.ok(suite, "Exa is a row");
   const [home, work] = suite.accounts;
   assert.ok(home && work, "both accounts are rows");
-  const homeSaid = openReplace(suite, home);
+  const homeSaid = openSheet(suite, home);
   assert.match(homeSaid.sheet, /Replace the Exa key for home/u);
   assert.equal(homeSaid.label, "Replace the key of home at Exa");
-  const workSaid = openReplace(suite, work);
+  const workSaid = openSheet(suite, work);
   assert.match(workSaid.sheet, /Replace the Exa key for work/u);
   assert.doesNotMatch(workSaid.sheet, /for home/u);
   assert.equal(workSaid.label, "Replace the key of work at Exa");
+});
+
+test("Reconnect names the account whose key will change in each sheet", () => {
+  const [suite] = suitesOf(
+    [EXA],
+    ["home", "work"].map((account) => ({
+      ...exaAccount(account),
+      status: "needs_sign_in" as const,
+    }))
+  );
+  assert.ok(suite);
+  assert.equal(suite.accounts.length, 2);
+  for (const row of suite.accounts) {
+    const said = openSheet(suite, row, "reconnect");
+    assert.equal(said.label, `Reconnect ${row.account} at Exa`);
+    assert.ok(
+      said.sheet.includes(`Reconnect ${row.account} at Exa`),
+      said.sheet
+    );
+  }
 });

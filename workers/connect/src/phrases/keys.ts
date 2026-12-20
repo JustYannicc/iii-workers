@@ -9,7 +9,7 @@ export const keysPhrases = {
   "keys.stored-owner-only":
     "{{service}}'s key is used only by the part of this server it belongs to, so a key already kept here is not connected from here. Paste the key to connect it.",
   "keys.unreachable":
-    "{{service}} could not be reached to ask whose the key is. Try again in a moment.",
+    "{{service}} couldn't be reached to check the key. Try again in a moment.",
   "keys.withheld":
     "{{service}} said who the key is for in a form connect will not keep: it could hold the key. Try once more; if it says so again, the description of {{service}} reads the wrong field for who signed in, and whoever runs this engine should correct it.",
   "keys.answered-200": "answered, but not with whose the key is",

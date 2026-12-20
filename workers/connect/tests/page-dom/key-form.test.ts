@@ -145,13 +145,13 @@ const hideTab = () => {
 test("a missing Grafana address asks for it without sending the key", () => {
   const { container, linked, submit } = render(undefined, {
     ...notes,
-    keyHere: { service: "grafana", site: "Your Grafana's address" },
+    keyHere: { service: "grafana", site: "Your Grafana address" },
   });
   submit();
   assert.deepEqual(linked, []);
   assert.equal(
     container.querySelector('[role="alert"]')?.textContent,
-    "Give your Grafana's address."
+    "Give your Grafana address."
   );
 });
 

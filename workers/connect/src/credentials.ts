@@ -82,7 +82,7 @@ import {
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
-import { isSite, placeOf } from "./sites.ts";
+import { siteRefusal } from "./sites.ts";
 import { accountOf, keyName, tokenName, TokenStore } from "./token-store.ts";
 
 /**
@@ -1261,16 +1261,11 @@ const credentialsOnly: Layer.Layer<
         // is today: a device of connect's tailnet named with a port stops being one when connect
         // moves, and no address may be connect's own. The account is left as it is.
         const base = yield* publicUrl;
-        if (
-          service.site !== undefined &&
-          record.site !== undefined &&
-          !isSite(service, record.site, placeOf(base))
-        ) {
+        const refusal = siteRefusal(service, record.site, base);
+        if (refusal !== undefined) {
           return yield* signInRequired({
             account: record.account,
-            reason: say("credentials.site-not-sent-to", {
-              service: nameOf(service),
-            }),
+            reason: refusal,
             service: record.service,
             sign_in_url: linkOf(base, record),
           });

@@ -1,7 +1,7 @@
 // What a suite's row says it needs next, in one sentence: a plain function of the row, so the
 // page's words are tested without drawing it.
 import { heldDeclared } from "./declared.ts";
-import { done } from "./look.ts";
+import { done, uncheckedLine } from "./look.ts";
 import { fieldName } from "./site.ts";
 import type { SuiteRow } from "./suites.ts";
 
@@ -22,7 +22,7 @@ export const nextStep = (suite: SuiteRow): string | null => {
   }
   // A key given once has no account to link: its declared lines say where it stands.
   if (suite.accounts.length > 0 || suite.declared?.kind === "one_time") {
-    return null;
+    return uncheckedLine(suite);
   }
   // A web account's sign-in that cannot start now: why, and no button that cannot work.
   if (suite.cannotStart !== undefined) {

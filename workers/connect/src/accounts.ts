@@ -50,7 +50,7 @@ import {
   sayingOf,
 } from "./said.ts";
 import type { Said } from "./said.ts";
-import { atSite } from "./sites.ts";
+import { atSite, siteRefusal } from "./sites.ts";
 import { readReason, StoredReason, writeReason } from "./stored-said.ts";
 
 /** The address a person's browser reaches this engine's http worker at, without a trailing slash. */
@@ -85,7 +85,8 @@ const RecordFields = {
     "last_error",
     "reason",
     "named",
-    // Worked out for each answer (keyShown), never stored.
+    // Worked out for each answer, never stored.
+    "site_blocked",
     "identity_unknown",
     "key_unchecked",
   ]),
@@ -1192,18 +1193,25 @@ export const keyNeverWorked = (
  * connected as far as anyone can tell. Written once, and only while the key is still the one used.
  * A write that fails is said and leaves the request's answer as it is: the next request tries again.
  */
-export const keyWorked = (record: AccountRecord) =>
+export const keyWorked = (service: Service, record: AccountRecord) =>
   keyNeverWorked(record)
     ? Effect.gen(function* keyWorkedAt() {
         const at = yield* now;
-        yield* modifyAccount(record, (current) =>
-          current.secret === record.secret && keyNeverWorked(current)
+        const changed = yield* modifyAccount(record, (current) =>
+          current.status === "connected" &&
+          current.secret === record.secret &&
+          keyNeverWorked(current)
             ? Option.some({ ...current, key_worked_at: at })
             : Option.none()
         );
+        if (Option.isSome(changed)) {
+          yield* announceConnected(suiteName(service), changed.value.after, at);
+        }
       }).pipe(
         Effect.tapCause(() =>
-          Effect.logWarning("a key's first working request was not recorded")
+          Effect.logWarning(
+            "a key's first working request could not be recorded or announced"
+          )
         ),
         Effect.ignore
       )
@@ -1291,6 +1299,24 @@ const keyShown = (
     : { identity_unknown: true };
 };
 
+// An address can become usable again without a new sign-in. Never mark the stored grant broken.
+const blockedSite = (
+  record: AccountRecord,
+  base: string,
+  registered: readonly Service[]
+) => {
+  if (record.site === undefined) {
+    return;
+  }
+  const members = registered
+    .filter((service) => suiteOf(service) === record.service)
+    .toSorted((a, b) => a.id.localeCompare(b.id));
+  const service = pickService(members, record);
+  return Option.isSome(service)
+    ? siteRefusal(service.value, record.site, base)
+    : undefined;
+};
+
 const shown = (
   record: AccountRecord,
   base: string,
@@ -1298,7 +1324,9 @@ const shown = (
   registered: readonly Service[]
 ) => {
   const turnedOn = Object.keys(onOf(record)).toSorted();
-  return {
+  const refusal = blockedSite(record, base, registered);
+  const status = refusal === undefined ? record.status : "needs_sign_in";
+  const visible = {
     // Where a key or a session is kept is connect's to know: no answer names it.
     ...Struct.omit(record, [
       // A worker's own key for the account: connect::accounts::get and the kit answer it, never
@@ -1317,7 +1345,8 @@ const shown = (
       "signed_in_at",
     ]),
     ...reasonsShown(record),
-    ...keyShown(record),
+    ...keyShown({ ...record, status }),
+    status,
     default: isDefault,
     identity: shownIdentity(record, isVendorNumbered(record, registered)),
     labels: record.labels ?? [],
@@ -1326,6 +1355,9 @@ const shown = (
     // The link signs the account in again for what it has on.
     sign_in_url: linkOf(base, record),
   } satisfies Account;
+  return refusal === undefined
+    ? visible
+    : { ...visible, site_blocked: true as const, reason: refusal.text };
 };
 
 /** One record as anyone may see it. */

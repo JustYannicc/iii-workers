@@ -170,6 +170,7 @@ export interface SuiteView {
   readonly mcpState?: string;
   /** Nobody can sign in until whoever runs the engine sets up an OAuth app. */
   readonly needsSetUp: boolean;
+  readonly notYet?: string | undefined;
   /** For a key sent as basic auth: the page asks for the user it goes with. */
   /** What the user that goes with a key is called on the form, when there is one. */
   readonly keyUser?: string;
@@ -222,15 +223,18 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
     .map((service) => service.name);
   const shown = suite.services.length > 1 ? ` · ${names.join(", ")}` : "";
   const state = needs
-    ? `Needs you. ${account.reason ?? "The saved sign-in stopped working."}`
+    ? `${account.site_blocked === true ? "Needs attention" : "Needs you"}. ${account.reason ?? "The saved sign-in stopped working."}`
     : `${account.key_unchecked === true ? "Key saved, not checked" : "Connected"}${account.identity_unknown === true ? "" : ` · ${account.identity.name}`}${account.default ? " · default" : ""}${shown}`;
   const again =
-    needs && (suite.takes === "sign_in" || suite.takes === "web")
+    suite.notYet === undefined &&
+    needs &&
+    account.site_blocked !== true &&
+    (suite.takes === "sign_in" || suite.takes === "web")
       ? `<a class="button again" href="${escape(account.sign_in_url)}">Sign in again</a>`
       : "";
   // A service of the suite this account does not have yet is one click away.
   const more =
-    needs || suite.takes === "key"
+    suite.notYet !== undefined || needs || suite.takes === "key"
       ? ""
       : suite.services
           .filter((service) => !account.services.includes(service.id))
@@ -321,7 +325,9 @@ const suiteSection = (base: string, suite: SuiteView): string => {
   const rows = suite.accounts.map(accountRow(base, suite));
   const more = suite.accounts.length > 0;
   let action = signInForm(base, suite, more);
-  if (suite.needsSetUp) {
+  if (suite.notYet !== undefined) {
+    action = `<p class="note">${escape(suite.notYet)}</p>`;
+  } else if (suite.needsSetUp) {
     action = `<p class="note">Nobody can sign in to ${escape(suite.name)} here yet. Whoever runs this engine sets up its app once, and then everyone connects with one click.</p>`;
   } else if (suite.takes === "key") {
     action =

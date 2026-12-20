@@ -5,13 +5,22 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { CurrentInvocation } from "iii-effect";
+import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
 
+import {
+  accountChanged,
+  listAccounts,
+  listServices,
+  listClients,
+} from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive, requestLive } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
-import { registerServiceLive } from "../src/services.ts";
+import { listServicesLive, registerServiceLive } from "../src/services.ts";
+import { shown, snapshot } from "../ui/src/state.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -87,5 +96,66 @@ test("a key refused on its first use needs a new one, saying the status the serv
   assert.equal(
     account.reason,
     "Search refused the key on its first use (HTTP 401). Paste a new one."
+  );
+});
+
+test("the open page learns once when an unchecked key first works", async () => {
+  const made = makeWorld();
+  const { close, run } = open(made);
+  onTestFinished(close);
+  const key = "k-search-first-use";
+  provider.keys.set(key, { email: "z@example.com", id: "u-z" });
+  const start = await run(
+    Effect.gen(function* link() {
+      yield* registerServiceLive.handler(search).pipe(asWorker);
+      yield* linkNewKeyLive.handler({ key, service: search.id });
+      return yield* listServicesLive.handler({});
+    })
+  );
+  assert.ok(Exit.isSuccess(start), String(start));
+  const page = fakeConsole(async (id) => {
+    if (id === listServices.id) {
+      return start.value;
+    }
+    if (id === listClients.id) {
+      return { clients: [] };
+    }
+    assert.equal(id, listAccounts.id);
+    const listed = await run(listAccountsLive.handler({}));
+    assert.ok(Exit.isSuccess(listed), String(listed));
+    return listed.value;
+  });
+  const registry = page.registry();
+  onTestFinished(registry.mount(shown));
+  const read = async () =>
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
+    );
+  const initial = await read();
+  const [before] = initial.accounts;
+  assert.ok(before?.key_unchecked);
+  const linked = made.events.length;
+  const request = requestLive.handler({
+    method: "GET",
+    path: "/api/things",
+    service: search.id,
+  });
+  const first = await run(request);
+  assert.ok(Exit.isSuccess(first), String(first));
+  const event = made.events[linked];
+  assert.ok(event, "the write announced the change");
+  await page.fire(accountChanged.id, event);
+  await read();
+  const after = registry.get(shown).data?.accounts[0];
+  assert.equal(after?.account, before.account);
+  assert.equal(after?.key_unchecked, undefined);
+  assert.equal(after?.status, "connected");
+  const second = await run(request);
+  assert.ok(Exit.isSuccess(second), String(second));
+  assert.deepEqual(
+    made.events
+      .slice(linked)
+      .map(({ account, status }) => ({ account, status })),
+    [{ account: before.account, status: "connected" }]
   );
 });

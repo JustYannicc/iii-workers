@@ -146,7 +146,7 @@ export const KeySheet = ({
   problem,
   onLink,
   pending,
-  replacing,
+  target,
 }: {
   suite: SuiteRow;
   open: boolean;
@@ -155,16 +155,12 @@ export const KeySheet = ({
   onLink: (key: KeyInput) => Promise<void>;
   /** Whether the page has a send of this key in flight already. */
   pending: boolean;
-  /** The title of the account whose key it replaces, as its row shows it; none for any other. */
-  replacing?: string | undefined;
+  target?: Parameters<typeof pasteWords>[1];
 }) => {
   const pane = useContext(PaneContext);
+  const words = pasteWords(suite, target);
   return (
-    <FormFrame
-      onOpenChange={onOpenChange}
-      open={open}
-      title={pasteWords(suite, replacing).title}
-    >
+    <FormFrame onOpenChange={onOpenChange} open={open} title={words.title}>
       <KeyForm
         controls={KIT_CONTROLS}
         idleMs={idleFor(pane)}
@@ -175,7 +171,7 @@ export const KeySheet = ({
         }
         onLink={onLink}
         pending={pending}
-        replacing={replacing !== undefined}
+        submitLabel={words.button}
         suite={suite}
       />
     </FormFrame>

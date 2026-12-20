@@ -28,6 +28,7 @@ import {
   mcpServersList,
   vaultPickOffer,
 } from "./callees.ts";
+import { notYetOf } from "./connection-status.ts";
 import {
   AccountLabel,
   callbackPage,
@@ -127,6 +128,7 @@ export const homePageLive = implement(homePage, ({ headers }) =>
           id: suite,
           name,
           needsSetUp,
+          notYet: notYetOf(members),
           services: members.map(({ id, name: called, opt_in: optIn }) => ({
             id,
             name: called,

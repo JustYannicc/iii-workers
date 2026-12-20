@@ -5,12 +5,24 @@ import assert from "node:assert/strict";
 import { Effect, Exit } from "effect";
 import { test } from "vitest";
 
-import { findAccount, onOf, services } from "../src/accounts.ts";
+import { findAccount, onOf, services, PublicUrl } from "../src/accounts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
-import { requestLive } from "../src/functions.ts";
+import {
+  checkAccountLive,
+  listAccountsLive,
+  requestLive,
+} from "../src/functions.ts";
+import { homePageLive } from "../src/routes.ts";
 import { listServicesLive, whyNot as whyNotSaid } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite, isSite, placeOf, siteOf } from "../src/sites.ts";
+import {
+  accountLook,
+  needsAttention,
+  reconnectPlace,
+  suiteLook,
+} from "../ui/src/look.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -303,4 +315,62 @@ test("a device of connect's own tailnet may be given with a port, and nothing el
     siteOf(server, "main", undefined, "media.tail1234.ts.net:8443")
   );
   assert.equal(exit._tag, "Failure");
+});
+
+test("a blocked site needs server attention on both pages until the address settings allow it again", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* moved() {
+      yield* services.set(desk.id, desk);
+      yield* signIn("main", portOf(first));
+      // The server moved onto the account's own origin. No credential may go there.
+      const blocked = yield* Effect.gen(function* inspect() {
+        const checked = yield* checkAccountLive.handler({ service: desk.id });
+        const { accounts } = yield* listAccountsLive.handler({
+          needs_person: true,
+        });
+        const listed = yield* listServicesLive.handler({});
+        const home = yield* homePageLive.handler({
+          headers: {},
+          query_params: {},
+        });
+        return { accounts, checked, home, listed };
+      }).pipe(
+        Effect.provideService(PublicUrl, {
+          get: Effect.succeed(`http://localhost:${portOf(first)}`),
+        })
+      );
+      const restored = yield* checkAccountLive.handler({ service: desk.id });
+      return { blocked, restored };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { blocked, restored } = exit.value;
+  assert.equal(blocked.checked.status, "needs_sign_in");
+  assert.deepEqual(blocked.accounts, [blocked.checked]);
+  const [suite] = suitesOf(blocked.listed.services, blocked.accounts);
+  assert.ok(suite);
+  const [row] = suite.accounts;
+  assert.ok(row);
+  assert.equal(needsAttention(suite), true);
+  assert.equal(accountLook(suite, row).label, "Needs attention");
+  assert.equal(suiteLook(suite).label, "Needs attention");
+  assert.match(
+    row.note ?? "",
+    /server's address settings.*Desk.*Signing in again won't help/u
+  );
+  assert.deepEqual(reconnectPlace(suite, row), {
+    byKey: false,
+    inMenu: false,
+    onRow: false,
+    replaceKey: false,
+  });
+  assert.match(
+    blocked.home.body,
+    /Needs attention.*Signing in again won&#39;t help/u
+  );
+  assert.doesNotMatch(blocked.home.body, /Sign in again<|Connected ·/u);
+  assert.equal(restored.status, "connected");
+  assert.equal(restored.reason, undefined);
 });

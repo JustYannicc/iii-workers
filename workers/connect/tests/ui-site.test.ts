@@ -82,7 +82,7 @@ test("the sign-in and key prompts read naturally for every site label", () => {
     ),
     aws.name,
     gitlab.name,
-    "Your Grafana's address",
+    "Your Grafana address",
     "Your Zendesk subdomain",
     "Home Assistant address (HTTPS)",
     "Beeper Desktop address",

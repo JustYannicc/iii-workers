@@ -3,6 +3,7 @@
 // suite still needs before anyone can connect it (an OAuth app the instance has not been given). Only a
 // service connect lists is shown, and connect lists only those whose worker is connected, so an
 // account of a suite no running worker serves is not here either.
+import { notYetOf } from "../../src/connection-status.ts";
 import type {
   Account,
   listAccounts,
@@ -83,6 +84,7 @@ export interface AccountRow {
   readonly unchecked?: boolean;
   readonly isDefault: boolean;
   readonly needsPerson: boolean;
+  readonly siteBlocked?: boolean;
   /** Why it needs a person, or why the last check did not go through. */
   readonly note?: string;
   /** The names of the suite's services it has on. */
@@ -326,10 +328,14 @@ const accountRow = (
     labels: account.labels,
     named: account.named === true,
     needsPerson: account.status === "needs_sign_in",
+    siteBlocked: account.site_blocked === true,
     ...(note === undefined ? {} : { note }),
     on: on.map((member) => member.name),
     turnOn: members
-      .filter((member) => !account.services.includes(member.id))
+      .filter(
+        (member) =>
+          account.site_blocked !== true && !account.services.includes(member.id)
+      )
       .map((member) => ({
         action: actionFor(member, account.account, account.site),
         name: member.name,
@@ -357,15 +363,6 @@ const accountRow = (
       }))
     ),
   };
-};
-
-/** Why nobody can connect a suite yet: only when every service of it waits for something. */
-const notYetOf = (members: readonly ServiceEntry[]): string | undefined => {
-  const waits = members.map((member) => member.connecting?.not_yet);
-  const [first] = waits;
-  return first !== undefined && waits.every((each) => each !== undefined)
-    ? first
-    : undefined;
 };
 
 /** The OAuth app a suite needs: where it sends people back, its site, and where it is registered. */

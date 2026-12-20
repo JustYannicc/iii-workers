@@ -203,7 +203,7 @@ export const ImportAccount = ({
         Bring in an account
       </Button>
       <FormSheet
-        description="An account another product signed in, brought in without signing in again. Its sign-in must have been made with the app set here, and kept as a secret on this server under a name starting IMPORT_ that only Connections reads. It is renewed once, kept as if it had been signed in here, and the export is deleted."
+        description="Use an account you signed in to elsewhere without signing in again. It must use the same app set up here. Save the exported sign-in as a secret on this server with a name starting with IMPORT_ and let only Connections read it. Connections renews the sign-in once, keeps it here and deletes the export."
         footer={
           <>
             <Button disabled={busy || !ready} onClick={bringIn} type="button">

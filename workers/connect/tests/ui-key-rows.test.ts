@@ -13,8 +13,10 @@ import {
   needsAttention,
   renameStart,
   suiteLook,
+  servicesOn,
   uncheckedLine,
 } from "../ui/src/look.ts";
+import { nextStep } from "../ui/src/next-step.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { Account, ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
 import { countsOf, servicesLine } from "../ui/src/tally.ts";
@@ -109,7 +111,7 @@ test("a key nobody has checked reads Key saved, not checked, with when it will b
   const unchecked = { label: "Key saved, not checked", status: "disconnected" };
   assert.deepEqual(accountLook(suite, row), unchecked);
   assert.deepEqual(suiteLook(suite), unchecked);
-  assert.equal(uncheckedLine(suite, row), UNCHECKED_LINE);
+  assert.equal(uncheckedLine(suite), UNCHECKED_LINE);
   assert.equal(done(suite), false, "not connected until it is used");
   assert.equal(needsAttention(suite), false, "nothing for the person to do");
   assert.equal(servicesLine(countsOf([suite], [])), "0 of 1 connected.");
@@ -119,7 +121,7 @@ test("after its first use a key reads Connected when it worked, or Needs sign-in
   const worked = exaSuite(workedOnce(exaAccount("exa")));
   assert.deepEqual(accountLook(worked, only(worked)), { status: "connected" });
   assert.deepEqual(suiteLook(worked), { status: "connected" });
-  assert.equal(uncheckedLine(worked, only(worked)), undefined);
+  assert.equal(uncheckedLine(worked), null);
   assert.equal(servicesLine(countsOf([worked], [])), "1 of 1 connected.");
   const why =
     "Exa refused the key on its first use (HTTP 401). Paste a new one.";
@@ -132,7 +134,7 @@ test("after its first use a key reads Connected when it worked, or Needs sign-in
     status: "error",
   });
   assert.equal(row.note, why);
-  assert.equal(uncheckedLine(refused, row), undefined);
+  assert.equal(uncheckedLine(refused), null);
   assert.equal(
     servicesLine(countsOf([refused], [])),
     "0 of 1 connected, 1 needs attention."
@@ -149,4 +151,40 @@ test("one checked account beside an unchecked one keeps the suite connected; eac
   assert.deepEqual(suiteLook(suite), { status: "connected" });
   assert.deepEqual(accountLook(suite, checked), { status: "connected" });
   assert.equal(accountLook(suite, unchecked).label, "Key saved, not checked");
+});
+
+test("three unchecked accounts keep their badges and share one explanation on the suite", () => {
+  const suite = exaSuite(
+    exaAccount("home"),
+    exaAccount("work"),
+    exaAccount("other")
+  );
+  assert.equal(nextStep(suite), UNCHECKED_LINE);
+  for (const row of suite.accounts) {
+    assert.equal(accountLook(suite, row).label, "Key saved, not checked");
+  }
+  const mixed = exaSuite(workedOnce(exaAccount("work")), exaAccount("home"));
+  assert.equal(nextStep(mixed), UNCHECKED_LINE);
+  assert.equal(nextStep(exaSuite(workedOnce(exaAccount("home")))), null);
+});
+
+test("only the suite lists its services when every account has all of them", () => {
+  const services = [EXA, { ...EXA, id: "sets", name: "Sets" }];
+  const both = exaAccount("work", { services: ["exa", "sets"] });
+  const [all] = suitesOf(services, [both, { ...both, account: "home" }]);
+  assert.ok(all);
+  for (const row of all.accounts) {
+    assert.deepEqual(servicesOn(all, row), []);
+  }
+  const [mixed] = suitesOf(services, [
+    both,
+    exaAccount("home", { default: false }),
+  ]);
+  assert.ok(mixed);
+  assert.deepEqual(
+    mixed.accounts.map((row) =>
+      servicesOn(mixed, row).map((service) => service.id)
+    ),
+    [["exa", "sets"], ["exa"]]
+  );
 });
