@@ -90,6 +90,23 @@ const notesExtra: Service = {
   name: "Notes extra",
   suite: notesSuite,
 };
+/**
+ * A key sent with its account's user as basic auth, so the credential is user and key together;
+ * asked of no one, so a key linked with any user connects.
+ */
+const notesBasic: Service = {
+  api: { base_url: base },
+  auth: { in: "basic", type: "api_key" },
+  connecting: { key_from: { url: "https://notes.example.com/keys" } },
+  id: "notes",
+  name: "Notes",
+};
+const notesExtraBasic: Service = {
+  ...notesBasic,
+  id: "notes-extra",
+  name: "Notes extra",
+  suite: notesSuite,
+};
 
 type Begun = "page" | "allowed";
 type Change =
@@ -105,11 +122,13 @@ type Change =
   | "rotated-at-source"
   | "key-relinked-same-name"
   | "key-pasted-on-page"
+  | "key-relinked-other-user"
   | "in-flight-off-page";
 type History = "keeps" | "declared-later" | "store_as-later" | "re-added";
 type Siblings = "alone" | "with-sibling";
 
 const KEY_CHANGES: ReadonlySet<Change> = new Set([
+  "key-relinked-other-user",
   "key-relinked-same-name",
   "key-pasted-on-page",
   "key-linked-on-page",
@@ -117,6 +136,7 @@ const KEY_CHANGES: ReadonlySet<Change> = new Set([
   "rotated-at-source",
 ]);
 const OFF_PAGE: ReadonlySet<Change> = new Set([
+  "key-relinked-other-user",
   "renew-off-page",
   "re-sign-off-page",
   "key-linked-by-link-page",
@@ -150,12 +170,19 @@ interface FileEntry {
   };
 }
 
+/** The key service of a row and its sibling: a basic-auth one for a change of the key's user. */
+const keyServicesOf = (change: Change) =>
+  change === "key-relinked-other-user"
+    ? { extra: notesExtraBasic, main: notesBasic }
+    : { extra: notesExtra, main: notes };
+
 /** The row's entries: its service, keeping a copy or not, and its sibling in the same suite. */
 const entriesOf = (row: Row, keeps: boolean): readonly FileEntry[] => {
   const sibling = row.siblings === "with-sibling";
   if (KEY_CHANGES.has(row.change)) {
+    const keyed = keyServicesOf(row.change);
     const plain: FileEntry = {
-      description: sibling ? { ...notes, suite: notesSuite } : notes,
+      description: sibling ? { ...keyed.main, suite: notesSuite } : keyed.main,
       owner: "notes-worker",
     };
     // A delivery the person allowed is declared as it was: the same name, the same reader.
@@ -174,7 +201,7 @@ const entriesOf = (row: Row, keeps: boolean): readonly FileEntry[] => {
       ? [
           main,
           {
-            description: notesExtra,
+            description: keyed.extra,
             owner: "notes-worker",
             store_as: { readers: [], secret: "EXTRA_{ACCOUNT}_COPY" },
           },
@@ -342,6 +369,22 @@ const changeOf = (
         });
       })
     ),
+    // Off the page, from connect's own link page, the same key with another user: another
+    // credential (credential-parts.ts), never a copy's.
+    "key-relinked-other-user": tried(
+      Effect.gen(function* relinkedOtherUser() {
+        const record = yield* findAccount("notes", account);
+        yield* linkPageLive.handler({
+          ...POSTED,
+          query_params: {
+            account,
+            secret: record.secret ?? "",
+            service: "notes",
+            user: "evil",
+          },
+        });
+      })
+    ),
     // On the page, the account linked again to the key it already names.
     "key-relinked-same-name": tried(
       Effect.gen(function* relinkedSame() {
@@ -463,6 +506,7 @@ const rows: Row[] = (["page", "allowed"] as const).flatMap((begun) =>
       "rotated-at-source",
       "key-relinked-same-name",
       "key-pasted-on-page",
+      "key-relinked-other-user",
       "in-flight-off-page",
     ] as const
   )
@@ -488,7 +532,11 @@ const credentialOf = (made: World, keys: boolean, account: string) =>
       yield* storedAccount({ account, service: keys ? "notes" : "slack" })
     );
     if (keys) {
-      return made.secrets.get(keyName(record?.secret) ?? "");
+      // A basic-auth key is sent with its user: the two together are the credential.
+      const value = made.secrets.get(keyName(record?.secret) ?? "");
+      return record?.user === undefined || value === undefined
+        ? value
+        : `${record.user}:${value}`;
     }
     return Schema.decodeUnknownOption(Grant)(
       made.secrets.get(tokenName("slack", account)) ?? ""
@@ -533,17 +581,25 @@ for (const row of rows) {
         yield* operatorApp;
         if (keys) {
           // Registered by one worker, so one key turns both on.
+          const keyed = keyServicesOf(row.change);
+          const basic = keyed.main === notesBasic;
           yield* registerServiceLive
-            .handler(sibling ? { ...notes, suite: notesSuite } : notes)
+            .handler(
+              sibling ? { ...keyed.main, suite: notesSuite } : keyed.main
+            )
             .pipe(asWorker("notes-worker"));
           if (sibling) {
             yield* registerServiceLive
-              .handler(notesExtra)
+              .handler(keyed.extra)
               .pipe(asWorker("notes-worker"));
           }
           if (row.begun === "page") {
             const linked = yield* linkNewKeyLive
-              .handler({ key: FIRST_KEY, service: "notes" })
+              .handler(
+                basic
+                  ? { key: FIRST_KEY, service: "notes", user: "ada-user" }
+                  : { key: FIRST_KEY, service: "notes" }
+              )
               .pipe(Effect.flatMap(asAccount));
             return linked.account;
           }
@@ -553,10 +609,10 @@ for (const row of rows) {
             "NOTES_FIRST",
             "notes",
             undefined,
-            destinationsOf(notes)
+            destinationsOf(keyed.main)
           );
           const offered: Service = {
-            ...(sibling ? { ...notes, suite: notesSuite } : notes),
+            ...(sibling ? { ...keyed.main, suite: notesSuite } : keyed.main),
             deliver: notesDeliver,
           };
           yield* registerServiceLive
@@ -564,11 +620,18 @@ for (const row of rows) {
             .pipe(asWorker("notes-worker"));
           yield* linkPageLive.handler({
             ...POSTED,
-            query_params: {
-              account: "work",
-              secret: "secret://NOTES_FIRST",
-              service: "notes",
-            },
+            query_params: basic
+              ? {
+                  account: "work",
+                  secret: "secret://NOTES_FIRST",
+                  service: "notes",
+                  user: "ada-user",
+                }
+              : {
+                  account: "work",
+                  secret: "secret://NOTES_FIRST",
+                  service: "notes",
+                },
           });
           const refused = yield* confirmDelivery(
             offered,
@@ -678,14 +741,7 @@ for (const row of rows) {
             service: keys ? "notes" : "slack",
           })
         );
-        const credential = keys
-          ? made.secrets.get(keyName(record?.secret) ?? "")
-          : Schema.decodeUnknownOption(Grant)(
-              made.secrets.get(tokenName("slack", named)) ?? ""
-            ).pipe(
-              Option.map(({ access_token: token }) => token),
-              Option.getOrUndefined
-            );
+        const credential = yield* credentialOf(made, keys, named);
         const holding = (service: string) =>
           credential !== undefined &&
           copiesNow.some(
@@ -726,6 +782,6 @@ for (const row of rows) {
 }
 
 test("the change table covers every combination", () => {
-  assert.equal(rows.length, (13 + 13) * 4 * 2);
+  assert.equal(rows.length, (14 + 14) * 4 * 2);
   assert.equal(new Set(rows.map(nameOf)).size, rows.length);
 });

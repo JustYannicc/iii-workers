@@ -88,11 +88,11 @@ export const deliverPageLive = implement(
       const declared = Option.isNone(found)
         ? Option.none()
         : yield* declaredHere(found.value);
-      if (
-        Option.isNone(found) ||
-        Option.isNone(proposal) ||
-        Option.isSome(declared)
-      ) {
+      // A declared id says why in the confirm's own words, a delivery of it running or not.
+      if (Option.isSome(declared)) {
+        return pages.failedPage(base, 404, declared.value);
+      }
+      if (Option.isNone(found) || Option.isNone(proposal)) {
         return pages.failedPage(
           base,
           404,

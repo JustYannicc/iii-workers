@@ -25,7 +25,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { copies, grantOf, sameName } from "./declared-copy-records.ts";
+import { copies, grantOf } from "./declared-copy-records.ts";
 import { acceptedFor, closedToWorkers } from "./declared-entries.ts";
 import {
   checkBasics,
@@ -434,8 +434,9 @@ export const allowAlive = Effect.fn("connect.allowAlive")(function* allowAlive(
 const takeBackDead = Effect.fn("connect.takeBackDead")(function* takeBackDead(
   allowed: AllowedDelivery
 ) {
-  const copied = (yield* copies.list).some((copy) =>
-    sameName(copy.secret, allowed.secret)
+  // The store keys a secret by its exact name: only a copy under that very name keeps it.
+  const copied = (yield* copies.list).some(
+    (copy) => copy.secret === allowed.secret
   );
   if (!copied) {
     yield* takeBack(allowed);

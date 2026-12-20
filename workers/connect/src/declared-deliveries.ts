@@ -42,13 +42,22 @@ const covers = Effect.fn("connect.declared.covers")(function* covers(
   );
 });
 
-/** Whether a delivery's copy record is already there, under the delivery's very name. */
+/**
+ * Whether this delivery was handed over already (its removal failed): its copy record is there for
+ * the same account, under the delivery's very name, and written at or after the person's Allow. A
+ * record for another account, or one older than the Allow, is no hand-over of this delivery.
+ */
 const copiedAlready = Effect.fn("connect.declared.copiedAlready")(
   function* copiedAlready(delivery: AllowedDelivery, handover: Handover) {
     const copy = yield* copies.get(
       deliveryKey(delivery.service, delivery.account, perAccountCopy(handover))
     );
-    return Option.isSome(copy) && sameName(copy.value.secret, delivery.secret);
+    return (
+      Option.isSome(copy) &&
+      copy.value.account === delivery.account &&
+      sameName(copy.value.secret, delivery.secret) &&
+      copy.value.at >= delivery.confirmed_at
+    );
   }
 );
 
