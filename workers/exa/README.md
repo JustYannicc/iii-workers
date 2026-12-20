@@ -14,7 +14,7 @@ iii call compose::add worker=exa worker=connect
 
 ## Quickstart
 
-With an Exa key connected ([below](#connect-a-key)):
+These examples spend Exa credits. [Connect a key](#connect-a-key) first and run only the call you need.
 
 ```sh
 iii call exa::web::search query="essays on deep modules in software design" results=3
@@ -46,13 +46,11 @@ iii call configuration::set id=default-exa value='{"searchType":"lite"}'
 
 ### Connect a key
 
-Create a key in Exa's dashboard (API keys). Put it in the engine's secret store under a name of your own and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://EXA_KEY`, and press **Link Exa key**. The key itself is never typed on the page or into a chat.
+Create a key under [API Keys](https://dashboard.exa.ai/api-keys) in Exa's dashboard. In the iii console, open **Connections**, find **Exa** and enter the key there. Connect stores it and adds an account. Repeat for another key. Connect gives each account a distinct name. You can rename it afterwards. Pass its name as `account` to select it. Keep keys out of chat and commands.
 
-An agent can link one the same way:
+**Key saved, not checked** means Connect has stored the key. Even a row with `status: "connected"` in `connect::accounts::list` can still have `key_unchecked: true`. Older versions of Connect do not report this flag, so a connected row alone cannot prove the key worked. Linking makes no request to Exa. A 401 from the Websets team endpoint says nothing conclusive about an ordinary search key, so Connect skips that check.
 
-On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
-
-Connect links the key without checking it. Exa has no request that says whose a key is and spends nothing: its team request, under the Websets API, refuses an ordinary key with the same 401 as a made-up one. So each key is an account under the name the person gives it, such as `personal` or `work`, and a key Exa refuses shows on its first call as `SignInRequired`: the account then needs a person, and putting a working key in the store under the same name connects it again by itself.
+Wait for a search, answer or page read you actually need. A successful JSON response clears `key_unchecked` for that account. HTTP 401 on one of those calls raises `SignInRequired` and marks that account `needs_sign_in`. Choose **Reconnect** on that row to enter a new key for the same account. The replacement starts unchecked. A 402 or 403 leaves an unchecked key unverified.
 
 ## Functions
 
@@ -82,8 +80,8 @@ Turning one link into text is `web::fetch`'s job, with the [reader](https://gith
 
 | Failure | Means | What helps |
 | --- | --- | --- |
-| `AccountNotFound` | No Exa key is connected, or none has that name | A person opens its `sign_in_url` |
-| `SignInRequired` | Exa refused the key, or the key is gone from the secret store | A person puts a working key in the store |
+| `AccountNotFound` | No Exa account exists under that name, or there is no default | Check the account name or add the account in Connections |
+| `SignInRequired` | Exa refused the key, or the key is unavailable | Check the reason on that account in Connections and replace the key there if needed |
 | `ServiceUnavailable` | Exa or connect could not be reached, or Exa took longer than connect waits (30 seconds), as a `deep` search can | Try again later, or a lighter search type |
 | `ServiceRefused` | Exa answered with an error: 402 when the team is out of credits or over its budget, 400 for a request it does not accept, 429 when too many run at once | Read its `reason` |
 | `UnexpectedAnswer` | Exa answered with something this worker cannot read | Nothing was changed; try again, or report it |
@@ -100,7 +98,7 @@ Exa's API has more than this: its research agent, Websets (lists of companies or
 
 | File               | For                                            |
 | ------------------ | ---------------------------------------------- |
-| `src/service.ts`   | How Exa is reached and whose a key is          |
+| `src/service.ts`   | Where Connect sends the key and checks its use |
 | `src/settings.ts`  | The defaults a person can change               |
 | `src/contracts.ts` | The functions' contracts                       |
 | `src/functions.ts` | The handlers, and Exa's answers as they arrive |

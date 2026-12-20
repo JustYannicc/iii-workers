@@ -6,7 +6,7 @@ description: >-
 
 # exa
 
-This worker turns Exa, a web search engine built for agents, into functions. It finds pages by what they are about rather than by keywords, returns the passages of each page that answer the query, and can write a short answer that names its sources. Every call goes as one Exa key that a person connected through the connect worker by naming where the key is kept in the secret store; the worker itself never holds the key. A person can connect several Exa keys and name each, such as `personal` and `work`; every function takes that name as `account` and uses the default one when it is left out.
+Exa finds pages by meaning, returns relevant passages and can write a short answer that names its sources. A person can add several Exa keys in Connections. Pass the requested account name as `account` or omit it to use the default. Connect adds the key to the request. Never ask for a key in chat.
 
 Reach for it when you need to find something on the web. When you already have a link and want its text, use `web::fetch` with `format: "markdown"` and `offset: 0` (the reader's skill says when `reader::read` reads it instead): they read the site itself and spend no Exa credits, and with the reader they handle posts, PDFs, video and audio. It needs the connect worker (`connect`) running on the same engine and at least one connected Exa key.
 
@@ -18,10 +18,11 @@ Reach for it when you need to find something on the web. When you already have a
 - A person asks a factual question and wants a short answer with sources: `exa::web::answer`.
 - A research question needs many sources read and summed up: `exa::web::search` with `type` `deep-lite`, which returns a `synthesis` beside the pages.
 - You have many result addresses and want their text in one call, or the site will not give the engine its page through `web::fetch` or `reader::read` (a refusal, a sign-in, bot check or consent page, an HTTP 401, 403 or 429): `exa::pages::read`, from Exa's stored copy.
-- A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; a new key in the secret store is the only fix.
 
 ## Boundaries
 
+- A saved account with `key_unchecked: true` is still unverified, even when its status is `connected`. Never spend credits to test it. A successful search, answer or page read checks the selected key.
+- On `AccountNotFound`, check the requested name or direct the person to Connections to add the account. On `SignInRequired`, direct them to that account in Connections. After a 401 on a search, answer or page read, the person can use **Reconnect** on that row to replace the key. Keep the requested account instead of retrying with another.
 - One link to read is `web::fetch`'s, not this worker's. `exa::pages::read` reads only Exa's stored copy of a page, which may be old or missing, and never the site itself. Use it for many pages at once, or for a site that will not give the page to the engine.
 - Every call spends the Exa team's credits. `deep` searches and the `exa-pro` model cost more; do not repeat a search to page through it, ask for more `results` instead.
 - `deep` searches can take longer than connect waits for an answer (30 seconds) and then fail with `ServiceUnavailable`; `deep-lite` stays well under it.
