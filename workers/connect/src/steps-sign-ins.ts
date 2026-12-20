@@ -17,6 +17,8 @@ export interface Held {
   /** Who started it: the engine's name for the page's connection, and the page's own id. */
   readonly owner: string;
   readonly worker: string;
+  /** The person named the account when they started it (a new account, or one again). */
+  readonly named: boolean;
   account: string | undefined;
   /** The worker's id for it, once its first step answered. */
   signInId: string | undefined;

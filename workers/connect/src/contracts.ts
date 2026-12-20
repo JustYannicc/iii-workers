@@ -2920,6 +2920,12 @@ export const stepsList = defineFunction({
               })
             ),
             status: AccountStatus,
+            title: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "What the person calls it: the name they gave it when they added it, or one Rename gave. Left out until they named it.",
+              })
+            ),
           })
         ),
         accounts_kept: Schema.Literals(["one", "several"]).annotate({
@@ -3006,6 +3012,34 @@ export const stepsCancel = defineFunction({
   internal: true,
   onBehalf: "nobody_else",
   output: Schema.Struct({ cancelled: Schema.Boolean }),
+  visibility: ["app"],
+});
+
+/** What the person calls an account a worker signs in: one line, shown on the page only. */
+const StepAccountTitle = Schema.String.check(
+  Schema.isTrimmed(),
+  Schema.isMinLength(1),
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[^\p{Cc}]*$/u)
+).annotate({
+  description:
+    "The name the page shows for it: 1 to 64 characters, trimmed, without control characters.",
+});
+
+export const stepsRename = defineFunction({
+  callers: "app",
+  description:
+    "Gives an account whose worker signs it in the name the page shows for it. Only that name changes: the account, its sign-in and its worker are untouched, and the worker is not asked. renamed: false when no such account is kept. For connect's own page.",
+  id: "connect::steps::rename",
+  input: Schema.Struct({
+    account: AccountLabel,
+    service: ServiceId,
+    title: StepAccountTitle,
+  }),
+  internal: true,
+  // The person's own name for their own account, kept by connect; it reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ renamed: Schema.Boolean }),
   visibility: ["app"],
 });
 

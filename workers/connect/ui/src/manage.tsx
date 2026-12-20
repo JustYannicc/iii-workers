@@ -4,7 +4,6 @@
 // elsewhere is import-account.tsx, through the same Manage. The account is named by who it is at
 // the service; connect's name for it is what Rename changes.
 import { ConfirmDialog } from "@iii-dev/console-ui";
-import { FormSheet } from "console-blocks/blocks/forms";
 import { Button } from "console-blocks/ui/button";
 import {
   DropdownMenu,
@@ -13,15 +12,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "console-blocks/ui/dropdown-menu";
-import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
-import { Input } from "console-blocks/ui/input";
 import { Ellipsis, ExternalLink, Pencil } from "lucide-react";
-import { useContext, useId, useState } from "react";
+import { useContext, useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
 import { renameStart } from "./look.ts";
+import { OneLine } from "./one-line.tsx";
 import type { ImportGiven } from "./state.ts";
 import { labelsOf, tidyName } from "./suites.ts";
 import type { Action, AccountRow, SuiteRow } from "./suites.ts";
@@ -55,94 +53,6 @@ const whyNotRename = (suite: SuiteRow, from: string, to: string) => {
   return suite.accounts.some((row) => row.account === to)
     ? `${suite.name} has an account called ${to} already.`
     : null;
-};
-
-/** A form in a sheet that asks for one line of text and hands it on, or says why it cannot. */
-const OneLine = ({
-  open,
-  onOpenChange,
-  title,
-  description,
-  label,
-  initial,
-  placeholder,
-  submit,
-  check,
-  onSubmit,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  description: string;
-  label: string;
-  initial: string;
-  placeholder: string;
-  submit: string;
-  check: (typed: string) => string | null;
-  onSubmit: (typed: string) => void;
-}) => {
-  const [typed, setTyped] = useState(initial);
-  const [problem, setProblem] = useState<string | null>(null);
-  const field = useId();
-  // Opened again, the form starts from the account as it is now.
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      setTyped(initial);
-      setProblem(null);
-    }
-  }
-  return (
-    <FormSheet
-      description={description}
-      footer={
-        <>
-          <Button type="submit">{submit}</Button>
-          <Button
-            onClick={() => {
-              onOpenChange(false);
-            }}
-            type="button"
-            variant="outline"
-          >
-            Cancel
-          </Button>
-        </>
-      }
-      onOpenChange={onOpenChange}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const why = check(typed);
-        setProblem(why);
-        if (why !== null) {
-          return;
-        }
-        onOpenChange(false);
-        onSubmit(typed);
-      }}
-      open={open}
-      title={title}
-    >
-      <Field data-invalid={problem === null ? undefined : true}>
-        <FieldLabel htmlFor={field}>{label}</FieldLabel>
-        <Input
-          aria-describedby={problem === null ? undefined : `${field}-problem`}
-          aria-invalid={problem === null ? undefined : true}
-          autoComplete="off"
-          id={field}
-          onChange={(event) => {
-            setTyped(event.currentTarget.value);
-          }}
-          placeholder={placeholder}
-          value={typed}
-        />
-        {problem !== null && (
-          <FieldError id={`${field}-problem`}>{problem}</FieldError>
-        )}
-      </Field>
-    </FormSheet>
-  );
 };
 
 type Asking = "labels" | "remove" | null;

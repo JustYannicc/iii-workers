@@ -13,6 +13,8 @@ import {
   accountsOfStep,
   announce,
   heldUnanswered,
+  keepAccount,
+  keptNames,
   saidOf,
   stepAccounts,
 } from "./steps-records.ts";
@@ -81,7 +83,8 @@ const shownIdentity = (identity: Identity, service: StepService): Identity =>
 const alreadyConnected = (
   service: StepService,
   account: string,
-  identity: Identity
+  identity: Identity,
+  named: boolean
 ) =>
   Effect.gen(function* refusing() {
     if (yield* signOutAtWorker(service, account)) {
@@ -91,14 +94,15 @@ const alreadyConnected = (
     }
     const reason = saidOf("steps.sign-out-unanswered", service);
     const at = new Date(yield* Clock.currentTimeMillis).toISOString();
-    yield* stepAccounts.set(accountKey(service.id, account), {
+    yield* keepAccount(accountKey(service.id, account), (before) => ({
       account,
       connected_at: at,
       identity: shownIdentity(identity, service),
+      ...keptNames(before, named),
       reason: sayingOf(reason),
       service: service.id,
       status: "needs_sign_in",
-    });
+    }));
     yield* announce(service, account, "needs_sign_in", "steps.needs-sign-in");
     return {
       refused: {
@@ -138,7 +142,9 @@ const wrongPerson = (service: StepService, account: string) =>
 export const finished = (
   service: StepService,
   account: string,
-  identity: Identity
+  identity: Identity,
+  /** The person named the account when they started the sign-in: kept only for a new one. */
+  named: boolean
 ) =>
   Effect.gen(function* finishing() {
     const conflict = stepConflict(
@@ -147,20 +153,22 @@ export const finished = (
       identity.id
     );
     if (conflict === "already_connected") {
-      return yield* alreadyConnected(service, account, identity);
+      return yield* alreadyConnected(service, account, identity, named);
     }
     if (conflict === "wrong_person") {
       return yield* wrongPerson(service, account);
     }
     const at = new Date(yield* Clock.currentTimeMillis).toISOString();
     const kept = shownIdentity(identity, service);
-    yield* stepAccounts.set(accountKey(service.id, account), {
+    // A sign-in again keeps the name the person gave the account.
+    yield* keepAccount(accountKey(service.id, account), (before) => ({
       account,
       connected_at: at,
       identity: kept,
+      ...keptNames(before, named),
       service: service.id,
       status: "connected",
-    });
+    }));
     yield* announce(service, account, "connected", "steps.connected");
     return kept.name === ""
       ? { account, done: {} }

@@ -40,6 +40,21 @@ export interface AskedField {
   readonly name: string;
 }
 
+/** What a row's buttons ask of the page. */
+export interface StepActions {
+  /** A sign-in: of a new account under the name the person gave it, or of `account` again. */
+  readonly start: (account?: string, replace?: boolean) => void;
+  readonly answer: (values: Readonly<Record<string, string>>) => void;
+  readonly instead: (input: Readonly<Record<string, string>>) => void;
+  readonly retry: () => void;
+  readonly cancel: () => void;
+  /** Remove: asks the person first, unless `again` after a removal its worker did not answer. */
+  readonly forget: (account: string, again?: boolean) => void;
+  /** Rename: the name the page shows for the account; the account itself stays as it is. */
+  readonly rename: (account: string, title: string) => void;
+  readonly openTab: (tab: string) => void;
+}
+
 /** Where a row's sign-in is now. */
 export type Phase =
   | { readonly kind: "idle" }
@@ -237,24 +252,79 @@ export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
     : undefined;
 };
 
-/**
- * An account's line: who it is and its state, in the person's terms. Without a name to show, it is
- * the network's account, and its badge alone says its state.
- */
-export const accountLine = (
+/** What the person calls an account: the name they gave it, else who it is. */
+export const accountCalled = (
   account: StepAccountRow,
-  network: string,
-  running = true
-): string => {
-  if (account.name === "") {
-    return `${network} account`;
+  network: string
+): string => account.title ?? accountWho(account, network);
+
+/**
+ * How an account is titled on its row, as a suite's accounts are (look.ts's accountTitle): the name
+ * the person gave it, with who it is under it; until it has one, who it is, or the network's
+ * account when it has no name to show. Its badge says its state.
+ */
+export interface StepAccountTitle {
+  readonly title: string;
+  /** Who it is, under the title: left out until it is named, or when it has no name to show. */
+  readonly who?: string;
+}
+
+export const stepAccountTitle = (
+  account: StepAccountRow,
+  network: string
+): StepAccountTitle => {
+  const who = accountWho(account, network);
+  if (account.title === undefined || account.title === who) {
+    return { title: who };
   }
-  if (account.status !== "connected") {
-    return `${account.name} needs signing in again`;
+  // Without a name to show, nothing better than the network's account goes under it.
+  return account.name === ""
+    ? { title: account.title }
+    : { title: account.title, who };
+};
+
+/** Why a name typed for a new account of the row cannot be used, if it cannot. */
+export const whyNotStepName = (
+  row: StepRow,
+  account: string
+): string | null => {
+  if (account === "") {
+    return "Give it a name, such as work or personal.";
   }
-  return running
-    ? `Connected as ${account.name}`
-    : `Was connected as ${account.name}`;
+  return row.accounts.some((each) => each.account === account)
+    ? `${account} is here already.`
+    : null;
+};
+
+/** The most a name Rename gives may hold, as connect takes it. */
+export const MOST_TITLE_LENGTH = 64;
+
+/** A name typed in Rename, as connect takes it: one line, without control characters, trimmed. */
+export const tidyTitle = (typed: string): string =>
+  typed.replaceAll(/\p{Cc}+/gu, " ").trim();
+
+/** Why a name typed in Rename cannot be used for the account, if it cannot. */
+export const whyNotStepTitle = (
+  row: StepRow,
+  account: StepAccountRow,
+  title: string
+): string | null => {
+  if (title === "") {
+    return "Give it a name, such as work or personal.";
+  }
+  if (title.length > MOST_TITLE_LENGTH) {
+    return `Keep it to ${MOST_TITLE_LENGTH} characters.`;
+  }
+  if (title === account.title) {
+    return "It has that name already.";
+  }
+  return row.accounts.some(
+    (each) =>
+      each.account !== account.account &&
+      accountCalled(each, row.name) === title
+  )
+    ? `${row.name} has an account called ${title} already.`
+    : null;
 };
 
 /** An account's status beside it: never connected while its worker could not vouch for it. */

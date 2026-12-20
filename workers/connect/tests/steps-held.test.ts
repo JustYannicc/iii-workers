@@ -22,6 +22,7 @@ test("a sign-in is held for 30 minutes from its start, and not a moment longer",
     Effect.gen(function* holding() {
       const signIns = yield* StepSignIns;
       const held = yield* signIns.hold({
+        named: false,
         owner: "browser:tab-1|page-aaaaaaaaaaaaaaaa",
         service: "chat-bridge-chat",
         worker: "chat-bridge",

@@ -12,6 +12,7 @@ import {
   stepsCancelLive,
   stepsForgetLive,
   stepsListLive,
+  stepsRenameLive,
 } from "../src/steps-manage.ts";
 import { stepServices } from "../src/steps-records.ts";
 import { stepsStepLive } from "../src/steps.ts";
@@ -87,6 +88,7 @@ export const stepsWorld = (
       stepsCancelLive,
       stepsForgetLive,
       stepsListLive,
+      stepsRenameLive,
       reportAccountLive
     )
   );

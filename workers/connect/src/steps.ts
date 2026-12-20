@@ -129,7 +129,7 @@ const shownFor = (
     if ("done" in answer) {
       yield* signIns.release(held);
       log.set({ connect: { step: "done" } });
-      return yield* finished(service, account, answer.done);
+      return yield* finished(service, account, answer.done, held.named);
     }
     if ("refused" in answer) {
       yield* signIns.release(held);
@@ -336,6 +336,7 @@ export const stepsStepLive = implement(stepsStep, (input) =>
       return { elsewhere: { why: why("steps.elsewhere", service) } };
     }
     const fresh = yield* signIns.hold({
+      named: input.account !== undefined,
       owner,
       service: service.id,
       worker: service.worker,

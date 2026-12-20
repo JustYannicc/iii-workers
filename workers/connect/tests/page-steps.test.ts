@@ -8,10 +8,11 @@ import assert from "node:assert/strict";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Schema from "effect/Schema";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
-import { stepsWorkersChanged } from "../src/contracts.ts";
+import { stepsRename, stepsWorkersChanged } from "../src/contracts.ts";
 import type { StepShown } from "../src/contracts.ts";
 import {
   answersOnce,
@@ -21,11 +22,20 @@ import {
   forgetStepAccount,
   PAGE,
   phases,
+  renameProblems,
+  renameStepAccount,
   rowsSettle,
   stepRows,
 } from "../ui/src/steps-state.ts";
 import type { Drive } from "../ui/src/steps-state.ts";
-import { IDLE } from "../ui/src/steps.ts";
+import {
+  IDLE,
+  stepAccountTitle,
+  tidyTitle,
+  whyNotStepName,
+  whyNotStepTitle,
+} from "../ui/src/steps.ts";
+import type { StepRow } from "../ui/src/steps.ts";
 
 const SERVICE = "chat-bridge-chat";
 const QR = "QR-PLANTED-page-41b7";
@@ -42,7 +52,7 @@ const qr: StepShown = {
 
 const steps = (...answers: (StepShown | Error)[]) => {
   const queue = [...answers];
-  return fakeConsole((functionId) => {
+  return fakeConsole((functionId, payload) => {
     if (functionId === "connect::steps::step") {
       const next = queue.shift();
       if (next === undefined) {
@@ -61,6 +71,10 @@ const steps = (...answers: (StepShown | Error)[]) => {
     }
     if (functionId === "connect::steps::list") {
       return { services: [] };
+    }
+    if (functionId === "connect::steps::rename") {
+      const { account } = Schema.decodeUnknownSync(stepsRename.input)(payload);
+      return { renamed: account !== "gone" };
     }
     throw new Error(`not connect's: ${functionId}`);
   });
@@ -477,4 +491,111 @@ test("why a row stopped stays while the row is as it was, and goes once its acco
   assert.deepEqual(registry.get(forgetProblems), {
     "another-service/main": "Another did not answer.",
   });
+});
+
+test("a named start sends the name the person gave as the account", async () => {
+  const console = steps({
+    account: "work",
+    done: { name: "+41 79 000 00 01" },
+  });
+  const registry = console.registry();
+  registry.mount(phases);
+  await drive(registry, { account: "work", kind: "start" });
+  assert.deepEqual(asked(console, "connect::steps::step"), [
+    { account: "work", page: PAGE, service: SERVICE },
+  ]);
+});
+
+test("Rename sends the account and the title, and says why when connect kept no such account", async () => {
+  const console = steps();
+  const registry = console.registry();
+  registry.mount(renameProblems);
+  const renaming = async (account: string, title: string) => {
+    registry.set(renameStepAccount, { account, service: SERVICE, title });
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, renameStepAccount, {
+        suspendOnWaiting: true,
+      })
+    );
+  };
+  await renaming("work", "Work phone");
+  assert.deepEqual(registry.get(renameProblems), {});
+  await renaming("gone", "Old phone");
+  assert.deepEqual(registry.get(renameProblems), {
+    [`${SERVICE}/gone`]: "It was not renamed: it is no longer here.",
+  });
+  assert.deepEqual(asked(console, "connect::steps::rename"), [
+    { account: "work", service: SERVICE, title: "Work phone" },
+    { account: "gone", service: SERVICE, title: "Old phone" },
+  ]);
+  // Asked again, the account's earlier problem goes first.
+  await renaming("gone", "Old phone");
+  assert.equal(Object.keys(registry.get(renameProblems)).length, 1);
+});
+
+const ROW: StepRow = {
+  accounts: [
+    { account: "main", name: "+41 79 000 00 01", status: "connected" },
+    {
+      account: "work",
+      name: "+41 79 000 00 02",
+      status: "connected",
+      title: "Work phone",
+    },
+    { account: "account-3", name: "", status: "connected", title: "old" },
+    { account: "account-4", name: "", status: "connected" },
+  ],
+  accounts_kept: "several",
+  id: SERVICE,
+  name: "Chat",
+  reach: "running",
+  worker: "chat-bridge",
+};
+
+test("an account is titled by the name the person gave, who it is under it; until named, who it is", () => {
+  const [unnamed, named, nameless, bare] = ROW.accounts;
+  assert.ok(unnamed && named && nameless && bare);
+  assert.deepEqual(stepAccountTitle(unnamed, "Chat"), {
+    title: "+41 79 000 00 01",
+  });
+  assert.deepEqual(stepAccountTitle(named, "Chat"), {
+    title: "Work phone",
+    who: "+41 79 000 00 02",
+  });
+  assert.deepEqual(stepAccountTitle(nameless, "Chat"), { title: "old" });
+  assert.deepEqual(stepAccountTitle(bare, "Chat"), { title: "Chat account" });
+  // A name the same as who it is says it once.
+  assert.deepEqual(
+    stepAccountTitle({ ...unnamed, title: "+41 79 000 00 01" }, "Chat"),
+    { title: "+41 79 000 00 01" }
+  );
+});
+
+test("a new account's name and a Rename are checked as connect takes them", () => {
+  const [unnamed, named] = ROW.accounts;
+  assert.ok(unnamed && named);
+  assert.equal(
+    whyNotStepName(ROW, ""),
+    "Give it a name, such as work or personal."
+  );
+  assert.equal(whyNotStepName(ROW, "work"), "work is here already.");
+  assert.equal(whyNotStepName(ROW, "personal"), null);
+  assert.equal(tidyTitle("  Work\u0007phone \n"), "Work phone");
+  assert.equal(
+    whyNotStepTitle(ROW, unnamed, ""),
+    "Give it a name, such as work or personal."
+  );
+  assert.equal(
+    whyNotStepTitle(ROW, unnamed, "w".repeat(65)),
+    "Keep it to 64 characters."
+  );
+  assert.equal(
+    whyNotStepTitle(ROW, named, "Work phone"),
+    "It has that name already."
+  );
+  assert.equal(
+    whyNotStepTitle(ROW, unnamed, "Work phone"),
+    "Chat has an account called Work phone already."
+  );
+  assert.equal(whyNotStepTitle(ROW, unnamed, "Personal"), null);
 });

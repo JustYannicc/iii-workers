@@ -10,9 +10,8 @@ import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
 import { StepServiceRow } from "../../ui/src/step-row.tsx";
-import type { StepActions } from "../../ui/src/step-row.tsx";
 import { IDLE } from "../../ui/src/steps.ts";
-import type { Phase, StepRow } from "../../ui/src/steps.ts";
+import type { Phase, StepActions, StepRow } from "../../ui/src/steps.ts";
 
 declare global {
   // React's switch for act() outside a test library.
@@ -48,6 +47,7 @@ const recorder = () => {
     forget: record("forget"),
     instead: record("instead"),
     openTab: record("openTab"),
+    rename: record("rename"),
     retry: record("retry"),
     start: record("start"),
   };
@@ -89,12 +89,122 @@ const draw = (
   return { container, press, seen, text };
 };
 
-test("not connected: says so, offers Connect, and names nothing internal", () => {
+/** Types into a field as a person does: the browser's own setter, then the input event. */
+const type = (field: HTMLInputElement, text: string) => {
+  const native:
+    | { readonly set?: (this: HTMLInputElement, next: string) => void }
+    | undefined = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  );
+  assert.ok(native?.set, "the DOM has an input value setter");
+  act(() => {
+    native.set?.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+
+/** The open sheet, wherever its portal put it: its one field, its text, and its submit. */
+const sheet = () => {
+  const form = document.querySelector("form");
+  assert.ok(form, "a sheet is open");
+  const field = form.querySelector("input");
+  assert.ok(field instanceof HTMLInputElement, "the sheet has its field");
+  const submit = (as: string) => {
+    const button = [...form.querySelectorAll("button")].find(
+      (each) => each.textContent?.trim() === as
+    );
+    assert.ok(button, `the sheet has ${as}`);
+    act(() => {
+      button.click();
+    });
+  };
+  return { field, form, submit, text: () => form.textContent ?? "" };
+};
+
+test("not connected: says so, offers Connect, which asks the account's name first, and names nothing internal", () => {
   const { press, seen, text } = draw(ROW, IDLE);
   assert.match(text, /Not connected/u);
   assert.doesNotMatch(text, INTERNAL);
   press("Connect Chat");
-  assert.deepEqual(seen, [["start"]]);
+  const named = sheet();
+  assert.match(named.text(), /Name for the Chat account/u);
+  assert.doesNotMatch(named.text(), INTERNAL);
+  // The first account's name starts as main.
+  assert.equal(named.field.value, "main");
+  named.submit("Connect");
+  assert.deepEqual(seen, [["start", "main"]]);
+});
+
+test("Add another asks for a name and starts under it, tidied as connect takes names; an empty or taken one is refused", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [
+      { account: "main", name: "+41 79 000 00 01", status: "connected" },
+    ],
+  };
+  const { press, seen } = draw(row, IDLE);
+  press("Add another Chat account");
+  const named = sheet();
+  assert.match(named.text(), /Name for the new Chat account/u);
+  assert.equal(named.field.value, "");
+  named.submit("Connect");
+  assert.match(named.text(), /Give it a name, such as work or personal\./u);
+  type(named.field, " Main ");
+  named.submit("Connect");
+  assert.match(named.text(), /main is here already\./u);
+  assert.deepEqual(seen, []);
+  type(named.field, "Work Phone!");
+  named.submit("Connect");
+  assert.deepEqual(seen, [["start", "work-phone"]]);
+});
+
+test("a named account is titled by its name with who it is under it; Rename sends the name the person typed", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [
+      {
+        account: "work",
+        name: "+41 79 000 00 01",
+        status: "connected",
+        title: "work",
+      },
+    ],
+  };
+  const { container, press, seen } = draw(row, IDLE);
+  const line = container.querySelector("li li");
+  assert.ok(line);
+  const title = line.querySelector("span span");
+  assert.equal(title?.textContent, "work");
+  assert.match(line.textContent ?? "", /\+41 79 000 00 01/u);
+  press("Rename work at Chat");
+  const renaming = sheet();
+  assert.equal(renaming.field.value, "work");
+  renaming.submit("Rename");
+  assert.match(renaming.text(), /It has that name already\./u);
+  type(renaming.field, "  Work phone  ");
+  renaming.submit("Rename");
+  // Rename changes only the name shown; the account it names stays work.
+  assert.deepEqual(seen, [["rename", "work", "Work phone"]]);
+});
+
+test("an account not yet named is titled by who it is and offers Name it", () => {
+  const row: StepRow = {
+    ...ROW,
+    accounts: [
+      { account: "account-2", name: "+41 79 000 00 02", status: "connected" },
+    ],
+  };
+  const { container, press, seen } = draw(row, IDLE);
+  const title = container.querySelector("li li span span");
+  assert.equal(title?.textContent, "+41 79 000 00 02");
+  assert.equal(container.textContent?.includes("account-2"), false);
+  press("Rename +41 79 000 00 02 at Chat");
+  const naming = sheet();
+  assert.equal(naming.field.value, "");
+  type(naming.field, "personal");
+  naming.submit("Rename");
+  assert.deepEqual(seen, [["rename", "account-2", "personal"]]);
 });
 
 test("waiting for the person: the QR code while it works, what to do, how long it lasts, another way, and Cancel", () => {
@@ -215,8 +325,8 @@ test("accounts by who they are: connected as, or needing sign-in with the reason
     ],
   };
   const { container, press, seen, text } = draw(row, IDLE);
-  assert.match(text, /Connected as \+41 79 000 00 01/u);
-  assert.match(text, /\+41 79 000 00 02 needs signing in again/u);
+  assert.match(text, /\+41 79 000 00 01/u);
+  assert.match(text, /\+41 79 000 00 02Needs sign-in/u);
   assert.match(text, /Chat signed this account out\. Sign in again\./u);
   assert.equal(text.includes("account-2"), false);
   assert.doesNotMatch(text, INTERNAL);
@@ -311,7 +421,8 @@ test("a connected account whose worker went says Can't check, who it was, and of
   const labels = [...container.querySelectorAll("button")].map(
     (button) => button.textContent
   );
-  assert.deepEqual(labels, ["Remove"]);
+  // Naming it reaches nothing but the page, so it is offered while its worker is away.
+  assert.deepEqual(labels, ["Name it", "Remove"]);
 });
 
 test("a row the engine could not check says so, never connected and never gone", () => {
@@ -363,7 +474,10 @@ test("a network that keeps one account offers no other while one is there; one t
   assert.doesNotMatch(one.text, /Add another Chat account/u);
   const several = draw(row, IDLE);
   several.press("Add another Chat account");
-  assert.deepEqual(several.seen, [["start"]]);
+  const named = sheet();
+  type(named.field, "work");
+  named.submit("Connect");
+  assert.deepEqual(several.seen, [["start", "work"]]);
   // With none there yet, one is offered either way.
   const empty = draw({ ...ROW, accounts_kept: "one" }, IDLE);
   empty.press("Connect Chat");

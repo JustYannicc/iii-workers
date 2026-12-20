@@ -29,11 +29,40 @@ const StepAccountRecord = Schema.Struct({
   account: Schema.String,
   connected_at: Schema.String,
   identity: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  /** The person chose `account` when the sign-in started; a record written before it reads as not. */
+  named: Schema.optionalKey(Schema.Boolean),
   reason: Schema.optionalKey(SaidSpec),
   service: Schema.String,
   status: AccountStatus,
+  /** What the person calls it on the page, given by Rename; `account` never changes with it. */
+  title: Schema.optionalKey(Schema.String),
 });
 export type StepAccount = typeof StepAccountRecord.Type;
+
+/** What an account's record keeps across a sign-in again: the name the person gave it. */
+export const keptNames = (
+  before: StepAccount | undefined,
+  named: boolean
+): Pick<StepAccount, "named" | "title"> => {
+  const kept: { -readonly [K in "named" | "title"]?: StepAccount[K] } = {};
+  if (before === undefined) {
+    if (named) {
+      kept.named = true;
+    }
+    return kept;
+  }
+  if (before.named !== undefined) {
+    kept.named = before.named;
+  }
+  if (before.title !== undefined) {
+    kept.title = before.title;
+  }
+  return kept;
+};
+
+/** The title the page shows for an account: the name the person gave it, if they gave one. */
+export const titleOf = (record: StepAccount): string | undefined =>
+  record.title ?? (record.named === true ? record.account : undefined);
 
 export const stepServices = collection(
   "connect.step-services",
@@ -46,6 +75,29 @@ export const stepAccounts = collection(
 
 export const accountKey = (service: string, account: string) =>
   `${service}/${account}`;
+
+/**
+ * Writes an account's record from what it held (nothing, when it is new), compare-and-set: a
+ * rename that lands meanwhile is read again and kept, never written over.
+ */
+export const keepAccount = (
+  key: string,
+  make: (before: StepAccount | undefined) => StepAccount
+) =>
+  Effect.gen(function* keeping() {
+    const changed = yield* stepAccounts.modify(key, (before) =>
+      Option.some(make(before))
+    );
+    if (Option.isSome(changed)) {
+      return;
+    }
+    if (yield* stepAccounts.create(key, make(undefined))) {
+      return;
+    }
+    // A value no record reads as, or writes that kept coming first: written from what is there now.
+    const now = yield* stepAccounts.get(key);
+    yield* stepAccounts.set(key, make(Option.getOrUndefined(now)));
+  });
 
 /** A service signed in by its worker's steps, its name said by connect's phrases from now on. */
 export const findStepService = (id: string) =>

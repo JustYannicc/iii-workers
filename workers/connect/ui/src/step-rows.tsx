@@ -10,7 +10,6 @@ import { useCallback, useMemo } from "react";
 import { BROWSER_PAGE } from "./sign-in-tab.ts";
 import type { Panels } from "./sign-in-tab.ts";
 import { StepServiceRow } from "./step-row.tsx";
-import type { StepActions } from "./step-row.tsx";
 import {
   answersOnce,
   cancelOf,
@@ -18,12 +17,14 @@ import {
   forgetProblems,
   forgetStepAccount,
   phases,
+  renameProblems,
+  renameStepAccount,
   rowsSettle,
   stepRows,
 } from "./steps-state.ts";
 import type { Drive } from "./steps-state.ts";
-import { accountWho, IDLE } from "./steps.ts";
-import type { StepRow } from "./steps.ts";
+import { accountCalled, IDLE } from "./steps.ts";
+import type { StepActions, StepRow } from "./steps.ts";
 
 /** The rows as last read, and why the last read failed. */
 export const useStepRows = (): {
@@ -55,6 +56,19 @@ const startOf = (account?: string, replace?: boolean): Drive => {
   return start;
 };
 
+/** What was said of a row's accounts, by account, from what is kept by `service/account`. */
+const ofRow = (
+  problems: Readonly<Record<string, string>>,
+  service: string
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(problems).flatMap(([key, why]) =>
+      key.startsWith(`${service}/`)
+        ? [[key.slice(service.length + 1), why]]
+        : []
+    )
+  );
+
 /** One row, with its own sign-in's atoms. */
 export const StepRowView = ({
   row,
@@ -68,6 +82,8 @@ export const StepRowView = ({
   const drive = useAtomSet(driveOf(row.id));
   const cancel = useAtomSet(cancelOf(row.id));
   const forget = useAtomSet(forgetStepAccount);
+  const rename = useAtomSet(renameStepAccount);
+  const renaming = useAtomValue(renameProblems);
   const { confirm, dialog } = useConfirm();
   const openTab = useCallback(
     (tab: string) => {
@@ -90,7 +106,7 @@ export const StepRowView = ({
         }
         const found = row.accounts.find((each) => each.account === account);
         const who =
-          found === undefined ? "this account" : accountWho(found, row.name);
+          found === undefined ? "this account" : accountCalled(found, row.name);
         const asking = async () => {
           const sure = await confirm({
             confirmLabel: "Remove",
@@ -108,6 +124,9 @@ export const StepRowView = ({
         drive({ input, kind: "instead" });
       },
       openTab,
+      rename: (account, title) => {
+        rename({ account, service: row.id, title });
+      },
       retry: () => {
         drive({ kind: "retry" });
       },
@@ -115,18 +134,22 @@ export const StepRowView = ({
         drive(startOf(account, replace));
       },
     }),
-    [cancel, confirm, drive, forget, openTab, row.accounts, row.id, row.name]
+    [
+      cancel,
+      confirm,
+      drive,
+      forget,
+      openTab,
+      rename,
+      row.accounts,
+      row.id,
+      row.name,
+    ]
   );
-  const mine = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(problems).flatMap(([key, why]) =>
-          key.startsWith(`${row.id}/`)
-            ? [[key.slice(row.id.length + 1), why]]
-            : []
-        )
-      ),
-    [problems, row.id]
+  const mine = useMemo(() => ofRow(problems, row.id), [problems, row.id]);
+  const mineRenaming = useMemo(
+    () => ofRow(renaming, row.id),
+    [renaming, row.id]
   );
   return (
     <>
@@ -135,6 +158,7 @@ export const StepRowView = ({
         actions={actions}
         phase={phase}
         problems={mine}
+        renameProblems={mineRenaming}
         row={row}
       />
     </>
