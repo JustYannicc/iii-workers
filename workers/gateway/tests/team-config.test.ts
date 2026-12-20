@@ -93,6 +93,11 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       ),
     };
     const config = teamConfig(env);
+    assert.equal(
+      teamConfig({ ...env, POOL_DRAIN_MS: "119999" }).drainMs,
+      119_999
+    );
+    assert.throws(() => teamConfig({ ...env, POOL_DRAIN_MS: "120000" }));
     assert.equal(config.tools, false);
     for (const value of ["", "true", "ENABLED", "enabled ", "enabled"]) {
       assert.equal(

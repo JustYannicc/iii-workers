@@ -32,6 +32,7 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@iii-dev/console-ui": "0.5.0",
     "@types/node": "^24.10.0",
     "@types/react": "^19.3.3",
