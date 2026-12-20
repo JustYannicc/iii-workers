@@ -1,0 +1,49 @@
+# pools
+
+This opt-in worker verifies team requests with Access, admits them against pool limits, routes them through CLIProxyAPI and delivers usage to Ledger. The ordinary Gateway owns the public endpoint. Model traffic stays on a private Unix socket.
+
+## Install
+
+Run `pnpm install` at the repository root and build with `pnpm pack-worker pools`. Use a dedicated operating system account, a private PostgreSQL database for the pool, Access, Ledger, Events, a secrets backend with exclusive grants to this worker, and CLIProxyAPI.
+
+To load the bundle on a configured scratch engine, run these commands from the repository root.
+
+```sh
+bundle="$(pnpm pack-worker pools)"
+dir="$(mktemp -d)"
+mkdir "$dir/pools"
+tar -xzf "$bundle" -C "$dir/pools"
+pnpm engine --with "$dir/pools"
+```
+
+The packaged entry refuses every peer and reports starting until a platform peer verifier is installed. No environment switch enables unverified traffic. The isolated test entry under `tests/` accepts any peer and must stay out of a deployment.
+
+## Quickstart
+
+With the worker configured on a scratch engine, check its control response.
+
+```sh
+pnpm call pools::status '{}'
+# { "protocol": 1, "ready": false, "reason": "starting" }
+```
+
+## Configuration
+
+The machine supplies these values before the worker starts.
+
+- Set `POOLS_SOCKET` to an unused absolute path in a directory only the worker can write. The socket is created with mode 0660 and removed on shutdown.
+- Set `POOLS_PEER_UID` and `POOLS_PEER_GID` to the Gateway's decimal user and group ids. The two processes must use different user ids.
+- Supply the pool files, sockets, origin, backend and limits in [the team configuration](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/src/team/config.ts). Leave `POOL_LISTEN` and `GATEWAY_MODE` unset. `POOL_DRAIN_MS` defaults to 90000 and must be below 120000. See [vault recovery](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md) before replacing a writer.
+- Supply `EVENTS_ADMIN_KEY_FILE` for private admin audit delivery. Keep trace payloads disabled.
+
+## Functions
+
+`pools::status` takes an empty object and returns `{ protocol: 1, ready, reason? }`. The reasons are `starting`, `access_unavailable`, `ledger_unavailable`, `draining` and `stopped`. A ready answer cannot authorize a request. Each request needs a fresh Access verdict.
+
+## Permissions
+
+`pools::status` is denied to agents. Apply the same rule at the deployment's approval gate.
+
+## Observability
+
+The status event carries readiness and a closed reason. An unresolved dispatch logs a fixed phase and stops the owner. The replacement recovers unfinished usage and quarantines uncertain vault writes.
