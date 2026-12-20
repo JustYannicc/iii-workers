@@ -10,6 +10,20 @@ iii call compose::add worker=capture
 
 Use the stock state worker with private namespaces and durable compare-and-set, and the storage worker with a persistent local bucket and signed PUT and GET enabled. The optional voice worker is needed only for transcription.
 
+Engine calls work without the device listener. To use the listener with Tailscale Serve, run the bundle on the same host as the proxy. A registry bundle runs in a VM by default, where loopback belongs to the guest. Install Node on the host, leave the working directory at the bundle root and replace the container’s VM scripts in `worker-compose.yaml`. Merge these settings into its environment.
+
+```yaml
+scripts:
+  run: node dist/index.js
+environment:
+  CAPTURE_ALLOWED_LOGIN: ${CAPTURE_ALLOWED_LOGIN:-}
+  CAPTURE_PORT: "8765"
+  CAPTURE_DATA_DIR: ${HOME}/.local/share/iii/capture
+  CAPTURE_BUCKET: files
+```
+
+Set `CAPTURE_ALLOWED_LOGIN` in the environment Compose reads. Leaving it empty keeps the listener off. Point private Tailscale Serve at `127.0.0.1:8765` and follow the proxy and disk requirements under Configuration. Back up state and storage together. The response directory holds temporary files only.
+
 ## Quickstart
 
 ```sh
