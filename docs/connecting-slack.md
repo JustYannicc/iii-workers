@@ -5,7 +5,7 @@ What an engine needs before iii's stock `slack` worker reads Slack as a person, 
 ## How it fits together
 
 - **`slack`** serves Slack's functions (`slack::search::messages`, `slack::conversations::history`, …). Its settings name each workspace's token by reference, never by value: `workspaces.work.user_token: secret://SLACK_WORK_USER_TOKEN`, and one such entry per workspace.
-- **`connect`** signs the person in to each workspace through Slack's consent page, as an account of the service `slack` (`work`, `personal`), and keeps `SLACK_<ACCOUNT>_USER_TOKEN` holding that account's token, readable by `slack` and `connect` alone. Stock `slack` registers no service with connect, so whoever runs the engine declares it, in the file connect's `CONNECT_DESCRIPTIONS_FILE` names ([Services whoever runs the engine declares](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#services-whoever-runs-the-engine-declares)), with `slack` as the entry's owner and `deliver: { worker: "slack", secret: "SLACK_{ACCOUNT}_USER_TOKEN" }`. A delivery to the entry's own owner is authorised by the declaration itself: there is no Allow step.
+- **`connect`** signs the person in to each workspace through Slack's consent page, as an account of the service `slack` (`work`, `personal`), and keeps `SLACK_<ACCOUNT>_USER_TOKEN` holding that account's token, with `slack` and `connect` as its readers. Those readers are what connect asks of the secrets worker, not a wall against other workers: in iii's stock secrets worker any worker on the engine can write any secret and add itself as a reader of one ([what connect's declarations hold against](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#services-whoever-runs-the-engine-declares)). Stock `slack` registers no service with connect, so whoever runs the engine declares it, in the file connect's `CONNECT_DESCRIPTIONS_FILE` names ([Services whoever runs the engine declares](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#services-whoever-runs-the-engine-declares)), with `slack` as the entry's owner and `deliver: { worker: "slack", secret: "SLACK_{ACCOUNT}_USER_TOKEN" }`. A delivery to the entry's own owner is authorised by the declaration itself: there is no Allow step.
 - **One Slack app**, created once by whoever runs the engine, signs in every workspace. It asks only for user scopes, so it acts as the person who signs in and has no bot.
 
 ## The declaration
@@ -37,7 +37,23 @@ One entry in the declarations file, beside any others:
       "issuer": "https://slack.com",
       "authorization_endpoint": "https://slack.com/oauth/v2/authorize",
       "token_endpoint": "https://slack.com/api/oauth.v2.access",
-      "scopes": ["search:read", "channels:read", "…the user scopes below…"],
+      "scopes": [
+        "search:read",
+        "channels:read",
+        "channels:history",
+        "groups:read",
+        "groups:history",
+        "im:read",
+        "im:history",
+        "mpim:read",
+        "mpim:history",
+        "users:read",
+        "users:read.email",
+        "users.profile:read",
+        "reactions:read",
+        "pins:read",
+        "files:read"
+      ],
       "scope_param": "user_scope",
       "scope_separator": ",",
       "token_path": "authed_user",
@@ -46,7 +62,7 @@ One entry in the declarations file, beside any others:
     "identity": { "path": "/api/auth.test", "id": "user_id", "name": "user" },
     "connecting": {
       "app_from": {
-        "url": "<this page>",
+        "url": "https://github.com/JustYannicc/iii-workers/blob/main/docs/connecting-slack.md",
         "how": "Create the app from the manifest on that page, add the redirect address shown here, turn on distribution, then give its Client ID and Client Secret here."
       }
     },
