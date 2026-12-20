@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { Socket } from "node:net";
 
 import { Layer } from "effect";
-import { test } from "vitest";
+import * as managed from "gateway/managed";
+import { test, vi } from "vitest";
 
 import { bindPeer, startPools } from "../src/start.ts";
 import { linuxPeer } from "./linux-peer.ts";
@@ -92,4 +93,50 @@ test("each connection is checked against the options read at startup", async () 
       expectGid: 10_004,
     },
   ]);
+});
+
+test("startup binds the verified peer and path to the selected door", async () => {
+  const create = vi.spyOn(managed, "socketDoor");
+  const host = linuxPeer(10_002, 10_004);
+  const verified: unknown[] = [];
+  const built: managed.ManagedDoor[] = [];
+  const socket = new Socket();
+  try {
+    startPools(
+      env,
+      10_002,
+      {
+        require: () => {
+          /* The test exercises selection without the native helper. */
+        },
+        verify: async (stream, options) => {
+          assert.equal(stream, socket);
+          verified.push(options);
+          return await Promise.resolve(false);
+        },
+      },
+      (door) => {
+        built.push(door);
+        return Layer.empty;
+      },
+      host
+    );
+    const [call] = create.mock.calls;
+    assert.ok(call);
+    assert.equal(call[0], env.POOLS_SOCKET);
+    assert.equal(await call[1](socket), false);
+    assert.deepEqual(verified, [
+      {
+        path: env.POOLS_SOCKET,
+        localUid: 10_002,
+        expectUid: 10_003,
+        expectGid: 10_004,
+      },
+    ]);
+    assert.equal(built.length, 1);
+    assert.equal(built[0], create.mock.results[0]?.value);
+  } finally {
+    socket.destroy();
+    create.mockRestore();
+  }
 });

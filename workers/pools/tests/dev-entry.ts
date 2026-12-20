@@ -2,12 +2,13 @@
 import "iii-effect/private";
 import { runMain } from "iii-effect";
 
-import { peerOptions } from "../src/peer.ts";
-import { poolsWorker } from "../src/worker.ts";
+import { startPools } from "../src/start.ts";
 
 runMain(
-  poolsWorker(
-    async () => await Promise.resolve(true),
-    peerOptions(process.env, process.geteuid?.())
-  )
+  startPools(process.env, process.geteuid?.(), {
+    require: () => {
+      /* No peer helper on the isolated test host. */
+    },
+    verify: async () => await Promise.resolve(true),
+  })
 );

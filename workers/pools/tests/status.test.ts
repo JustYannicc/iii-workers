@@ -32,13 +32,15 @@ const run = async <A, E>(
   );
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(
-      Effect.provide(worker),
       Effect.provide(
-        Logger.layer([
-          Logger.make(({ message }) => {
-            logs.push(JSON.stringify(message));
-          }),
-        ])
+        Layer.merge(
+          worker,
+          Logger.layer([
+            Logger.make(({ message }) => {
+              logs.push(JSON.stringify(message));
+            }),
+          ])
+        )
       )
     )
   );
