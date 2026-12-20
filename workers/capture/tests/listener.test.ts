@@ -4,8 +4,11 @@ import { once } from "node:events";
 import { Effect, Layer, Predicate, Scope, Exit, Schema } from "effect";
 import { test } from "vitest";
 
+import type { Item } from "../src/contracts.ts";
 import { PreviewSchema } from "../src/contracts.ts";
+import { rememberTranscript } from "../src/enrichment.ts";
 import { makeListener } from "../src/listener.ts";
+import { save } from "../src/store.ts";
 import { validAudio } from "../src/validation.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
@@ -40,7 +43,8 @@ test("only the configured account can save an original, retry it and read histor
     assert.ok(address !== null && !Predicate.isString(address));
     const base = `http://127.0.0.1:${String(address.port)}/v1`;
     const url = `${base}/items/${id}`;
-    const history = `${base}/recent`;
+    const history = `${base}/previews`;
+    const legacy = `${base}/recent`;
     const anonymous = await fetch(history);
     assert.equal(anonymous.status, 403);
     const other = await fetch(history, {
@@ -96,9 +100,40 @@ test("only the configured account can save an original, retry it and read histor
     assert.equal(preview.id, long.id);
     assert.equal(preview.truncated, true);
     assert.equal(preview.text, long.text.slice(0, 280));
+    const originals = await fetch(legacy, { headers });
+    assert.deepEqual(await originals.json(), [long, note]);
     const full = await fetch(`${base}/items/${long.id}`, { headers });
     assert.equal(full.status, 200);
     assert.deepEqual(await full.json(), { ...long, title: preview.title });
+    const voice: Item = {
+      ...note,
+      id: "6541cfde-5150-4e3a-85db-3eb953d7297f",
+      audio: "wav",
+      text: "",
+      source: "android",
+      createdAt: 999_999,
+    };
+    await Effect.runPromise(
+      Effect.gen(function* saveVoice() {
+        yield* save(voice, new Uint8Array([1]));
+        yield* rememberTranscript(voice.id, "A transcript");
+      }).pipe(Effect.provide(live))
+    );
+    const withVoice = await fetch(legacy, { headers });
+    assert.deepEqual(await withVoice.json(), [voice, long, note]);
+    const previews = await fetch(history, { headers });
+    const [firstPreview] = Schema.decodeUnknownSync(
+      Schema.Array(PreviewSchema)
+    )(await previews.json());
+    assert.equal(firstPreview?.text, "A transcript");
+    assert.equal(firstPreview?.truncated, false);
+    storage.objects.clear();
+    const failed = await fetch(history, { headers });
+    assert.equal(failed.status, 503);
+    const failedLegacy = await fetch(legacy, { headers });
+    assert.equal(failedLegacy.status, 503);
+    const failedDetail = await fetch(url, { headers });
+    assert.equal(failedDetail.status, 503);
   } finally {
     server.close();
     server.closeAllConnections();

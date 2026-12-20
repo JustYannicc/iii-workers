@@ -23,7 +23,7 @@ const voice = defineFunction({
 });
 
 const storageFailure = (error: {
-  readonly reason: "conflict" | "missing" | "unavailable";
+  readonly reason: "conflict" | "missing" | "unavailable" | "too_large";
 }) => new CaptureError({ reason: error.reason });
 const invalid = () => new CaptureError({ reason: "invalid" });
 

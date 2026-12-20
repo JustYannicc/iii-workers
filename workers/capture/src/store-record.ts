@@ -18,6 +18,8 @@ export const StoredCapture = Schema.Struct({
   sample: Schema.optionalKey(StoredObject),
   text: Schema.NullOr(StoredObject),
   title: Schema.optionalKey(StoredObject),
+  titleEnabledAtSave: Schema.optionalKey(Schema.Boolean),
+  titleAttempts: Schema.optionalKey(Schema.Int),
   transcript: Schema.optionalKey(StoredObject),
   version: Schema.Literal(1),
   wav: Schema.NullOr(StoredObject),

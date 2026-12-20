@@ -4,6 +4,8 @@ import type * as AiError from "effect/ai/AiError";
 import type { IIIWorker } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 
+import { prefix } from "./sample.ts";
+
 export const MAX_TITLE_CONTEXT = 2000;
 const MAX_TITLE_LENGTH = 39;
 const MAX_TITLE_WORDS = 8;
@@ -20,26 +22,34 @@ export class InvalidCaptureTitle extends Schema.TaggedError<InvalidCaptureTitle>
   }
 ) {}
 
-const wordsIn = (value: string) =>
-  value.match(/[\p{L}\p{M}\p{N}]+(?:[’'-][\p{L}\p{M}\p{N}]+)*/gu) ?? [];
-
-/** Remove model formatting, then enforce the title's display limits. */
+/** Keep title output plain and short, even for long compounds or scripts without spaces. */
 export const sanitizeTitle = (candidate: string): string => {
-  const title = candidate
+  const plain = candidate
     .normalize("NFC")
     .replaceAll(/[\p{Cc}\p{Cf}]+/gu, " ")
     .replaceAll(/\s+/gu, " ")
-    .trim()
-    .replace(/^[\s"'“”‘’`*_#>-]+/u, "")
+    .trim();
+  if (/[<>[\]]|(?:javascript|data|file|vbscript)\s*:|:\/\//iu.test(plain)) {
+    throw new InvalidCaptureTitle({ reason: "invalid_output" });
+  }
+  const name = plain
+    .replace(/^[\s"'“”‘’`*_#-]+/u, "")
+    .split(" ")
+    .slice(0, MAX_TITLE_WORDS)
+    .join(" ");
+  const bounded = prefix(name, MAX_TITLE_LENGTH);
+  const lastSpace = bounded.lastIndexOf(" ");
+  const end =
+    name.length > MAX_TITLE_LENGTH &&
+    lastSpace >= 12 &&
+    name[MAX_TITLE_LENGTH] !== " "
+      ? lastSpace
+      : bounded.length;
+  const title = bounded
+    .slice(0, end)
     .replace(/[\s"'“”‘’`*_.,!?;:]+$/u, "")
     .trim();
-  const words = wordsIn(title);
-  if (
-    title.length === 0 ||
-    title.length > MAX_TITLE_LENGTH ||
-    words.length === 0 ||
-    words.length > MAX_TITLE_WORDS
-  ) {
+  if (!/[\p{L}\p{N}]/u.test(title)) {
     throw new InvalidCaptureTitle({ reason: "invalid_output" });
   }
   return title;
