@@ -958,7 +958,7 @@ export const Service = Schema.Struct({
   opt_in: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "A product of a suite few accounts need, such as Google Admin: the page leaves it unticked, so a sign-in asks for its scopes only when the person ticks it or turns it on for an account.",
+        "When importing an account, turn this service on only if the import names it or the account already has it on. Granted scopes alone are insufficient.",
     })
   ),
   site: Schema.optionalKey(
