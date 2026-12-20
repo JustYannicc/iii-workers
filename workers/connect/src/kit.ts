@@ -212,14 +212,8 @@ export const defineService = (service: Service) => {
     if (secret && !payloadsOffTraces()) {
       return yield* Effect.die(new Error(PAYLOADS_ON));
     }
-    // Only the worker that registered the service may ask for key material: any other is a fault
-    // in it.
     const response = yield* (
-      secret
-        ? call(requestSecret, payload).pipe(
-            Effect.catchTag("NotOwner", Effect.die)
-          )
-        : call(request, payload)
+      secret ? call(requestSecret, payload) : call(request, payload)
     ).pipe(
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the
@@ -227,6 +221,9 @@ export const defineService = (service: Service) => {
         // The call failure's own message is the engine's text, so only the fact is said.
         CallFailed: () =>
           Effect.fail(unavailable(service.id, say("kit.connect-silent"))),
+        // Only the worker that registered the service may ask for key material, or use a key only
+        // it reads (auth.read_by: owner): any other is a fault in it.
+        NotOwner: Effect.die,
         // A path connect refuses, or the service not being registered, is a fault in the worker.
         RequestRefused: Effect.die,
         UnknownService: Effect.die,

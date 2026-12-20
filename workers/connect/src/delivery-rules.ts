@@ -3,8 +3,15 @@
 import { Effect, Option, Schema } from "effect";
 import { call, saidOnce } from "iii-effect";
 
-import { accountFor, accountsOf, suiteName, suiteOf } from "./accounts.ts";
+import {
+  accountFor,
+  accountsOf,
+  services,
+  suiteName,
+  suiteOf,
+} from "./accounts.ts";
 import { configurationGet, configurationList } from "./callees.ts";
+import { readByOwner } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { acceptedFor, declaredNames } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
@@ -156,6 +163,14 @@ const refuse = (why: string, unreadable = false) => ({
  */
 export const checkBasics = Effect.fn("connect.checkBasics")(
   function* checkBasics(service: string, target: Target) {
+    // A key only its own worker reads goes to that worker through auth::get_token, and is handed
+    // to no other: no delivery of it is allowed, and one allowed before is taken back.
+    const described = yield* services.get(service);
+    if (Option.isSome(described) && readByOwner(described.value)) {
+      return Option.some(
+        `${described.value.name}'s key is read by its own worker alone, so it is handed to no other.`
+      );
+    }
     // A name a declared copy could be is whoever runs the engine's.
     const declared = (yield* declaredNames()).some(({ pattern }) =>
       overlap(pattern, patternOf(target.secret))

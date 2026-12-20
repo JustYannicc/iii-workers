@@ -545,3 +545,57 @@ test("a refusal carries the seconds the service's Retry-After asks for, and only
   assert.equal(await waitsFor("30"), 30);
   assert.equal(await waitsFor("Wed, 21 Oct 2026 07:28:00 GMT"), undefined);
 });
+
+/** A key service only its own worker reads, through the same kit. */
+const vault = defineService({
+  api: { base_url: "https://api.vault.example.com" },
+  auth: { in: "header", name: "x-api-key", read_by: "owner", type: "api_key" },
+  id: "vault",
+  name: "Vault",
+});
+
+const readVault = defineFunction({
+  description: "Reads one item.",
+  error: vault.Failure,
+  id: "vault::items::get",
+  input: Schema.Struct({ path: Schema.String }),
+  output: Schema.Unknown,
+});
+
+test("a service only its own worker reads is answered for that worker alone, as connect holds it", async () => {
+  const owned = serve(
+    implement(readVault, ({ path }) => vault.send({ method: "GET", path }))
+  );
+  const ask = call(request, {
+    method: "GET",
+    path: "/v1/items",
+    service: "vault",
+  });
+  const own = withConnect(
+    owned,
+    { body: { ok: true }, status: 200 },
+    {
+      service: vault.service,
+    }
+  );
+  const asOwner = await own.run(call(readVault, { path: "/v1/items" }));
+  assert.ok(asOwner._tag === "Success", String(asOwner));
+  const other = withConnect(
+    owned,
+    { body: { ok: true }, status: 200 },
+    {
+      caller: { worker: "another-worker" },
+      service: vault.service,
+    }
+  );
+  const asOther = await other.run(ask);
+  assert.ok(asOther._tag === "Failure");
+  assert.equal(asOther.failure._tag, "NotOwner");
+  // Refused before anything was recorded.
+  assert.deepEqual(other.sent, []);
+  // A call the stand-in's engine names no worker for is nobody's either.
+  const nobody = await own.run(ask);
+  assert.ok(nobody._tag === "Failure");
+  assert.equal(nobody.failure._tag, "NotOwner");
+  assert.equal(own.sent.length, 1);
+});

@@ -6,7 +6,8 @@
 // It refuses one template connect sends, two placeholders side by side, which `pnpm check:worker`
 // refuses too (path-template.ts says why). It serves connect::request-secret beside it, holding a
 // request to the door connect would (secret-answers.ts), answering only the worker that registered
-// the service (`owner`) as connect does, and marks what came through that door.
+// the service (`owner`) as connect does, and marks what came through that door. A service only its
+// own worker reads (auth.read_by: owner) is answered on either door only for that worker.
 import { createHash } from "node:crypto";
 
 import { Effect, Layer, Option, Schema } from "effect";
@@ -23,7 +24,12 @@ import {
   withheldFor,
   withhold,
 } from "./api.ts";
-import { getAccount, request, requestSecret } from "./contracts.ts";
+import {
+  getAccount,
+  readByOwner,
+  request,
+  requestSecret,
+} from "./contracts.ts";
 import type { AccountWithId, RequestFailure, Service } from "./contracts.ts";
 import { notOwner, requestRefused } from "./failures.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
@@ -289,8 +295,18 @@ export const withConnect = (
       }
       return yield* standIn(true)(input);
     });
+  // A service only its own worker reads is sent for only when that worker asks, as connect holds
+  // it, before anything is recorded.
+  const plain = (input: typeof request.input.Type) =>
+    Effect.gen(function* plainAsks() {
+      const caller = (yield* CurrentInvocation)?.caller?.worker;
+      if (service !== undefined && readByOwner(service) && caller !== owner) {
+        return yield* notOwner(input.service);
+      }
+      return yield* standIn(false)(input);
+    });
   const connect = serve(
-    implement(request, standIn(false)),
+    implement(request, plain),
     implement(requestSecret, ownersOnly),
     implement(getAccount, (input) =>
       Effect.succeed({

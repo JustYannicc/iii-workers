@@ -65,7 +65,7 @@ import {
   signInFailed,
 } from "./failures.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
-import { ownerOnly } from "./owner-only.ts";
+import { ownerOnly, ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -172,6 +172,9 @@ export const signInLive = implement(signIn, (input) =>
 export const checkAccountLive = implement(checkAccount, (input) =>
   Effect.gen(function* checkAccountHandler() {
     const log = yield* EvlogLogger;
+    // A check sends with the account's key and may renew it: for a service only its owner reads,
+    // only its owner asks, before any account is read.
+    yield* ownerOnlyWhenReadByOwner((yield* findSuite(input.service)).service);
     const { record, suite } = yield* resolveAccount(input);
     const service = yield* serviceFor(record);
     // A web account's session is web-sessions' to check; its list keeps this record current.
@@ -502,6 +505,11 @@ const requestBody = (
       log.set({ connect: { secret } });
     }
     const carried = yield* findService(input.service);
+    // A service only its owner reads is sent for only when its owner asks, before anything else
+    // about it is judged or any account is read; connect::request-secret asked its owner first.
+    if (!secret) {
+      yield* ownerOnlyWhenReadByOwner(carried);
+    }
     // The door is judged on the path filled in, before any account or token is read.
     const refused =
       whyNotSent(carried, input) ?? wrongDoor(carried, input, secret);
