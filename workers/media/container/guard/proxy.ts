@@ -1,11 +1,12 @@
-// The way out of the media container for yt-dlp and every program that honours a proxy: a proxy
-// that resolves each name once, checks every address it resolved to, and connects to the address
-// it checked. The worker checks a link and its redirects before the tools get it, but yt-dlp fetches
-// again by itself: a redirect served to GET alone, or a name that answers differently the second
-// time, would otherwise reach whatever the container's network reaches. Here every connection,
-// redirect hops included, goes through the same check, and nothing is resolved twice.
+// The only way out of the media tools' container, which has no network: a proxy that resolves
+// each name once, checks every address it resolved to, and connects to the address it checked.
+// The worker checks a link and its redirects before the tools get it, but yt-dlp fetches again by
+// itself: a redirect served to GET alone, or a name that answers differently the second time,
+// ends here. Every connection, redirect hops included, goes through the same check, and nothing is
+// resolved twice.
 //
-// It runs inside the container on Node alone (serve.ts), started by the worker for each job.
+// It runs on Node alone (serve.ts) in a container of the job's own, on a Unix socket the tools'
+// container reaches through its forwarder (forward.ts).
 import { lookup as dnsLookup } from "node:dns/promises";
 import { STATUS_CODES, createServer, request } from "node:http";
 import type {
