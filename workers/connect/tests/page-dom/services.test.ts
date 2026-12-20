@@ -9,7 +9,7 @@ import { onTestFinished, test } from "vitest";
 
 import { catalogue } from "../../ui/src/service-list.ts";
 import { Services, targetRow } from "../../ui/src/services.tsx";
-import type { Account } from "../../ui/src/suites.ts";
+import type { Account, Snapshot } from "../../ui/src/suites.ts";
 import { apps, chat, keyAccount, listed, service } from "../service-answers.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,7 +32,10 @@ test("settings can name an installation, a step worker, an alternative or a suit
   }
 });
 
-const page = (alternative = false) => {
+const page = (
+  alternative = false,
+  refused: Snapshot["refused_registrations"] = []
+) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -51,8 +54,18 @@ const page = (alternative = false) => {
         },
       ]
     : [{ ...service("example", "Example", "web"), owner: "example-worker" }];
+  const selected = () => {
+    const id = container
+      .querySelector('[role="tab"][aria-selected="true"]')
+      ?.getAttribute("aria-controls");
+    assert.ok(id !== undefined && id !== null);
+    const panel = document.querySelector(`#${id}`);
+    assert.ok(panel);
+    return panel;
+  };
   return {
     container,
+    selected,
     show: (accounts: readonly Account[], active: boolean, id?: number) => {
       const { rows } = catalogue(
         { ...listed, accounts, services },
@@ -63,6 +76,7 @@ const page = (alternative = false) => {
       act(() => {
         root.render(
           createElement(Services, {
+            refused,
             active: new Set(
               active ? [alternative ? "audible" : "example"] : []
             ),
@@ -108,6 +122,37 @@ const broken: Account = {
   status: "needs_sign_in",
 };
 
+test("refusals sort with services and count only toward attention", () => {
+  const { show, container, select, selected } = page(false, [
+    {
+      count: 3,
+      last_at: new Date(0).toISOString(),
+      said: "the registration sentence",
+      said_id: "services.bad-id",
+      worker: "notes",
+    },
+  ]);
+  show([broken], false);
+  assert.match(container.textContent, /0 of 1 connected, 2 need attention\./u);
+  assert.match(container.textContent, /Needs attention2/u);
+  const entries = () => [...selected().querySelectorAll("li")];
+  for (const tab of ["All", "Needs attention"]) {
+    select(tab);
+    const rows = entries();
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]?.textContent, "Example");
+    assert.match(
+      rows[1]?.textContent ?? "",
+      /^notes tried.*The service id must/u
+    );
+    assert.equal(rows[1]?.querySelector("button, a, input"), null);
+  }
+  for (const tab of ["Connected", "Available"]) {
+    select(tab);
+    assert.equal(entries().length, 0);
+  }
+});
+
 test("a workspace request reveals and focuses the service once, even after filtering", () => {
   const { show, container, select } = page();
   show([broken], false);
@@ -127,18 +172,9 @@ test("a workspace request reveals and focuses the service once, even after filte
 });
 
 test("a completed reconnect leaves Needs attention and its count together", () => {
-  const { show, container, select } = page();
+  const { show, container, select, selected } = page();
   show([broken], false);
   select("Needs attention");
-  const selected = () => {
-    const id = container
-      .querySelector('[role="tab"][aria-selected="true"]')
-      ?.getAttribute("aria-controls");
-    assert.ok(id !== undefined && id !== null);
-    const panel = document.querySelector(`#${id}`);
-    assert.ok(panel);
-    return panel;
-  };
   const start = selected().querySelector("li button");
   assert.ok(start instanceof HTMLButtonElement);
   act(() => {

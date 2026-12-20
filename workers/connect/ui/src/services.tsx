@@ -105,7 +105,7 @@ export const Services = ({
   services,
   active,
   rows,
-  refused = [],
+  refused,
   render,
   onStart,
   renderStep,
@@ -114,7 +114,7 @@ export const Services = ({
   services?: readonly ServiceEntry[];
   active?: ReadonlySet<string>;
   rows: readonly ServiceRow[];
-  refused?: Snapshot["refused_registrations"];
+  refused: NonNullable<Snapshot["refused_registrations"]>;
   render: (suite: SuiteRow, start: Start, secondary: boolean) => ReactNode;
   onStart: Start;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
