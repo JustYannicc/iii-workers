@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { stateTake } from "iii-effect/state";
 import { test } from "vitest";
 
 import { say } from "../src/said.ts";
@@ -169,3 +170,41 @@ test("at 200 rows, the worker with the most loses its oldest row first", async (
     }).pipe(Effect.provide(Layer.merge(TestClock.layer(), world.layer)))
   );
 });
+
+test.each(["worker", "global"])(
+  "at the %s limit a cleared row makes room before an active one",
+  async (limit) => {
+    let down = false;
+    const world = makeWorld({}, ({ functionId, payload }, proceed) =>
+      down && functionId === stateTake.id && inScope(SCOPE)(payload)
+        ? Effect.die(new Error("cannot delete"))
+        : proceed
+    );
+    const capacity = limit === "worker" ? 20 : 200;
+    await Effect.runPromise(
+      Effect.gen(function* reclaim() {
+        if (limit === "global") {
+          for (let index = 0; index < 19; index += 1) {
+            yield* burst(`other-${index}`, 0, 10);
+          }
+        } else {
+          yield* burst("notes", 0, 10);
+          yield* TestClock.adjust("1 minute");
+        }
+        yield* burst("notes", 10, 10);
+        yield* TestClock.adjust("1 minute");
+        down = true;
+        yield* register({ ...notes, id: "notes-19" });
+        assert.equal(world.records(SCOPE).length, capacity);
+        down = false;
+        yield* burst(limit === "worker" ? "notes" : "newcomer", 20, 1);
+        const listed = (yield* rows()) ?? [];
+        assert.equal(listed.length, capacity);
+        assert.equal(world.records(SCOPE).length, capacity);
+        assert.ok(listed.some((row) => row.service === "notes-20"));
+        assert.ok(!listed.some((row) => row.service === "notes-19"));
+        assert.ok(listed.some((row) => row.service === "notes-0"));
+      }).pipe(Effect.provide(Layer.merge(TestClock.layer(), world.layer)))
+    );
+  }
+);
