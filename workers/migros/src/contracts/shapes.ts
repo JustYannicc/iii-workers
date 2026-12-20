@@ -3,6 +3,7 @@
 // function can fail with. Money is always whole centimes (CHF 2.95 is 295), so a total compares
 // exactly. Fields Migros sends that are not named here are dropped, payment details among them.
 import { Schema } from "effect";
+import { Why } from "web-sessions/contracts";
 
 export const optional = <S extends Schema.Top>(
   schema: S,
@@ -128,16 +129,7 @@ export class NeedsPerson extends Schema.TaggedError<NeedsPerson>()(
   "NeedsPerson",
   {
     fix: Schema.String,
-    // The reasons web-sessions gives, spelled as it spells them.
-    why: Schema.Literals([
-      "second_factor",
-      "captcha",
-      "confirm_identity",
-      "signed_out",
-      "never_signed_in",
-      "sign_in_failed",
-      "payment_confirmation",
-    ]),
+    why: Why,
   }
 ) {
   override get message() {

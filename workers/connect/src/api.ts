@@ -1118,6 +1118,48 @@ export const judgeRequest = (
     ? "request"
     : "content";
 
+type KeyCheck = NonNullable<Service["api"]["key_check"]>;
+
+/** Match a string, including in any one item of a list such as error.details[].reason. */
+const matchesField = (
+  answer: Answered,
+  rule: NonNullable<KeyCheck["accepted"]>
+) => {
+  const at = rule.field.indexOf("[].");
+  if (at === -1) {
+    const value = valueAt(answer.judged, rule.field);
+    return Predicate.isString(value) && rule.values.includes(value);
+  }
+  const items = valueAt(answer.judged, rule.field.slice(0, at));
+  const path = rule.field.slice(at + 3);
+  return (
+    Array.isArray(items) &&
+    items.some((item) => {
+      const value = valueAt(item, path);
+      return Predicate.isString(value) && rule.values.includes(value);
+    })
+  );
+};
+
+const refusesKey = (
+  check: KeyCheck,
+  raw: number,
+  from: JudgedAs,
+  answer: Answered
+) => {
+  const clientError = raw >= 400 && raw < 500;
+  return (
+    check.refused?.some((rule) =>
+      Predicate.isNumber(rule)
+        ? clientError && raw === rule
+        : from === "request" &&
+          (clientError || (raw >= 200 && raw < 300)) &&
+          matchesField(answer, rule) &&
+          (rule.when === undefined || matchesField(answer, rule.when))
+    ) === true
+  );
+};
+
 /** Only a direct answer from a declared endpoint can vouch for this key. */
 const checkKey = (
   service: Service,
@@ -1135,17 +1177,11 @@ const checkKey = (
   ) {
     return {};
   }
-  if (
-    (raw >= 400 && raw < 500 && check.refused?.includes(raw) === true) ||
-    (raw !== 401 && status === 401)
-  ) {
+  if (refusesKey(check, raw, from, answer) || (raw !== 401 && status === 401)) {
     return { keyCheck: "refused" };
   }
-  if (check.accepted !== undefined) {
-    const value = valueAt(answer.judged, check.accepted.field);
-    if (!Predicate.isString(value) || !check.accepted.values.includes(value)) {
-      return {};
-    }
+  if (check.accepted !== undefined && !matchesField(answer, check.accepted)) {
+    return {};
   }
   return from === "request" && status >= 200 && status < 300
     ? { keyCheck: "accepted" }

@@ -13,6 +13,7 @@ import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import {
   accountFor,
   chosenDefault,
+  modifyAccount,
   originOf,
   publicUrl,
   services,
@@ -91,6 +92,27 @@ const ownedReads = Effect.fnUntraced(function* ownedReads(caller: string) {
   return mine;
 });
 
+/** Give a pre-revision key an id before reading it. A concurrent link or read wins. */
+const ownerRecord = Effect.fnUntraced(function* ownerRecord(
+  service: string,
+  account: string
+) {
+  const name = { service, account };
+  const found = yield* storedAccount(name);
+  if (Option.isNone(found) || found.value.key_revision !== undefined) {
+    return found;
+  }
+  const key_revision = crypto.randomUUID();
+  const written = yield* modifyAccount(name, (current) =>
+    current.key_revision === undefined
+      ? Option.some({ ...current, key_revision })
+      : Option.none()
+  );
+  return Option.isSome(written)
+    ? Option.some(written.value.after)
+    : yield* storedAccount(name);
+});
+
 /**
  * A key its service's own worker reads: the provider names the service (its default account) or
  * <service>::<account>. None when the caller owns no such service, or the provider names none.
@@ -115,7 +137,7 @@ const ownerRead = Effect.fnUntraced(function* ownerRead(
       ? yield* accountFor(suite, undefined).pipe(Effect.option)
       : Option.some(provider.slice(split + 2));
   const record = Option.isSome(account)
-    ? yield* storedAccount({ account: account.value, service: suite })
+    ? yield* ownerRecord(suite, account.value)
     : Option.none();
   if (Option.isNone(record)) {
     return Option.some(null);
@@ -157,6 +179,9 @@ const ownerRead = Effect.fnUntraced(function* ownerRead(
     origin: originOf(atSite(service, site).api.base_url),
     username: record.value.identity.name,
   };
+  if (record.value.key_revision !== undefined) {
+    answer.key_revision = record.value.key_revision;
+  }
   if (record.value.fields !== undefined) {
     answer.fields = record.value.fields;
   }

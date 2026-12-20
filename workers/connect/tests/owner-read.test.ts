@@ -4,19 +4,24 @@
 // account's state.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { Effect, Exit, Layer, Option } from "effect";
+import type { WideEvent } from "evlog";
+import { call, CurrentInvocation, eventText, serve } from "iii-effect";
 import { stateSet, stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { services, storedAccount } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
+import { reportAccount } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
-import { link } from "../src/keys.ts";
+import { listAccountsLive } from "../src/functions.ts";
+import { link, linkNewKeyLive } from "../src/keys.ts";
 import { reportAccountLive } from "../src/report.ts";
 import { claim, PinnedOwners } from "../src/service-owners.ts";
-import { registerServiceLive } from "../src/services.ts";
-import { inScope, makeWorld, open } from "./harness.ts";
+import { listServicesLive, registerServiceLive } from "../src/services.ts";
+import { suiteLook } from "../ui/src/look.ts";
+import { suitesOf } from "../ui/src/suites.ts";
+import { asAccount, inScope, makeWorld, open } from "./harness.ts";
 
 const KEY = "ops_the-service-account-token-0123456789";
 
@@ -61,6 +66,14 @@ const world = (owners: readonly string[]) => {
   onTestFinished(opened.close);
   return { made, run: opened.run };
 };
+
+const revisionOfKey = Effect.gen(function* revisionOfKey() {
+  const issued = yield* authGetTokenLive
+    .handler({ provider: vault.id })
+    .pipe(as(vault.id));
+  assert.ok(issued?.key_revision !== undefined);
+  return issued.key_revision;
+});
 
 test("a service may ask that its own worker read its key only when whoever runs the engine listed it", async () => {
   const { run } = world([]);
@@ -119,7 +132,9 @@ test("auth::get_token hands the key and its fields to the service's own worker, 
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(exit.value.own?.key_revision !== undefined);
   assert.deepEqual(exit.value.own, {
+    key_revision: exit.value.own.key_revision,
     api_key: KEY,
     fields: { vault: "work secrets" },
     origin: "https://vault.example.com",
@@ -140,6 +155,7 @@ test("the worker's report is the account's state, it still reads the key after a
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: "vaultkeeper",
       }).pipe(as("vaultkeeper"));
+      const key_revision = yield* revisionOfKey;
       const stranger = yield* reportAccountLive
         .handler({ account: "main", ok: false, service: "vaultkeeper" })
         .pipe(as("gateway"), Effect.exit);
@@ -147,6 +163,7 @@ test("the worker's report is the account's state, it still reads the key after a
         .handler({
           account: "main",
           ok: false,
+          key_revision,
           reason: "The vault iii secrets was not found.",
           service: "vaultkeeper",
         })
@@ -155,7 +172,12 @@ test("the worker's report is the account's state, it still reads the key after a
         .handler({ provider: "vaultkeeper" })
         .pipe(as("vaultkeeper"));
       const working = yield* reportAccountLive
-        .handler({ account: "main", ok: true, service: "vaultkeeper" })
+        .handler({
+          account: "main",
+          key_revision,
+          ok: true,
+          service: "vaultkeeper",
+        })
         .pipe(as("vaultkeeper"));
       const stored = yield* storedAccount({
         account: "main",
@@ -164,6 +186,7 @@ test("the worker's report is the account's state, it still reads the key after a
       const permission = yield* reportAccountLive
         .handler({
           account: "main",
+          key_revision,
           kind: "permission_missing",
           ok: false,
           reason: "token lacks vault:read on iii secrets",
@@ -257,12 +280,14 @@ test("a reported reason that names an address or a domain reaches the person as 
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: "vaultkeeper",
       }).pipe(as("vaultkeeper"));
+      const key_revision = yield* revisionOfKey;
       return yield* Effect.all(
         reasons.map((reason) =>
           reportAccountLive
             .handler({
               account: "main",
               ok: false,
+              key_revision,
               reason,
               service: "vaultkeeper",
             })
@@ -388,6 +413,105 @@ test("a description stored before the registration rule, first taken by another 
   });
 });
 
+test("late and revisionless reports leave a replacement unchecked until its own success", async () => {
+  const events: WideEvent[] = [];
+  const made = makeWorld({
+    caller: { worker: vault.id },
+    owner_reads: [vault.id],
+    onEvent: (event) => {
+      events.push(event);
+    },
+  });
+  made.secrets.set("VAULTKEEPER_MAIN_KEY", KEY);
+  const live = serve(reportAccountLive).pipe(Layer.provideMerge(made.layer));
+  const name = { service: vault.id, account: "main" };
+  const report = (ok: boolean, revision?: string) =>
+    call(
+      reportAccount,
+      revision === undefined
+        ? { ...name, ok }
+        : { ...name, ok, key_revision: revision }
+    );
+  const page = Effect.gen(function* page() {
+    const listed = yield* listServicesLive.handler({});
+    const { accounts } = yield* listAccountsLive.handler({});
+    const [suite] = suitesOf(listed.services, accounts);
+    assert.ok(suite);
+    return suiteLook(suite);
+  });
+  const revisions = await Effect.runPromise(
+    Effect.gen(function* delayed() {
+      yield* registerServiceLive.handler(vault).pipe(as(vault.id));
+      yield* link({ ...name, secret: "secret://VAULTKEEPER_MAIN_KEY" });
+      const old = yield* revisionOfKey;
+      const replacement = yield* linkNewKeyLive
+        .handler({ ...name, key: "synthetic-replacement" })
+        .pipe(Effect.flatMap(asAccount));
+      assert.equal(replacement.key_unchecked, true);
+      assert.ok(!("key_revision" in replacement));
+      const current = yield* revisionOfKey;
+      assert.notEqual(current, old);
+      const before = yield* storedAccount(name);
+      const count = made.events.length;
+      for (const ignored of [
+        report(true, old),
+        report(false, old),
+        report(true),
+        report(false),
+      ]) {
+        assert.equal((yield* ignored).key_unchecked, true);
+        assert.deepEqual(yield* storedAccount(name), before);
+        assert.equal((yield* page).label, "Key saved, not checked");
+      }
+      assert.equal(made.events.length, count);
+      yield* report(true, current);
+      yield* report(false, old);
+      assert.equal((yield* page).status, "connected");
+      assert.deepEqual(
+        made.events.slice(count).map((event) => event.status),
+        ["connected"]
+      );
+      return { old, current };
+    }).pipe(Effect.provide(live))
+  );
+  const logged = eventText(events);
+  assert.match(logged, /missing_revision/u);
+  assert.match(logged, /stale_revision/u);
+  for (const privateValue of [
+    revisions.old,
+    revisions.current,
+    KEY,
+    "synthetic-replacement",
+  ]) {
+    assert.equal(logged.includes(privateValue), false);
+  }
+});
+
+test("an older key gets a revision on read and picking the same reference again replaces it", async () => {
+  const { made, run } = world([vault.id]);
+  const given = {
+    service: vault.id,
+    account: "main",
+    secret: "secret://VAULTKEEPER_MAIN_KEY",
+  };
+  const exit = await run(
+    Effect.gen(function* legacy() {
+      yield* registerServiceLive.handler(vault).pipe(as(vault.id));
+      yield* link(given);
+      made.changeAccount(
+        vault.id,
+        "main",
+        ({ key_revision: _old, ...record }) => record
+      );
+      const first = yield* revisionOfKey;
+      assert.equal(yield* revisionOfKey, first);
+      yield* link(given);
+      assert.notEqual(yield* revisionOfKey, first);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 test("the first good report announces once and a racing replacement wins over a report", async () => {
   let replace = false;
   const made = makeWorld(
@@ -404,7 +528,7 @@ test("the first good report announces once and a racing replacement wins over a 
           "main",
           ({ key_worked_at: _worked, ...record }) => ({
             ...record,
-            secret: "secret://NEW_KEY",
+            key_revision: "replacement",
           })
         );
       }
@@ -423,7 +547,12 @@ test("the first good report announces once and a racing replacement wins over a 
       });
       const count = made.events.length;
       const ok = reportAccountLive
-        .handler({ account: "main", service: vault.id, ok: true })
+        .handler({
+          account: "main",
+          service: vault.id,
+          ok: true,
+          key_revision: yield* revisionOfKey,
+        })
         .pipe(as(vault.id));
       yield* ok;
       yield* ok;
@@ -438,7 +567,7 @@ test("the first good report announces once and a racing replacement wins over a 
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { count, saved } = exit.value;
   assert.ok(Option.isSome(saved));
-  assert.equal(saved.value.secret, "secret://NEW_KEY");
+  assert.equal(saved.value.key_revision, "replacement");
   assert.equal(saved.value.key_worked_at, undefined);
   assert.deepEqual(
     made.events.slice(count).map((event) => event.status),

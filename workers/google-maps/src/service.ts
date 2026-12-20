@@ -36,6 +36,14 @@ const mapsService = (
   suite,
 });
 
+// Google returns these messages with and without a machine-readable reason.
+const invalidKeyMessages = [
+  "API key not valid",
+  "API key not valid.",
+  "API key not valid. Please pass a valid API key.",
+  "The provided API key is invalid.",
+];
+
 /** Geocoding, on Google Maps' web service host. */
 export const geocoding = defineService(
   mapsService(
@@ -47,8 +55,17 @@ export const geocoding = defineService(
       key_check: {
         paths: ["/maps/api/geocode/json"],
         accepted: { field: "status", values: ["OK", "ZERO_RESULTS"] },
+        // Google's "REQUEST_DENIED" only "indicates that your request was denied."
+        // The optional error_message identifies the cause. Without it the key is unproven.
+        // https://developers.google.com/maps/documentation/geocoding/requests-geocoding#ErrorMessages
+        refused: [
+          {
+            field: "error_message",
+            values: invalidKeyMessages,
+            when: { field: "status", values: ["REQUEST_DENIED"] },
+          },
+        ],
       },
-      token_refused: { field: "status", values: ["REQUEST_DENIED"] },
     }
   )
 );
@@ -59,7 +76,6 @@ export const places = defineService(
     "google-maps-places",
     "Google Maps Places",
     "https://places.googleapis.com",
-    // https://developers.google.com/maps/documentation/places/web-service/usage-and-billing
     {
       key_check: {
         paths: [
@@ -68,7 +84,13 @@ export const places = defineService(
           "/v1/places:autocomplete",
           "/v1/places/{id}",
         ],
-        refused: [400, 403],
+        // "All error responses must include an ErrorInfo within details." https://google.aip.dev/193
+        // Google uses "reason": "API_KEY_INVALID" for an invalid key.
+        // https://github.com/googleapis/googleapis/blob/master/google/api/error_reason.proto
+        refused: [
+          { field: "error.details[].reason", values: ["API_KEY_INVALID"] },
+          { field: "error.message", values: invalidKeyMessages },
+        ],
       },
     }
   )

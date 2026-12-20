@@ -503,6 +503,7 @@ export const link = (
     const trial: AccountRecord = {
       account,
       connected_at: existing?.connected_at ?? at,
+      key_revision: crypto.randomUUID(),
       identity: existing?.identity ?? {
         id: unnamedId(input.secret),
         name: account,

@@ -133,6 +133,9 @@ const RecordFields = {
   // account's credential becomes a declared copy. An older connect ignores it, and drops it when
   // it writes the record back: the account then needs one sign-in from the page.
   begun_on_page: Schema.optionalKey(Schema.Literal(true)),
+  // A fresh id on every link, even when the same reference is picked again. Older records
+  // have none until their owner reads the key. Older versions ignore it.
+  key_revision: Schema.optionalKey(Schema.String),
   // For a key whose service says nobody's name (its identity is connect's own, unnamedIdentity):
   // when a request with it first went through, the only sign such a key works. Absent, nothing has
   // shown it works yet. A key pasted again starts without it. An older connect ignores it, and
@@ -1188,6 +1191,11 @@ export const keyNeverWorked = (
   record: Pick<AccountRecord, "identity" | "key_worked_at">
 ) => unnamedIdentity(record) && record.key_worked_at === undefined;
 
+/** A request may finish after the same secret reference was linked again. */
+export const sameKey = (current: AccountRecord, checked: AccountRecord) =>
+  current.secret === checked.secret &&
+  current.key_revision === checked.key_revision;
+
 /**
  * Records that a request with a key nobody had checked went through: from now on its account is
  * connected as far as anyone can tell. Written once, and only while the key is still the one used.
@@ -1199,7 +1207,7 @@ export const keyWorked = (service: Service, record: AccountRecord) =>
         const at = yield* now;
         const changed = yield* modifyAccount(record, (current) =>
           current.status === "connected" &&
-          current.secret === record.secret &&
+          sameKey(current, record) &&
           keyNeverWorked(current)
             ? Option.some({ ...current, key_worked_at: at })
             : Option.none()
@@ -1336,6 +1344,7 @@ const shown = (
       "grant_generation",
       "identity_hashed",
       "identity_origin",
+      "key_revision",
       "key_worked_at",
       "last_error",
       "origin",

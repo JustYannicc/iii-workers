@@ -60,10 +60,7 @@ export const NEEDS_ATTENTION_WORDS: Readonly<
 /** What a key kept there does while 1Password needs him. */
 export const UNTIL_FIXED = "Until then, keys can't be added or read there.";
 
-export const WORKING =
-  "Keys added from now on are kept in your 1Password vault.";
-export const READY =
-  "Your 1Password vault is ready: the next key you add goes there.";
+export const WORKING = "Your 1Password vault is available.";
 export const NOT_IN_USE =
   "1Password answers, but new keys aren't kept there yet. Keeping them there is turned on from the server, not here.";
 export const ON_SERVER = "Keys you add are kept on this server itself.";
@@ -107,8 +104,7 @@ export const olderLine = (count: number | undefined): string | null => {
 const onePasswordLine = (answer: KeeperAnswer): string => {
   const { reason, state } = answer;
   if (state === "working") {
-    // Said only once a key is known to be there: until then, it is ready.
-    return (answer.kept_there ?? 0) > 0 ? WORKING : READY;
+    return WORKING;
   }
   if (reason === "rate_limited") {
     return RATE_LIMITED;

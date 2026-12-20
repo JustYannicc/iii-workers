@@ -13,6 +13,7 @@ import {
   needsSignIn,
   now,
   publicAccount,
+  sameKey,
   modifyAccount,
   storedAccount,
   suiteName,
@@ -94,13 +95,29 @@ export const reportAccountLive = implement(reportAccount, (input) =>
     // so it is not kept.
     const reason = reportSaid(nameOf(service), input.kind);
     const record = yield* findAccount(suite, input.account, service.id);
-    const sameKey = (current: AccountRecord) =>
-      current.secret === record.secret &&
-      current.account_id === record.account_id;
+    const revision = input.key_revision;
+    if (revision === undefined) {
+      log.set({ connect: { report_ignored: "missing_revision" } });
+      return yield* publicAccount(record);
+    }
+    // Check the revision the worker actually read, including on every compare-and-set retry.
+    const checked = (current: AccountRecord) => {
+      const matches =
+        current.key_revision === revision &&
+        sameKey(current, record) &&
+        current.account_id === record.account_id;
+      if (!matches) {
+        log.set({ connect: { report_ignored: "stale_revision" } });
+      }
+      return matches;
+    };
+    if (!checked(record)) {
+      return yield* publicAccount(record);
+    }
     if (input.ok) {
       const at = yield* now;
       const changed = yield* modifyAccount(record, (current) =>
-        sameKey(current)
+        checked(current)
           ? Option.some({
               ...Struct.omit(current, ["reason", "last_error"]),
               checked_at: at,
@@ -125,7 +142,7 @@ export const reportAccountLive = implement(reportAccount, (input) =>
         suiteName(service),
         reason,
         undefined,
-        sameKey
+        checked
       );
     }
     const after = yield* storedAccount(record);
