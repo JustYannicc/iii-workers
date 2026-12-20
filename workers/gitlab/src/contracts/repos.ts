@@ -220,7 +220,7 @@ export const viewCommit = defineFunction({
     diffs: Schema.Array(Diff),
     more_diffs: Schema.Boolean.annotate({
       description:
-        "Whether GitLab named another page after ten requests for changed files.",
+        "Whether more changed files might remain after ten requests.",
     }),
   }),
   readOnly: true,

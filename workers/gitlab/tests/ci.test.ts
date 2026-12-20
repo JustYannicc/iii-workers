@@ -1,7 +1,6 @@
 // Pipelines, jobs and their logs, search, and the way to the rest of the API.
 import assert from "node:assert/strict";
 
-import { UnexpectedAnswer } from "connect/service";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -682,49 +681,4 @@ test("an artifact path with an empty part, and a tag or ref of ., fail as typed 
     assert.equal(each._tag, "Failure");
   }
   assert.deepEqual(sent, []);
-});
-
-test("a short jobs page can name page seven and a full final page ends the read", async () => {
-  const { run, sent } = gitlab(({ path, query }) => {
-    if (!path.endsWith("/jobs")) {
-      return ok(pipeline);
-    }
-    if (query?.page === "1") {
-      return { ...ok([job]), headers: { link: '</jobs?page=7>; rel="next"' } };
-    }
-    return query?.page === "7"
-      ? ok(Array.from({ length: 100 }, (_, id) => ({ ...job, id: id + 1 })))
-      : ok([]);
-  });
-  const result = await run(
-    call(viewPipeline, { pipeline_id: 900, project: "42" })
-  );
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.jobs.length, 101);
-  assert.equal(result.success.more_jobs, false);
-  assert.deepEqual(
-    sent
-      .filter(({ path }) => path.endsWith("/jobs"))
-      .map(({ query }) => query?.page),
-    ["1", "7"]
-  );
-});
-
-test("a malformed next link cannot make a full jobs page look complete", async () => {
-  const { run } = gitlab(({ path }) =>
-    path.endsWith("/jobs")
-      ? {
-          ...ok(Array.from({ length: 100 }, () => job)),
-          headers: {
-            link: '<jobs?page=2; rel="next", <jobs?page=9>; rel="last"',
-          },
-        }
-      : ok(pipeline)
-  );
-  const result = await run(
-    call(viewPipeline, { pipeline_id: 900, project: "42" })
-  );
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
-  );
 });

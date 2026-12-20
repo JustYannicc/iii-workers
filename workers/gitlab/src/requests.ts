@@ -113,9 +113,8 @@ export const getPage = <A>(
   );
 
 /**
- * Every item of a list GitLab pages, up to `pages` pages of 100, following the next page GitLab
- * names: a pipeline's jobs or a commit's files, where a caller wants all of them. `more` says
- * whether GitLab named a page after the last one read.
+ * Read a pipeline's jobs or a commit's files. GitLab can omit Link on a full page,
+ * so check the following page unless the request limit has been reached.
  */
 export const everyPage = <A>(
   account: string | undefined,
@@ -125,14 +124,20 @@ export const everyPage = <A>(
 ) =>
   Effect.gen(function* allPages() {
     const items: A[] = [];
-    let page: number | null = 1;
-    for (let read = 0; read < pages && page !== null; read += 1) {
-      const found: { items: readonly A[]; next_page: number | null } =
-        yield* getPage(account, where, schema, { page, per_page: 100 });
+    const perPage = 100;
+    let page = 1;
+    for (let read = 0; read < pages; read += 1) {
+      const found = yield* getPage(account, where, schema, {
+        page,
+        per_page: perPage,
+      });
       items.push(...found.items);
-      page = found.next_page;
+      if (found.next_page === null && found.items.length < perPage) {
+        return { items, more: false };
+      }
+      page = found.next_page ?? page + 1;
     }
-    return { items, more: page !== null };
+    return { items, more: true };
   });
 
 /** One write as the account, decoded with the schema. Fields left undefined are not sent. */

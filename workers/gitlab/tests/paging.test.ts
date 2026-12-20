@@ -84,7 +84,6 @@ test("a broken entry anywhere invalidates the whole header", async () => {
     `${next}, <//gitlab.example.com:bad/>; rel=last`,
     `${next}, <notes?page=4>; rel=next`,
     "<notes?page=2&page=4>; rel=next",
-    "",
   ];
   const results = await Promise.all(
     links.map(async (link) => await nextPageFor(link))
@@ -95,4 +94,14 @@ test("a broken entry anywhere invalidates the whole header", async () => {
       links[index]
     );
   }
+});
+
+test("empty link elements and a later empty rel leave the first relation intact", async () => {
+  const next = '<notes?page=7>; rel=next; rel=""';
+  const linked = await nextPageFor(`, <notes?page=1>; rel=prev, , ${next}, ,`);
+  assert.ok(linked._tag === "Success");
+  assert.equal(linked.success.next_page, 7);
+  const empty = await nextPageFor(", ,");
+  assert.ok(empty._tag === "Success");
+  assert.equal(empty.success.next_page, null);
 });

@@ -61,7 +61,8 @@ const parameters = (text: string, at: number) => {
       ({ value } = read);
       i = pastSpaces(text, read.end);
     }
-    if (name.value.toLowerCase() === "rel") {
+    // RFC 8288 section 3.3: only the first rel on a link defines its relations.
+    if (name.value.toLowerCase() === "rel" && rels === undefined) {
       // A relation is a registered name or an absolute URI.
       const types = value.toLowerCase().split(SPACE).filter(Boolean);
       if (
@@ -70,8 +71,7 @@ const parameters = (text: string, at: number) => {
       ) {
         return null;
       }
-      // RFC 8288 section 3.3: ignore subsequent rel parameters on the same link.
-      rels ??= types;
+      rels = types;
     }
   }
   return rels === undefined ? null : { end: i, rels };
@@ -84,15 +84,14 @@ const BASE = "https://gitlab.example.com";
 
 /** Read one target without letting an unclosed target consume the next entry's closing bracket. */
 const entryAt = (text: string, at: number) => {
-  const start = pastSpaces(text, at);
-  if (text.charAt(start) !== "<") {
+  if (text.charAt(at) !== "<") {
     return null;
   }
-  const close = text.indexOf(">", start + 1);
+  const close = text.indexOf(">", at + 1);
   if (close === -1) {
     return null;
   }
-  const target = text.slice(start + 1, close);
+  const target = text.slice(at + 1, close);
   if (!target || INVALID_TARGET.test(target) || !URL.canParse(target, BASE)) {
     return null;
   }
@@ -101,8 +100,8 @@ const entryAt = (text: string, at: number) => {
 };
 
 /**
- * Validate every entry, even after finding next. Null marks the last page.
- * Undefined means the header cannot establish a single next page or a safe stop.
+ * Validate every nonempty entry, even after finding next. Null means no next link.
+ * Undefined means the header is malformed or the next page is ambiguous.
  */
 export const nextPageIn = (
   link: string | undefined,
@@ -112,8 +111,13 @@ export const nextPageIn = (
     return null;
   }
   let next: number | null = null;
-  let at = 0;
-  while (at <= link.length) {
+  let at = pastSpaces(link, 0);
+  while (at < link.length) {
+    // HTTP lists can contain empty elements, including at either end.
+    if (link.charAt(at) === ",") {
+      at = pastSpaces(link, at + 1);
+      continue;
+    }
     const entry = entryAt(link, at);
     if (entry === null) {
       return undefined;
@@ -132,7 +136,7 @@ export const nextPageIn = (
       }
       next = Number(page);
     }
-    at = entry.end + 1;
+    at = entry.end;
   }
   return next;
 };

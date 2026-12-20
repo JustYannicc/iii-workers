@@ -52,6 +52,8 @@ Open `<public_url>/connect`, give the account a name and the GitLab address (`gi
 
 Every function takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`). A list takes `page` and `per_page` and answers `next_page`, the page to ask for next, or null on the last one, read from the `rel="next"` entry of GitLab's `link` header. An older worker may omit `next_page`. In that case the caller cannot tell whether the list is complete. A malformed link header or a next link without a single later page number fails as `UnexpectedAnswer`.
 
+`gitlab::pipeline::view` and `gitlab::commit::view` read up to ten pages of jobs or changed files. They follow the next link even on a short page. Without one, they check the following page after a full page of 100 items. If a page may still remain after ten requests, `more_jobs` or `more_diffs` is true.
+
 | Function | Does |
 | --- | --- |
 | `gitlab::user::view` | Who the connected account is |
