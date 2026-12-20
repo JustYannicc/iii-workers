@@ -66,6 +66,7 @@ test("only the configured account can save an original, retry it and read histor
 
     const long = {
       ...note,
+      source: "windows",
       id: "d8544bef-fbb5-470e-ac63-9cbbd0427e9c",
       text: "漢字🍊".repeat(130_000),
     };
