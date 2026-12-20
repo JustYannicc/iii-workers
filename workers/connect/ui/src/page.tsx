@@ -59,7 +59,7 @@ import {
 import { InstalledView } from "./installed-view.tsx";
 import { installedOf, rowsAbove } from "./installed.ts";
 import { KeeperView } from "./keeper-view.tsx";
-import { accountTitle, suitesUnder } from "./look.ts";
+import { accountTitle, renameInput, suitesUnder } from "./look.ts";
 import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
@@ -175,7 +175,7 @@ const Services = ({
 }) => {
   const [tab, setTab] = useState<Tab>("all");
   // Starting a web sign-in creates a waiting account. Keep its row here for Continue
-  // and Undo, even if that moves it out of the selected filter, until the person leaves.
+  // and Reopen, even if that moves it out of the selected filter, until the person leaves.
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set());
   const renderRow = (row: SuiteRow): ReactNode =>
     render(row, (suite, action, way) => {
@@ -589,12 +589,7 @@ export const AccountsPage = ({
         remove({ account: row.account, suite, who: accountTitle(row).title });
       },
       rename: (suite, row, to) => {
-        rename({
-          account: row.account,
-          suite,
-          to,
-          who: accountTitle(row).title,
-        });
+        rename(renameInput(suite, row, to));
       },
     }),
     [bringIn, check, label, remove, rename, setDefault]

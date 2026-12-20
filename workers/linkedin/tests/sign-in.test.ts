@@ -93,7 +93,7 @@ const person =
  * LinkedIn registered by its worker, an account signed in by the person as connect starts it, and
  * the account's state once the sign-in has ended. One engine's state, seen by each worker in turn.
  */
-const signedInByPerson = async (submits: boolean) => {
+const signedInByPerson = async (submits: boolean, origin = site.origin) => {
   const browser = fakeBrowser();
   browser.person = person(submits);
   const state = memoryState();
@@ -125,7 +125,7 @@ const signedInByPerson = async (submits: boolean) => {
         )
       );
   await as(manifest.name)(
-    call(register, { ...describeLinkedIn(250), origins: [site.origin] })
+    call(register, { ...describeLinkedIn(250), origins: [origin] })
   );
   return await as("connect")(
     Effect.gen(function* signsIn() {
@@ -152,10 +152,37 @@ test("a person who signs in on LinkedIn and presses Continue leaves the account 
   );
 });
 
-test("Continue pressed without signing in leaves the account needing its person, sign_in_failed", async () => {
+test("Continue pressed without signing in leaves the account needing its person, signed out", async () => {
   const account = await signedInByPerson(false);
   assert.deepEqual(
     { state: account?.state, why: account?.why },
-    { state: "needs_person", why: "sign_in_failed" }
+    { state: "needs_person", why: "signed_out" }
   );
+});
+
+for (const [feedRedirect, why] of [
+  ["/uas/login", "signed_out"],
+  ["/checkpoint/challenge/abc", "confirm_identity"],
+  ["/security/challenge", "confirm_identity"],
+  ["/consent/", "consent"],
+  ["/unrecognized", "unexpected_redirect"],
+] as const) {
+  test(`a feed redirect to ${feedRedirect} explains what stopped sign-in`, async ({
+    onTestFinished,
+  }) => {
+    const other = await startStandIn({ feedRedirect });
+    onTestFinished(other.close);
+    const account = await signedInByPerson(true, other.origin);
+    assert.equal(account?.state, "needs_person");
+    assert.equal(account.why, why);
+  });
+}
+
+test("an unavailable feed does not say the member signed out", async ({
+  onTestFinished,
+}) => {
+  const other = await startStandIn({ feedUnavailable: true });
+  onTestFinished(other.close);
+  const account = await signedInByPerson(true, other.origin);
+  assert.equal(account?.why, "sign_in_failed");
 });

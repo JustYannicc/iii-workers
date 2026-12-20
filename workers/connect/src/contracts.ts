@@ -699,6 +699,21 @@ export const Service = Schema.Struct({
       description:
         "The only origin connect::request sends this service's tokens to: https://api.todoist.com for Todoist.",
     }),
+    key_check: Schema.optionalKey(
+      Schema.Struct({
+        accepted: Schema.optionalKey(
+          Schema.Struct({
+            field: Schema.String,
+            values: Schema.Array(Schema.String),
+          })
+        ),
+        paths: Schema.Array(Schema.String),
+        refused: Schema.optionalKey(Schema.Array(Schema.Int)),
+      }).annotate({
+        description:
+          "Paths that require this key, as sent by the worker. Optional accepted gives the response field and strings that confirm success. Optional refused lists additional HTTP 4xx statuses that refuse access.",
+      })
+    ),
     failed: Schema.optionalKey(
       Schema.Struct({
         equals: Schema.Union([Schema.String, Schema.Boolean]),
@@ -1000,7 +1015,7 @@ export const Account = Schema.Struct({
   key_unchecked: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "A key saved without a check, since its service has no way to check a key without using it, and no request with it has gone through yet: it is not known to work. Absent once one has, and for every other account.",
+        "A saved key that neither a declared key check nor its own worker has confirmed yet. Absent once the key works, and for every other account.",
     })
   ),
   last_error: Schema.optionalKey(
@@ -1990,6 +2005,16 @@ export const KeeperReason = Schema.Literals([
  * own store, 1Password through the onepassword worker, or another worker. Counts only: never a
  * value, never a secret's name.
  */
+export const keeperSettingsChanged = defineFunction({
+  description:
+    "Tells the Connections page to read the keeper again when the server changes its secrets settings.",
+  id: "connect::keeper::on-settings-changed",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({}),
+  readOnly: true,
+});
+
 export const keeperStatus = defineFunction({
   callers: "app",
   description:
@@ -2384,6 +2409,7 @@ export const webSignInFn = defineFunction({
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::web-sign-in",
   input: Schema.Struct({
+    again: Schema.optionalKey(Schema.Boolean),
     account: Schema.optionalKey(AccountLabel),
     service: ServiceId,
   }),

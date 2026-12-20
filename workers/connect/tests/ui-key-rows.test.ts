@@ -12,6 +12,7 @@ import {
   done,
   needsAttention,
   renameStart,
+  renameInput,
   suiteLook,
   servicesOn,
   uncheckedLine,
@@ -76,7 +77,7 @@ const only = (suite: SuiteRow) => {
 };
 
 const UNCHECKED_LINE =
-  "Exa has no way to check a key without using it, so it is checked when it is first used.";
+  "Exa must accept the key before it can show as connected.";
 
 test("an account whose service says nobody's name is titled by its name, with nothing under it", () => {
   // Named by connect from the provisional name a link starts with, as connect from before kept it.
@@ -109,7 +110,7 @@ test("a key nobody has checked reads Key saved, not checked, with when it will b
   const suite = exaSuite(exaAccount("exa"));
   const row = only(suite);
   const unchecked = { label: "Key saved, not checked", status: "disconnected" };
-  assert.deepEqual(accountLook(suite, row), unchecked);
+  assert.equal(accountLook(suite, row), null);
   assert.deepEqual(suiteLook(suite), unchecked);
   assert.equal(uncheckedLine(suite), UNCHECKED_LINE);
   assert.equal(done(suite), false, "not connected until it is used");
@@ -150,10 +151,10 @@ test("one checked account beside an unchecked one keeps the suite connected; eac
   assert.ok(checked && unchecked);
   assert.deepEqual(suiteLook(suite), { status: "connected" });
   assert.deepEqual(accountLook(suite, checked), { status: "connected" });
-  assert.equal(accountLook(suite, unchecked).label, "Key saved, not checked");
+  assert.equal(accountLook(suite, unchecked)?.label, "Key saved, not checked");
 });
 
-test("three unchecked accounts keep their badges and share one explanation on the suite", () => {
+test("three unchecked accounts show one badge and share one explanation on the suite", () => {
   const suite = exaSuite(
     exaAccount("home"),
     exaAccount("work"),
@@ -161,7 +162,7 @@ test("three unchecked accounts keep their badges and share one explanation on th
   );
   assert.equal(nextStep(suite), UNCHECKED_LINE);
   for (const row of suite.accounts) {
-    assert.equal(accountLook(suite, row).label, "Key saved, not checked");
+    assert.equal(accountLook(suite, row), null);
   }
   const mixed = exaSuite(workedOnce(exaAccount("work")), exaAccount("home"));
   assert.equal(nextStep(mixed), UNCHECKED_LINE);
@@ -187,4 +188,15 @@ test("only the suite lists its services when every account has all of them", () 
     ),
     [["exa", "sets"], ["exa"]]
   );
+});
+
+test("Rename sends the account id even when the displayed name is different", () => {
+  const { identity_unknown: _unknown, ...account } = exaAccount("internal", {
+    identity: { id: "x", name: "Displayed" },
+    named: false,
+  });
+  const suite = exaSuite(account);
+  const input = renameInput(suite, only(suite), "New");
+  assert.equal(input.who, "Displayed");
+  assert.equal(input.account, "internal");
 });

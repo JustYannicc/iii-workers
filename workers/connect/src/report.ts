@@ -13,7 +13,7 @@ import {
   needsSignIn,
   now,
   publicAccount,
-  saveAccount,
+  modifyAccount,
   storedAccount,
   suiteName,
   suiteOf,
@@ -94,28 +94,39 @@ export const reportAccountLive = implement(reportAccount, (input) =>
     // so it is not kept.
     const reason = reportSaid(nameOf(service), input.kind);
     const record = yield* findAccount(suite, input.account, service.id);
-    if (!input.ok) {
-      yield* needsSignIn(record, suiteName(service), reason);
-    } else if (
-      record.status === "needs_sign_in" ||
-      record.reason !== undefined
-    ) {
+    const sameKey = (current: AccountRecord) =>
+      current.secret === record.secret &&
+      current.account_id === record.account_id;
+    if (input.ok) {
       const at = yield* now;
-      const working = {
-        ...Struct.omit(record, ["reason", "last_error"]),
-        checked_at: at,
-        ...workedAt(record, at),
-        status: "connected" as const,
-      };
-      yield* saveAccount(working);
-      yield* announceConnected(suiteName(service), working, at);
+      const changed = yield* modifyAccount(record, (current) =>
+        sameKey(current)
+          ? Option.some({
+              ...Struct.omit(current, ["reason", "last_error"]),
+              checked_at: at,
+              ...workedAt(current, at),
+              status: "connected" as const,
+            })
+          : Option.none()
+      );
+      if (Option.isSome(changed)) {
+        const { before, after } = changed.value;
+        if (
+          before.status === "needs_sign_in" ||
+          before.reason !== undefined ||
+          keyNeverWorked(before)
+        ) {
+          yield* announceConnected(suiteName(service), after, at);
+        }
+      }
     } else {
-      const at = yield* now;
-      yield* saveAccount({
-        ...record,
-        checked_at: at,
-        ...workedAt(record, at),
-      });
+      yield* needsSignIn(
+        record,
+        suiteName(service),
+        reason,
+        undefined,
+        sameKey
+      );
     }
     const after = yield* storedAccount(record);
     return yield* publicAccount(Option.getOrElse(after, () => record));

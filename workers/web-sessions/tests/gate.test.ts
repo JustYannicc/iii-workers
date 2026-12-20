@@ -684,12 +684,12 @@ const changes: readonly ChangedDuring[] = [
   },
   { called: call(discover, as), path: "discover (tab)", via: "tab" },
   {
-    called: call(signIn, { ...as, login }),
+    called: call(signIn, { ...as, again: true, login }),
     path: "accounts::sign-in from the vault (tab)",
     via: "tab",
   },
   {
-    called: call(signIn, as),
+    called: call(signIn, { ...as, again: true }),
     on: "record",
     path: "accounts::sign-in by the person (tab)",
     via: "tab",
@@ -732,7 +732,7 @@ const changedDuring = async (c: ChangedDuring, change: boolean) => {
     onCall: (request) => {
       if (
         on === "record" &&
-        request.functionId === "state::set" &&
+        request.functionId === "state::compare-and-set" &&
         JSON.stringify(request.payload).includes('"state":"signing_in"')
       ) {
         flip();

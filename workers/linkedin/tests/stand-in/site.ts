@@ -79,6 +79,8 @@ export type Live = Pick<StandIn, "profile" | "writes">;
  * before any page: a live proof's controls. `true` from `control` means it answered.
  */
 export interface StandInOptions {
+  readonly feedRedirect?: string;
+  readonly feedUnavailable?: boolean;
   readonly port?: number;
   readonly control?: (
     req: IncomingMessage,
@@ -714,6 +716,20 @@ export const startStandIn = async (
         return;
       }
       const body = req.method === "POST" ? await text(req) : "";
+      if (pathname === "/feed/" && options.feedUnavailable === true) {
+        send(res, 503, page("Try again"));
+        return;
+      }
+      if (options.feedRedirect !== undefined) {
+        if (pathname === "/feed/") {
+          to(res, options.feedRedirect);
+          return;
+        }
+        if (pathname === options.feedRedirect) {
+          send(res, 200, page("<main>Continue</main>"));
+          return;
+        }
+      }
       if (pathname === "/login") {
         signIn(res, req.method, body);
         return;

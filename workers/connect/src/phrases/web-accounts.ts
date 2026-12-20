@@ -2,6 +2,12 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const webAccountsPhrases = {
+  "web-accounts.why.consent": "consent",
+  "web-accounts.why.unexpected-redirect": "unexpected_redirect",
+  "web-accounts.reason.consent":
+    "The site asks for your consent. Review the request in the Browser before continuing.",
+  "web-accounts.reason.unexpected-redirect":
+    "The site sent you to another page. Open it in the Browser and check what it asks for before trying again.",
   "web-accounts.why.captcha": "captcha",
   "web-accounts.why.confirm-identity": "confirm_identity",
   "web-accounts.why.never-signed-in": "never_signed_in",
@@ -12,11 +18,13 @@ export const webAccountsPhrases = {
   "web-accounts.reason.captcha":
     "The site wants to see that a person is there.",
   "web-accounts.reason.confirm-identity":
-    "The site asks you to confirm who you are.",
+    "The site asks you to confirm who you are. Finish the security check in the Browser.",
   "web-accounts.reason.never-signed-in": "It has not been signed in yet.",
   "web-accounts.reason.second-factor":
     "The site asks for a second step, such as a code.",
-  "web-accounts.reason.sign-in-failed": "The sign-in did not go through.",
-  "web-accounts.reason.signed-out": "The site signed it out.",
+  "web-accounts.reason.sign-in-failed":
+    "The site did not confirm sign-in. Check the Browser for another step and try again.",
+  "web-accounts.reason.signed-out":
+    "The site returned to sign-in. Finish signing in before pressing Continue.",
   "web-accounts.reason.other": "The site needs you to sign in again.",
 } as const satisfies Phrases<"web-accounts">;

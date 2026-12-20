@@ -15,6 +15,8 @@ test("MaybeDone accepts its producer values and rejects a free-form cause", () =
     "NeedsPerson second_factor",
     "NeedsPerson captcha",
     "NeedsPerson confirm_identity",
+    "NeedsPerson consent",
+    "NeedsPerson unexpected_redirect",
     "NeedsPerson sign_in_failed",
     "NotAllowed",
     "NotAsAgreed",

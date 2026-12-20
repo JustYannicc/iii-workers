@@ -471,8 +471,11 @@ test("a network that keeps one account offers no other while one is there; one t
     ],
   };
   const one = draw({ ...row, accounts_kept: "one" }, IDLE);
+  const limit = "Chat takes one account on this machine for now.";
+  assert.ok(one.text.includes(limit));
   assert.doesNotMatch(one.text, /Add another Chat account/u);
   const several = draw(row, IDLE);
+  assert.ok(!several.text.includes(limit));
   several.press("Add another Chat account");
   const named = sheet();
   type(named.field, "work");
@@ -480,6 +483,7 @@ test("a network that keeps one account offers no other while one is there; one t
   assert.deepEqual(several.seen, [["start", "work"]]);
   // With none there yet, one is offered either way.
   const empty = draw({ ...ROW, accounts_kept: "one" }, IDLE);
+  assert.ok(!empty.text.includes(limit));
   empty.press("Connect Chat");
 });
 

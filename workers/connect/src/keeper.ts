@@ -10,7 +10,7 @@ import { status as onePasswordStatus } from "onepassword/contracts";
 import type { StatusReason } from "onepassword/contracts";
 
 import { configurationGet, configurationList, secretsList } from "./callees.ts";
-import { keeperStatus } from "./contracts.ts";
+import { keeperSettingsChanged, keeperStatus } from "./contracts.ts";
 
 type Answer = typeof keeperStatus.output.Type;
 
@@ -56,7 +56,7 @@ const SecretsSettings = Schema.Struct({
 });
 
 /** The secrets worker's settings entry in connect's namespace. */
-const secretsEntry = Config.String("III_NAMESPACE").pipe(
+export const secretsEntry = Config.String("III_NAMESPACE").pipe(
   Config.withDefault(""),
   Effect.map((named) => {
     const namespace = named.trim();
@@ -162,6 +162,9 @@ const keeperAnswer = (fresh: boolean) =>
         [counted(undefined), askOnePassword(fresh)],
         { concurrency: 2 }
       );
+      if (!("kept_on_server" in counts)) {
+        return { keeper: "server", state: "cant_check" } as const;
+      }
       const answers = Option.exists(said, ({ reason }) => reason === "ok");
       return {
         ...counts,
@@ -194,4 +197,8 @@ export const keeperStatusLive = implement(keeperStatus, (input) =>
     }
     return answer;
   })
+);
+
+export const keeperSettingsChangedLive = implement(keeperSettingsChanged, () =>
+  Effect.succeed({})
 );

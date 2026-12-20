@@ -28,7 +28,10 @@ const provider = await startProvider();
 
 /** A key service that asks nobody's name: its keys are saved as they are, unchecked. */
 const search: Service = {
-  api: { base_url: provider.service.api.base_url },
+  api: {
+    base_url: provider.service.api.base_url,
+    key_check: { paths: ["/api/things"] },
+  },
   auth: { in: "header", name: "x-api-key", type: "api_key" },
   connecting: { key_from: { url: "https://search.example.com/keys" } },
   id: "search",
@@ -44,21 +47,30 @@ const asWorker = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   });
 
 /** Links `key` on the page, uses it once, and answers the account before and after. */
-const linkAndUse = async (key: string) => {
+const linkAndUse = async (
+  key: string,
+  path = "/api/things",
+  api = search.api
+) => {
   const made = makeWorld();
   const opened = open(made);
   onTestFinished(opened.close);
   const exit = await opened.run(
     Effect.gen(function* firstUse() {
-      yield* registerServiceLive.handler(search).pipe(asWorker);
+      yield* registerServiceLive.handler({ ...search, api }).pipe(asWorker);
       const linked = yield* linkNewKeyLive
         .handler({ key, service: "search" })
         .pipe(Effect.flatMap(asAccount));
       const used = yield* requestLive
-        .handler({ method: "GET", path: "/api/things", service: "search" })
+        .handler({ method: "GET", path, service: "search" })
         .pipe(Effect.exit);
       const { accounts } = yield* listAccountsLive.handler({});
-      return { after: accounts, linked, used };
+      return {
+        after: accounts,
+        linked,
+        used,
+        changes: made.events.slice(1).map((event) => event.status),
+      };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -87,7 +99,8 @@ test("its first request that goes through marks it working", async () => {
 });
 
 test("a key refused on its first use needs a new one, saying the status the service answered", async () => {
-  const { after, used } = await linkAndUse("k-search-made-up");
+  const { after, used, changes } = await linkAndUse("k-search-made-up");
+  assert.deepEqual(changes, ["needs_sign_in"]);
   assert.ok(Exit.isFailure(used), "the request is refused");
   const [account] = after;
   assert.ok(account);
@@ -158,4 +171,100 @@ test("the open page learns once when an unchecked key first works", async () => 
       .map(({ account, status }) => ({ account, status })),
     [{ account: before.account, status: "connected" }]
   );
+  const pastedAgain = await run(
+    linkNewKeyLive
+      .handler({ account: before.account, key, service: search.id })
+      .pipe(Effect.flatMap(asAccount))
+  );
+  assert.ok(Exit.isSuccess(pastedAgain), String(pastedAgain));
+  assert.equal(pastedAgain.value.key_unchecked, true);
+});
+
+test("a public path, an undeclared check and an unrelated 4xx leave the key unchecked", async () => {
+  provider.keys.set("k-not-tested", { email: "x@example.com", id: "u-x" });
+  const publicPath = await linkAndUse("k-made-up", "/open/headers");
+  const undeclared = await linkAndUse("k-not-tested", "/api/things", {
+    base_url: search.api.base_url,
+  });
+  const redirected = await linkAndUse("k-not-tested", "/api/hop", {
+    ...search.api,
+    key_check: { paths: ["/api/hop"] },
+  });
+  const missing = await linkAndUse("k-made-up", "/missing", {
+    ...search.api,
+    key_check: { paths: ["/missing"] },
+  });
+  for (const result of [publicPath, undeclared, missing, redirected]) {
+    assert.ok(Exit.isSuccess(result.used));
+    assert.equal(result.after[0]?.key_unchecked, true);
+    assert.deepEqual(result.changes, []);
+  }
+});
+
+test("a refusal in a 200 body never announces success", async () => {
+  provider.slack = true;
+  onTestFinished(() => {
+    provider.slack = false;
+  });
+  const refusal = await linkAndUse("k-invalid", "/api/things", {
+    ...search.api,
+    token_refused: { field: "error", values: ["invalid_auth"] },
+  });
+  assert.deepEqual(refusal.changes, ["needs_sign_in"]);
+  assert.doesNotMatch(refusal.after[0]?.reason ?? "", /HTTP 401/u);
+  const failed = await linkAndUse("k-invalid", "/api/things", {
+    ...search.api,
+    failed: { field: "ok", equals: false },
+  });
+  assert.equal(failed.after[0]?.key_unchecked, true);
+  assert.deepEqual(failed.changes, []);
+});
+
+test("only a service that declares the HTTP refusal asks for a new key", async () => {
+  provider.wantsClientId = true;
+  onTestFinished(() => {
+    provider.wantsClientId = false;
+  });
+  const refused = await linkAndUse("k-invalid", "/api/things", {
+    ...search.api,
+    key_check: { paths: ["/api/things"], refused: [400, 403] },
+  });
+  assert.equal(refused.after[0]?.status, "needs_sign_in");
+  assert.deepEqual(refused.changes, ["needs_sign_in"]);
+  const unrelated = await linkAndUse("k-invalid");
+  assert.equal(unrelated.after[0]?.key_unchecked, true);
+  assert.deepEqual(unrelated.changes, []);
+});
+
+test("when a body must confirm acceptance, an unrelated 200 is inconclusive", async () => {
+  const key = "k-needs-confirmation";
+  provider.keys.set(key, { email: "x@example.com", id: "u-x" });
+  const check = async (field: string) =>
+    await linkAndUse(key, "/api/things", {
+      ...search.api,
+      key_check: {
+        paths: ["/api/things"],
+        accepted: { field, values: ["GET"] },
+      },
+    });
+  const missing = await check("status");
+  const other = await check("path");
+  const yes = await check("method");
+  assert.deepEqual(missing.changes, []);
+  assert.deepEqual(other.changes, []);
+  assert.deepEqual(yes.changes, ["connected"]);
+});
+
+test("a declared 403 is a refusal, while other services keep the key unchecked", async () => {
+  provider.refusesInBody = true;
+  onTestFinished(() => {
+    provider.refusesInBody = false;
+  });
+  const refused = await linkAndUse("k-no-access", "/api/things", {
+    ...search.api,
+    key_check: { paths: ["/api/things"], refused: [400, 403] },
+  });
+  const unrelated = await linkAndUse("k-no-access");
+  assert.deepEqual(refused.changes, ["needs_sign_in"]);
+  assert.equal(unrelated.after[0]?.key_unchecked, true);
 });

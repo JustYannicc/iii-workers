@@ -5,6 +5,7 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { geocode, reverseGeocode, ServiceRefused } from "../src/contracts.ts";
+import { geocoding, places } from "../src/service.ts";
 import { maps } from "./harness.ts";
 
 const LOUVRE = {
@@ -108,5 +109,23 @@ test("Google's own trouble in a 200 answer is ServiceUnavailable, worth asking a
   const result = await run(call(geocode, { address: "Paris" }));
   assert.ok(
     result._tag === "Failure" && result.failure._tag === "ServiceUnavailable"
+  );
+});
+
+test("Google Maps declares the key checks for Geocoding and Places", () => {
+  assert.deepEqual(geocoding.service.api.key_check?.paths, [
+    "/maps/api/geocode/json",
+  ]);
+  assert.deepEqual(geocoding.service.api.key_check?.accepted, {
+    field: "status",
+    values: ["OK", "ZERO_RESULTS"],
+  });
+  assert.deepEqual(geocoding.service.api.token_refused, {
+    field: "status",
+    values: ["REQUEST_DENIED"],
+  });
+  assert.deepEqual(places.service.api.key_check?.refused, [400, 403]);
+  assert.ok(
+    places.service.api.key_check?.paths.includes("/v1/places:searchText")
   );
 });

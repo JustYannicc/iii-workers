@@ -679,21 +679,25 @@ test("a token 1Password refuses is not answered from what status remembered", as
   const { port, state } = standIn();
   const { result } = await run(
     Effect.gen(function* refusedLater() {
-      const first = yield* call(status, {});
+      const first = yield* call(status, { fresh: true });
       state.fail = new Error("invalid service account token");
       yield* call(get, {
         _caller_worker_id: SECRETS,
         name: "A",
         reference: "v1/i1",
       });
-      const second = yield* call(status, {});
-      return { first, second };
+      const second = yield* call(status, { fresh: true });
+      const third = yield* call(status, { fresh: true });
+      const plain = yield* call(status, {});
+      return { first, second, third, plain };
     }),
     { port }
   );
   const answers = success(result);
   assert.equal(answers.first.reason, "ok");
   assert.equal(answers.second.reason, "auth_failed");
+  assert.equal(answers.third.reason, "auth_failed");
+  assert.equal(answers.plain.reason, "auth_failed");
 });
 
 test("a status asked fresh looks again: a revoked access reads not ok while the kept answer still says ok", async () => {

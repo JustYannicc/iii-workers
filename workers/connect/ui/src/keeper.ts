@@ -1,11 +1,16 @@
 // The first row of the Connections page: where the person's keys are kept and whether that works,
 // in his words. The words are worked out here from connect::keeper::status's answer, with no
 // React, so tests read them directly; the read and Check now are the atoms at the end.
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { action, query } from "iii-effect-ui";
+import { changes, consoleRuntime, query } from "iii-effect-ui";
 
-import { keeperStatus } from "../../src/contracts.ts";
+import {
+  accountChanged,
+  keeperSettingsChanged,
+  keeperStatus,
+  stepsWorkersChanged,
+  storeChanged,
+} from "../../src/contracts.ts";
 
 export type KeeperAnswer = typeof keeperStatus.output.Type;
 type Reason = NonNullable<KeeperAnswer["reason"]>;
@@ -95,7 +100,7 @@ export const olderLine = (count: number | undefined): string | null => {
   }
   const them = count === 1 ? "it" : "them";
   const are = count === 1 ? "is" : "are";
-  return `${keys(count)} ${are} still kept on this server itself. Moving ${them} into 1Password is done on the server, not here.`;
+  return `${keys(count)} ${are} still kept on this server itself. You can move ${them} into 1Password from the server.`;
 };
 
 /** What the row says about 1Password, by its state and reason. */
@@ -123,6 +128,9 @@ const lineOf = (answer: KeeperAnswer): string => {
     return onePasswordLine(answer);
   }
   if (answer.keeper === "server") {
+    if (answer.state === "cant_check") {
+      return "The server did not answer when checking your keys. Try again.";
+    }
     return answer.state === "not_in_use" ? NOT_IN_USE : ON_SERVER;
   }
   return answer.keeper === "other" ? ELSEWHERE : NOT_KNOWN;
@@ -154,20 +162,31 @@ export const keeperRow = (answer: KeeperAnswer): KeeperRow => {
 // A plain read asks no keeper anything new; Check now may wait on one request to 1Password.
 const READ = { timeout: "20 seconds" } as const;
 
-/** Where keys are kept, read when the page opens. */
-export const keeperRead = query(keeperStatus, {}, [], READ);
+const changed = consoleRuntime.atom(
+  changes([
+    accountChanged,
+    storeChanged,
+    keeperSettingsChanged,
+    stepsWorkersChanged,
+  ])
+);
+const manual = Atom.make<{ readonly when: Atom.Type<typeof changed> } | null>(
+  null
+);
 
-/** Check now: asks again, past what the keeper kept for a few minutes. */
-export const checkKeeper = action(keeperStatus, READ);
-
-/** The input Check now sends. */
+/** One read for both actions. Only a button press asks for a fresh vault check. */
 export const CHECK_NOW = { fresh: true } as const;
-
-/** The answer to show: the last Check now's once it answered, else the page's read. */
-export const keeperShown = Atom.make((get) => {
-  const checked = get(checkKeeper);
-  return AsyncResult.isSuccess(checked) ? checked : get(keeperRead);
-});
-
-/** Whether a Check now is going. */
-export const keeperChecking = Atom.make((get) => get(checkKeeper).waiting);
+export const keeperRead = query(
+  keeperStatus,
+  (get) => (get(manual)?.when === get(changed) ? CHECK_NOW : {}),
+  [],
+  READ
+);
+export const keeperShown = keeperRead;
+export const checkKeeper = Atom.writable(
+  (get) => get(keeperRead),
+  (ctx, _input: typeof CHECK_NOW) => {
+    ctx.set(manual, { when: ctx.get(changed) });
+  }
+);
+export const keeperChecking = Atom.make((get) => get(keeperRead).waiting);

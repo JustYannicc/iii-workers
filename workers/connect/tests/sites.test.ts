@@ -354,7 +354,7 @@ test("a blocked site needs server attention on both pages until the address sett
   const [row] = suite.accounts;
   assert.ok(row);
   assert.equal(needsAttention(suite), true);
-  assert.equal(accountLook(suite, row).label, "Needs attention");
+  assert.equal(accountLook(suite, row)?.label, "Needs attention");
   assert.equal(suiteLook(suite).label, "Needs attention");
   assert.match(
     row.note ?? "",

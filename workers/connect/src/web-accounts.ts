@@ -35,6 +35,20 @@ import type { Said } from "./said.ts";
 const REASONS = new Map<string, { readonly code: Said; readonly reason: Said }>(
   [
     [
+      "consent",
+      {
+        code: say("web-accounts.why.consent"),
+        reason: say("web-accounts.reason.consent"),
+      },
+    ],
+    [
+      "unexpected_redirect",
+      {
+        code: say("web-accounts.why.unexpected-redirect"),
+        reason: say("web-accounts.reason.unexpected-redirect"),
+      },
+    ],
+    [
       "captcha",
       {
         code: say("web-accounts.why.captcha"),

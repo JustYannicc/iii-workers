@@ -294,7 +294,7 @@ test("Other ways reveals the separate rows only on demand and can close again", 
   assert.equal(container.querySelector("li"), null);
 });
 
-test("Undo takes the place of Continue and reopens only the account just used", () => {
+test("Reopen the sign-in takes the place of Continue and reopens only the account just used", () => {
   const row: SuiteRow = { ...fresh("todoist"), takes: "web" };
   const undo: Action = {
     input: { account: "work", service: row.id },
@@ -313,6 +313,7 @@ test("Undo takes the place of Continue and reopens only the account just used", 
     })
   );
   assert.equal(button("Continue"), undefined);
-  press("Undo");
+  assert.ok(button("Undo") === undefined);
+  press("Reopen the sign-in");
   assert.deepEqual(clicks, [{ action: undo, suite: row.id, way: undefined }]);
 });

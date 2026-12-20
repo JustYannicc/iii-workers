@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Layer } from "effect";
-import { call, CurrentInvocation, serve } from "iii-effect";
+import type { WideEvent } from "evlog";
+import { call, CurrentInvocation, eventText, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { linkNewKey } from "../src/contracts.ts";
@@ -15,6 +16,7 @@ import { savedKeyName, destinationsOf } from "../src/key-bindings.ts";
 import { link, linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
+import { recordingTracer } from "./listed-world.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -276,4 +278,38 @@ test("an identity read from a path the answer does not hold itself names nobody:
   const why = failedWith(exit.value);
   assert.ok(why._tag === "SignInFailed");
   assert.match(why.reason, /answered, but not with whose the key is/u);
+});
+
+test("a pasted key stays out of wide events, log lines and spans", async () => {
+  const marker = "marker-key-kept-private-0123456789";
+  provider.keys.set(marker, { email: "p@example.com", id: "u-p" });
+  const events: WideEvent[] = [];
+  const lines: string[] = [];
+  const { traced, tracer } = recordingTracer();
+  const made = makeWorld({
+    caller: { worker: "browser:console-1" },
+    onEvent: (event) => {
+      events.push(event);
+    },
+    onLog: (_level, message) => {
+      lines.push(message);
+    },
+  });
+  const live = serve(linkNewKeyLive).pipe(Layer.provideMerge(made.layer));
+  await Effect.runPromise(
+    Effect.gen(function* paste() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      yield* Effect.logInfo("log capture ready");
+      yield* call(linkNewKey, { key: marker, service: notes.id });
+    }).pipe(Effect.provide(live), Effect.withTracer(tracer))
+  );
+  assert.ok(events.length > 0);
+  assert.ok(lines.includes("log capture ready"));
+  assert.ok(traced.length > 0);
+  assert.equal(
+    [eventText(events), ...lines, ...traced].some((line) =>
+      line.includes(marker)
+    ),
+    false
+  );
 });

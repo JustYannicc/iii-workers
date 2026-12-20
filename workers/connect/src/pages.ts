@@ -520,7 +520,7 @@ export const againPage = (
   page(
     200,
     `Sign in to ${serviceName} again?`,
-    `<h1>Sign in to ${escape(serviceName)} again?</h1><p><code>${escape(account)}</code> is connected. Signing in again replaces its session: a private tab waits in iii's Browser app until you finish there.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Sign in again</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `<h1>Sign in to ${escape(serviceName)} again?</h1><p><code>${escape(account)}</code> is connected. Signing in again replaces its session: a private tab waits in iii's Browser app until you finish there.</p><form method="post" action="${escape(base)}/connect/start">${carried({ ...params, again: "1" })}<p class="actions"><button class="button" type="submit">Sign in again</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 
 /**

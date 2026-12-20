@@ -30,6 +30,7 @@ import {
   callbackPage,
   checkAccounts,
   homePage,
+  keeperSettingsChanged,
   linkPage,
   mcpCallbackPage,
   markerPage,
@@ -72,7 +73,11 @@ import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
 import { removeInputLive, setInputLive } from "./input-functions.ts";
 import { dropStaleInputs } from "./inputs.ts";
-import { keeperStatusLive } from "./keeper.ts";
+import {
+  keeperSettingsChangedLive,
+  keeperStatusLive,
+  secretsEntry,
+} from "./keeper.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
 import {
   mcpClientsCreateLive,
@@ -216,6 +221,7 @@ const functions = serve(
   mcpClientsCreateLive,
   mcpClientsRevokeLive,
   keeperStatusLive,
+  keeperSettingsChangedLive,
   reportAccountLive,
   accountDeviceLive,
   setInputLive,
@@ -335,6 +341,21 @@ const observers = Layer.effectDiscard(
     ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("the engine's worker changes are not observed", cause)
+      ),
+      Effect.forkScoped
+    );
+    yield* observe(
+      {
+        filters: { "input.id": { $eq: yield* secretsEntry } },
+        function_id: "configuration::on-updated",
+      },
+      keeperSettingsChanged
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "changes to the key store settings are not observed",
+          cause
+        )
       ),
       Effect.forkScoped
     );

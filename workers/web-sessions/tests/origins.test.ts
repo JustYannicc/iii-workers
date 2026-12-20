@@ -360,7 +360,12 @@ test("the person signs in on another origin at that origin's provider, and the f
     assert.ok(nowhere._tag === "Failure");
     assert.equal(nowhere.failure._tag, "NotAllowed");
     const started = await h.run(
-      call(signIn, { account: "personal", origin: DE, site: "market" }),
+      call(signIn, {
+        account: "personal",
+        again: true,
+        origin: DE,
+        site: "market",
+      }),
       { worker: "connect" }
     );
     assert.ok(started._tag === "Success", JSON.stringify(started));

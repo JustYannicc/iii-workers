@@ -212,7 +212,7 @@ export const AccountItem = ({
           <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
             {title}
           </span>
-          <ConnectionStatusLabel {...look} />
+          {look !== null && <ConnectionStatusLabel {...look} />}
           <RenameAccount manage={manage} row={row} suite={suite} />
         </span>
         {who !== undefined && (

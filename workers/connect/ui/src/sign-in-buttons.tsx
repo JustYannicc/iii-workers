@@ -120,17 +120,17 @@ export const SignInProgress = ({
     return (
       <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
         <span className="min-w-0 flex-1 basis-48">
-          Finished too soon? Undo reopens the sign-in for {undo.input.account}.
+          Finished too soon? Reopen the sign-in for {undo.input.account}.
         </span>
         <Button
-          aria-label={`Undo Continue for ${undo.input.account} at ${suite.name}`}
+          aria-label={`Reopen the sign-in for ${undo.input.account} at ${suite.name}`}
           onClick={() => {
             onStart(suite, undo);
           }}
           size="sm"
           variant="outline"
         >
-          Undo
+          Reopen the sign-in
         </Button>
       </div>
     );

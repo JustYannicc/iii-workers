@@ -94,8 +94,11 @@ export const webSignInOf = (
   if (suite.takes !== "web") {
     return undefined;
   }
-  const { account, service } = action.input;
-  return account === undefined ? { service } : { account, service };
+  const { account, service, again } = action.input;
+  if (account === undefined) {
+    return { service };
+  }
+  return again === true ? { account, service, again } : { account, service };
 };
 
 /**

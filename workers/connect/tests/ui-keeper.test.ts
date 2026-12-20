@@ -97,10 +97,23 @@ test("the page reads where keys are kept asking nothing new, and Check now asks 
     ONEPASSWORD_WORKING,
     "the row shows what the check answered"
   );
+  answer = { keeper: "server", state: "cant_check" };
+  await console.fire("connect::tokens::on-store-changed", {});
+  await settled(registry, keeperRead);
+  const current = registry.get(keeperShown);
+  assert.deepEqual(current._tag === "Success" ? current.value : null, answer);
+  assert.equal(keeperRow(answer).tag.text, "Can't check");
+  assert.match(keeperRow(answer).line, /try again/iu);
+  answer = SERVER;
+  await console.fire("connect::keeper::on-settings-changed", {});
+  await settled(registry, keeperRead);
+  const changed = registry.get(keeperShown);
+  assert.deepEqual(changed._tag === "Success" ? changed.value : null, SERVER);
+  assert.deepEqual(console.calls.at(-1)?.payload, {});
   unmount();
 });
 
-test("a Check now that fails leaves the row on what the page read", async () => {
+test("a Check now that fails clears an earlier Working answer", async () => {
   let fail = false;
   const console = fakeConsole(() => {
     if (fail) {
@@ -115,7 +128,7 @@ test("a Check now that fails leaves the row on what the page read", async () => 
   registry.set(checkKeeper, CHECK_NOW);
   await settled(registry, checkKeeper);
   const shown = registry.get(keeperShown);
-  assert.deepEqual(shown._tag === "Success" ? shown.value : null, SERVER);
+  assert.equal(shown._tag, "Failure");
   unmount();
 });
 
@@ -126,7 +139,7 @@ test("1Password working says keys go into the vault only once a key is known to 
     line: "Keys added from now on are kept in your 1Password vault.",
     logo: "onepassword",
     older:
-      "2 keys are still kept on this server itself. Moving them into 1Password is done on the server, not here.",
+      "2 keys are still kept on this server itself. You can move them into 1Password from the server.",
     tag: { text: "Working", tone: "good" },
     title: ONEPASSWORD_TITLE,
   });
@@ -217,7 +230,7 @@ test("keys kept on the server name where they are, and 1Password set up but unus
 test("the count of older keys reads right for one and for many, and is left out for none", () => {
   assert.equal(
     olderLine(1),
-    "1 key is still kept on this server itself. Moving it into 1Password is done on the server, not here."
+    "1 key is still kept on this server itself. You can move it into 1Password from the server."
   );
   assert.equal(olderLine(0), null);
   assert.equal(olderLine(undefined), null);

@@ -223,7 +223,19 @@ export const Site = Schema.Struct({
     Schema.Struct({ css: Css, path: Glob }).annotate({
       description: "Signed in when this element appears on this page",
     }),
-    Schema.Struct({ endpoint: Glob }).annotate({
+    Schema.Struct({
+      endpoint: Glob,
+      redirects: Schema.optionalKey(
+        Schema.Struct({
+          login: Schema.Array(Glob),
+          consent: Schema.Array(Glob),
+          challenge: Schema.Array(Glob),
+        }).annotate({
+          description:
+            "Same-site path prefixes that explain where a sign-in check redirected the person.",
+        })
+      ),
+    }).annotate({
       description: "Signed in when a GET of this endpoint answers 2xx",
     }),
   ]),

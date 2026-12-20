@@ -465,7 +465,7 @@ test("a link does not sign a connected account in again; the page's own button d
       const pressed = yield* startPageLive
         .handler({
           ...POSTED,
-          query_params: query,
+          query_params: { ...query, again: "1" },
         })
         .pipe(Effect.provide(signIn));
       return { linked, pressed };
@@ -474,8 +474,9 @@ test("a link does not sign a connected account in again; the page's own button d
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.match(exit.value.linked.body, /Sign in to Network again\?/u);
+  assert.match(exit.value.linked.body, /name="again" value="1"/u);
   assert.match(exit.value.pressed.body, /Finish signing in to Network/u);
-  assert.deepEqual(asked, [{ account: "work", site: "network" }]);
+  assert.deepEqual(asked, [{ account: "work", again: true, site: "network" }]);
 });
 
 test("a suite is used through a site's own pages or not at all: neither kind joins or replaces the other", async () => {
@@ -1098,4 +1099,11 @@ test("a burst of events reads a site's list twice, not once each", async () => {
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.equal(read.count, 2);
+});
+
+test("the page explains what to do at a checkpoint, consent screen or unexpected redirect", () => {
+  assert.match(reasonOf("confirm_identity").text, /security check/u);
+  assert.match(reasonOf("consent").text, /consent/u);
+  assert.match(reasonOf("unexpected_redirect").text, /another page/u);
+  assert.match(reasonOf("signed_out").text, /sign-in/u);
 });

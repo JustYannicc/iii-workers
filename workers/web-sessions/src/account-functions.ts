@@ -295,7 +295,14 @@ const byPerson = (
       );
       const ok = confirmed && (yield* isSignedIn(tab, site, rec.account, turn));
       if (!ok) {
-        return yield* needs(rec, "sign_in_failed");
+        return yield* needs(
+          rec,
+          confirmed &&
+            "endpoint" in site.signed_in &&
+            site.signed_in.redirects !== undefined
+            ? "signed_out"
+            : "sign_in_failed"
+        );
       }
       const sessions = yield* Sessions;
       // A site whose origins sign in on their own keeps the others' sessions beside this one.
@@ -341,7 +348,7 @@ const byPerson = (
 
 export const signInLive = implement(
   signIn,
-  ({ account, login, origin, site: id }) =>
+  ({ account, again, login, origin, site: id }) =>
     Effect.gen(function* handle() {
       const log = yield* EvlogLogger;
       log.set({ web: { account, site: id, vault: login !== undefined } });
@@ -349,20 +356,30 @@ export const signInLive = implement(
       const site = yield* atOrigin(yield* siteFor(id, "account"), origin);
       const s = yield* settings.get;
       yield* routeOf(site, account, s);
+      // Only Connect, acting for the person on its page, names where a login is kept.
+      if (login !== undefined && !(yield* isManager)) {
+        return yield* new NotAllowed({
+          reason:
+            "a login is given only by an account manager (Connect, for the person); sign in without one and the person finishes in iii's Browser app",
+          site: id,
+        });
+      }
+      const before = yield* findAccount(id, account);
+      if (
+        again !== true &&
+        Option.exists(before, (current) => current.state === "connected")
+      ) {
+        return yield* new NotAllowed({
+          site: id,
+          reason:
+            "This account is already connected. Choose Reconnect to sign in again.",
+        });
+      }
       if (login !== undefined) {
-        // Only Connect, acting for the person on its page, names where a login is kept.
-        if (!(yield* isManager)) {
-          return yield* new NotAllowed({
-            reason:
-              "a login is given only by an account manager (Connect, for the person); sign in without one and the person finishes in iii's Browser app",
-            site: id,
-          });
-        }
         yield* loginAllowed(site, account, login, true);
       }
       // The account counts for the site from now on: its hosts stay while it is signed in.
       yield* noteAccount(id, account, true);
-      const before = yield* findAccount(id, account);
       const rec: Account = {
         ...Option.getOrElse(before, () => ({
           account,
@@ -372,7 +389,7 @@ export const signInLive = implement(
         ...(login === undefined ? {} : { login }),
         state: "signing_in",
       };
-      yield* saveAccount(rec);
+      yield* saveAccount(rec, before);
       const undo = (refused: RouteUnavailable) =>
         putBack(id, account, before, login).pipe(
           Effect.andThen(Effect.fail(refused))

@@ -85,7 +85,7 @@ test("a sign-in for an account connected now is refused before its worker is ask
   const again = await step(steps, { account: "main", page: PAGE });
   assert.deepEqual(again, {
     refused: {
-      why: `Chat is already connected as ${IDENTITY.name}. To use a different account, remove this one first, then connect again.`,
+      why: `Chat is already connected as ${IDENTITY.name}. To link a different one, remove this one first.`,
     },
   });
   assert.equal(steps.worker.asked.length, asked);
@@ -277,7 +277,7 @@ test("a name for who signed in that says how the sign-in is built is never shown
   const again = await step(steps, { account: "main", page: PAGE });
   assert.deepEqual(again, {
     refused: {
-      why: "Chat is already connected. To use a different account, remove this one first, then connect again.",
+      why: "Chat is already connected. To link a different one, remove this one first.",
     },
   });
 });
@@ -386,7 +386,7 @@ test("a network that keeps one account starts no other while one is there: conne
   const second = await step(steps, { page: PAGE });
   assert.deepEqual(second, {
     refused: {
-      why: `Chat is already connected as ${IDENTITY.name}. To use a different account, remove this one first, then connect again.`,
+      why: `Chat is already connected as ${IDENTITY.name}. To link a different one, remove this one first.`,
     },
   });
   // By any other name too.
@@ -396,7 +396,7 @@ test("a network that keeps one account starts no other while one is there: conne
   const whileDead = await step(steps, { page: PAGE });
   assert.deepEqual(whileDead, {
     refused: {
-      why: "Chat keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.",
+      why: "Chat takes one account on this machine for now. Sign in again or remove this account to link a different one.",
     },
   });
   assert.equal(steps.worker.asked.length, asked);
@@ -444,4 +444,20 @@ test("while its worker cannot be asked, an account that needs the person says wh
     kept?.accounts[0]?.reason,
     "Chat did not answer, so this sign-in may still be on. Remove it."
   );
+});
+
+test("one connected account without a display name still explains how to switch", async () => {
+  const steps = stepsWorld({ accounts: "one" });
+  onTestFinished(steps.close);
+  steps.worker.identity = {
+    ...IDENTITY,
+    name: "@whatsapp_41790000001:bridge.example.ch",
+  };
+  steps.worker.confirmed = true;
+  await step(steps, { page: PAGE });
+  assert.deepEqual(await step(steps, { page: PAGE }), {
+    refused: {
+      why: "Chat takes one account on this machine for now, and one is connected. To link a different one, remove this one first.",
+    },
+  });
 });

@@ -4,7 +4,13 @@
 // where a password is typed (that is the registry's, registry.ts).
 import { Effect, Option, Schema } from "effect";
 import { call, EvlogLogger } from "iii-effect";
-import { stateGet, stateList, stateSet, stateTake } from "iii-effect/state";
+import {
+  stateGet,
+  stateList,
+  stateSet,
+  stateSwap,
+  stateTake,
+} from "iii-effect/state";
 
 import { changed, Login, SiteUnavailable, Why } from "./contracts.ts";
 import type { AccountState } from "./contracts.ts";
@@ -75,14 +81,31 @@ export const publicState = (a: Account): AccountState => {
  * Store an account's new state, and tell observers when its state or reason changed. The
  * event is best effort: an account is never left unsaved because nobody listened.
  */
-export const saveAccount = (next: Account) =>
+export const saveAccount = (next: Account, expected?: Option.Option<Account>) =>
   Effect.gen(function* save() {
-    const before = yield* findAccount(next.site, next.account);
-    yield* call(stateSet, {
+    const before = expected ?? (yield* findAccount(next.site, next.account));
+    const write = {
       key: accountKey(next.site, next.account),
       scope: ACCOUNTS,
       value: next,
-    }).pipe(Effect.mapError(unavailable(next.site)));
+    };
+    if (expected === undefined) {
+      yield* call(stateSet, write).pipe(
+        Effect.mapError(unavailable(next.site))
+      );
+    } else {
+      // Continue may have connected the account since this start read it.
+      const { swapped } = yield* call(stateSwap, {
+        ...write,
+        expected: Option.getOrUndefined(expected),
+      }).pipe(Effect.mapError(unavailable(next.site)));
+      if (!swapped) {
+        return yield* new SiteUnavailable({
+          site: next.site,
+          reason: "The account changed. Check its sign-in before trying again.",
+        });
+      }
+    }
     const moved = Option.match(before, {
       onNone: () => true,
       onSome: (b) =>
