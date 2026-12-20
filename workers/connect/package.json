@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./testing/steps": "./tests/testing-steps.ts",
     "./contracts": "./src/contracts.ts",
     "./service": "./src/kit.ts",
     "./testing": "./src/testing.ts",

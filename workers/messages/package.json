@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./testing": "./tests/testing.ts",
     "./contracts": "./src/contracts.ts",
     "./backend": "./src/backend.ts",
     "./hub-only": "./src/hub-only.ts",

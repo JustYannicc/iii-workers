@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+
+import { listAccounts, stepsCancel } from "connect/contracts";
+import { accountLook, doThis, rowLook } from "connect/testing/steps";
+import { Effect } from "effect";
+import { call } from "iii-effect";
+import { accountsList, chatsGet } from "messages/contracts";
+import { test } from "vitest";
+
+import { reportHealth } from "../src/health.ts";
+import {
+  byAccount,
+  club,
+  connections,
+  personal,
+  service,
+  work,
+} from "./connections.ts";
+import { GROUP } from "./homeserver.ts";
+
+const numbers = [personal, work, club];
+const connected = numbers
+  .map(({ account, phone }) => ({
+    account,
+    name: phone,
+    reason: undefined,
+    status: "connected",
+  }))
+  .toSorted(byAccount);
+
+test("three WhatsApp scans keep each page name with its own number and Messages id", async () => {
+  const { addThree, browser, messages, rows } = await connections();
+  await addThree();
+  assert.deepEqual(await rows(), connected);
+  // Worker-driven sign-ins are kept separately from the ordinary suite accounts.
+  assert.deepEqual(await browser.runPromise(call(listAccounts, { service })), {
+    accounts: [],
+  });
+  const listed = await messages.runPromise(call(accountsList, {}));
+  assert.deepEqual(listed.unanswered, []);
+  assert.deepEqual(
+    listed.accounts
+      .toSorted((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, network, self, status }) => [
+        id,
+        network,
+        self?.name,
+        status,
+      ]),
+    numbers.map(({ login, phone }) => [
+      `bridges:whatsapp:${login}`,
+      "WhatsApp",
+      phone,
+      "connected",
+    ])
+  );
+});
+
+test("an unscanned QR is a page step, not a saved account; a logout changes just its own row", async () => {
+  const { add, bridge, browser, qr, rows, serviceRow, w } = await connections();
+  await add(personal);
+  await add(work);
+  const loggedOut = w.wa.logins.find(({ id }) => id === work.login);
+  assert.ok(loggedOut);
+  loggedOut.state.state_event = "LOGGED_OUT";
+  await bridge.runPromise(reportHealth);
+  const waiting = await qr(club.account);
+  const row = await serviceRow();
+  assert.equal(rowLook(row, waiting.phase).label, "Waiting for you");
+  assert.equal(
+    doThis(waiting.phase, row.name),
+    "Scan this QR code with WhatsApp on your phone."
+  );
+  assert.deepEqual(
+    row.accounts
+      .toSorted(byAccount)
+      .map((account) => accountLook(account, true).label),
+    ["Connected", "Needs sign-in"]
+  );
+  const kept = [
+    {
+      account: personal.account,
+      name: personal.phone,
+      reason: undefined,
+      status: "connected",
+    },
+    {
+      account: work.account,
+      name: work.phone,
+      status: "needs_sign_in",
+      reason: "WhatsApp signed this account out. Sign in again.",
+    },
+  ];
+  assert.deepEqual(await rows(), kept);
+  assert.deepEqual(await browser.runPromise(call(stepsCancel, waiting.next)), {
+    cancelled: true,
+  });
+  assert.deepEqual(await rows(), kept);
+  await add(club);
+  const third = w.wa.logins.find(({ id }) => id === club.login);
+  assert.ok(third);
+  third.state.state_event = "BAD_CREDENTIALS";
+  await bridge.runPromise(reportHealth);
+  const retry = await qr(club.account);
+  const beforeCancel = await rows();
+  assert.deepEqual(beforeCancel, [
+    {
+      account: club.account,
+      name: club.phone,
+      status: "needs_sign_in",
+      reason: "WhatsApp signed this account out. Sign in again.",
+    },
+    ...kept,
+  ]);
+  assert.deepEqual(await browser.runPromise(call(stepsCancel, retry.next)), {
+    cancelled: true,
+  });
+  assert.deepEqual(await rows(), beforeCancel);
+});
+
+test("Connect shows why a second number needs separate rooms before it offers another QR", async () => {
+  const { add, start, w } = await connections(false);
+  await add(personal);
+  const before = w.wa.recorded.length;
+  assert.deepEqual(await start(work.account), {
+    refused: {
+      why: "This server is not set up for a second WhatsApp number yet.",
+    },
+  });
+  assert.deepEqual(
+    w.wa.recorded.slice(before).map(({ path }) => path),
+    ["/whoami"]
+  );
+});
+
+test("Connect shows the bridge login limit without starting another QR", async () => {
+  const { add, start, w } = await connections();
+  w.wa.permissions.maxLogins = 1;
+  await add(work);
+  assert.deepEqual(await start(club.account), {
+    refused: {
+      why: "WhatsApp has reached its account limit. Remove an existing account first.",
+    },
+  });
+  assert.equal(w.wa.processes.size, 0);
+});
+
+test("a duplicate scan keeps the original name and Connect shows the Linked devices instructions", async () => {
+  const { add, scan, rows } = await connections();
+  await add(work);
+  const before = await rows();
+  assert.deepEqual(await scan({ ...work, account: club.account }), {
+    refused: {
+      why: "That WhatsApp number is already connected here as work. It now runs on the device you just linked. In WhatsApp on your phone, open Linked devices and remove the older of the two entries for this server.",
+    },
+  });
+  assert.deepEqual(await rows(), before);
+});
+
+test("an approved send uses work's room and cannot follow it to another number", async () => {
+  const { addThree, hub, messages, w } = await connections();
+  await addThree();
+  const chat = `bridges:${GROUP}`;
+  const { shown } = await messages.runPromise(call(chatsGet, { chat }));
+  assert.equal(shown.from, `${work.phone} (bridges:whatsapp:${work.login})`);
+  const input = { ...shown, chat, text: "sample" };
+  const sent = await messages.runPromise(hub.approvedSend(input));
+  assert.equal(sent.chat, chat);
+  const changed = hub.approvedSend({ ...input, text: "another sample" });
+  w.hs.setPortal(GROUP, "whatsapp", personal.login);
+  const failure = await messages.runPromise(Effect.flip(changed));
+  assert.ok(failure._tag === "NotWhatWasShown");
+  assert.equal(failure.field, "from");
+  assert.equal(failure.shown, `bridges:whatsapp:${work.login}`);
+  assert.equal(failure.actual, `bridges:whatsapp:${personal.login}`);
+  const sends = w.hs.recorded.filter(({ path }) => path.includes("/send/"));
+  assert.equal(sends.length, 1);
+  const [only] = sends;
+  assert.ok(only);
+  assert.ok(
+    only.path.startsWith(
+      `/_matrix/client/v3/rooms/${encodeURIComponent(GROUP)}/send/m.room.message/`
+    )
+  );
+  assert.deepEqual(only.body, { body: "sample", msgtype: "m.text" });
+});
