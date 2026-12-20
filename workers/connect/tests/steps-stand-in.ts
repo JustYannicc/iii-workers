@@ -28,7 +28,7 @@ export const PASSWORD = "pw-planted-91b0c3";
 export const OWN_WORDS = "bridge-words-planted-2d8e";
 export const IDENTITY = { id: "chat:+41790000001", name: "+41 79 000 00 01" };
 
-const { cancel, forget, step } = workerSteps(WORKER);
+const { available, cancel, forget, step } = workerSteps(WORKER);
 
 type Mode = "qr" | "browser";
 
@@ -72,6 +72,11 @@ export interface StandIn {
   readonly tabs: Set<string>;
   /** A refusal the next step answers with, in the worker's words. */
   refuseWith: string | undefined;
+  /**
+   * What it says when asked whether a sign-in can start: nothing (it serves no answer, as a worker
+   * from before the question), yes, or no with its words.
+   */
+  availability: "unserved" | "yes" | { readonly why: string };
   /** Who a finished sign-in is. */
   identity: { readonly id: string; readonly name: string };
   /** The words the worker labels its phone field and its other way with. */
@@ -90,6 +95,7 @@ export const standIn = (mode: Mode = "qr"): StandIn => {
   const signIns = new Map<string, SignIn>();
   return {
     asked: [],
+    availability: "unserved",
     cancelled: [],
     confirmed: false,
     connected: undefined,
@@ -265,6 +271,18 @@ export const standInLayer = (
         }
         world.forgotten.push(`${input.service}/${input.account}`);
         return { forgotten: true };
+      })
+    ),
+    implement(available, (input) =>
+      Effect.gen(function* answering() {
+        yield* fromConnect;
+        if (world.availability === "unserved") {
+          // As a worker that serves no answer: the call fails, as one to an unknown function does.
+          return yield* Effect.die(new Error(`no function ${input.service}`));
+        }
+        return world.availability === "yes"
+          ? { available: true as const }
+          : { available: false as const, why: world.availability.why };
       })
     ),
     implement(functionsList, () =>

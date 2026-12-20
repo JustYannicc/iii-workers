@@ -185,6 +185,13 @@ export interface RowLook {
 /** Whether the row's worker serves its steps now: only then can a sign-in start or an account be vouched for. */
 export const runs = (row: StepRow): boolean => row.reach === "running";
 
+/**
+ * Whether a sign-in of the row can start now: its worker runs and has not said it cannot. A row
+ * that cannot offers no start, and says why before anything is pressed (rowLine).
+ */
+export const startable = (row: StepRow): boolean =>
+  runs(row) && row.unavailable === undefined;
+
 /** The row's one status: waiting for the person first, then what its accounts are. */
 export const rowLook = (row: StepRow, phase: Phase): RowLook => {
   if (inProgress(phase) || phase.kind === "elsewhere") {
@@ -246,6 +253,9 @@ export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
     return row.accounts.length === 0
       ? `Couldn't check whether ${row.name} can be signed in right now.`
       : `Couldn't check ${row.name} just now.`;
+  }
+  if (row.unavailable !== undefined) {
+    return was === undefined ? row.unavailable : `${was} ${row.unavailable}`;
   }
   return row.accounts.length === 0
     ? `No account connected yet. Connect ${row.name} so iii can use it.`

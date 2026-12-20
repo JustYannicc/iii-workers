@@ -141,6 +141,23 @@ export class NotConnect extends Schema.TaggedError<NotConnect>()("NotConnect", {
  * keeps.
  */
 export const workerSteps = (worker: string) => ({
+  available: defineFunction({
+    description:
+      "Whether a sign-in of the service can start on this machine now, for connect alone, asked when its page reads the list: available, or why not in a sentence for the person (no address, no name of the worker or of how it is built). Quick, and reaching nothing outside the machine; connect waits 3 seconds and treats no answer as available. Optional: a worker that serves none is always available.",
+    error: Schema.Union([NotConnect, StepUnavailable]),
+    id: `${worker}::sign-in::available`,
+    input: Schema.Struct({ service: RowService }),
+    internal: true,
+    observable: false,
+    output: Schema.Union([
+      Schema.Struct({ available: Schema.Literal(true) }),
+      Schema.Struct({
+        available: Schema.Literal(false),
+        why: Text(MOST_WHY, "Why it cannot start now, for the person."),
+      }),
+    ]),
+    readOnly: true,
+  }),
   cancel: defineFunction({
     description:
       "Stops a sign-in in progress, for connect alone; nothing is kept of it.",

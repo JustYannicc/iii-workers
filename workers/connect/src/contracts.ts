@@ -3017,6 +3017,12 @@ export const stepsList = defineFunction({
           description:
             "Whether its worker runs now and serves its steps (running: a sign-in can start), does not (not_running), or the engine could not say (unknown). Only running vouches for its accounts.",
         }),
+        unavailable: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "Why no sign-in of it can start on this machine now, in the person's words, when its running worker says so (<worker>::sign-in::available); absent when one can.",
+          })
+        ),
         worker: Schema.String.annotate({
           description:
             "The worker that signs it in, never drawn: the page lists it once, as this row, and not again among every installed worker.",

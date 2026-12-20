@@ -20,7 +20,7 @@ import {
   lastsFor,
   rowLine,
   rowLook,
-  runs,
+  startable,
   secondsLeft,
   signInOf,
 } from "./steps.ts";
@@ -268,7 +268,7 @@ const RowActions = ({
       </Button>
     );
   }
-  if (!runs(row)) {
+  if (!startable(row)) {
     return null;
   }
   const first = row.accounts.length === 0;
