@@ -44,6 +44,7 @@ import {
   webSessionLive,
   webSessionOf,
 } from "../src/web-session-custody.ts";
+import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { inScope, makeWorld, open, POSTED } from "./harness.ts";
 
 /** Why connect refuses a description, as the words it says. */
@@ -1106,4 +1107,64 @@ test("the page explains what to do at a checkpoint, consent screen or unexpected
   assert.match(reasonOf("consent").text, /consent/u);
   assert.match(reasonOf("unexpected_redirect").text, /another page/u);
   assert.match(reasonOf("signed_out").text, /sign-in/u);
+});
+
+for (const failed of [true, false]) {
+  test(`a web sign-in reports ${failed ? "a failure in connect's words" : "success"} to its link`, async () => {
+    const { run, close } = open(makeWorld());
+    const result = await run(
+      Effect.gen(function* webStatus() {
+        yield* services.set(network.id, network);
+        const { attempt } = yield* posted({
+          account: "work",
+          service: network.id,
+        }).pipe(Effect.provide(keeperAs("web-sessions", {})));
+        yield* applyWebState(state("work", "signing_in"));
+        yield* expectWaiting(attempt, network.id);
+        if (failed) {
+          yield* applyWebState(
+            state("work", "needs_person", {
+              fix: "private",
+              why: "sign_in_failed",
+            })
+          );
+        } else {
+          yield* sessionOf("work");
+          yield* applyWebState(state("work", "connected"));
+        }
+        const answer = yield* expectEnded(
+          attempt,
+          network.id,
+          failed
+            ? { key: "web-accounts.reason.sign-in-failed" }
+            : { account: "work" }
+        );
+        assert.ok(!JSON.stringify(answer).includes("private"));
+      })
+    );
+    await close();
+    assert.ok(Exit.isSuccess(result), String(result));
+  });
+}
+
+test("a new web account under the same name cannot complete an older sign-in", async () => {
+  const { run, close } = open(makeWorld());
+  const result = await run(
+    Effect.gen(function* anotherAccount() {
+      yield* services.set(network.id, network);
+      const { attempt } = yield* posted({
+        account: "work",
+        service: network.id,
+      });
+      yield* removeAccountLive.handler({
+        account: "work",
+        service: network.id,
+      });
+      yield* keep("work");
+      yield* applyWebState(state("work", "connected"));
+      yield* expectWaiting(attempt, network.id);
+    }).pipe(Effect.provide(keeperAs("web-sessions", {})))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
 });

@@ -32,6 +32,7 @@ import type { AccountRecord } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
 import { storeFor } from "./amazon-sites.ts";
 import { sendAs, whyNotList } from "./api.ts";
+import { Attempts } from "./attempts.ts";
 import { checkAccount as check, checkAll } from "./check.ts";
 import {
   accountChanged,
@@ -142,6 +143,7 @@ export const signInLive = implement(signIn, (input) =>
         say("declared.start-in-console", { service: nameOf(service) })
       );
     }
+    const attempts = yield* Attempts;
     if (declared) {
       const attempt = yield* (yield* DeclaredAttempts).begin({
         account,
@@ -152,14 +154,17 @@ export const signInLive = implement(signIn, (input) =>
       return {
         account,
         service: service.id,
+        attempt: yield* attempts.link(service.id, account, attempt),
         url: `${yield* publicUrl}/connect/start?attempt=${attempt}`,
       };
     }
+    const attempt = yield* attempts.link(service.id, account);
     return {
       account,
+      attempt,
       service: service.id,
       // A name the caller gave is the person's: the account keeps it as chosen once signed in.
-      url: signInUrl(
+      url: `${signInUrl(
         yield* publicUrl,
         service.id,
         account,
@@ -167,7 +172,7 @@ export const signInLive = implement(signIn, (input) =>
         input.account !== undefined,
         input.again === true,
         input.region
-      ),
+      )}&track=${attempt}`,
     };
   })
 );

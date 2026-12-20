@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
+import { followStart } from "./attempts.ts";
 import type { PinService } from "./contracts.ts";
 import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
@@ -94,7 +95,13 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
       .origin;
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* PinSignIns).begin(service, account, named, renew).pipe(
+  return yield* followStart(
+    (yield* PinSignIns).begin(service, account, named, renew),
+    query,
+    service.id,
+    account,
+    (id) => id
+  ).pipe(
     Effect.map((id) => {
       const url = new URL(
         signInUrl(base, service.id, account, undefined, named, renew)

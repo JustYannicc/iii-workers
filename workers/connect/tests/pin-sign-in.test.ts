@@ -9,6 +9,7 @@ import { waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { deleteAccount, services, storedAccount } from "../src/accounts.ts";
+import { accountAttemptLive } from "../src/attempts.ts";
 import type { Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
@@ -18,6 +19,7 @@ import type { PinState } from "../src/pin-sign-in.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import { narrowedAtTokenWrite, removedAtTokenWrite } from "./account-races.ts";
+import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
 import type { World } from "./harness.ts";
 import {
@@ -713,4 +715,66 @@ test("a code account from before ids is given its id when a renewal of it begins
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.ok(Option.isSome(exit.value));
   assert.ok(exit.value.value.account_id !== undefined);
+});
+
+for (const decline of [true, false]) {
+  test(`a waiting PIN reports ${decline ? "refusal" : "success"} to its link`, async () => {
+    const { run, plex, stand } = await setUp();
+    const result = await run(
+      Effect.gen(function* pinStatus() {
+        yield* services.set(plex.id, plex);
+        if (decline) {
+          stand.pollAs = { status: 401, times: 1 };
+        }
+        const { attempt, page } = yield* posted({
+          service: plex.id,
+          account: "home",
+        });
+        yield* expectWaiting(attempt, plex.id);
+        const pin = new URL(page.headers?.location ?? "").searchParams.get(
+          "pin"
+        );
+        assert.ok(pin !== null);
+        stand.confirmed = !decline;
+        yield* settled(pin);
+        yield* expectEnded(
+          attempt,
+          plex.id,
+          decline ? { key: "pin-sign-in.declined" } : { account: "home" }
+        );
+      })
+    );
+    assert.ok(Exit.isSuccess(result), String(result));
+  });
+}
+
+test("two links sharing a PIN keep the service each started from", async () => {
+  const { run, plex, discover, stand } = await setUp();
+  const result = await run(
+    Effect.gen(function* sharedCode() {
+      yield* services.set(plex.id, plex);
+      yield* services.set(discover.id, discover);
+      const first = yield* posted({ service: plex.id, account: "home" });
+      const second = yield* posted({ service: discover.id, account: "home" });
+      const pin = new URL(first.page.headers?.location ?? "").searchParams.get(
+        "pin"
+      );
+      assert.ok(pin !== null);
+      assert.equal(
+        new URL(second.page.headers?.location ?? "").searchParams.get("pin"),
+        pin
+      );
+      assert.notEqual(first.attempt, second.attempt);
+      yield* expectWaiting(first.attempt, plex.id);
+      yield* expectWaiting(second.attempt, discover.id);
+      stand.confirmed = true;
+      yield* settled(pin);
+      assert.deepEqual(
+        yield* accountAttemptLive.handler({ attempt: second.attempt }),
+        { service: discover.id, account: "home", state: "done" }
+      );
+      yield* expectEnded(first.attempt, plex.id, { account: "home" });
+    })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
 });

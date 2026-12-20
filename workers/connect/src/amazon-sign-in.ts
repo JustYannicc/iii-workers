@@ -27,6 +27,8 @@ import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { amazonName, deviceClientId, opaqueId } from "./amazon-identity.ts";
 import { Amazon, profileOf } from "./amazon.ts";
 import type { CodePair, Registered } from "./amazon.ts";
+import { Attempts } from "./attempts.ts";
+import type { Progress } from "./attempts.ts";
 import { amazonDomain, isAmazon } from "./contracts.ts";
 import type { AmazonService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -54,6 +56,7 @@ export type AmazonState =
   | { readonly _tag: "Failed"; readonly name: string; readonly reason: string };
 
 interface Attempt {
+  readonly progress: Progress;
   readonly expiresAt: number;
   /** A renewal: it saves only while the account is still there with this service on (save). */
   readonly renew: boolean;
@@ -138,7 +141,7 @@ const reasonOf = (
 export const amazonSignInsLive: Layer.Layer<
   AmazonSignIns,
   never,
-  Credentials | Amazon | AccountsEnv | CurrentSettings
+  Attempts | Credentials | Amazon | AccountsEnv | CurrentSettings
 > = Layer.effect(
   AmazonSignIns,
   Effect.gen(function* amazonSignIns() {
@@ -148,6 +151,7 @@ export const amazonSignInsLive: Layer.Layer<
     // The asks outlive the request that started them, so they run with the worker's own services.
     const env: ContextType.Context<AccountsEnv | CurrentSettings> =
       yield* Effect.context<AccountsEnv | CurrentSettings>();
+    const states = yield* Attempts;
     const attempts = new Map<string, Attempt>();
 
     const tidy = (at: number) => {
@@ -339,20 +343,20 @@ export const amazonSignInsLive: Layer.Layer<
         ),
         Effect.matchEffect({
           onFailure: (failure) =>
-            Effect.logWarning(`amazon sign-in ended: ${failure._tag}`).pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  attempt.state = {
-                    _tag: "Failed",
-                    name: service.name,
-                    reason: reasonOf(service, failure).text,
-                  };
-                })
-              )
-            ),
+            Effect.gen(function* failed() {
+              yield* Effect.logWarning(`amazon sign-in ended: ${failure._tag}`);
+              const reason = reasonOf(service, failure);
+              attempt.state = {
+                _tag: "Failed",
+                name: service.name,
+                reason: reason.text,
+              };
+              yield* attempt.progress.failed(reason);
+            }),
           onSuccess: (record) =>
-            Effect.sync(() => {
+            Effect.gen(function* done() {
               attempt.state = { _tag: "Done", name: service.name, record };
+              yield* attempt.progress.done(record.account);
             }),
         })
       );
@@ -421,11 +425,13 @@ export const amazonSignInsLive: Layer.Layer<
         const id = crypto.randomUUID();
         // The account it starts on: a consent for it never signs in another made since.
         const startedOn = yield* accountStartedOn(suiteOf(given), account);
+        // The code page stays available until the original deadline. The result has its own lifetime.
+        const expiresAt = at + minutes * 60 * 1000;
         const attempt: Attempt = {
-          startedOn,
-          // Kept a while past the code's time, so a finished one can still be shown.
-          expiresAt: at + minutes * 60 * 1000,
+          expiresAt,
           key,
+          progress: yield* states.start(given.id, expiresAt, id),
+          startedOn,
           renew,
           state: {
             _tag: "Waiting",

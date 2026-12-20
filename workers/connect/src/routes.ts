@@ -22,6 +22,7 @@ import {
   takesOf,
 } from "./accounts.ts";
 import { startAmazonSignIn } from "./amazon-route.ts";
+import { Attempts, followStart } from "./attempts.ts";
 import { callbackUri } from "./callback.ts";
 import {
   mcpLoginComplete,
@@ -265,12 +266,18 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
       : pages.connectWebPage(base, suiteName(service), account, query);
   }
   // Only a keeper is asked, and only connect's own words are shown on this page.
-  const started = yield* startWebSignIn(
-    service,
-    site,
+  const started = yield* followStart(
+    startWebSignIn(
+      service,
+      site,
+      account,
+      namedIn(query, account),
+      query.again === "1"
+    ),
+    query,
+    service.id,
     account,
-    namedIn(query, account),
-    query.again === "1"
+    (answer) => answer.attempt
   ).pipe(Effect.result);
   if (Result.isFailure(started)) {
     return pages.failedPage(
@@ -483,28 +490,33 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
     return pages.failedPage(base, 410, ATTEMPT_GONE);
   }
   // Only this page's box says replace, for this attempt's account alone.
-  return yield* (yield* SignIns)
-    .begin(
+  return yield* followStart(
+    (yield* SignIns).start(
       service.value,
       account,
       [],
       undefined,
       named,
+      undefined,
       renew,
       // Replace only from the box on this page's own form, posted from it: never from a link.
       fromThisPage && query.replace === "1"
+    ),
+    query,
+    service.value.id,
+    account,
+    (started) => started.attempt
+  ).pipe(
+    // Begun on the page: the attempt's id is its proof.
+    Effect.provideService(BegunOnPage, true),
+    Effect.map(({ url }) => pages.redirect(url)),
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        log.set({ connect: { refused: error.kind } });
+        return pages.failedPage(base, 502, error.reason);
+      })
     )
-    .pipe(
-      // Begun on the page: the attempt's id is its proof.
-      Effect.provideService(BegunOnPage, true),
-      Effect.map(pages.redirect),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.set({ connect: { refused: error.kind } });
-          return pages.failedPage(base, 502, error.reason);
-        })
-      )
-    );
+  );
 });
 
 /**
@@ -587,6 +599,17 @@ export const startPageLive = implement(startPage, (request) =>
     );
     if (Option.isSome(widens)) {
       log.set({ connect: { refused: "renew_widens" } });
+      const pending = yield* (yield* Attempts).claim(
+        query.track,
+        service.id,
+        account,
+        false
+      );
+      if (pending !== undefined) {
+        yield* pending.failed(
+          say("sign-in.renew-widens", { suite: suiteNameOf(service) })
+        );
+      }
       return widens.value;
     }
     // A site used through its own pages is signed in by web-sessions, in iii's Browser app.
@@ -640,22 +663,34 @@ export const startPageLive = implement(startPage, (request) =>
     }
     const named = namedIn(query, account);
     // A renewal renews only what it has on (checked above, and again in SignIns.start).
-    return yield* (yield* SignIns)
-      .begin(service, account, turnOn, site, named, renew)
-      .pipe(
-        Effect.map(pages.redirect),
-        Effect.catch((error) =>
-          Effect.sync(() => {
-            log.set({ connect: { refused: error.kind } });
-            // The retry is the same sign-in: a name the person gave stays theirs, and a renewal
-            // stays one, so trying again never asks for more than the account has.
-            return pages.failedPage(base, 502, error.reason, {
-              href: signInUrl(base, service.id, account, site, named, renew),
-              label: "Try again",
-            });
-          })
-        )
-      );
+    return yield* followStart(
+      (yield* SignIns).start(
+        service,
+        account,
+        turnOn,
+        site,
+        named,
+        undefined,
+        renew
+      ),
+      query,
+      service.id,
+      account,
+      (started) => started.attempt
+    ).pipe(
+      Effect.map(({ url }) => pages.redirect(url)),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          log.set({ connect: { refused: error.kind } });
+          // The retry is the same sign-in: a name the person gave stays theirs, and a renewal
+          // stays one, so trying again never asks for more than the account has.
+          return pages.failedPage(base, 502, error.reason, {
+            href: signInUrl(base, service.id, account, site, named, renew),
+            label: "Try again",
+          });
+        })
+      )
+    );
   })
 );
 

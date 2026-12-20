@@ -25,13 +25,15 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv, Renewed } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
+import { Attempts } from "./attempts.ts";
+import type { Progress } from "./attempts.ts";
 import { callbackParams, callbackUri } from "./callback.ts";
 import { isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { copyPasted } from "./declared-copies.ts";
 import { BegunOnPage, closedSuite } from "./declared-gate.ts";
-import { signInFailed } from "./failures.ts";
+import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
 import { OAuth } from "./oauth.ts";
@@ -57,6 +59,7 @@ const namesOf = (services: readonly Service[]): Said => {
 
 /** A sign-in someone started and has not finished. Lives in memory: a restart means clicking again. */
 interface Attempt {
+  readonly progress: Progress;
   /** The service the person clicked; the suite's sign-in is the same for each. */
   readonly service: OAuthService;
   /** Every service the sign-in asked for, of which those granted are turned on. */
@@ -168,6 +171,7 @@ type FinishEnv = AccountsEnv | CurrentSettings | HttpClient.HttpClient;
 
 /** A sign-in started: its consent page, the state that finishes it, and when it runs out. */
 export interface Started {
+  readonly attempt: string;
   readonly url: string;
   readonly state: string;
   /** Epoch ms: past it, the callback is refused as expired and the attempt is forgotten. */
@@ -229,7 +233,7 @@ export class SignIns extends Context.Service<SignIns, SignInsShape>()(
 ) {}
 
 /** What signing in needs: the OAuth server, the credentials, and the store a declared copy goes to. */
-type SignInsNeed = OAuth | Credentials | TokenStore;
+type SignInsNeed = Attempts | OAuth | Credentials | TokenStore;
 
 export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
   Layer.effect(
@@ -238,6 +242,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       const oauth = yield* OAuth;
       const credentials = yield* Credentials;
       const store = yield* TokenStore;
+      const states = yield* Attempts;
       const attempts = new Map<string, Attempt>();
       // Sign-ins that finished, kept until their window closes, so reloading the page the
       // service sent the browser back to shows the same result instead of "already used".
@@ -401,7 +406,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             )
           );
         const expiresAt = at + minutes * 60_000;
+        const progress = yield* states.start(given.id, expiresAt);
         attempts.set(state, {
+          progress,
           account,
           clientId,
           named,
@@ -417,8 +424,197 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           startedOn,
           verifier,
         });
-        const started: Started = { expiresAt, state, url };
+        const started: Started = {
+          attempt: progress.id,
+          expiresAt,
+          state,
+          url,
+        };
         return started;
+      });
+
+      const complete = Effect.fnUntraced(function* complete(
+        attempt: Attempt,
+        state: string,
+        params: Readonly<Record<string, string>>
+      ) {
+        const { account, service } = attempt;
+        const tokens = yield* oauth
+          .exchange({
+            clientId: attempt.clientId,
+            params: callbackParams(params),
+            redirectUri: attempt.redirectUri,
+            service,
+            state,
+            verifier: attempt.verifier,
+          })
+          .pipe(
+            Effect.tapError((failure) =>
+              Effect.logWarning(`sign-in not finished: ${failure.reason}`)
+            ),
+            Effect.mapError((failure) => {
+              const suite = suiteNameOf(service);
+              if (failure._tag === "OAuthRejected") {
+                if (failure.code === "access_denied") {
+                  return signInFailed(
+                    "declined",
+                    say("sign-in.declined", { suite })
+                  );
+                }
+                if (failure.code === "redirect_uri_mismatch") {
+                  return signInFailed(
+                    "service",
+                    say("sign-in.redirect-mismatch", { suite })
+                  );
+                }
+              }
+              return signInFailed(
+                "service",
+                say("sign-in.not-completed", { suite })
+              );
+            })
+          );
+        // A person may grant less than was asked; a service turns on only with all it needs.
+        // What the answer says was granted is kept only where it was asked for.
+        const granted = Option.match(tokens.scopes, {
+          onNone: () => attempt.scopes,
+          onSome: (said) => askedOnly(said, attempt.scopes),
+        });
+        const on = attempt.services.filter((member) => grants(member, granted));
+        const left = attempt.services.filter((member) => !on.includes(member));
+        const withheld = left.map((member) => member.name);
+        const [first] = on;
+        if (first === undefined) {
+          return yield* signInFailed(
+            "declined",
+            say("sign-in.withheld", {
+              need: say(left.length === 1 ? "sign-in.needs" : "sign-in.need"),
+              services: namesOf(left),
+              suite: suiteNameOf(service),
+            })
+          );
+        }
+        const identity = yield* whoSignedIn(first, tokens, attempt.clientId);
+
+        const suite = suiteOf(service);
+        const others = yield* accountsOf(suite);
+        const existing = others.find((record) => record.account === account);
+        // A renewal of an account removed while its consent page was open makes none again.
+        const registered = (yield* membersOf(suite)).map(({ id }) => id);
+        const lost = lostSince(attempt, existing, registered);
+        if (lost !== undefined) {
+          return yield* signInFailed("expired", lost);
+        }
+        // A browser still signed in to the first account would connect it a second time
+        // under the new name. Two names for one person also share one fate at the service.
+        // Another sign-in for this name may have finished at another site meanwhile.
+        if (existing !== undefined && existing.site !== attempt.site) {
+          // Neither the site nor the person's label is said: only that it is another address.
+          return yield* signInFailed("site", say("sign-in.other-site"));
+        }
+        const conflict = personConflict(
+          others,
+          account,
+          identity.id,
+          attempt.site
+        );
+        if (conflict?.kind === "wrong_person") {
+          // No identity and no label is said: either may be the service's own words.
+          return yield* signInFailed(
+            "wrong_person",
+            say("sign-in.wrong-person", { suite: suiteNameOf(service) })
+          );
+        }
+        if (conflict?.kind === "already_connected") {
+          return yield* signInFailed(
+            "already_connected",
+            say("sign-in.already-connected", {
+              suite: suiteNameOf(service),
+            })
+          );
+        }
+
+        const accountId = yield* accountIdOf(existing);
+        const { expiry: saved, written } = yield* credentials
+          .save(
+            suite,
+            account,
+            attempt.clientId,
+            { ...tokens, scopes: tokens.scopes.pipe(Option.as(granted)) },
+            service.auth.rotating_refresh_tokens !== true,
+            { accountId, existed: existing !== undefined }
+          )
+          .pipe(
+            Effect.tapError((failure) =>
+              Effect.logError(`sign-in not saved: ${failure.reason}`)
+            ),
+            Effect.mapError(() =>
+              signInFailed("store", say("sign-in.not-saved"))
+            )
+          );
+        const connectedNow = yield* now;
+        const record: AccountRecord = {
+          account,
+          account_id: accountId,
+          checked_at: connectedNow,
+          client_id: attempt.clientId,
+          connected_at: existing?.connected_at ?? connectedNow,
+          ...saved,
+          identity,
+          ...identityBinding(first),
+          ...signInBinding(service),
+          ...namedBy(existing, attempt.named),
+          ...pageMarkOf(attempt.onPage),
+          ...(existing?.labels === undefined
+            ? {}
+            : { labels: existing.labels }),
+          // Each service's token goes only to the address it was turned on for.
+          on: Object.fromEntries(
+            on.map((member) => [member.id, boundOf(member)])
+          ),
+          renewed_at: connectedNow,
+          scopes: granted,
+          service: suite,
+          ...(attempt.site === undefined ? {} : { site: attempt.site }),
+          status: "connected",
+        };
+        // A renewal goes in only while the account is still the one it was checked against.
+        yield* keepSignIn(
+          {
+            existing,
+            grants: credentials,
+            lostAs: "expired",
+            renew: attempt.renew,
+            renewed: renewedBy(attempt, existing, registered),
+            service,
+            written,
+          },
+          record
+        );
+        // The first account of a suite is its default until someone chooses another.
+        if (others.length === 0) {
+          yield* setDefault(suite, account);
+        }
+        // A declared service's copy, now: over a key kept elsewhere only with this attempt's
+        // own consent. The sign-in stands whatever the copy comes to; the row says so.
+        yield* copyPasted(service, record, attempt.replace).pipe(
+          Effect.provideService(TokenStore, store),
+          Effect.provideService(Credentials, credentials),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("its declared copy was not written", cause)
+          )
+        );
+        yield* announceConnected(
+          suiteName(service),
+          record,
+          connectedNow,
+          suite === service.id
+            ? ""
+            : ` for ${on.map((member) => member.name).join(", ")}`
+        );
+        const result = { record, service, withheld };
+        finished.set(state, { result, until: attempt.expiresAt });
+        return result;
       });
 
       return SignIns.of({
@@ -453,187 +649,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           if (attempt === undefined) {
             return yield* signInFailed("expired", say("sign-in.expired"));
           }
-          const { account, service } = attempt;
-          const tokens = yield* oauth
-            .exchange({
-              clientId: attempt.clientId,
-              params: callbackParams(params),
-              redirectUri: attempt.redirectUri,
-              service,
-              state,
-              verifier: attempt.verifier,
-            })
-            .pipe(
-              Effect.tapError((failure) =>
-                Effect.logWarning(`sign-in not finished: ${failure.reason}`)
-              ),
-              Effect.mapError((failure) => {
-                const suite = suiteNameOf(service);
-                if (failure._tag === "OAuthRejected") {
-                  if (failure.code === "access_denied") {
-                    return signInFailed(
-                      "declined",
-                      say("sign-in.declined", { suite })
-                    );
-                  }
-                  if (failure.code === "redirect_uri_mismatch") {
-                    return signInFailed(
-                      "service",
-                      say("sign-in.redirect-mismatch", { suite })
-                    );
-                  }
-                }
-                return signInFailed(
-                  "service",
-                  say("sign-in.not-completed", { suite })
-                );
-              })
-            );
-          // A person may grant less than was asked; a service turns on only with all it needs.
-          // What the answer says was granted is kept only where it was asked for.
-          const granted = Option.match(tokens.scopes, {
-            onNone: () => attempt.scopes,
-            onSome: (said) => askedOnly(said, attempt.scopes),
-          });
-          const on = attempt.services.filter((member) =>
-            grants(member, granted)
-          );
-          const left = attempt.services.filter(
-            (member) => !on.includes(member)
-          );
-          const withheld = left.map((member) => member.name);
-          const [first] = on;
-          if (first === undefined) {
-            return yield* signInFailed(
-              "declined",
-              say("sign-in.withheld", {
-                need: say(left.length === 1 ? "sign-in.needs" : "sign-in.need"),
-                services: namesOf(left),
-                suite: suiteNameOf(service),
-              })
-            );
-          }
-          const identity = yield* whoSignedIn(first, tokens, attempt.clientId);
-
-          const suite = suiteOf(service);
-          const others = yield* accountsOf(suite);
-          const existing = others.find((record) => record.account === account);
-          // A renewal of an account removed while its consent page was open makes none again.
-          const registered = (yield* membersOf(suite)).map(({ id }) => id);
-          const lost = lostSince(attempt, existing, registered);
-          if (lost !== undefined) {
-            return yield* signInFailed("expired", lost);
-          }
-          // A browser still signed in to the first account would connect it a second time
-          // under the new name. Two names for one person also share one fate at the service.
-          // Another sign-in for this name may have finished at another site meanwhile.
-          if (existing !== undefined && existing.site !== attempt.site) {
-            // Neither the site nor the person's label is said: only that it is another address.
-            return yield* signInFailed("site", say("sign-in.other-site"));
-          }
-          const conflict = personConflict(
-            others,
-            account,
-            identity.id,
-            attempt.site
-          );
-          if (conflict?.kind === "wrong_person") {
-            // No identity and no label is said: either may be the service's own words.
-            return yield* signInFailed(
-              "wrong_person",
-              say("sign-in.wrong-person", { suite: suiteNameOf(service) })
-            );
-          }
-          if (conflict?.kind === "already_connected") {
-            return yield* signInFailed(
-              "already_connected",
-              say("sign-in.already-connected", {
-                suite: suiteNameOf(service),
-              })
-            );
-          }
-
-          const accountId = yield* accountIdOf(existing);
-          const { expiry: saved, written } = yield* credentials
-            .save(
-              suite,
-              account,
-              attempt.clientId,
-              { ...tokens, scopes: tokens.scopes.pipe(Option.as(granted)) },
-              service.auth.rotating_refresh_tokens !== true,
-              { accountId, existed: existing !== undefined }
-            )
-            .pipe(
-              Effect.tapError((failure) =>
-                Effect.logError(`sign-in not saved: ${failure.reason}`)
-              ),
-              Effect.mapError(() =>
-                signInFailed("store", say("sign-in.not-saved"))
-              )
-            );
-          const connectedNow = yield* now;
-          const record: AccountRecord = {
-            account,
-            account_id: accountId,
-            checked_at: connectedNow,
-            client_id: attempt.clientId,
-            connected_at: existing?.connected_at ?? connectedNow,
-            ...saved,
-            identity,
-            ...identityBinding(first),
-            ...signInBinding(service),
-            ...namedBy(existing, attempt.named),
-            ...pageMarkOf(attempt.onPage),
-            ...(existing?.labels === undefined
-              ? {}
-              : { labels: existing.labels }),
-            // Each service's token goes only to the address it was turned on for.
-            on: Object.fromEntries(
-              on.map((member) => [member.id, boundOf(member)])
+          return yield* complete(attempt, state, params).pipe(
+            Effect.tapError((error) =>
+              attempt.progress.failed(fromSaid(error))
             ),
-            renewed_at: connectedNow,
-            scopes: granted,
-            service: suite,
-            ...(attempt.site === undefined ? {} : { site: attempt.site }),
-            status: "connected",
-          };
-          // A renewal goes in only while the account is still the one it was checked against.
-          yield* keepSignIn(
-            {
-              existing,
-              grants: credentials,
-              lostAs: "expired",
-              renew: attempt.renew,
-              renewed: renewedBy(attempt, existing, registered),
-              service,
-              written,
-            },
-            record
+            Effect.tap(({ record }) => attempt.progress.done(record.account))
           );
-          // The first account of a suite is its default until someone chooses another.
-          if (others.length === 0) {
-            yield* setDefault(suite, account);
-          }
-          // A declared service's copy, now: over a key kept elsewhere only with this attempt's
-          // own consent. The sign-in stands whatever the copy comes to; the row says so.
-          yield* copyPasted(service, record, attempt.replace).pipe(
-            Effect.provideService(TokenStore, store),
-            Effect.provideService(Credentials, credentials),
-            Effect.catchCause((cause) =>
-              Effect.logWarning("its declared copy was not written", cause)
-            )
-          );
-          yield* announceConnected(
-            suiteName(service),
-            record,
-            connectedNow,
-            suite === service.id
-              ? ""
-              : ` for ${on.map((member) => member.name).join(", ")}`
-          );
-          const result = { record, service, withheld };
-          finished.set(state, { result, until: attempt.expiresAt });
-          return result;
         }),
       });
     })

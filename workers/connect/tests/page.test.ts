@@ -72,6 +72,7 @@ const connect =
           ? {
               account: "main",
               service: "todoist",
+              attempt: "example-attempt",
               url: `${BASE}/connect/start?service=todoist`,
             }
           : signIn(functionId, payload);
@@ -1015,6 +1016,7 @@ test("a sign-in whose link cannot open, or whose tab the browser refuses, says a
     connect(() => ({
       account: "main",
       service: "todoist",
+      attempt: "example-attempt",
       url: `not an address ${PLANTED}`,
     }))
   );

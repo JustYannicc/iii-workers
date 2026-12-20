@@ -88,9 +88,7 @@ const alreadyConnected = (
 ) =>
   Effect.gen(function* refusing() {
     if (yield* signOutAtWorker(service, account)) {
-      return {
-        refused: { why: saidOf("steps.already-connected", service).text },
-      };
+      return { failure: saidOf("steps.already-connected", service) };
     }
     const reason = saidOf("steps.sign-out-unanswered", service);
     const at = new Date(yield* Clock.currentTimeMillis).toISOString();
@@ -104,11 +102,7 @@ const alreadyConnected = (
       status: "needs_sign_in",
     }));
     yield* announce(service, account, "needs_sign_in", "steps.needs-sign-in");
-    return {
-      refused: {
-        why: saidOf("steps.already-connected-unanswered", service).text,
-      },
-    };
+    return { failure: saidOf("steps.already-connected-unanswered", service) };
   });
 
 /**
@@ -135,7 +129,7 @@ const wrongPerson = (service: StepService, account: string) =>
     if (Option.isSome(changed)) {
       yield* announce(service, account, "needs_sign_in", "steps.needs-sign-in");
     }
-    return { refused: { why: reason.text } };
+    return { failure: reason };
   });
 
 /** The page's answer to a finished sign-in: the account kept, or why not. */

@@ -33,6 +33,7 @@ import {
 } from "../src/accounts.ts";
 import { amazonSignInsLive } from "../src/amazon-sign-in.ts";
 import { amazonLayer } from "../src/amazon.ts";
+import { attemptsLive } from "../src/attempts.ts";
 import type { AccountEvent, linkNewKey, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
 import { declaredAttemptsLive } from "../src/declared-attempts.ts";
@@ -337,6 +338,7 @@ const makeLayer = (
     stepSignInsLayer,
     tailscaleConfigurationLayer,
     declaredAttemptsLive,
+    attemptsLive,
     refusalsLive,
     FetchHttpClient.layer,
     Layer.sync(EvlogLogger, () => createLogger()),

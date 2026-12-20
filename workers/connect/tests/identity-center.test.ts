@@ -16,6 +16,7 @@ import { deviceLink, isAwsLink } from "../src/identity-center.ts";
 import { whyNot as whyNotSaid } from "../src/services.ts";
 import { tokenName, TokenStore } from "../src/token-store.ts";
 import { narrowedAtTokenWrite, removedAtTokenWrite } from "./account-races.ts";
+import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { CLIENT_SECRET, KEYS, startAwsStandIn } from "./aws-stand-in.ts";
 import type { AwsStandIn } from "./aws-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
@@ -695,3 +696,57 @@ test("only a signed API request for JSON reads a token refusal in a 200", async 
   assert.equal(stand.last.verified, true);
   assert.deepEqual(exit.value, [401, 200, 200, 200]);
 });
+
+test("the original link learns that the portal was refused before a device was issued", async () => {
+  const { aws, run } = await setUp();
+  const result = await run(
+    Effect.gen(function* refusedSite() {
+      yield* services.set(aws.id, aws);
+      const { attempt, page } = yield* posted({
+        account: "work",
+        region: REGION,
+        service: aws.id,
+        site: "bad address",
+      });
+      assert.equal(page.status_code, 502);
+      const answer = yield* expectEnded(attempt, aws.id, {
+        key: "sites.not-a-site",
+      });
+      assert.equal(answer.state, "failed");
+      assert.ok(!answer.reason.text.includes("bad address"));
+    })
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+for (const decline of [true, false]) {
+  test(`the device poll reports ${decline ? "decline" : "success"} to the original link`, async () => {
+    const { aws, run, stand } = await setUp();
+    if (decline) {
+      stand.answer = "decline";
+    }
+    const result = await run(
+      Effect.gen(function* deviceLinkStatus() {
+        yield* services.set(aws.id, aws);
+        const { attempt, page } = yield* posted({
+          account: "work",
+          region: REGION,
+          service: aws.id,
+          site: PORTAL_HOST,
+        });
+        yield* expectWaiting(attempt, aws.id);
+        const device = new URL(page.headers?.location ?? "").searchParams.get(
+          "device"
+        );
+        assert.ok(device !== null);
+        yield* settled(device);
+        yield* expectEnded(
+          attempt,
+          aws.id,
+          decline ? { key: "device-sign-in.declined" } : { account: "work" }
+        );
+      })
+    );
+    assert.ok(Exit.isSuccess(result), String(result));
+  });
+}

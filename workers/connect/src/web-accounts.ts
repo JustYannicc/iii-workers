@@ -24,6 +24,7 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
+import { Attempts } from "./attempts.ts";
 import type { WebState } from "./callees.ts";
 import { AccountLabel } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
@@ -271,6 +272,9 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
               checkedBy(webRecord(state, current, members, suite, at), state)
             )
       );
+      if (Option.isSome(written)) {
+        yield* (yield* Attempts).webEnded(state.site, written.value.after);
+      }
       if (
         Option.isSome(written) &&
         written.value.before.status !== "connected"
@@ -289,6 +293,17 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
         ? Option.none()
         : waitingFor(state, current, reason, at)
     );
+    // An unchanged needs-person answer can end a second try with the same refusal.
+    if (
+      Option.isSome(written) ||
+      Option.isNone(waitingFor(state, stored.value, reason, at))
+    ) {
+      yield* (yield* Attempts).webEnded(
+        state.site,
+        Option.isSome(written) ? written.value.after : stored.value,
+        reason
+      );
+    }
     if (Option.isSome(written) && written.value.before.status === "connected") {
       yield* (yield* Announce).send({
         account: state.account,

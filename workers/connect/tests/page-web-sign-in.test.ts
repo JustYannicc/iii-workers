@@ -69,6 +69,7 @@ const ANSWERS = new Map<string, () => object>([
     () => ({
       account: "main",
       service: "todoist",
+      attempt: "example-attempt",
       url: `${BASE}/connect/start?service=todoist`,
     }),
   ],
@@ -79,6 +80,7 @@ const ANSWERS = new Map<string, () => object>([
     () => ({
       account: "home",
       expires_at: "2026-03-01T09:10:00Z",
+      attempt: "example-attempt",
       state: "signing_in",
       tab: "tab-1",
     }),

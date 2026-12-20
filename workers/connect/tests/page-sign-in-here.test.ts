@@ -46,6 +46,7 @@ const ANSWERS = new Map<string, () => object>([
     () => ({
       account: "main",
       service: "todoist",
+      attempt: "example-attempt",
       url: `${BASE}/connect/start?service=todoist`,
     }),
   ],
@@ -55,6 +56,7 @@ const ANSWERS = new Map<string, () => object>([
     () => ({
       account: "work",
       expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+      attempt: "example-attempt",
       outcome: "opened",
       tab: "tab-7",
     }),
@@ -240,6 +242,7 @@ test("a sign-in that runs out before its account's event ends the wait and says 
       "connect::accounts::sign-in-here": () => ({
         account: "work",
         expires_at: new Date(Date.now() + 50).toISOString(),
+        attempt: "example-attempt",
         outcome: "opened",
         tab: "tab-7",
       }),
@@ -348,6 +351,7 @@ test("an earlier attempt's expiry never ends a later wait of the same account", 
       "connect::accounts::sign-in-here": () => ({
         account: "work",
         expires_at: new Date(Date.now() + expiresIn).toISOString(),
+        attempt: "example-attempt",
         outcome: "opened",
         tab: `tab-${String(expiresIn)}`,
       }),
@@ -619,6 +623,7 @@ test("an ending that comes while the tab opens, after the person stopped waiting
   held.resolve({
     account: "work",
     expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    attempt: "example-attempt",
     outcome: "opened",
     tab: "tab-7",
   });

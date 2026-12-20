@@ -14,7 +14,7 @@ import {
   stepsWorkersChanged,
   UnknownService,
 } from "./contracts.ts";
-import { fromSaying } from "./said.ts";
+import { fromSaying, say } from "./said.ts";
 import {
   accountKey,
   announce,
@@ -189,6 +189,7 @@ export const stepsCancelLive = implement(stepsCancel, (input) =>
       return { cancelled: false };
     }
     yield* signIns.release(held);
+    yield* held.progress.failed(say("steps.ended"));
     const service = yield* findStepService(input.service);
     if (Option.isSome(service)) {
       yield* cancelAtWorker(service.value, held);

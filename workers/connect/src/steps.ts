@@ -134,10 +134,17 @@ const shownFor = (
     if ("done" in answer) {
       yield* signIns.release(held);
       log.set({ connect: { step: "done" } });
-      return yield* finished(service, account, answer.done, held.named);
+      const result = yield* finished(service, account, answer.done, held.named);
+      if ("failure" in result) {
+        yield* held.progress.failed(result.failure);
+        return { refused: { why: result.failure.text } };
+      }
+      yield* held.progress.done(account);
+      return result;
     }
     if ("refused" in answer) {
       yield* signIns.release(held);
+      yield* held.progress.failed(saidOf("steps.refused", service));
       // Whether the worker's own words were shown or connect's put in their place (they named an
       // address, how it is built, or the worker): never the words themselves.
       const words = refusalWords(answer.refused.why, service);
@@ -157,6 +164,7 @@ const shownFor = (
       // Stopped or taken over while the worker answered, or an answer for another sign-in than
       // the one held: what the worker has going stops, and this one is over.
       yield* signIns.release(held);
+      yield* held.progress.failed(say("steps.ended"));
       yield* cancelAtWorker(service, held);
       if (answer.sign_in_id !== held.signInId) {
         yield* cancelId(service, account, answer.sign_in_id);
@@ -173,6 +181,7 @@ const shownFor = (
       }
       if (!open.value) {
         yield* signIns.release(held);
+        yield* held.progress.failed(say("steps.tab-gone"));
         yield* cancelAtWorker(service, held);
         return { ended: { why: say("steps.tab-gone").text } };
       }
@@ -196,6 +205,7 @@ const shownFor = (
       }
       yield* signIns.release(held);
       yield* cancelAtWorker(service, held);
+      yield* held.progress.failed(saidOf("steps.qr-too-large", service));
       return { refused: { why: why("steps.qr-too-large", service) } };
     }
     return drawn(service, account, answer);
@@ -220,6 +230,7 @@ const askOnce = (
         // A sign-in that never started has nothing to go back to.
         if (held.signInId === undefined) {
           yield* signIns.release(held);
+          yield* held.progress.failed(saidOf(phrase, service));
         }
         return { unavailable: { why: why(phrase, service) } };
       });
@@ -267,15 +278,19 @@ const advance = (
   input: Readonly<Record<string, string>> | undefined
 ) =>
   Effect.gen(function* advancing() {
+    const tracked = (answer: StepShown) =>
+      "sign_in_id" in answer
+        ? { ...answer, attempt: held.progress.id }
+        : answer;
     const first = yield* askOnce(service, held, account, input, true);
     if (!("follow" in first)) {
-      return first;
+      return tracked(first);
     }
     const then = yield* askOnce(service, held, account, first.follow, false);
     // A second follow is never offered (mayFollow is false): the sign-in stopped there.
     return "follow" in then
       ? { refused: { why: why("steps.qr-too-large", service) } }
-      : then;
+      : tracked(then);
   });
 
 export const stepsStepLive = implement(stepsStep, (input) =>
@@ -347,6 +362,7 @@ export const stepsStepLive = implement(stepsStep, (input) =>
       worker: service.worker,
     });
     if (held !== undefined) {
+      yield* held.progress.failed(say("steps.ended-elsewhere"));
       yield* cancelAtWorker(service, held);
     }
     const taken = new Set(
