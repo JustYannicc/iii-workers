@@ -17,7 +17,9 @@ import { ServiceUnavailable } from "../src/contracts.ts";
 import { unavailable } from "../src/failures.ts";
 import { say } from "../src/said.ts";
 import {
+  addressLine,
   agentAdded,
+  agentRevoked,
   madeLine,
   NAME_NEEDED,
   nameOf,
@@ -61,6 +63,25 @@ test("adding an agent calls connect with its name and says it was added, out lou
   assert.equal(registry.get(announcement)?.text, agentAdded("Laptop"));
 });
 
+test("only a separate verification could mark the address as checked", () => {
+  const address = { url: "https://example.org/mcp", auth: "bearer" } as const;
+  assert.match(
+    addressLine({ ...address, state: "configured" }),
+    /not checked yet/u
+  );
+  assert.match(addressLine({ ...address, state: "verified" }), /verified/u);
+});
+
+test("an offline console cannot queue a key for later creation", async () => {
+  const client = fakeConsole(() => ({}), { state: "disconnected" });
+  const registry = client.registry();
+  registry.set(createMcpClient, { label: "Laptop" });
+  await settled(registry, createMcpClient);
+  assert.deepEqual(client.calls, []);
+  assert.equal(registry.get(agentsNotice)?.failed, true);
+  assert.match(registry.get(agentsNotice)?.text ?? "", /not connected/u);
+});
+
 test("an add the server refuses is said in the page's own words, naming the agent, and is not announced as done", async () => {
   const refusal = Schema.encodeSync(ServiceUnavailable)(
     unavailable("mcp-clients", say("mcp-clients.store-refused"))
@@ -89,14 +110,14 @@ test("Revoke calls connect with the agent's id alone and says the agent stops; o
   ]);
   assert.deepEqual(registry.get(agentsNotice), {
     failed: false,
-    text: "Laptop is revoked. It can't use iii from its next request on.",
+    text: "Laptop's key is revoked. It stops working after the server checks access again. A request already being checked may still finish. Remove it from the coding tool's MCP settings too.",
   });
   revoked = false;
   registry.set(revokeMcpClient, { id: "laptop", label: "Laptop" });
   await settled(registry, revokeMcpClient);
   assert.deepEqual(registry.get(agentsNotice), {
     failed: false,
-    text: "Laptop was already revoked.",
+    text: "Laptop's key was already revoked.",
   });
 });
 
@@ -140,19 +161,27 @@ test("Revoke asks once, by the agent's name, and revokes by its id only on yes",
   const question = {
     confirmLabel: "Revoke",
     description:
-      "It can't use iii from its next request on. To use it again, add it again.",
+      "It stops working after the server checks access again. A request already being checked may still finish. Remove it from the coding tool's MCP settings too. To restore access, create a new key and update those settings.",
     title: "Revoke Laptop?",
     tone: "danger",
   };
   assert.deepEqual(asked, [question, question], "asked once per press");
   assert.deepEqual(revokeAsk("Laptop"), question);
+  assert.equal(
+    agentRevoked("Laptop", true),
+    "Laptop's key is revoked. It stops working after the server checks access again. A request already being checked may still finish. Remove it from the coding tool's MCP settings too."
+  );
+  assert.equal(
+    agentRevoked("Laptop", false),
+    "Laptop's key was already revoked."
+  );
 });
 
 test("Add an agent takes the name trimmed, and with nothing typed says a name is needed", () => {
   assert.equal(nameOf("  Laptop "), "Laptop");
   assert.equal(nameOf(""), null);
   assert.equal(nameOf("   "), null);
-  assert.equal(NAME_NEEDED, "Give the agent a name first, such as laptop.");
+  assert.equal(NAME_NEEDED, "Give this key a label first, such as laptop.");
 });
 
 test("a row says when its agent was added, with the year only when it is not this one, and nothing without a date", () => {

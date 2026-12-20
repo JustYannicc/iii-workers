@@ -259,6 +259,10 @@ const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
     "The button copies the planned address, distinct from the active address.",
   ],
   [
+    "Copy MCP server address",
+    "The button puts the MCP address on the person's clipboard.",
+  ],
+  [
     "Copy the redirect address",
     "A button that puts the address on the person's clipboard: copying is what the person does.",
   ],
@@ -361,7 +365,7 @@ test("the source reading finds the page's own sentences", () => {
     // Says what iii does with the account, not that it acts as it.
     "No account connected yet. Connect one so iii can use it.",
     "Exported sign-in",
-    "Add an agent",
+    "MCP server address",
   ]) {
     assert.ok(texts.has(known), known);
   }

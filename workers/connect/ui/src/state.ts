@@ -37,7 +37,6 @@ import {
   siteIconsChanged,
   mcpClientsCreate,
   mcpClientsRevoke,
-  mcpClientsShown,
   registerService,
   removeAccount,
   removeInput,
@@ -73,7 +72,11 @@ import {
 import type { Failure } from "./failure-words.ts";
 import { CHECK_NOW, checkKeeper, keeperFresh, keeperShown } from "./keeper.ts";
 import type { Installation } from "./page-lists.ts";
-import { accountsForPage, servicesForPage } from "./page-lists.ts";
+import {
+  accountsForPage,
+  agentsForPage,
+  servicesForPage,
+} from "./page-lists.ts";
 import { reportsVault } from "./service-list.ts";
 import {
   openSignIn,
@@ -264,7 +267,7 @@ const mcpClientsChanged = consoleRuntime.atom(
 /** The clients of iii's MCP door, read again whenever one is made or taken back. */
 export const mcpClients = consoleRuntime.atom((get) => {
   get(mcpClientsChanged);
-  return inWords(call(mcpClientsShown, {}, READ));
+  return inWords(call(agentsForPage, {}, READ));
 });
 
 /** Why a read failed, in connect's words or the page's own (failure-words.ts). */
@@ -970,7 +973,8 @@ const forAgents = <A, E extends Failure, R>(
   Effect.gen(function* written() {
     const registry = yield* AtomRegistry;
     registry.set(agentsNotice, null);
-    yield* inWords(write).pipe(
+    yield* connectedFirst.pipe(
+      Effect.andThen(inWords(write)),
       Effect.match({
         onFailure: ({ message }) => {
           registry.set(agentsNotice, {

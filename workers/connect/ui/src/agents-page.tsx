@@ -3,6 +3,7 @@ import {
   PageHeader,
   PageMain,
   PageShell,
+  useConfirm,
 } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import { Blocks } from "console-blocks/react";
@@ -13,6 +14,7 @@ import { McpClientsView } from "./mcp-clients-view.tsx";
 import { announcement } from "./state.ts";
 
 export const AgentsPage = ({ onRequestClose }: PageRenderProps) => {
+  const { confirm, dialog } = useConfirm();
   const said = useAtomValue(announcement);
   return (
     <PageShell>
@@ -25,7 +27,8 @@ export const AgentsPage = ({ onRequestClose }: PageRenderProps) => {
         <PageScroll label="Coding agents">
           <Blocks>
             <div className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4">
-              <McpClientsView />
+              {dialog}
+              <McpClientsView confirm={confirm} />
             </div>
           </Blocks>
         </PageScroll>
