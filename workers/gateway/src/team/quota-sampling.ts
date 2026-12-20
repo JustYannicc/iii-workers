@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { CurrentInvocation } from "iii-effect";
 import { check } from "iii-effect-adapters/generation";
@@ -185,6 +185,12 @@ export const completeInventory = (
 
 const incomplete = { _tag: "IncompleteInventory" } as const;
 
+// Watch treats a sample older than two minutes as a gap. Evidence read
+// before a slow transaction must not be recorded as if it were current.
+export const capabilityAgeMs = 120_000;
+export const capabilitiesCurrent = (readAt: number, at: number) =>
+  readAt <= at && at - readAt < capabilityAgeMs;
+
 const read = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     privateSql,
@@ -220,9 +226,13 @@ export const sampleQuota = (
     if (expected === undefined || expected.length === 0) {
       return yield* Effect.fail(incomplete);
     }
+    // Taken before both reads, so the age of either is never understated.
+    const readAt = yield* Clock.currentTimeMillis;
     const routes = yield* read(source.inventory);
     const capabilities = yield* read(source.capabilities);
-    const { router } = source;
+    const { router, validAt } = source;
+    const current = (at: number) =>
+      capabilitiesCurrent(readAt, at) && (validAt?.(at) ?? true);
     yield* sql.withTransaction(
       Effect.gen(function* record() {
         // Router validation, exclusions and reservations read state separately.
@@ -243,7 +253,8 @@ export const sampleQuota = (
           snapshot,
           capabilities,
           cadence,
-          source.validAt
+          current,
+          readAt
         );
         yield* check(token);
       })

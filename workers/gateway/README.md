@@ -372,3 +372,7 @@ Each relayed turn is a `gateway::turn` wide event (`gateway.turn`, the facts abo
 ## Restart proof
 
 Run `pnpm --filter gateway test:restart` to relay a streamed response while this worktree's scratch engine restarts. The proof checks every event in order with none missing or repeated, calls `gateway::status` after reconnection, and verifies that exactly one connected worker named `gateway` is listed. It uses the pinned iii binary and stops the scratch engine when it finishes.
+
+## PostgreSQL sampling check
+
+Run `node workers/gateway/tests/postgres-sampling.ts` from the repository root with `SAMPLING_TEST_PORT` and `SAMPLING_TEST_PASSWORD` set for an empty disposable PostgreSQL instance on a random loopback port. It creates its own Watch alias input. With a test clock it checks that a slow capability read or a slow write transaction cannot record old service evidence as current: a disconnected account is dated when the reads began, evidence two minutes old or more is stored as an unavailable reading, and every case makes exactly one write attempt.

@@ -395,3 +395,27 @@ test("a skipped local date inside the pair cannot supply exposure", () => {
     undefined
   );
 });
+
+test("a disconnected minute withholds the pair whether it is dated at capture or at its read", () => {
+  const at = january + day + 2 * hour;
+  const disconnect = (offset: number): Evidence => ({
+    ...normal,
+    history: normal.history.map((reading) =>
+      reading.at === at
+        ? {
+            ...reading,
+            routes: reading.routes.map((r) => ({
+              ...r,
+              connected: false,
+              healthy: false,
+              observedAt: at - offset,
+              windows: [],
+            })),
+          }
+        : reading
+    ),
+  });
+  assert.ok(normal.history.some((reading) => reading.at === at));
+  assert.equal(compare(disconnect(0)), undefined);
+  assert.equal(compare(disconnect(30_000)), undefined);
+});
