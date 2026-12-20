@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 
 import { test } from "vitest";
 
-import { proxyClient } from "../src/proxy/client.ts";
+import { proxyClient, SignInBlockedError } from "../src/proxy/client.ts";
 
 const ticket = {
   account: "slot",
@@ -35,6 +35,11 @@ test("the private client sends only the admitted route and binds both steps to o
       const body = Buffer.concat(chunks).toString();
       if (req.url === "/inventory") {
         res.end("[{}]");
+        return;
+      }
+      if (req.headers["x-pool-account"] === "blocked") {
+        res.writeHead(409);
+        res.end();
         return;
       }
       if (req.headers["x-pool-account"] !== ticket.account) {
@@ -77,6 +82,11 @@ test("the private client sends only the admitted route and binds both steps to o
     await once(server, "listening");
     const client = proxyClient(socket, key);
     await assert.rejects(client.inventory(), /unavailable/u);
+    await assert.rejects(client.signIn("blocked", session), SignInBlockedError);
+    await assert.rejects(
+      client.complete("blocked", session, "local"),
+      SignInBlockedError
+    );
     await client.signIn(ticket.account, session);
     await client.complete(ticket.account, session, "local");
     await client.signIn(ticket.account, "different");
