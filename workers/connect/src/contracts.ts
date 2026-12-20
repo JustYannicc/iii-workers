@@ -1501,6 +1501,9 @@ export const listServices = defineFunction({
           said: Schema.String.annotate({
             description: "Why connect refused it, in connect's own words.",
           }),
+          said_id: Schema.String.annotate({
+            description: "The id of the phrase connect used for this refusal.",
+          }),
           service: Schema.optionalKey(
             ServiceId.annotate({
               description:

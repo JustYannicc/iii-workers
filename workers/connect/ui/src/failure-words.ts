@@ -627,6 +627,10 @@ const WITHOUT_PHRASE = new Map<string, string>([
   ],
 ]);
 
+/** A registration comes with a sentence connect rendered without any proposed names. */
+export const registrationWords = (id: string, said: string) =>
+  PLAIN.get(id) ?? said;
+
 const carriesSaid = Schema.is(Schema.Struct({ said: SaidSpec }));
 
 /** A failure as a call answers it: one of connect's, the console's CallFailed, or the page's own. */
