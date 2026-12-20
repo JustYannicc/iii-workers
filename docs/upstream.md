@@ -887,7 +887,7 @@ Merged on 8 December 2026 as `12cf669`; released in `provider-anthropic` 1.4.0.
 
 Status: **filed** [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120), merged as `df20e5202`.
 
-Harness turns without a JSON schema keep the `submit_result` fallback.
+When a harness turn requests JSON without a schema, the harness falls back to `submit_result`.
 
 `provider-anthropic` ignored `response_format` and declared no structured output for any model, so the router refused it for every Claude model. The Messages API's `output_config.format` constrains the reply to a JSON schema; the pull request sends it, counts it in `count_tokens`, and reads the capability from `/v1/models`. Lets Effect's structured generation run through the router on Claude.
 
