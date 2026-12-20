@@ -1185,44 +1185,64 @@ test("a new web account under the same name cannot complete an older sign-in", a
   assert.ok(Exit.isSuccess(result), String(result));
 });
 
-test("a tab can finish before the keeper returns its sign-in id", async () => {
-  const { run, close } = open(makeWorld());
-  const opening = Effect.runSync(Deferred.make<true>());
-  const answer = Effect.runSync(Deferred.make<true>());
-  const keeper = keeperAs("web-sessions", {
-    beforeAnswer: Deferred.succeed(opening, true).pipe(
-      Effect.andThen(Deferred.await(answer)),
-      Effect.asVoid
-    ),
-    opened: () => ({ tab: "t1", sign_in_id: "early" }),
-    accounts: () => [
-      state("work", "needs_person", {
-        sign_ins: [
-          { id: "early", state: "needs_person", why: "sign_in_failed" },
-          { id: "other", state: "needs_person", why: "consent" },
-        ],
-        why: "consent",
-      }),
-    ],
+for (const keeperKind of ["current", "older", "stale"]) {
+  test(`the ${keeperKind} keeper reports a result before the sign-in call returns`, async () => {
+    const { run, close } = open(makeWorld());
+    const opening = Effect.runSync(Deferred.make<true>());
+    const answer = Effect.runSync(Deferred.make<true>());
+    const read = { count: 0 };
+    const keeper = keeperAs("web-sessions", {
+      read,
+      beforeAnswer: Deferred.succeed(opening, true).pipe(
+        Effect.andThen(Deferred.await(answer)),
+        Effect.asVoid
+      ),
+      opened: () =>
+        keeperKind === "current"
+          ? { tab: "t1", sign_in_id: "early" }
+          : { tab: "t1" },
+      accounts: () => {
+        if (keeperKind === "stale" && read.count > 1) {
+          return [state("work", "signing_in")];
+        }
+        if (keeperKind !== "current") {
+          return [state("work", "needs_person", { why: "sign_in_failed" })];
+        }
+        return [
+          state("work", "needs_person", {
+            sign_ins: [
+              { id: "early", state: "needs_person", why: "sign_in_failed" },
+              { id: "other", state: "needs_person", why: "consent" },
+            ],
+            why: "consent",
+          }),
+        ];
+      },
+    });
+    const result = await run(
+      Effect.gen(function* early() {
+        yield* services.set(network.id, network);
+        const start = yield* Effect.forkChild(
+          posted({ account: "work", service: network.id })
+        );
+        yield* Deferred.await(opening);
+        yield* reconcileWebAccounts(network.id);
+        yield* Deferred.succeed(answer, true);
+        const { attempt } = yield* Fiber.join(start);
+        assert.equal(read.count, keeperKind === "current" ? 1 : 2);
+        if (keeperKind === "stale") {
+          yield* expectWaiting(attempt, network.id);
+          return;
+        }
+        yield* expectEnded(attempt, network.id, {
+          key: "web-accounts.reason.sign-in-failed",
+        });
+      }).pipe(Effect.provide(keeper))
+    );
+    await close();
+    assert.ok(Exit.isSuccess(result), String(result));
   });
-  const result = await run(
-    Effect.gen(function* early() {
-      yield* services.set(network.id, network);
-      const start = yield* Effect.forkChild(
-        posted({ account: "work", service: network.id })
-      );
-      yield* Deferred.await(opening);
-      yield* reconcileWebAccounts(network.id);
-      yield* Deferred.succeed(answer, true);
-      const { attempt } = yield* Fiber.join(start);
-      yield* expectEnded(attempt, network.id, {
-        key: "web-accounts.reason.sign-in-failed",
-      });
-    }).pipe(Effect.provide(keeper))
-  );
-  await close();
-  assert.ok(Exit.isSuccess(result), String(result));
-});
+}
 
 test("two web tabs for one account finish independently, even out of order", async () => {
   const { run, close } = open(makeWorld());
