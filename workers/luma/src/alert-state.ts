@@ -15,6 +15,9 @@ const record = Schema.Struct({
   revision: Schema.String,
   expires: Schema.Finite,
   at: Schema.NullOr(Schema.Finite),
+  // When the look that raised it saw the change (Change.seen_at), for telling a redelivered
+  // update from a later genuine one.
+  seen: Schema.optionalKey(Schema.Finite),
   status: Schema.Literals(["intent", "sent", "capped"]),
 });
 type Receipt = typeof record.Type;
@@ -124,6 +127,33 @@ const sameEvent = (a: Key, b: Key) =>
     ? a.event === b.event
     : a.link !== null && a.link === b.link;
 
+/**
+ * The update already told for these values: the last one told, or an earlier one with the same
+ * values seen no earlier than this change, which is then a redelivery. A move back is not one.
+ */
+const toldAlready = (related: History, revision: string, seen: number) => {
+  const updates = related.filter((row) => row.revision !== "added");
+  const last = updates.at(-1);
+  if (last?.revision === revision) {
+    return last;
+  }
+  return updates.find(
+    (row) =>
+      row.revision === revision &&
+      Number.isFinite(seen) &&
+      (row.seen ?? Number.POSITIVE_INFINITY) >= seen
+  );
+};
+
+/** The history with room for one more: when full, less its oldest dropped receipt, or none. */
+const roomIn = (rows: History) => {
+  if (rows.length < MAX_RECORDS) {
+    return rows;
+  }
+  const evicted = rows.findIndex((row) => row.status === "capped");
+  return evicted === -1 ? undefined : rows.toSpliced(evicted, 1);
+};
+
 type Reservation =
   | "expired"
   | "duplicate"
@@ -136,12 +166,19 @@ type Reservation =
 export const reserve = (change: Change, limit: number) => {
   const key = identity(change);
   const expires = Date.parse(change.event.start_at) + 7 * DAY;
+  const seen = Date.parse(change.seen_at);
   return edit<Reservation>((rows, now) => {
     if (!Number.isFinite(expires) || expires <= now) {
       return { rows, result: "expired" };
     }
     const related = rows.filter((row) => sameEvent(row, key));
-    const prior = related.find((row) => row.revision === key.revision);
+    // An addition is told once. An update is new unless it repeats what was told last, or is a
+    // redelivery of a change no later than one already told with the same values; so a move back
+    // to an earlier time or place is told again.
+    const prior =
+      key.revision === "added"
+        ? related.find((row) => row.revision === "added")
+        : toldAlready(related, key.revision, seen);
     if (prior !== undefined) {
       return {
         rows,
@@ -154,20 +191,27 @@ export const reserve = (change: Change, limit: number) => {
     ) {
       return { rows, result: "unannounced" };
     }
-    if (rows.length >= MAX_RECORDS) {
+    // When full, the oldest dropped receipt makes room: it only keeps a capped event from
+    // alerting again, while a sent one keeps the person from being told twice.
+    const room = roomIn(rows);
+    if (room === undefined) {
       return { rows, result: "full" };
     }
-    const count = rows.filter((row) => row.at !== null).length;
+    const count = room.filter((row) => row.at !== null).length;
     const capped = count >= limit;
-    const receipt: Receipt = {
+    const kept: Receipt = {
       ...key,
       at: capped ? null : now,
-      expires: Math.max(expires, now + DAY),
+      // A dropped receipt is kept a day, not until the event: a busy page cannot fill the store.
+      expires: capped ? now + DAY : Math.max(expires, now + DAY),
       status: capped ? "capped" : "intent",
     };
+    const receipt: Receipt = Number.isFinite(seen) ? { ...kept, seen } : kept;
     // A postponement keeps the original receipt alive for subsequent updates.
-    const extended = rows.map((row) =>
-      sameEvent(row, key) && row.expires < expires ? { ...row, expires } : row
+    const extended = room.map((row) =>
+      sameEvent(row, key) && row.status !== "capped" && row.expires < expires
+        ? { ...row, expires }
+        : row
     );
     return {
       rows: [...extended, receipt],

@@ -14,7 +14,7 @@ import {
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
-import { notify } from "notify/contracts";
+import { notify, NowhereToTell } from "notify/contracts";
 
 import { alert, onChange } from "../src/contracts.ts";
 import type { Change, Seen } from "../src/contracts.ts";
@@ -68,6 +68,17 @@ const stored = Schema.decodeUnknownSync(
 );
 
 export const enabled = { on: true, interests: ["ai"] };
+
+/** How the stand-ins answer, changed by each test as it goes. */
+interface Mode {
+  claimed: boolean;
+  durable: boolean;
+  loseReply: boolean;
+  /** notify answers that it delivered nothing: no own chat, or not installed. */
+  refuse: "nowhere" | "not_found" | undefined;
+  afterRead: () => Effect.Effect<void>;
+  afterSwap: () => void;
+}
 export const worker = (alerts: Partial<Alerts> = enabled) => {
   const state = memoryState();
   state("state::set", {
@@ -85,15 +96,19 @@ export const worker = (alerts: Partial<Alerts> = enabled) => {
   const calls: string[] = [];
   const events: unknown[] = [];
   const current = { ...Schema.decodeUnknownSync(settings.schema)({ alerts }) };
-  const mode = {
+  const mode: Mode = {
     claimed: false,
     durable: true,
     loseReply: false,
+    refuse: undefined,
     afterRead: (): Effect.Effect<void> => Effect.void,
     afterSwap: (): void => undefined,
   };
   const standIn = serve(
     implement(notify, (input) => {
+      if (mode.refuse === "nowhere") {
+        return Effect.fail(new NowhereToTell({ reason: "no own chat" }));
+      }
       notices.push(input);
       return Effect.succeed({ chat: "own", message: "one" });
     })
@@ -158,6 +173,15 @@ export const worker = (alerts: Partial<Alerts> = enabled) => {
                   if (functionId === "luma::state::get") {
                     return proceed.pipe(Effect.tap(() => mode.afterRead()));
                   }
+                  if (functionId === notify.id && mode.refuse === "not_found") {
+                    return Effect.fail(
+                      new CallFailed({
+                        code: "function_not_found",
+                        functionId,
+                        message: "not installed",
+                      })
+                    );
+                  }
                   if (functionId === notify.id && mode.loseReply) {
                     return proceed.pipe(
                       Effect.andThen(
@@ -188,5 +212,10 @@ export const worker = (alerts: Partial<Alerts> = enabled) => {
     events,
     mode,
     history: () => stored(state("state::get", slot)?.value ?? []),
+    /** Puts receipts in the history as the state worker keeps them. */
+    seed: (rows: readonly unknown[]) => {
+      mode.claimed = true;
+      state("state::set", { ...slot, value: rows });
+    },
   };
 };

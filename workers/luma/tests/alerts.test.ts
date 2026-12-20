@@ -287,3 +287,86 @@ test("only public facts and a validated event link leave the worker", async () =
     /PRACTICAL ai|personal phrase|private|fragment/u
   );
 });
+
+test.each(["nowhere", "not_found"] as const)(
+  "notify answering that nothing was delivered (%s) gives the slot back and says why",
+  async (refusal) => {
+    const { mode, run, notices, history, events } = worker({
+      ...enabled,
+      mostPerDay: 1,
+    });
+    mode.refuse = refusal;
+    await run(deliver(added()));
+    assert.deepEqual(notices, []);
+    assert.deepEqual(history(), []);
+    const said = JSON.stringify(events);
+    assert.match(said, /"outcome":"undelivered"/u);
+    assert.match(
+      said,
+      refusal === "nowhere"
+        ? /NowhereToTell/u
+        : /CallFailed:function_not_found/u
+    );
+    assert.doesNotMatch(said, /no own chat|not installed/u);
+    mode.refuse = undefined;
+    await run(deliver(added()));
+    assert.equal(notices.length, 1, "neither the slot nor the key was spent");
+  }
+);
+
+test("a lost reply says what failed and keeps its intent", async () => {
+  const { mode, run, history, events } = worker();
+  mode.loseReply = true;
+  await run(deliver(added()));
+  assert.equal(history()[0]?.status, "intent");
+  assert.match(JSON.stringify(events), /"failure":"CallFailed:TIMEOUT"/u);
+  assert.doesNotMatch(JSON.stringify(events), /Lost reply/u);
+});
+
+test("a move back to an earlier time is told again, a redelivered older move is not", async () => {
+  const { run, notices } = worker({ ...enabled, updates: true });
+  const back: Change = {
+    ...moved,
+    before: moved.event,
+    event,
+    seen_at: "1970-01-01T02:00:00.000Z",
+  };
+  const again: Change = { ...moved, seen_at: "1970-01-01T03:00:00.000Z" };
+  await run(
+    Effect.gen(function* flips() {
+      yield* deliver(added());
+      yield* deliver(moved);
+      yield* deliver(back);
+      // The first move raised again after the second: no news.
+      yield* deliver(moved);
+      assert.equal(notices.length, 3);
+      yield* deliver(again);
+      yield* deliver({ ...again, source: city });
+    })
+  );
+  assert.equal(notices.length, 4);
+  assert.match(notices[3]?.body ?? "", /1970-01-04/u);
+});
+
+const receipt = (status: "sent" | "capped", n: number) => ({
+  event: `seeded-${n}`,
+  link: null,
+  revision: "added",
+  expires: 9e12,
+  at: null,
+  status,
+});
+
+test("a full history makes room by dropping a capped receipt, never a sent one", async () => {
+  const capped = worker();
+  capped.seed(Array.from({ length: 4096 }, (_, n) => receipt("capped", n)));
+  await capped.run(deliver(added()));
+  assert.equal(capped.notices.length, 1);
+  assert.equal(capped.history().length, 4096);
+
+  const sent = worker();
+  sent.seed(Array.from({ length: 4096 }, (_, n) => receipt("sent", n)));
+  await sent.run(deliver(added()));
+  assert.deepEqual(sent.notices, []);
+  assert.match(JSON.stringify(sent.events), /"outcome":"full"/u);
+});
