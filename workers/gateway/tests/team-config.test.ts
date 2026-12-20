@@ -15,7 +15,7 @@ import path from "node:path";
 
 import { test } from "vitest";
 
-import { gatewayMode, teamConfig } from "../src/team/config.ts";
+import { gatewayMode, managedConfig, teamConfig } from "../src/team/config.ts";
 
 test("personal is the default, team startup cannot silently fall back", () => {
   assert.equal(gatewayMode({}), "personal");
@@ -89,6 +89,37 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       ),
     };
     const config = teamConfig(env);
+    const managedSocket = path.join(dir, "models.sock");
+    const managed = {
+      ...env,
+      GATEWAY_MODE: undefined,
+      POOLS_SOCKET: managedSocket,
+    };
+    assert.deepEqual(managedConfig(managed), {
+      ...config,
+      socket: managedSocket,
+    });
+    assert.equal(
+      managedConfig({ ...managed, POOL_DRAIN_MS: "119999" }).drainMs,
+      119_999
+    );
+    for (const bad of [
+      { POOL_DRAIN_MS: "120000" },
+      { POOL_DRAIN_MS: "120001" },
+      { POOL_LISTEN: "127.0.0.1:5000" },
+      { GATEWAY_MODE: "team" },
+      { POOLS_SOCKET: undefined },
+      { POOLS_SOCKET: "relative" },
+      { POOLS_SOCKET: env.POOL_OWNER_FILE },
+      { POOLS_SOCKET: env.POOL_VAULT_SOCKET },
+      { POOL_USAGE_HEALTH: managedSocket },
+    ]) {
+      assert.throws(
+        () => managedConfig({ ...managed, ...bad }),
+        /Invalid team gateway configuration/u
+      );
+    }
+
     assert.equal(config.tools, false);
     for (const value of ["", "true", "ENABLED", "enabled ", "enabled"]) {
       assert.equal(
