@@ -22,8 +22,9 @@ test("newest comments page back through mixed notes without skipping older comme
         ? notes.filter((row) => !row.system)
         : notes;
     const ordered = query?.sort === "desc" ? rows.toReversed() : rows;
-    if (query?.page === "2") {
-      return ok(ordered.slice(2, 4));
+    if (query?.page !== undefined) {
+      const start = (Number(query.page) - 1) * 2;
+      return ok(ordered.slice(start, start + 2));
     }
     return {
       ...ok(ordered.slice(0, 2)),
@@ -51,7 +52,12 @@ test("newest comments page back through mixed notes without skipping older comme
     older.success.notes.map(({ id }) => id),
     [3, 1]
   );
-  assert.equal(older.success.next_page, null);
+  assert.equal(older.success.next_page, 3);
+  const last = await run(
+    call(listIssueNotes, { ...input, page: older.success.next_page })
+  );
+  assert.ok(last._tag === "Success");
+  assert.deepEqual(last.success, { next_page: null, notes: [] });
   const query = {
     activity_filter: "only_comments",
     order_by: "created_at",
@@ -60,7 +66,7 @@ test("newest comments page back through mixed notes without skipping older comme
   };
   assert.deepEqual(
     sent.map((request) => request.query),
-    [query, { ...query, page: "2" }]
+    [query, { ...query, page: "2" }, { ...query, page: "3" }]
   );
 });
 

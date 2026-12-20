@@ -77,7 +77,7 @@ const parameters = (text: string, at: number) => {
   return rels === undefined ? null : { end: i, rels };
 };
 
-const PAGE = /^[1-9]\d{0,8}$/u;
+const PAGE = /^[1-9]\d*$/u;
 const INVALID_TARGET = /[\s<>"\\]|%(?![\da-f]{2})/iu;
 // check-public: allow-next-line a placeholder base for relative links, never fetched
 const BASE = "https://gitlab.example.com";
@@ -125,16 +125,18 @@ export const nextPageIn = (
     if (entry.rels.includes("next")) {
       const pages = new URL(entry.target, BASE).searchParams.getAll("page");
       const [page] = pages;
+      const number = Number(page);
       if (
         next !== null ||
         pages.length !== 1 ||
         page === undefined ||
         !PAGE.test(page) ||
-        Number(page) <= asked
+        !Number.isSafeInteger(number) ||
+        number <= asked
       ) {
         return undefined;
       }
-      next = Number(page);
+      next = number;
     }
     at = entry.end;
   }

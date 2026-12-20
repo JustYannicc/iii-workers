@@ -105,3 +105,34 @@ test("empty link elements and a later empty rel leave the first relation intact"
   assert.ok(empty._tag === "Success");
   assert.equal(empty.success.next_page, null);
 });
+
+test("a full default page without a next link offers the following page", async () => {
+  const { run } = gitlab({
+    ...ok(Array.from({ length: 20 }, () => mergeRequest)),
+    headers: { Link: "</items?page=1>; rel=first" },
+  });
+  const result = await run(call(listMrs, {}));
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.next_page, 2);
+});
+
+test("numbered links accept the contract's full positive integer range", async () => {
+  const maximum = Number.MAX_SAFE_INTEGER;
+  const result = await nextPageFor(`<notes?page=${maximum}>; rel=next`);
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.next_page, maximum);
+  const unsafe = await nextPageFor(`<notes?page=${maximum + 1}>; rel=next`);
+  assert.ok(
+    unsafe._tag === "Failure" && unsafe.failure instanceof UnexpectedAnswer
+  );
+});
+
+test("a full page at the last representable number cannot signal completion", async () => {
+  const { run } = gitlab(ok([mergeRequest]));
+  const result = await run(
+    call(listMrs, { page: Number.MAX_SAFE_INTEGER, per_page: 1 })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
+  );
+});
