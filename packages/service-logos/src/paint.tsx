@@ -72,9 +72,9 @@ export const Paint = ({
   };
   return (
     <>
-      {gradients ? (
+      {gradients || clip || blurs.size > 0 ? (
         <defs>
-          {gradients.map((gradient) => paint(gradient, `${prefix}-paint`))}
+          {gradients?.map((gradient) => paint(gradient, `${prefix}-paint`))}
           {clip ? (
             <clipPath id={`${prefix}-clip`}>
               <path d={clip.path} />

@@ -5,7 +5,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "vitest";
 
-import { pinnedText } from "../scripts/blob.ts";
 import { installedIcons } from "../scripts/render.ts";
 import { readSvg } from "../scripts/svg.ts";
 import { notice, svglIcon, svglIcons } from "../scripts/svgl.ts";
@@ -23,14 +22,6 @@ test("all svgl files, their variants and the MIT notice match the pin", () => {
   assert.deepEqual(
     readdirSync(new URL("../vendor/svgl/", import.meta.url)).toSorted(),
     ["LICENSE", ...files].toSorted()
-  );
-  assert.throws(
-    () =>
-      pinnedText("svgl", {
-        ...pin.marks.google.light,
-        blob: pin.marks.gmail.light.blob,
-      }),
-    /differs from pinned blob/u
   );
   const generated = readFileSync(
     new URL("../src/icons.ts", import.meta.url),

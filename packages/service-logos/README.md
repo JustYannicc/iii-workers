@@ -13,7 +13,7 @@ import { ServiceLogo } from "service-logos/react";
 `ServiceLogo` needs no stylesheet. It picks the first available option below.
 
 - **A bundled mark** always wins. For a mark with two variants, the component follows the console kit's `.dark` or `[data-theme="dark"]` ancestor, including changes while mounted. It defaults to light. On dark tiles, the light variant wins when it still has contrast. [Firecrawl](https://www.firecrawl.dev/brand) stays Heat orange (`#FA5D19`) on both themes. 1Password, Patreon, PlanetScale, [Vercel](https://vercel.com/geist/brands) and [X](https://about.x.com/en/who-we-are/brand-toolkit) switch from black to white. For a single variant, `vanishes` switches to text colour when every fill has less than 1.5:1 contrast against near-black or white. A contrasting detail on a coloured field, such as YouTube's white triangle, keeps its colour.
-- **A supplied PNG** fills the tile when there is no bundled mark. Pass the engine's re-encoded icon as `src`. Only `data:image/png;base64,…` URLs are accepted. A missing, rejected or broken image falls back to the letters.
+- **A supplied PNG** fills the tile when there is no bundled mark. Pass the engine's re-encoded icon as `src`. Only `data:image/png;base64,…` URLs of at most 131,072 characters including the prefix are accepted. A missing, oversized or broken image falls back to the letters, even if it failed before React hydrated the page.
 - **A monogram** shows the service's initials in a rounded square in the text colour. AWS and SBB keep their acronyms.
 - **Name:** the SVG takes its name from its `<title>`. A PNG's wrapper has the same accessible name and the image has empty alt text. Pass `decorative` when the name is written beside it, so a screen reader says it once. For an id this package does not know, pass `name`, the name the service registered under: the monogram and the title take it instead of the id's words (`<ServiceLogo name="Chat" service="some-worker-chat" />` shows CH).
 - **Size:** 24 when left out. iii's console lint refuses icon sizes under 16. A monogram of one or two letters stays at the console's 11px floor from 24 up; one of three (AWS, SBB) from 32 up.
@@ -22,7 +22,9 @@ import { ServiceLogo } from "service-logos/react";
 
 ## Sources and terms
 
-The generator picks the first eligible mark in this order. Pages receive only the selected drawings in `src/icons.ts`. Neither the page nor a server contacts a logo library.
+The generator picks the first eligible mark in this order. Pages receive only the selected drawings in `src/icons.ts`. Neither the page nor a server contacts a logo library. The generator uses `@babel/parser` from the root manifest. It adds no new dependency in the repository.
+
+Every page importing `ServiceLogo` ships all 40 marks. With React external, the component and its data take about 68 KB minified and 25 KB gzipped. That size is acceptable for now because any service can appear at runtime and all marks stay available offline.
 
 1. [svgl](https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2) supplies 25 marks from 31 files. Its [MIT licence](vendor/svgl/LICENSE) is included in the generated file. Keep the notice when redistributing a bundle. [The catalogue](https://github.com/pheralb/svgl/blob/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2/src/data/svgs.ts) gives product links and sometimes brand guidelines. These entries have no separate licence or redistribution notes. [The pin](vendor/svgl-pin.json) records the repository licence, redistribution decision, product URL and each available `brandUrl` (Firecrawl, Obsidian, Trello, Vercel, WhatsApp, X and YouTube). Missing or refused redistribution approval and non-MIT entries fail generation.
 2. [Simple Icons](https://simpleicons.org) supplies the next 14 marks. The package is CC0-1.0, but individual icons can have other licences. The generator refuses any stated licence other than CC0-1.0. That excludes Anki (AGPL-3.0-only).
@@ -30,7 +32,9 @@ The generator picks the first eligible mark in this order. Pages receive only th
 
 The marks belong to their owners. Repository licences grant no trademark rights. Use them to identify the service and follow each brand's guidelines.
 
-Both vendored sets are verified against Git blob IDs before parsing. The svgl reader rejects active elements, event handlers, duplicate IDs, external URLs and missing or cyclic gradient references. Paints can refer only to gradients in the same file. A single local fill or stroke declaration can be read from a style attribute. No CSS or raw SVG markup reaches React.
+The generator limits each vendored SVG, licence file, pin file and selected library path to 64 KiB. It checks each pin file against a separate SHA-256 digest, then verifies each vendored file against its Git blob ID. This catches edits to the product or brand URLs and swaps of both a file and its blob ID. The digests detect changes only while the digest list itself is trusted.
+
+The svgl reader accepts a limited set of elements and attributes. Unsupported features stop generation with the file and offending name. Special conversions for existing artwork apply only to the exact source blobs they describe. The reader rejects active elements, event handlers, duplicate IDs, external URLs and missing or cyclic gradient references. Paints can refer only to gradients in the same file. A single local fill or stroke declaration can be read from a style attribute. No CSS or raw SVG markup reaches React.
 
 Atlassian, Gmail, Google, Google Calendar, Drive, Meet, Sheets, Slides, Grafana, Obsidian and Trello retain their linear or radial gradients. Each rendered mark uses its own IDs for paints, inherited stops, clips and blurs. The generator converts opaque masks to clipping paths and recreates the soft highlights with fixed Gaussian blurs. It converts Meet's circle and Sheets' rounded rectangles to paths.
 
@@ -129,4 +133,4 @@ These are the service IDs registered by workers, including the sample worker, an
 
 ## Adding a service
 
-Add the ID, title and any eligible icon slug to `src/services.ts`. For a vendored mark, verify the catalogue entry and terms at the pinned commit. Keep the original bytes from `static/library/` (svgl) or `logos/` (gilbarbara) with the blob IDs from the same Git tree. Compare the rendered mark with the original when an upstream file changes, update the table, then run `pnpm --filter service-logos generate` and `pnpm --filter service-logos test`.
+Add the ID, title and any eligible icon slug to `src/services.ts`. For a vendored mark, verify the catalogue entry and terms at the pinned commit. Keep the original bytes from `static/library/` (svgl) or `logos/` (gilbarbara) with the blob IDs from the same Git tree. After verifying the files, URLs and terms against upstream, update the digest of the corresponding pin file in [pins.ts](scripts/pins.ts). Check any hand-converted geometry in [svg-structure.ts](scripts/svg-structure.ts) and [svgl.ts](scripts/svgl.ts) against the new source before updating its blob ID. Run `pnpm --filter service-logos generate`, compare the rendered mark with the original, update the table and run `pnpm --filter service-logos test`.

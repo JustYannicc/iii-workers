@@ -1,6 +1,7 @@
 import type { Drawing, Ink } from "../src/drawing.ts";
-import pin from "../vendor/svgl-pin.json" with { type: "json" };
 import { pinnedText } from "./blob.ts";
+import { svgl as pin } from "./pins.ts";
+import { projectedSvg } from "./svg-structure.ts";
 import { gradientId, readSvg } from "./svg.ts";
 
 export const notice = pinnedText("svgl", {
@@ -37,28 +38,6 @@ const solid = (fill: string) => {
     throw new Error(`Expected a solid colour, got ${fill}`);
   }
   return hex;
-};
-
-// Only these decorations from the blob-checked files are replaced by our
-// drawing instructions. The SVG reader accepts no URL except a local paint.
-const sourceOf = (file: FilePin) => {
-  const text = pinnedText("svgl", file);
-  if (file.file === "todoist.svg") {
-    // Two unreferenced groups share the same id in the original.
-    return readSvg(text.replaceAll(' id="layer"', ""));
-  }
-  return readSvg(
-    text
-      .replaceAll(/ clip-path="url\(#[ai]\)"/gu, "")
-      .replaceAll(
-        / mask="url\(#(?:gcal-[ac]|gdrive-a|gmeet-e|gsheets-a|gslides-e)\)"/gu,
-        ""
-      )
-      .replaceAll(
-        / filter="url\(#(?:[kq]|gcal-e|gmeet-c|gsheets-b|gslides-c)\)"/gu,
-        ""
-      )
-  );
 };
 
 interface Projection {
@@ -186,11 +165,12 @@ const project = (
 };
 
 const drawing = (slug: string, file: FilePin): Drawing => {
-  const source = sourceOf(file);
+  const text = pinnedText("svgl", file);
+  const source = readSvg(projectedSvg(slug, file, text), file.file);
   const { box, inks, clip } = project(slug, source);
   const [first, ...layers] = inks;
   if (!first) {
-    throw new Error(`No paths for ${slug}`);
+    throw new Error(`${file.file}: no SVG paths for ${slug}`);
   }
   return {
     ...first,

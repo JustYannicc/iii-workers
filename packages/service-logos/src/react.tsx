@@ -27,6 +27,7 @@ export interface ServiceLogoProps {
   readonly decorative?: boolean;
 }
 
+const MAX_PNG_URL = 128 * 1024;
 const PNG = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u;
 
 const ImageTile = ({
@@ -55,6 +56,12 @@ const ImageTile = ({
         height={size}
         onError={() => {
           setFailed(true);
+        }}
+        ref={(image) => {
+          // An error before hydration has no listener to catch it.
+          if (image?.complete === true && image.naturalWidth === 0) {
+            setFailed(true);
+          }
         }}
         src={src}
         width={size}
@@ -160,7 +167,7 @@ export const ServiceLogo = ({
       </text>
     </svg>
   );
-  if (src === undefined || !PNG.test(src)) {
+  if (src === undefined || src.length > MAX_PNG_URL || !PNG.test(src)) {
     return monogram;
   }
   // A different source gets a fresh attempt, even if the previous PNG failed.

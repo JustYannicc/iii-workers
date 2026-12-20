@@ -25,6 +25,15 @@ test("every vendored SVG matches its pinned Git blob and carries the set's licen
 test("the generator refuses extra elements, references and active attributes", () => {
   const svg = readFileSync(new URL("exa-icon.svg", directory), "utf-8");
   assert.equal(iconData(svg).hex, "0143D9");
+  assert.throws(
+    () =>
+      iconData(svg.replace("<path ", '<path opacity="0.5" '), "exa-icon.svg"),
+    /exa-icon\.svg.*opacity/u
+  );
+  assert.throws(
+    () => iconData(svg.replace("<g>", "<g><rect/>"), "exa-icon.svg"),
+    /exa-icon\.svg.*rect/u
+  );
   for (const extra of [
     "<script>alert(1)</script>",
     "<foreignObject/>",
