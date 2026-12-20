@@ -1,18 +1,26 @@
 ---
 name: package-updates
-description: Read the last package update report and explain pending versions.
+description: Read recent updater outcomes for a briefing or explain pending package versions.
 ---
 
 # package-updates
 
+The updater writes its latest report and recent activity to iii state. Read the report for pending releases and history for recorded installations.
+
 ## When to Use
 
-When someone wants to know why a release has not been installed.
+- Summarize what the updater applied, skipped or rolled back in a time window.
+- Explain why a release is still pending.
 
 ## Boundaries
 
-Report when the check ran. Null means no usable report, and a missing version can indicate a failed lookup. This worker cannot change policy or install a release.
+- The bundled permissions grant agents status access only. If history access is denied, report that limitation.
+- Only `outcome: applied` lists installed changes. A report, a proposed version or an event name alone cannot establish that an installation succeeded.
+- History can have gaps. Say when coverage is partial or unknown. Empty history and `HistoryUnavailable` leave the result unknown.
+- Give the report time. A null report is unavailable and a missing version can indicate a failed lookup.
+- This worker cannot change policy or install a release.
 
 ## Functions
 
+- `package-updates::history` reads recent outcomes from inclusive `from` to exclusive `to` in Unix milliseconds, up to seven days.
 - `package-updates::status` gives the last check time, a message and the pending versions with reasons. Call with an empty object.

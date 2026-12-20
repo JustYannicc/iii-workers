@@ -4,6 +4,7 @@ import { Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { historyLive } from "./history.ts";
 import { settings } from "./settings.ts";
 import { statusLive } from "./status.ts";
 
@@ -20,7 +21,7 @@ const worker = layer({
 const page = consolePage(new URL("../ui/dist/", import.meta.url));
 
 runMain(
-  Layer.mergeAll(serve(statusLive), page).pipe(
+  Layer.mergeAll(serve(statusLive), serve(historyLive), page).pipe(
     Layer.provide(settings.layer),
     Layer.provide(worker)
   )
