@@ -1,15 +1,23 @@
 // What a write shows the person approving it, checked against the network before anything is
-// done: the chat's title, network and who it reaches, the account's network, and each person's
-// name under the id the call names. A mismatch is refused with NotWhatWasShown. Each check only
+// done: the chat's title, network and who it reaches, which of the person's accounts sends it, the
+// account's network, and each person's name under the id the call names. A mismatch is refused with NotWhatWasShown. Each check only
 // reads.
 import { Effect } from "effect";
 
 import { ask } from "./backends.ts";
-import { split } from "./ids.ts";
+import { split, tag } from "./ids.ts";
 import { BadId, NotWhatWasShown } from "./model.ts";
+import type { Account } from "./model.ts";
 import { isOwn, OwnChats } from "./own.ts";
 import { recipientsOf } from "./recipients.ts";
 import { note } from "./route.ts";
+
+/**
+ * Which of the person's accounts it is, as the approval names it: its own number, handle or name as
+ * its backend gives it in accounts::list (`self`), else the hub's id for it (`id`).
+ */
+export const identityOf = (account: Account | undefined, id: string) =>
+  account?.self?.phone ?? account?.self?.username ?? account?.self?.name ?? id;
 
 const same = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -66,6 +74,7 @@ export const checkedPeople = (
 /** The chat a write is about, after checking the title, network and recipients the call shows. */
 export const checkedChat = (input: {
   readonly chat: string;
+  readonly from: string;
   readonly network: string;
   readonly recipients?: string;
   readonly to: string;
@@ -75,6 +84,17 @@ export const checkedChat = (input: {
     const { chat } = yield* ask(backend, (b) => b.chat, { chat: native });
     yield* differs(input.chat, "network", input.network, chat.network);
     yield* differs(input.chat, "to", input.to, chat.title);
+    // Which of the person's accounts sends it, as the approval named it.
+    const { accounts } = yield* ask(backend, (b) => b.accounts, {});
+    yield* differs(
+      input.chat,
+      "from",
+      input.from,
+      identityOf(
+        accounts.find((each) => each.id === chat.account),
+        tag(backend).id(chat.account)
+      )
+    );
     // Named by its exact id in the hub's environment, and holding nobody else as the backend
     // reports it now: both, at each write. It spares only saying who receives it, never the
     // approval, which the handler asked for before any of this.
@@ -101,6 +121,7 @@ export const checkedChat = (input: {
 /** The account a write acts as, after checking the network the call shows. */
 export const checkedAccount = (input: {
   readonly account: string;
+  readonly from: string;
   readonly network: string;
 }) =>
   Effect.gen(function* checking() {
@@ -114,6 +135,12 @@ export const checkedAccount = (input: {
       });
     }
     yield* differs(input.account, "network", input.network, found.network);
+    yield* differs(
+      input.account,
+      "from",
+      input.from,
+      identityOf(found, input.account)
+    );
     yield* note({ backend, network: found.network });
     return { backend, native, network: found.network };
   });

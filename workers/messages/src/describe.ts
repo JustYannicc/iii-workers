@@ -1,6 +1,6 @@
 // What the person deciding a held write reads in approval-gate, one line per call: what it does,
-// in which chat or as which account (ids start with their backend, the network is named too), who
-// receives it, every word it would send, quoted, and every file by name, type and size. Built from
+// in which chat or as which account (ids start with their backend, the network is named too),
+// which of the person's accounts sends it (its own number or handle, else its id), who receives it, every word it would send, quoted, and every file by name, type and size. Built from
 // the call's arguments alone: nothing is looked up, and nothing changes.
 import { implementDescription } from "person-approval";
 
@@ -57,20 +57,25 @@ type In<S extends { readonly input: { readonly Type: unknown } }> =
 /** Words as they would be sent: quoted, a line break shown as `\n`. */
 const quoted = (text: string) => JSON.stringify(text);
 
-/** A chat as the call names it: its id, its title, its network and who receives what is written. */
+/**
+ * A chat as the call names it: its id, its title, its network, which of the person's accounts it
+ * is written from, and who receives what is written.
+ */
 const chatOf = (input: {
   readonly chat: string;
+  readonly from: string;
   readonly network: string;
   readonly recipients?: string;
   readonly to: string;
 }) =>
-  `chat ${input.chat} (${input.to}, ${input.network}${input.recipients === undefined ? "" : `, seen by ${input.recipients}`})`;
+  `chat ${input.chat} (${input.to}, ${input.network}, from ${input.from}${input.recipients === undefined ? "" : `, seen by ${input.recipients}`})`;
 const inChatOf = (input: Parameters<typeof chatOf>[0]) => `in ${chatOf(input)}`;
 
 const asAccountOf = (input: {
   readonly account: string;
+  readonly from: string;
   readonly network: string;
-}) => `as account ${input.account} on ${input.network}`;
+}) => `as account ${input.account} (${input.from}) on ${input.network}`;
 
 const named = (person: { readonly id: string; readonly name: string }) =>
   `${person.name} (${person.id})`;

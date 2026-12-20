@@ -29,6 +29,7 @@ export const answerOf = <A>({ answer }: { readonly answer: A }) => answer;
 /** What a write in a chat shows: the chat's id, title, network and who receives it. */
 export interface ShownInChat {
   readonly chat: string;
+  readonly from: string;
   readonly network: string;
   readonly recipients?: string;
   readonly to: string;
@@ -36,14 +37,18 @@ export interface ShownInChat {
 
 /** A write's input without what was only shown, as the backend is asked. */
 export const withoutShown = <I extends ShownInChat>({
+  from: _from,
   network: _network,
   recipients: _recipients,
   to: _to,
   ...rest
 }: I) => rest;
 
-/** A write as an account without the network it only shows. */
-export const withoutNetwork = <I extends { readonly network: string }>({
+/** A write as an account without the network and the account's identity it only shows. */
+export const withoutNetwork = <
+  I extends { readonly from: string; readonly network: string },
+>({
+  from: _from,
   network: _network,
   ...rest
 }: I) => rest;
@@ -82,7 +87,7 @@ export const inChat = <
 /** The same, for an input that is the backend's input with what is shown beside it. */
 export const plainInChat = <I extends ShownInChat, O, E>(
   input: I,
-  pick: Pick<Omit<I, "network" | "recipients" | "to">, O, E>,
+  pick: Pick<Omit<I, "from" | "network" | "recipients" | "to">, O, E>,
   seen: Seen,
   people: People = []
 ) =>
@@ -101,7 +106,11 @@ export const asAccount = <
   NE = never,
   NR = never,
 >(
-  shown: { readonly account: string; readonly network: string },
+  shown: {
+    readonly account: string;
+    readonly from: string;
+    readonly network: string;
+  },
   native: Effect.Effect<B, NE, NR>,
   pick: Pick<B, O, E>,
   people: People = []

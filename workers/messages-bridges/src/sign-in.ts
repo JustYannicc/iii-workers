@@ -70,15 +70,14 @@ const ENDED = ENDS.ended();
 /** What the bridge answers a login that timed out or was stopped. */
 const GONE = 410;
 /** Why a sign-in does not start, or a finished one is not kept, in the network's name. */
-const NOT_KEPT: Record<
-  "same_login" | "changed" | "live",
-  (network: Network) => string
-> = {
+const NOT_KEPT: Record<"changed" | "live", (network: Network) => string> = {
   changed: ({ label }) => ENDS.changed(label),
   live: ({ label }) => ENDS.live(label),
-  same_login: ({ label, loginNoun }) =>
-    `That ${label} ${loginNoun} is already connected here as another account.`,
 };
+
+/** A login another account keeps, refused at done: which account, by the name the person gave it. */
+const sameLogin = ({ label, loginNoun }: Network, holder: string) =>
+  `That ${label} ${loginNoun} is already connected here as ${holder}.`;
 
 /**
  * Ends a sign-in without done: its login stops at the bridge first, then it is forgotten, so no
@@ -111,7 +110,12 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
       const kept = yield* keepFinished(sign, bridge, login);
       if (!kept.kept) {
         yield* note({ not_kept: kept.why });
-        return refused(NOT_KEPT[kept.why](networkOf(bridge.network)));
+        const network = networkOf(bridge.network);
+        return refused(
+          kept.why === "same_login"
+            ? sameLogin(network, kept.holder)
+            : NOT_KEPT[kept.why](network)
+        );
       }
       yield* note({ replaced: kept.replaced });
       // Connect shows the account connected once it takes this done: a later death is told at once.

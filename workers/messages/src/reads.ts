@@ -21,6 +21,7 @@ import { namedNow } from "./own-chat.ts";
 import { isOwn, OwnChats } from "./own.ts";
 import { recipientsOf } from "./recipients.ts";
 import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
+import { identityOf } from "./shown.ts";
 import { recordAccounts, recordChats } from "./store.ts";
 
 /**
@@ -149,16 +150,23 @@ export const searchLive = implement(c.search, (input) =>
 );
 
 export const chatsGetLive = implement(c.chatsGet, (input) =>
-  viaChat(input, (b) => b.chat).pipe(
-    Effect.map(({ answer, backend }) => ({
+  Effect.gen(function* reading() {
+    const { answer, backend } = yield* viaChat(input, (b) => b.chat);
+    // Which of the person's accounts a write here is sent from, as its approval names it.
+    const { accounts } = yield* ask(backend, (b) => b.accounts, {});
+    return {
       chat: tag(backend).chat(answer.chat),
       shown: {
+        from: identityOf(
+          accounts.find((each) => each.id === answer.chat.account),
+          tag(backend).id(answer.chat.account)
+        ),
         network: answer.chat.network,
         recipients: recipientsOf(answer.chat),
         to: answer.chat.title,
       },
-    }))
-  )
+    };
+  })
 );
 
 export const listLive = implement(c.list, (input) => listHistory(input));
