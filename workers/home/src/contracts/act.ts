@@ -61,7 +61,7 @@ const ActionOutput = Schema.Struct({
 
 export const callAction = defineFunction({
   description:
-    "Runs an everyday action on any target: turn a light on at 40%, set a thermostat, close the blinds, start a vacuum. Anything else, and anything that could do harm (locks, the oven, a garage door, a vacuum while nobody is home, a message to a person, an untrusted script or automation), is refused with Sensitive: ask for it with home::actions::ask.",
+    "Runs an everyday action on any target: turn a light on at 40%, set a thermostat, close the blinds, dock a vacuum. Anything else, and anything that could do harm (locks, the oven, a garage door, starting a vacuum while nobody is home or presence is hidden, a message to a person, an untrusted script or automation), is refused with Sensitive: ask for it with home::actions::ask.",
   error: Schema.Union([
     Unavailable,
     NotFound,

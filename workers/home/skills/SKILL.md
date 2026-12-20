@@ -8,7 +8,7 @@ description: >-
 
 This worker is the home as functions, whatever runs it: one or more backends (such as `home-assistant`) sit behind it. Every id is `<backend>:<the backend's own id>`: areas (`home-assistant:kitchen`), devices, and entities (`home-assistant:light.ceiling`), each with one state, a `kind` (light, lock, sensor, …) and its attributes. Areas group devices; an entity's area is its own, else its device's. Lists come a page at a time (`next_cursor`) and name each backend that could not answer under `problems`.
 
-Acting is one function, `home::actions::call`, that runs an everyday action (lights, switches, heating, covers, media, vacuums) on entities, devices or areas. The other acting functions are shortcuts for common jobs. Anything else, and anything that could do harm (locks, the oven, a garage door, a vacuum while nobody is home, a script or automation the person did not mark trusted), is refused with `Sensitive`; it runs only through `home::actions::call-sensitive`, which waits for a person's yes.
+Acting is one function, `home::actions::call`, that runs an everyday action (lights, switches, heating, covers, media, vacuums) on entities, devices or areas. The other acting functions are shortcuts for common jobs. Anything else, and anything that could do harm (locks, the oven, a garage door, starting a vacuum while nobody is home or `person` is withheld, a script or automation the person did not mark trusted), is refused with `Sensitive`; it runs only through `home::actions::call-sensitive`, which waits for a person's yes.
 
 ## When to Use
 
@@ -30,7 +30,7 @@ Acting is one function, `home::actions::call`, that runs an everyday action (lig
 - It reads and acts; it does not add devices, pair radios or change the backend's configuration. Do that in the backend itself.
 - A state right after an action is what the backend knew when the action returned; a device may report later. Observe `home::on-change` for what follows.
 - A call is judged by everything it reaches, a group's or a scene's members included. Scripts and automations do whatever their author wrote, so they run without asking only when the person listed them as trusted.
-- Who is home is withheld by default: `person` and `device_tracker` entities are in no answer, and naming one answers `NotFound`. That is the setting `withheld`, not a fault; do not retry or look for them another way.
+- By default `withheld` hides `person` and `device_tracker` entities. Naming one returns `NotFound`. Do not retry or infer presence from an approval request. With `person` withheld, actions on `sensitive.away` always need approval.
 - Never pass a lock's or an alarm's code: `home::actions::ask` refuses any call carrying one (`Refused`). The backend keeps the default code; ask without it.
 - Media URIs depend on what drives the player: Music Assistant takes names and its own URIs, Sonos takes `spotify:` URIs and http(s) addresses.
 
