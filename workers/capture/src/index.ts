@@ -12,6 +12,7 @@ import {
   transcribeLive,
 } from "./handlers.ts";
 import { deviceListener } from "./listener.ts";
+import { responseStore } from "./response-store.ts";
 import { admission, settings } from "./settings.ts";
 import { StoreBucket } from "./store.ts";
 import { titleWorker } from "./title-worker.ts";
@@ -34,6 +35,7 @@ runMain(
     Layer.provide(
       Layer.succeed(StoreBucket, process.env.CAPTURE_BUCKET ?? "files")
     ),
-    Layer.provide(worker)
+    Layer.provide(worker),
+    Layer.provide(responseStore)
   )
 );

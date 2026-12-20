@@ -12,11 +12,12 @@ export const fillTitles = Effect.gen(function* fillTitles() {
   if (!titleModel.trim()) {
     return;
   }
+  const retryKey = JSON.stringify([titleModel, titleOlderNotes]);
   const records = yield* listRefs;
   const pending = records
     .filter(
       (record) =>
-        needsTitle(record, now) &&
+        needsTitle(record, now, retryKey) &&
         (record.titleEnabledAtSave === true || titleOlderNotes)
     )
     .toSorted((a, b) => b.createdAt - a.createdAt);
@@ -39,7 +40,8 @@ export const fillTitles = Effect.gen(function* fillTitles() {
               latest.titleModel === titleModel &&
               (record.titleEnabledAtSave === true || latest.titleOlderNotes)
           )
-        )
+        ),
+      retryKey
     ).pipe(
       Effect.catch(() => Effect.logWarning("A capture title is still pending."))
     );

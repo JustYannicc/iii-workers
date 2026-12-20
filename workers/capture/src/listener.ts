@@ -4,12 +4,18 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { Data, Effect, Layer } from "effect";
+import { Data, Effect, Fiber, Layer } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { sendDetail, sendOriginals } from "./detail-response.ts";
+import {
+  beginResponse,
+  DEFAULT_IDLE_MS,
+  sendBytes,
+} from "./device-response.ts";
+import type { Delivery } from "./device-response.ts";
 import { accept } from "./handlers.ts";
 import {
   audioBytes,
@@ -107,6 +113,7 @@ const httpStatus = {
 
 const reply = (
   res: ServerResponse,
+  delivery: Delivery,
   code: number,
   value?: Uint8Array | readonly Item[] | { readonly id: string }
 ) => {
@@ -119,30 +126,24 @@ const reply = (
   }
   const audio = value instanceof Uint8Array;
   const data = audio ? value : Buffer.from(JSON.stringify(value ?? {}));
-  if (code >= 400) {
-    res.setHeader("connection", "close");
-  }
-  res.writeHead(code, {
-    "cache-control": "no-store",
-    "content-length": data.byteLength,
-    "content-type": audio ? "audio/wav" : "application/json",
-    "x-content-type-options": "nosniff",
-  });
-  res.setTimeout(30_000, () => {
-    res.destroy();
-  });
-  res.end(data);
+  beginResponse(res, code, data.byteLength, audio, delivery);
+  sendBytes(res, data);
 };
 
-const route = (req: IncomingMessage, res: ServerResponse, idleMs: number) =>
+const route = (req: IncomingMessage, res: ServerResponse, delivery: Delivery) =>
   Effect.gen(function* routeDevice() {
     const path = req.url ?? "";
     if (req.method === "GET" && path === "/v1/recent") {
-      yield* sendOriginals(res, yield* StoreBucket, yield* recentRefs, idleMs);
+      yield* sendOriginals(
+        res,
+        yield* StoreBucket,
+        yield* recentRefs,
+        delivery
+      );
       return;
     }
     if (req.method === "GET" && path === "/v1/previews") {
-      reply(res, 200, yield* recent());
+      reply(res, delivery, 200, yield* recent());
       return;
     }
     const match = /^\/v1\/items\/(?<id>[^/]+)(?<suffix>\/audio)?$/u.exec(path);
@@ -154,86 +155,88 @@ const route = (req: IncomingMessage, res: ServerResponse, idleMs: number) =>
           res,
           yield* StoreBucket,
           yield* originalRef(id),
-          idleMs
+          delivery
         );
         return;
       }
       if (req.method === "GET" && suffix === "/audio") {
-        reply(res, 200, yield* audioBytes(id));
+        reply(res, delivery, 200, yield* audioBytes(id));
         return;
       }
       if (req.method === "PUT" && suffix === undefined) {
         const receipt = yield* upload(req, id);
-        reply(res, receipt.created ? 201 : 200, { id: receipt.id });
+        reply(res, delivery, receipt.created ? 201 : 200, { id: receipt.id });
         return;
       }
     }
-    reply(res, 404);
+    reply(res, delivery, 404);
   });
 
 const transferKind = (req: IncomingMessage) => {
   if (req.method === "PUT") {
     return "upload";
   }
+  if (req.url === "/v1/previews") {
+    return "previews";
+  }
   return req.url?.endsWith("/audio") === true ? "audio" : "history";
 };
 
-export const makeListener = (login: string, idleMs = 30_000) =>
+export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
   Effect.gen(function* makeDeviceListener() {
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
-    const active = { upload: 0, audio: 0, history: 0 };
+    const active = { upload: 0, audio: 0, history: 0, previews: 0 };
     return createServer(
       { maxHeaderSize: 65_536, requestTimeout: 600_000 },
       (req, res) => {
+        // Limit preparation, never the time a remote device takes to read.
+        const slot = transferKind(req);
+        let acquired = false;
+        const release = () => {
+          if (acquired) {
+            acquired = false;
+            active[slot] -= 1;
+          }
+        };
+        const delivery = { idleMs, prepared: release };
         const owner = req.headersDistinct["tailscale-user-login"];
         if (
           !login ||
           owner?.length !== 1 ||
           owner[0]?.trim().toLowerCase() !== login.toLowerCase()
         ) {
-          reply(res, 403);
+          reply(res, delivery, 403);
           return;
         }
-        // Only one WAV per direction. A new history read may arrive before the
-        // previous pipeline has closed its file, even after the client got all bytes.
-        const slot = transferKind(req);
         if (active[slot] >= (slot === "history" ? 2 : 1)) {
-          reply(res, 503);
+          reply(res, delivery, 503);
           return;
         }
         active[slot] += 1;
-        let released = false;
-        const release = () => {
-          if (!released) {
-            released = true;
-            active[slot] -= 1;
-          }
-        };
-        res.once("finish", release);
-        run(
-          route(req, res, idleMs).pipe(
+        acquired = true;
+        const job = run(
+          route(req, res, delivery).pipe(
             Effect.match({
               onFailure: ({ reason }) => {
-                reply(res, httpStatus[reason]);
+                reply(res, delivery, httpStatus[reason]);
               },
               onSuccess: (value) => value,
             }),
             Effect.catchCause(() =>
               Effect.sync(() => {
-                reply(res, 503);
+                reply(res, delivery, 503);
               })
             ),
-            Effect.ensuring(
-              Effect.sync(() => {
-                if (slot !== "audio" || res.destroyed || res.writableFinished) {
-                  release();
-                } else {
-                  res.once("close", release);
-                }
-              })
-            )
+            Effect.ensuring(Effect.sync(release))
           )
         );
+        if (slot !== "upload") {
+          res.once("close", () => {
+            if (!res.writableFinished) {
+              run(Fiber.interrupt(job));
+            }
+          });
+        }
       }
     );
   });

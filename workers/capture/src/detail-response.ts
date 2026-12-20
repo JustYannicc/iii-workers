@@ -1,55 +1,73 @@
 import type { FileHandle } from "node:fs/promises";
-import { mkdir, mkdtemp, open, rm, rmdir, unlink } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
-import path from "node:path";
 import { pipeline } from "node:stream/promises";
 
 import { Effect } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
+import { beginResponse, sendBytes } from "./device-response.ts";
+import type { Delivery } from "./device-response.ts";
 import { displayTitle, readTitle } from "./history.ts";
+import { openResponseFile, responseDirectory } from "./response-store.ts";
 import { prefix } from "./sample.ts";
 import { writeVerifiedText } from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
 
 const unavailable = new CaptureError({ reason: "unavailable" });
-const configuredDirectory = process.env.CAPTURE_DATA_DIR?.trim() ?? "";
-const dataDirectory = path.resolve(
-  configuredDirectory === "" ? "data/capture" : configuredDirectory
-);
-
-interface Spool {
-  readonly file: FileHandle;
-}
 
 const mapUnavailable = () => unavailable;
+const MEMORY_LIMIT = 2 * 1024 * 1024;
 
-const makeSpool = (): Effect.Effect<Spool, CaptureError> =>
-  Effect.tryPromise({
-    try: async () => {
-      await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
-      const directory = await mkdtemp(path.join(dataDirectory, "response-"));
-      let file: FileHandle | undefined;
-      try {
-        const filePath = path.join(directory, "response");
-        file = await open(filePath, "wx+", 0o600);
-        await unlink(filePath);
-        await rmdir(directory);
-        return { file };
-      } catch (error) {
-        await file?.close();
-        await rm(directory, { force: true, recursive: true });
-        throw error;
+// Keep small responses available when the disk fills. Spill only after the
+// actual encoded JSON crosses the memory limit, before sending any headers.
+const makeSpool = (directory: string) => {
+  const parts: Buffer[] = [];
+  let size = 0;
+  let opening: Promise<FileHandle> | undefined;
+  return {
+    async append(value: string) {
+      const bytes = Buffer.from(value);
+      size += bytes.length;
+      if (size <= MEMORY_LIMIT) {
+        parts.push(bytes);
+        return;
       }
+      if (opening === undefined) {
+        opening = openResponseFile(directory);
+        const file = await opening;
+        await file.writeFile(Buffer.concat(parts));
+        parts.length = 0;
+      }
+      const file = await opening;
+      await file.writeFile(bytes);
     },
-    catch: mapUnavailable,
-  });
+    async send(res: ServerResponse, signal: AbortSignal, delivery?: Delivery) {
+      const file = await opening;
+      beginResponse(res, 200, size, false, delivery);
+      if (file === undefined) {
+        sendBytes(res, Buffer.concat(parts, size));
+        return;
+      }
+      await pipeline(
+        file.createReadStream({ autoClose: false, start: 0 }),
+        res,
+        { signal }
+      );
+    },
+    async close() {
+      const file = await opening;
+      await file?.close();
+    },
+  };
+};
+
+type Spool = ReturnType<typeof makeSpool>;
 
 const append = (spool: Spool, value: string) =>
   Effect.tryPromise({
     try: async () => {
-      await spool.file.writeFile(value, { encoding: "utf-8" });
+      await spool.append(value);
     },
     catch: mapUnavailable,
   });
@@ -66,50 +84,34 @@ const appendObjectText = (
     ? Effect.void
     : writeVerifiedText(bucket, ref, async (chunk) => {
         observe?.(chunk);
-        await spool.file.writeFile(escaped(chunk), { encoding: "utf-8" });
+        await spool.append(escaped(chunk));
       }).pipe(Effect.mapError(mapUnavailable));
 
 const prepareAndSend = (
   res: ServerResponse,
-  idleMs: number,
+  delivery: Delivery | undefined,
   use: (spool: Spool) => Effect.Effect<void, CaptureError, IIIWorker>
 ): Effect.Effect<void, CaptureError, IIIWorker> =>
   Effect.acquireUseRelease(
-    makeSpool(),
+    responseDirectory.pipe(
+      Effect.map(makeSpool),
+      Effect.mapError(mapUnavailable)
+    ),
     (spool) =>
-      Effect.gen(function* spoolResponse() {
-        yield* use(spool);
-        const size = yield* Effect.tryPromise({
-          try: async () => {
-            const stat = await spool.file.stat();
-            return stat.size;
-          },
-          catch: mapUnavailable,
-        });
-        res.setTimeout(idleMs, () => {
-          res.destroy();
-        });
-        res.writeHead(200, {
-          "cache-control": "no-store",
-          "content-length": String(size),
-          "content-type": "application/json",
-          "x-content-type-options": "nosniff",
-        });
-        yield* Effect.tryPromise({
-          try: async (signal) => {
-            await pipeline(
-              spool.file.createReadStream({ autoClose: false, start: 0 }),
-              res,
-              { signal }
-            );
-          },
-          catch: mapUnavailable,
-        });
-      }),
+      use(spool).pipe(
+        Effect.andThen(
+          Effect.tryPromise({
+            try: async (signal) => {
+              await spool.send(res, signal, delivery);
+            },
+            catch: mapUnavailable,
+          })
+        )
+      ),
     (spool) =>
       Effect.tryPromise({
         try: async () => {
-          await spool.file.close();
+          await spool.close();
         },
         catch: mapUnavailable,
       }).pipe(Effect.catch(() => Effect.void))
@@ -146,9 +148,9 @@ export const sendOriginals = (
   res: ServerResponse,
   bucket: string,
   records: readonly CaptureRecord[],
-  idleMs = 30_000
+  delivery?: Delivery
 ): Effect.Effect<void, CaptureError, IIIWorker> =>
-  prepareAndSend(res, idleMs, (spool) =>
+  prepareAndSend(res, delivery, (spool) =>
     Effect.gen(function* writeOriginals() {
       yield* append(spool, "[");
       for (let offset = 0; offset < records.length; offset += READ_BATCH) {
@@ -180,9 +182,9 @@ export const sendDetail = (
   res: ServerResponse,
   bucket: string,
   record: CaptureRecord,
-  idleMs = 30_000
+  delivery?: Delivery
 ): Effect.Effect<void, CaptureError, IIIWorker> =>
-  prepareAndSend(res, idleMs, (spool) =>
+  prepareAndSend(res, delivery, (spool) =>
     Effect.gen(function* writeDetail() {
       const title = yield* readTitle(bucket, record).pipe(
         Effect.mapError(mapUnavailable)
