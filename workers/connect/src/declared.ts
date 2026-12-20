@@ -203,6 +203,9 @@ export const declaredStatusLive = implement(declaredStatus, () =>
       if (outcome.phrase !== undefined) {
         line.phrase = outcome.phrase;
       }
+      if (judged.entry?.deliver_on_allow !== undefined) {
+        line.deliver = "on_allow";
+      }
       if (judged.id !== null && declarations.workerRefused.has(judged.id)) {
         line.worker_refused = true;
       }

@@ -22,3 +22,17 @@ export const ownPlace = Effect.gen(function* ownPlace() {
   }
   return placeOf(base, tailnet);
 });
+
+/**
+ * Where the Allow page is (connect's delivery pages): on connect's tailnet address when
+ * tailnet_url is one, else at public_url; and whether that address is on a tailnet at all, the
+ * only place a Tailscale login can come from.
+ */
+export const allowPlace = Effect.gen(function* allowPlace() {
+  const base = yield* publicUrl;
+  const tailnet = yield* tailnetUrl;
+  if (tailnetOf(tailnet).kind === "set") {
+    return { base: new URL(tailnet.trim()).origin, onTailnet: true };
+  }
+  return { base, onTailnet: placeOf(base, "").tailnet !== undefined };
+});

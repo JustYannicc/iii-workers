@@ -12,6 +12,8 @@ export const declaredPhrases = {
   "declared.not-shaped": "That doesn't look like a key for {{service}}.",
   "declared.one-time-link":
     "A key for {{service}} is given once, by pasting it on the Connections page: it keeps no account to link.",
+  "declared.copy-only":
+    "{{service}} accounts are used only through the copy the person allowed on the Allow page.",
   "declared.start-in-console":
     "{{service}} is connected from the Connections page in iii's console, not with a link.",
 } as const satisfies Phrases<"declared">;

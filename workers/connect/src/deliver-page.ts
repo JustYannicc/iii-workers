@@ -11,11 +11,18 @@
 // machine can still send the http worker a request with any header itself: it stays as trusted
 // as the user running the engine until the engine's port knows who is calling. That boundary is
 // the engine's (deliver.ts).
+//
+// The page's links and its form are on connect's tailnet address when tailnet_url is one, else at
+// public_url (allowPlace), and the answer is taken only with that address as its Origin. A declared
+// copy kept only on the person's allow (deliver_on_allow) is asked and answered here too
+// (declared-allows.ts); every other declared id is refused.
 import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { findAccount, findService, publicUrl } from "./accounts.ts";
+import { findAccount, findService } from "./accounts.ts";
 import { deliverAllowPage, deliverPage } from "./contracts.ts";
+import { askOnAllow, confirmOnAllow } from "./declared-allows.ts";
+import { onAllowFor } from "./declared-entries.ts";
 import { confirmDelivery, declaredHere } from "./deliver.ts";
 import { askedOf, offer, takeOffer } from "./delivery-offers.ts";
 import { checkDelivery, proposalOf } from "./delivery-rules.ts";
@@ -23,6 +30,7 @@ import { Operator } from "./operator.ts";
 import { postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
+import { allowPlace } from "./place.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import { liveServices } from "./service-owners.ts";
 
@@ -46,7 +54,7 @@ const whileSelfFetching = Effect.gen(function* whileSelfFetching() {
   const { code, reason } = refusal.value;
   return Option.some(
     pages.failedPage(
-      yield* publicUrl,
+      (yield* allowPlace).base,
       503,
       `Handing sign-ins to other workers is off (${code}). ${reason}`
     )
@@ -70,7 +78,7 @@ export const deliverPageLive = implement(
         return refused.value;
       }
       const log = yield* EvlogLogger;
-      const base = yield* publicUrl;
+      const { base, onTailnet } = yield* allowPlace;
       const login = yield* allowedLogin(headers);
       if (Option.isNone(login)) {
         return notYours(base);
@@ -81,6 +89,17 @@ export const deliverPageLive = implement(
         return off.value;
       }
       const found = yield* findService(query.service ?? "").pipe(Effect.option);
+      // A declared copy kept only on the person's allow is asked here, for one account.
+      if (
+        Option.isSome(found) &&
+        (yield* onAllowFor(found.value.id)) !== undefined
+      ) {
+        if (!onTailnet) {
+          return notYours(base);
+        }
+        log.set({ connect: { deliver: "on_allow", service: found.value.id } });
+        return yield* askOnAllow(base, found.value, query.account, login.value);
+      }
       const proposal = Option.isNone(found)
         ? Option.none()
         : yield* proposalOf(found.value, query.account);
@@ -178,7 +197,24 @@ const allowWith = (
     if (Option.isNone(found)) {
       return pages.failedPage(base, 404, "That service is not here any more.");
     }
-    const why = yield* confirmDelivery(found.value, target, bindings);
+    if (asked.value.on_allow !== undefined) {
+      if (!(yield* allowPlace).onTailnet) {
+        return notYours(base);
+      }
+      const refused = yield* confirmOnAllow(found.value, asked.value);
+      return Option.isNone(refused)
+        ? pages.donePage(
+            base,
+            `${target.worker} can use it`,
+            `${target.worker} reads its copy, and connect keeps it current. It is taken back if the account is removed or signed in as someone else.`
+          )
+        : pages.failedPage(base, 400, refused.value);
+    }
+    const why = yield* confirmDelivery(found.value, target, bindings).pipe(
+      Effect.catchTag("RequestRefused", ({ reason }) =>
+        Effect.succeed(Option.some(reason))
+      )
+    );
     return Option.isNone(why)
       ? pages.donePage(
           base,
@@ -197,7 +233,7 @@ export const deliverAllowPageLive = implement(
       if (Option.isSome(refused)) {
         return refused.value;
       }
-      const base = yield* publicUrl;
+      const { base } = yield* allowPlace;
       if (Option.isNone(yield* allowedLogin(headers))) {
         return notYours(base);
       }

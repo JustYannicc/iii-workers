@@ -265,6 +265,28 @@ const allowedFirst = Effect.gen(function* allowed() {
   assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
 });
 
+test("a previous delivery cannot authorize a deliver_on_allow copy", async () => {
+  provider.person = { email: "before@example.com", id: "before" };
+  const { made, run } = world();
+  const first = await run(allowedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(first), String(first));
+  assert.ok(made.secrets.has("SLACK_WORK_USER_TOKEN"));
+  const entry = readOf({
+    description: slack,
+    owner: "slack",
+    deliver_on_allow: { reader: "slack", secret: "SLACK_{ACCOUNT}_USER_TOKEN" },
+  });
+  const after = await run(
+    Effect.gen(function* declared() {
+      yield* registerDeclared;
+      assert.deepEqual(yield* deliveries.list, []);
+      assert.deepEqual(yield* copies.list, []);
+      assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
+    }).pipe(under(entry))
+  );
+  assert.ok(Exit.isSuccess(after), String(after));
+});
+
 test("a delivery the person allowed is handed to a declaration that grants no more, its allow kept on that copy alone, never on the account", async () => {
   provider.person = { email: "lu@example.com", id: "u-lu" };
   const { made, run } = world();

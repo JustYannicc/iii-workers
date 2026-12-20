@@ -33,7 +33,12 @@ import { canConnect } from "./connection-status.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { copyPasted, giveOnce, keptAccess } from "./declared-copies.ts";
+import {
+  copyPasted,
+  giveOnce,
+  keptAccess,
+  reconcileReviews,
+} from "./declared-copies.ts";
 import { acceptedFor, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { consented, fitsValue, mayPaste } from "./declared-gate.ts";
@@ -621,6 +626,7 @@ export const linkKeyLive = implement(linkKey, (input) =>
   findForStart(input.service).pipe(
     Effect.andThen(() => declaredLinkRefused(input.service, input.secret)),
     Effect.andThen(() => link(input, { onPage: true })),
+    Effect.tap((account) => reconcileReviews(account.service)),
     Effect.tap(() => deliverAll().pipe(Effect.ignore))
   )
 );
@@ -871,7 +877,8 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
       ),
       Effect.mapError(notKept)
     );
-    if (put !== "written" && put !== "same") {
+    // A copy kept only on the person's allow waits for the Allow page: the key is kept all the same.
+    if (put !== "written" && put !== "same" && put !== "awaits_allow") {
       return yield* copyRefused(put);
     }
     return account;

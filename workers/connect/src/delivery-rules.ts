@@ -13,6 +13,7 @@ import {
 import { configurationGet, configurationList } from "./callees.ts";
 import { readByOwner } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
+import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { acceptedFor, declaredNames } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
 import { operatorClients } from "./oauth.ts";
@@ -166,6 +167,12 @@ export const checkBasics = Effect.fn("connect.checkBasics")(
     // Only the owner may use this credential through auth::get_token. No delivery is
     // allowed, and one allowed before is taken back.
     const described = yield* services.get(service);
+    if (
+      Option.isSome(described) &&
+      (yield* usedOnlyThroughCopy(described.value))
+    ) {
+      return Option.some(copyOnlyRefusal(described.value).reason);
+    }
     if (Option.isSome(described) && readByOwner(described.value)) {
       const { auth, name } = described.value;
       return Option.some(
@@ -179,9 +186,7 @@ export const checkBasics = Effect.fn("connect.checkBasics")(
       overlap(pattern, patternOf(target.secret))
     );
     if (declared) {
-      return Option.some(
-        `${secretRef(target.secret)} is a name whoever runs the engine keeps a declared copy under.`
-      );
+      return Option.some("That name is reserved for a declared copy.");
     }
     if (!(yield* readerAllowed(service, target.worker))) {
       return Option.some(

@@ -342,6 +342,10 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
     ["sites.another-address", "sites.another-site"],
   ],
   [
+    "Said to a caller of connect::request for a service used only through the copy the person allowed; the page never sends a request.",
+    ["declared.copy-only"],
+  ],
+  [
     "Said to the workers that keep web sessions (connect::web::session).",
     ["web-session-custody.deleted", "web-session-custody.not-a-keeper"],
   ],

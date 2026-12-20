@@ -2,7 +2,8 @@
 // model providers), which nothing serves on a stock engine. Connect answers it only for an account
 // a person allowed that very worker on the Accounts page (a delivery, deliver.ts), by the engine's
 // name for the caller, exactly; everyone else, an agent's session included, gets null, as if no
-// account were there. The token goes in the answer and nowhere else: not on the wide event, not in
+// account were there. A service used only through a reviewed copy refuses every caller.
+// The token goes in the answer and nowhere else: not on the wide event, not in
 // a failure, and the engine keeps no payload of connect's (iii-effect/private).
 //
 // Where a stock worker takes its credential by reference in its settings (secret://NAME), the
@@ -13,6 +14,7 @@ import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 import { chosenDefault, services, storedAccount, suiteOf } from "./accounts.ts";
 import { authGetToken } from "./contracts.ts";
 import type { IssuedCredential, Service } from "./contracts.ts";
+import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { deliveries, deliveryStates, freshToken } from "./deliver.ts";
 import { ownerAnswered, ownerRead } from "./owner-read.ts";
 
@@ -89,11 +91,18 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
     const log = yield* EvlogLogger;
     const caller = (yield* CurrentInvocation)?.caller?.worker;
     log.set({ connect: { auth: { caller: caller ?? "unnamed", provider } } });
+    const split = provider.lastIndexOf("::");
+    const id = split === -1 ? provider : provider.slice(0, split);
+    const known = yield* services.list;
+    const named = known.find((each) => each.id === id || suiteOf(each) === id);
+    if (named !== undefined && (yield* usedOnlyThroughCopy(named))) {
+      return yield* copyOnlyRefusal(named);
+    }
     if (caller === undefined) {
       return null;
     }
     // A key or a client's token only its own worker reads, for that worker alone (owner-read.ts).
-    const owned = yield* ownerRead(caller, provider);
+    const owned = yield* ownerRead(caller, provider, known);
     if (Option.isSome(owned)) {
       log.set({
         connect: { auth: { answered: ownerAnswered(owned.value) } },
@@ -114,6 +123,10 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
     if (Option.isNone(service) || Option.isNone(record)) {
       log.set({ connect: { auth: { answered: "account gone" } } });
       return null;
+    }
+    // Used only through the copy the person allows: handed out to no caller.
+    if (yield* usedOnlyThroughCopy(service.value)) {
+      return yield* copyOnlyRefusal(service.value);
     }
     // Still what the person allowed: the same check the Accounts page shows as allowed.
     const confirmed = (yield* deliveryStates(service.value)).some(

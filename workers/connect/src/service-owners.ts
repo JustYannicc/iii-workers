@@ -233,7 +233,16 @@ const claimDeclared = Effect.fnUntraced(function* claimDeclared(
   }
   yield* owners.set(id, { service: id, worker: declared.owner });
   // Remembered as the declaration's, so the owner goes with the entry (releaseUndeclared).
-  yield* declaredOwners.set(id, { service: id, worker: declared.owner });
+  yield* declaredOwners.set(
+    id,
+    declared.handover?.onAllow === true
+      ? {
+          copy_only: suiteOf(declared.entry.description),
+          service: id,
+          worker: declared.owner,
+        }
+      : { service: id, worker: declared.owner }
+  );
   return true;
 });
 

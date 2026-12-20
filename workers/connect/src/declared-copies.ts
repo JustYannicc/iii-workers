@@ -3,7 +3,8 @@
 // with connect and exactly the declared readers able to read it, kept current (renewed ahead of
 // time, from freshToken), written only over what connect wrote there last (a fingerprint, as a
 // delivery's), and deleted when the entry, its readers or the account go. The declaration is the
-// allow: there is no question for a person.
+// allow: there is no question for a person, except for a copy declared with deliver_on_allow,
+// written only while the person's allow for that account stands.
 //
 // A secret already kept under the declared name that connect did not write is left as it is: the
 // page says a key for this is already kept on this server, and only a key the person pastes after
@@ -17,12 +18,13 @@ import type { Service } from "./contracts.ts";
 import {
   allowCovers,
   copies,
+  grantOf,
   leftOf,
   nameFor,
   sameName,
   sameReaders,
 } from "./declared-copy-records.ts";
-import type { Copy } from "./declared-copy-records.ts";
+import type { Copy, Reviewed } from "./declared-copy-records.ts";
 import { deliveriesFor, takeOverDeliveries } from "./declared-deliveries.ts";
 import {
   acceptedEntries,
@@ -42,6 +44,11 @@ import { accountOf, secretRef, TokenStore } from "./token-store.ts";
 const takeBack = Effect.fn("connect.declared.takeBack")(function* takeBack(
   copy: Copy
 ) {
+  // Revocation stands even if the store is down. Keep the fingerprint to retry deletion.
+  if (copy.reviewed !== undefined) {
+    const { reviewed: _reviewed, ...revoked } = copy;
+    yield* copies.set(copy.key, revoked);
+  }
   if (Option.isSome(yield* holdsOurs(copy))) {
     yield* (yield* TokenStore).remove(copy.secret);
   }
@@ -63,6 +70,23 @@ const withAllow = (written: Copy, before: Option.Option<Copy>): Copy => {
   return allowed === undefined ? written : { ...written, allowed };
 };
 
+const sameReview = (copy: Copy, account: string, review?: Reviewed) =>
+  (review === undefined || copy.account === account) &&
+  copy.reviewed?.account_id === review?.account_id &&
+  copy.reviewed?.identity === review?.identity &&
+  copy.reviewed?.template === review?.template;
+
+const unchanged = (
+  copy: Copy,
+  account: string,
+  handover: Handover,
+  next: string,
+  review?: Reviewed
+) =>
+  sameReaders(copy.readers, handover.readers) &&
+  copy.written === next &&
+  sameReview(copy, account, review);
+
 /**
  * Write `value` as the copy for `key`: over what connect wrote there last (its fingerprint
  * record), and over a secret someone else keeps there, the same value or not, only when `replace`
@@ -74,7 +98,8 @@ const put = Effect.fn("connect.declared.put")(function* put(
   handover: Handover,
   account: string,
   value: Redacted.Redacted,
-  replace: boolean
+  replace: boolean,
+  reviewed?: Reviewed
 ) {
   const key = deliveryKey(service.id, account, perAccountCopy(handover));
   const before = yield* copies.get(key);
@@ -98,9 +123,8 @@ const put = Effect.fn("connect.declared.put")(function* put(
   if (
     Option.isSome(before) &&
     !moved &&
-    sameReaders(before.value.readers, handover.readers) &&
     Option.isSome(ours) &&
-    before.value.written === next
+    unchanged(before.value, account, handover, next, reviewed)
   ) {
     return "same";
   }
@@ -133,7 +157,11 @@ const put = Effect.fn("connect.declared.put")(function* put(
     service: service.id,
     written: next,
   };
-  yield* keep(withAllow(written, before), before, moved && Option.isSome(old));
+  const kept =
+    reviewed === undefined
+      ? withAllow(written, before)
+      : { ...written, reviewed };
+  yield* keep(kept, before, moved && Option.isSome(old));
   yield* Effect.logInfo(`declared copy written: ${service.id}`);
   return "written";
 });
@@ -162,11 +190,23 @@ export const mayCopy = Effect.fn("connect.declared.mayCopy")(function* mayCopy(
   handover: Handover,
   record: AccountRecord
 ) {
-  if (record.begun_on_page === true) {
+  if (record.begun_on_page === true && !handover.onAllow) {
     return true;
   }
   const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
   const copy = Option.getOrUndefined(yield* copies.get(key));
+  if (handover.onAllow) {
+    return (
+      record.begun_on_page === true &&
+      copy?.reviewed !== undefined &&
+      copy.reviewed.account_id === record.account_id &&
+      copy.reviewed.identity === record.identity.id &&
+      copy.reviewed.template === handover.secret &&
+      copy.account === record.account &&
+      copy.secret === nameFor(handover, record.account) &&
+      sameReaders(copy.readers, handover.readers)
+    );
+  }
   return allowCovers(
     copy?.allowed,
     record,
@@ -174,6 +214,74 @@ export const mayCopy = Effect.fn("connect.declared.mayCopy")(function* mayCopy(
     handover.readers
   );
 });
+
+/** No review covers this account now. A previous delivery cannot stand in for a review. */
+const dropUnallowed = Effect.fn("connect.declared.dropUnallowed")(
+  function* dropUnallowed(
+    service: Service,
+    handover: Handover,
+    record: AccountRecord
+  ) {
+    const key = deliveryKey(
+      service.id,
+      record.account,
+      perAccountCopy(handover)
+    );
+    const copy = yield* copies.get(key);
+    if (Option.isSome(copy)) {
+      yield* takeBack(copy.value);
+    }
+  }
+);
+
+/**
+ * Store the review with the copy only after the write succeeds. Recheck the account after
+ * obtaining the credential, since renewal can wait while the person changes the default or
+ * signs in again. A failed write leaves no permission for a later check to retry on its own.
+ */
+export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
+  function* writeReviewed(
+    service: Service,
+    handover: Handover,
+    record: AccountRecord,
+    review: Reviewed
+  ) {
+    const token = yield* freshToken(service, record);
+    const current = (yield* accountsFor(service, handover)).find(
+      (each) => each.account === record.account
+    );
+    if (
+      current?.account_id !== review.account_id ||
+      current.identity.id !== review.identity ||
+      current.status !== "connected" ||
+      current.begun_on_page !== true ||
+      grantOf(current) !== grantOf(record)
+    ) {
+      return "changed";
+    }
+    return yield* put(service, handover, record.account, token, false, review);
+  }
+);
+
+/** Renew only a reviewed copy whose account and reader still match. */
+const updateCopy = Effect.fn("connect.declared.updateCopy")(
+  function* updateCopy(
+    service: Service,
+    handover: Handover,
+    record: AccountRecord,
+    replace: boolean
+  ) {
+    if (handover.onAllow && record.account_id !== undefined) {
+      return yield* writeReviewed(service, handover, record, {
+        account_id: record.account_id,
+        identity: record.identity.id,
+        template: handover.secret,
+      });
+    }
+    const token = yield* freshToken(service, record);
+    return yield* put(service, handover, record.account, token, replace);
+  }
+);
 
 /**
  * Ends a person's allow that no longer covers its copy (another name, another reader, another
@@ -243,6 +351,10 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
     record: AccountRecord
   ) {
     if (!(yield* mayCopy(service, handover, record))) {
+      if (handover.onAllow === true) {
+        yield* dropUnallowed(service, handover, record);
+        return;
+      }
       yield* endAllow(service, handover, record);
       yield* takeBackMisplaced(service, handover, record);
       return;
@@ -253,8 +365,7 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
       yield* takeBackMisplaced(service, handover, record);
       return;
     }
-    const token = yield* freshToken(service, record);
-    yield* put(service, handover, record.account, token, false);
+    yield* updateCopy(service, handover, record, false);
   }
 );
 
@@ -321,6 +432,21 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
         // Copies left under names it moved from: tried again at every check while the file reads.
         yield* letGo(copy);
       }
+    }
+  }
+);
+
+/** Changes to a suite take effect immediately for reviews, including a change of default. */
+export const reconcileReviews = Effect.fn("connect.declared.reconcileReviews")(
+  function* reconcileReviews(suite: string) {
+    const entries = yield* acceptedEntries();
+    if (
+      entries.some(
+        ({ entry, handover }) =>
+          handover?.onAllow === true && suiteOf(entry.description) === suite
+      )
+    ) {
+      yield* syncDeclared();
     }
   }
 );
@@ -417,19 +543,26 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
     const declared = yield* acceptedFor(service.id);
     const handover = declared?.handover;
     // Only an account the copy is for: every account of the suite, or the one it names.
-    const forIt =
-      handover !== undefined &&
-      (yield* accountsFor(service, handover)).some(
-        (each) => each.account === record.account
-      );
-    if (handover === undefined || !forIt) {
+    if (handover === undefined) {
       return "same";
     }
-    if (!(yield* mayCopy(service, handover, record))) {
-      return "not_begun_on_page";
+    // The persisted account includes the generation assigned when the sign-in was committed.
+    const current = (yield* accountsFor(service, handover)).find(
+      (each) => each.account === record.account
+    );
+    if (current === undefined) {
+      return "same";
     }
-    const token = yield* freshToken(service, record);
-    return yield* put(service, handover, record.account, token, replace);
+    if (handover.onAllow !== true) {
+      return (yield* mayCopy(service, handover, record))
+        ? yield* updateCopy(service, handover, record, replace)
+        : "not_begun_on_page";
+    }
+    if (!(yield* mayCopy(service, handover, current))) {
+      yield* dropUnallowed(service, handover, current);
+      return "awaits_allow";
+    }
+    return yield* updateCopy(service, handover, current, false);
   }
 );
 

@@ -8,7 +8,9 @@
 // one entry per id, and where a copy of its credential goes. A copy is `store_as` beside the
 // description, or the description's own `deliver`: the two say the same thing, and the
 // declaration stands in for the person's Allow a worker's proposal waits for. Either is read by
-// connect and by nobody else (readers []) or by connect and the entry's owner alone.
+// connect and by nobody else (readers []) or by connect and the entry's owner alone. A third,
+// `deliver_on_allow`, names a copy for the owner alone that waits for the person's Allow anyway
+// (declared-allows.ts): until they allow it for an account, nothing of that account is copied.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -32,6 +34,11 @@ export interface Handover {
   readonly readers: readonly string[];
   /** Whose credential it is, when the description's deliver names an account. */
   readonly account?: string;
+  /**
+   * deliver_on_allow: written only once the person allows it for that account on the Allow page,
+   * and the service is used only through that copy.
+   */
+  readonly onAllow?: true;
 }
 
 /** One entry of the file, as judged at start. */
@@ -105,10 +112,14 @@ const decodeNamed = Schema.decodeUnknownOption(Named);
 const given = (text: string | undefined): string | null =>
   text === undefined || text === "" ? null : text;
 
-/** Where an entry's copy goes: store_as, else its description's deliver. */
+/** Where an entry's copy goes: store_as, deliver_on_allow, else its description's deliver. */
 const handoverOf = (entry: DeclaredEntry): Handover | undefined => {
   if (entry.store_as !== undefined) {
     return entry.store_as;
+  }
+  const onAllow = entry.deliver_on_allow;
+  if (onAllow !== undefined) {
+    return { onAllow: true, readers: [onAllow.reader], secret: onAllow.secret };
   }
   const { deliver } = entry.description;
   if (deliver === undefined) {
@@ -123,9 +134,36 @@ const handoverOf = (entry: DeclaredEntry): Handover | undefined => {
       };
 };
 
+/** The same names a copy may never take: one connect keeps for itself, or an import's. */
+const ownName = (secret: string) =>
+  keyName(secretRef(secret)) === undefined || secret.startsWith(IMPORT_PREFIX);
+
+/** Why a deliver_on_allow entry cannot be taken: one reader, its owner, and no other copy. */
+const whyNotOnAllow = (entry: DeclaredEntry): DeclaredReason | undefined => {
+  const onAllow = entry.deliver_on_allow;
+  if (onAllow === undefined) {
+    return undefined;
+  }
+  if (entry.store_as !== undefined || entry.description.deliver !== undefined) {
+    return "on_allow_with_copy";
+  }
+  if (onAllow.reader !== entry.owner) {
+    return "on_allow_reader_not_owner";
+  }
+  // A key given once keeps no account, so there is nobody to allow it for.
+  if (entry.kind === "one_time") {
+    return "on_allow_one_time";
+  }
+  return ownName(onAllow.secret) ? "store_as_name" : undefined;
+};
+
 /** Why an entry's copy cannot be kept as declared, if it cannot. */
 const whyNotHandover = (entry: DeclaredEntry): DeclaredReason | undefined => {
   const { auth, deliver } = entry.description;
+  const onAllow = whyNotOnAllow(entry);
+  if (onAllow !== undefined) {
+    return onAllow;
+  }
   if (entry.store_as !== undefined && deliver !== undefined) {
     return "store_as_and_deliver";
   }
@@ -135,7 +173,10 @@ const whyNotHandover = (entry: DeclaredEntry): DeclaredReason | undefined => {
   // Only a sign-in that begins on connect's page in the console (an OAuth sign-in) or a key given
   // there keeps a copy: a sign-in by code, as a device, a client's own token or a session another
   // worker keeps could connect an account, and so write a copy, from somewhere else.
-  const copied = entry.store_as !== undefined || deliver !== undefined;
+  const copied =
+    entry.store_as !== undefined ||
+    deliver !== undefined ||
+    entry.deliver_on_allow !== undefined;
   if (copied && auth.type !== "oauth2" && auth.type !== "api_key") {
     return "store_as_auth";
   }
@@ -150,14 +191,7 @@ const whyNotHandover = (entry: DeclaredEntry): DeclaredReason | undefined => {
   ) {
     return "readers_not_owner";
   }
-  // The same names a delivery may never take: one connect keeps for itself, or an import's.
-  if (
-    keyName(secretRef(storeAs.secret)) === undefined ||
-    storeAs.secret.startsWith(IMPORT_PREFIX)
-  ) {
-    return "store_as_name";
-  }
-  return undefined;
+  return ownName(storeAs.secret) ? "store_as_name" : undefined;
 };
 
 /** Why a one_time entry cannot be taken: a key, with a copy, no account and so no check. */
@@ -365,7 +399,15 @@ export const declaredNames = Effect.fn("connect.declaredNames")(
 /** The owners declarations set, by service id: what connect remembers a file named. */
 export const declaredOwners = collection(
   "connect.declared-owners",
-  Schema.Struct({ service: Schema.String, worker: Schema.String })
+  Schema.Struct({
+    service: Schema.String,
+    worker: Schema.String,
+    /**
+     * The declaration kept its copy only on the person's Allow (deliver_on_allow): its accounts are
+     * used only through that copy. Remember the suite even while the file is unreadable.
+     */
+    copy_only: Schema.optionalKey(Schema.String),
+  })
 );
 
 /**
@@ -485,3 +527,13 @@ export const suiteRefused = Effect.fn("connect.suiteRefused")(
 /** Whether a copy is one per account of the suite. */
 export const perAccountCopy = (handover: Handover) =>
   handover.secret.includes(ACCOUNT);
+
+/** The accepted entry of this id, when its copy waits for the person's Allow (deliver_on_allow). */
+export const onAllowFor = Effect.fn("connect.onAllowFor")(function* onAllowFor(
+  id: string
+) {
+  const judged = yield* acceptedFor(id);
+  return judged?.handover?.onAllow === true
+    ? { ...judged, handover: judged.handover }
+    : undefined;
+});
