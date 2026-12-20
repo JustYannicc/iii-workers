@@ -1,0 +1,5 @@
+/* The page's own rules, after console-blocks' sheet; none yet: the blocks' class names lay it
+   out. A rule here sits under the console's scope for this worker, [data-iii-ui="dictionary"], and
+   takes colours, type and spacing from the console's tokens; one that should win over a block's
+   utility sits within the kit's Blocks as the kit's own do:
+   [data-iii-ui="dictionary"] [data-console-blocks] .mine. */
