@@ -17,6 +17,8 @@ const cap = {
   label: "Test",
   sha256: "ab".repeat(32),
   period: "day",
+  models: ["example"],
+  endpoints: ["/v1/responses"],
   timeZone: "UTC",
   tokens: 34,
   costUsd: 0.000048,

@@ -182,14 +182,14 @@ export const usageReader = (
     const acceptOutput = messages
       ? type === "message_delta"
       : type !== "message_start";
-    reasoning = take(usage, json, acceptOutput) ?? reasoning;
+    reasoning = Math.max(reasoning, take(usage, json, acceptOutput) ?? 0);
   };
 
   return {
     get failed() {
       return failed;
     },
-    get visibleOutput() {
+    get cancellation() {
       return output.count(usage.output, reasoning);
     },
     feed: (chunk: Uint8Array) => {

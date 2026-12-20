@@ -141,3 +141,26 @@ export const reasoningBudget = (body: RequestFields) => {
   }
   return result;
 };
+
+// CLIProxyAPI takes the last parenthesized suffix. Apply this only after
+// matching the original model ID, including the suffix, against the key.
+const suffixTokens = (suffix: string) => {
+  if (suffix === "-1") {
+    return 0;
+  }
+  return /^\+?\d+$/u.test(suffix) ? Number(suffix) : levels.get(suffix);
+};
+export const applyModelSuffix = (model: string, bound: ReasoningBound) => {
+  const open = model.lastIndexOf("(");
+  if (open === -1 || !model.endsWith(")")) {
+    return model;
+  }
+  const suffix = model.slice(open + 1, -1).toLowerCase();
+  const tokens = suffixTokens(suffix);
+  if (tokens === undefined || !Number.isSafeInteger(tokens)) {
+    bound.unreadableReasoning = true;
+  } else {
+    bound.reasoning = Math.max(bound.reasoning ?? 0, tokens);
+  }
+  return model.slice(0, open);
+};

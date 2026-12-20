@@ -3,8 +3,7 @@ import { once } from "node:events";
 import { request } from "node:http";
 import { gzipSync, gunzipSync } from "node:zlib";
 
-import { Effect } from "effect";
-import type { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { memoryState, waitFor } from "iii-effect";
 import { test } from "vitest";
 
@@ -59,7 +58,14 @@ const stream = async (
         /hello|overloaded_error|private detail/u
       );
     },
-    [{ ...identity, tokens: 5000 }],
+    [
+      {
+        ...identity,
+        models: [Schema.is(Schema.String)(body.model) ? body.model : model],
+        endpoints: [path],
+        tokens: 5000,
+      },
+    ],
     (req, res) => {
       req.resume();
       if (compressed) {
@@ -201,23 +207,33 @@ test("a compressed cancellation counts flushed UTF-8 deltas and uses request byt
   });
 });
 
-test("reported reasoning is separated from visible output before adding a budget", async () => {
-  const data =
-    'data: {"type":"response.in_progress","response":{"usage":{"input_tokens":3,"output_tokens":40,"output_tokens_details":{"reasoning_tokens":38}}}}\n\n';
-  const result = await stream("/v1/responses", data, true, {
-    max_reasoning_tokens: 50,
-  });
-  assert.partialDeepStrictEqual(result, {
-    gateway: {
-      turn: {
-        tokens: { input: 3, output: 40 },
-        estimateReason: "client_cancelled",
-        chargedInput: 3,
-        chargedOutput: 52,
+test.each([
+  [0, 40],
+  [12, 40],
+  [50, 52],
+] as const)(
+  "a Responses cancel charges the larger of 38 reported reasoning tokens and a %d token budget",
+  async (budget, expected) => {
+    const data =
+      'data: {"type":"response.in_progress","response":{"usage":{"input_tokens":3,"output_tokens":40,"output_tokens_details":{"reasoning_tokens":38}}}}\n\n';
+    const result = await stream(
+      "/v1/responses",
+      data,
+      true,
+      budget === 0 ? {} : { max_reasoning_tokens: budget }
+    );
+    assert.partialDeepStrictEqual(result, {
+      gateway: {
+        turn: {
+          tokens: { input: 3, output: 40 },
+          estimateReason: "client_cancelled",
+          chargedInput: 3,
+          chargedOutput: expected,
+        },
       },
-    },
-  });
-});
+    });
+  }
+);
 
 test("a translated Claude start with zero input cannot make a large prompt free", async () => {
   const events = `event: message_start\ndata: {"type":"message_start","message":{"id":"msg_example","type":"message","role":"assistant","model":"private-request-model","stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0},"content":[],"stop_reason":null}}\n\n${SSE[1]}`;
@@ -281,6 +297,37 @@ test.each([
     assert.partialDeepStrictEqual(result, {
       gateway: {
         turn: { estimateReason: "client_cancelled", chargedOutput: 5 + budget },
+      },
+    });
+  }
+);
+
+test.each([
+  ["", 20_000, 20_003],
+  ["(low)", 0, 1027],
+  ["(low)", 20_000, 20_003],
+  ["(32768)", 20_000, 32_771],
+  ["(bad-effort)", 4, 15],
+] as const)(
+  "a listed chat model%s cancelled with %d reported reasoning tokens charges %d",
+  async (suffix, reasoning, expected) => {
+    const usage = {
+      prompt_tokens: 11,
+      completion_tokens: 3 + reasoning,
+      completion_tokens_details: { reasoning_tokens: reasoning },
+    };
+    const data = `data: ${JSON.stringify({ choices: [{ delta: { content: "hey" } }], usage })}\n\n`;
+    const result = await stream("/v1/chat/completions", data, true, {
+      model: model + suffix,
+    });
+    assert.partialDeepStrictEqual(result, {
+      gateway: {
+        turn: {
+          estimateReason: "client_cancelled",
+          chargedInput: 11,
+          chargedOutput: expected,
+          estimatedUsd: (11 + 2 * expected) / 1e6,
+        },
       },
     });
   }

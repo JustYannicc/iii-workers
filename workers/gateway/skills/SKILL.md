@@ -31,6 +31,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 
 ## Boundaries
 
+- For `403 cap_not_allowed`, use the capped key’s listed endpoint and exact model ID, including its suffix, and omit `extra_body`. Retrying the same request cannot help.
 - For a front-door `429 cap_reached` or `503 cap_unavailable`, respect `Retry-After`. These are daily client key caps, independent of the vendor's quota. A `403 cap_websocket_unsupported` means the key is capped. Switch to HTTP streaming because the door cannot count individual WebSocket turns.
 - Use the Models page for account changes and sign-in. A `DestinationNotAllowed` failure names the instance and the field to check against the worker's `GATEWAY_INSTANCES`.
 - Limit figures are what the vendor said on the last answer an account gave. An account that has not served a request since the proxy started has none, and the worker does not send requests to find out.

@@ -166,7 +166,10 @@ const cancelledOutput = (
     return null;
   }
   const streamed = bound.streamedOutput ?? facts.tokens?.output ?? 0;
-  return streamed + Math.max(bound.reasoning ?? 0, budget);
+  return (
+    streamed +
+    Math.max(bound.reasoning ?? 0, budget, bound.reportedReasoning ?? 0)
+  );
 };
 
 const cancelled = (
@@ -216,6 +219,7 @@ export const readTurn = (
       facts.model,
       gemini.exec(facts.path)?.groups?.model,
       bound.model,
+      bound.catalogueModel,
     ];
     const catalogue = names.some((name) => name !== undefined)
       ? yield* prices

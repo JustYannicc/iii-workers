@@ -71,13 +71,25 @@ test("the capped buffer refuses oversized uploads before opening a proxy connect
 
 test("an unrelated undecodable query name leaves authentication intact, a malformed key value still fails", async () => {
   await withDoor(memoryState(), async (port, _events, reached) => {
-    const accepted = await raw(port, `/v1/messages?bad%zz=probe&key=${key}`);
+    const accepted = await raw(
+      port,
+      `/v1/messages?bad%zz=probe&key=${key}`,
+      [],
+      "POST",
+      '{"model":"example"}'
+    );
     assert.equal(accepted.status, 200);
-    const blocked = await raw(port, `/v1/messages?%zz=probe&auth_token=${key}`);
+    const blocked = await raw(
+      port,
+      `/v1/messages?%zz=probe&auth_token=${key}`,
+      [],
+      "POST",
+      '{"model":"example"}'
+    );
     assert.equal(blocked.status, 429);
     const invalid = await raw(port, "/v1/messages?bad%zz=probe&k%65y=%zz");
     assert.equal(invalid.status, 400);
-    assert.deepEqual(reached, ["GET"]);
+    assert.deepEqual(reached, ["POST"]);
   });
 });
 
@@ -109,7 +121,7 @@ test("duplicate fields in generation and reasoning settings are refused before d
       const accepted = await send(
         port,
         key,
-        '{"generationConfig":{"candidateCount":2,"nested":{"x":2,"x":1}},"generation_config":{"candidate_count":1}}'
+        '{"model":"example","generationConfig":{"candidateCount":2,"nested":{"x":2,"x":1}},"generation_config":{"candidate_count":1}}'
       );
       assert.equal(accepted.status, 200);
     },

@@ -6,6 +6,8 @@ import type { ReasoningBound } from "./cap-reasoning.ts";
 
 export interface UsageBound extends ReasoningBound {
   streamedOutput?: number;
+  reportedReasoning?: number;
+  catalogueModel?: string;
   input?: number;
   model?: string;
   candidates?: number;
