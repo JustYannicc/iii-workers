@@ -114,15 +114,24 @@ export const whyNotMedia = (
   ) {
     return say("media.one-place", named);
   }
-  return input.params === undefined ? say("media.template", named) : undefined;
+  // A template with at least one placeholder, so the span and the wide event name the template
+  // and never the item's own path.
+  return input.params === undefined || !input.path.includes("{")
+    ? say("media.template", named)
+    : undefined;
 };
 
 /**
  * The description as a request to one of its media origins is sent with: the origin in place of
- * base_url, and without the headers the description sends to its API, so the token and the
- * request's own protocol headers are all that go.
+ * base_url, and without the headers the description sends to its API, so the token, an Accept for
+ * any type and the request's own protocol headers are all that go.
  */
 export const atMediaOrigin = (service: Service, origin: string): Service => ({
   ...service,
-  api: { ...Struct.omit(service.api, ["headers"]), base_url: origin },
+  api: {
+    ...Struct.omit(service.api, ["headers"]),
+    base_url: origin,
+    // Bytes of any type, not the API's JSON.
+    headers: { accept: "*/*" },
+  },
 });

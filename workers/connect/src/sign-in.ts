@@ -13,7 +13,7 @@ import {
   namedBy,
   now,
   onOf,
-  originOf,
+  boundOf,
   pageMarkOf,
   personConflict,
   publicUrl,
@@ -589,7 +589,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               : { labels: existing.labels }),
             // Each service's token goes only to the address it was turned on for.
             on: Object.fromEntries(
-              on.map((member) => [member.id, originOf(member.api.base_url)])
+              on.map((member) => [member.id, boundOf(member)])
             ),
             renewed_at: connectedNow,
             scopes: granted,

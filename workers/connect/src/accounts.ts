@@ -468,7 +468,7 @@ export const movedSince = (
       : atSite(service, record.site, record.region);
   const moves: Move[] = [];
   const was = onOf(record)[service.id];
-  const current = originOf(at.api.base_url);
+  const current = boundOf(at);
   if (was !== undefined && was !== current) {
     moves.push({ from: was, name: service.name, to: current });
   }
@@ -524,6 +524,17 @@ export const confirmationOf = (moves: readonly Move[]): string =>
 
 /** The origin a service's tokens may be sent to. */
 export const originOf = (baseUrl: string): string => new URL(baseUrl).origin;
+
+/**
+ * What an account agrees to when it turns a service on: the API's origin and, for a service whose
+ * token also goes to media origins, those too. A media origin added later is one the account has not
+ * agreed to send its token to, so the service asks it to sign in again, as a moved base_url does.
+ */
+export const boundOf = (service: Service): string => {
+  const media = (service.api.media_origins ?? []).toSorted();
+  const origin = originOf(service.api.base_url);
+  return media.length === 0 ? origin : [origin, ...media].join(" ");
+};
 
 export const findService = Effect.fnUntraced(function* findService(id: string) {
   const found = yield* services.get(id);

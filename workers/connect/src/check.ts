@@ -11,7 +11,7 @@ import {
   modifyAccount,
   now,
   onOf,
-  originOf,
+  boundOf,
   personConflict,
   pickService,
   saveAccount,
@@ -167,7 +167,7 @@ const trialOf = (
                   isOAuth(member) &&
                   member.auth.scopes.every((scope) => scopes.includes(scope))
               )
-              .map((member) => [member.id, originOf(member.api.base_url)])
+              .map((member) => [member.id, boundOf(member)])
           ),
           scopes,
         }

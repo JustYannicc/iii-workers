@@ -2867,7 +2867,7 @@ export const request = defineFunction({
         }),
       }).annotate({
         description:
-          "For a file the API hands out at another origin, such as a Google Photos picked item's baseUrl: send the request to that origin, one the service's api.media_origins lists, at path (a template with params, such as /{+item} for the baseUrl's path with =d). Only a GET with answer base64 and nothing else to send: no body, bytes or query. The account's own token goes with it, and a redirect is the answer. Not with target, site or sign.",
+          "For a file the API hands out at another origin, such as a Google Photos picked item's baseUrl: send the request to that origin, one the service's api.media_origins lists, at path (a template with params, such as /ppa/{+item} for a Picker baseUrl's path after /ppa/, with =d). Only a GET with answer base64 and nothing else to send: no body, bytes or query. The account's own token goes with it, and a redirect is the answer. Not with target, site or sign.",
       })
     ),
     sign: Schema.optionalKey(

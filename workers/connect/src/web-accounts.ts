@@ -15,7 +15,7 @@ import {
   linkOf,
   modifyAccount,
   now,
-  originOf,
+  boundOf,
   publicUrl,
   services,
   setDefault,
@@ -161,7 +161,7 @@ export const webRecord = (
     on: {
       ...existing?.on,
       ...Object.fromEntries(
-        members.map((member) => [member.id, originOf(member.api.base_url)])
+        members.map((member) => [member.id, boundOf(member)])
       ),
     },
     scopes: existing?.scopes ?? [],
