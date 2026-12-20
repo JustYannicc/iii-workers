@@ -9,6 +9,7 @@ import type { Field } from "web-sessions/site";
 import { Browser, BrowserFailed } from "../../../web-sessions/src/browser.ts";
 // oxlint-disable-next-line import/no-relative-packages -- as above
 import type {
+  Answer,
   Cookie,
   Requested,
   Tab,
@@ -17,6 +18,7 @@ import type {
 import {
   afterSetCookies,
   cookieHeader,
+  jsonOf,
 } from "../../../web-sessions/src/http.ts";
 
 interface El {
@@ -194,6 +196,35 @@ const makeTab = (tabId: string): Tab => {
     return { text: await res.text(), url: target.href };
   };
 
+  /** One GET from the page, as web-sessions' fetch script makes it: an unfollowed redirect is opaque. */
+  const asked = async (target: string): Promise<Answer> => {
+    const at = new URL(target, url === "about:blank" ? undefined : url);
+    if (url === "about:blank" || at.origin !== new URL(url).origin) {
+      return { body: "cross-origin", status: 0 };
+    }
+    const now = Date.now() / 1000;
+    const cookie = cookieHeader(jar, at, now);
+    const res = await fetch(at, {
+      headers: cookie === "" ? {} : { cookie },
+      method: "GET",
+      redirect: "manual",
+    });
+    jar = afterSetCookies(jar, res.headers.getSetCookie(), at, now);
+    requested.push({
+      method: "GET",
+      mimeType: res.headers.get("content-type") ?? "",
+      status: res.status,
+      url: at.href,
+    });
+    if (res.status >= 300 && res.status < 400) {
+      return { body: null, opaque: true, redirected: true, status: 302 };
+    }
+    const { body, notJson } = jsonOf(await res.text());
+    return notJson
+      ? { body, notJson, status: res.status }
+      : { body, status: res.status };
+  };
+
   const load = async (verb: string, target: string, payload?: string) => {
     const out = await request(
       verb,
@@ -324,10 +355,15 @@ const makeTab = (tabId: string): Tab => {
         );
       });
     }),
-    fetch: () =>
-      Effect.fail(
-        new BrowserFailed({ reason: "the stand-in's pages call no endpoint" })
-      ),
+    // A GET as the page's own fetch makes it: same origin only, a redirect not followed.
+    fetch: (method, target) =>
+      method === "GET"
+        ? attempt("fetch", async () => await asked(target))
+        : Effect.fail(
+            new BrowserFailed({
+              reason: "the stand-in's pages call no endpoint but with a GET",
+            })
+          ),
     go: (target) => attempt("go", async () => await load("GET", target)),
     confirm: Effect.succeed(false),
     handoff: () => Effect.succeed(false),
