@@ -4,8 +4,9 @@
 // straight into the secret store and keeps only its digest; client-auth alone reads the digests.
 import { createHash, randomBytes } from "node:crypto";
 
-import { Effect, Option, Redacted } from "effect";
-import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { Effect, Option, Redacted, Schema } from "effect";
+import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import { stateGet, stateList } from "iii-effect/state";
 
 import { now } from "./accounts.ts";
 import {
@@ -24,9 +25,25 @@ import { TokenStore } from "./token-store.ts";
 /** The worker that checks bearers on the signed-in listener, and the only one answered. */
 const CHECKER = "client-auth";
 
-const clients = collection("connect.engine-clients", KeptEngineClient);
-/** The MCP door's clients: a digest shared with one of them is left out on both doors. */
-const doorClients = collection("connect.mcp-clients", KeptMcpClient);
+const ENGINE_SCOPE = "connect.engine-clients";
+const DOOR_SCOPE = "connect.mcp-clients";
+const clients = collection(ENGINE_SCOPE, KeptEngineClient);
+/** The MCP door's clients: an engine client whose digest one of them holds is left out here. */
+const doorClients = collection(DOOR_SCOPE, KeptMcpClient);
+
+/** A scope's values as stored, before any decoding, so a record that fails its schema is still seen. */
+const stored = (scope: string) =>
+  call(stateList, { scope }).pipe(
+    Effect.orDie,
+    Effect.map((values): readonly unknown[] => values)
+  );
+
+const decodeKept = Schema.decodeUnknownOption(KeptEngineClient);
+
+/** What every stored client holds, whatever else is wrong with it: the digest of its bearer. */
+const decodeDigest = Schema.decodeUnknownOption(
+  Schema.Struct({ digest: Schema.String })
+);
 
 /** Where a client's bearer is kept in the secret store. */
 export const engineBearerName = (id: string) =>
@@ -110,20 +127,28 @@ export const engineClientsListLive = implement(engineClientsList, (input) =>
       return yield* new NotOwnerOf({ worker: CHECKER });
     }
     const log = yield* EvlogLogger;
-    const kept = yield* clients.list;
-    const door = yield* doorClients.list;
-    const shared = sharedDigests([
-      ...kept.map(({ digest }) => digest),
-      ...door.map(({ digest }) => digest),
-    ]);
+    // Read as stored: a record that does not decode is counted as broken, and its digest still
+    // counts as held, so the record sharing it is left out too.
+    const engineValues = yield* stored(ENGINE_SCOPE);
+    const doorValues = yield* stored(DOOR_SCOPE);
+    const shared = sharedDigests(
+      [...engineValues, ...doorValues].flatMap((value) =>
+        Option.toArray(decodeDigest(value)).map(({ digest }) => digest)
+      )
+    );
     const scopes = input.supports_scope === true;
     const reasons: Record<string, number> = {};
-    const answered = kept.flatMap((client) => {
-      const why = leftOut(client, shared, scopes);
-      if (why !== undefined) {
-        reasons[why] = (reasons[why] ?? 0) + 1;
+    const answered = engineValues.flatMap((value) => {
+      const decoded = decodeKept(value);
+      const why = Option.isNone(decoded)
+        ? "broken"
+        : leftOut(decoded.value, shared, scopes);
+      if (why !== undefined || Option.isNone(decoded)) {
+        const reason = why ?? "broken";
+        reasons[reason] = (reasons[reason] ?? 0) + 1;
         return [];
       }
+      const client = decoded.value;
       return [
         client.scope === undefined
           ? {
@@ -191,8 +216,13 @@ export const engineClientsRevokeLive = implement(engineClientsRevoke, (input) =>
   Effect.gen(function* revokeEngineClient() {
     const log = yield* EvlogLogger;
     const store = yield* TokenStore;
-    const known = yield* clients.get(input.id);
-    if (Option.isNone(known)) {
+    // Read as stored: a record that no longer decodes is still taken back. A failed read fails the
+    // call and removes nothing.
+    const known = yield* call(stateGet, {
+      key: input.id,
+      scope: ENGINE_SCOPE,
+    }).pipe(Effect.orDie);
+    if (known === null || known === undefined) {
       return { revoked: false };
     }
     // The record first, so client-auth stops taking the bearer even if the store is slow to forget it.

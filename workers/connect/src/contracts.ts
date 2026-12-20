@@ -2177,7 +2177,10 @@ export const ClientScope = Schema.Struct({
   service: Schema.String,
 });
 
-/** Where a client's bearer is valid: iii's MCP door, the engine's signed-in listener, or both. */
+/**
+ * The doors a client record names. Only `engine` is read from this store: an engine client never
+ * becomes a client of the MCP door, whatever its record says, since the door reads its own store.
+ */
 export const ClientDoor = Schema.Literals(["mcp", "engine"]);
 
 /**
