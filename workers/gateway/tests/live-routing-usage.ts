@@ -5,103 +5,19 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { writeSync } from "node:fs";
 
-import { PgClient } from "@effect/sql-pg";
-import { Effect, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import {
-  acquire,
-  check,
   createLeaseTable,
   fenced,
   release,
 } from "iii-effect-adapters/generation";
 import type { Turn } from "ledger/contracts";
 import { record } from "ledger/ingest";
-import type { Route } from "pool-routing";
 
-import { makeRouter } from "../src/routing/router.ts";
-import type { Principal, Ticket } from "../src/routing/router.ts";
-import { openOutbox } from "../src/team/outbox.ts";
-
-const port = Number(process.env.OUTBOX_TEST_PORT);
-const password = process.env.OUTBOX_TEST_PASSWORD;
-assert.ok(
-  Number.isInteger(port) &&
-    port > 1024 &&
-    port !== 5432 &&
-    port <= 65_535 &&
-    password !== undefined &&
-    password.length > 0
-);
-const pg = PgClient.layer({
-  host: "127.0.0.1",
-  database: "postgres",
-  username: "postgres",
-  password: Redacted.make(password),
-  port,
-});
-const pool = "example";
-const principal: Principal = {
-  caller: "caller",
-  credential: "example",
-  team: "team",
-  admin: false,
-  maxConcurrent: 4,
-  expiresAt: Date.now() + 600_000,
-  entitlements: [],
-};
-const request = {
-  principal,
-  verify: Effect.succeed(principal),
-  model: "tiny",
-  provider: "lab",
-  estimate: { requests: 4 },
-};
-const observedAt = Date.now() - 500;
-const inventory = ["one", "two"].map((account): Route => ({
-  provider: request.provider,
-  model: request.model,
-  account,
-  aliases: [],
-  restriction: null,
-  connected: true,
-  healthy: true,
-  observedAt,
-  maxStreams: 4,
-  billing: "quota",
-  windows: [
-    {
-      bucket: account,
-      unit: "requests",
-      kind: "quota",
-      shared: false,
-      observedAt,
-      resetAt: observedAt + 590_000,
-      periodMs: 600_000,
-      limit: 100,
-      remaining: 100,
-    },
-  ],
-}));
-const open = (key: string) =>
-  Effect.gen(function* openWriter() {
-    const token = yield* acquire(pool, randomUUID(), 60_000);
-    const router = makeRouter({
-      pool,
-      generation: token.generation,
-      check: check(token),
-      key: Redacted.make(key),
-      inventory: Effect.succeed(inventory),
-      maxQueue: 4,
-      maxWaitMs: 5000,
-      pinMs: 60_000,
-      maxAgeMs: 120_000,
-    });
-    yield* router.initialize;
-    yield* router.recover;
-    const writer = yield* openOutbox(token);
-    return { token, router, writer };
-  });
+import type { Ticket } from "../src/routing/router.ts";
+import { observeAnswer } from "../src/team/answer.ts";
+import { open, pg, pool, principal, request } from "./routing-usage-fixture.ts";
 
 const crashCode = 73;
 const dispatch = (key: string) =>
@@ -181,12 +97,104 @@ interface Attempt {
   readonly delivery: string;
   readonly turn: Turn;
 }
+
 const assertUnknown = (turn: Turn) => {
   assert.deepEqual(
     [turn.input, turn.output, turn.cacheRead, turn.cacheWrite],
     [null, null, null, null]
   );
 };
+
+// The provider finishes after takeover. No relay or downstream client is involved.
+const streamAcrossTakeover = (
+  key: string,
+  owner: Effect.Success<ReturnType<typeof open>>
+) =>
+  Effect.scoped(
+    Effect.gen(function* loseLease() {
+      const sql = yield* SqlClient.SqlClient;
+      const attempts = sql<
+        Attempt & { estimate: number | null }
+      >`SELECT delivery,turn,estimate FROM ledger_attempts ORDER BY delivery`;
+      const before = yield* attempts;
+      const ticket = yield* owner.router.admit(request, (t) =>
+        owner.writer.begin(t, principal.team, principal.caller, 0)
+      );
+      yield* owner.router.checkDispatch(ticket, principal, request.model);
+      const stream = observeAnswer("/v1/responses", true, 0);
+      stream.feed(
+        Buffer.from(
+          'data: {"type":"response.output_text.delta","delta":"a"}\n\n'
+        ),
+        10
+      );
+      assert.equal(yield* owner.writer.flush, 0);
+
+      const successor = yield* Layer.build(pg());
+      const run = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+        Effect.provideContext(effect, successor);
+      yield* sql`UPDATE pool_leases SET expires_at=clock_timestamp() WHERE pool=${pool}`;
+      const next = yield* run(open(key));
+      assert.equal(next.token.generation, owner.token.generation + 1);
+
+      stream.feed(
+        Buffer.from(
+          'data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":3}}}\n\n'
+        ),
+        90
+      );
+      const late = stream.done(100);
+      assert.deepEqual(
+        [
+          late.failed,
+          late.firstTokenMs,
+          late.generationMs,
+          late.input,
+          late.output,
+        ],
+        [false, 10, 80, 12, 3]
+      );
+      const finish = owner.writer.finish(ticket.id, "ok", late);
+      const settle = owner.router.finish(
+        ticket,
+        { kind: "completed", actual: { requests: 1 } },
+        finish
+      );
+      assert.equal((yield* Effect.flip(settle)).reason, "unavailable");
+      assert.equal(
+        (yield* Effect.flip(sql.withTransaction(finish)))._tag,
+        "LeaseLost"
+      );
+      assert.equal((yield* Effect.flip(owner.writer.flush))._tag, "LeaseLost");
+      const replay = next.router.checkDispatch(
+        ticket,
+        principal,
+        request.model
+      );
+      assert.equal((yield* Effect.flip(run(replay))).reason, "conflict");
+      assert.equal(yield* run(next.writer.flush), 1);
+      assert.equal(yield* run(next.writer.flush), 0);
+
+      const rows = yield* attempts;
+      assert.deepEqual(
+        rows.filter((r) => r.delivery !== ticket.id),
+        before
+      );
+      const matches = rows.filter((r) => r.delivery === ticket.id);
+      assert.equal(matches.length, 1);
+      const [recovered] = matches;
+      assert.ok(recovered);
+      assert.equal(recovered.turn.status, "interrupted");
+      assert.equal(recovered.turn.final, true);
+      assertUnknown(recovered.turn);
+      assert.equal(recovered.turn.actualUsd, null);
+      assert.equal(recovered.estimate, null);
+      assert.deepEqual(yield* sql`SELECT delivery FROM gateway_outbox`, []);
+      assert.equal((yield* Effect.flip(settle)).reason, "unavailable");
+      assert.deepEqual(yield* attempts, rows);
+    })
+  );
+
 const recover = (key: string) =>
   Effect.gen(function* recoverTurns() {
     const sql = yield* SqlClient.SqlClient;
@@ -299,6 +307,7 @@ const recover = (key: string) =>
     const final = yield* next.router.snapshot;
     assert.deepEqual(final.charges, snapshot.charges);
     assert.ok(final.streams.every((s) => s.count === 0));
+    yield* streamAcrossTakeover(key, next);
   });
 
 const childKey = process.env.OUTBOX_TEST_KEY;
@@ -306,4 +315,4 @@ const test =
   process.argv[2] === "dispatch" && childKey !== undefined
     ? dispatch(childKey)
     : recover(randomUUID());
-await Effect.runPromise(test.pipe(Effect.provide(pg)));
+await Effect.runPromise(test.pipe(Effect.provide(pg())));
