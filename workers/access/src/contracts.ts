@@ -19,7 +19,6 @@ export class DailyEnrollmentError extends Schema.TaggedError<DailyEnrollmentErro
       "invalid_range",
       "range_too_long",
       "incomplete_history",
-      "too_many_teams",
       "unavailable",
     ]),
   }
@@ -36,7 +35,7 @@ export type EnrollmentWindow = typeof Window.Type;
 
 export const dailyEnrollment = defineFunction({
   id: "access::enrollment::daily",
-  description: `Ledger reads closing pool headcounts for 1 to ${maxDays} ordered, non-overlapping days of 23 to 25 hours. Supply integer epoch milliseconds, from inclusive and to exclusive.`,
+  description: `Ledger reads closing pool headcounts for 1 to ${maxDays} ordered, non-overlapping days of 23 to 25 hours. Supply Unix milliseconds on 15-minute boundaries, from inclusive and to exclusive.`,
   internal: true,
   readOnly: true,
   input: Schema.Struct({ windows: Schema.Array(Window) }),
