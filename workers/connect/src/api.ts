@@ -65,6 +65,15 @@ export interface ApiResponse {
   readonly credentialed?: boolean;
 }
 
+/** What send answers: the answer, and for connect's own identity check whether its body refused. */
+export interface SentAnswer extends ApiResponse {
+  /**
+   * The body named the token refused (api.token_refused) and the answer stands for a 401 by it.
+   * Said only on connect's own identity check, never on an answer a caller gets.
+   */
+  readonly refusedInBody?: true;
+}
+
 // Headers passed back to the caller. A link or a location may echo a key in the query, so their
 // values are blanked like an answer's.
 const PASSED =
@@ -345,24 +354,28 @@ export const whoIs = (
   const asked = identityRequest(service);
   return asked === undefined
     ? Effect.succeed(Option.none<WhoAnswer>())
-    : send(withClientId(service, clientId), token, asked).pipe(
-        Effect.map(({ body, status: sent }) => {
-          const status = statusOf(service, body, sent, "identity-check");
+    : send(
+        withClientId(service, clientId),
+        token,
+        asked,
+        undefined,
+        undefined,
+        undefined,
+        "identity-check"
+      ).pipe(
+        Effect.map(({ body, refusedInBody, status }) => {
           const found = status === 200 ? identityOf(service, body) : undefined;
           const identity =
             found === undefined
               ? undefined
               : keptIdentity(service, found, token);
-          // A refusal the body says (token_refused): its own status is not said, only that.
-          const inBody =
-            status === 401 &&
-            statusOf(service, body, 400, "identity-check") === 401;
           const answer: WhoAnswer =
             found !== undefined && identity === undefined
               ? { identity, status, withheld: true }
               : { identity, status };
+          // A refusal the body says (token_refused): its own status is not said, only that.
           return Option.some<WhoAnswer>(
-            inBody ? { ...answer, refusedInBody: true } : answer
+            refusedInBody === true ? { ...answer, refusedInBody } : answer
           );
         })
       );
@@ -1086,7 +1099,12 @@ export const send = Effect.fn("connect.send")(function* send(
   /** Whether a redirect is followed: never with secrets filled in, and never where told not to. */
   redirects: boolean = filled.length === 0,
   /** Whether the address is the description's, or one a service's answer listed. */
-  destination: Destination = "declared"
+  destination: Destination = "declared",
+  /**
+   * How the answer is judged (statusOf), on the body as it was read, JSON whatever its content
+   * type: "request" for a request a caller makes, "identity-check" for connect's own.
+   */
+  from: "request" | "identity-check" = "request"
 ) {
   const secrets = [token];
   const client = yield* HttpClient.HttpClient;
@@ -1145,7 +1163,13 @@ export const send = Effect.fn("connect.send")(function* send(
     if (read.untrusted === true) {
       return yield* untrustedAnswer(service);
     }
-    return {
+    const status = statusOf(service, read.judged, response.status, from);
+    // A refusal the body says: the body read as a 4xx would be is a 401 all the same.
+    const refusedInBody =
+      from === "identity-check" &&
+      status === 401 &&
+      statusOf(service, read.judged, 400, from) === 401;
+    const answer = {
       body:
         request.answer === "base64"
           ? (read.rewritten ?? bytes).toString("base64")
@@ -1154,8 +1178,11 @@ export const send = Effect.fn("connect.send")(function* send(
       headers: passedOn(service, response.headers, secrets, filled),
       // A refusal from a host that never saw the credential says nothing about it.
       credentialed: carried,
-      status: statusOf(service, read.judged, response.status),
-    } satisfies ApiResponse;
+      status,
+    } satisfies SentAnswer;
+    const judged: SentAnswer & { readonly credentialed: boolean } =
+      refusedInBody ? { ...answer, refusedInBody } : answer;
+    return judged;
   }).pipe(
     Effect.timeout(TIMEOUT),
     Effect.catchIf(
@@ -1207,14 +1234,6 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       : { ...service, api: { ...service.api, base_url: store } };
   // The person's inputs the body names, filled in here or refused before anything is sent.
   const filled = yield* fillInputs(service, record, request);
-  // The scheduled check's 4xx whose body says the token is refused is a 401 here.
-  const judged = <Answer extends ApiResponse>(response: Answer): Answer =>
-    from === "identity-check"
-      ? {
-          ...response,
-          status: statusOf(service, response.body, response.status, from),
-        }
-      : response;
   const answered = (response: ApiResponse) =>
     afterAnswer(service, record, request.path, response, filled.once).pipe(
       Effect.map((body) => ({ ...response, body }))
@@ -1224,15 +1243,28 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   // them no redirect is followed.
   const secrets = [...filled.secrets, ...blank];
   const following = (redirects ?? true) && secrets.length === 0;
-  const first = judged(
-    yield* send(target, token, filled.request, secrets, following)
+  // The scheduled check's 4xx whose body says the token is refused is a 401 here.
+  const first = yield* send(
+    target,
+    token,
+    filled.request,
+    secrets,
+    following,
+    undefined,
+    from
   );
   if (first.status !== 401 || !first.credentialed) {
     return yield* answered(first);
   }
   const renewed = yield* credentials.token(service, record, token);
-  const second = judged(
-    yield* send(target, renewed, filled.request, secrets, following)
+  const second = yield* send(
+    target,
+    renewed,
+    filled.request,
+    secrets,
+    following,
+    undefined,
+    from
   );
   if (second.status !== 401 || !second.credentialed) {
     return yield* answered(second);
