@@ -51,12 +51,14 @@ export type OpenTab = () => Opener;
 const AccountItem = ({
   row,
   busy,
+  canSignIn,
   onSignIn,
   onSignOut,
   onRemove,
 }: {
   row: McpAccountRow;
   busy: boolean;
+  canSignIn: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
   onRemove: () => void;
@@ -72,7 +74,7 @@ const AccountItem = ({
       <span className="flex flex-wrap gap-2">
         <Button
           aria-label={`Sign in again to ${row.label}`}
-          disabled={busy}
+          disabled={busy || !canSignIn}
           onClick={onSignIn}
           size="sm"
           variant={row.state === "sign_in_again" ? "default" : "outline"}
@@ -130,7 +132,7 @@ export const McpAccountsCard = ({
     row === undefined
       ? "Can't check these accounts right now."
       : waitingFor(row);
-  const canAdd =
+  const canSignIn =
     row !== undefined && row.mcp_client === "ready" && row.guard === "ready";
   /** Runs one click, busy meanwhile, what it did or why not said under the form. */
   const run = async (step: () => Promise<string>) => {
@@ -151,7 +153,7 @@ export const McpAccountsCard = ({
     event.preventDefault();
     const label = labelOf(service.id, typed);
     setBad(label === null);
-    if (label === null || !canAdd || busy) {
+    if (label === null || !canSignIn || busy) {
       return;
     }
     const tab = openTab();
@@ -221,6 +223,7 @@ export const McpAccountsCard = ({
             {accounts.map((account) => (
               <AccountItem
                 busy={busy || row?.mcp_client !== "ready"}
+                canSignIn={canSignIn}
                 key={account.server}
                 onRemove={() => {
                   void removeAfterAsking(account.label);
@@ -247,7 +250,7 @@ export const McpAccountsCard = ({
               aria-describedby={rule}
               aria-invalid={bad}
               autoComplete="off"
-              disabled={!canAdd || busy}
+              disabled={!canSignIn || busy}
               id={field}
               onChange={(event) => {
                 setTyped(event.currentTarget.value);
@@ -263,7 +266,7 @@ export const McpAccountsCard = ({
               <FieldDescription id={rule}>{LABEL_RULE}</FieldDescription>
             )}
           </Field>
-          <Button disabled={!canAdd || busy} type="submit">
+          <Button disabled={!canSignIn || busy} type="submit">
             Add account
           </Button>
         </form>

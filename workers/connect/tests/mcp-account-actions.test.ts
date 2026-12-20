@@ -22,6 +22,26 @@ import {
 
 const work = { label: "work", service: "cloudflare" };
 
+test("losing the guard stops a fresh sign-in but still allows sign-out and removal", async () => {
+  const { mcp, run } = mcpWorld();
+  assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));
+  mcp.calls.length = 0;
+  mcp.hooked = false;
+  assert.equal(
+    refusalOf(await run(mcpAccountsSignInLive.handler(work))).code,
+    "guard_missing"
+  );
+  mcp.hooked = true;
+  mcp.deny = [];
+  assert.equal(
+    refusalOf(await run(mcpAccountsSignInLive.handler(work))).code,
+    "guard_missing"
+  );
+  assert.ok(!mcp.calls.includes("mcp-client::login::start"));
+  assert.ok(Exit.isSuccess(await run(mcpAccountsSignOutLive.handler(work))));
+  assert.ok(Exit.isSuccess(await run(mcpAccountsRemoveLive.handler(work))));
+});
+
 test("signing out ends the session in mcp-client and says the state after; only for an account connect added", async () => {
   const { mcp, run } = mcpWorld();
   assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));

@@ -277,6 +277,16 @@ test("waiting for the guard names the deny entry, and Add is off until it is the
   assert.equal(page.button("Add account").disabled, true);
 });
 
+test.each(["missing", "unknown"] as const)(
+  "guard status %s blocks sign-in but leaves sign-out and removal available",
+  (guard) => {
+    const page = draw({ ...ROW, guard }, () => ({}));
+    assert.equal(page.button("Sign in again to work").disabled, true);
+    assert.equal(page.button("Sign out of work").disabled, false);
+    assert.equal(page.button("Remove work").disabled, false);
+  }
+);
+
 test("mcp-client not answering, or too old, is said, and Add is off", () => {
   const stopped = draw({ ...ROW, mcp_client: "cant_check" }, () => ({}));
   assert.match(

@@ -271,7 +271,7 @@ Whoever runs the engine enables this for Cloudflare as follows.
    III_MCP_CLIENT_MANAGERS='{"connect":{"cloudflare-":"https://mcp.cloudflare.com/mcp"}}'
    ```
 
-2. Include the literal `mcp::cloudflare-*::*` in agent-guard's deny list. Connect checks `agent-guard::status` before putting an entry. Add stays disabled unless the guard reports `hooked: true` and the exact deny entry is present.
+2. Include the literal `mcp::cloudflare-*::*` in agent-guard's deny list. Connect checks `agent-guard::status` before putting an entry and before signing in again. Both actions require `hooked: true` and the exact deny entry. Sign-out and removal remain available if the guard stops.
 3. Put this entry in the `services` array of the file named by Connect's `CONNECT_DESCRIPTIONS_FILE`. Restart Connect to read it.
 
 ```json

@@ -71,7 +71,7 @@ export const waitingFor = (row: McpRow): string | null => {
     return `Waiting for the guard. Check that agent-guard is active and its deny list includes ${row.guard_glob}.`;
   }
   return row.guard === "unknown"
-    ? "Waiting for the guard: agent-guard didn't answer, so accounts can't be added right now."
+    ? "Waiting for the guard. Sign-in is unavailable until agent-guard answers."
     : null;
 };
 
