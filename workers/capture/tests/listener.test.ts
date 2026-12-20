@@ -63,6 +63,20 @@ test("only the configured account can save an original, retry it and read histor
     assert.equal(changed.status, 409);
     const page = await fetch(history, { headers });
     assert.deepEqual(await page.json(), [note]);
+
+    const long = {
+      ...note,
+      id: "d8544bef-fbb5-470e-ac63-9cbbd0427e9c",
+      text: "漢字🍊".repeat(130_000),
+    };
+    const large = await fetch(`${base}/items/${long.id}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify(long),
+    });
+    assert.equal(large.status, 201);
+    const saved = await fetch(history, { headers });
+    assert.deepEqual(await saved.json(), [long, note]);
   } finally {
     server.close();
     server.closeAllConnections();

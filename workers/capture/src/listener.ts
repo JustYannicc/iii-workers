@@ -1,4 +1,5 @@
 // Tailscale Serve supplies the authenticated login. Never bind this listener to the network.
+import { constants } from "node:buffer";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -10,7 +11,7 @@ import { CaptureError } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { accept } from "./handlers.ts";
 import { audioBytes, recent } from "./store.ts";
-import { maxAudio, maxText, validId, validItem } from "./validation.ts";
+import { maxAudio, validId, validItem } from "./validation.ts";
 
 const refusal = (reason: "invalid" | "too_large") =>
   new CaptureError({ reason });
@@ -25,18 +26,20 @@ const body = (req: IncomingMessage, limit: number) =>
       if (length > limit) {
         throw refusal("too_large");
       }
-      const bytes = Buffer.alloc(length);
+      // Content-Length is a declaration, not authorization to reserve that much memory.
+      const chunks: Buffer[] = [];
       let offset = 0;
       for await (const chunk of req) {
         if (!Buffer.isBuffer(chunk) || offset + chunk.length > length) {
           throw refusal("invalid");
         }
-        offset += chunk.copy(bytes, offset);
+        chunks.push(chunk);
+        offset += chunk.length;
       }
       if (!req.complete || offset !== length) {
         throw refusal("invalid");
       }
-      return bytes;
+      return Buffer.concat(chunks, length);
     },
     catch: (error) =>
       error instanceof CaptureError ? error : refusal("invalid"),
@@ -64,7 +67,9 @@ const upload = (req: IncomingMessage, id: string) =>
       .toLowerCase();
     const header = req.headers["x-flint-item"];
     if (type === "application/json" && header === undefined) {
-      const item = yield* metadata(yield* body(req, maxText * 6 + 1024));
+      const item = yield* metadata(
+        yield* body(req, constants.MAX_STRING_LENGTH)
+      );
       if (item.id !== id || item.audio !== "") {
         return yield* refusal("invalid");
       }
