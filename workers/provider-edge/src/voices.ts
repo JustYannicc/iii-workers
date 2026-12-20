@@ -63,8 +63,12 @@ export const toRow = (voice: typeof EdgeVoice.Type): VoiceRow => {
 };
 
 /** `en` matches `en-US`; `en-US` matches only itself. Case does not matter. */
+/** `de_DE` and `DE-de` as `de-de`: how languages are compared. */
+const normal = (language: string) =>
+  language.trim().replaceAll("_", "-").toLowerCase();
+
 export const speaks = (row: VoiceRow, language: string) => {
-  const wanted = language.toLowerCase();
+  const wanted = normal(language);
   return row.languages.some((locale) => {
     const own = locale.toLowerCase();
     return own === wanted || own.startsWith(`${wanted}-`);
@@ -141,7 +145,9 @@ export const voicesLayer: Layer.Layer<Voices, never, Edge> = Layer.effect(
           )
         ),
         Effect.tapError((error) =>
-          Ref.set(failed, Option.some({ at: now, error }))
+          Effect.suspend(() =>
+            Ref.set(failed, Option.some({ at: Date.now(), error }))
+          )
         )
       );
     });
@@ -231,14 +237,14 @@ export const chooseVoice = (
     return named(requested.trim(), "request");
   }
   if (language !== undefined && language.trim() !== "") {
-    const wanted = language.trim().toLowerCase();
+    const wanted = normal(language);
     const primary = wanted.split("-")[0] ?? wanted;
     const setting =
       Object.entries(current.languageVoices).find(
-        ([key]) => key.toLowerCase() === wanted
+        ([key]) => normal(key) === wanted
       ) ??
       Object.entries(current.languageVoices).find(
-        ([key]) => key.toLowerCase() === primary
+        ([key]) => normal(key) === primary
       );
     if (setting !== undefined) {
       return named(setting[1], "setting");

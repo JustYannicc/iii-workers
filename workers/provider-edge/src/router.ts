@@ -27,6 +27,8 @@ import { languagesOf, Voices } from "./voices.ts";
 const WORKER = "provider-edge";
 const TOKEN_KEY = "registration_token";
 const ROUTER_TIMEOUT = "15 seconds";
+/** How long after a round without Edge's list the next one starts. */
+const LANGUAGES_AGAIN = "1 minute";
 
 /** A speech model as the router's catalog records it (`llm_router::types::model::Model`). */
 const SpeechModel = Schema.Struct({
@@ -208,9 +210,16 @@ export const routerLink = Layer.effectDiscard(
         ])
       )
     );
+    // Without Edge's list the round ends with no languages: it is asked again after a while,
+    // so the router learns them once Edge answers.
+    const askAgainLater = (failure: { readonly _tag: string }) =>
+      sayNoLanguages(failure).pipe(
+        Effect.andThen(Effect.sleep(LANGUAGES_AGAIN)),
+        Effect.andThen(Queue.offer(kicks, "declare"))
+      );
     const round = declareUntilAccepted.pipe(
       Effect.andThen(reconcile(false)),
-      Effect.catch(sayNoLanguages)
+      Effect.catch(askAgainLater)
     );
     yield* Queue.offer(kicks, "declare");
     yield* Queue.take(kicks).pipe(

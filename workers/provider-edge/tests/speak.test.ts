@@ -246,16 +246,26 @@ test("stops after the attempts the settings allow, saying what Edge did", async 
   assert.equal(fake.seen.length, 2);
 });
 
-test("a refused token is EdgeRefused, said plainly", async () => {
-  const { result } = await run(() => call(speak, { text: "no" }), {
+test("a refused token is signed again from Edge's Date once, even when the clocks agree", async () => {
+  const { fake, result } = await run(() => call(speak, { text: "again" }), {
     next: ["refuse"],
+    settings: { attempts: 1 },
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(fake.seen.length, 2);
+});
+
+test("a token refused twice is EdgeRefused, said plainly, and not tried a third time", async () => {
+  const { fake, result } = await run(() => call(speak, { text: "no" }), {
+    next: ["refuse", "refuse"],
   });
   assert.ok(result._tag === "Failure" && result.failure instanceof EdgeRefused);
   assert.equal(
     result.failure.message,
-    "Edge refused the connection: token rejected (HTTP 403)"
+    "Edge refused the connection: token rejected, even with the clock corrected (HTTP 403)"
   );
   assert.equal(result.failure.status, 403);
+  assert.equal(fake.seen.length, 2);
 });
 
 test("a turn that ends without audio is NoAudio, not tried again", async () => {
@@ -347,7 +357,7 @@ test("a token refused with Edge's clock an hour ahead is signed again from that 
 
 test("a token refused again after the clock is corrected is EdgeRefused, saying so", async () => {
   const { fake, result } = await run(() => call(speak, { text: "no" }), {
-    next: ["skewed", "refuse"],
+    next: ["skewed", "skewed"],
   });
   assert.ok(result._tag === "Failure" && result.failure instanceof EdgeRefused);
   assert.equal(

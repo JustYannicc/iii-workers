@@ -64,6 +64,11 @@ export const alignWords = (
   }
   // A word Edge gave no time sits where it falls: from the end of the word before it to the start
   // of the next timed word, so the times never go backwards.
+  // The next timed start after each word, from the end backwards, so the fill is linear.
+  const nextStart = Array.from<number | undefined>({ length: words.length });
+  for (let index = words.length - 2; index >= 0; index -= 1) {
+    nextStart[index] = starts[index + 1] ?? nextStart[index + 1];
+  }
   const timings: WordTiming[] = [];
   let previousEnd = 0;
   for (const [index, word] of words.entries()) {
@@ -79,8 +84,7 @@ export const alignWords = (
       previousEnd = Math.max(end, from);
       continue;
     }
-    const next = starts.slice(index + 1).find((value) => value !== undefined);
-    const to = Math.max(next ?? previousEnd, previousEnd);
+    const to = Math.max(nextStart[index] ?? previousEnd, previousEnd);
     timings.push({ end: round(to), start: round(previousEnd), text: word });
     previousEnd = to;
   }
