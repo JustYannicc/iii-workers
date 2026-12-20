@@ -1,0 +1,253 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect, Layer, Option, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { testLayer } from "iii-effect";
+import { privateSql } from "iii-effect-adapters/private-sql";
+import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
+import type { databaseInMemory } from "iii-effect-adapters/testing/database";
+import type { Route } from "pool-routing";
+
+import { routerWithStore, RoutingError } from "../src/routing/router.ts";
+import { authorization } from "../src/team/dispatch.ts";
+import type { Refusal } from "../src/team/transport.ts";
+import { meter } from "./routing-meter.ts";
+import { replayStore } from "./routing-shadow.ts";
+
+const now = 100_000;
+export const route: Route = {
+  account: "one",
+  provider: "lab",
+  model: "version",
+  aliases: [],
+  billing: "quota",
+  connected: true,
+  healthy: true,
+  maxStreams: 1,
+  restriction: null,
+  observedAt: now,
+  windows: [
+    {
+      bucket: "requests",
+      unit: "requests",
+      kind: "quota",
+      shared: false,
+      limit: 10,
+      remaining: 10,
+      observedAt: now,
+      resetAt: now + 60_000,
+      periodMs: 60_000,
+    },
+  ],
+};
+
+export interface Refused {
+  readonly kind: "denial" | "throttle" | "same" | "paid";
+  readonly database: ReturnType<typeof databaseInMemory>;
+}
+
+const run = async <A, E>(
+  task: Effect.Effect<A, E, SqlClient.SqlClient>,
+  signal: AbortSignal,
+  environment: Layer.Layer<SqlClient.SqlClient>
+) =>
+  await Effect.runPromise(
+    TestClock.setTime(now).pipe(
+      Effect.andThen(task),
+      Effect.provide(environment)
+    ),
+    { signal }
+  );
+
+export type Stop =
+  | "authorize"
+  | "admission"
+  | "readiness"
+  | "relay readiness"
+  | "transaction"
+  | "denied"
+  | "relay"
+  | "inventory"
+  | "catalog";
+
+export const fixture = (
+  stop?: Stop,
+  refused?: Refused,
+  controls?: {
+    fresh: (calls: readonly (string | Refusal)[]) => boolean;
+    response?: () => Response;
+  }
+) => {
+  let stopped = false;
+  const calls: (string | Refusal)[] = [];
+  const record = async (step: string | Refusal) => {
+    calls.push(step);
+    if (step !== stop) {
+      return;
+    }
+    const pending = Promise.withResolvers<undefined>();
+    queueMicrotask(() => {
+      stopped = true;
+      calls.push("stop");
+      pending.resolve(undefined);
+    });
+    await pending.promise;
+  };
+
+  const recordStep = (name: string) =>
+    Effect.promise(async (): Promise<undefined> => {
+      await record(name);
+    });
+  const environment = Layer.merge(
+    TestClock.layer(),
+    refused
+      ? Layer.merge(sqlLayer(), refused.database.layer)
+      : sqlLayer({ dialect: "postgres" })
+  ).pipe(
+    Layer.provide(
+      testLayer({
+        // The transaction is open, but the caller is still waiting for its id.
+        intercept: ({ functionId }, proceed) =>
+          functionId === "database::beginTransaction"
+            ? proceed.pipe(Effect.tap(() => recordStep("transaction")))
+            : proceed,
+      })
+    )
+  );
+  let admitted = false;
+  const candidate =
+    refused?.kind === "paid" ? meter(route, route.account, now) : route;
+  const options = {
+    pool: "test",
+    grantExclusions: Effect.succeed(
+      refused?.kind === "denial" ? [candidate] : []
+    ),
+    generation: 1,
+    check: Effect.void,
+    key: Redacted.make(randomUUID()),
+    maxQueue: 1,
+    maxWaitMs: 5000,
+    pinMs: 300_000,
+    maxAgeMs: 60_000,
+    inventory: Effect.promise(async () => {
+      await record(admitted ? "inventory" : "initial inventory");
+      return [candidate];
+    }),
+  };
+  const router = routerWithStore(options, replayStore(options));
+  const checks = [
+    "authorize",
+    "admission",
+    refused?.kind === "denial" ? "denial verification" : "relay",
+    "readmission",
+  ];
+  const authorize = authorization({
+    fresh: () => controls?.fresh(calls) ?? true,
+    access: {
+      verify: async () => {
+        await record(checks.shift() ?? "extra verification");
+        return {
+          caller: "one",
+          credential: "credential",
+          team: "team",
+          maxConcurrent: 1,
+          admin: false,
+          expiresAt: now + 60_000,
+          entitlements: [],
+        };
+      },
+    },
+    restored: Effect.promise(async () => {
+      await record(admitted ? "relay readiness" : "readiness");
+      return true;
+    }),
+    check: recordStep("lease"),
+    router: {
+      ...router,
+      retry: (ticket, rejection, input, onDispatch, onFinish, onSettled) => {
+        if (controls) {
+          calls.push("retry");
+        }
+        if (refused?.kind !== "same") {
+          return router.retry(
+            ticket,
+            rejection,
+            input,
+            onDispatch,
+            onFinish,
+            onSettled
+          );
+        }
+        // Simulate a selector returning the previous account despite its cooldown.
+        return Effect.gen(function* sameAccount() {
+          yield* router.finish(ticket, rejection, onFinish);
+          if (onSettled) {
+            yield* onSettled;
+          }
+          const next = { ...ticket, id: randomUUID(), attempt: 2 as const };
+          yield* onDispatch(next, input.principal).pipe(
+            Effect.mapError(
+              () =>
+                new RoutingError({ reason: "capacity", retryAfterSeconds: 1 })
+            )
+          );
+          return next;
+        });
+      },
+      checkDispatch: (...args) => {
+        calls.push("checkDispatch");
+        return router.checkDispatch(...args);
+      },
+      finish: (ticket, outcome, onFinish) => {
+        calls.push(outcome.kind);
+        return router.finish(ticket, outcome, onFinish);
+      },
+    },
+    outbox: {
+      begin: () =>
+        Effect.sync((): undefined => {
+          admitted = true;
+          calls.push("begin");
+        }),
+      finish: (_id, status, _usage, stage) =>
+        Effect.gen(function* finish() {
+          const entry = stage ?? status;
+          if (refused) {
+            const sql = Option.getOrThrow(
+              yield* Effect.serviceOption(SqlClient.SqlClient)
+            );
+            yield* sql`INSERT INTO deliveries (entry) VALUES (${entry})`.pipe(
+              privateSql
+            );
+          }
+          return yield* recordStep(entry);
+        }),
+    },
+    proxy: {
+      dispatch: async () => {
+        await record("proxy");
+        if (controls?.response) {
+          return controls.response();
+        }
+        if (refused?.kind === "throttle" || refused?.kind === "same") {
+          return new Response(null, {
+            status: 429,
+            headers: { "retry-after": "7" },
+          });
+        }
+        return Response.json({ usage: { input_tokens: 1, output_tokens: 2 } });
+      },
+    },
+    readCatalog: async (principal, signal) => {
+      await record("catalog");
+      return await run(router.discover(principal), signal, environment);
+    },
+    reserve: { tokens: 10, micros: 10, basisPoints: 10 },
+    fault: (phase) =>
+      stopped ? recordStep(phase) : Effect.die(new Error(phase)),
+    stopped: () => stopped,
+    run: async (task, signal) => await run(task, signal, environment),
+  });
+  return { authorize, calls, record };
+};

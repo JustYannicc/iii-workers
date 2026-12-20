@@ -100,11 +100,16 @@ const reject = (res: ServerResponse, failure: Refusal) => {
   res.end(refusalBody(failure));
 };
 
+// An expired owner cannot validate a key. A replacement key would not help.
+export class StaleOwnerError extends Error {
+  override readonly name = "StaleOwnerError";
+}
+
 const authenticate = async (
   options: DoorOptions,
   req: IncomingMessage,
   signal: AbortSignal
-): Promise<Authorized | undefined> => {
+): Promise<Authorized | StaleOwnerError | undefined> => {
   const key = inferenceKey(req);
   if (key === undefined) {
     return undefined;
@@ -114,8 +119,8 @@ const authenticate = async (
       key,
       AbortSignal.any([signal, AbortSignal.timeout(5000)])
     );
-  } catch {
-    return undefined;
+  } catch (error) {
+    return error instanceof StaleOwnerError ? error : undefined;
   }
 };
 
@@ -182,6 +187,10 @@ const inference = async (
     clearTimeout(lifetime);
   });
   const auth = await authenticate(options, req, signal);
+  if (auth instanceof StaleOwnerError) {
+    reject(res, unavailable);
+    return;
+  }
   if (!auth || signal.aborted) {
     reject(res, unauthorized);
     return;
@@ -211,8 +220,8 @@ const inference = async (
   try {
     await auth.recheck(signal);
     signal.throwIfAborted();
-  } catch {
-    reject(res, unauthorized);
+  } catch (error) {
+    reject(res, error instanceof StaleOwnerError ? unavailable : unauthorized);
     return;
   }
   const failure = await auth.dispatch(request, httpOutput(res, signal));
@@ -407,6 +416,10 @@ const upgrade = async (
   }
   const auth = await authenticate(options, req, stop.signal);
   if (socket.destroyed || stop.signal.aborted) {
+    return;
+  }
+  if (auth instanceof StaleOwnerError) {
+    refuseSocket(socket, "503 Service Unavailable", refusalBody(unavailable));
     return;
   }
   if (!auth) {
