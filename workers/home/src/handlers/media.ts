@@ -80,7 +80,7 @@ export const playerOf = (state: State): Player => {
   };
 };
 
-const readPlayers = (only?: readonly string[]) =>
+export const readPlayers = (only?: readonly string[]) =>
   (only === undefined
     ? everyState.pipe(Effect.map(({ states }) => states))
     : statesById(only)
@@ -90,7 +90,7 @@ const readPlayers = (only?: readonly string[]) =>
     )
   );
 
-const requirePlayers = (entities: readonly string[]) =>
+export const requirePlayers = (entities: readonly string[]) =>
   Effect.gen(function* require() {
     const found = yield* readPlayers(entities);
     for (const entity of entities) {

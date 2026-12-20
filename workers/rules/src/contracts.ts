@@ -6,7 +6,12 @@ import { Schema } from "effect";
 import { Answer, defineFunction, RulesNotReady } from "iii-effect";
 
 import { RuleAnswerKind, RuleMode } from "./rule.ts";
-import { heldAccountWrites, neverRun, readsGoAhead } from "./rules/index.ts";
+import {
+  heldAccountWrites,
+  neverRun,
+  playsFromOwnStorage,
+  readsGoAhead,
+} from "./rules/index.ts";
 
 export { decide } from "iii-effect";
 
@@ -14,6 +19,7 @@ export { decide } from "iii-effect";
 export const neverRunRule = neverRun.contract;
 export const heldAccountWritesRule = heldAccountWrites.contract;
 export const readsGoAheadRule = readsGoAhead.contract;
+export const playsFromOwnStorageRule = playsFromOwnStorage.contract;
 
 /**
  * The policy approval-gate asks for an agent's call none of its inline rules match (its `policy`

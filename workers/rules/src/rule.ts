@@ -93,9 +93,10 @@ export const RuleMode = Schema.Literals(["on", "watch", "off"]);
 /** The parameters every rule has: which functions it looks at, and whether its answer counts. */
 const baseParams = (functions: readonly string[], described: string) => ({
   functions: Schema.Array(Schema.String)
-    .annotate({ description: described })
+    .annotate({ description: described, title: "Functions it checks" })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([...functions]))),
   mode: RuleMode.annotate({
+    title: "Mode",
     description:
       "on: the rule decides. watch: nothing is stopped; the log records what the rule would have done. off: the rule is not asked.",
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("on" as const))),
@@ -108,6 +109,8 @@ export interface Example<P> {
   readonly call: {
     readonly function: string;
     readonly kind: CallerKind;
+    /** The call's input, for a rule that reads it; `{}` when absent. */
+    readonly input?: Schema.Json;
   } & GuardFacts;
   /** Parameters the example sets; the rest keep their defaults. */
   readonly settings?: Partial<P>;
@@ -126,6 +129,8 @@ export interface BaseParams {
  */
 export const defineRule = <const F extends Schema.Struct.Fields>(rule: {
   readonly id: string;
+  /** The rule's label in the settings form; its sentence is the description. */
+  readonly title: string;
   readonly sentence: string;
   readonly functions: readonly string[];
   /** What its `functions` setting means for this rule, in words the settings form shows. */
@@ -146,6 +151,7 @@ export const defineRule = <const F extends Schema.Struct.Fields>(rule: {
     ...rule.params,
   }).annotate({
     description: rule.sentence,
+    title: rule.title,
   });
   return {
     contract: defineFunction({

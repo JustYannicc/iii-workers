@@ -24,6 +24,7 @@ import type { CallerKind } from "../src/rule.ts";
 import {
   heldAccountWrites,
   neverRun,
+  playsFromOwnStorage,
   readsGoAhead,
 } from "../src/rules/index.ts";
 import { DEFAULT_CALLER_KINDS, settings } from "../src/settings.ts";
@@ -53,6 +54,10 @@ const withSettings = (
       ...DEFAULTS.rules["never-run"],
       ...changes.rules?.["never-run"],
     },
+    "plays-from-own-storage": {
+      ...DEFAULTS.rules["plays-from-own-storage"],
+      ...changes.rules?.["plays-from-own-storage"],
+    },
     "reads-go-ahead": {
       ...DEFAULTS.rules["reads-go-ahead"],
       ...changes.rules?.["reads-go-ahead"],
@@ -64,6 +69,8 @@ test("nothing personal has a default: both rules start with empty lists", () => 
   assert.deepEqual(DEFAULTS.rules["never-run"].functions, []);
   assert.deepEqual(DEFAULTS.rules["held-account-writes"].heldAccounts, []);
   assert.deepEqual(DEFAULTS.rules["held-account-writes"].openAccounts, []);
+  assert.deepEqual(DEFAULTS.rules["plays-from-own-storage"].players, []);
+  assert.deepEqual(DEFAULTS.rules["plays-from-own-storage"].buckets, []);
   assert.equal(DEFAULTS.mode, "on");
   assert.deepEqual(DEFAULTS.runWhenRulesAway, []);
 });
@@ -76,6 +83,10 @@ const examples = [
     id: heldAccountWrites.id,
   })),
   ...readsGoAhead.examples.map((example) => ({ example, id: readsGoAhead.id })),
+  ...playsFromOwnStorage.examples.map((example) => ({
+    example,
+    id: playsFromOwnStorage.id,
+  })),
 ];
 for (const { example, id } of examples) {
   test(`${id}: ${example.says}`, () => {
@@ -94,7 +105,7 @@ for (const { example, id } of examples) {
             : { account: example.call.account }),
         },
         function: example.call.function,
-        input: {},
+        input: example.call.input ?? {},
       },
       all
     );
@@ -103,7 +114,12 @@ for (const { example, id } of examples) {
 }
 
 test("every rule has a sentence and at least one example of each answer it can give", () => {
-  for (const rule of [neverRun, heldAccountWrites, readsGoAhead]) {
+  for (const rule of [
+    neverRun,
+    heldAccountWrites,
+    readsGoAhead,
+    playsFromOwnStorage,
+  ]) {
     assert.ok(rule.sentence.endsWith("."));
     assert.ok(rule.examples.length >= 2);
   }
@@ -328,6 +344,11 @@ test("rules::list gives each rule's sentence and whether it is on", async () => 
         sentence: heldAccountWrites.sentence,
       },
       { id: "reads-go-ahead", mode: "on", sentence: readsGoAhead.sentence },
+      {
+        id: "plays-from-own-storage",
+        mode: "on",
+        sentence: playsFromOwnStorage.sentence,
+      },
     ]
   );
   assert.equal(listed.whenNoRuleApplies.agent, "hold");
@@ -512,4 +533,87 @@ test("rules::check in watch or off asks the person, as the gate does with no pol
     assert.ok(purge._tag === "Success");
     assert.equal(purge.success.decision, "needs_approval", mode);
   }
+});
+
+// plays-from-own-storage: home plays a stored file only on this rule's continue, so the decision
+// must name the rule exactly when the rule let it through, and never otherwise.
+const PLAY = "home::media::play-from-storage";
+const playing = withSettings({
+  rules: {
+    "plays-from-own-storage": {
+      buckets: ["briefings"],
+      players: ["ha:media_player.kitchen"],
+    },
+  },
+});
+const playQuestion = (
+  caller: typeof decide.input.Type.caller,
+  bucket = "briefings"
+): typeof decide.input.Type => ({
+  caller,
+  facts: { effect: "write" },
+  function: PLAY,
+  input: {
+    bucket,
+    key: "secret-stored-key-zq",
+    players: ["ha:media_player.kitchen"],
+  },
+});
+
+test("plays-from-own-storage: a timer's listed call continues, naming the rule; the key is on no event", async () => {
+  const { decided, events } = await ask(
+    playQuestion({ worker: "cron" }),
+    playing
+  );
+  assert.equal(decided.decision, "continue");
+  assert.equal(decided.rule, "plays-from-own-storage");
+  for (const event of events) {
+    assert.equal(JSON.stringify(event).includes("secret-stored-key-zq"), false);
+  }
+});
+
+test("plays-from-own-storage: the agent harness's listed call keeps the rule's continue; an unlisted one stays refused", async () => {
+  const harness = { function: "harness::function::call", worker: "harness" };
+  const listed = await ask(playQuestion(harness), playing);
+  assert.equal(listed.decided.decision, "continue");
+  assert.equal(listed.decided.rule, "plays-from-own-storage");
+  // A deny, not a hold: decidedByGate lifts a hold, never a deny.
+  const other = await ask(playQuestion(harness, "documents"), playing);
+  assert.equal(other.decided.decision, "deny");
+  assert.equal(other.decided.rule, "plays-from-own-storage");
+  assert.equal(other.decided.reason.includes("secret-stored-key-zq"), false);
+});
+
+test("plays-from-own-storage in the rules' watch: a deny becomes a continue that names no rule", async () => {
+  const { decided } = await ask(playQuestion({ worker: "cron" }, "documents"), {
+    ...playing,
+    mode: "watch",
+  });
+  assert.equal(decided.decision, "continue");
+  assert.equal(decided.rule, undefined);
+  assert.match(decided.reason, /by the rule plays-from-own-storage/u);
+});
+
+test("plays-from-own-storage answers for its one function only, whatever its functions setting says", () => {
+  const rule = RULES.find((each) => each.id === "plays-from-own-storage");
+  assert.ok(rule);
+  const widened = withSettings({
+    rules: {
+      "plays-from-own-storage": {
+        buckets: ["briefings"],
+        functions: ["*"],
+        players: ["ha:media_player.kitchen"],
+      },
+    },
+  });
+  const answer = rule.answer(
+    {
+      caller: { kind: "agent", worker: "example" },
+      facts: { effect: "write" },
+      function: "home::media::play",
+      input: { bucket: "briefings", players: ["ha:media_player.kitchen"] },
+    },
+    widened
+  );
+  assert.equal(answer.answer, "skip");
 });

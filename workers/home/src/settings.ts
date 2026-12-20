@@ -138,6 +138,7 @@ export const settings = defineSettings({
       fields: ["attributeChanges", "ignore", "appliances"],
     },
     { title: "History and images", fields: ["historyHours", "pictures"] },
+    { title: "Media", fields: ["media"] },
     { title: "Limits and timeouts", fields: ["readLimit", "timeoutSeconds"] },
     { title: "Privacy", fields: ["withheld"] },
   ],
@@ -209,6 +210,21 @@ export const settings = defineSettings({
           "Choose how large a picture may be and how long it stays available.",
       }),
       { maxBytes: 10 * 1024 * 1024, minutes: 10 }
+    ),
+    media: withDefault(
+      Schema.Struct({
+        storedLinkMinutes: Schema.Int.check(
+          Schema.isBetween({ maximum: 1440, minimum: 5 })
+        ).annotate({
+          title: "Stored file link lifetime (minutes)",
+          description:
+            "How long the signed link to a stored file works once it is played. A player may fetch parts of the file for as long as it plays, so keep it longer than the longest file.",
+        }),
+      }).annotate({
+        title: "Media",
+        description: "How stored files are played on media players.",
+      }),
+      { storedLinkMinutes: 180 }
     ),
     historyHours: withDefault(
       Schema.Int.check(

@@ -7,7 +7,12 @@ import { Answer, defineSettings, RulesNotReady } from "iii-effect";
 
 import { CallerKindSchema, HARNESS, RuleMode, WHO } from "./rule.ts";
 import type { CallerKind } from "./rule.ts";
-import { heldAccountWrites, neverRun, readsGoAhead } from "./rules/index.ts";
+import {
+  heldAccountWrites,
+  neverRun,
+  playsFromOwnStorage,
+  readsGoAhead,
+} from "./rules/index.ts";
 
 const Fallback = (kind: CallerKind, answer: typeof Answer.Type, note = "") =>
   Answer.annotate({
@@ -62,6 +67,9 @@ const Settings = Schema.Struct({
       Schema.withDecodingDefaultKey(Effect.succeed({}))
     ),
     "never-run": neverRun.params.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed({}))
+    ),
+    "plays-from-own-storage": playsFromOwnStorage.params.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed({}))
     ),
     "reads-go-ahead": readsGoAhead.params.pipe(

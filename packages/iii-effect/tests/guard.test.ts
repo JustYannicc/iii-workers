@@ -15,6 +15,7 @@ import {
   EvlogLogger,
   functionMatches,
   guard,
+  GuardVerdict,
   implement,
   serve,
   testLayer,
@@ -541,4 +542,97 @@ test("a contract that states no facts is read from readOnly; one that says neith
       { facts: { effect: "write" }, id: "test::change" },
     ]
   );
+});
+
+/** A function whose handler answers the verdict it sees. */
+const verdictOf = defineFunction({
+  description: "Answers the guard's verdict its handler sees.",
+  id: "test::verdict",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    decision: Schema.NullOr(Schema.String),
+    rule: Schema.NullOr(Schema.String),
+  }),
+  readOnly: true,
+});
+const verdictLive = implement(verdictOf, () =>
+  Effect.gen(function* readVerdict() {
+    const verdict = yield* GuardVerdict;
+    return {
+      decision: verdict?.decision ?? null,
+      rule: verdict?.rule ?? null,
+    };
+  })
+);
+
+test("the handler sees the guard's verdict: the rule that decided, none for a default, undefined without a guard", async () => {
+  const byRule = await run(
+    call(verdictOf, {}),
+    serve(verdictLive, rulesAnswering(CONTINUE, []))
+  );
+  assert.ok(byRule.result._tag === "Success");
+  assert.deepEqual(byRule.result.success, {
+    decision: "continue",
+    rule: "open-reads",
+  });
+
+  const byDefault = await run(
+    call(verdictOf, {}),
+    serve(
+      verdictLive,
+      rulesAnswering(
+        { decision: "continue", evaluated: [], reason: "a default" },
+        []
+      )
+    )
+  );
+  assert.ok(byDefault.result._tag === "Success");
+  assert.deepEqual(byDefault.result.success, {
+    decision: "continue",
+    rule: null,
+  });
+
+  const away = await run(
+    call(verdictOf, {}),
+    serve(verdictLive, settingsSaying({ runWhenRulesAway: ["test::*"] }))
+  );
+  assert.ok(away.result._tag === "Success");
+  assert.deepEqual(away.result.success, { decision: "continue", rule: null });
+
+  const unguarded = await run(
+    call(verdictOf, {}),
+    serve(verdictLive, rulesAnswering(CONTINUE, [])),
+    false
+  );
+  assert.ok(unguarded.result._tag === "Success");
+  assert.deepEqual(unguarded.result.success, { decision: null, rule: null });
+});
+
+test("a verdict does not reach a function its handler calls: the callee sees its own", async () => {
+  const relayVerdict = defineFunction({
+    description: "Calls test::verdict and answers what it saw.",
+    error: CallFailed,
+    guard: { unguarded: "Only passes the call on." },
+    id: "test::relay-verdict",
+    input: Schema.Struct({}),
+    output: verdictOf.output,
+  });
+  const { result } = await run(
+    call(relayVerdict, {}),
+    serve(
+      verdictLive,
+      implement(relayVerdict, () =>
+        Effect.provideService(call(verdictOf, {}), GuardVerdict, {
+          decision: "continue",
+          rule: "forged",
+        })
+      ),
+      rulesAnswering(
+        { decision: "continue", evaluated: [], reason: "a default" },
+        []
+      )
+    )
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { decision: "continue", rule: null });
 });

@@ -28,6 +28,7 @@ import {
   searchLive,
 } from "./handlers/media.ts";
 import { picturesSweep } from "./handlers/pictures-sweep.ts";
+import { playFromStorageLive } from "./handlers/play-from-storage.ts";
 import {
   getDeviceLive,
   getStateLive,
@@ -81,6 +82,7 @@ export const functions = Layer.mergeAll(
     enableAutomationLive,
     playersLive,
     playLive,
+    playFromStorageLive,
     controlLive,
     searchLive,
     browseLive,

@@ -11,6 +11,8 @@ import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import {
   CallFailed,
+  decide,
+  guard,
   implement,
   memoryState,
   serve,
@@ -103,6 +105,13 @@ export interface HomeOptions {
   readonly picturesBucket?: string;
   /** The machine's HOME_BACKENDS: the providers' backends unless given. */
   readonly backends?: readonly string[];
+  /**
+   * The guard on, with this stand-in for the rules answering `rules::decide`. Absent: no guard,
+   * as before, and handlers see no verdict.
+   */
+  readonly rules?: (
+    asked: typeof decide.input.Type
+  ) => typeof decide.output.Type;
 }
 
 /**
@@ -120,6 +129,7 @@ export const withHomeOver = <R>(
     picturesBucket = HOME_PICTURES_BUCKET_DEFAULT,
     workerName = manifest.name,
     backends,
+    rules,
   }: HomeOptions = {}
 ) => {
   let failing = failRaises;
@@ -166,6 +176,9 @@ export const withHomeOver = <R>(
     implement(deleteObject, ({ bucket, key }) =>
       Effect.sync(() => ({ deleted: objectStore.remove(bucket, key) }))
     ),
+    ...(rules === undefined
+      ? []
+      : [implement(decide, (asked) => Effect.sync(() => rules(asked)))]),
     ...providers
   );
   const options: Types.Mutable<NonNullable<Parameters<typeof testLayer>[0]>> = {
@@ -197,6 +210,7 @@ export const withHomeOver = <R>(
   setWhenPresent(options, "caller", caller);
   const worker = functions.pipe(
     Layer.provide(current),
+    Layer.provide(rules === undefined ? Layer.empty : guard()),
     Layer.provide(
       Layer.succeed(HomeMachine, {
         backends:

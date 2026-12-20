@@ -69,6 +69,7 @@ Each rule is one file in `src/rules/`: a sentence, the functions it looks at, it
 | `never-run` | Nobody may run the functions on this list, whoever asks. | `functions`: the list. Empty by default. |
 | `held-account-writes` | Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead. | `heldAccounts`, `openAccounts`: account names exactly as the app names them, empty by default. `functions`: which functions it checks, `mail::*` by default. |
 | `reads-go-ahead` | Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it. Only reads means the function marks itself read-only. | `functions`: which functions it lets through when they only read, every one (`*`) by default. |
+| `plays-from-own-storage` | A file from one of these storage buckets may be played on these media players without a person, whoever asks; any other bucket or player is refused. | `buckets`: storage bucket names, `players`: home's player ids (`ha:media_player.kitchen`), exact, both empty by default. `functions`: `home::media::play-from-storage`, the only function it answers for. |
 
 With `reads-go-ahead` on, every read goes ahead, a held account's included: holding an account stops its writes, not its reads. `openAccounts` matters only for functions `reads-go-ahead` does not cover, or with it off.
 
@@ -83,6 +84,8 @@ How the answers combine:
 3. When every rule skipped or none looks at the function, the default for that kind of caller decides (`whenNoRuleApplies`). For the gate, the caller is always an agent.
 4. A rule in `watch` mode is asked and its answer recorded (`evaluated: ["never-run:deny (watch only)"]`), but it changes nothing. A new rule whose defaults would act on something should start there.
 5. A rule that fails to answer counts as a deny, so the call does not run on a guess; the reason says it failed and to try again, and does not quote its sentence.
+
+`plays-from-own-storage` is the only way `home::media::play-from-storage` runs: home plays a stored file only when the guard's decision is this rule's `continue`, so the rule off, its lists empty, the rules away or a continue by any default or other rule all refuse the call. Its refusal is a `deny`, never a `hold`, so a call the agent harness makes (whose holds `decidedByGate` lifts) cannot pass it either; the reason names the bucket or the players that did not match, never the object's key. For that reason a continue keeps its rule under `decidedByGate`, and in `mode: watch` a rewritten refusal names its rule in the reason only, never as the rule that decided.
 
 A rule protects something without asking who calls: every write to a held account stops, whether an agent or a timer makes it. Who is asking matters only to the defaults, and the defaults are not a protection: a program picks its own name when it connects, and a call that passes through another worker counts as that worker.
 
@@ -100,7 +103,7 @@ A rule protects something without asking who calls: every write to a held accoun
 | `rules::check` | `{ function_id, namespace?, session_id, args }`, as approval-gate sends it, arguments redacted | `{ decision: allow \| deny \| needs_approval, reason?, rule_id? }` |
 | `rules::decide` | `{ function, input, caller: { worker?, function?, observer? }, facts: { effect?, account? }, metadata? }` | `{ decision, reason, rule?, sentence?, evaluated }` |
 | `rules::list` | `{}` | `{ mode, rules: [{ id, sentence, examples, function, functions, mode }], whenNoRuleApplies, runWhenRulesAway }` |
-| `rules::never-run`, `rules::held-account-writes`, `rules::reads-go-ahead` | the call as the rules saw it, with its caller's kind | `{ answer, reason }` |
+| `rules::never-run`, `rules::held-account-writes`, `rules::reads-go-ahead`, `rules::plays-from-own-storage` | the call as the rules saw it, with its caller's kind | `{ answer, reason }` |
 
 `rules::decide` is iii-effect's `decide` contract; the guard is its caller. `rules::check` answers `needs_approval` while the rules are in `watch` or `off`, so the gate asks the person, as it does with no policy, rather than letting the call through. It looks up whether a function only reads once per function and namespace for ten seconds. Until this worker has read its stored settings once since it started, `rules::decide`, `rules::check` and `rules::list` fail with `RulesNotReady` instead of answering on their defaults, which are looser than what a person set: the guard treats that as the rules being away, and the gate denies the call. Each rule is a function of this worker, asked in-process; each has its own wide event in the same trace.
 

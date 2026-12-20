@@ -1,0 +1,227 @@
+// home::media::play-from-storage: it plays only on the guard's continue by the rule
+// plays-from-own-storage, signs the link itself, judges the players as home::media::play does,
+// and keeps the key and the link off its wide event.
+import assert from "node:assert/strict";
+
+import type { Types } from "effect";
+import { call, CallFailed } from "iii-effect";
+import type { decide } from "iii-effect";
+import { test } from "vitest";
+
+import { playFromStorage } from "../src/contracts.ts";
+import { withHome } from "../src/testing.ts";
+import type { HomeOptions } from "../src/testing.ts";
+import { fakeBackend, flatOf } from "./fake-backend.ts";
+
+type Decision = typeof decide.output.Type;
+
+// Letters no hex id, uuid or timestamp holds, so finding them means the key leaked.
+const KEY = "secret-stored-key-zq";
+const BUCKET = "briefings";
+const SPEAKER = "fake:media_player.speaker";
+const KITCHEN = "fake:media_player.kitchen";
+
+const byRule = (rule: string): Decision => ({
+  decision: "continue",
+  evaluated: [`${rule}:continue`],
+  reason: "listed",
+  rule,
+});
+const THE_RULE = byRule("plays-from-own-storage");
+
+/** A home with a second speaker, and the rules answering `answer` (no guard when undefined). */
+const home = (answer?: Decision, options: HomeOptions = {}) => {
+  const flat = flatOf();
+  const speaker = flat.states.find(
+    (each) => each.entity === "media_player.speaker"
+  );
+  assert.ok(speaker);
+  flat.states.push(
+    { ...speaker, entity: "media_player.kitchen", name: "Kitchen" },
+    { ...speaker, entity: "media_player.server_room", name: "Server room" }
+  );
+  const asked: (typeof decide.input.Type)[] = [];
+  const { fake, live } = fakeBackend("fake", flat);
+  const guarded: Types.Mutable<HomeOptions> = { ...options };
+  if (answer !== undefined) {
+    guarded.rules = (question) => {
+      asked.push(question);
+      return answer;
+    };
+  }
+  const layer = withHome(live, guarded);
+  return { asked, fake, ...layer };
+};
+
+const playing = (players: readonly string[] = [SPEAKER]) =>
+  call(playFromStorage, { bucket: BUCKET, key: KEY, players: [...players] });
+
+const BY_DEFAULT: Decision = {
+  decision: "continue",
+  evaluated: [],
+  reason: "a default",
+};
+
+test("without the guard it refuses: no rule was asked, so nothing is let through", async () => {
+  const { fake, run } = home();
+  const result = await run(playing());
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "NotAllowed",
+    JSON.stringify(result)
+  );
+  assert.equal(result.failure.rule, "plays-from-own-storage");
+  assert.match(result.failure.reason, /not asked/u);
+  assert.equal(fake.acted.length, 0);
+});
+
+test("a continue by another rule or by a default refuses, naming the rule and the setting", async () => {
+  const tried = await Promise.all(
+    [byRule("reads-go-ahead"), BY_DEFAULT].map(async (answer) => {
+      const { fake, run } = home(answer);
+      return { acted: fake.acted, result: await run(playing()) };
+    })
+  );
+  for (const { acted, result } of tried) {
+    assert.ok(
+      result._tag === "Failure" && result.failure._tag === "NotAllowed",
+      JSON.stringify(result)
+    );
+    assert.equal(result.failure.rule, "plays-from-own-storage");
+    assert.match(result.failure.setting, /rules\.plays-from-own-storage/u);
+    assert.equal(acted.length, 0);
+  }
+});
+
+test("the rule's deny: the guard refuses before the handler runs", async () => {
+  const { fake, run } = home({
+    decision: "deny",
+    evaluated: ["plays-from-own-storage:deny"],
+    reason:
+      "not in plays-from-own-storage's players: fake:media_player.kitchen",
+    rule: "plays-from-own-storage",
+  });
+  const result = await run(playing([KITCHEN]));
+  assert.ok(result._tag === "Failure" && result.failure instanceof CallFailed);
+  assert.equal(result.failure.code, "denied");
+  assert.equal(fake.acted.length, 0);
+});
+
+test("the rule's continue: home signs a GET link with storage and plays it on exactly those players", async () => {
+  const { asked, events, fake, run } = home(THE_RULE, {
+    settings: { media: { storedLinkMinutes: 90 } },
+  });
+  const result = await run(playing());
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.linkMinutes, 90);
+  assert.deepEqual(
+    result.success.players.map((player) => player.entity),
+    [SPEAKER]
+  );
+  // The rules were asked with the call as it came: the bucket and the players they check.
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]?.function, "home::media::play-from-storage");
+  assert.deepEqual(fake.acted, [
+    {
+      action: "media_player.play_media",
+      data: {
+        media_content_id: `https://storage.example.com/${BUCKET}/${KEY}?method=GET`,
+        media_content_type: "music",
+      },
+      target: { entities: ["media_player.speaker"] },
+    },
+  ]);
+  // Kinds and counts only: neither the key nor the link reaches a wide event.
+  const own = events.find(
+    (event) => event.action === "home::media::play-from-storage"
+  );
+  assert.ok(own);
+  assert.equal(own.outcome, "success");
+  for (const event of events) {
+    const text = JSON.stringify(event);
+    assert.equal(text.includes(KEY), false, `${String(event.action)}: key`);
+    assert.equal(
+      text.includes("storage.example.com"),
+      false,
+      `${String(event.action)}: link`
+    );
+  }
+});
+
+test("a volume is set first, judged as an everyday volume", async () => {
+  const { fake, run } = home(THE_RULE);
+  const result = await run(
+    call(playFromStorage, {
+      bucket: BUCKET,
+      key: KEY,
+      players: [SPEAKER, KITCHEN],
+      volume: 0.4,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    fake.acted.map(({ action, target }) => ({ action, target })),
+    [
+      {
+        action: "media_player.volume_set",
+        target: {
+          entities: ["media_player.speaker", "media_player.kitchen"],
+        },
+      },
+      {
+        action: "media_player.play_media",
+        target: {
+          entities: ["media_player.speaker", "media_player.kitchen"],
+        },
+      },
+    ]
+  );
+});
+
+test("a player that is not a media player is not found, and nothing plays", async () => {
+  const { fake, run } = home(THE_RULE);
+  const result = await run(playing(["fake:light.ceiling"]));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "NotFound",
+    JSON.stringify(result)
+  );
+  assert.equal(fake.acted.length, 0);
+});
+
+test("the rule stands in for the address only: a player the floor guards still needs a person", async () => {
+  const { fake, run } = home(THE_RULE);
+  const result = await run(playing(["fake:media_player.server_room"]));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "Sensitive",
+    JSON.stringify(result)
+  );
+  assert.deepEqual(result.failure.matched, ["fake:media_player.server_room"]);
+  assert.equal(fake.acted.length, 0);
+});
+
+test("a player the sensitive setting names still needs a person, and so does an announcement", async () => {
+  const named = home(THE_RULE, {
+    settings: { sensitive: { entities: ["*kitchen*"] } },
+  });
+  const result = await named.run(playing([KITCHEN]));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "Sensitive",
+    JSON.stringify(result)
+  );
+  assert.equal(named.fake.acted.length, 0);
+
+  const announced = home(THE_RULE);
+  const announcement = await announced.run(
+    call(playFromStorage, {
+      announce: true,
+      bucket: BUCKET,
+      key: KEY,
+      players: [SPEAKER],
+    })
+  );
+  assert.ok(
+    announcement._tag === "Failure" &&
+      announcement.failure._tag === "Sensitive",
+    JSON.stringify(announcement)
+  );
+  assert.equal(announced.fake.acted.length, 0);
+});

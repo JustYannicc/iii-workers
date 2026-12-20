@@ -7,6 +7,7 @@ import { defineFunction } from "iii-effect/contract";
 import {
   BackendFailed,
   Failure,
+  NotAllowed,
   NotFound,
   Refused,
   Sensitive,
@@ -71,6 +72,16 @@ const Players = Schema.Array(HomeId)
   .check(Schema.isMinLength(1))
   .annotate({ description: "Where: media_player entities." });
 
+// What play and play-from-storage both take beside what to play.
+const Enqueue = optional(
+  Schema.Literals(["play", "next", "add", "replace"]),
+  "What to do with the queue; replace unless given."
+);
+const Volume = optional(
+  Schema.Finite.check(Schema.isBetween({ maximum: 1, minimum: 0 })),
+  "Set this volume first, 0 to 1."
+);
+
 export const play = defineFunction({
   description:
     'Plays something on players: a name to look up ("Daft Punk", through Music Assistant where it drives the player), a URI (spotify:…, a library id), or an http(s) address of a file or stream. announce plays a clip over what is playing and goes back to it.',
@@ -88,10 +99,7 @@ export const play = defineFunction({
       Schema.Boolean,
       "Play it as an announcement over what is playing, then resume."
     ),
-    enqueue: optional(
-      Schema.Literals(["play", "next", "add", "replace"]),
-      "What to do with the queue; replace unless given."
-    ),
+    enqueue: Enqueue,
     media: Schema.NonEmptyString.annotate({
       description: "What to play: a name, a URI or an address.",
     }),
@@ -104,10 +112,7 @@ export const play = defineFunction({
       Schema.String,
       "What kind it is: music, track, album, artist, playlist, radio, podcast, url. Guessed unless given."
     ),
-    volume: optional(
-      Schema.Finite.check(Schema.isBetween({ maximum: 1, minimum: 0 })),
-      "Set this volume first, 0 to 1."
-    ),
+    volume: Volume,
   }),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
@@ -117,6 +122,54 @@ export const play = defineFunction({
       description: "The players afterwards.",
     }),
     via: Schema.Literals(["music_assistant", "media_player"]),
+  }),
+});
+
+/** The only rule that lets home::media::play-from-storage run. */
+export const PLAYS_FROM_OWN_STORAGE = "plays-from-own-storage";
+
+export const playFromStorage = defineFunction({
+  description:
+    "Plays a file from the person's own iii storage (a bucket and a key, never an address) on media players, without a person each time, but only where the rule plays-from-own-storage lists those players and that bucket. home asks storage for a signed link itself and plays it. Anything else is refused with NotAllowed.",
+  error: Schema.Union([
+    NotAllowed,
+    Unavailable,
+    NotFound,
+    Refused,
+    BackendFailed,
+    Sensitive,
+  ]),
+  guard: write,
+  id: "home::media::play-from-storage",
+  input: Schema.Struct({
+    announce: optional(
+      Schema.Boolean,
+      "Play it as an announcement over what is playing, then resume. Judged as home::media::play judges one: it needs a person."
+    ),
+    bucket: Schema.NonEmptyString.annotate({
+      description: "The storage bucket the file is in.",
+    }),
+    enqueue: Enqueue,
+    key: Schema.NonEmptyString.annotate({
+      description: "The file's key in that bucket. Never an address.",
+    }),
+    players: Players,
+    type: optional(
+      Schema.String,
+      "What kind it is: music, track, podcast, episode, audiobook, …; music unless given."
+    ),
+    volume: Volume,
+  }),
+  // It runs only where a rule of the person's settings lets it through
+  // (plays-from-own-storage), on their own players, from their own storage.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    linkMinutes: Schema.Int.annotate({
+      description: "How long the signed link the players were given works.",
+    }),
+    players: Schema.Array(Player).annotate({
+      description: "The players afterwards.",
+    }),
   }),
 });
 

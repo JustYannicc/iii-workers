@@ -87,6 +87,26 @@ export class NotPossible extends Schema.TaggedError<NotPossible>()(
   }
 }
 
+/**
+ * No rule of the person's lets this call through: the function runs only where the named rule
+ * answers continue, and a person changes that rule's setting to allow it.
+ */
+export class NotAllowed extends Schema.TaggedError<NotAllowed>()("NotAllowed", {
+  reason: Schema.String.annotate({
+    description: "Why the call was not let through, naming no input.",
+  }),
+  rule: Schema.String.annotate({
+    description: "The rule that alone lets this function run.",
+  }),
+  setting: Schema.String.annotate({
+    description: "Where a person allows it: the rules' settings entry and key.",
+  }),
+}) {
+  override get message() {
+    return `Not allowed: only the rule ${this.rule} lets this run, and it did not (${this.reason}). A person allows it in ${this.setting}.`;
+  }
+}
+
 export const Failure = Schema.Union([
   Unavailable,
   NotFound,

@@ -251,3 +251,28 @@ export const recordedPicture = (key: string, minutes: number) =>
     }
     return record.value;
   });
+
+/** Why a stored file could not be signed, without storage's own message: it may quote the key. */
+const storedUnavailable = (error: CallFailed) =>
+  new Unavailable({
+    reason:
+      error.code === "function_not_found"
+        ? "iii's storage worker is not on this engine; home::media::play-from-storage needs it (iii call compose::add worker=storage)"
+        : `iii's storage worker could not sign a link to the file (${error.code})`,
+  });
+
+/**
+ * A signed address to read one stored file for a player, good for `minutes`. Storage's own message
+ * is left out of the failure: it may quote the key.
+ */
+export const signedForPlayer = (object: {
+  readonly bucket: string;
+  readonly key: string;
+  readonly minutes: number;
+}) =>
+  call(presignUrl, {
+    bucket: object.bucket,
+    expires_in_seconds: object.minutes * 60,
+    key: object.key,
+    method: "GET",
+  }).pipe(Effect.mapError(storedUnavailable));
