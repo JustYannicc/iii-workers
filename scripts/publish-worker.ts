@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { refusedMessage } from "./publish-proof.ts";
+import { expectedRegistrations } from "./registration.ts";
 import {
   bumpMessage,
   pack,
@@ -22,9 +23,7 @@ import { runBundle } from "./run-bundle.ts";
 import type { Running } from "./run-bundle.ts";
 import { stop } from "./scaffold.ts";
 import { exitUnlessScratch } from "./scratch-engine.ts";
-import { isOwnId } from "./stock-workers.ts";
 import { TEMPLATES } from "./templates.ts";
-import { namedContracts } from "./worker-contracts.ts";
 
 const { folder, real, start } =
   publishArgs(process.argv.slice(2)) ??
@@ -106,12 +105,7 @@ if (worker.opt.kind === "proof") {
 
 let running: Running | undefined;
 if (start) {
-  // A worker that does not ask to be published has not had its contracts loaded yet.
-  const contracts =
-    worker.ids.length > 0 ? [] : await namedContracts(worker.dir);
-  const ids =
-    worker.ids.length > 0 ? worker.ids : contracts.map(({ spec }) => spec.id);
-  const expected = ids.filter((id) => isOwnId(worker.name, id));
+  const expected = await expectedRegistrations(worker.name, worker.dir);
   try {
     running = await runBundle({
       engine,
