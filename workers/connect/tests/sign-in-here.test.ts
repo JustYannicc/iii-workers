@@ -833,7 +833,7 @@ test("a sign-in in iii's browser carries the person's replace for a declared cop
         loopback: true,
         outcomes: new Map(),
         suiteRefused: new Map(),
-        workerRefused: new Set(),
+        workerRefused: new Set<string>(),
       })
     )
   );
