@@ -230,8 +230,14 @@ const freshVaultState = Atom.make((get): VaultState | undefined => {
   if (!get(keeperFresh)) {
     return;
   }
-  const answer = Option.getOrUndefined(AsyncResult.value(get(keeperRead)));
-  return answer?.keeper === "onepassword" && answer.state !== "not_in_use"
+  // Only the current read counts: a failed check keeps the last success as its value,
+  // and that must not keep overriding the listing.
+  const read = get(keeperRead);
+  if (!AsyncResult.isSuccess(read)) {
+    return;
+  }
+  const answer = read.value;
+  return answer.keeper === "onepassword" && answer.state !== "not_in_use"
     ? answer.state
     : undefined;
 });
