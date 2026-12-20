@@ -362,7 +362,10 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
     // What credentials need of the engine; the stand-in above asks nothing of them.
     testLayer(),
     Layer.succeed(Announce, { send: () => Effect.void }),
-    Layer.succeed(PublicUrl, { get: Effect.succeed("http://127.0.0.1:3111") })
+    Layer.succeed(PublicUrl, {
+      get: Effect.succeed("http://127.0.0.1:3111"),
+      tailnet: Effect.succeed(""),
+    })
   );
   const run = async <A, E>(
     effect: (

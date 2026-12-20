@@ -1562,10 +1562,16 @@ test("an address that gives no answer in time is not believed closed, and a fron
       const slow = yield* probeOn(machine([], ["machine.example.com"], [lan]));
       // The front answers connect's marker only under its path, as connect's own links are.
       const throughFront = yield* probeOn(machine([front])).pipe(
-        Effect.provideService(PublicUrl, { get: Effect.succeed(front) })
+        Effect.provideService(PublicUrl, {
+          get: Effect.succeed(front),
+          tailnet: Effect.succeed(""),
+        })
       );
       const frontSlow = yield* probeOn(machine([], [], [front])).pipe(
-        Effect.provideService(PublicUrl, { get: Effect.succeed(front) })
+        Effect.provideService(PublicUrl, {
+          get: Effect.succeed(front),
+          tailnet: Effect.succeed(""),
+        })
       );
       return { frontSlow, slow, throughFront };
     }).pipe(

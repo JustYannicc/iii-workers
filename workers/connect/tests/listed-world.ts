@@ -128,7 +128,10 @@ export const sendToListed = async (
     TestClock.layer(),
     testLayer(),
     Layer.succeed(Announce, { send: () => Effect.void }),
-    Layer.succeed(PublicUrl, { get: Effect.succeed("http://127.0.0.1:3111") })
+    Layer.succeed(PublicUrl, {
+      get: Effect.succeed("http://127.0.0.1:3111"),
+      tailnet: Effect.succeed(""),
+    })
   );
   return await Effect.runPromiseExit(
     sendToTarget(service, PLEX, RECORD, { method: "GET", path }, "rented").pipe(

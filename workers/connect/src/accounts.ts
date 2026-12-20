@@ -59,8 +59,8 @@ export class PublicUrl extends Context.Service<
   PublicUrl,
   {
     readonly get: Effect.Effect<string>;
-    /** The tailnet_url setting as given; absent counts as unset, connect's place being public_url's. */
-    readonly tailnet?: Effect.Effect<string>;
+    /** The tailnet_url setting as given; empty when unset, connect's place being public_url's. */
+    readonly tailnet: Effect.Effect<string>;
   }
 >()("connect/PublicUrl") {}
 
