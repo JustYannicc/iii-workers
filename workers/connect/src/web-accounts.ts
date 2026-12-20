@@ -225,6 +225,27 @@ const waitingFor = (
   );
 };
 
+// The keeper can report several completed tabs in one read, including while
+// another is opening. Only an older keeper reports solely by account.
+const finishTabs = (state: WebState, record: AccountRecord) =>
+  Effect.gen(function* outcomes() {
+    const results = new Map<string | undefined, Said | undefined>();
+    if (state.sign_ins === undefined && state.state !== "signing_in") {
+      results.set(
+        undefined,
+        state.state === "connected" ? undefined : reasonFor(state)
+      );
+    }
+    for (const result of state.sign_ins ?? []) {
+      if (result.state === "needs_person") {
+        results.set(result.id, reasonOf(result.why));
+      } else if (record.web_session_at !== undefined) {
+        results.set(result.id, undefined);
+      }
+    }
+    yield* (yield* Attempts).webEnded(state.site, record, results);
+  });
+
 /**
  * Brings one account connect keeps in step with what web-sessions says of it: connected (announced
  * when it was not, and the suite's default when none is chosen), or needing a person with why
@@ -240,7 +261,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     const log = yield* EvlogLogger;
     log.set({ connect: { site: state.site, state: state.state } });
     if (
-      state.state === "signing_in" ||
+      (state.state === "signing_in" && state.sign_ins === undefined) ||
       state.why === "payment_confirmation" ||
       !isLabel(state.account)
     ) {
@@ -259,6 +280,9 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     if (Option.isNone(stored) || older(state, stored.value)) {
       return;
     }
+    if (state.state === "signing_in") {
+      return yield* finishTabs(state, stored.value);
+    }
     const at = yield* now;
     // Announced from what each write replaced (a write that lost reads again and asks again), so
     // of two reads at once only the one that changed the account says so.
@@ -273,7 +297,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
             )
       );
       if (Option.isSome(written)) {
-        yield* (yield* Attempts).webEnded(state.site, written.value.after);
+        yield* finishTabs(state, written.value.after);
       }
       if (
         Option.isSome(written) &&
@@ -298,10 +322,9 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       Option.isSome(written) ||
       Option.isNone(waitingFor(state, stored.value, reason, at))
     ) {
-      yield* (yield* Attempts).webEnded(
-        state.site,
-        Option.isSome(written) ? written.value.after : stored.value,
-        reason
+      yield* finishTabs(
+        state,
+        Option.isSome(written) ? written.value.after : stored.value
       );
     }
     if (Option.isSome(written) && written.value.before.status === "connected") {

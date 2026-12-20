@@ -29,6 +29,7 @@ import { movedToConnect } from "./move-sessions.ts";
 import { pace } from "./pace.ts";
 import { settings } from "./settings.ts";
 import { canSignInLive, continueSignInLive } from "./sign-in-ready.ts";
+import { signInResultsLayer } from "./sign-in-results.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -66,6 +67,7 @@ runMain(
     Layer.provide(
       Layer.mergeAll(
         stockBrowser,
+        signInResultsLayer,
         connectSessions,
         handOversLayer,
         pace,

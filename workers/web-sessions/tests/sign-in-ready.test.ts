@@ -127,6 +127,10 @@ test("Continue from the manager's page finishes a sign-in the person did in the 
         call(listAccounts, {}),
         (found) => found.accounts[0]?.state === "connected"
       );
+      assert.ok(started.sign_in_id !== undefined);
+      assert.deepEqual(accounts.accounts[0]?.sign_ins, [
+        { id: started.sign_in_id, state: "connected" },
+      ]);
       return { accounts, before, pressed };
     })
   );
@@ -154,4 +158,54 @@ test("closing a previous sign-in leaves Continue on the reopened tab", async () 
   );
   assert.ok(result._tag === "Success");
   assert.equal(result.success.continued, true);
+});
+
+test("two tabs can report the same refusal in reverse order between account reads", async () => {
+  const h = harness();
+  const firstTab = Promise.withResolvers<boolean>();
+  let waiting = false;
+  h.browser.person = async () => {
+    if (waiting) {
+      return false;
+    }
+    waiting = true;
+    return await firstTab.promise;
+  };
+  const result = await h.run(
+    Effect.gen(function* twoTabs() {
+      yield* call(register, describeStandIn(site.origin));
+      const first = yield* call(signIn, as);
+      yield* until(
+        "the first tab to open",
+        Effect.sync(() => waiting),
+        Boolean
+      );
+      const second = yield* call(signIn, as);
+      assert.ok(
+        first.sign_in_id !== undefined && second.sign_in_id !== undefined
+      );
+      assert.notEqual(first.sign_in_id, second.sign_in_id);
+      const listed = call(listAccounts, { site: as.site });
+      yield* until(
+        "the second refusal",
+        listed,
+        (found) => found.accounts[0]?.sign_ins?.[0]?.id === second.sign_in_id
+      );
+      firstTab.resolve(false);
+      const both = yield* until(
+        "both tab outcomes",
+        listed,
+        (found) => found.accounts[0]?.sign_ins?.length === 2
+      );
+      assert.deepEqual(
+        both.accounts[0]?.sign_ins,
+        [second, first].map((started) => ({
+          id: started.sign_in_id,
+          state: "needs_person",
+          why: "sign_in_failed",
+        }))
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
 });

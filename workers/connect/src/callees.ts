@@ -159,6 +159,7 @@ export const webSignIn = defineFunction({
   }),
   output: Schema.Struct({
     expires_at: Schema.optionalKey(Schema.String),
+    sign_in_id: Schema.optionalKey(Schema.String),
     state: Schema.Literals(["connected", "signing_in"]),
     tab: Schema.optionalKey(Schema.String),
   }),
@@ -214,6 +215,15 @@ export const WebAccountState = Schema.Struct({
     })
   ),
   site: Schema.String,
+  sign_ins: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        state: Schema.Literals(["connected", "needs_person"]),
+        why: Schema.optionalKey(Schema.String),
+      })
+    )
+  ),
   state: Schema.Literals(["connected", "needs_person", "signing_in"]),
   why: Schema.optionalKey(Schema.String),
 });

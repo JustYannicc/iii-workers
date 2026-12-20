@@ -262,6 +262,7 @@ export const stepsForgetLive = implement(stepsForget, (input) =>
     // A sign-in of that account in progress stops with it.
     if (held !== undefined && signingIn) {
       yield* signIns.release(held);
+      yield* held.progress.failed(saidOf("steps.removed", service));
       yield* cancelAtWorker(service, held);
     }
     const removed = yield* stepAccounts.take(key);

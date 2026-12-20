@@ -329,6 +329,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `Another sign-in of this ${name} account is still finishing. Try again in a moment.`,
   ],
   [
+    "sign-in.unavailable",
+    (name) =>
+      `The ${name} sign-in is no longer available here. Start again from the Connections page.`,
+  ],
+  [
     "sign-in.not-reached",
     (name) =>
       `${name} could not be reached to start the sign-in. Try again in a moment.`,

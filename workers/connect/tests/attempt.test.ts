@@ -92,3 +92,39 @@ for (const decline of [false, true]) {
     assert.ok(Exit.isSuccess(result), String(result));
   });
 }
+
+test("a removed service ends its link on the first 404", async () => {
+  const { run, close } = open(makeWorld());
+  const result = await run(
+    Effect.gen(function* removed() {
+      yield* services.set(service, provider.service);
+      const { attempt, url } = yield* signInLive.handler({ service });
+      yield* services.remove(service);
+      const page = yield* startPageLive.handler({
+        headers: {},
+        query_params: Object.fromEntries(new URL(url).searchParams),
+      });
+      assert.equal(page.status_code, 404);
+      yield* expectEnded(attempt, service, { key: "sign-in.unavailable" });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("an unavailable MCP client ends its link on the 502", async () => {
+  const { run, close } = open(makeWorld());
+  const result = await run(
+    Effect.gen(function* unavailable() {
+      yield* services.set(service, {
+        ...provider.service,
+        auth: { server: "example", type: "mcp" },
+      });
+      const { attempt, page } = yield* posted({ service });
+      assert.equal(page.status_code, 502);
+      yield* expectEnded(attempt, service, { key: "sign-in.not-reached" });
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+});

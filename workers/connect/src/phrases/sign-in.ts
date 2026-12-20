@@ -13,6 +13,8 @@ export const signInPhrases = {
     "Too many sign-ins were started and not finished. Wait a few minutes and try again.",
   "sign-in.not-set-up":
     "Nobody can sign in to {{suite}} here yet. Whoever runs this engine has to set up its OAuth app once; the README of connect says how.",
+  "sign-in.unavailable":
+    "This sign-in is no longer available here. Start again from the Connections page.",
   "sign-in.not-reached":
     "{{suite}} could not be reached to start the sign-in. Try again in a moment.",
   "sign-in.renew-widens":

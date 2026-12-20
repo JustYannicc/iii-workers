@@ -1893,6 +1893,24 @@ const attemptNow = Effect.gen(function* attemptNow() {
   return new URL(started).searchParams.get("attempt") ?? "";
 });
 
+test("removing a declared service ends the pending link with its 410", async () => {
+  const { ready, run, within } = keptElsewhereWorld();
+  const exit = await run(
+    Effect.gen(function* removed() {
+      yield* ready;
+      const attempt = yield* attemptNow;
+      yield* services.remove("slack");
+      const page = yield* startPageLive.handler({
+        headers: {},
+        query_params: { attempt },
+      });
+      assert.equal(page.status_code, 410);
+      yield* expectEnded(attempt, "slack", { key: "sign-in.unavailable" });
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 test("a declared sign-in begins only from the page: a bare start is refused whatever it says, and an attempt's link works once", async () => {
   provider.person = { email: "kai@example.com", id: "u-kai" };
   const { made, ready, run, within } = keptElsewhereWorld();

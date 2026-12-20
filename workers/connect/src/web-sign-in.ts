@@ -98,6 +98,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       service.id,
       site,
       accountId,
+      started.value.sign_in_id,
       expiresAt
     );
     if (state === "connected") {
