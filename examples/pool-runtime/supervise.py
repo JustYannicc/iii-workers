@@ -208,13 +208,16 @@ def prepare(state, outbound, private):
 
 
 def stop(process, seconds):
-    if process.poll() is None:
-        process.terminate()
-        try:
-            process.wait(timeout=seconds)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+    status = process.poll()
+    if status is not None:
+        return status == 0
+    process.terminate()
+    try:
+        return process.wait(timeout=seconds) == 0
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        return False
 
 
 def vault_workers_registered(backend, project):
@@ -306,6 +309,22 @@ def check_report_zone(project, private, inherited_zone=None):
         raise ValueError("Watch policy must match the reporting zone")
 
 
+def report_health(service, state, availability, stopping):
+    # A stop can arrive during any of these calls. Skip the remaining work.
+    if stopping.is_set():
+        return
+    ready = probe("/readyz")
+    if stopping.is_set():
+        return
+    now = time.time_ns() // 1_000_000
+    availability.observe(ready, now)
+    if stopping.is_set():
+        return
+    record = metrics(service, ready, state / "watch.json", now)
+    if not stopping.is_set():
+        print(json.dumps(record), flush=True)
+
+
 def supervise(service, state, outbound, project, gateway, stopping, private):
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", service):
         raise ValueError("invalid service")
@@ -327,19 +346,14 @@ def supervise(service, state, outbound, project, gateway, stopping, private):
                     while not stopping.is_set():
                         if engine.poll() is not None or relay.poll() is not None:
                             return 1
-                        ready = probe("/readyz")
-                        now = time.time_ns() // 1_000_000
-                        availability.observe(ready, now)
-                        record = metrics(service, ready, state / "watch.json", now)
-                        print(json.dumps(record), flush=True)
+                        report_health(service, state, availability, stopping)
                         stopping.wait(10)
-                    return 0
                 finally:
-                    # The gateway's SIGTERM handler drains with its database,
-                    # Tailscale worker, vault and sidecar still available.
-                    stop(relay, 96)
+                    # Stop the gateway while its Compose dependencies are still available.
+                    gateway_clean = stop(relay, 96)
         finally:
-            stop(engine, 8)
+            compose_clean = stop(engine, 8)
+    return 0 if gateway_clean and compose_clean else 1
 
 
 def require_restored_vault(vault, key):
