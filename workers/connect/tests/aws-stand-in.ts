@@ -23,8 +23,8 @@ export interface AwsStandIn {
   readonly url: string;
   /** The description's portal address, with {region} where the region goes. */
   readonly portal: string;
-  /** What the next poll of CreateToken answers: pending once, then approved, or declined. */
-  answer: "approve" | "decline" | "pending";
+  /** What the next poll of CreateToken answers: pending once, approved, declined or expired. */
+  answer: "approve" | "decline" | "expired" | "pending";
   /** The page StartDeviceAuthorization sends the person to, with the code in it. */
   link: string;
   /** The code StartDeviceAuthorization hands out for the person to confirm. */
@@ -164,6 +164,8 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
         json(response, 400, { error: "authorization_pending" });
       } else if (now === "decline") {
         json(response, 400, { error: "access_denied" });
+      } else if (now === "expired") {
+        json(response, 400, { error: "expired_token" });
       } else {
         issue(response);
       }

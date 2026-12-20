@@ -62,7 +62,7 @@ export type DeviceState =
       readonly _tag: "Failed";
       readonly name: string;
       readonly reason: string;
-      readonly timedOut: boolean;
+      readonly expired: boolean;
     };
 
 interface Attempt {
@@ -294,7 +294,10 @@ export const deviceSignInsLive: Layer.Layer<
               const reason = reasonOf(service, failure);
               attempt.state = {
                 _tag: "Failed",
-                timedOut: failure._tag === "TimeoutError",
+                expired:
+                  failure._tag === "TimeoutError" ||
+                  (failure._tag === "OAuthRejected" &&
+                    failure.code === "expired_token"),
                 name: service.name,
                 reason: reason.text,
               };
@@ -405,11 +408,11 @@ export const deviceSignInsLive: Layer.Layer<
           Effect.map((at) => {
             tidy(at);
             const attempt = attempts.get(id);
-            // The start page keeps the timeout message. The owner sees an expired attempt.
+            // The start page keeps its original message for each cause of expiry.
             const over =
               service !== undefined &&
               (attempt?.service !== service ||
-                (attempt.state._tag === "Failed" && attempt.state.timedOut) ||
+                (attempt.state._tag === "Failed" && attempt.state.expired) ||
                 (attempt.state._tag === "Waiting" &&
                   attempt.state.expiresAt <= at));
             return over ? undefined : attempt?.state;

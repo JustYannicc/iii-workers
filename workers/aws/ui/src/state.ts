@@ -95,8 +95,8 @@ export const shownAccounts = Atom.make((get) => {
   return result.value;
 });
 
-// A listing can change while Connect is waiting for AWS. The submitted form owns
-// the code until that attempt finishes, including while the start call is in flight.
+// Account checks can return another sign-in. Keep the submitted form through
+// verification and any failure until the person dismisses it or connects.
 type Form =
   | { readonly kind: "new" }
   | { readonly kind: "renew"; readonly account: string };
@@ -204,11 +204,16 @@ export const connectAws = consoleRuntime.fn<typeof startSignIn.input.Type>()(
         if (result.state === "connected") {
           get.set(selected, { account: result.account ?? started.account });
           get.set(signInNeeded, undefined);
+          get.set(activeForm, undefined);
         }
         return result;
       } finally {
         get.set(challenge, undefined);
-        get.set(activeForm, undefined);
       }
     })
 );
+
+export const dismissSignIn = Atom.fnSync<undefined>()((_input, get) => {
+  get.set(connectAws, Atom.Reset);
+  get.set(activeForm, undefined);
+});
