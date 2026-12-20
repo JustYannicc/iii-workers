@@ -13,7 +13,9 @@ import {
 import type { IIIWorker, TestLayerOptions } from "iii-effect";
 import { test } from "vitest";
 
-import { onRouterReady } from "../src/contracts.ts";
+import { onRouterReady, transcribe } from "../src/contracts.ts";
+import { transcribeLive } from "../src/handler.ts";
+import { endpoint } from "../src/recognition.ts";
 import { registration, routerRegister } from "../src/router.ts";
 
 const MODEL = "nemotron-3.5-streaming";
@@ -68,6 +70,38 @@ const withRegistration = async <A, E>(
     )
   );
 };
+
+test("without a host binding both functions answer without advertising a model or accepting audio", async () => {
+  const server = endpoint(undefined, undefined);
+  const calls: string[] = [];
+  const worker = Layer.merge(
+    serve(transcribeLive(server)),
+    registration(server?.model)
+  ).pipe(
+    Layer.provideMerge(
+      testLayer({
+        name: "provider-nemo",
+        intercept: (sent, proceed) => {
+          calls.push(sent.functionId);
+          return proceed;
+        },
+        onObserve: () => assert.fail("no router observer without a model"),
+      })
+    )
+  );
+  await Effect.runPromise(
+    Effect.gen(function* inactive() {
+      assert.deepEqual(yield* call(onRouterReady, {}), { ok: false });
+      const failure = yield* Effect.flip(
+        call(transcribe, { audio_base64: "" })
+      );
+      assert.equal(failure._tag, "RecognitionFailed");
+      assert.equal(failure.reason, "unavailable");
+    }).pipe(Effect.provide(worker))
+  );
+  assert.ok(!calls.includes("state::compare-and-set"));
+  assert.ok(!calls.includes(routerRegister.id));
+});
 
 test("declares one non-streaming STT model after keeping its token", async () => {
   const seen = await withRegistration((link) =>

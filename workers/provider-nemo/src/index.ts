@@ -1,5 +1,5 @@
 import "iii-effect/private";
-import { Effect, Layer } from "effect";
+import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
@@ -15,16 +15,7 @@ const worker = layer({
   version: manifest.version,
 });
 runMain(
-  server
-    ? Layer.merge(
-        serve(transcribeLive(server)),
-        registration(server.model)
-      ).pipe(Layer.provide(worker))
-    : Layer.effectDiscard(
-        Effect.die(
-          new Error(
-            "Set NEMO_ASR_PORT and NEMO_ASR_MODEL for the local speech recognizer."
-          )
-        )
-      )
+  Layer.merge(serve(transcribeLive(server)), registration(server?.model)).pipe(
+    Layer.provide(worker)
+  )
 );

@@ -66,10 +66,19 @@ const declaration = (id: string) => ({
 
 /** The one registration lifecycle, including retries while state or llm-router comes up. */
 export const registration = (
-  model: string
+  model: string | undefined
 ): Layer.Layer<never, never, IIIWorker> =>
   Layer.effectDiscard(
     Effect.gen(function* registerProvider() {
+      if (model === undefined) {
+        yield* Effect.logWarning(
+          "provider-nemo is inactive. Set NEMO_ASR_PORT and NEMO_ASR_MODEL and restart."
+        );
+        yield* Layer.build(
+          serve(implement(onRouterReady, () => Effect.succeed({ ok: false })))
+        );
+        return;
+      }
       const kicks = yield* Queue.sliding<"register">(1);
       const ready = implement(onRouterReady, () =>
         Queue.offer(kicks, "register").pipe(Effect.as({ ok: true }))
