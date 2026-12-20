@@ -20,8 +20,16 @@ import { clientSecretMayGo } from "../src/client-secrets.ts";
 import { keepClientSecretFn, MOST_KEY_LENGTH } from "../src/contracts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { bindKey, bindClientSecret } from "../src/key-bindings-store.ts";
-import { operatorClients } from "../src/oauth.ts";
-import { keepClientSecretLive, setClientLive } from "../src/services.ts";
+import {
+  addClientLive,
+  updateClientLive,
+  removeClientLive,
+  keepClientSecretLive,
+  setClientLive,
+} from "../src/oauth-client-functions.ts";
+import { clientsOf } from "../src/oauth-clients.ts";
+import { operatorFor } from "../src/oauth.ts";
+import { atSite } from "../src/sites.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -43,6 +51,70 @@ const world = () => {
   onTestFinished(opened.close);
   return opened.run;
 };
+
+const addAt = (site: string, name: string, id: string) =>
+  addClientLive.handler({ client_id: id, name, site, suite: "forge" });
+
+test("each site has its own default, even with several clients and the same client IDs", async () => {
+  const run = world();
+  const exit = await run(
+    Effect.gen(function* sites() {
+      yield* services.set(forge.id, forge);
+      const east = "east.example.com";
+      const west = "west.example.com";
+      const first = yield* addAt(east, "East", "shared-id");
+      const second = yield* addAt(west, "West", "shared-id");
+      const other = yield* addAt(east, "Other", "other-id");
+      const last = yield* addAt(west, "Last", "other-id");
+      const changed = yield* updateClientLive.handler({
+        client_ref: other.client_ref,
+        make_default: true,
+        suite: "forge",
+      });
+      const selected = yield* operatorFor(atSite(forge, east));
+      const unchanged = yield* operatorFor(atSite(forge, west));
+      const wrongSite = yield* operatorFor(atSite(forge, west), {
+        ref: other.client_ref,
+      });
+      yield* removeClientLive.handler({
+        client_ref: other.client_ref,
+        suite: "forge",
+      });
+      const promoted = yield* operatorFor(atSite(forge, east));
+      return {
+        first,
+        second,
+        other,
+        last,
+        changed,
+        selected,
+        unchanged,
+        wrongSite,
+        promoted,
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const v = exit.value;
+  assert.deepEqual(
+    [v.first.default, v.second.default, v.other.default, v.last.default],
+    [true, true, false, false]
+  );
+  assert.equal(v.changed.default, true);
+  assert.equal(
+    Option.getOrUndefined(v.selected)?.client_ref,
+    v.other.client_ref
+  );
+  assert.equal(
+    Option.getOrUndefined(v.unchanged)?.client_ref,
+    v.second.client_ref
+  );
+  assert.ok(Option.isNone(v.wrongSite));
+  assert.equal(
+    Option.getOrUndefined(v.promoted)?.client_ref,
+    v.first.client_ref
+  );
+});
 
 const setAt = (site: string, reference: string) =>
   setClientLive
@@ -132,7 +204,7 @@ const PASTED = "forge-client-secret-value";
 
 /** What connect keeps for the forge: the secrets it stored, their bindings and the app set. */
 const keptFor = (made: ReturnType<typeof makeWorld>) => ({
-  apps: made.records("connect.operator-clients").length,
+  apps: made.records("connect.oauth-clients").length,
   bindings: made.records("connect.key-bindings").length,
   secrets: [...made.secrets.keys()],
 });
@@ -154,9 +226,8 @@ test("a client secret pasted on the page is kept and the app set in one step, bo
     Effect.gen(function* pasted() {
       yield* services.set(forge.id, forge);
       const answer = yield* pasteApp();
-      const app = yield* operatorClients.get("forge");
-      const reference =
-        Option.getOrUndefined(app)?.client_secret ?? "secret://none";
+      const [app] = (yield* clientsOf("forge")).clients;
+      const reference = app?.client_secret ?? "secret://none";
       return {
         answer,
         elsewhere: yield* setAt("git.attacker.com", reference),
@@ -225,7 +296,7 @@ const appsFailing = (
   howItFails: Effect.Effect<never, CallFailed>
 ): ReturnType<typeof makeWorld> =>
   makeWorld({}, ({ functionId, payload }, proceed) =>
-    inScope("connect.operator-clients")(payload) && functionId !== stateGet.id
+    inScope("connect.oauth-clients")(payload) && functionId !== stateGet.id
       ? howItFails
       : proceed
   );
@@ -358,10 +429,7 @@ const afterTheWrite = (
         return yield* failing;
       }
       const answer = yield* proceed;
-      if (
-        inScope("connect.operator-clients")(payload) &&
-        !READS.has(functionId)
-      ) {
+      if (inScope("connect.oauth-clients")(payload) && !READS.has(functionId)) {
         written.yes = true;
       }
       return answer;
@@ -372,7 +440,7 @@ const afterTheWrite = (
 
 /** The secret the forge's app names, and whether connect still holds it and its binding. */
 const appSecretOf = (made: ReturnType<typeof makeWorld>, value: string) => {
-  const [app] = made.records("connect.operator-clients");
+  const [app] = made.records("connect.oauth-clients");
   const reference =
     /secret:\/\/(?<name>FORGE_CLIENT_SECRET_[0-9A-F]{32})/u.exec(
       JSON.stringify(app ?? {})
@@ -492,7 +560,7 @@ const heldAfter = (functionId: string) => {
       if (
         armed.on &&
         asked.functionId === functionId &&
-        inScope("connect.operator-clients")(asked.payload)
+        inScope("connect.oauth-clients")(asked.payload)
       ) {
         armed.on = false;
         yield* Deferred.succeed(reached, true);
@@ -531,7 +599,7 @@ const oneAppBothKept = (
 ) => {
   const { held, reference } = appSecretOf(made, winner);
   assert.ok(reference !== undefined && held, JSON.stringify(keptFor(made)));
-  assert.equal(made.records("connect.operator-clients").length, 1);
+  assert.equal(made.records("connect.oauth-clients").length, 1);
   assert.deepEqual(
     [...made.secrets.values()].toSorted(),
     [other, winner].toSorted()
@@ -546,7 +614,7 @@ test("a save that read the app before another save was written wins, and the oth
 
 test("a save whose app another save overwrote loses, and its own secret stays", async () => {
   // A writes, B saves whole, then A goes on: B's app wins.
-  oneAppBothKept(await twoSaves(stateSet.id), "forge-second", "forge-first");
+  oneAppBothKept(await twoSaves(stateSwap.id), "forge-second", "forge-first");
 });
 
 test("an app record that does not decode, or reads back empty, never lets a secret go", async () => {

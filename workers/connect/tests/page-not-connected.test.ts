@@ -53,6 +53,9 @@ const ANSWERS = new Map<string, unknown>([
     "connect::clients::keep-secret",
     {
       client_id: "zd-app",
+      client_ref: "legacy",
+      default: true,
+      secret_set: true,
       name: "Zendesk",
       redirect_uri: "https://engine.example.com:3111/connect/callback",
       services: ["zendesk"],

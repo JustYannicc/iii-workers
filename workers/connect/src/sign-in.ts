@@ -36,6 +36,7 @@ import { BegunOnPage, closedSuite } from "./declared-gate.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
+import { boundClient, clientBinding, clientsOf } from "./oauth-clients.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
@@ -71,6 +72,12 @@ interface Attempt {
   /** Whether the name was given rather than made by connect (`named` on a new account). */
   readonly named: boolean;
   readonly clientId: string;
+  /**
+   * The operator's client it started with, by connect's ref: the exchange uses that client, even
+   * when the default changed or the client was edited meanwhile. None for a client the worker
+   * registered itself.
+   */
+  readonly clientRef: string | undefined;
   readonly redirectUri: string;
   readonly verifier: string;
   readonly expiresAt: number;
@@ -196,7 +203,9 @@ export interface SignInsShape {
     /** A renewal: the account and only what it has on, refused for anything else (start). */
     renew?: boolean,
     /** The person confirmed replacing a key kept elsewhere for the declared copy (Attempt). */
-    replace?: boolean
+    replace?: boolean,
+    /** The operator's client to sign in with, by connect's ref (start). */
+    clientRef?: string
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /**
    * `begin`, answering also the sign-in's `state` and when it runs out (epoch ms), for a sign-in
@@ -220,7 +229,13 @@ export interface SignInsShape {
      */
     renew?: boolean,
     /** The person confirmed replacing a key kept elsewhere for the declared copy (Attempt). */
-    replace?: boolean
+    replace?: boolean,
+    /**
+     * The operator's client to sign in with, by connect's ref. Left out, an existing account signs
+     * in with the client it is bound to, refused when that client is gone, and a new one with the
+     * suite's default client.
+     */
+    clientRef?: string
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Forget a sign-in that was started and will not be finished: its consent page never opened. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -233,6 +248,29 @@ export interface SignInsShape {
 export class SignIns extends Context.Service<SignIns, SignInsShape>()(
   "connect/SignIns"
 ) {}
+
+/**
+ * The operator's client a sign-in starts with, by ref: the one asked for; else, for an account that
+ * exists, the client it is bound to, refused when that client is gone, so an account never moves
+ * to another client without the person choosing it; else none, and the suite's default is used.
+ */
+const clientToStart = Effect.fnUntraced(function* clientToStart(
+  service: OAuthService,
+  existing: AccountRecord | undefined,
+  given: string | undefined
+) {
+  if (given !== undefined || existing === undefined) {
+    return given;
+  }
+  const bound = boundClient(yield* clientsOf(suiteOf(service)), existing);
+  if (bound._tag === "missing") {
+    return yield* signInFailed(
+      "not_set_up",
+      say("sign-in.bound-client-gone", { suite: suiteNameOf(service) })
+    );
+  }
+  return bound._tag === "client" ? bound.client.client_ref : undefined;
+});
 
 /** What signing in needs: the OAuth server, the credentials, and the store a declared copy goes to. */
 type SignInsNeed = Attempts | OAuth | Credentials | TokenStore;
@@ -299,7 +337,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         givenNamed?: boolean,
         base?: string,
         renew?: boolean,
-        replace?: boolean
+        replace?: boolean,
+        givenClient?: string
       ) {
         yield* mayStart(given);
         const named = givenNamed === true;
@@ -362,6 +401,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             say("sign-in.renew-widens", { suite: suiteNameOf(service) })
           );
         }
+        const clientRef = yield* clientToStart(service, existing, givenClient);
         // Only a start that can go ahead gives an old account its id.
         const startedOn =
           existing === undefined ? undefined : yield* accountIdOf(existing);
@@ -371,7 +411,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const redirectUri = callbackUri(base ?? (yield* publicUrl));
         const state = oauth4webapi.generateRandomState();
         const verifier = oauth4webapi.generateRandomCodeVerifier();
-        const { clientId, url } = yield* oauth
+        const started = yield* oauth
           .authorize({
             appName,
             redirectUri,
@@ -379,6 +419,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             service,
             state,
             verifier,
+            clientRef,
           })
           .pipe(
             Effect.tapError((failure) =>
@@ -390,9 +431,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               failure._tag === "OAuthNotSetUp"
                 ? signInFailed(
                     "not_set_up",
-                    say("sign-in.not-set-up", {
-                      suite: suiteNameOf(service),
-                    })
+                    say(
+                      failure.client_ref === undefined
+                        ? "sign-in.not-set-up"
+                        : "sign-in.client-not-set",
+                      { suite: suiteNameOf(service) }
+                    )
                   )
                 : signInFailed(
                     "service",
@@ -407,7 +451,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         attempts.set(state, {
           progress,
           account,
-          clientId,
+          clientId: started.clientId,
+          clientRef: started.clientRef,
           named,
           expiresAt,
           redirectUri,
@@ -421,13 +466,13 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           startedOn,
           verifier,
         });
-        const started: Started = {
+        const begun: Started = {
           attempt: progress.id,
           expiresAt,
           state,
-          url,
+          url: started.url,
         };
-        return started;
+        return begun;
       });
 
       const complete = Effect.fnUntraced(function* complete(
@@ -439,6 +484,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const tokens = yield* oauth
           .exchange({
             clientId: attempt.clientId,
+            clientRef: attempt.clientRef,
             params: callbackParams(params),
             redirectUri: attempt.redirectUri,
             service,
@@ -559,6 +605,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           account_id: accountId,
           checked_at: connectedNow,
           client_id: attempt.clientId,
+          ...clientBinding(attempt.clientRef),
           connected_at: existing?.connected_at ?? connectedNow,
           ...saved,
           identity,
@@ -619,7 +666,16 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
       });
 
       return SignIns.of({
-        begin: (given, account, turnOn, site, named, renew, replace) =>
+        begin: (
+          given,
+          account,
+          turnOn,
+          site,
+          named,
+          renew,
+          replace,
+          clientRef
+        ) =>
           start(
             given,
             account,
@@ -628,7 +684,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             named,
             undefined,
             renew,
-            replace
+            replace,
+            clientRef
           ).pipe(Effect.map((started) => started.url)),
         forget: (state) =>
           Effect.sync(() => {

@@ -28,6 +28,7 @@ export interface PendingStart {
   readonly account: string;
   readonly named: boolean;
   readonly renew: boolean;
+  readonly clientRef?: string | undefined;
   readonly expiresAt: number;
 }
 

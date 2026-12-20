@@ -1,36 +1,27 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
-import { Effect, Option, Predicate, Redacted, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
   accountsOf,
-  findSuite,
   membersOf,
   onOf,
   publicUrl,
   services,
-  signsInAt,
   signInUrl,
   suiteName,
   suiteOf,
-  suitesOf,
   takesOf,
 } from "./accounts.ts";
 import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
-import { callbackUri, configuredBase } from "./callback.ts";
-import { keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
-  isOAuth,
   isStepsDescription,
-  listClients,
   listServices,
   registerService,
   ServiceId,
-  keepClientSecretFn,
-  setClient,
   MOST_KEY_FIELDS,
   readByOwner,
 } from "./contracts.ts";
@@ -53,14 +44,10 @@ import {
 import { groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
-import { keptName } from "./kept-client-secrets.ts";
 import { whyNotKept } from "./kept-declared.ts";
-import { bindClientSecret } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { whyNotMediaOrigins } from "./media.ts";
-import { listedOperator, operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
-import { ownPlace } from "./place.ts";
 import { noteRegistration, refusedForPage } from "./refused-registrations.ts";
 import { registering } from "./registering.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
@@ -81,11 +68,10 @@ import {
   recordedOwnerOf,
   servesSite,
 } from "./service-owners.ts";
-import { settings } from "./settings.ts";
 import { whyNotSigned } from "./signed.ts";
 import { fetchRegisteredIcon } from "./site-icon-store.ts";
 import { vendorPage } from "./site-icons.ts";
-import { atSite, isSite, sampleRegion, whyNotSite } from "./sites.ts";
+import { atSite, sampleRegion, whyNotSite } from "./sites.ts";
 import { registerSteps, whyStepsHold } from "./steps-register.ts";
 import {
   madeWithOf,
@@ -1055,262 +1041,5 @@ export const listServicesLive = implement(listServices, () =>
     const listed =
       unserved.length === 0 ? offeredRows : { ...offeredRows, unserved };
     return Option.isSome(off) ? { ...listed, warning: off.value } : listed;
-  })
-);
-
-const clientState = (set: boolean, registers: boolean) => {
-  if (set) {
-    return "set" as const;
-  }
-  return registers ? ("registers_itself" as const) : ("needed" as const);
-};
-
-/** A planned address is for setup only. It never selects the callback for a sign-in. */
-const redirects = Effect.gen(function* redirects() {
-  const next = configuredBase(
-    (yield* settings.get).next_public_url,
-    (yield* Operator).signInHereLoopback
-  );
-  const active = { redirect_uri: callbackUri(yield* publicUrl) };
-  return Option.isSome(next)
-    ? { ...active, next_redirect_uri: callbackUri(next.value) }
-    : active;
-});
-
-const recordedRedirect = (active: string, recorded: string | undefined) => {
-  if (recorded === undefined) {
-    return {};
-  }
-  const setup = { registered_redirect_uri: recorded };
-  return recorded === active
-    ? setup
-    : { ...setup, redirect_changed: true as const };
-};
-
-/** Each suite people sign in to, with the app it signs in with. */
-const clientStates = Effect.fnUntraced(function* clientStates() {
-  const active = yield* redirects;
-  return yield* Effect.forEach(
-    suitesOf((yield* services.list).filter(isOAuth)),
-    Effect.fnUntraced(function* stateOf({ members, name, suite }) {
-      const [first] = members;
-      const operator =
-        first !== undefined && isOAuth(first)
-          ? yield* listedOperator(first)
-          : Option.none();
-      const registers =
-        first?.auth.type === "oauth2" && first.auth.client.type === "dynamic";
-      return {
-        ...(Option.isSome(operator)
-          ? {
-              client_id: operator.value.client_id,
-              ...recordedRedirect(
-                active.redirect_uri,
-                operator.value.registered_redirect_uri
-              ),
-            }
-          : {}),
-        name,
-        ...active,
-        services: members.map((member) => member.id),
-        state: clientState(Option.isSome(operator), registers),
-        suite,
-      };
-    }),
-    { concurrency: "unbounded" }
-  );
-});
-
-export const listClientsLive = implement(listClients, () =>
-  Effect.gen(function* listClientsHandler() {
-    const clients = yield* clientStates();
-    const log = yield* EvlogLogger;
-    log.set({
-      connect: {
-        needed: clients
-          .filter((client) => client.state === "needed")
-          .map((client) => client.suite),
-      },
-    });
-    return { clients };
-  })
-);
-
-/**
- * The app a call is about: the suite, and its service at the site given when its apps belong to
- * one site, refused when that site is not one of the service's or the service takes no app.
- */
-const appAt = Effect.fnUntraced(function* appAt(input: {
-  readonly service: string;
-  readonly site?: string;
-}) {
-  const found = yield* findSuite(input.service);
-  if (found.service.site !== undefined) {
-    const site = input.site?.toLowerCase();
-    if (site === undefined || !isSite(found.service, site, yield* ownPlace)) {
-      return yield* serviceRejected(
-        say("services.apps-one-site", { suite: suiteNameOf(found.service) })
-      );
-    }
-  }
-  // The app belongs to the issuer it was registered with, at its site.
-  const service = atSite(found.service, input.site?.toLowerCase());
-  if (!isOAuth(service)) {
-    return yield* serviceRejected(
-      say("services.takes-key", { suite: suiteNameOf(service) })
-    );
-  }
-  return { service, suite: found.suite };
-});
-
-/**
- * Sets a suite's OAuth app, its client secret named by reference, binding that reference to the
- * app and where it signs in before anything can read it. The app record is one write: once it
- * lands, the app is set.
- */
-const commitApp = Effect.fnUntraced(function* commitApp(
-  app: Effect.Success<ReturnType<typeof appAt>>,
-  clientId: string,
-  clientSecret: string | undefined
-) {
-  const { service, suite } = app;
-  if (clientSecret !== undefined) {
-    const name = keyName(clientSecret);
-    if (name === undefined) {
-      return yield* serviceRejected(say("services.client-secret-is-sign-in"));
-    }
-    const why = yield* keepClientSecret(
-      name,
-      {
-        signsInAt: signsInAt(service.auth),
-        sited: service.site !== undefined,
-        suite,
-      },
-      Option.getOrUndefined(yield* operatorClients.get(suite))
-    );
-    if (why !== undefined) {
-      return yield* serviceRejected(why);
-    }
-  }
-  // Accounts signed in with the app used before keep it until they sign in again.
-  const registered = callbackUri(yield* publicUrl);
-  yield* operatorClients.set(suite, {
-    client_id: clientId,
-    registered_redirect_uri: registered,
-    ...(clientSecret === undefined ? {} : { client_secret: clientSecret }),
-    signs_in_at: signsInAt(service.auth),
-  });
-  return registered;
-});
-
-/** What the Accounts page shows of a suite's app. */
-const answerFor = Effect.fnUntraced(function* answerFor(suite: string) {
-  const state = (yield* clientStates()).find(
-    (client) => client.suite === suite
-  );
-  if (state === undefined) {
-    return yield* serviceRejected(
-      say("services.no-services", { suite: suiteNameOf({ id: suite }) })
-    );
-  }
-  return state;
-});
-
-export const setClientLive = implement(setClient, (input) =>
-  Effect.gen(function* setClientHandler() {
-    const log = yield* EvlogLogger;
-    const app = yield* appAt(input);
-    log.set({ connect: { suite: app.suite } });
-    yield* commitApp(app, input.client_id, input.client_secret);
-    return yield* answerFor(app.suite);
-  })
-);
-
-/** What the page is told of an app just set when its state cannot be read back. */
-const setAnswer = Effect.fnUntraced(function* setAnswer(
-  { service, suite }: Effect.Success<ReturnType<typeof appAt>>,
-  clientId: string,
-  registered: string
-) {
-  const active = yield* redirects;
-  const answer: typeof keepClientSecretFn.output.Type = {
-    client_id: clientId,
-    name: suiteName(service),
-    ...active,
-    ...recordedRedirect(active.redirect_uri, registered),
-    services: [service.id],
-    state: "set",
-    suite,
-  };
-  return answer;
-});
-
-/** The one refusal a save gives for anything that went wrong while keeping the secret. */
-const notKept = () => serviceRejected(say("services.not-kept"));
-
-/** How many fresh names a save tries before it gives up: a taken name is never reused. */
-const NAME_TRIES = 3;
-
-/**
- * Reserves a fresh name by binding it to the app and where it signs in, then stores the pasted
- * secret under it: the name, or none when every try found its name bound or held in the store, or
- * the store refused. The value is only ever written under a name this call has just bound, and
- * nothing that was there is touched; a binding left without a value is inert, since nothing reads
- * through a binding no app names.
- */
-const storeFresh = Effect.fnUntraced(function* storeFresh(
-  app: Effect.Success<ReturnType<typeof appAt>>,
-  secret: string
-) {
-  const store = yield* TokenStore;
-  for (let attempt = 0; attempt < NAME_TRIES; attempt += 1) {
-    const name = keptName(app.suite);
-    // Bound create-only: a name already bound is somebody else's.
-    const bound = yield* bindClientSecret(
-      name,
-      app.suite,
-      signsInAt(app.service.auth)
-    );
-    // Written only where nothing is stored: an item already under the name is left as it is.
-    const written =
-      bound &&
-      (yield* store
-        .write(name, Redacted.make(secret), Option.none())
-        .pipe(Effect.orElseSucceed(() => false)));
-    if (written) {
-      return Option.some(name);
-    }
-  }
-  return Option.none<string>();
-});
-
-export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
-  Effect.gen(function* keepClientSecretHandler() {
-    const log = yield* EvlogLogger;
-    const app = yield* appAt(input);
-    log.set({ connect: { suite: app.suite } });
-    // A state call that fails is a defect in connect's records: said here as the same fixed
-    // refusal, never with what the state worker answered.
-    const name = yield* storeFresh(app, input.secret).pipe(
-      Effect.catchDefect(() => notKept())
-    );
-    if (Option.isNone(name)) {
-      return yield* notKept();
-    }
-    // The commit point: one write of the app record naming it. Connect deletes nothing here: a
-    // secret this save or another displaced or left half made stays in the store, unreferenced,
-    // until it is removed there.
-    const registered = yield* commitApp(
-      app,
-      input.client_id,
-      `secret://${name.value}`
-    ).pipe(Effect.catchDefect(() => notKept()));
-    return yield* answerFor(app.suite).pipe(
-      Effect.catchCause(() =>
-        Effect.logWarning("the app was set; its state could not be read").pipe(
-          Effect.andThen(setAnswer(app, input.client_id, registered))
-        )
-      )
-    );
   })
 );

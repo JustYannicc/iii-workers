@@ -2,14 +2,14 @@
 // renewing the token or sending anything to the service, and without changing anything: not even
 // binding an OAuth app where it is first used, as a real import does. The export is read to know
 // it is there; its value goes nowhere, and nothing returned or logged holds one.
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { accountFor, accountsOf, findSuite, signedInAt } from "./accounts.ts";
 import { canConnect } from "./connection-status.ts";
 import { checkImport, isOAuth } from "./contracts.ts";
 import { exported, importNeedsSignIn } from "./importer.ts";
-import { appServes, operatorClients } from "./oauth.ts";
+import { byClientId, clientsOf } from "./oauth-clients.ts";
 import { ownPlace } from "./place.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { notYet } from "./start-service.ts";
@@ -85,7 +85,7 @@ export const checkImportLive = implement(checkImport, (input) =>
       )
     );
     // Read only: an app set before apps were bound would be bound by the import, not by this.
-    const operator = yield* operatorClients.get(suite);
+    const view = yield* clientsOf(suite);
     const at =
       site.why === undefined
         ? signedInAt(atSite(given, site.found))
@@ -99,12 +99,12 @@ export const checkImportLive = implement(checkImport, (input) =>
         "app",
         "Not checked: the site is not settled (see account)."
       );
-    } else if (Option.isNone(operator) || !appServes(operator.value, at)) {
+    } else if (view.clients.length === 0) {
       app = failed(
         "app",
-        "No OAuth app is set here: set the one the token was issued to with connect::clients::set."
+        "No OAuth app is set here: add the one the token was issued to with connect::clients::add."
       );
-    } else if (operator.value.client_id !== input.client_id) {
+    } else if (byClientId(view, input.client_id, at) === undefined) {
       app = failed(
         "app",
         "Another OAuth app is set here: a refresh token works only with the app it was issued to."

@@ -27,7 +27,8 @@ import type { OAuthService, Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import { registerDeclared, replaceConsentLive } from "../src/declared.ts";
 import { listAccountsLive } from "../src/functions.ts";
-import { operatorClients } from "../src/oauth.ts";
+import { addClientLive } from "../src/oauth-client-functions.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { knowService } from "../src/said.ts";
 import {
@@ -203,6 +204,36 @@ const cameBack = (params: Record<string, string>, tab?: string) =>
 const work = Effect.gen(function* work() {
   const { accounts } = yield* listAccountsLive.handler({});
   return accounts.find((each) => each.account === "work");
+});
+
+test("sign-in-here opens the selected OAuth client instead of the default", async () => {
+  const seen = browser();
+  const { close, run } = open(makeWorld(CONFIGURED));
+  const exit = await run(
+    Effect.gen(function* selected() {
+      yield* services.set(tasks.id, tasks);
+      yield* addClientLive.handler({
+        client_id: "first",
+        name: "First",
+        suite: tasks.id,
+      });
+      const other = yield* addClientLive.handler({
+        client_id: "second",
+        name: "Second",
+        suite: tasks.id,
+      });
+      return yield* signInHereLive.handler({
+        account: "work",
+        client_ref: other.client_ref,
+        service: tasks.id,
+      });
+    }).pipe(Effect.provide(browserAs(seen)))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [asked] = seen.started;
+  assert.ok(asked);
+  assert.equal(new URL(asked.url).searchParams.get("client_id"), "second");
 });
 
 test("the consent page opens in iii's browser, allowed back to connect's path only, on one address, for the sign-in's lifetime", async () => {

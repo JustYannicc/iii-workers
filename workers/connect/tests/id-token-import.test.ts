@@ -7,7 +7,7 @@ import { accountsOf, services } from "../src/accounts.ts";
 import { recover } from "../src/check.ts";
 import { checkImportLive } from "../src/import-check.ts";
 import { importLive } from "../src/importer.ts";
-import { operatorClients } from "../src/oauth.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { tokenName } from "../src/token-store.ts";
 import { makeWorld } from "./harness.ts";
 import { clientId, service } from "./id-token-provider.ts";

@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { connectionsListPhrases } from "../src/phrases/connections-list.ts";
-import { GENERIC } from "../ui/src/failure-words.ts";
+import { GENERIC, wordsFor } from "../ui/src/failure-words.ts";
 import { pageWords, phraseIds, tableOf } from "./page-phrases.ts";
 import { brokenRule } from "./sentence-rule.ts";
 
@@ -141,6 +141,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
     "Renewing a sign-in for a request or the scheduled check: account reason text, no page call renews.",
     [
       "credentials.amazon-device-gone",
+      "credentials.client-gone",
       "credentials.invalid-id-token",
       "credentials.issuer-moved",
       "credentials.no-longer-accepted",
@@ -154,6 +155,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
     "Only an argument nested in another phrase, which the page words itself.",
     [
       "credentials.aws-client-ran-out",
+      "credentials.client-gone-detail",
       "credentials.code-not-renewed",
       "credentials.coded",
       "credentials.issuer-moved-detail",
@@ -395,6 +397,16 @@ test("every exception names a phrase or a table there is, and one the page has n
   for (const table of TABLES_OFF_THE_PAGE.keys()) {
     assert.ok(tables.has(table), `${table} is no table`);
   }
+});
+
+const removal = (count: number | string) => ({
+  _tag: "ServiceRejected",
+  said: { id: "oauth-clients.remove-bound", args: { count } },
+});
+
+test("a client refusal shows the count and ignores text supplied as a count", () => {
+  assert.match(wordsFor(removal(2)), /2 accounts use this client/u);
+  assert.doesNotMatch(wordsFor(removal("untrusted")), /untrusted/u);
 });
 
 test("a blocked address calls for a change to the server settings", () => {

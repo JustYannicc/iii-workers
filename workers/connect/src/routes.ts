@@ -592,7 +592,8 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
       undefined,
       renew,
       // Replace only from the box on this page's own form, posted from it: never from a link.
-      fromThisPage && query.replace === "1"
+      fromThisPage && query.replace === "1",
+      pending.value.clientRef
     ),
     query,
     service.id,
@@ -773,6 +774,8 @@ export const startPageLive = implement(startPage, (request) =>
       return pages.confirmPage(base, suiteName(service), address, query);
     }
     const named = namedIn(query, account);
+    // The client asked for by ref, which the sign-in keeps; none, and SignIns.start picks it.
+    const client = query.client_ref;
     // A renewal renews only what it has on (checked above, and again in SignIns.start).
     return yield* followStart(
       (yield* SignIns).start(
@@ -782,7 +785,9 @@ export const startPageLive = implement(startPage, (request) =>
         site,
         named,
         undefined,
-        renew
+        renew,
+        false,
+        client
       ),
       query,
       service.id,
@@ -799,7 +804,16 @@ export const startPageLive = implement(startPage, (request) =>
           // The retry is the same sign-in: a name the person gave stays theirs, and a renewal
           // stays one, so trying again never asks for more than the account has.
           return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account, site, named, renew),
+            href: signInUrl(
+              base,
+              service.id,
+              account,
+              site,
+              named,
+              renew,
+              undefined,
+              client
+            ),
             label: "Try again",
           });
         })

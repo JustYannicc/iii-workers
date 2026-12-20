@@ -32,14 +32,12 @@ import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
 import { suites } from "../src/kit.ts";
-import { operatorClients } from "../src/oauth.ts";
+import { setClientLive } from "../src/oauth-client-functions.ts";
+import { listClientsLive } from "../src/oauth-client-list.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { homePageLive, startPageLive } from "../src/routes.ts";
 import { say } from "../src/said.ts";
-import {
-  listClientsLive,
-  registerServiceLive,
-  setClientLive,
-} from "../src/services.ts";
+import { registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite } from "../src/sites.ts";
 import { tokenName } from "../src/token-store.ts";

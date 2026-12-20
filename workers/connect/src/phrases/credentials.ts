@@ -34,6 +34,10 @@ export const credentialsPhrases = {
     "{{suite}} now signs people in at another address. Sign in again only if that is {{suite}}.",
   "credentials.issuer-moved-detail":
     "signed in at one token endpoint, registered now at another",
+  "credentials.client-gone":
+    "The OAuth client this account signed in with is no longer set for {{suite}}. Sign it in again with a client picked on the Connections page.",
+  "credentials.client-gone-detail":
+    "its client was removed, or its client id changed, since it signed in",
   "credentials.nothing-to-renew": "It has no sign-in to renew.",
   "credentials.no-sign-in": "No usable sign-in is saved for it.",
   "credentials.no-refresh-token":

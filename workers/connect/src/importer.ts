@@ -35,6 +35,7 @@ import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { keepSignIn } from "./keep-renewal.ts";
 import { stillFree } from "./keys.ts";
+import { clientsOf } from "./oauth-clients.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
 import { reviewExtras } from "./review-scopes.ts";
@@ -97,11 +98,17 @@ const renewExport = (
   service: OAuthService,
   input: { readonly client_id: string; readonly refresh_token: string },
   name: string,
-  token: Redacted.Redacted
+  token: Redacted.Redacted,
+  clientRef: string
 ) =>
   Effect.gen(function* renewed() {
     const answer = yield* (yield* OAuth)
-      .refresh({ clientId: input.client_id, refreshToken: token, service })
+      .refresh({
+        clientId: input.client_id,
+        clientRef,
+        refreshToken: token,
+        service,
+      })
       .pipe(
         // Both are connect's own failures (oauth.ts), their codes known ones or `unknown`.
         Effect.mapError((failure) =>
@@ -229,20 +236,15 @@ export const importLive = implement(importAccount, (input) =>
     );
     const service = atSite(given, site);
     // A refresh token works only with the app it was issued to, and that app's secret is the
-    // operator's: the two must be the same.
-    const operator = yield* operatorFor(service);
-    if (
-      Option.isNone(operator) ||
-      operator.value.client_id !== input.client_id
-    ) {
+    // operator's: one of the suite's clients must be it. The account binds to that client; an
+    // import never sets or changes one.
+    const operator = yield* operatorFor(service, { clientId: input.client_id });
+    if (Option.isNone(operator)) {
+      const none = (yield* clientsOf(suite)).clients.length === 0;
       return yield* refused(
         "not_set_up",
         say("importer.set-app", {
-          has: say(
-            Option.isNone(operator)
-              ? "importer.app-none"
-              : "importer.app-another"
-          ),
+          has: say(none ? "importer.app-none" : "importer.app-another"),
           suite: suiteNameOf(given),
         })
       );
@@ -258,7 +260,8 @@ export const importLive = implement(importAccount, (input) =>
       service,
       input,
       name,
-      token
+      token,
+      operator.value.client_ref
     );
     // A refusal from here on says where the renewed sign-in is when it is not the export.
     // The parked reference is not said, only how it is named from the export's.
@@ -356,6 +359,7 @@ export const importLive = implement(importAccount, (input) =>
         account_id: accountId,
         checked_at: at,
         client_id: input.client_id,
+        client_ref: operator.value.client_ref,
         connected_at: current?.connected_at ?? at,
         ...saved,
         identity,

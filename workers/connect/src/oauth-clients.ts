@@ -17,6 +17,7 @@ import { collection } from "./records.ts";
 export const OperatorClient = Schema.Struct({
   client_id: Schema.String,
   client_secret: Schema.optionalKey(Schema.String),
+  registered_redirect_uri: Schema.optionalKey(Schema.String),
   /**
    * Where the app signs people in: the issuer and token endpoint it was set for. Its id and
    * secret go there and nowhere else: a service registered again to sign in somewhere else, or an
@@ -36,6 +37,7 @@ export const OAuthClient = Schema.Struct({
   name: Schema.String,
   client_id: Schema.String,
   client_secret: Schema.optionalKey(Schema.String),
+  registered_redirect_uri: Schema.optionalKey(Schema.String),
   signs_in_at: Schema.optionalKey(Schema.String),
   /** Absent on the client read from before names, until it is first changed. */
   created_at: Schema.optionalKey(Schema.String),

@@ -21,6 +21,15 @@ import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
 import { tokenIdentity } from "./id-token.ts";
+import {
+  byClientId,
+  byRef,
+  bindPlace,
+  clientServes,
+  clientsOf,
+  pickFor,
+} from "./oauth-clients.ts";
+import type { Client } from "./oauth-clients.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { collection } from "./records.ts";
@@ -37,7 +46,11 @@ import { keyName, TokenStore } from "./token-store.ts";
 /** Nobody can sign in yet: the service needs an OAuth app from whoever runs the engine. */
 export class OAuthNotSetUp extends Schema.TaggedError<OAuthNotSetUp>()(
   "OAuthNotSetUp",
-  { suite: Schema.String }
+  {
+    suite: Schema.String,
+    /** The client asked for by ref, when that one is not set here: no other is used instead. */
+    client_ref: Schema.optionalKey(Schema.String),
+  }
 ) {}
 
 /** What a token endpoint hands out. */
@@ -61,8 +74,15 @@ export interface OAuthShape {
     readonly state: string;
     readonly verifier: string;
     readonly appName: string;
+    /** The client to sign in with, by connect's ref: left out, the one a new sign-in uses. */
+    readonly clientRef?: string | undefined;
   }) => Effect.Effect<
-    { readonly url: string; readonly clientId: string },
+    {
+      readonly url: string;
+      readonly clientId: string;
+      /** The operator's client it was built for; none for a client the worker registered itself. */
+      readonly clientRef: string | undefined;
+    },
     OAuthRejected | OAuthUnavailable | OAuthNotSetUp,
     IIIWorker
   >;
@@ -70,6 +90,8 @@ export interface OAuthShape {
   readonly exchange: (input: {
     readonly service: Service;
     readonly clientId: string;
+    /** The operator's client the sign-in started with: its secret, and no other client's. */
+    readonly clientRef?: string | undefined;
     readonly redirectUri: string;
     readonly params: URLSearchParams;
     readonly state: string;
@@ -85,6 +107,8 @@ export interface OAuthShape {
   readonly refresh: (input: {
     readonly service: Service;
     readonly clientId: string;
+    /** The operator's client the account is bound to: its secret, and no other client's. */
+    readonly clientRef?: string | undefined;
     readonly refreshToken: Redacted.Redacted;
   }) => Effect.Effect<Tokens, OAuthRejected | OAuthUnavailable, IIIWorker>;
 }
@@ -102,61 +126,58 @@ const RegisteredClient = Schema.Struct({
 });
 const clients = collection("connect.clients", RegisteredClient);
 
-/**
- * The OAuth app whoever runs the engine registered for a suite. Its secret is a name in the
- * secret store; the secret itself is read only when a token is asked for.
- */
-export const OperatorClient = Schema.Struct({
-  client_id: Schema.String,
-  client_secret: Schema.optionalKey(Schema.String),
-  registered_redirect_uri: Schema.optionalKey(Schema.String),
-  /**
-   * Where the app signs people in: the issuer and token endpoint it was set for. Its id and
-   * secret go there and nowhere else: a service registered again to sign in somewhere else, or an
-   * account at another site, does not get them.
-   */
-  signs_in_at: Schema.optionalKey(Schema.String),
-});
-
-/** The app to show for this sign-in, or any configured site for a per-site service. */
-export const listedOperator = (service: Service) =>
-  service.site === undefined
-    ? operatorAt(service)
-    : operatorClients.get(suiteOf(service));
-
-export const operatorSet = (service: Service) =>
-  listedOperator(service).pipe(Effect.map(Option.isSome));
+/** Which of a suite's clients is meant: by connect's ref, by the service's client id, or the one a new sign-in uses. */
+export interface ClientPick {
+  readonly ref?: string | undefined;
+  readonly clientId?: string | undefined;
+}
 
 /**
- * The operator's app for where a service signs in, or an older one with no `signs_in_at`. Reads
- * only, so a list or a page that shows it binds nothing; `operatorFor` binds it.
+ * The client a pick names that serves where a service signs in. Reads only, so a list or a page
+ * that shows it binds nothing; `operatorFor` binds it.
  */
-const operatorAt = Effect.fnUntraced(function* operatorAt(service: Service) {
+const operatorAt = Effect.fnUntraced(function* operatorAt(
+  service: Service,
+  pick: ClientPick
+) {
+  const view = yield* clientsOf(suiteOf(service));
   const at = signedInAt(service);
-  return (yield* operatorClients.get(suiteOf(service))).pipe(
-    Option.filter((app) => appServes(app, at))
+  if (pick.ref !== undefined) {
+    const client = byRef(view, pick.ref);
+    return client !== undefined && clientServes(client, at)
+      ? Option.some(client)
+      : Option.none<Client>();
+  }
+  return Option.fromNullishOr(
+    pick.clientId === undefined
+      ? pickFor(view, at)
+      : byClientId(view, pick.clientId, at)
   );
 });
 
 /**
- * Whether an operator's app serves a service that signs in at `at`: one set for there, or an
- * older one with no `signs_in_at`. The one rule for signing in with an app, listing it for a
- * service that signs in at one place, and checking an import against it.
+ * Whether a client is set that a new sign-in would use: at where the service signs in, or, for a
+ * service whose sign-in is each account's own, at some site.
  */
-export const appServes = (
-  app: typeof OperatorClient.Type,
-  at: string | undefined
-) =>
-  at !== undefined && (app.signs_in_at === undefined || app.signs_in_at === at);
-
-/**
- * The operator's app for a service, to sign in or renew with. An app set before where it signs in
- * was kept is bound here, as an account is at its first renewal.
- */
-export const operatorFor = Effect.fnUntraced(function* operatorFor(
+export const operatorSet = Effect.fnUntraced(function* operatorSet(
   service: Service
 ) {
-  const operator = yield* operatorAt(service);
+  if (service.site !== undefined) {
+    return (yield* clientsOf(suiteOf(service))).clients.length > 0;
+  }
+  return Option.isSome(yield* operatorAt(service, {}));
+});
+
+/**
+ * The client a pick names, to sign in or renew with. A client set before where it signs in was
+ * kept is bound here, as an account is at its first renewal, by compare-and-set: a client changed
+ * meanwhile is read again and is what this uses.
+ */
+export const operatorFor = Effect.fnUntraced(function* operatorFor(
+  service: Service,
+  pick: ClientPick = {}
+) {
+  const operator = yield* operatorAt(service, pick);
   const at = signedInAt(service);
   if (
     Option.isNone(operator) ||
@@ -165,21 +186,9 @@ export const operatorFor = Effect.fnUntraced(function* operatorFor(
   ) {
     return operator;
   }
-  // By compare-and-set: an app connect::clients::set put there meanwhile is not overwritten with
-  // the one read, and is what this sign-in uses.
-  const bound = yield* operatorClients.modify(suiteOf(service), (current) =>
-    current.signs_in_at === undefined
-      ? Option.some({ ...current, signs_in_at: at })
-      : Option.none()
-  );
-  return Option.isSome(bound)
-    ? Option.some(bound.value.after)
-    : yield* operatorAt(service);
+  yield* bindPlace(suiteOf(service), operator.value.client_ref, at);
+  return yield* operatorAt(service, pick);
 });
-export const operatorClients = collection(
-  "connect.operator-clients",
-  OperatorClient
-);
 
 // Errors after which asking again cannot help: the grant or the client is gone.
 const FINAL = new Set([
@@ -522,12 +531,26 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
     });
 
     // The operator's client proves itself with its secret; one this worker registered is public,
-    // and so is an account's older client from before the operator set one.
+    // and so is an account's older client from before the operator set one. A client named by ref
+    // is that client or nothing: its secret never goes with another client's id.
     const proof = Effect.fnUntraced(function* proof(
       service: Service,
-      clientId: string
+      clientId: string,
+      clientRef: string | undefined
     ) {
-      const operator = yield* operatorFor(service);
+      const operator = yield* operatorFor(
+        service,
+        clientRef === undefined ? { clientId } : { ref: clientRef }
+      );
+      if (
+        clientRef !== undefined &&
+        (Option.isNone(operator) || operator.value.client_id !== clientId)
+      ) {
+        return yield* oauthRejected(
+          codeOf("invalid_client"),
+          say("oauth.client-gone", { suite: suiteNameOf(service) })
+        );
+      }
       const reference =
         Option.isSome(operator) && operator.value.client_id === clientId
           ? operator.value.client_secret
@@ -652,9 +675,16 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
             say("oauth.no-authorization-endpoint", { service: nameOf(service) })
           );
         }
-        // The operator's app when there is one; else the worker registers itself where the
-        // service allows it; else nobody can sign in yet.
-        const operator = yield* operatorFor(service);
+        // The client asked for, or the operator's client a new sign-in uses when there is one;
+        // else the worker registers itself where the service allows it; else nobody can sign in
+        // yet. A client asked for that is not here is never replaced by another.
+        const operator = yield* operatorFor(service, { ref: input.clientRef });
+        if (Option.isNone(operator) && input.clientRef !== undefined) {
+          return yield* new OAuthNotSetUp({
+            client_ref: input.clientRef,
+            suite: suiteOf(service),
+          });
+        }
         if (Option.isNone(operator) && service.auth.client.type !== "dynamic") {
           return yield* new OAuthNotSetUp({ suite: suiteOf(service) });
         }
@@ -686,12 +716,22 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         url.searchParams.set("state", input.state);
         url.searchParams.set("code_challenge", challenge);
         url.searchParams.set("code_challenge_method", "S256");
-        return { clientId, url: url.href };
+        return {
+          clientId,
+          clientRef: Option.isSome(operator)
+            ? operator.value.client_ref
+            : undefined,
+          url: url.href,
+        };
       }),
       exchange: Effect.fn("oauth.exchange")(function* exchange(input) {
         const as = yield* server(input.service);
         const client = { client_id: input.clientId };
-        const auth = yield* proof(input.service, input.clientId);
+        const auth = yield* proof(
+          input.service,
+          input.clientId,
+          input.clientRef
+        );
         const reader = tokenTransport(send, input.service, input.clientId);
         const tokens = yield* ask(async (signal) => {
           const params = oauth.validateAuthResponse(
@@ -718,7 +758,11 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
       refresh: Effect.fn("oauth.refresh")(function* refresh(input) {
         const as = yield* server(input.service);
         const client = { client_id: input.clientId };
-        const auth = yield* proof(input.service, input.clientId);
+        const auth = yield* proof(
+          input.service,
+          input.clientId,
+          input.clientRef
+        );
         const reader = tokenTransport(
           send,
           input.service,

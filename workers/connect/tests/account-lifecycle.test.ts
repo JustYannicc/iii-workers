@@ -16,8 +16,9 @@ import {
   setDefaultAccountLive,
   signInLive,
 } from "../src/functions.ts";
+import { keepClientSecretLive } from "../src/oauth-client-functions.ts";
 import { callbackPageLive, startPageLive } from "../src/routes.ts";
-import { keepClientSecretLive, listServicesLive } from "../src/services.ts";
+import { listServicesLive } from "../src/services.ts";
 import { nextStep, rowOffers } from "../ui/src/next-step.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";

@@ -453,6 +453,9 @@ const registryReaches = (
 test("an app's secret goes once to connect, which keeps it and sets the app in one call, and no atom holds it afterwards", async () => {
   const { asked, console, reads } = writes(() => ({
     client_id: "zd-app",
+    client_ref: "legacy",
+    default: true,
+    secret_set: true,
     name: "Zendesk",
     redirect_uri: `${BASE}/connect/callback`,
     services: ["zendesk"],
