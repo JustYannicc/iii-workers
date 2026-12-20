@@ -56,7 +56,7 @@ const cannot = (step: Step, network: Network): string | undefined => {
   const { label } = network;
   const asks = step.cookies;
   if (asks === undefined) {
-    return `${label}'s bridge named no page to sign in on; start again.`;
+    return `${label} named no page to sign in on; start again.`;
   }
   const notCarried: readonly [boolean, string][] = [
     [asks.extract_js !== undefined, "a script run on its sign-in page"],
@@ -70,7 +70,7 @@ const cannot = (step: Step, network: Network): string | undefined => {
   const found = notCarried.find(([asked]) => asked);
   return found === undefined
     ? undefined
-    : `${label}'s bridge asks for ${found[1]}, which this sign-in cannot hand over yet.`;
+    : `${label} asks for ${found[1]}, which this sign-in cannot do yet.`;
 };
 
 /**
@@ -101,9 +101,8 @@ export const planFor = (
     if (taken !== undefined) {
       fields.push(taken);
     } else if (field.required === true) {
-      const from = [...new Set((field.sources ?? []).map((each) => each.type))];
       return {
-        end: `${label}'s bridge needs ${field.id} from the browser's ${from.join(" or ") || "nothing it names"}, which this sign-in cannot hand over yet.`,
+        end: `${label} needs something from the browser this sign-in cannot take yet (${field.id}); start again later.`,
       };
     }
   }
@@ -112,12 +111,12 @@ export const planFor = (
     : undefined;
   if (page === undefined || !site.origins.includes(page.origin)) {
     return {
-      end: `${label}'s bridge asks to sign in on a page off ${label}'s own site, which this sign-in does not open.`,
+      end: `${label} asks to sign in on a page off its own site, which this sign-in does not open.`,
     };
   }
   if (fields.length === 0) {
     return {
-      end: `${label}'s bridge named nothing to take from the browser; start again.`,
+      end: `${label} named nothing to take from the browser; start again.`,
     };
   }
   const at = new URL(bridge.url);
@@ -144,12 +143,15 @@ export const planFor = (
 const notOpened =
   (label: string) =>
   ({ _tag }: { readonly _tag: string }) =>
-    Effect.succeed({
-      end:
-        _tag === "SiteUnavailable" || _tag === "CallFailed"
-          ? `${label}'s sign-in page could not be opened in iii's browser just now; try again.`
-          : `${label}'s browser sign-in is not set up on this machine (web-sessions answered ${_tag}).`,
-    } as const);
+    // The person reads plain words; the failure's kind goes to the wide event for whoever looks.
+    Effect.logWarning(`the browser sign-in did not open: ${_tag}`).pipe(
+      Effect.as({
+        end:
+          _tag === "SiteUnavailable" || _tag === "CallFailed"
+            ? `${label}'s sign-in page could not be opened in iii's browser just now; try again.`
+            : `${label}'s browser sign-in is not set up on this machine yet.`,
+      } as const)
+    );
 
 /** Starts the hand-over; its tab, or why it did not open. Its id is kept with the sign-in. */
 export const startHandOver = (sign: SignIn, start: Start, label: string) =>

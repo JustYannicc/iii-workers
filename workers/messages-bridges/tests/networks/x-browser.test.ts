@@ -165,8 +165,10 @@ test("a cookies step needing a value from somewhere other than a cookie ends in 
   assert.ok("refused" in ended);
   assert.match(
     ended.refused.why,
-    /castle_token from the browser's special or local_storage/u
+    /^X needs something from the browser this sign-in cannot take yet \(castle_token\); start again later\.$/u
   );
+  // Connect shows a refusal as written only in plain words: no bridge, matrix or worker words.
+  assert.doesNotMatch(ended.refused.why, /bridge|matrix|worker|web-sessions/iu);
   assert.deepEqual(web.started, []);
   assert.deepEqual(paths, [
     "/login/flows",
