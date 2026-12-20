@@ -1511,7 +1511,7 @@ export const listServices = defineFunction({
         Schema.Struct({
           count: Schema.Int.annotate({
             description:
-              "How many times this worker's registration was refused since the first refusal.",
+              "Refusals for this registration, including excess new ids counted on the worker's newest row.",
           }),
           last_at: Schema.String.annotate({
             description: "When connect last refused it, in ISO 8601 UTC.",
@@ -1526,7 +1526,8 @@ export const listServices = defineFunction({
             })
           ),
           worker: Schema.String.annotate({
-            description: "The registering worker's name on the engine.",
+            description:
+              "The registering worker's name on the engine, or ‘a worker’ if it is missing, invalid or longer than 64 characters.",
           }),
         })
       ).annotate({

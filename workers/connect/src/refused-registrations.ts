@@ -15,6 +15,11 @@ import { WORKER } from "./token-store.ts";
 
 const INVALID = "invalid id";
 const MOST = 200;
+const PER_WORKER = 20;
+const NEW_PER_MINUTE = 10;
+const ANONYMOUS = "a worker";
+// iii's worker names start with a lowercase letter or digit. Bound the name we keep too.
+const WORKER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -25,7 +30,10 @@ const Refusal = Schema.Struct({
   phrase: SaidSpec,
   said: Schema.String,
   service: Schema.Union([ServiceId, Schema.Literal(INVALID)]),
-  worker: Schema.String,
+  worker: Schema.Union([
+    Schema.String.check(Schema.isPattern(WORKER_NAME)),
+    Schema.Literal(ANONYMOUS),
+  ]),
   written_at: Schema.Int,
 });
 type Entry = Omit<typeof Refusal.Type, "written_at">;
@@ -39,7 +47,13 @@ interface Recent {
 }
 type Rows = Map<string, Recent>;
 
-class Refusals extends Context.Service<Refusals, { rows?: Rows }>()(
+interface History {
+  readonly rows: Rows;
+  // Keep admission times independent of the rows. A success cannot reset the rate limit.
+  readonly starts: Map<string, number[]>;
+}
+
+class Refusals extends Context.Service<Refusals, { history?: History }>()(
   "connect/Refusals"
 ) {}
 export const refusalsLive = Layer.sync(Refusals, () => Refusals.of({}));
@@ -47,19 +61,23 @@ export const refusalsLive = Layer.sync(Refusals, () => Refusals.of({}));
 /** Oldest first, including after a restart. Never take the sentence from state. */
 const current = Effect.gen(function* current() {
   const cache = yield* Refusals;
-  if (cache.rows === undefined) {
+  if (cache.history === undefined) {
+    const starts = new Map<string, number[]>();
     const rows: Rows = new Map();
     const stored = yield* records.list;
     for (const row of stored.toSorted((a, b) => a.last_at - b.last_at)) {
+      const times = starts.get(row.worker) ?? [];
+      times.push(row.first_at);
+      starts.set(row.worker, times);
       rows.set(keyOf(row.worker, row.service), {
         entry: { ...row, ...anonymousReason(row.phrase) },
         pending: false,
         written: row.written_at,
       });
     }
-    cache.rows = rows;
+    cache.history = { rows, starts };
   }
-  return cache.rows;
+  return cache.history;
 });
 
 const forget = (rows: Rows, key: string) =>
@@ -76,10 +94,18 @@ const save = (key: string, entry: Entry, at: number) =>
     .pipe(Effect.as({ entry, pending: false, written: at }));
 
 const tidy = Effect.fnUntraced(function* tidy(
-  rows: Rows,
+  { rows, starts }: History,
   at: number,
   flush: boolean
 ) {
+  for (const [worker, times] of starts) {
+    const recent = times.filter((time) => at - time < MINUTE);
+    if (recent.length === 0) {
+      starts.delete(worker);
+    } else if (recent.length < times.length) {
+      starts.set(worker, recent);
+    }
+  }
   for (const [key, row] of rows) {
     if (at - row.entry.last_at >= DAY) {
       yield* forget(rows, key);
@@ -89,24 +115,97 @@ const tidy = Effect.fnUntraced(function* tidy(
   }
 });
 
+/** Keys in refusal order. At capacity, take from the largest group, oldest first. */
+const keysByWorker = (rows: Rows) => {
+  const groups = new Map<string, string[]>();
+  for (const [key, { entry }] of rows) {
+    const keys = groups.get(entry.worker) ?? [];
+    keys.push(key);
+    groups.set(entry.worker, keys);
+  }
+  return groups;
+};
+
+const keep = Effect.fnUntraced(function* keep(
+  rows: Rows,
+  key: string,
+  entry: Entry,
+  at: number
+) {
+  const before = rows.get(key);
+  const latest =
+    before !== undefined && at - before.written < MINUTE
+      ? { entry, pending: true, written: before.written }
+      : yield* save(key, entry, at);
+  // Only a new refusal moves the row to the end. Flushing a pending write never does.
+  rows.delete(key);
+  rows.set(key, latest);
+});
+
+const add = Effect.fnUntraced(function* add(
+  { rows, starts }: History,
+  key: string,
+  entry: Entry,
+  at: number
+) {
+  const groups = keysByWorker(rows);
+  const own = groups.get(entry.worker) ?? [];
+  const times = starts.get(entry.worker) ?? [];
+  if (times.length >= NEW_PER_MINUTE) {
+    // Count overflow without attributing a different id's reason to this service.
+    const newest = own.at(-1);
+    const previous = newest === undefined ? undefined : rows.get(newest)?.entry;
+    if (newest !== undefined && previous !== undefined) {
+      yield* keep(
+        rows,
+        newest,
+        { ...previous, count: previous.count + 1, last_at: at },
+        at
+      );
+    }
+    return;
+  }
+  let oldest: string | undefined;
+  if (own.length >= PER_WORKER) {
+    [oldest] = own;
+  } else if (rows.size >= MOST) {
+    oldest = [...groups.values()].toSorted(
+      (a, b) => b.length - a.length
+    )[0]?.[0];
+  }
+  if (oldest !== undefined) {
+    yield* forget(rows, oldest);
+  }
+  yield* keep(rows, key, entry, at);
+  times.push(at);
+  starts.set(entry.worker, times);
+});
+
 // A failed diagnostic must not change the result of a registration.
 const unavailable = () =>
   Effect.logWarning("Could not update refused registrations");
 
 export const noteRegistration = (id: string, failure?: ServiceRejected) =>
   Effect.gen(function* noteRegistrationRecord() {
-    const worker = (yield* CurrentInvocation)?.caller?.worker;
-    if (worker === undefined || worker === "" || (yield* Declaring)) {
+    const invocation = yield* CurrentInvocation;
+    if (invocation === undefined || (yield* Declaring)) {
+      return;
+    }
+    const name = invocation.caller?.worker ?? "";
+    const worker = WORKER_NAME.test(name) ? name : ANONYMOUS;
+    // The fallback is shared. A success under it cannot identify whose row to clear.
+    if (worker === ANONYMOUS && failure === undefined) {
       return;
     }
     const service = Schema.is(ServiceId)(id) ? id : INVALID;
     const key = keyOf(worker, service);
-    const rows = yield* current;
+    const history = yield* current;
+    const { rows } = history;
     if (failure === undefined) {
       return yield* forget(rows, key);
     }
     const at = yield* Clock.currentTimeMillis;
-    yield* tidy(rows, at, false);
+    yield* tidy(history, at, false);
     const before = rows.get(key);
     const entry = {
       count: (before?.entry.count ?? 0) + 1,
@@ -116,25 +215,16 @@ export const noteRegistration = (id: string, failure?: ServiceRejected) =>
       service,
       worker,
     };
-    if (before === undefined && rows.size >= MOST) {
-      const oldest = rows.keys().next().value;
-      if (oldest !== undefined) {
-        yield* forget(rows, oldest);
-      }
+    if (before === undefined) {
+      return yield* add(history, key, entry, at);
     }
-    const latest =
-      before !== undefined && at - before.written < MINUTE
-        ? { entry, pending: true, written: before.written }
-        : yield* save(key, entry, at);
-    // Only a new refusal moves the row to the end. Flushing a pending write never does.
-    rows.delete(key);
-    rows.set(key, latest);
+    yield* keep(rows, key, entry, at);
   }).pipe(Effect.catchDefect(unavailable));
 
 const live = Effect.gen(function* live() {
-  const rows = yield* current;
-  yield* tidy(rows, yield* Clock.currentTimeMillis, true);
-  return [...rows.values()];
+  const history = yield* current;
+  yield* tidy(history, yield* Clock.currentTimeMillis, true);
+  return [...history.rows.values()];
 }).pipe(registering);
 
 export const sweepRefusals = live.pipe(
