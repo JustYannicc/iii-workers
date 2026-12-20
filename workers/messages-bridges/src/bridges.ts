@@ -76,7 +76,12 @@ export const CookiesParams = Schema.Struct({
  * https://github.com/mautrix/go/blob/v0.31.0/bridgev2/login.go
  */
 export const LoginStep = Schema.Struct({
-  complete: Schema.optionalKey(Schema.Struct({ user_login_id: Schema.String })),
+  complete: Schema.optionalKey(
+    Schema.Struct({
+      user_login_id: Schema.String.check(Schema.isPattern(/\S/u)),
+    })
+  ),
+  instructions: Schema.optionalKey(Schema.String),
   cookies: Schema.optionalKey(CookiesParams),
   display_and_wait: Schema.optionalKey(
     Schema.Struct({

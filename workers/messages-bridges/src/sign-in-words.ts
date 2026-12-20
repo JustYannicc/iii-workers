@@ -12,6 +12,17 @@ export const ENDS = {
     `${label} sign-in is not set up on this machine yet.`,
   declined: (label: string) =>
     `${label} did not take the sign-in. Start again.`,
+  loginLimit: (label: string) =>
+    `${label} has reached its account limit. Remove an existing account first.`,
+  pairingDenied: () =>
+    "WhatsApp refused the pairing request. Check Linked devices in WhatsApp.",
+  pairingLimited: () =>
+    "WhatsApp is limiting pairing requests. Wait before trying again.",
+  shortNumber: () =>
+    "That phone number is too short. Enter the full number with its country code.",
+  internationalNumber: () =>
+    "Enter your phone number in international format, including the country code.",
+  chatLocked: () => "X Chat is locked. Check X Chat in X first.",
   unexpectedPin: () =>
     "X asked for an unexpected sign-in step. Start again in the browser.",
   setPin: () => "Set up your X Chat PIN in X first, then sign in again.",
@@ -81,6 +92,14 @@ export const ENDS = {
   unexpected: (label: string) =>
     `${label} went on in a way this sign-in did not expect; start again.`,
 } as const satisfies Readonly<Record<string, (label: string) => string>>;
+
+/** Keep the original help text and its address out of the masked field's label. */
+export const pinRetry = (guesses: string | undefined) => {
+  if (guesses === undefined) {
+    return "Incorrect X Chat PIN. Try again.";
+  }
+  return `Incorrect X Chat PIN. You have ${guesses} ${guesses === "1" ? "guess" : "guesses"} left.`;
+};
 
 /** Why a sign-in cannot start, as the row says it, in the network's name. */
 export const CANNOT_START = {

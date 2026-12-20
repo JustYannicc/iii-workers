@@ -2,8 +2,9 @@
 // web-sessions. web-sessions opens the bridge's sign-in page in a private tab of iii's browser,
 // which connect's page opens in iii's Browser panel. Once the tab reaches the network's signed-in
 // page, it sends only the cookies the bridge named straight to the bridge's own submit for that
-// step, with the bridge's shared secret as the bearer. Neither this worker nor connect ever holds
-// a cookie or the secret: the worker passes the secret's reference, never its value.
+// step, with the bridge's shared secret as the bearer. The hand-over takes a reference.
+// This worker resolves the secret briefly for direct requests. The cookies stay out of both
+// this worker and Connect.
 // Only an unfinished step is read again by transaction id. A completed login's id comes
 // directly from web-sessions. Each hand-over is kept in iii's state by its sign-in
 // (sign-in-hand-overs.ts), so a worker that restarts lets go of the ones it left.

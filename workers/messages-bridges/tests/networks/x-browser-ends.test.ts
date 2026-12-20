@@ -4,19 +4,22 @@
 // happened; and a worker that restarts lets go of the hand-overs it left. The stand-ins are those of
 // ./x-browser.ts, where each shape's source is named.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { eventText } from "iii-effect";
 import { test, vi } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
 import { twitter } from "../../src/networks/twitter.ts";
+import { settings } from "../../src/settings.ts";
 import { keptHandOvers } from "../../src/sign-in-hand-overs.ts";
 import * as running from "../../src/sign-in-registry.ts";
 import {
   CANNOT_START,
   ENDS,
+  pinRetry,
   refusedWith,
   STATUSES_SAID,
 } from "../../src/sign-in-words.ts";
@@ -70,6 +73,9 @@ test("every sentence a sign-in ends with, or a row says before a press, is plain
       shownAsItIs(refusedWith(name, status), name);
     }
   }
+  for (const left of [undefined, "1", "9"]) {
+    shownAsItIs(pinRetry(left));
+  }
   // X's own refusals of a PIN step (src/networks/twitter.ts).
   for (const field of [
     { id: "pin", name: "Create your PIN code", type: "2fa_code" },
@@ -86,7 +92,7 @@ for (const { name, id } of ROWS) {
   for (const [status, errcode, expected] of [
     [401, "M_UNKNOWN_TOKEN", "is not set up on this machine yet"],
     [403, "M_FORBIDDEN", "is not set up on this machine yet"],
-    [403, "FI.MAU.BRIDGE.TOO_MANY_LOGINS", "did not take the sign-in"],
+    [403, "FI.MAU.BRIDGE.TOO_MANY_LOGINS", "Remove an existing account first"],
     [400, "M_BAD_JSON", "did not take the sign-in"],
     [404, "M_NOT_FOUND", "did not take the sign-in"],
     [410, "FI.MAU.BRIDGE.LOGIN_TIMED_OUT", "ran out of time"],
@@ -203,7 +209,7 @@ for (const [what, settled, words] of settledAs) {
   });
 }
 
-test("a PIN X refuses ends in what it means, its status only on the wide event", async () => {
+test("X Chat locked after the last guess directs the person to X", async () => {
   const { advance, events, web } = await xBrowser();
   const first = await advance(row);
   assert.ok("browser" in first);
@@ -214,9 +220,10 @@ test("a PIN X refuses ends in what it means, its status only on the wide event",
     ...sign,
     input: { pin: String(Number(PIN) - 1) },
   });
-  assert.deepEqual(ended, {
-    refused: { why: "X did not take the sign-in. Start again." },
-  });
+  assert.ok("refused" in ended);
+  shownAsItIs(ended.refused.why);
+  assert.match(ended.refused.why, /X Chat is locked.*Check X Chat in X first/u);
+  assert.doesNotMatch(ended.refused.why, /start again/iu);
   assert.match(eventText(events), /"refused_status":403/u);
 });
 
@@ -316,6 +323,18 @@ const restarted = async () => {
   assert.notEqual(fresh.letGoOfLeft, running.letGoOfLeft);
   return fresh;
 };
+
+test("the worker starts its sign-in sweep", () => {
+  const entry = readFileSync("src/index.ts", "utf-8");
+  assert.match(
+    entry,
+    /runMain\(\s*Layer\.mergeAll\([^)]+\)[^)]*\bsweeping\s*,/u
+  );
+});
+
+test("fresh settings give abandoned hand-overs 24 hours", () => {
+  assert.equal(Schema.decodeUnknownSync(settings.schema)({}).handOverHours, 24);
+});
 
 /** Build the real startup layer and wait until the first sweep has finished. */
 const firstSweep = (worker: typeof running) =>

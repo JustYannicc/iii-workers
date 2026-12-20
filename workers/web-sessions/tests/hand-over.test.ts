@@ -478,10 +478,11 @@ for (const [what, expected] of [
   ["outage", "temporary"],
 ] as const) {
   test(`the ${what} credential result gives the caller a ${expected} failure`, async () => {
+    let registeredSite = false;
     const h = harness({
       handOver: { "stand-in-shop": [bridge.origin] },
       secretsDown: ({ payload }) =>
-        what === "outage" ||
+        (registeredSite && what === "outage") ||
         (what === "timeout" &&
           Schema.is(
             Schema.Struct({ ref: Schema.Literal("secret://BRIDGE_AUTH") })
@@ -491,9 +492,11 @@ for (const [what, expected] of [
     const result = await h.run(
       Effect.gen(function* open() {
         yield* registered();
+        registeredSite = true;
         return yield* call(handOverStart, input());
       })
     );
+    assert.ok(registeredSite);
     assert.ok(
       result._tag === "Failure" && result.failure._tag === "SiteUnavailable"
     );

@@ -3,8 +3,18 @@
 // ct0 and auth_token cookies go straight to the bridge. Only the existing
 // X Chat PIN belongs on the Connections page.
 // https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/connector/login.go
-import { ENDS } from "../sign-in-words.ts";
+import { ENDS, pinRetry } from "../sign-in-words.ts";
 import type { NetworkModule } from "./network.ts";
+
+// login.go:643-652,919-938. Only the first line carries the error. Never display it verbatim.
+const retryLabel = (instructions: string) => {
+  const [line] = instructions.split("\n", 1);
+  const retry =
+    /^Invalid passcode\.(?: You have (?<left>[1-9]\d?) (?:guess|guesses) remaining\.)?$/u.exec(
+      line ?? ""
+    );
+  return retry === null ? undefined : pinRetry(retry.groups?.left);
+};
 
 export const twitter: NetworkModule = {
   browserSignIn: {
@@ -15,7 +25,7 @@ export const twitter: NetworkModule = {
     site: "messages-bridges-twitter",
   },
   fields: {
-    pin: { kind: "password", label: "4-digit X Chat PIN" },
+    pin: { kind: "password", label: "4-digit X Chat PIN", retryLabel },
   },
   flow: (flows, asked) =>
     !asked.code && flows.includes("cookies") ? "cookies" : undefined,
