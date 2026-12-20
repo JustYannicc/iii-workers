@@ -52,6 +52,7 @@ const ANSWERS = new Map<string, unknown>([
   [
     "connect::clients::keep-secret",
     {
+      accounts_bound: [],
       client_id: "zd-app",
       client_ref: "legacy",
       default: true,
