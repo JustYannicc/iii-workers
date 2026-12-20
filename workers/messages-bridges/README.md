@@ -1,6 +1,6 @@
 # messages-bridges
 
-A backend of [`messages`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages) that reaches a person's own chats on WhatsApp, and on other networks as their bridges are added, through the bridges running on the same machine. Callers use `messages::*`; this worker answers behind it, and a person sees only the networks' names (a row "WhatsApp" on connect's page, accounts `bridges:whatsapp:…`). The bridges keep each network's session in their own database. How it works, for whoever runs it: the bridges are [mautrix](https://docs.mau.fi/bridges/) bridges beside a private [Matrix](https://spec.matrix.org) homeserver, and this worker reaches the homeserver as one Matrix account of its own and each bridge's provisioning API, on loopback only, with tokens it reads from iii's secrets for each request.
+A backend of [`messages`](https://github.com/JustYannicc/iii-workers/tree/main/workers/messages) that reaches a person's own chats on WhatsApp, Signal and X, through the bridges running on the same machine. Callers use `messages::*`; this worker answers behind it, and a person sees only the networks' names (a row "WhatsApp" on connect's page, accounts `bridges:whatsapp:…`). The bridges keep each network's session in their own database. How it works, for whoever runs it: the bridges are [mautrix](https://docs.mau.fi/bridges/) bridges beside a private [Matrix](https://spec.matrix.org) homeserver, and this worker reaches the homeserver as one Matrix account of its own and each bridge's provisioning API, on loopback only, with tokens it reads from iii's secrets for each request.
 
 ## Install
 
@@ -103,6 +103,21 @@ A live login is never replaced. The line between what the worker ends and what i
 - When another of connect's names keeps the same login (two names kept for one login before done refused a login another name keeps), `forget` drops only that name and leaves the login to the account that has it. Otherwise `forget` ends that name's login alone: the network's other accounts stay kept and signed in.
 
 A QR code goes to connect as the bridge gave it, with the code flow offered beside it (`instead`) wherever the network has one. Connect checks it against what its page draws (`MOST_QR_BYTES`, 331 bytes of UTF-8): one too long takes `instead` when there is one, or is refused in connect's own words.
+
+### Signal
+
+Add `signal|http://127.0.0.1:29328|secret://MAUTRIX_SIGNAL_PROVISIONING` to `MESSAGES_BRIDGES_NETWORKS` with the local provisioning address and secret reference. The [mautrix-signal v0.2612.0](https://github.com/mautrix/signal/tree/v0.2612.0) image is `dock.mau.dev/mautrix/signal:v26.12@sha256:53ceb6e558d5385c6ad7462b5918d13bedc0957925f7d918d935ef41f29a0928` (multi-platform manifest).
+
+Set `bridge.split_portals: true` **before the first start**. Signal [sets the receiver on group rooms only in split mode](https://github.com/mautrix/signal/blob/v0.2612.0/pkg/connector/id.go#L30-L45). Check that every room names its login in `m.bridge` under `channel["fi.mau.receiver"]`. A room without a receiver blocks a second account. With only one login, the shared account and history checks above apply. Enabling the setting later does not establish ownership of existing rooms.
+
+Connect shows **Signal** (`messages-bridges-signal`) and accepts several accounts. In Signal on the phone, open **Settings → Linked devices** and scan the QR. [QR is the only sign-in method](https://github.com/mautrix/signal/blob/v0.2612.0/pkg/connector/login.go#L40-L52). The bridge [refreshes it every 45 seconds and stops after 20 unscanned codes](https://github.com/mautrix/signal/blob/v0.2612.0/pkg/connector/login.go#L210-L218). Start again if it expires. The hub names each account `bridges:signal:<account UUID>`. Connect shows the phone number or profile name when available. Linking the same Signal account under a second name leaves it with the original name.
+
+#### Signal constraints
+
+- Signal allows [five linked devices per account](https://support.signal.org/hc/en-us/articles/360007320551-Linked-Devices). Each link uses a slot. Remove an unused device in Signal if the list is full.
+- Signal can require a CAPTCHA when starting a chat ([mautrix/signal#619](https://github.com/mautrix/signal/issues/619)). Use the Signal app for that step. Connect has no CAPTCHA prompt.
+- A search of [upstream issue reports](https://github.com/mautrix/signal/issues?q=is%3Aissue%20banned) found no pattern of account bans for linking this bridge. That gives no guarantee against restrictions.
+- The homeserver stores readable history. Signal’s end-to-end encryption ends at the linked device. Polls and stories use the Signal app.
 
 ### WhatsApp pairing
 
