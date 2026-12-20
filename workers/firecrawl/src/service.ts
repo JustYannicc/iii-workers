@@ -6,6 +6,7 @@ export const service = defineService({
   api: {
     // The only origin the account's key is ever sent to.
     base_url: "https://api.firecrawl.dev",
+    key_check: { paths: ["/v2/team/credit-usage"] },
   },
   auth: {
     in: "header",
@@ -21,8 +22,5 @@ export const service = defineService({
     },
   },
   id: "firecrawl",
-  // No identity: Firecrawl has no request that says whose a key is, so a key is linked untested
-  // and two accounts are told apart by where their keys are kept. A refused key shows on the
-  // first call, as SignInRequired.
   name: "Firecrawl",
 });

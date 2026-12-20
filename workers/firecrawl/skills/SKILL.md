@@ -6,9 +6,9 @@ description: >-
 
 # firecrawl
 
-This worker turns Firecrawl, a hosted search and scraping service, into functions. It covers what reading one link does not: finding pages by searching, listing every address of a site, reading a whole site or a part of it, and having a model pull named fields out of a page as JSON. Each call spends the person's Firecrawl credits.
+This worker turns Firecrawl, a hosted search and scraping service, into functions. It covers what reading one link does not: finding pages by searching, listing every address of a site, reading a whole site or a part of it, and having a model pull named fields out of a page as JSON. Search, extraction, mapping and crawling spend Firecrawl credits.
 
-Each function acts as one Firecrawl account that a person connected through `connect` by picking its API key from the secret store; the worker holds no key. Every function takes the account's name as `account` and uses the default account when it is left out. It needs `connect` on the same engine and one connected Firecrawl account.
+Each function acts as one Firecrawl account that a person connected through `connect`. The worker holds no key. Every function takes the account's name as `account` and uses the default account when it is left out. It needs `connect` on the same engine and one connected Firecrawl account.
 
 ## When to Use
 
@@ -16,13 +16,13 @@ Each function acts as one Firecrawl account that a person connected through `con
 - A person wants specific fields out of a page (prices, names, a table) in a fixed shape: `firecrawl::extract-json` with a `prompt`, a JSON `schema`, or both.
 - A person wants to know what a site contains before reading it: `firecrawl::map`.
 - A person wants a whole documentation site, or every page under a path, as text: `firecrawl::crawl`, then `firecrawl::crawl::items` until its `status` is `completed`, passing `next_after` as `after` for the rest of the pages. For a small crawl on the engine's own machine, `browser::crawl` costs no credits.
-- A call fails with `ServiceRefused` and HTTP 402, or a person asks what is left: `firecrawl::credits`.
+- Use `firecrawl::credits` after HTTP 402, to read the balance or to check a saved key without spending credits. A successful read confirms the selected account's key even at zero credits.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can link a key.
 
 ## Boundaries
 
 - Reading one known link belongs to `web::fetch` with `format: "markdown"` and `offset: 0` (the reader's skill says when `reader::read` reads it instead), which runs on the engine for free; rendering a page and acting on it belongs to `browser`.
-- It cannot connect an account. A person links a key on the Accounts page in iii's console (`connect::accounts::link` answers that page alone). Never ask anyone to paste a key into a chat.
+- It cannot connect an account. A person links a key on the Connections page in iii's console. Never ask anyone to paste a key into a chat.
 - A crawl is limited by the worker's `crawl_pages_most` setting, a search with `read` by `search_read_most` and a map by `map_links_most`; asking more fails with `TooManyPages` and spends nothing. Starting and cancelling a crawl need a person's approval.
 - A crawl runs at Firecrawl, not in the call: start it, then look at it later. Its pages are kept there for 24 hours.
 - It does not run Firecrawl's agents, browser sessions, monitors, batch scrapes or multi-page extraction jobs.

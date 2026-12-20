@@ -46,7 +46,7 @@ An agent can link one the same way:
 
 On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
-Firecrawl has no request that says whose a key is, so a key is linked without being tried: a wrong key shows up on the first call, as `SignInRequired`. Two accounts are told apart by where their keys are kept.
+Connect saves the key without contacting Firecrawl and shows **Key saved, not checked**. Call `firecrawl::credits` with the account's name to check its key without spending credits. A successful [credit usage read](https://docs.firecrawl.dev/api-reference/endpoint/credit-usage) clears that message for this account even when the balance is zero. A 401 asks you to link a new key (`SignInRequired`). Other errors such as 403 or 404 leave the key's status unchanged.
 
 ## Where it sits among iii's workers
 
