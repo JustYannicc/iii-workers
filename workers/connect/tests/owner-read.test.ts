@@ -442,7 +442,9 @@ test("late and revisionless reports leave a replacement unchecked until its own 
   const revisions = await Effect.runPromise(
     Effect.gen(function* delayed() {
       yield* registerServiceLive.handler(vault).pipe(as(vault.id));
-      yield* link({ ...name, secret: "secret://VAULTKEEPER_MAIN_KEY" });
+      yield* link({ ...name, secret: "secret://VAULTKEEPER_MAIN_KEY" }).pipe(
+        as(vault.id)
+      );
       const old = yield* revisionOfKey;
       const replacement = yield* linkNewKeyLive
         .handler({ ...name, key: "synthetic-replacement" })
@@ -497,7 +499,7 @@ test("an older key gets a revision on read and picking the same reference again 
   const exit = await run(
     Effect.gen(function* legacy() {
       yield* registerServiceLive.handler(vault).pipe(as(vault.id));
-      yield* link(given);
+      yield* link(given).pipe(as(vault.id));
       made.changeAccount(
         vault.id,
         "main",
@@ -505,7 +507,7 @@ test("an older key gets a revision on read and picking the same reference again 
       );
       const first = yield* revisionOfKey;
       assert.equal(yield* revisionOfKey, first);
-      yield* link(given);
+      yield* link(given).pipe(as(vault.id));
       assert.notEqual(yield* revisionOfKey, first);
     })
   );
@@ -544,7 +546,7 @@ test("the first good report announces once and a racing replacement wins over a 
       yield* link({
         secret: "secret://VAULTKEEPER_MAIN_KEY",
         service: vault.id,
-      });
+      }).pipe(as(vault.id));
       const count = made.events.length;
       const ok = reportAccountLive
         .handler({
