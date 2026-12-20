@@ -133,8 +133,16 @@ const shownFor = (
     }
     if ("refused" in answer) {
       yield* signIns.release(held);
-      log.set({ connect: { step: "refused" } });
-      return { refused: { why: refusalWords(answer.refused.why, service) } };
+      // Whether the worker's own words were shown or connect's put in their place (they named an
+      // address, how it is built, or the worker): never the words themselves.
+      const words = refusalWords(answer.refused.why, service);
+      log.set({
+        connect: {
+          step: "refused",
+          step_words: words === answer.refused.why ? "worker" : "replaced",
+        },
+      });
+      return { refused: { why: words } };
     }
     const still = yield* signIns.isHeld(held);
     if (

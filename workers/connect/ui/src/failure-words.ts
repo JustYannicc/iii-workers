@@ -524,8 +524,9 @@ export const NOT_CONNECTED =
 
 /**
  * Why a sign-in does not open in iii's browser, in the page's words, from connect's code
- * (connect::accounts::can-sign-in-here's and sign-in-here's `why`). `not_oauth` is no failure: the
- * sign-in opens in a new tab as it always did, and nothing is said.
+ * (connect::accounts::can-sign-in-here's and sign-in-here's `why`). `not_oauth` is no failure: a
+ * sign-in by a code to approve (Amazon's for Audible, AWS's) or an MCP server's opens in a new tab
+ * on a short page of this server's, and the row says so before the click.
  */
 const NOT_HERE = new Map<typeof NotHere.Type, string>([
   [
@@ -554,27 +555,29 @@ const NOT_HERE = new Map<typeof NotHere.Type, string>([
     "iii's browser doesn't let this sign-in open there, so it opens in a new tab.",
   ],
   ["other", "It cannot open in iii's browser now, so it opens in a new tab."],
+  [
+    "not_oauth",
+    "This sign-in opens in a new tab, on a short page that takes you through it.",
+  ],
 ]);
 
-/** Why a sign-in does not open in iii's browser, in the page's words; nothing for `not_oauth`. */
-export const notHereWords = (
-  why: typeof NotHere.Type | undefined
-): string | undefined =>
-  why === "not_oauth"
-    ? undefined
-    : (NOT_HERE.get(why ?? "other") ??
-      "It cannot open in iii's browser now, so it opens in a new tab.");
+/** Why a sign-in does not open in iii's browser, in the page's words. */
+export const notHereWords = (why: typeof NotHere.Type | undefined): string =>
+  NOT_HERE.get(why ?? "other") ??
+  "It cannot open in iii's browser now, so it opens in a new tab.";
 
 /**
  * The reasons a row says before anyone clicks: only what the person can act on or should know (the
  * browser's operator refused connect's path, connect's public address is not set up for it, the
- * service does not check PKCE). Anything else, such as a browser that cannot open sign-in tabs at
- * all, leaves the row as it always was: a new tab, and nothing said.
+ * service does not check PKCE), and a sign-in that is no consent page, which always opens in a new
+ * tab. Anything else, such as a browser that cannot open sign-in tabs at all, leaves the row as it
+ * always was: a new tab, and nothing said.
  */
 const NOTED = new Set<typeof NotHere.Type>([
   "not_allowed",
   "not_configured",
   "no_pkce",
+  "not_oauth",
 ]);
 
 /** The row's note on why its sign-in opens in a new tab, before any click; nothing when quiet. */

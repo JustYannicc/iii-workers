@@ -497,16 +497,20 @@ const readinessFor = async (why: NotHereCode) => {
   return read.value.get("todoist");
 };
 
-test("the row notes only what the person can act on: a refused exception, no https public_url, no PKCE", async () => {
+test("the row notes only what the person can act on or would be surprised by: a refused exception, no https public_url, no PKCE, a sign-in that is no consent page", async () => {
   const quiet: NotHereCode[] = [
     "unsupported",
     "no_browser",
     "unknown",
     "moved",
     "other",
+  ];
+  const noted: NotHereCode[] = [
+    "not_allowed",
+    "not_configured",
+    "no_pkce",
     "not_oauth",
   ];
-  const noted: NotHereCode[] = ["not_allowed", "not_configured", "no_pkce"];
   const [quietAnswers, notedAnswers] = await Promise.all([
     Promise.all(quiet.map(readinessFor)),
     Promise.all(noted.map(readinessFor)),
