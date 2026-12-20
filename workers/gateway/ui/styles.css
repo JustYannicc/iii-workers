@@ -97,11 +97,8 @@
   -webkit-font-smoothing: antialiased;
 }
 
-[data-iii-ui="gateway"] .gateway-ui-main {
+[data-iii-ui="gateway"] [data-page-scroll] {
   container: gateway-models / inline-size;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
   background: var(--pool-bg);
   color: var(--pool-fg);
 }

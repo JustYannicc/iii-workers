@@ -11,6 +11,7 @@ import { errorMessage } from "@iii-dev/console-ui/format";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { failureOf } from "iii-effect-ui";
 import {
+  PageScroll,
   useAtom,
   useAtomRefresh,
   useAtomSet,
@@ -184,65 +185,67 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
   return (
     <PageShell className="gateway-ui-shell">
       <PageHeader icon={<Boxes />} onClose={onRequestClose} title="Models" />
-      <PageMain className="gateway-ui-main">
-        <div className="gateway-ui-content" ref={root}>
-          {(data !== null || error !== null) && (
-            <Freshness
-              failed={error !== null}
+      <PageMain>
+        <PageScroll>
+          <div className="gateway-ui-content" ref={root}>
+            {(data !== null || error !== null) && (
+              <Freshness
+                failed={error !== null}
+                now={now}
+                observedAt={data?.observedAt ?? null}
+                error={data === null ? error : null}
+                onRetry={handleRefresh}
+                updating={list.waiting}
+              />
+            )}
+            <SummaryOverview
+              state={usage.state}
+              controls={{ range, by, metric, onRange, onBy, onMetric }}
+              shownBy={usage.shownBy}
+              updating={usage.updating && usage.state !== undefined}
+              view={view}
+              providers={providers}
               now={now}
-              observedAt={data?.observedAt ?? null}
-              error={data === null ? error : null}
-              onRetry={handleRefresh}
-              updating={list.waiting}
-            />
-          )}
-          <SummaryOverview
-            state={usage.state}
-            controls={{ range, by, metric, onRange, onBy, onMetric }}
-            shownBy={usage.shownBy}
-            updating={usage.updating && usage.state !== undefined}
-            view={view}
-            providers={providers}
-            now={now}
-            onRetry={() => {
-              handleRefreshUsage(undefined);
-            }}
-            onHistory={() => {
-              setShowIncidents((open) => !open);
-            }}
-            onOpenLab={openLab}
-            noHistory={historyRows === 0 && !hasRecordedHistory}
-            onOpenAdd={openAdd}
-            readError={
-              (history?.ok === false ? history.message : null) ??
-              (status?.ok === false ? status.message : null)
-            }
-            showIncidents={showIncidents}
-          />
-          <section
-            className="gateway-ui-management"
-            aria-label="Account management"
-          >
-            <Body
-              announce={announce}
-              balance={{
-                data: AsyncResult.getOrElse(balance, () => null),
-                error: readError(balance),
+              onRetry={() => {
+                handleRefreshUsage(undefined);
               }}
-              data={data}
-              error={error}
-              now={now}
-              onSignIn={startSignIn}
+              onHistory={() => {
+                setShowIncidents((open) => !open);
+              }}
+              onOpenLab={openLab}
+              noHistory={historyRows === 0 && !hasRecordedHistory}
+              onOpenAdd={openAdd}
+              readError={
+                (history?.ok === false ? history.message : null) ??
+                (status?.ok === false ? status.message : null)
+              }
+              showIncidents={showIncidents}
             />
-            <AddAccount
-              announce={announce}
-              doneDetail={doneDetail}
-              onStart={startSignIn}
-              opener={opener}
-              signIn={signIn}
-            />
-          </section>
-        </div>
+            <section
+              className="gateway-ui-management"
+              aria-label="Account management"
+            >
+              <Body
+                announce={announce}
+                balance={{
+                  data: AsyncResult.getOrElse(balance, () => null),
+                  error: readError(balance),
+                }}
+                data={data}
+                error={error}
+                now={now}
+                onSignIn={startSignIn}
+              />
+              <AddAccount
+                announce={announce}
+                doneDetail={doneDetail}
+                onStart={startSignIn}
+                opener={opener}
+                signIn={signIn}
+              />
+            </section>
+          </div>
+        </PageScroll>
       </PageMain>
       <LiveRegion announcement={announcement} />
     </PageShell>
@@ -264,21 +267,23 @@ export const GatewayPage = (props: PageRenderProps) => {
         onClose={props.onRequestClose}
         title="Models"
       />
-      <PageMain className="gateway-ui-main">
-        <div className="gateway-ui-content">
-          {AsyncResult.isSuccess(mode) ? (
-            <OperatorPage />
-          ) : (
-            <Freshness
-              failed={AsyncResult.isFailure(mode)}
-              now={0}
-              observedAt={null}
-              error="Couldn’t check the gateway mode."
-              updating={mode.waiting}
-              onRetry={refresh}
-            />
-          )}
-        </div>
+      <PageMain>
+        <PageScroll>
+          <div className="gateway-ui-content">
+            {AsyncResult.isSuccess(mode) ? (
+              <OperatorPage />
+            ) : (
+              <Freshness
+                failed={AsyncResult.isFailure(mode)}
+                now={0}
+                observedAt={null}
+                error="Couldn’t check the gateway mode."
+                updating={mode.waiting}
+                onRetry={refresh}
+              />
+            )}
+          </div>
+        </PageScroll>
       </PageMain>
     </PageShell>
   );

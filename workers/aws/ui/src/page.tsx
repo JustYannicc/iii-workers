@@ -16,7 +16,12 @@ import {
 import type { LiveAnnouncement, PageRenderProps } from "@iii-dev/console-ui";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import {
+  PageScroll,
+  useAtom,
+  useAtomRefresh,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { Cloud, KeyRound } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -319,46 +324,48 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
         onClose={onRequestClose}
         title="AWS"
       />
-      <PageMain className="aws-ui-main">
-        <div className="aws-ui-content">
-          {failed !== undefined && (
-            <StatusPanel
-              detail={failed}
-              headline="That didn't go through."
-              variant="warn"
-            />
-          )}
-          {AsyncResult.isFailure(result) && (
-            <StatusPanel
-              action={
-                <Button
-                  disabled={result.waiting}
-                  onClick={readAgain}
-                  size="sm"
-                  variant="secondary"
-                >
-                  {result.waiting ? "Trying…" : "Try again"}
-                </Button>
-              }
-              detail={failureOf(result) ?? "No answer."}
-              headline={
-                Option.isSome(listed)
-                  ? "Couldn't read your AWS accounts again; this is the last list."
-                  : "Couldn't read your AWS accounts. Connect AWS on connect's page if it isn't connected yet."
-              }
-              variant="alert"
-            />
-          )}
-          {Option.isSome(listed) && (
-            <Listing busy={busy} data={listed.value} started={setLast} />
-          )}
-          {Option.isNone(listed) && !AsyncResult.isFailure(result) && (
-            <div aria-busy="true" className="aws-ui-loading">
-              <Skeleton className="aws-ui-skeleton" />
-              <Skeleton className="aws-ui-skeleton" />
-            </div>
-          )}
-        </div>
+      <PageMain>
+        <PageScroll>
+          <div className="aws-ui-content">
+            {failed !== undefined && (
+              <StatusPanel
+                detail={failed}
+                headline="That didn't go through."
+                variant="warn"
+              />
+            )}
+            {AsyncResult.isFailure(result) && (
+              <StatusPanel
+                action={
+                  <Button
+                    disabled={result.waiting}
+                    onClick={readAgain}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    {result.waiting ? "Trying…" : "Try again"}
+                  </Button>
+                }
+                detail={failureOf(result) ?? "No answer."}
+                headline={
+                  Option.isSome(listed)
+                    ? "Couldn't read your AWS accounts again; this is the last list."
+                    : "Couldn't read your AWS accounts. Connect AWS on connect's page if it isn't connected yet."
+                }
+                variant="alert"
+              />
+            )}
+            {Option.isSome(listed) && (
+              <Listing busy={busy} data={listed.value} started={setLast} />
+            )}
+            {Option.isNone(listed) && !AsyncResult.isFailure(result) && (
+              <div aria-busy="true" className="aws-ui-loading">
+                <Skeleton className="aws-ui-skeleton" />
+                <Skeleton className="aws-ui-skeleton" />
+              </div>
+            )}
+          </div>
+        </PageScroll>
       </PageMain>
       <LiveRegion announcement={said} />
     </PageShell>

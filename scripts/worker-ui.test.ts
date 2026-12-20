@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
 
 import { test } from "vitest";
 
@@ -6,6 +8,7 @@ import {
   foreignIds,
   pageBuildProblems,
   pageScrollProblems,
+  pageScrollProblemsIn,
 } from "./worker-ui.ts";
 
 test("a page's own ids and its browser handlers pass; another worker's id is named, a mention in a sentence is not", () => {
@@ -170,52 +173,129 @@ test("a page on the kit draws inside <Blocks>, and the rule reads lint options a
   assert.match(pageBuildProblems(elsewhere, []).join(""), /less than/u);
 });
 
-test("what a page draws in iii's PageMain scrolls: PageScroll directly inside it, or a class the page's sheet makes scroll", () => {
-  const clipped = `
-    <PageShell>
-      <PageHeader title="Connections" />
-      <PageMain>
-        <Blocks><ul>{rows}</ul></Blocks>
-      </PageMain>
-    </PageShell>`;
-  assert.equal(pageScrollProblems([clipped], []).length, 1);
-  assert.equal(
-    pageScrollProblems(["<PageMain><Summary /></PageMain>"], []).length,
-    1,
-    "a page on iii's own components too"
-  );
+const mainImport = 'import { PageMain } from "@iii-dev/console-ui";';
+const scrollImport = 'import { PageScroll } from "iii-effect-ui/react";';
+const imports = `${mainImport}\n${scrollImport}\n`;
+const scroll = "<PageScroll><Rows /></PageScroll>";
+const pane = `<PageMain>${scroll}</PageMain>`;
+
+test("PageMain accepts one literal PageScroll with whitespace around it", () => {
   assert.deepEqual(
-    pageScrollProblems(
-      [
-        clipped
-          .replace("<Blocks>", "<PageScroll><Blocks>")
-          .replace("</Blocks>", "</Blocks></PageScroll>"),
-      ],
-      []
-    ),
+    pageScrollProblems([
+      `${imports}<PageMain onClick={() => x}>\n  <PageScroll>{ok ? <Rows /> : null}</PageScroll>\n</PageMain>`,
+      'const example = "<PageMain><Rows /></PageMain>"; // <PageScroll />',
+    ]),
     []
-  );
-  assert.deepEqual(
-    pageScrollProblems(
-      ['<PageMain className="aws-ui-main"><Content /></PageMain>'],
-      ['[data-iii-ui="aws"] .aws-ui-main { min-height: 0; overflow: auto; }']
-    ),
-    []
-  );
-  // A class the sheet does not make scroll, or makes scroll only in a comment, is no scroller.
-  assert.equal(
-    pageScrollProblems(
-      ['<PageMain className="aws-ui-main"><Content /></PageMain>'],
-      [".aws-ui-main { min-height: 0; } /* .aws-ui-main { overflow: auto } */"]
-    ).length,
-    1
-  );
-  // PageScroll named only in a comment does not count.
-  assert.equal(
-    pageScrollProblems(
-      ["<PageMain>{/* <PageScroll> */}<Rows /></PageMain>"],
-      []
-    ).length,
-    1
   );
 });
+
+const refusal = [
+  `page.tsx: Use <PageMain><PageScroll>…</PageScroll></PageMain> with only whitespace beside PageScroll. Omit spread props and the children, className and style attributes on both tags. Import both by name in this file.\n${mainImport}\n${scrollImport}`,
+];
+
+test.each([
+  ["bare content", "<PageMain><Rows /></PageMain>"],
+  ["empty pane", "<PageMain />"],
+  ["text", "<PageMain>Rows</PageMain>"],
+  ["wrapper", `<PageMain><Provider>${scroll}</Provider></PageMain>`],
+  ["component", `const Body = () => ${scroll}; <PageMain><Body /></PageMain>`],
+  ["constant", `const body = ${scroll}; <PageMain>{body}</PageMain>`],
+  ["conditional", `<PageMain>{ok ? ${scroll} : ${scroll}}</PageMain>`],
+  ["logical", `<PageMain>{ok && ${scroll}}</PageMain>`],
+  ["fragment", `<PageMain><>${scroll}</></PageMain>`],
+  ["comment", `<PageMain>{/* note */}${scroll}</PageMain>`],
+  ["first sibling", `<PageMain><Header />${scroll}</PageMain>`],
+  ["second sibling", `<PageMain>${scroll}<Rows /></PageMain>`],
+  ["second pane", `<>${pane}<PageMain><Rows /></PageMain></>`],
+  ["children prop", `<PageMain children={${scroll}} />`],
+  [
+    "scroll children prop",
+    "<PageMain><PageScroll children={<Rows />} /></PageMain>",
+  ],
+  ["spread", `<PageMain {...props}>${scroll}</PageMain>`],
+  ["scroll spread", "<PageMain><PageScroll {...props} /></PageMain>"],
+  ["pane class", `<PageMain className="plain">${scroll}</PageMain>`],
+  ["class", '<PageMain className="scroll"><Rows /></PageMain>'],
+  ["inline style", '<PageMain><div style={{overflowY:"auto"}} /></PageMain>'],
+  ["pane style", `<PageMain style={{overflow:"auto"}}>${scroll}</PageMain>`],
+  ["scroll class", '<PageMain><PageScroll className="rows" /></PageMain>'],
+  ["member", "<PageMain.Wrapper><Rows /></PageMain.Wrapper>"],
+  ["local alias", "const Pane = PageMain; <Pane><Rows /></Pane>"],
+  ["type assertion", "const Pane = PageMain as FC; <Pane />"],
+  ["satisfies", "const Pane = PageMain satisfies FC; <Pane />"],
+  ["shadow", `function Page(PageScroll) { return ${pane} }`],
+])("PageMain rejects %s", (_case, jsx) => {
+  assert.deepEqual(pageScrollProblems([imports + jsx]), refusal);
+});
+
+test.each([
+  ["missing imports", pane],
+  ["different files", pane, imports],
+  [
+    "aliased pane",
+    'import { PageMain as Main } from "@iii-dev/console-ui"; <Main />',
+  ],
+  [
+    "aliased scroller",
+    'import { PageScroll as Body } from "iii-effect-ui/react";',
+  ],
+  [
+    "wrong pane module",
+    `import { PageMain } from "./barrel";${scrollImport}${pane}`,
+  ],
+  [
+    "wrong scroller module",
+    `import { PageScroll } from "./barrel";${mainImport}${pane}`,
+  ],
+  [
+    "renamed scroller",
+    'export { PageScroll as Body } from "iii-effect-ui/react";',
+  ],
+  ["re-export", 'export { PageMain as Pane } from "@iii-dev/console-ui";'],
+  ["star re-export", 'export * from "iii-effect-ui/react";'],
+  ["namespace", 'import * as UI from "@iii-dev/console-ui"; <UI.PageMain />'],
+  ["default", 'import PageMain from "@iii-dev/console-ui";'],
+  ["type only", 'import type { PageScroll } from "iii-effect-ui/react";'],
+  [
+    "renamed export",
+    'import { Layout as PageMain } from "@iii-dev/console-ui";',
+  ],
+])("the convention rejects %s", (_case, ...scripts) => {
+  assert.deepEqual(pageScrollProblems(scripts), refusal);
+});
+
+test("unreadable files report the parser error", () => {
+  assert.match(
+    pageScrollProblems(["const broken = <"]).join(""),
+    /does not parse/u
+  );
+});
+
+test("large pages never expand a component's repeated ternary branches", () => {
+  const components = Array.from(
+    { length: 1000 },
+    (_, i) => `const B${i + 1} = () => ok ? <B${i} /> : <B${i} />;`
+  ).join("\n");
+  const source = `${imports}const B0 = () => ${scroll};\n${components}`;
+  assert.deepEqual(
+    pageScrollProblems([`${source}<PageMain><B1000 /></PageMain>`]),
+    refusal
+  );
+  const rows = "<Rows />".repeat(5000);
+  assert.deepEqual(
+    pageScrollProblems([
+      `${source}<PageMain><PageScroll>${rows}</PageScroll></PageMain>`,
+    ]),
+    []
+  );
+});
+
+const workers = path.resolve(import.meta.dirname, "../workers");
+for (const worker of readdirSync(workers)) {
+  const ui = path.join(workers, worker, "ui");
+  if (existsSync(path.join(ui, "page.tsx"))) {
+    test(`${worker} follows the PageMain convention`, () => {
+      assert.deepEqual(pageScrollProblemsIn(ui), []);
+    });
+  }
+}

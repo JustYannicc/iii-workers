@@ -9,12 +9,6 @@
   font-family: var(--font-sans);
 }
 
-[data-iii-ui="aws"] .aws-ui-main {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-}
-
 [data-iii-ui="aws"] .aws-ui-content {
   display: flex;
   flex-direction: column;
