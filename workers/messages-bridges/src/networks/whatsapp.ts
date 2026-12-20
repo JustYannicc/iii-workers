@@ -37,5 +37,7 @@ export const whatsapp: NetworkModule = {
   ]),
   label: "WhatsApp",
   lasts: { code: 180, first: 60, next: 20 },
+  // The bridge names a login by its number, `+<number>` (login.go L409).
+  loginNoun: "number",
   network: "whatsapp",
 };

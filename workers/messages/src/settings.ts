@@ -100,7 +100,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The most messages, edits, reactions and other writes to people per network in an hour, whoever calls.",
+          "The most messages, edits, reactions and other writes to people per account in an hour, whoever calls.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(60))),
     sendsPerMinute: Schema.Int.check(
@@ -108,7 +108,7 @@ export const settings = defineSettings({
     )
       .annotate({
         description:
-          "The most writes to people per network in a minute, whoever calls: a person's pace.",
+          "The most writes to people per account in a minute, whoever calls: a person's pace.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(6))),
   }),

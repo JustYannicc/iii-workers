@@ -1,12 +1,15 @@
 // Which bridge login each of connect's accounts is, kept in iii's state when a sign-in finishes, so
 // `forget` can log that login out when the person removes the account. Network and login id only:
 // the session itself stays in the bridge's database. A live login is never replaced, and a login a
-// sign-in started and abandoned is ended by its id in that flow (sign-in.ts): a network keeps
-// one account here, claimed for one name at a time, so a sign-in of a second is refused before it
-// reaches the bridge, as is one for a name whose login is live; a name whose login needs the person
-// signs in again, and done replaces exactly what the name had as the sign-in started; a login that
-// cannot be kept is ended; forget ends only a login no other name keeps; and a logout that gets no
-// answer is not a sign-out, so the name stays kept for a retry.
+// sign-in started and abandoned is ended by its id in that flow (sign-in.ts). A network keeps as
+// many accounts here as connect names, each its own login: a sign-in for a name whose login is
+// live is refused before it reaches the bridge; a name whose login needs the person signs in again,
+// and done replaces exactly what the name had as the sign-in started; a login another name already
+// keeps (the same phone signed in under a second name) is refused at done and left as it is, never
+// logged out; a login that cannot be kept otherwise is ended; forget ends only a login no other name
+// keeps; and a logout that gets no answer is not a sign-out, so the name stays kept for a retry.
+// Records of the old per-network claim (scope `messages-bridges-networks`) may still be in iii's
+// state: nothing reads or writes that scope any more.
 import { StepUnavailable } from "connect/worker-steps";
 import { Clock, Duration, Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
@@ -30,8 +33,6 @@ import { settings } from "./settings.ts";
  * write the same value, and an account of one network is never another's.
  */
 const SCOPE = "messages-bridges-accounts";
-/** Which name holds each network's account (`<service>` → `{ account }`). */
-const NETWORKS = "messages-bridges-networks";
 
 /** An account of connect's row. */
 interface Row {
@@ -40,9 +41,6 @@ interface Row {
 }
 
 const keyOf = (row: Row) => `${row.service}/${row.account}`;
-
-/** The name that holds a network's account here: one at a time, so two names are never both kept. */
-const Claim = Schema.Struct({ account: Schema.String });
 
 /**
  * Which login of which network a name keeps, and when it was kept (`kept_at`, ISO): the look
@@ -70,38 +68,6 @@ const unavailable = (reason: string) =>
   new StepUnavailable({ reason: reason.slice(0, 300) });
 
 const notAnswering = () => unavailable("iii's state did not answer; try again");
-
-/** The accounts kept for a row's service other than this one, by name. */
-const othersOf = (row: Row) =>
-  call(stateKeys, { scope: SCOPE }).pipe(
-    Effect.map(({ keys }) =>
-      keys.filter(
-        (key) => key.startsWith(`${row.service}/`) && key !== keyOf(row)
-      )
-    ),
-    Effect.mapError(notAnswering)
-  );
-
-/**
- * Whether the network of a row already has another account here, kept or holding the network's
- * claim: one login per network, so a second sign-in is refused before it reaches the bridge. A
- * claim left without its account (a forget whose release failed) blocks it until the sweep lets
- * that claim go (`releaseStaleClaims`).
- */
-export const anotherAccountKept = (row: Row) =>
-  Effect.gen(function* another() {
-    if ((yield* othersOf(row)).length > 0) {
-      return true;
-    }
-    const holder = yield* call(stateGet, {
-      key: row.service,
-      scope: NETWORKS,
-    }).pipe(Effect.mapError(notAnswering));
-    return Option.exists(
-      Schema.decodeUnknownOption(Claim)(holder),
-      (each) => each.account !== row.account
-    );
-  });
 
 /** What a name keeps, as stored and as read. */
 const keptUnder = (row: Row) =>
@@ -171,8 +137,8 @@ export const keptLogins = call(stateList, { scope: SCOPE }).pipe(
 
 /**
  * When each kept login was kept, as `<network>/<login>` to the time in milliseconds, or none for a
- * record from before kept_at was kept. Two names keeping one login (kept so before one network
- * kept one account) give the later time.
+ * record from before kept_at was kept. Two names keeping one login (kept so before done refused a
+ * login another name keeps) give the later time.
  */
 export const keptSince = call(stateList, { scope: SCOPE }).pipe(
   Effect.map((all) => {
@@ -336,65 +302,52 @@ export const logOutUnkept = (
     return yield* logoutAt(bridge, kept.login);
   });
 
-/**
- * Takes the network for a name by compare-and-set on its claim (`<service>`): true when this name
- * holds it now, and whether it was taken by this call; false when another name holds it.
- */
-const claimNetwork = (row: Row) =>
-  Effect.gen(function* claiming() {
-    const taken = yield* call(stateSwap, {
-      expected: undefined,
-      key: row.service,
-      scope: NETWORKS,
-      value: { account: row.account },
-    }).pipe(Effect.mapError(notAnswering));
-    if (taken.swapped) {
-      return { fresh: true, held: true };
+/** Whether a name other than this one keeps that login of the network. */
+const keptByAnother = (row: Row, kept: typeof Kept.Type) =>
+  Effect.gen(function* another() {
+    const { keys } = yield* call(stateKeys, { scope: SCOPE }).pipe(
+      Effect.mapError(notAnswering)
+    );
+    for (const key of keys) {
+      if (key !== keyOf(row)) {
+        const other = Schema.decodeUnknownOption(Kept)(
+          yield* call(stateGet, { key, scope: SCOPE }).pipe(
+            Effect.mapError(notAnswering)
+          )
+        );
+        if (
+          Option.exists(
+            other,
+            (each) => each.login === kept.login && each.network === kept.network
+          )
+        ) {
+          return true;
+        }
+      }
     }
-    const holder = Schema.decodeUnknownOption(Claim)(taken.current);
-    return {
-      fresh: false,
-      held: Option.exists(holder, (each) => each.account === row.account),
-    };
-  });
-
-/** Lets go of a network's claim when this name holds it. */
-const releaseNetwork = (row: Row) =>
-  Effect.gen(function* releasing() {
-    const holder = yield* call(stateGet, {
-      key: row.service,
-      scope: NETWORKS,
-    }).pipe(Effect.mapError(notAnswering));
-    if (
-      Option.exists(
-        Schema.decodeUnknownOption(Claim)(holder),
-        (each) => each.account === row.account
-      )
-    ) {
-      yield* call(stateTake, { key: row.service, scope: NETWORKS }).pipe(
-        Effect.mapError(notAnswering)
-      );
-    }
+    return false;
   });
 
 /**
  * What keeping a finished login came to: kept, saying whether it replaced another login of this
- * name (ended at the bridge first); or not kept, since another account of the network is kept here
- * now, the name's record changed since the sign-in started, or the login it would replace is live
- * again.
+ * name (ended at the bridge first); or not kept, since another name keeps that same login here
+ * (`same_login`), the name's record changed since the sign-in started, or the login it would
+ * replace is live again.
  */
 export type Keeping =
   | { readonly kept: true; readonly replaced: boolean }
   | {
       readonly kept: false;
-      readonly why: "another_account" | "changed" | "live";
+      readonly why: "same_login" | "changed" | "live";
     };
 
 /**
- * Keeps which login a name is; the caller runs it under its bridge's lock. The network is claimed
- * for the name first, so two names are never both kept; then the name's record must still be what
- * it was when the sign-in started (`atStart`), and the write is a compare-and-set on exactly that,
- * so a login kept meanwhile (a second sign-in of the same name finishing first) is never replaced.
+ * Keeps which login a name is; the caller runs it under its bridge's lock, so two names finishing
+ * at once are kept one after the other. A login another name already keeps is not kept for this
+ * one (`same_login`): it is the same login, so the caller leaves it as it is. Then the name's record
+ * must still be what it was when the sign-in started (`atStart`), and the write is a compare-and-set
+ * on exactly that, so a login kept meanwhile (a second sign-in of the same name finishing first) is
+ * never replaced.
  * A login being replaced must still need the person. It is logged out first only while no other
  * sign-in is at the bridge (`alone`) and no other name keeps it; otherwise, or when the logout gets
  * no answer, it is left at the bridge, found, and the keep goes on.
@@ -407,79 +360,66 @@ export const keepAccount = (
   alone: () => boolean
 ) =>
   Effect.gen(function* keeping() {
-    if ((yield* othersOf(row)).length > 0) {
-      return { kept: false, why: "another_account" } satisfies Keeping;
+    if (yield* keptByAnother(row, kept)) {
+      return { kept: false, why: "same_login" } satisfies Keeping;
     }
-    const claim = yield* claimNetwork(row);
-    if (!claim.held) {
-      return { kept: false, why: "another_account" } satisfies Keeping;
+    const now = yield* keptUnder(row);
+    if (!sameRecord(now.kept, atStart)) {
+      return { kept: false, why: "changed" } satisfies Keeping;
     }
-    const outcome = yield* Effect.gen(function* written() {
-      const now = yield* keptUnder(row);
-      if (!sameRecord(now.kept, atStart)) {
-        return { kept: false, why: "changed" } satisfies Keeping;
-      }
-      const replaced = now.kept.pipe(
-        Option.filter(
-          (each) => each.login !== kept.login || each.network !== kept.network
-        )
-      );
-      if (Option.isSome(replaced)) {
-        // It may have come back since the sign-in started: a live login is never replaced.
-        if (isLive(bridge, yield* loginsAt(bridge), replaced.value.login)) {
-          return { kept: false, why: "live" } satisfies Keeping;
-        }
-        yield* (
-          alone()
-            ? logOutUnkept(bridge, replaced.value, 1)
-            : Effect.fail(unavailable("another sign-in is at this bridge"))
-        ).pipe(
-          Effect.catchTag("StepUnavailable", () =>
-            Effect.logWarning(
-              "The login a sign-in replaced was not logged out; it is left at the bridge, listed as found"
-            )
-          )
-        );
-      }
-      // When it was kept: the look raises only what was sent from then on, so a sign-in's
-      // backfilled history is never raised as new. The line moves only with the login: a sign-in
-      // again that keeps the same login keeps the earlier time (or none, for a record from before
-      // keep times), so messages sent while it needed the person, and not yet looked at, are still
-      // raised; another login brings history of its own and a new time. The compare-and-set still
-      // expects exactly what was read, so the reuse is of the time that record holds.
-      const keptNow = new Date(yield* Clock.currentTimeMillis).toISOString();
-      const sameLogin = Option.isNone(replaced) ? now.kept : Option.none();
-      const keptAt = Option.isSome(sameLogin)
-        ? Option.fromUndefinedOr(sameLogin.value.kept_at)
-        : Option.some(keptNow);
-      const swapped = yield* call(stateSwap, {
-        expected: now.raw ?? undefined,
-        key: keyOf(row),
-        scope: SCOPE,
-        value: Option.match(keptAt, {
-          onNone: () => ({ login: kept.login, network: kept.network }),
-          onSome: (at) => ({
-            kept_at: at,
-            login: kept.login,
-            network: kept.network,
-          }),
-        }),
-      }).pipe(
-        Effect.mapError(() =>
-          unavailable("iii's state did not keep the new account; sign in again")
-        )
-      );
-      return swapped.swapped
-        ? ({ kept: true, replaced: Option.isSome(replaced) } satisfies Keeping)
-        : ({ kept: false, why: "changed" } satisfies Keeping);
-    }).pipe(
-      // A claim this call took for a name that kept nothing is let go again.
-      Effect.tap((done) =>
-        claim.fresh && !done.kept ? releaseNetwork(row) : Effect.void
-      ),
-      Effect.tapError(() => (claim.fresh ? releaseNetwork(row) : Effect.void))
+    const replaced = now.kept.pipe(
+      Option.filter(
+        (each) => each.login !== kept.login || each.network !== kept.network
+      )
     );
-    return outcome;
+    if (Option.isSome(replaced)) {
+      // It may have come back since the sign-in started: a live login is never replaced.
+      if (isLive(bridge, yield* loginsAt(bridge), replaced.value.login)) {
+        return { kept: false, why: "live" } satisfies Keeping;
+      }
+      yield* (
+        alone()
+          ? logOutUnkept(bridge, replaced.value, 1)
+          : Effect.fail(unavailable("another sign-in is at this bridge"))
+      ).pipe(
+        Effect.catchTag("StepUnavailable", () =>
+          Effect.logWarning(
+            "The login a sign-in replaced was not logged out; it is left at the bridge, listed as found"
+          )
+        )
+      );
+    }
+    // When it was kept: the look raises only what was sent from then on, so a sign-in's
+    // backfilled history is never raised as new. The line moves only with the login: a sign-in
+    // again that keeps the same login keeps the earlier time (or none, for a record from before
+    // keep times), so messages sent while it needed the person, and not yet looked at, are still
+    // raised; another login brings history of its own and a new time. The compare-and-set still
+    // expects exactly what was read, so the reuse is of the time that record holds.
+    const keptNow = new Date(yield* Clock.currentTimeMillis).toISOString();
+    const sameLogin = Option.isNone(replaced) ? now.kept : Option.none();
+    const keptAt = Option.isSome(sameLogin)
+      ? Option.fromUndefinedOr(sameLogin.value.kept_at)
+      : Option.some(keptNow);
+    const swapped = yield* call(stateSwap, {
+      expected: now.raw ?? undefined,
+      key: keyOf(row),
+      scope: SCOPE,
+      value: Option.match(keptAt, {
+        onNone: () => ({ login: kept.login, network: kept.network }),
+        onSome: (at) => ({
+          kept_at: at,
+          login: kept.login,
+          network: kept.network,
+        }),
+      }),
+    }).pipe(
+      Effect.mapError(() =>
+        unavailable("iii's state did not keep the new account; sign in again")
+      )
+    );
+    return swapped.swapped
+      ? ({ kept: true, replaced: Option.isSome(replaced) } satisfies Keeping)
+      : ({ kept: false, why: "changed" } satisfies Keeping);
   });
 
 /**
@@ -491,17 +431,16 @@ export const forgetAccount = (row: Row) =>
   Effect.gen(function* forgetting() {
     const { kept } = yield* keptUnder(row);
     if (Option.isNone(kept)) {
-      yield* releaseNetwork(row);
       return false;
     }
     const take = call(stateTake, { key: keyOf(row), scope: SCOPE }).pipe(
       Effect.mapError(() =>
         unavailable("iii's state did not forget the account; try again")
-      ),
-      Effect.andThen(releaseNetwork(row))
+      )
     );
-    // Another of connect's names keeping the same login (the same person signed in twice, kept so
-    // before one network kept one account): the login is that name's too, so only this name goes.
+    // Another of connect's names keeping the same login (the same phone kept under two names, from
+    // before done refused a login another name keeps): the login is that name's too, so only this
+    // name goes.
     if ((yield* keepers(kept.value)) > 1) {
       yield* take;
       return false;
@@ -532,35 +471,3 @@ export const stopProcess = (bridge: Bridge, process: string) =>
       unavailable("the bridge did not answer stopping a sign-in")
     )
   );
-
-/**
- * Lets go of each network's claim whose name keeps no account here (left by a forget whose release
- * failed), unless a keep of that network is in progress here (`keepingIn`), which writes its name's
- * account right after taking the claim. How many were let go.
- */
-export const releaseStaleClaims = (keepingIn: (service: string) => boolean) =>
-  Effect.gen(function* releasing() {
-    const { keys } = yield* call(stateKeys, { scope: NETWORKS }).pipe(
-      Effect.mapError(notAnswering)
-    );
-    let released = 0;
-    for (const service of keys) {
-      const holder = Schema.decodeUnknownOption(Claim)(
-        yield* call(stateGet, { key: service, scope: NETWORKS }).pipe(
-          Effect.mapError(notAnswering)
-        )
-      );
-      const kept = Option.isSome(holder)
-        ? Option.isSome(
-            (yield* keptUnder({ account: holder.value.account, service })).kept
-          )
-        : false;
-      if (!kept && !keepingIn(service)) {
-        yield* call(stateTake, { key: service, scope: NETWORKS }).pipe(
-          Effect.mapError(notAnswering)
-        );
-        released += 1;
-      }
-    }
-    return released;
-  });

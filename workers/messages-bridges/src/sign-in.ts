@@ -6,8 +6,10 @@
 // bridge in the background, so connect can ask again for what is shown now while the person scans
 // it. A sign-in that ends without done (refused by the bridge, a step connect cannot draw, a field
 // the network's module refuses) stops its login at the bridge first and is forgotten: a later step
-// of it answers that it ended, and reaches the bridge no more. A live login is never replaced: a
-// second account of a network, or a name whose login is live, is refused before any login starts.
+// of it answers that it ended, and reaches the bridge no more. A network keeps as many accounts as
+// connect names, each its own login. A live login is never replaced: a name whose login is live is
+// refused before any login starts, and a login another name already keeps is refused at done and
+// left as it is, never logged out, since it is the same login.
 //
 // A network that signs in in a browser (X) has its cookies step handed over at web-sessions
 // (sign-in-browser.ts): connect's page opens the tab in iii's Browser panel and asks again until
@@ -31,6 +33,7 @@ import type { Bridge } from "./environment.ts";
 import { shownConnected, shownNothing } from "./health.ts";
 import { Machine, provisioning } from "./machine.ts";
 import { networkOf, serviceIdOf } from "./networks/index.ts";
+import type { Network } from "./networks/network.ts";
 import { settings } from "./settings.ts";
 import { note } from "./shared.ts";
 import {
@@ -53,7 +56,6 @@ import {
 import { answersFor, refused, shownFor } from "./sign-in-show.ts";
 import type { Answer, Failed, SignIn } from "./sign-in-show.ts";
 import {
-  anotherAccountKept,
   forgetAccount,
   liveLoginOf,
   recordAtStart,
@@ -69,14 +71,13 @@ const ENDED = ENDS.ended();
 const GONE = 410;
 /** Why a sign-in does not start, or a finished one is not kept, in the network's name. */
 const NOT_KEPT: Record<
-  "another_account" | "changed" | "live",
-  (label: string) => string
+  "same_login" | "changed" | "live",
+  (network: Network) => string
 > = {
-  // Connect's sentence for a network that keeps one account, whose login needs a sign-in: who the
-  // kept account is shows on its row, which this worker cannot say without asking the bridge.
-  another_account: ENDS.anotherAccount,
-  changed: ENDS.changed,
-  live: ENDS.live,
+  changed: ({ label }) => ENDS.changed(label),
+  live: ({ label }) => ENDS.live(label),
+  same_login: ({ label, loginNoun }) =>
+    `That ${label} ${loginNoun} is already connected here as another account.`,
 };
 
 /**
@@ -110,7 +111,7 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
       const kept = yield* keepFinished(sign, bridge, login);
       if (!kept.kept) {
         yield* note({ not_kept: kept.why });
-        return refused(NOT_KEPT[kept.why](networkOf(bridge.network).label));
+        return refused(NOT_KEPT[kept.why](networkOf(bridge.network)));
       }
       yield* note({ replaced: kept.replaced });
       // Connect shows the account connected once it takes this done: a later death is told at once.
@@ -121,9 +122,12 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
         Effect.orElseSucceed(() => [])
       );
       const name = logins.find((each) => each.id === login)?.name ?? "";
-      // The account is named by the identity the network gives the login, such as its number.
+      // Connect shows it beside the account: the person's own number or handle, as the network
+      // names the login; the login's id when the bridge did not say.
+      const shown =
+        name === "" ? login : networkOf(bridge.network).nameOf(name);
       return {
-        done: { id: login.slice(0, 200), name: (name || login).slice(0, 200) },
+        done: { id: login.slice(0, 200), name: shown.slice(0, 200) },
       } satisfies Answer;
     })
   );
@@ -480,17 +484,13 @@ const started = (
     if (bridge === undefined) {
       return refused(ENDS.noNetwork());
     }
-    // One account per network, and a live login is never replaced: refused before any login
-    // starts at the bridge or anything is written.
-    const { label } = networkOf(bridge.network);
-    if (yield* anotherAccountKept(row)) {
-      yield* note({ not_kept: "another_account" });
-      return refused(NOT_KEPT.another_account(label));
-    }
+    // A live login is never replaced: refused before any login starts at the bridge or anything
+    // is written.
+    const network = networkOf(bridge.network);
     const atStart = yield* recordAtStart(row);
     if (yield* liveLoginOf(bridge, row)) {
       yield* note({ not_kept: "live" });
-      return refused(NOT_KEPT.live(label));
+      return refused(NOT_KEPT.live(network));
     }
     const sign: SignIn = {
       account: row.account,

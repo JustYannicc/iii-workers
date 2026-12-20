@@ -65,13 +65,24 @@ interface Asked {
   readonly type: string;
 }
 
-const bridgeInfo = (room: string, direct: boolean): Omit<Event, "seq"> => {
+/**
+ * A portal's bridge info. With split portals, bridgev2 names the login holding the room in
+ * `channel["fi.mau.receiver"]` (mautrix-go v0.31.0: event/state.go L253, bridgev2/portal.go L4442).
+ */
+const bridgeInfo = (
+  room: string,
+  direct: boolean,
+  receiver?: string
+): Omit<Event, "seq"> => {
   const kind: Content = direct ? { "com.beeper.room_type": "dm" } : {};
   return {
     content: {
       ...kind,
       bridgebot: BOT,
-      channel: { id: room },
+      channel:
+        receiver === undefined
+          ? { id: room }
+          : { "fi.mau.receiver": receiver, id: room },
       protocol: { displayname: "WhatsApp", id: "whatsapp" },
     },
     event_id: `$info-${room}`,
@@ -241,6 +252,19 @@ export const homeserver = (
     add(room, named(room, name), state);
   }
   add(MANAGEMENT, member(MANAGEMENT, USER, "iii"), state);
+
+  /** A direct portal room held by one login, as a bridge with split portals makes it. */
+  const portal = (room: string, receiver: string, title: string) => {
+    add(room, bridgeInfo(room, true, receiver), state);
+    for (const [who, shown] of [
+      [USER, "iii"],
+      [BOT, "WhatsApp bridge bot"],
+      [ALICE, "Alice Example"],
+    ] as const) {
+      add(room, member(room, who, shown), state);
+    }
+    add(room, named(room, title), state);
+  };
 
   /** A message arriving in a room; its event. */
   /** A message arriving in a room, sent at `at` (milliseconds); its event. */
@@ -585,6 +609,7 @@ export const homeserver = (
     held,
     longPoll,
     media,
+    portal,
     recorded,
     store,
   };
