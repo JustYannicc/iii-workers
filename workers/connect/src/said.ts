@@ -96,6 +96,7 @@ const CODES = {
   "said.code.invalid_request": "the request was not accepted",
   "said.code.invalid_scope": "a permission asked for was refused",
   "said.code.invalidvalue": "a value sent was refused",
+  "said.code.redirect_uri_mismatch": "the app refused the redirect URI",
   "said.code.server_error": "the service had trouble",
   "said.code.slow_down": "the service asks to be asked less often",
   "said.code.temporarily_unavailable": "the service is not available right now",

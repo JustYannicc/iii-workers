@@ -213,19 +213,22 @@ test("an account linked at a device of the tailnet still resolves after public_u
 });
 
 // What the console's form is built from: the entry connect registers, as far as this test reads it.
+const AddressField = Schema.Struct({
+  default: Schema.String,
+  description: Schema.String,
+  title: Schema.String,
+});
+
 const Ensured = Schema.Struct({
   schema: Schema.Struct({
     properties: Schema.Struct({
-      tailnet_url: Schema.Struct({
-        default: Schema.String,
-        description: Schema.String,
-        title: Schema.String,
-      }),
+      next_public_url: AddressField,
+      tailnet_url: AddressField,
     }),
   }),
 });
 
-test("connect's settings form shows the tailnet address", async () => {
+test("connect's settings form shows the tailnet and planned public addresses", async () => {
   const ensured: (typeof Ensured.Type)[] = [];
   await Effect.runPromise(
     Effect.scoped(
@@ -256,4 +259,8 @@ test("connect's settings form shows the tailnet address", async () => {
   assert.equal(field.title, "Tailnet address");
   assert.match(field.description, /tailnet/u);
   assert.equal(field.default, "");
+  const next = entry.schema.properties.next_public_url;
+  assert.equal(next.title, "Next public address");
+  assert.match(next.description, /planned move/u);
+  assert.equal(next.default, "");
 });

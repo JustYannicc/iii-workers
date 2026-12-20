@@ -255,6 +255,10 @@ test("every name the person types is said by the sentence it is excepted for", a
  */
 const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
   [
+    "Copy the planned redirect address",
+    "The button copies the planned address, distinct from the active address.",
+  ],
+  [
     "Copy the redirect address",
     "A button that puts the address on the person's clipboard: copying is what the person does.",
   ],

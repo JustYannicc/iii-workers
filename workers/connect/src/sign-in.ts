@@ -26,6 +26,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv, Renewed } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
+import { callbackParams, callbackUri } from "./callback.ts";
 import { isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -360,7 +361,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         const scopes = union(asked.map((member) => member.auth.scopes));
         const { app_name: appName, sign_in_minutes: minutes } =
           yield* settings.get;
-        const redirectUri = `${base ?? (yield* publicUrl)}/connect/callback`;
+        const redirectUri = callbackUri(base ?? (yield* publicUrl));
         const state = oauth4webapi.generateRandomState();
         const verifier = oauth4webapi.generateRandomCodeVerifier();
         const { clientId, url } = yield* oauth
@@ -451,7 +452,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           const tokens = yield* oauth
             .exchange({
               clientId: attempt.clientId,
-              params: new URLSearchParams(params),
+              params: callbackParams(params),
               redirectUri: attempt.redirectUri,
               service,
               state,
@@ -461,20 +462,27 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               Effect.tapError((failure) =>
                 Effect.logWarning(`sign-in not finished: ${failure.reason}`)
               ),
-              Effect.mapError((failure) =>
-                failure._tag === "OAuthRejected" &&
-                failure.code === "access_denied"
-                  ? signInFailed(
+              Effect.mapError((failure) => {
+                const suite = suiteNameOf(service);
+                if (failure._tag === "OAuthRejected") {
+                  if (failure.code === "access_denied") {
+                    return signInFailed(
                       "declined",
-                      say("sign-in.declined", { suite: suiteNameOf(service) })
-                    )
-                  : signInFailed(
+                      say("sign-in.declined", { suite })
+                    );
+                  }
+                  if (failure.code === "redirect_uri_mismatch") {
+                    return signInFailed(
                       "service",
-                      say("sign-in.not-completed", {
-                        suite: suiteNameOf(service),
-                      })
-                    )
-              )
+                      say("sign-in.redirect-mismatch", { suite })
+                    );
+                  }
+                }
+                return signInFailed(
+                  "service",
+                  say("sign-in.not-completed", { suite })
+                );
+              })
             );
           // A person may grant less than was asked; a service turns on only with all it needs.
           // What the answer says was granted is kept only where it was asked for.

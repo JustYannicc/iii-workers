@@ -20,7 +20,8 @@ import type { Manage } from "./manage.tsx";
 import { nextStep, rowOffers } from "./next-step.ts";
 import { useOneSend } from "./one-send.ts";
 import { OtherWays } from "./other-ways.tsx";
-import { AppSheet } from "./sheets.tsx";
+import { RedirectRow } from "./redirect-uris.tsx";
+import { AppSheet, KIT_CONTROLS } from "./sheets.tsx";
 import {
   HereProblem,
   NewTab,
@@ -293,6 +294,7 @@ export const SuiteView = ({
         {step !== null && <p className={QUIET}>{step}</p>}
         {why !== undefined && <p className={QUIET}>{why}</p>}
       </ConnectionRow>
+      <RedirectRow suite={suite} Copy={KIT_CONTROLS.Copy} />
       <Alternatives
         suite={suite}
         give={give}

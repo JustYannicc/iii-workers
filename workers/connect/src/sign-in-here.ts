@@ -18,6 +18,7 @@ import {
   onOf,
   suiteOf,
 } from "./accounts.ts";
+import { configuredBase } from "./callback.ts";
 import {
   browserCanStart,
   browserSessions,
@@ -74,8 +75,6 @@ const elsewhere = (why: Why) => ({
   why,
 });
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
-
 /**
  * The address a sign-in in iii's browser comes back to: public_url as it is configured, never the
  * http worker's own address, and only https, or http on this machine where the operator allows it
@@ -85,29 +84,7 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 export const hereBase = Effect.gen(function* hereBase() {
   const { public_url: configured } = yield* settings.get;
   const { signInHereLoopback } = yield* Operator;
-  const given = configured.trim().replace(/\/+$/u, "");
-  // Judged on the text as written: an empty query or fragment (a trailing `?`) parses to
-  // none, yet would put connect's path after it.
-  if (given.includes("?") || given.includes("#") || !URL.canParse(given)) {
-    return Option.none<string>();
-  }
-  const url = new URL(given);
-  // connect's pages answer at /connect on the hub's root: a public_url with a path of its own
-  // would send the service back somewhere connect does not answer.
-  const plain =
-    url.username === "" &&
-    url.password === "" &&
-    url.pathname === "/" &&
-    url.search === "" &&
-    url.hash === "";
-  const https = url.protocol === "https:";
-  const loopback =
-    signInHereLoopback &&
-    url.protocol === "http:" &&
-    LOOPBACK_HOSTS.has(url.hostname);
-  return plain && (https || loopback)
-    ? Option.some(given)
-    : Option.none<string>();
+  return configuredBase(configured, signInHereLoopback);
 });
 
 /**

@@ -22,6 +22,7 @@ import {
   takesOf,
 } from "./accounts.ts";
 import { startAmazonSignIn } from "./amazon-route.ts";
+import { callbackUri } from "./callback.ts";
 import {
   mcpLoginComplete,
   mcpLoginStart,
@@ -716,7 +717,15 @@ export const callbackPageLive = implement(
             Effect.ignore
           );
         }
-        return pages.failedPage(base, 400, finished.failure.reason);
+        // Only the page adds the public callback. A failure's phrase never carries an address.
+        const { reason, said } = finished.failure;
+        return pages.failedPage(
+          base,
+          400,
+          said?.id === "sign-in.redirect-mismatch"
+            ? `${reason} ${callbackUri(base)}`
+            : reason
+        );
       }
       // The same address again (a reload): it already finished, and nothing is done twice.
       if (finished.success.again === true) {

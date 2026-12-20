@@ -34,6 +34,7 @@ export interface Provider {
   /** Called on each renewal, before it is answered: for a test of what happens meanwhile. */
   onRefresh: (() => void) | undefined;
   registrations: number;
+  readonly registeredRedirects: unknown[];
   /** Renewals that were granted. */
   refreshes: number;
   /** Every request to the token endpoint, answered or not. */
@@ -175,6 +176,7 @@ export const startProvider = async (): Promise<Provider> => {
     tokenRequests: 0,
     refreshes: 0,
     registrations: 0,
+    registeredRedirects: Array.of<unknown>(),
     replays: 0,
     revoked: false,
     rotates: true,
@@ -690,9 +692,11 @@ export const startProvider = async (): Promise<Provider> => {
           token_endpoint: `${origin}/token`,
         });
       } else if (url.pathname === "/register") {
+        const registration = fieldsOf(parse(await read(request)));
+        state.registeredRedirects.push(registration.redirect_uris);
         state.registrations += 1;
         json(response, 201, {
-          ...fieldsOf(parse(await read(request))),
+          ...registration,
           client_id: `client-${state.registrations}`,
         });
       } else if (url.pathname === "/token") {

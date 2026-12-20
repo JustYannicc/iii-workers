@@ -19,6 +19,7 @@ import {
 } from "./accounts.ts";
 import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
+import { callbackUri, configuredBase } from "./callback.ts";
 import { keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
 import {
@@ -77,6 +78,7 @@ import {
   recordedOwnerOf,
   servesSite,
 } from "./service-owners.ts";
+import { settings } from "./settings.ts";
 import { whyNotSigned } from "./signed.ts";
 import { fetchRegisteredIcon } from "./site-icon-store.ts";
 import { vendorPage } from "./site-icons.ts";
@@ -975,9 +977,31 @@ const clientState = (set: boolean, registers: boolean) => {
   return registers ? ("registers_itself" as const) : ("needed" as const);
 };
 
+/** A planned address is for setup only. It never selects the callback for a sign-in. */
+const redirects = Effect.gen(function* redirects() {
+  const next = configuredBase(
+    (yield* settings.get).next_public_url,
+    (yield* Operator).signInHereLoopback
+  );
+  const active = { redirect_uri: callbackUri(yield* publicUrl) };
+  return Option.isSome(next)
+    ? { ...active, next_redirect_uri: callbackUri(next.value) }
+    : active;
+});
+
+const recordedRedirect = (active: string, recorded: string | undefined) => {
+  if (recorded === undefined) {
+    return {};
+  }
+  const setup = { registered_redirect_uri: recorded };
+  return recorded === active
+    ? setup
+    : { ...setup, redirect_changed: true as const };
+};
+
 /** Each suite people sign in to, with the app it signs in with. */
 const clientStates = Effect.fnUntraced(function* clientStates() {
-  const redirect = `${yield* publicUrl}/connect/callback`;
+  const active = yield* redirects;
   return yield* Effect.forEach(
     suitesOf((yield* services.list).filter(isOAuth)),
     Effect.fnUntraced(function* stateOf({ members, name, suite }) {
@@ -990,10 +1014,16 @@ const clientStates = Effect.fnUntraced(function* clientStates() {
         first?.auth.type === "oauth2" && first.auth.client.type === "dynamic";
       return {
         ...(Option.isSome(operator)
-          ? { client_id: operator.value.client_id }
+          ? {
+              client_id: operator.value.client_id,
+              ...recordedRedirect(
+                active.redirect_uri,
+                operator.value.registered_redirect_uri
+              ),
+            }
           : {}),
         name,
-        redirect_uri: redirect,
+        ...active,
         services: members.map((member) => member.id),
         state: clientState(used, registers),
         suite,
@@ -1075,11 +1105,14 @@ const commitApp = Effect.fnUntraced(function* commitApp(
     }
   }
   // Accounts signed in with the app used before keep it until they sign in again.
+  const registered = callbackUri(yield* publicUrl);
   yield* operatorClients.set(suite, {
     client_id: clientId,
+    registered_redirect_uri: registered,
     ...(clientSecret === undefined ? {} : { client_secret: clientSecret }),
     signs_in_at: signsInAt(service.auth),
   });
+  return registered;
 });
 
 /** What the Accounts page shows of a suite's app. */
@@ -1108,12 +1141,15 @@ export const setClientLive = implement(setClient, (input) =>
 /** What the page is told of an app just set when its state cannot be read back. */
 const setAnswer = Effect.fnUntraced(function* setAnswer(
   { service, suite }: Effect.Success<ReturnType<typeof appAt>>,
-  clientId: string
+  clientId: string,
+  registered: string
 ) {
+  const active = yield* redirects;
   const answer: typeof keepClientSecretFn.output.Type = {
     client_id: clientId,
     name: suiteName(service),
-    redirect_uri: `${yield* publicUrl}/connect/callback`,
+    ...active,
+    ...recordedRedirect(active.redirect_uri, registered),
     services: [service.id],
     state: "set",
     suite,
@@ -1176,13 +1212,15 @@ export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
     // The commit point: one write of the app record naming it. Connect deletes nothing here: a
     // secret this save or another displaced or left half made stays in the store, unreferenced,
     // until it is removed there.
-    yield* commitApp(app, input.client_id, `secret://${name.value}`).pipe(
-      Effect.catchDefect(() => notKept())
-    );
+    const registered = yield* commitApp(
+      app,
+      input.client_id,
+      `secret://${name.value}`
+    ).pipe(Effect.catchDefect(() => notKept()));
     return yield* answerFor(app.suite).pipe(
       Effect.catchCause(() =>
         Effect.logWarning("the app was set; its state could not be read").pipe(
-          Effect.andThen(setAnswer(app, input.client_id))
+          Effect.andThen(setAnswer(app, input.client_id, registered))
         )
       )
     );
