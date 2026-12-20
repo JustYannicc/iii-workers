@@ -113,7 +113,6 @@ test("manifest icons precede touch and regular icons, then favicon if the budget
     "/": page,
     "/app/manifest.json": manifest,
     "/app/brand.png": "<svg/>",
-    "/apple": "blocked",
   };
   assert.deepEqual(await visit(files), [
     "/",
