@@ -129,11 +129,14 @@ export const dailyProof = (policy: Policy, token: Generation) =>
     );
     assert.equal(stale.reason, "unavailable");
     yield* sql`INSERT INTO access_enrollment (team,at_ms,enrolled)
-      SELECT 'extra-' || n, ${empty.to}::bigint, 0 FROM generate_series(1,127) n`;
-    const overflow = yield* Effect.flip(
-      readDaily({ windows: [first, span(empty.to, midnight(8))] }, token)
-    );
-    assert.equal(overflow.reason, "too_many_teams");
+      SELECT 'extra-' || n, ${empty.to}::bigint, 1 FROM generate_series(1,129) n`;
+    const expanded = span(empty.to, midnight(8));
+    assert.deepEqual(yield* readDaily({ windows: [first, expanded] }, token), {
+      days: [
+        { ...first, total: 7 },
+        { ...expanded, total: 129 },
+      ],
+    });
   });
 
 export const checkDailyCall = async () => {

@@ -9,13 +9,11 @@ import { dailyEnrollment, DailyEnrollmentError, maxDays } from "./contracts.ts";
 import type { EnrollmentWindow } from "./contracts.ts";
 
 const hour = 3_600_000;
-
-const maxTeams = 128;
+const onGrid = (ms: number) => Number.isSafeInteger(ms) && ms % 900_000 === 0;
 
 interface Snapshot {
   cutoff: number;
   total: number;
-  overflow: boolean;
 }
 
 const fail = (reason: DailyEnrollmentError["reason"]) =>
@@ -30,10 +28,8 @@ const snapshots = (cutoffs: readonly number[], end: number) =>
       WITH teams AS MATERIALIZED (
         SELECT DISTINCT team FROM access_enrollment
         WHERE at_ms < ${end}::bigint
-        LIMIT ${maxTeams + 1}
       )
-      SELECT d.cutoff::float8 AS cutoff, sum(c.enrolled)::float8 AS total,
-             count(*) > ${maxTeams} AS overflow
+      SELECT d.cutoff::float8 AS cutoff, sum(c.enrolled)::float8 AS total
       FROM jsonb_array_elements_text(${JSON.stringify(cutoffs)}::jsonb) AS d(cutoff)
       CROSS JOIN teams t
       CROSS JOIN LATERAL (
@@ -53,8 +49,8 @@ export const validateWindows = (windows: readonly EnrollmentWindow[]) =>
     let end: number | undefined;
     for (const { from, to } of windows) {
       if (
-        !Number.isSafeInteger(from) ||
-        !Number.isSafeInteger(to) ||
+        !onGrid(from) ||
+        !onGrid(to) ||
         to - from < 23 * hour ||
         to - from > 25 * hour ||
         (end !== undefined && from < end)
@@ -83,15 +79,15 @@ export const readDaily = (
       privateSql,
       Effect.mapError(() => new DailyEnrollmentError({ reason: "unavailable" }))
     );
-    if (rows.some((row) => row.overflow)) {
-      return yield* fail("too_many_teams");
-    }
     const totals = new Map(rows.map(({ cutoff, total }) => [cutoff, total]));
     const days = [];
     for (const { from, to } of windows) {
       const total = totals.get(to);
       if (total === undefined) {
         return yield* fail("incomplete_history");
+      }
+      if (!Number.isSafeInteger(total) || total < 0) {
+        return yield* fail("unavailable");
       }
       days.push({ from, to, total });
     }

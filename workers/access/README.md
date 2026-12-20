@@ -108,15 +108,17 @@ Ledger calls `access::enrollment::daily` through the `dailyEnrollment` contract 
 
 ### Daily enrollment
 
-Supply `windows`, an array of 1–192 local days in chronological order. Each has `from` (inclusive) and `to` (exclusive) in integer Unix milliseconds. Windows may have gaps but cannot overlap. Ledger determines local midnight in its reporting zone for each date. Access checks that each window lasts 23–25 hours, including both limits. It cannot check the caller's time zone or whether an endpoint really is midnight.
+Supply `windows`, an array of 1–192 local days in chronological order. Each has `from` (inclusive) and `to` (exclusive) in integer Unix milliseconds. Both endpoints must fall on a 15-minute step (a multiple of 900,000). Local midnights in all current time zones meet this rule. Some historical offsets, including Monrovia in 1971, do not. Access refuses those windows with `invalid_range`.
+
+Windows may have gaps but cannot overlap. Ledger determines local midnight in its reporting zone for each date. Access checks that each window lasts 23–25 hours, including both limits. It cannot check the caller's time zone or whether an endpoint really is midnight.
 
 The response contains `days` in request order. Each entry contains only `from`, `to` and `total`, the pool headcount immediately before `to`. Access counts every active person with exactly one distinct mapped team, including people with no usage. Multiple groups mapped to that team, keys and sessions count once. A transfer leaves the pool total unchanged if the person has one team at close. An unresolved overlap between different teams counts in neither. Additions count if still enrolled at close. Removal or deactivation before close excludes the person. A change exactly at `to` belongs to the next day.
 
-Access deliberately omits per-team headcounts and team names. Serving a breakdown would first require authenticated worker identity. The exact pool total includes small teams. In a one-team pool it reveals that team's size. A change between days reveals a net gain or loss of members. Comparing requests with different closing times can narrow down when the change occurred.
+Access deliberately omits per-team headcounts and team names. Serving a breakdown would first require authenticated worker identity. The exact pool total includes small teams. In a one-team pool it reveals that team's size. A change between days reveals a net gain or loss of members. Repeated reads with shifted endpoints can narrow a headcount change to a 15-minute step and no finer.
 
 Access records a count for each mapped team when it first sees the mapping, even when that count is zero. The calculation assumes intact history. Access cannot distinguish lost observations from a team added later. A future closing instant or one with no earlier observation fails the whole request with `DailyEnrollmentError.reason` set to `incomplete_history`. A recorded zero is valid.
 
-Empty, unsorted, overlapping or invalid windows fail with `invalid_range`. More than 192 windows fail with `range_too_long`. If more than 128 teams would contribute to the calculation, Access returns `too_many_teams` instead of a partial total. Missing configuration, lease loss and database failures return `unavailable`.
+Empty, unsorted, overlapping or invalid windows fail with `invalid_range`. More than 192 windows fail with `range_too_long`. Missing configuration, lease loss and database failures return `unavailable`.
 
 ## Private readiness
 

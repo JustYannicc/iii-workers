@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Schema } from "effect";
 import { call, serve, testLayer } from "iii-effect";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
@@ -32,10 +32,10 @@ test("accepts ordered local days including both clock changes and gaps", () => {
 test("rejects empty, overlapping, reversed, fractional and out-of-range windows", () => {
   for (const windows of [
     [],
-    [day, { from: day.to - 1, to: 2 * day.to - 1 }],
+    [day, { from: day.to - hour, to: 2 * day.to - hour }],
     [{ from: day.to, to: 2 * day.to }, day],
     [{ from: 0, to: 22 * hour }],
-    [{ from: 0, to: 25 * hour + 1 }],
+    [{ from: 0, to: 26 * hour }],
     [{ from: 0.5, to: day.to }],
     [{ from: 2 ** 53, to: 2 ** 53 + day.to }],
   ]) {
@@ -44,6 +44,51 @@ test("rejects empty, overlapping, reversed, fractional and out-of-range windows"
       "invalid_range"
     );
   }
+});
+
+const localDay = (zone: string, date: string) => {
+  const noon = DateTime.makeZonedUnsafe(Date.parse(`${date}T12:00:00Z`), {
+    timeZone: zone,
+  });
+  const midnight = (value: typeof noon) =>
+    DateTime.toEpochMillis(DateTime.startOf(value, "day"));
+  return {
+    from: midnight(noon),
+    to: midnight(DateTime.add(noon, { days: 1 })),
+  };
+};
+
+test("accepts Kathmandu (+05:45) and both New York clock changes", () => {
+  const nepal = localDay("Asia/Kathmandu", "2026-01-02");
+  const spring = localDay("America/New_York", "2026-03-08");
+  const fall = localDay("America/New_York", "2026-11-01");
+  assert.equal(nepal.from, Date.UTC(2026, 0, 1, 18, 15));
+  assert.equal(spring.to - spring.from, 23 * hour);
+  assert.equal(fall.to - fall.from, 25 * hour);
+  assert.equal(Effect.runSync(validateWindows([nepal, spring, fall])), fall.to);
+});
+
+test("rejects either endpoint one millisecond or one minute off the grid", () => {
+  for (const offset of [1, 60_000]) {
+    for (const window of [
+      { ...day, from: offset },
+      { ...day, to: day.to + offset },
+    ]) {
+      assert.equal(
+        Effect.runSync(Effect.flip(validateWindows([window]))).reason,
+        "invalid_range"
+      );
+    }
+  }
+});
+
+test("rejects the historical off-grid midnight in Monrovia in 1971", () => {
+  const window = localDay("Africa/Monrovia", "1971-12-30");
+  assert.equal(window.from, Date.UTC(1971, 11, 30, 0, 44, 30));
+  assert.equal(
+    Effect.runSync(Effect.flip(validateWindows([window]))).reason,
+    "invalid_range"
+  );
 });
 
 test("the wire contract only encodes window bounds and the pool headcount", () => {
