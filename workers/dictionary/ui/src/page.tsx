@@ -25,6 +25,7 @@ import { BookA, CircleAlert } from "lucide-react";
 import { useEffect } from "react";
 
 import type { Entry } from "../../src/contracts.ts";
+import { keyOf } from "../../src/entries.ts";
 import {
   addWord,
   approveWord,
@@ -136,12 +137,14 @@ const AddWord = () => {
 };
 
 /**
- * An entry's languages in words. A suggestion that names none keeps the word's on approve; an
- * empty list, and an active entry without any, is every language.
+ * An entry's languages in words. A suggestion that names none keeps the word's languages on
+ * approve when the person has the word, else it is every language's; an empty list, and an active
+ * entry without any, is every language.
  */
-const languagesText = (entry: Entry) => {
+const languagesText = (entry: Entry, wordIsActive: boolean) => {
   if (entry.languages === undefined) {
-    return entry.status === "suggested"
+    // Approving one for a word the person does not have yet makes it every language's.
+    return entry.status === "suggested" && wordIsActive
       ? "keeps the word's languages"
       : "every language";
   }
@@ -151,7 +154,13 @@ const languagesText = (entry: Entry) => {
 };
 
 /** One entry: its word, what it replaces, and the buttons for it. */
-const Row = ({ entry }: { readonly entry: Entry }) => {
+const Row = ({
+  entry,
+  wordIsActive,
+}: {
+  readonly entry: Entry;
+  readonly wordIsActive: boolean;
+}) => {
   const [approving, approveIt] = useAtom(approveWord);
   const [removing, removeIt] = useAtom(removeWord);
   // One answer at a time: a second click before the first answers would find nothing to act on.
@@ -169,7 +178,7 @@ const Row = ({ entry }: { readonly entry: Entry }) => {
             ? ""
             : ` · Said ${entry.say.respell}`}
           {entry.say?.ipa === undefined ? "" : ` · /${entry.say.ipa}/`}
-          {` · ${languagesText(entry)}`}
+          {` · ${languagesText(entry, wordIsActive)}`}
         </span>
       </div>
       <div className="flex items-center gap-2">
@@ -208,11 +217,14 @@ const Row = ({ entry }: { readonly entry: Entry }) => {
 
 /** A list of entries under a title, or a line saying there are none. */
 const Section = ({
+  active,
   description,
   empty,
   rows,
   title,
 }: {
+  /** The words the person has, as `keyOf` gives them. */
+  readonly active: ReadonlySet<string>;
   readonly description: string;
   readonly empty: string;
   readonly rows: readonly Entry[];
@@ -229,7 +241,11 @@ const Section = ({
       ) : (
         <ul className="flex flex-col">
           {rows.map((entry) => (
-            <Row entry={entry} key={`${entry.status}:${entry.word}`} />
+            <Row
+              entry={entry}
+              key={`${entry.status}:${entry.word}`}
+              wordIsActive={active.has(keyOf(entry.word))}
+            />
           ))}
         </ul>
       )}
@@ -251,17 +267,24 @@ const Lists = () => {
     );
   }
   const all = result.value.entries;
+  const active = new Set(
+    all
+      .filter((entry) => entry.status === "active")
+      .map((entry) => keyOf(entry.word))
+  );
   return (
     <>
       <Failed result={approved} title="Not approved" />
       <Failed result={removed} title="Not removed" />
       <Section
+        active={active}
         description="Learned by your devices and agents. Approve them to have them applied."
         empty="Nothing waits for you."
         rows={all.filter((entry) => entry.status === "suggested")}
         title="Suggestions"
       />
       <Section
+        active={active}
         description={`Version ${result.value.version}. Dictation, spelling checks and speech use these.`}
         empty="No words yet."
         rows={all.filter((entry) => entry.status === "active")}

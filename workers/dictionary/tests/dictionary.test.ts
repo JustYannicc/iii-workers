@@ -848,3 +848,19 @@ test("a blank pronunciation is refused", async () => {
   );
   assert.ok(refused._tag === "Failure");
 });
+
+test("an import reports a word in the spelling the person's entry ends with", async () => {
+  const world = makeWorld();
+  ok(await world.run(call(add, { word: "Foo" })));
+  ok(
+    await world.run(
+      call(importEntries, {
+        entries: [
+          { replaces: ["fu"], word: "FOO" },
+          { replaces: ["phoo"], status: "suggested", word: "foo" },
+        ],
+      })
+    )
+  );
+  assert.deepEqual(world.changes.at(-1)?.added, ["FOO"]);
+});
