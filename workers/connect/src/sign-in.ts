@@ -20,6 +20,7 @@ import {
   renewalWidens,
   setDefault,
   signedInAt,
+  signsInAt,
   signInBinding,
   suiteName,
   suiteOf,
@@ -595,6 +596,10 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               accountId,
               existed: existing !== undefined,
               extras: yield* reviewExtras(suite, tokens.scopes, granted),
+              oauth: {
+                address: signsInAt(service.auth),
+                clientRef: attempt.clientRef,
+              },
             }
           )
           .pipe(

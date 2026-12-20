@@ -71,7 +71,12 @@ import {
 } from "./grant.ts";
 import type { Grant, GrantExtras, Written } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
-import { boundClient, clientBinding, clientsOf } from "./oauth-clients.ts";
+import {
+  boundClient,
+  clientBinding,
+  clientsOf,
+  LEGACY_REF,
+} from "./oauth-clients.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
@@ -106,6 +111,11 @@ const askedBy = (member: Service): readonly string[] =>
 // The store's own message is iii's secrets worker's text, so only the fact is said.
 const unavailable = (service: string) => () =>
   serviceUnavailable(service, say("credentials.store-silent"));
+
+interface OAuthBinding {
+  readonly address: string;
+  readonly clientRef: string | undefined;
+}
 
 export interface CredentialsShape {
   /**
@@ -164,6 +174,8 @@ export interface CredentialsShape {
        * written (`written` none).
        */
       readonly existed?: boolean;
+      /** A fresh OAuth consent may reuse a refresh token only for this binding. */
+      readonly oauth?: OAuthBinding;
       /**
        * Kept with the tokens: an Identity Center sign-in's client, or an Amazon device's keys and
        * facts.
@@ -306,6 +318,20 @@ const renewable = (
   Option.isSome(grant) &&
   ownGrant(grant.value, record) &&
   !(trial && grant.value.pending === true);
+
+/** A provider client ID can recur at a different issuer or on a new app record. */
+const sameOAuthGrant = (
+  binding: OAuthBinding,
+  record: AccountRecord | undefined,
+  grant: Grant
+) =>
+  record?.signed_in_at === binding.address &&
+  record.client_id === grant.client_id &&
+  (record.client_ref === binding.clientRef ||
+    (record.client_ref === undefined && binding.clientRef === LEGACY_REF)) &&
+  record.grant_generation === grant.generation &&
+  grant.pending !== true &&
+  ownGrant(grant, record);
 
 /** What a grant taken back becomes: none, which `settle` writes as DISCARDED. */
 const takenBack = (): undefined => undefined;
@@ -1269,7 +1295,7 @@ const credentialsOnly: Layer.Layer<
                 Effect.mapError(unavailable(service))
               ));
           const now = yield* Clock.currentTimeMillis;
-          // The account under the name now, read only when another account's grant is there.
+          // Read the current account under the same lock when deciding who owns a grant.
           const there = () =>
             storedAccount({ account, service }).pipe(
               Effect.map(Option.getOrUndefined)
@@ -1286,22 +1312,31 @@ const credentialsOnly: Layer.Layer<
           ) {
             return { expiry: {}, written: undefined };
           }
-          // A service that keeps its refresh token may not send it again when the same person
-          // signs in once more: the one already stored for this client still stands.
-          const before = keeps
-            ? (unsaved.get(name) ??
-              (yield* store
-                .read(name)
-                .pipe(
-                  Effect.map(
-                    Option.flatMap((value) =>
-                      decodeGrant(Redacted.value(value))
-                    )
-                  ),
-                  Effect.map(Option.getOrUndefined),
-                  Effect.mapError(unavailable(service))
-                )))
-            : undefined;
+          // Some providers send a refresh token only at first consent. Reuse only the
+          // grant checked above, and only if the account still owns that exact binding.
+          const previous = yield* Effect.gen(function* previousRefresh() {
+            if (
+              !keeps ||
+              Option.isSome(tokens.refreshToken) ||
+              held?.refresh_token === undefined ||
+              held.client_id !== clientId
+            ) {
+              return;
+            }
+            // A grant from before account IDs belongs here only if the account existed.
+            const ours =
+              held.account_id === undefined
+                ? signIn.existed === true
+                : held.account_id === signIn.accountId;
+            if (
+              !ours ||
+              (signIn.oauth !== undefined &&
+                !sameOAuthGrant(signIn.oauth, yield* there(), held))
+            ) {
+              return;
+            }
+            return { refreshToken: held.refresh_token, rotates: false };
+          });
           // Every caller cuts what was granted to what it asked first (sign-in.ts, importer.ts,
           // with askedOnly); the rest say no scopes. So what it hands over is what was asked.
           const at = yield* Clock.currentTimeMillis;
@@ -1310,14 +1345,7 @@ const credentialsOnly: Layer.Layer<
             clientId,
             at,
             Option.getOrElse(tokens.scopes, () => []),
-            // Only this account's: a name another account had before holds someone else's.
-            // A grant from before grants named their account is this one's only when the account
-            // was there when the sign-in checked.
-            before?.client_id === clientId &&
-              (before.account_id === signIn.accountId ||
-                (before.account_id === undefined && signIn.existed === true))
-              ? { refreshToken: before.refresh_token, rotates: false }
-              : undefined
+            previous
           );
           const written: Written = {
             account,

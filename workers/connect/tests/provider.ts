@@ -30,6 +30,8 @@ export interface Provider {
   loseNextAnswer: boolean;
   /** Replace the refresh token at every renewal, as Todoist does. Off: it stays the same. */
   rotates: boolean;
+  /** Repeated consent can return just an access token. */
+  omitRefreshOnConsent: boolean;
   /** The status a granted token answer comes with: 200, or 201 as Zendesk sends. */
   tokenStatus: number;
   /** Fields a granted token answer carries beside the tokens. */
@@ -188,6 +190,7 @@ export const startProvider = async (): Promise<Provider> => {
     replays: 0,
     revoked: false,
     rotates: true,
+    omitRefreshOnConsent: false,
     tokenExtra: {},
     tokenStatus: 200,
     onRefresh: undefined as (() => void) | undefined,
@@ -294,7 +297,9 @@ export const startProvider = async (): Promise<Provider> => {
         json(response, 400, { error: "invalid_grant" });
         return;
       }
-      const answer = issue(code.person, code.scope);
+      const consent = issue(code.person, code.scope);
+      const { refresh_token: _refresh, ...accessOnly } = consent;
+      const answer = state.omitRefreshOnConsent ? accessOnly : consent;
       // As Slack does: the person's token under authed_user, called a user token.
       json(
         response,
