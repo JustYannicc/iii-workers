@@ -38,6 +38,7 @@ import { enrollment } from "../src/queries.ts";
 import { store } from "../src/store.ts";
 import { issuer } from "../src/testing.ts";
 import { SettingsSchema } from "../src/trust.ts";
+import { checkDailyCall, dailyProof } from "./daily.ts";
 import { field, provisioning } from "./provisioning.ts";
 import { toolsClaims } from "./tools.ts";
 
@@ -700,6 +701,10 @@ try {
   for (const value of provisioned) {
     assert.ok(!afterwards.includes(value) && !workerLog.includes(value));
   }
+  await Effect.runPromise(
+    dailyProof(policy, token).pipe(Effect.provide(pg), privateSql)
+  );
+  checkDailyCall();
   await Effect.runPromise(release(token).pipe(Effect.provide(pg), privateSql));
   await assert.rejects(
     client.verify(next),

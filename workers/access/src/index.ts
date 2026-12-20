@@ -9,6 +9,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import manifest from "../package.json" with { type: "json" };
 import { status } from "./contracts.ts";
+import { dailyHandler, offlineDaily } from "./daily.ts";
 import { DeniedError } from "./error.ts";
 import { listeners } from "./server.ts";
 import { SettingsSchema } from "./trust.ts";
@@ -56,21 +57,21 @@ const configuration = () => {
 };
 
 const readiness = <R>(probe: Effect.Effect<boolean, never, R>) =>
-  serve(
-    implement(status, () =>
-      Effect.gen(function* health() {
-        const log = yield* EvlogLogger;
-        const ready = yield* probe;
-        log.set({ access: { ready } });
-        return { ready };
-      })
-    )
+  implement(status, () =>
+    Effect.gen(function* health() {
+      const log = yield* EvlogLogger;
+      const ready = yield* probe;
+      log.set({ access: { ready } });
+      return { ready };
+    })
   );
 
 const startup = Effect.gen(function* start() {
   const config = yield* Effect.try(configuration);
   if (config === undefined) {
-    return readiness(Effect.succeed(false)).pipe(Layer.provide(worker));
+    return serve(readiness(Effect.succeed(false)), offlineDaily).pipe(
+      Layer.provide(worker)
+    );
   }
   const { settings, owner, pool } = config;
   const driver = PgClient.layer({
@@ -91,7 +92,7 @@ const startup = Effect.gen(function* start() {
         Number(process.env.ACCESS_PORT ?? 39_871),
         Number(process.env.ACCESS_SCIM_PORT ?? 39_872)
       );
-      return readiness(ready);
+      return serve(readiness(ready), dailyHandler(token));
     })
   );
   return services.pipe(Layer.provide(database), Layer.provide(worker));
