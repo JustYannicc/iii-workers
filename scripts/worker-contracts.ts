@@ -8,6 +8,7 @@ import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec, OnBehalf } from "../packages/iii-effect/src/contract.ts";
 import { codeOnly, escape } from "./code-text.ts";
 import type { ActsFor } from "./on-behalf.ts";
+import { isOwnId } from "./stock-workers.ts";
 import { importsOf } from "./to-the-person.ts";
 import { isRecord } from "./worker-shape.ts";
 
@@ -103,7 +104,7 @@ export const definedOutside = (
 ): string[] =>
   files.flatMap(({ file, source }) =>
     definedIds(source).flatMap((id) =>
-      id.startsWith(`${worker}::`) && !known.has(id)
+      isOwnId(worker, id) && !known.has(id)
         ? [
             `${id} is defined in ${file}, but src/contracts.ts does not export it, so the on-behalf rules never see it. Fix: export its contract from src/contracts.ts`,
           ]

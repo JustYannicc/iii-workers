@@ -388,6 +388,18 @@ test("a model provider behind llm-router serves provider::<id>:: under the route
     true
   );
   assert.equal(isOwnId("provider-sherpa", "provider::sherpas::speak"), false);
+  // A judge backend of ours serves judge-<name>::…, where the judge layer finds it by id.
+  assert.deepEqual(
+    functionProblems([fn("judge-noul::evaluate")], ownPrefixes("judge-noul")),
+    []
+  );
+  assert.deepEqual(
+    functionProblems([fn("judge-clef::evaluate")], ownPrefixes("judge-noul")),
+    [
+      "judge-clef::evaluate is in judge-clef::, which a stock iii worker owns",
+      "judge-clef::evaluate does not start with judge-noul::",
+    ]
+  );
 });
 
 test("permissions name only the worker's functions and deny its hook and events", () => {
@@ -624,6 +636,20 @@ test("an event a README lists is private and typed; unregistered ids are left to
     [
       "README.md Events names notes::on-read, which is not private: anyone could call it and fake the event",
       "README.md Events names notes::on-moved, whose payload has no typed fields",
+    ]
+  );
+});
+
+test("a router provider's events under provider::<id>:: are its own", () => {
+  assert.deepEqual(
+    eventProblems(
+      events("- `provider::sherpa::on-model-progress` — an install moved on."),
+      "provider-sherpa",
+      [fn("provider::sherpa::on-model-progress")],
+      false
+    ),
+    [
+      "README.md Events names provider::sherpa::on-model-progress, which is not private: anyone could call it and fake the event",
     ]
   );
 });

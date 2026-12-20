@@ -21,6 +21,7 @@ import { runBundle } from "./run-bundle.ts";
 import type { Running } from "./run-bundle.ts";
 import { stop } from "./scaffold.ts";
 import { exitUnlessScratch } from "./scratch-engine.ts";
+import { isOwnId } from "./stock-workers.ts";
 import { TEMPLATES } from "./templates.ts";
 import { namedContracts } from "./worker-contracts.ts";
 
@@ -108,13 +109,12 @@ if (worker.opt.kind === "proof") {
 
 let running: Running | undefined;
 if (start) {
-  const prefix = `${worker.name}::`;
   // A worker that does not ask to be published has not had its contracts loaded yet.
   const contracts =
     worker.ids.length > 0 ? [] : await namedContracts(worker.dir);
   const ids =
     worker.ids.length > 0 ? worker.ids : contracts.map(({ spec }) => spec.id);
-  const expected = ids.filter((id) => id.startsWith(prefix));
+  const expected = ids.filter((id) => isOwnId(worker.name, id));
   try {
     running = await runBundle({
       engine,

@@ -59,4 +59,15 @@ const other = defineFunction({ id: "engine::functions::list" });`,
   assert.deepEqual(definedOutside(files, "shop", new Set(["shop::list"])), [
     "shop::hidden is defined in src/hidden.ts, but src/contracts.ts does not export it, so the on-behalf rules never see it. Fix: export its contract from src/contracts.ts",
   ]);
+  // A router provider's functions under provider::<id>:: are its own too.
+  const provider = [
+    {
+      file: "src/index.ts",
+      source: `defineFunction({ id: "provider::sherpa::speak" });
+defineFunction({ id: "provider::edge::speak" });`,
+    },
+  ];
+  assert.deepEqual(definedOutside(provider, "provider-sherpa", new Set()), [
+    "provider::sherpa::speak is defined in src/index.ts, but src/contracts.ts does not export it, so the on-behalf rules never see it. Fix: export its contract from src/contracts.ts",
+  ]);
 });
