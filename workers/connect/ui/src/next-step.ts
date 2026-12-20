@@ -42,7 +42,7 @@ export const nextStep = (suite: SuiteRow): string | null => {
       : `No key linked yet. Give the ${suite.name} key.`;
   }
   return suite.takes === "key"
-    ? "No key linked yet. Give it to connect."
+    ? "No key linked yet. Give the key to connect it."
     : "No account connected yet. Connect one so iii can act as it.";
 };
 
