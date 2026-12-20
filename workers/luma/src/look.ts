@@ -15,7 +15,7 @@ import {
 } from "./changes.ts";
 import type { Seens } from "./changes.ts";
 import type { CheckReport, Watch } from "./contracts.ts";
-import { publicFeedUrl, readMyFeed, readPublicFeed } from "./feeds.ts";
+import { readMyFeed, readPublicFeed } from "./feeds.ts";
 import { readEvent } from "./host.ts";
 import { lookAtHosted } from "./hosted.ts";
 import { within } from "./ics.ts";
@@ -25,7 +25,7 @@ import type { Look } from "./record.ts";
 import { feed } from "./service.ts";
 import { settings } from "./settings.ts";
 
-/** Watched calendars' feeds cost no API quota, so a few are read at once. */
+/** Public feeds cost no API quota, so a few are read at once. */
 const FEEDS_AT_ONCE = 4;
 
 /**
@@ -35,10 +35,10 @@ const FEEDS_AT_ONCE = 4;
 const attempt = (look: Look, key: string) =>
   Effect.sync(() => look.looked.add(key));
 
-/** A watched calendar, through its public feed: events added, moved, cancelled. */
+/** A watched calendar or Discover page, through its public feed: events added, moved, cancelled. */
 const lookAtCalendar = (look: Look, id: string) =>
   attempt(look, `calendar:${id}`).pipe(
-    Effect.andThen(readPublicFeed(publicFeedUrl("calendar", id))),
+    Effect.andThen(readPublicFeed(id)),
     Effect.map((events) => byId(within(events, {}, look.now).map(seenOfFeed))),
     Effect.flatMap((read) =>
       compareSource(look, { account: null, id, kind: "calendar" }, read)

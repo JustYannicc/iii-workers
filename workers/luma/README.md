@@ -1,6 +1,6 @@
 # luma
 
-[Luma](https://luma.com) events from both sides, for automations: changes on Luma become iii events (`luma::on-change`) an automation starts from. For example, a new event on a calendar someone follows, registration opening, a place freeing on a full event, a new time or place, or a guest registering for an event they host. The worker sits beside Luma's own MCP server, which iii's [`mcp-client`](https://github.com/iii-hq/workers/tree/main/mcp-client) brings in: that server reads and changes events and guests; this worker does what it lacks (the changes, a public calendar's events, cancelling an event, adding guests) and holds the contracts for what neither offers yet. It holds no key: Luma's API and the person's own feed are reached through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), public feeds through iii's [`web`](https://github.com/iii-hq/workers/tree/main/web) worker.
+[Luma](https://luma.com) events from both sides, for automations: changes on Luma become iii events (`luma::on-change`) an automation starts from. For example, a new event on a calendar someone follows, registration opening, a place freeing on a full event, a new time or place, or a guest registering for an event they host. The worker sits beside Luma's own MCP server, which iii's [`mcp-client`](https://github.com/iii-hq/workers/tree/main/mcp-client) brings in: that server reads and changes events and guests; this worker does what it lacks (the changes, public calendar and Discover feeds, cancelling an event, adding guests) and holds the contracts for what neither offers yet. It holds no key: Luma's API and the person's own feed are reached through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), public feeds through iii's [`web`](https://github.com/iii-hq/workers/tree/main/web) worker.
 
 ## Install
 
@@ -12,15 +12,19 @@ It also uses iii's stock `web`, `cron`, `state`, `browser` and `approval-gate` w
 
 ## Quickstart
 
-No account needed for a public calendar (its id, `cal-…`, comes from Luma's MCP server resolving its link):
+Read or watch a public calendar or a city or community Discover page without an account. Resolve a calendar link with Luma's MCP server for its `cal-…` id. For Discover, copy the `discplace-…` value of `id` from the page's public iCal subscription link.
 
 ```sh
 iii call luma::calendars::events calendar_id=cal-…
 # { "events": [ { "event_id": "evt-…", "name": "…", "start_at": "…", "location": "…", "url": "https://luma.com/…" } ] }
 
 iii call luma::watch::add id=cal-…
-# from the next look, luma::on-change says when it adds, moves or cancels an event
+
+iii call luma::calendars::events calendar_id=discplace-…
+iii call luma::watch::add id=discplace-…
 ```
+
+The first look remembers each feed. Later looks raise `luma::on-change` when an event appears, changes or disappears before it starts. Both feeds use `source.kind` of `calendar`. Filter on `source.id` to pick one.
 
 ## Configuration
 
@@ -64,7 +68,7 @@ Luma sends webhooks only to a public address. This worker looks instead: the eng
 
 | Source | Read through | Raises |
 | --- | --- | --- |
-| Calendars added with `luma::watch::add` (`cal-…`) | their public iCal feed | `event.added`, `event.changed` (name, time, place), `event.canceled` |
+| Calendars (`cal-…`) and Discover pages (`discplace-…`) added with `luma::watch::add` | their public iCal feed | `event.added`, `event.changed` (name, time, place), `event.canceled` |
 | Events added with `luma::watch::add` (`evt-…`) | Luma's API, with the default calendar's key | `registration.opened`, `registration.closed`, `spot.freed`, `event.changed`, `event.canceled`; the watch ends once the event has ended or is gone |
 | Hosted calendars (`hostAccounts`) | Luma's API | `event.added`, `event.changed`, `event.canceled` for its events, and `guest.registered`, `guest.updated` (status, check-in) for those running or to come, a new event's first guests included |
 | The person's feed, when connected | connect | `event.added` (a new registration or hosted event), `event.changed`, `event.left` (gone from their list: cancelled, or they cancelled or were declined) |
@@ -85,8 +89,8 @@ What a person does in Luma's own app, and where each is done here. A host functi
 | **Luma's MCP server, through `mcp-client`:** resolve a link; search public events by keyword, place and date; the person's own events; an event they manage with its settings, hosts, ticket types and counts; a managed calendar's events; guests (filter, search, one guest's registration and tickets); approve, decline, waitlist; invite; change tickets; create and update events; ticket types, coupons, questions, co-hosts; messages to guests (blasts); calendars, contacts, tags, memberships; the person's profile | `luma::registration::form`: an event's ticket types with their prices and its registration button; no sign-in needed | `luma::account::change`: the account's email, how it signs in, deleting it; only the person does that, in Luma's settings |
 | `luma::events::cancel`: cancel an event for good, with or without refunds (the server cannot cancel) | `luma::prepare`: get an action ready and stop before the step that acts; returns a quote with what the page shows the person is to approve |  |
 | `luma::guests::add`: put people on the list as Going with a free ticket, no invitation to accept (the server invites; it does not add) | `luma::registration::register`: a free ticket (its price must read as free), or asking to join, with answers to the host's questions by their label |  |
-| `luma::calendars::events`: any public calendar's upcoming events, without an account or following it (the server lists only calendars the person manages) | `luma::registration::buy`: a paid ticket, paid with the card or Link saved on Luma; checkout must show exactly the approved total right before the click that pays; a payment that waits for the person (3-D Secure) stops with `NeedsPerson` |  |
-| `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check`: what is watched for changes; look now | `luma::registration::cancel`: not going any more |  |
+| `luma::calendars::events`: upcoming events from a public calendar or a city or community Discover feed, without an account | `luma::registration::buy`: a paid ticket, paid with the card or Link saved on Luma; checkout must show exactly the approved total right before the click that pays; a payment that waits for the person (3-D Secure) stops with `NeedsPerson` |  |
+| `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check`: watch calendars, Discover pages or events and check for changes now | `luma::registration::cancel`: not going any more |  |
 | `luma::on-change`: each change, as an iii event (the server has no changes to observe) | `luma::tickets::mine`: what the event's page says of their registration, and where the ticket is shown; never its QR code or key |  |
 | `luma::watch::tick`: the scheduled look; the engine's cron calls it | `luma::calendars::follow`, `luma::calendars::unfollow`: subscribe on Luma (`luma::watch::add` tells of new events without it) |  |
 |  | `luma::invitations::list`: events they are invited to |  |
@@ -130,7 +134,7 @@ Luma emails an invitation file for each event a person registers for, and its fe
 
 ## Permissions
 
-A public calendar's events, the watch list, a registration form, the person's own ticket and invitations may be read by agents without approval, and so may `luma::prepare`, which stops before anything changes; watching changes only this worker's records. Cancelling an event and adding guests act in the person's name where guests see it and need approval. Registering, buying, cancelling a registration, following, unfollowing and checking a guest in act on luma.com in the person's name: each needs the person's own allow of that very call, which approval-gate's `always_ask` asks for and `person-approval` checks; `luma::registration::buy` spends money. `luma::on-change`, `luma::watch::tick` and `luma::on-config-change` are the engine's to call. See `iii-permissions.yaml`.
+Public calendar and Discover events, the watch list, a registration form, the person's own ticket and invitations may be read by agents without approval, and so may `luma::prepare`, which stops before anything changes; watching changes only this worker's records. Cancelling an event and adding guests act in the person's name where guests see it and need approval. Registering, buying, cancelling a registration, following, unfollowing and checking a guest in act on luma.com in the person's name: each needs the person's own allow of that very call, which approval-gate's `always_ask` asks for and `person-approval` checks; `luma::registration::buy` spends money. `luma::on-change`, `luma::watch::tick` and `luma::on-config-change` are the engine's to call. See `iii-permissions.yaml`.
 
 ## Observability
 

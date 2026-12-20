@@ -2,7 +2,7 @@
 // Changes as iii events. The worker looks at what it watches on a schedule (checkEveryMinutes),
 // compares it with what it saw last time, and raises luma::on-change for each difference:
 //
-// - watched calendars, through their public iCal feeds: events added, moved, cancelled;
+// - watched calendars and Discover pages, through their public iCal feeds: events added, moved, cancelled;
 // - watched events, through Luma's API with a connected key: registration opening, a place
 //   freeing, a new time or place, cancelled;
 // - the hosted calendars (hostAccounts): their events' changes, and each guest registering or
@@ -16,7 +16,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { ApprovalStatus, CalendarId, EventId } from "./shapes.ts";
+import { ApprovalStatus, EventId, PublicFeedId } from "./shapes.ts";
 
 export const ChangeKind = Schema.Literals([
   "event.added",
@@ -87,7 +87,7 @@ export type Change = typeof Change.Type;
 
 export const onChange = defineFunction({
   description:
-    "Raised for each change luma sees on what it watches: an event added to a watched calendar, a new time or place, a cancellation, an event leaving the person's own list, registration opening, a place freeing on a full event, a guest registering or changing status on a hosted event. Observe it to start an automation.",
+    "Raised for each change luma sees on what it watches: an event added to a watched calendar or Discover page, a new time or place, a cancellation, an event leaving the person's own list, registration opening, a place freeing on a full event, a guest registering or changing status on a hosted event. Observe it to start an automation.",
   id: "luma::on-change",
   input: Change,
   output: Change,
@@ -112,13 +112,15 @@ export class LookUnavailable extends Schema.TaggedError<LookUnavailable>()(
   }
 }
 
+const WatchId = Schema.Union([PublicFeedId, EventId]);
+
 export const addWatch = defineFunction({
   description:
-    "Watches a Luma calendar (cal-…) or event (evt-…) for changes, raised as luma::on-change from the next look. Following a calendar on Luma is not needed; watching an event needs a connected Luma key, and ends when the event has.",
+    "Watch a public calendar (cal-…) or city or community Discover feed (discplace-…) without an account. Both report as calendar. Watching an event (evt-…) needs a connected key and ends with the event. The first look records the baseline for luma::on-change.",
   error: LookUnavailable,
   id: "luma::watch::add",
   input: Schema.Struct({
-    id: Schema.Union([CalendarId, EventId]),
+    id: WatchId,
     note: Schema.optionalKey(
       Schema.String.annotate({
         description: "Why it is watched, kept with it.",
@@ -129,16 +131,16 @@ export const addWatch = defineFunction({
 });
 
 export const removeWatch = defineFunction({
-  description: "Stops watching a calendar or event.",
+  description: "Stops watching a calendar, Discover page or event.",
   error: LookUnavailable,
   id: "luma::watch::remove",
-  input: Schema.Struct({ id: Schema.Union([CalendarId, EventId]) }),
+  input: Schema.Struct({ id: WatchId }),
   output: Schema.Struct({ removed: Schema.Boolean }),
 });
 
 export const listWatches = defineFunction({
   description:
-    "What luma watches for changes: calendars and events added with luma::watch::add, and which hosted calendars and feeds a look reads.",
+    "What luma watches for changes: calendars, Discover pages and events added with luma::watch::add, and which hosted calendars and feeds a look reads.",
   error: LookUnavailable,
   id: "luma::watch::list",
   input: Schema.Struct({}),
@@ -160,7 +162,7 @@ export const CheckReport = Schema.Struct({
   ),
   checked: Schema.Array(Schema.String).annotate({
     description:
-      "Each source read, such as calendar:cal-…, event:evt-…, hosted:work, mine:default.",
+      "Each source read, such as calendar:cal-…, calendar:discplace-…, event:evt-…, hosted:work, mine:default.",
   }),
   first_look: Schema.Array(Schema.String).annotate({
     description: "Sources seen for the first time: remembered, nothing raised.",

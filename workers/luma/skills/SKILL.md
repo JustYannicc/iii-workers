@@ -1,19 +1,19 @@
 ---
 name: luma
 description: >-
-  Changes on Luma (luma.com) as iii events, for automations: a new event on a watched calendar, a new time or place, a cancellation, registration opening, a place freeing on a full event, a guest registering or checking in at a hosted event. Also the person's own actions on luma.com, each after they allow exactly what the page shows: registering, buying a ticket, cancelling, following a calendar, checking a guest in; and any public calendar's events, cancelling a hosted event, adding guests directly. Use it to start an automation when something changes on Luma, or to act as the person there; for reading and managing events and guests, use Luma's own MCP server.
+  Changes on Luma (luma.com) as iii events, for automations: a new event on a watched calendar, a new time or place, a cancellation, registration opening, a place freeing on a full event, a guest registering or checking in at a hosted event. Also the person's own actions on luma.com, each after they allow exactly what the page shows: registering, buying a ticket, cancelling, following a calendar, checking a guest in; and public calendar and Discover feeds, cancelling a hosted event, adding guests directly. Use it to start an automation when something changes on Luma, or to act as the person there; for reading and managing events and guests, use Luma's own MCP server.
 ---
 
 # luma
 
-This worker is Luma's changes, and what Luma's own MCP server (brought in through `mcp-client` as `mcp::<server>::<tool>`) does not do. That server resolves links, searches public events, lists the person's events, and reads and manages events, guests, approvals, invitations, ticket types, messages and contacts: use it for those. This worker raises `luma::on-change`, reads any public calendar, cancels events and adds guests, with a Luma calendar's API key connected through `connect` (Luma gives keys to calendars on Luma Plus).
+This worker is Luma's changes, and what Luma's own MCP server (brought in through `mcp-client` as `mcp::<server>::<tool>`) does not do. That server resolves links, searches public events, lists the person's events, and reads and manages events, guests, approvals, invitations, ticket types, messages and contacts: use it for those. This worker reads public calendars and Discover pages without an account and raises `luma::on-change`. Cancelling events and adding guests require a Luma Plus calendar's API key through `connect`.
 
 It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` and `approval-gate` workers on the same engine.
 
 ## When to Use
 
-- To be told when something changes: `luma::watch::add` with a calendar id (`cal-…`) or event id (`evt-…`), then observe `luma::on-change`. Get the id from a link with Luma's MCP server. Hosted calendars and the person's own feed are watched without adding them. `luma::watch::check` looks now instead of waiting.
-- What a public calendar has coming up, without following it or any account: `luma::calendars::events`.
+- To be told when something changes: `luma::watch::add` with a calendar, Discover or event id, then observe `luma::on-change`. Resolve calendar and event links with Luma's MCP server. For a city or community, take `id` from the Discover page's public iCal subscription link. Hosted calendars and the person's own feed are watched without adding them. `luma::watch::check` looks now instead of waiting.
+- Use `luma::calendars::events` for upcoming events on a public calendar or Discover page.
 - A host cancels an event for good: `luma::events::cancel`, with `refund` for a paid event.
 - A host puts people straight on the guest list as Going, with a free ticket: `luma::guests::add`. To invite them instead, use Luma's MCP server.
 - A person wants to register, buy a ticket, cancel, follow or unfollow a calendar, or check a guest in: call `luma::prepare` with the `action`, then the action's own function with the `quote`, `shows`, `asked` and `total` it returned, unchanged. The person approves exactly those words, and the page must show exactly `shows` again right before acting; tell them what `shows` and `asked` say before calling.
@@ -34,10 +34,10 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 ## Functions
 
-- `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check` — what is watched for changes; look now.
+- `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check` — add or remove by `id` (`cal-…`, `discplace-…` or `evt-…`), list watches or look now.
 - `luma::on-change` — raised for each change a look finds; observe it, never call it.
 - `luma::watch::tick` — the scheduled look; the engine's cron calls it.
-- `luma::calendars::events` — a public calendar's upcoming events, from its public feed.
+- `luma::calendars::events` — pass a calendar id (`cal-…`) or Discover id (`discplace-…`) as `calendar_id` to read its public feed.
 - `luma::events::cancel` — cancel a hosted event for good.
 - `luma::guests::add` — put people on a hosted event's list with a free ticket.
 - `luma::registration::form`, `luma::tickets::mine`, `luma::invitations::list` — what an event offers; the person's registration; their invitations.
@@ -47,7 +47,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 ## Observing events
 
-`luma::on-change` is raised once for each change a look finds. `kind` says what: `event.added`, `event.changed` (with `fields`: name, time, place, and `before`), `event.canceled`, `event.left` (gone from the person's own list: cancelled, or they cancelled or were declined), `registration.opened`, `registration.closed`, `spot.freed`, `guest.registered`, `guest.updated` (with `guest` and `guest_before`). `source.kind` says where: `calendar` or `event` (watched), `hosted`, or `mine`. Observe it to start an automation; filter on `input.kind` and `input.source.id`.
+`luma::on-change` is raised once for each change a look finds. `kind` says what: `event.added`, `event.changed` (with `fields`: name, time, place, and `before`), `event.canceled`, `event.left` (gone from the person's own list: cancelled, or they cancelled or were declined), `registration.opened`, `registration.closed`, `spot.freed`, `guest.registered`, `guest.updated` (with `guest` and `guest_before`). `source.kind` says where: `calendar` (watched calendar or Discover page), `event` (watched event), `hosted`, or `mine`. Observe it to start an automation; filter on `input.kind` and `input.source.id`.
 
 ```ts
 worker.registerFunction("myapp::on-luma-spot", async ({ input }) => {

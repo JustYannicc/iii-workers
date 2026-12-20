@@ -1,13 +1,11 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// The guest's side that Luma's own MCP server does not do: any public calendar's upcoming events,
-// from its public iCal feed, without following it and without an account. Resolving links,
-// searching public events by keyword, place and date, and the person's own events are that
-// server's. A feed holds what a calendar app shows (name, times, place, link), not registration or
-// price.
+// Public calendars and Discover pages list upcoming events without an account. Luma's MCP
+// server handles link resolution, public event searches and the person's own events.
+// A feed holds what a calendar app shows (name, times, place, link), not registration or price.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
-import { CalendarId, Instant, optional } from "./shapes.ts";
+import { Instant, optional, PublicFeedId } from "./shapes.ts";
 
 /** One event as a calendar feed holds it. */
 export const FeedEvent = Schema.Struct({
@@ -41,7 +39,7 @@ export class FeedUnavailable extends Schema.TaggedError<FeedUnavailable>()(
 
 export const calendarEvents = defineFunction({
   description:
-    "Any public Luma calendar's upcoming events, from its public iCal feed: no account or key, and no need to follow it. Luma's MCP server lists only calendars the person manages.",
+    "Upcoming events from a public calendar (cal-…) or a city or community Discover page (discplace-…) via iCal. No account, key or follow required.",
   error: FeedUnavailable,
   id: "luma::calendars::events",
   input: Schema.Struct({
@@ -50,7 +48,7 @@ export const calendarEvents = defineFunction({
       "Only events ending after this; now unless given."
     ),
     before: optional(Instant, "Only events starting before this."),
-    calendar_id: CalendarId,
+    calendar_id: PublicFeedId,
   }),
   output: Schema.Struct({ events: Schema.Array(FeedEvent) }),
   readOnly: true,

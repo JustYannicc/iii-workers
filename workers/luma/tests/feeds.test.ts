@@ -1,11 +1,16 @@
-// The feeds: a public calendar's through iii's web worker; the person's own through connect, which
+// The feeds: calendars and Discover pages through iii's web worker; the person's own through connect, which
 // adds the link's key, as the watcher reads it.
 import assert from "node:assert/strict";
 
-import { call } from "iii-effect";
+import { CallFailed, call } from "iii-effect";
 import { test } from "vitest";
 
-import { calendarEvents, check, FeedUnavailable } from "../src/contracts.ts";
+import {
+  addWatch,
+  calendarEvents,
+  check,
+  FeedUnavailable,
+} from "../src/contracts.ts";
 import { ics, luma, ok, text } from "./fixtures.ts";
 
 const upcoming = ics([
@@ -18,19 +23,42 @@ const upcoming = ics([
   },
 ]);
 
-test("a calendar's public feed is read through the web worker, no account involved", async () => {
-  const { fetched, run, sent } = luma(text(""), {
-    web: () => ({ body: upcoming, status: 200 }),
-  });
-  const result = await run(call(calendarEvents, { calendar_id: "cal-Abc123" }));
-  assert.ok(result._tag === "Success");
-  assert.deepEqual(fetched, [
-    "https://api.lu.ma/ics/get?entity=calendar&id=cal-Abc123",
-  ]);
-  assert.deepEqual(sent, []);
-  assert.equal(result.success.events[0]?.event_id, "evt-Mine1");
-  assert.equal(result.success.events[0]?.location, "Main Hall");
-});
+test.each([
+  ["cal-Abc123", "https://api.lu.ma/ics/get?entity=calendar&id=cal-Abc123"],
+  [
+    "discplace-City1",
+    "https://api.lu.ma/ics/get?entity=discover&id=discplace-City1",
+  ],
+])(
+  "the public feed for %s is read through the web worker without an account",
+  async (id, url) => {
+    const { fetched, run, sent } = luma(text(""), {
+      web: () => ({ body: upcoming, status: 200 }),
+    });
+    const result = await run(call(calendarEvents, { calendar_id: id }));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(fetched, [url]);
+    assert.deepEqual(sent, []);
+    assert.equal(result.success.events[0]?.event_id, "evt-Mine1");
+    assert.equal(result.success.events[0]?.location, "Main Hall");
+  }
+);
+
+test.each(["discplace-", "discplace-City/1", "discover-City1"])(
+  "reading and watching refuse %s before fetching a feed",
+  async (id) => {
+    const { fetched, run } = luma(text(""));
+    const read = await run(call(calendarEvents, { calendar_id: id }));
+    const watch = await run(call(addWatch, { id }));
+    for (const result of [read, watch]) {
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof CallFailed
+      );
+      assert.equal(result.failure.code, "invalid_input");
+    }
+    assert.deepEqual(fetched, []);
+  }
+);
 
 test("a feed Luma will not give, or a web worker that is away, is FeedUnavailable", async () => {
   const missing = luma(text(""), {

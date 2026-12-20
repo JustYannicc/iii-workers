@@ -259,16 +259,10 @@ test("a look reads the worker's clock: past the hosted event's end, its guests a
   );
 });
 
-/**
- * The worker watching one public calendar on a test worker whose raises of luma::on-change fail
- * with the code `failing()` names, as the engine answers it, or go through when it names none. No
- * account is connected, so only the watched calendar is looked at.
- */
-const watchingWhile = (
-  feed: () => string,
-  failing: () => string | undefined,
-  dispatched: (string | undefined)[]
-) => {
+/** Watch a public feed without an account. Each queued failure rejects one raise. */
+const watchingWhile = (feed: (url: string) => string) => {
+  const failures: string[] = [];
+  const dispatched: (string | undefined)[] = [];
   const raised: Change[] = [];
   const standIns = serve(
     implement(onChange, (change) =>
@@ -277,8 +271,8 @@ const watchingWhile = (
         return change;
       })
     ),
-    implement(webFetch, () =>
-      Effect.sync(() => ({ body: feed(), ok: true, status: 200 }))
+    implement(webFetch, ({ url }) =>
+      Effect.sync(() => ({ body: feed(url), ok: true, status: 200 }))
     ),
     implement(getAccount, (input) =>
       Effect.fail(
@@ -303,7 +297,7 @@ const watchingWhile = (
           }
           dispatched.push(made.dispatch);
           assert.equal(made.dispatch, "remote");
-          const code = failing();
+          const code = failures.shift();
           return code === undefined
             ? proceed
             : Effect.fail(
@@ -318,8 +312,52 @@ const watchingWhile = (
       })
     )
   );
-  return { raised, worker };
+  return { dispatched, failures, raised, worker };
 };
+
+test("a Discover watch raises public calendar changes without an account", async () => {
+  const id = "discplace-City1";
+  const talk = {
+    end: "20990110T200000Z",
+    id: "evt-City1",
+    name: "Talk",
+    start: "20990110T180000Z",
+  };
+  let body = ics([]);
+  const { raised, worker } = watchingWhile((url) => {
+    assert.equal(
+      url,
+      "https://api.lu.ma/ics/get?entity=discover&id=discplace-City1"
+    );
+    return body;
+  });
+  await Effect.runPromise(
+    Effect.gen(function* looks() {
+      const { watch } = yield* call(addWatch, { id });
+      assert.equal(watch.kind, "calendar");
+      const first = yield* call(check, {});
+      assert.deepEqual(first.first_look, [`calendar:${id}`]);
+      assert.equal(raised.length, 0);
+      body = ics([talk]);
+      yield* call(check, {});
+      body = ics([{ ...talk, location: "Main Hall" }]);
+      yield* call(check, {});
+      body = ics([]);
+      yield* call(check, {});
+      const { removed } = yield* call(removeWatch, { id });
+      assert.ok(removed);
+    }).pipe(Effect.provide(worker))
+  );
+  assert.deepEqual(
+    raised.map((change) => change.kind),
+    ["event.added", "event.changed", "event.canceled"]
+  );
+  for (const change of raised) {
+    assert.deepEqual(change.source, { id, kind: "calendar" });
+    assert.equal(change.account, null);
+    assert.equal(change.event.id, talk.id);
+  }
+});
 
 test("a raise that times out or is refused fails no look; the change is raised on a later one", async () => {
   const talk = {
@@ -330,12 +368,8 @@ test("a raise that times out or is refused fails no look; the change is raised o
     start: "20990110T180000Z",
   };
   let events = [talk];
-  const failures: (string | undefined)[] = [];
-  const dispatched: (string | undefined)[] = [];
-  const { raised, worker } = watchingWhile(
-    () => ics(events),
-    () => failures.shift(),
-    dispatched
+  const { dispatched, failures, raised, worker } = watchingWhile(() =>
+    ics(events)
   );
   const result = await Effect.runPromise(
     Effect.result(
