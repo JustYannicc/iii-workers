@@ -21,9 +21,8 @@ export const DATA_CENTRES = [
   "zoho.sg",
 ] as const;
 
-// Zoho's server-based authorization example uses this spelling.
-// https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html
-const IDENTITY_SCOPES = ["AaaServer.profile.Read"];
+// https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
+const IDENTITY_SCOPES = ["openid", "email"];
 
 const SITE = {
   example: "zoho.eu",
@@ -76,11 +75,11 @@ export const zoho = (product: {
     },
   },
   id: product.id,
-  // Existing account mapping. Zoho documents the GET but omits its response fields.
   identity: {
-    id: "ZUID",
-    name: "Email",
-    url: "https://accounts.{site}/oauth/user/info",
+    from: "id_token",
+    id: "sub",
+    issuer: DATA_CENTRES.map((centre) => `accounts.${centre}`),
+    name: "email",
   },
   name: product.name,
   ...(product.opt_in === true ? { opt_in: true } : {}),

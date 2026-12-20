@@ -27,7 +27,7 @@ const person = {
   email: "ada@example.com",
   first: "Ada",
   last: "Lovelace",
-  zuid: 700_100_200,
+  subject: "700100200.123456789",
 };
 const client = { id: "1000.FAKECLIENT", secret: "fake-client-secret" };
 const zoho = accounts({ client, domain: DOMAIN, location: "test", person });
@@ -298,7 +298,7 @@ const server = createServer(
       const method = request.method ?? "GET";
       let reply: Answer | undefined = REFUSED;
       if (host.startsWith("accounts.")) {
-        reply = zoho.route(method, url, authorization, body);
+        reply = zoho.route(method, url, body);
       } else if (zoho.scopesOf(authorization) !== undefined) {
         reply = people(method, url);
       }

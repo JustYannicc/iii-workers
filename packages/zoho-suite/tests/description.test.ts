@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { identityOf } from "../../../workers/connect/src/api.ts";
+import { identityRequest } from "../../../workers/connect/src/api.ts";
 import { whyNot } from "../../../workers/connect/src/services.ts";
 import { atSite, isSite } from "../../../workers/connect/src/sites.ts";
 import { DATA_CENTRES, zoho } from "../src/index.ts";
@@ -29,7 +29,6 @@ test("connect takes a Zoho product's description", () => {
 
 // https://help.zoho.com/portal/en/kb/accounts/manage-your-zoho-account/articles/data-center-for-zoho-account
 // https://www.zoho.com/accounts/protocol/oauth/multi-dc.html
-// https://www.zoho.com/accounts/protocol/oauth/use-access-token.html
 test("the account site selects the Accounts server and People host together", () => {
   assert.deepEqual(DATA_CENTRES.toSorted(), [
     "zoho.ae",
@@ -52,7 +51,10 @@ test("the account site selects the Accounts server and People host together", ()
     assert.equal(auth.issuer, accounts);
     assert.equal(auth.authorization_endpoint, `${accounts}/oauth/v2/auth`);
     assert.equal(auth.token_endpoint, `${accounts}/oauth/v2/token`);
-    assert.equal(identity?.url, `${accounts}/oauth/user/info`);
+    assert.deepEqual(
+      identity?.issuer,
+      DATA_CENTRES.map((site) => `accounts.${site}`)
+    );
     assert.equal(api.base_url, `https://people.${centre}`);
   }
   // check-public: allow-next-line names that must be refused, nobody's machine
@@ -61,30 +63,16 @@ test("the account site selects the Accounts server and People host together", ()
   }
 });
 
-// https://www.zoho.com/accounts/protocol/oauth/use-access-token.html documents only the request.
-// A compatibility fixture for existing accounts, pending a documented response.
-test("existing accounts use ZUID as the ID and Email for employee lookups", () => {
-  const email = "person@example.com";
-  assert.deepEqual(
-    identityOf(people, { ZUID: 1234, Email: email, Display_Name: "Example" }),
-    {
-      id: "1234",
-      name: email,
-    }
-  );
-});
-
-// https://www.zoho.com/people/api/forms-api/search-record.html returns matching employees.
-// https://www.zoho.com/accounts/protocol/profiles-useractions-readoperations.html omits a stable ID.
-test("neither an employee search nor a profile email identifies the signed-in account", () => {
-  const email = "person@example.com";
-  const employee = { EmailID: email, ZUID: "1234" };
-  assert.equal(
-    identityOf(people, { response: { result: [{ "42": [employee] }] } }),
-    undefined
-  );
-  assert.equal(
-    identityOf(people, { profile: { primary_email: email } }),
-    undefined
-  );
+// https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
+test("the suite identifies the account by subject and displays its email without a GET", () => {
+  assert.equal(people.identity?.from, "id_token");
+  assert.equal(people.identity?.id, "sub");
+  assert.equal(people.identity?.name, "email");
+  assert.equal(identityRequest(people), undefined);
+  assert.equal(people.auth.type, "oauth2");
+  assert.deepEqual(people.auth.scopes, [
+    "openid",
+    "email",
+    "ZOHOPEOPLE.attendance.ALL",
+  ]);
 });
