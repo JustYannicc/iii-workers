@@ -74,7 +74,7 @@ import { areSecretEntries } from "./secret-answers.ts";
 import { SelfFetch } from "./self-fetch.ts";
 import {
   claim,
-  liveServices,
+  listedServices,
   ownerOf,
   PinnedOwners,
   recordedOwnerOf,
@@ -935,10 +935,9 @@ export const listServicesLive = implement(listServices, () =>
       services.list,
       refusedForPage,
     ]).pipe(registering);
-    const known = yield* liveServices(descriptions);
-    const offered = new Set(known.map(({ id }) => id));
-    const unserved = descriptions
-      .filter(({ id }) => !offered.has(id))
+    const { offered: known, unserved: stopped } =
+      yield* listedServices(descriptions);
+    const unserved = stopped
       .toSorted((a, b) => a.id.localeCompare(b.id))
       .map((service) => ({
         id: service.id,

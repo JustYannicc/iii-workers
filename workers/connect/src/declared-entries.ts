@@ -15,7 +15,7 @@ import path from "node:path";
 import { Context, Effect, Option, Schema } from "effect";
 
 import { publicAddress } from "./addresses.ts";
-import { DeclaredEntry } from "./contracts.ts";
+import { DeclaredEntry, ServiceId } from "./contracts.ts";
 import type { DeclaredReason, Service } from "./contracts.ts";
 import { overlap, patternOf, reserved } from "./declared-names.ts";
 import type { NamePattern } from "./declared-names.ts";
@@ -57,6 +57,8 @@ export interface Outcome {
 
 export interface Declarations {
   readonly file: "unset" | "read" | "unreadable";
+  /** Stored descriptions no longer offered on a worker's name alone. */
+  readonly retired?: readonly string[];
   /**
    * CONNECT_DECLARED_LOOPBACK: a declared service may be reached over plain HTTP on this machine
    * (127.0.0.1, localhost), for tests and a scratch engine. Never any other near address.
@@ -83,7 +85,10 @@ export const NOTHING_DECLARED: Declarations = {
 
 const ACCOUNT = "{ACCOUNT}";
 
-const File = Schema.Struct({ services: Schema.Array(Schema.Unknown) });
+const File = Schema.Struct({
+  retired: Schema.optionalKey(Schema.Array(ServiceId)),
+  services: Schema.Array(Schema.Unknown),
+});
 const decodeFile = Schema.decodeUnknownOption(File);
 const decodeEntry = Schema.decodeUnknownOption(DeclaredEntry);
 
@@ -308,6 +313,7 @@ export const loadDeclarations = (
     file: Option.isSome(file) ? "read" : "unreadable",
     loopback,
     outcomes: new Map(),
+    retired: Option.isSome(file) ? (file.value.retired ?? []) : [],
     suiteRefused: new Map(),
     workerRefused: new Set(),
   };

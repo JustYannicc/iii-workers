@@ -132,13 +132,13 @@ export const RUNNING: ReadonlySet<string> = new Set(["connected", "available"]);
 
 /**
  * The names of the workers running now, or none when the engine cannot say (which is logged:
- * every service is then offered, and every owner counts as running).
+ * every owner then counts as running).
  */
 const runningNow = Effect.gen(function* runningNow() {
   const listed = yield* call(workersList, {}).pipe(
     Effect.tapCause((cause) =>
       Effect.logWarning(
-        "engine::workers::list did not answer; every service is offered",
+        "engine::workers::list did not answer, assuming every worker runs",
         cause
       )
     ),
@@ -338,16 +338,18 @@ export const claim = Effect.fn("connect.claim")(function* claim(
  * The services to offer a person: one somebody owns while its owner runs; one nobody owns yet
  * while a worker named for it runs (namedFor: a service worker is named for its service, so one
  * registered before owners were kept shows while its worker runs) or while it has accounts. When
- * the engine cannot say which workers run, every service is offered.
+ * the engine cannot say which workers run, assume they all do. A retired id needs an actual
+ * owner, declaration or account either way: a matching name alone says nothing about it.
  */
-export const liveServices = Effect.fn("connect.liveServices")(
-  function* liveServices(known: readonly Service[]) {
-    const running = yield* runningNow;
-    if (Option.isNone(running)) {
-      return known;
+export const listedServices = Effect.fn("connect.listedServices")(
+  function* listedServices(known: readonly Service[]) {
+    const running = Option.getOrUndefined(yield* runningNow);
+    const declarations = yield* Declared;
+    if (running === undefined && (declarations.retired?.length ?? 0) === 0) {
+      return { offered: known, unserved: [] };
     }
-    const [records, owned, pinned, declarations] = yield* Effect.all(
-      [accountsOf(), owners.list, PinnedOwners, Declared],
+    const [records, owned, pinned] = yield* Effect.all(
+      [accountsOf(), owners.list, PinnedOwners],
       { concurrency: "unbounded" }
     );
     const stored = new Map(owned.map((each) => [each.service, each.worker]));
@@ -362,22 +364,35 @@ export const liveServices = Effect.fn("connect.liveServices")(
         declared.add(each.service);
       }
     }
-    return known.filter((service) => {
-      if (declared.has(service.id)) {
-        return true;
-      }
+    const offered: Service[] = [];
+    const unserved: Service[] = [];
+    for (const service of known) {
       const owner = pinned[service.id] ?? stored.get(service.id);
-      if (owner !== undefined) {
-        return running.value.has(owner);
-      }
-      // Nobody owns it yet: offered while a worker named for it runs, or while it has accounts.
-      return (
-        [...running.value].some((worker) => namedFor(worker, service.id)) ||
+      if (declared.has(service.id)) {
+        offered.push(service);
+      } else if (owner !== undefined) {
+        (running === undefined || running.has(owner) ? offered : unserved).push(
+          service
+        );
+      } else if (
         records.some((record) => record.service === suiteOf(service))
-      );
-    });
+      ) {
+        offered.push(service);
+      } else if (declarations.retired?.includes(service.id) !== true) {
+        // A release leaves neither owner record, just like a service registered before
+        // Connect kept owners. Only the operator can tell those descriptions apart.
+        const named =
+          running === undefined ||
+          [...running].some((worker) => namedFor(worker, service.id));
+        (named ? offered : unserved).push(service);
+      }
+    }
+    return { offered, unserved };
   }
 );
+
+export const liveServices = (known: readonly Service[]) =>
+  listedServices(known).pipe(Effect.map(({ offered }) => offered));
 
 /**
  * Forgets a description, for connect's page or the service's own worker. Its owner stays: the id
