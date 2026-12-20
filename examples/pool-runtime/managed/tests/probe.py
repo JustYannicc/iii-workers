@@ -30,7 +30,7 @@ def metadata():
 
 
 def no_owner():
-    assert not any(k.startswith(("PG", "POOL_", "ACCESS_")) or k == "DATABASE_URL" for k in os.environ)
+    assert not any(k.startswith(("PG", "POOL_", "POOLS_", "ACCESS_")) or k == "DATABASE_URL" for k in os.environ)
     for name in ("/run/pool/state/owner", "/private", "/run/pool/in", "/run/pool/out"):
         try:
             os.stat(name)

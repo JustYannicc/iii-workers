@@ -40,11 +40,19 @@ def validate(plan):
                 and mounts[0].get("read_only", False) == client and mounts[0]["volume"]["nocopy"],
                 "unexpected peer mount")
         env = service["environment"]
-        require(env["III_URL"] == "ws://127.0.0.1:39869" and env["POOLS_SOCKET"] == "/run/managed/worker.sock",
+        require(env["III_URL"] == "ws://127.0.0.1:39869",
                 "unexpected endpoint")
+        if not client:
+            require(env["POOLS_SOCKET"] == "/run/managed/worker.sock"
+                    and env["POOLS_PEER_UID"] == "10003" and env["POOLS_PEER_GID"] == "10004",
+                    "unexpected worker peer")
         if client:
+            require(env["GATEWAY_MANAGED_SOCKET"] == "/run/managed/worker.sock"
+                    and env["GATEWAY_MANAGED_LOCAL_UID"] == "10003"
+                    and env["GATEWAY_MANAGED_PEER_UID"] == "10002"
+                    and env["GATEWAY_MANAGED_PEER_GID"] == "10004", "unexpected Gateway peer")
             require(env["GATEWAY_MODE"] == "managed" and not any(
-                k.startswith(("PG", "POOL_", "ACCESS_")) or k == "DATABASE_URL" for k in env
+                k.startswith(("PG", "POOL_", "POOLS_", "ACCESS_")) or k == "DATABASE_URL" for k in env
             ), "unexpected Gateway environment")
             require(not service.get("secrets") and not service.get("configs") and all(
                 m in mounts or (m["type"] == "bind" and m.get("read_only") and m["target"] == "/proof")
