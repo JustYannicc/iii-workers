@@ -16,6 +16,7 @@ import {
   ProjectId,
   Ref,
   User,
+  NextPage,
 } from "./shapes.ts";
 
 export const Project = Schema.Struct({
@@ -88,7 +89,10 @@ export const listRepos = defineFunction({
     starred: optional(Schema.Boolean, "Only projects the account starred."),
     ...paging,
   }),
-  output: Schema.Struct({ projects: Schema.Array(Project) }),
+  output: Schema.Struct({
+    projects: Schema.Array(Project),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 
@@ -115,7 +119,10 @@ export const listTree = defineFunction({
     ref,
     ...paging,
   }),
-  output: Schema.Struct({ entries: Schema.Array(TreeEntry) }),
+  output: Schema.Struct({
+    entries: Schema.Array(TreeEntry),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 
@@ -171,7 +178,10 @@ export const listBranches = defineFunction({
     search: optional(Schema.NonEmptyString, "Words in the branch name."),
     ...paging,
   }),
-  output: Schema.Struct({ branches: Schema.Array(Branch) }),
+  output: Schema.Struct({
+    branches: Schema.Array(Branch),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 
@@ -189,7 +199,7 @@ export const listCommits = defineFunction({
     until: optional(Schema.String, "Only commits before this ISO 8601 time."),
     ...paging,
   }),
-  output: Schema.Struct({ commits: Schema.Array(Commit) }),
+  output: Schema.Struct({ commits: Schema.Array(Commit), next_page: NextPage }),
   readOnly: true,
 });
 

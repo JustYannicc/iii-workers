@@ -18,6 +18,7 @@ import {
   ProjectId,
   Ref,
   User,
+  NextPage,
 } from "./shapes.ts";
 
 const where = {
@@ -56,7 +57,7 @@ export const searchCode = defineFunction({
       "Within a project: search this branch or tag."
     ),
   }).check(within),
-  output: Schema.Struct({ hits: Schema.Array(CodeHit) }),
+  output: Schema.Struct({ hits: Schema.Array(CodeHit), next_page: NextPage }),
   readOnly: true,
 });
 
@@ -65,7 +66,7 @@ export const searchIssues = defineFunction({
   error: Failure,
   id: "gitlab::search::issues",
   input: Schema.Struct(where).check(within),
-  output: Schema.Struct({ issues: Schema.Array(Issue) }),
+  output: Schema.Struct({ issues: Schema.Array(Issue), next_page: NextPage }),
   readOnly: true,
 });
 
@@ -75,7 +76,10 @@ export const searchMrs = defineFunction({
   error: Failure,
   id: "gitlab::search::mrs",
   input: Schema.Struct(where).check(within),
-  output: Schema.Struct({ merge_requests: Schema.Array(MergeRequest) }),
+  output: Schema.Struct({
+    merge_requests: Schema.Array(MergeRequest),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 
@@ -89,7 +93,10 @@ export const searchRepos = defineFunction({
     query: Schema.NonEmptyString.annotate({ description: "What to look for." }),
     ...paging,
   }),
-  output: Schema.Struct({ projects: Schema.Array(Project) }),
+  output: Schema.Struct({
+    projects: Schema.Array(Project),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 
@@ -99,7 +106,7 @@ export const searchCommits = defineFunction({
   error: Failure,
   id: "gitlab::search::commits",
   input: Schema.Struct(where).check(within),
-  output: Schema.Struct({ commits: Schema.Array(Commit) }),
+  output: Schema.Struct({ commits: Schema.Array(Commit), next_page: NextPage }),
   readOnly: true,
 });
 
@@ -118,7 +125,10 @@ export const listReleases = defineFunction({
   error: Failure,
   id: "gitlab::release::list",
   input: Schema.Struct({ account, project: ProjectId, ...paging }),
-  output: Schema.Struct({ releases: Schema.Array(Release) }),
+  output: Schema.Struct({
+    releases: Schema.Array(Release),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 

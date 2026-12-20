@@ -50,7 +50,7 @@ Open `<public_url>/connect`, give the account a name and the GitLab address (`gi
 
 ## Functions
 
-Every function takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
+Every function takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`). A list takes `page` and `per_page` and answers `next_page`, the page to ask for next, or null on the last one.
 
 | Function | Does |
 | --- | --- |
@@ -64,6 +64,7 @@ Every function takes `account`, the name of a connected GitLab account, and uses
 | `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff |
 | `gitlab::mr::list`, `gitlab::mr::view` | Merge requests; one with whether it can merge, its pipeline and approvals |
 | `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time; its comments and review threads |
+| `gitlab::mr::commits` | Its commits, a page at a time |
 | `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes |
 | `gitlab::mr::approve` | Approve, or take the approval back |
 | `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff (`line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread |

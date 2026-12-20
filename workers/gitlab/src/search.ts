@@ -1,7 +1,8 @@
 import { request, ServiceUnavailable } from "connect/contracts";
 import { ServiceRefused } from "connect/service";
 // Search, releases, and the way to everything else in GitLab's API.
-import { Effect, Schema } from "effect";
+import type { Schema } from "effect";
+import { Effect } from "effect";
 import { call, implement } from "iii-effect";
 
 import {
@@ -27,6 +28,7 @@ import {
   below,
   credentialsSent,
   get,
+  getPage,
   listAt,
   pageOf,
   projectAt,
@@ -53,10 +55,10 @@ const search = <A>(
   Effect.gen(function* searchIn() {
     yield* note({ group, project, scope });
     const paging = yield* pageOf({ page, per_page });
-    const found = yield* get(
+    const found = yield* getPage(
       account,
       listAt("search", { group, project }),
-      Schema.Array(schema),
+      schema,
       {
         scope,
         search: query,
@@ -64,34 +66,38 @@ const search = <A>(
         ...paging,
       }
     );
-    yield* note({ found: found.length });
+    yield* note({ found: found.items.length });
     return found;
   });
 
 export const searchCodeLive = implement(searchCode, ({ ref, ...where }) =>
   search("blobs", where, CodeHit, { ref }).pipe(
-    Effect.map((hits) => ({ hits }))
+    Effect.map(({ items, next_page }) => ({ hits: items, next_page }))
   )
 );
 
 export const searchIssuesLive = implement(searchIssues, (where) =>
-  search("issues", where, Issue).pipe(Effect.map((issues) => ({ issues })))
+  search("issues", where, Issue).pipe(
+    Effect.map(({ items, next_page }) => ({ issues: items, next_page }))
+  )
 );
 
 export const searchMrsLive = implement(searchMrs, (where) =>
   search("merge_requests", where, MergeRequest).pipe(
-    Effect.map((merge_requests) => ({ merge_requests }))
+    Effect.map(({ items, next_page }) => ({ merge_requests: items, next_page }))
   )
 );
 
 export const searchReposLive = implement(searchRepos, (where) =>
   search("projects", where, Project).pipe(
-    Effect.map((projects) => ({ projects }))
+    Effect.map(({ items, next_page }) => ({ projects: items, next_page }))
   )
 );
 
 export const searchCommitsLive = implement(searchCommits, (where) =>
-  search("commits", where, Commit).pipe(Effect.map((commits) => ({ commits })))
+  search("commits", where, Commit).pipe(
+    Effect.map(({ items, next_page }) => ({ commits: items, next_page }))
+  )
 );
 
 export const listReleasesLive = implement(
@@ -100,14 +106,13 @@ export const listReleasesLive = implement(
     Effect.gen(function* releases() {
       yield* note({ project });
       const page = yield* pageOf(paging);
-      return {
-        releases: yield* get(
-          account,
-          below(projectAt(project), "/releases"),
-          Schema.Array(Release),
-          page
-        ),
-      };
+      const found = yield* getPage(
+        account,
+        below(projectAt(project), "/releases"),
+        Release,
+        page
+      );
+      return { next_page: found.next_page, releases: found.items };
     })
 );
 

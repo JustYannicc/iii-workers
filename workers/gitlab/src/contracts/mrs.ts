@@ -6,6 +6,7 @@ import { defineFunction } from "iii-effect/contract";
 import { PipelineSummary } from "./ci.ts";
 import {
   account,
+  Commit,
   Diff,
   Failure,
   FilePath,
@@ -20,6 +21,7 @@ import {
   Ref,
   User,
   UserIds,
+  NextPage,
 } from "./shapes.ts";
 
 export const MergeRequest = Schema.Struct({
@@ -99,7 +101,10 @@ export const listMrs = defineFunction({
     target_branch: optional(Ref, "Only those into this branch."),
     ...paging,
   }),
-  output: Schema.Struct({ merge_requests: Schema.Array(MergeRequest) }),
+  output: Schema.Struct({
+    merge_requests: Schema.Array(MergeRequest),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 
@@ -124,7 +129,20 @@ export const diffMr = defineFunction({
   error: Failure,
   id: "gitlab::mr::diff",
   input: Schema.Struct({ ...mr, ...paging }),
-  output: Schema.Struct({ diffs: Schema.Array(Diff) }),
+  output: Schema.Struct({ diffs: Schema.Array(Diff), next_page: NextPage }),
+  readOnly: true,
+});
+
+export const listMrCommits = defineFunction({
+  description:
+    "Lists a GitLab merge request's commits, newest first, a page at a time.",
+  error: Failure,
+  id: "gitlab::mr::commits",
+  input: Schema.Struct({ ...mr, ...paging }),
+  output: Schema.Struct({
+    commits: Schema.Array(Commit),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 
@@ -134,7 +152,10 @@ export const listMrDiscussions = defineFunction({
   error: Failure,
   id: "gitlab::mr::discussions",
   input: Schema.Struct({ ...mr, ...paging }),
-  output: Schema.Struct({ discussions: Schema.Array(Discussion) }),
+  output: Schema.Struct({
+    discussions: Schema.Array(Discussion),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 

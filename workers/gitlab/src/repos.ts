@@ -24,6 +24,7 @@ import {
   everyPage,
   fixedAt,
   get,
+  getPage,
   groupAt,
   pageOf,
   projectAt,
@@ -44,22 +45,17 @@ export const listReposLive = implement(
       yield* note({ group, search });
       const page = yield* pageOf(paging);
       const query = { archived, order_by: "last_activity_at", search, ...page };
-      const projects = yield* group === undefined
-        ? get(account, fixedAt(`${API}/projects`), Schema.Array(Project), {
+      const found = yield* group === undefined
+        ? getPage(account, fixedAt(`${API}/projects`), Project, {
             ...query,
             membership: member ?? true,
             starred,
           })
-        : get(
-            account,
-            below(groupAt(group), "/projects"),
-            Schema.Array(Project),
-            {
-              ...query,
-              include_subgroups: true,
-            }
-          );
-      return { projects };
+        : getPage(account, below(groupAt(group), "/projects"), Project, {
+            ...query,
+            include_subgroups: true,
+          });
+      return { next_page: found.next_page, projects: found.items };
     })
 );
 
@@ -75,10 +71,10 @@ export const listTreeLive = implement(
     Effect.gen(function* listEntries() {
       yield* note({ path, project, ref });
       const page = yield* pageOf(paging);
-      const entries = yield* get(
+      const found = yield* getPage(
         account,
         below(repoAt(project), "/tree"),
-        Schema.Array(TreeEntry),
+        TreeEntry,
         {
           path,
           recursive,
@@ -86,7 +82,7 @@ export const listTreeLive = implement(
           ...page,
         }
       );
-      return { entries };
+      return { entries: found.items, next_page: found.next_page };
     })
 );
 
@@ -162,17 +158,16 @@ export const listBranchesLive = implement(
     Effect.gen(function* branches() {
       yield* note({ project, search });
       const page = yield* pageOf(paging);
-      return {
-        branches: yield* get(
-          account,
-          below(repoAt(project), "/branches"),
-          Schema.Array(Branch),
-          {
-            search,
-            ...page,
-          }
-        ),
-      };
+      const found = yield* getPage(
+        account,
+        below(repoAt(project), "/branches"),
+        Branch,
+        {
+          search,
+          ...page,
+        }
+      );
+      return { branches: found.items, next_page: found.next_page };
     })
 );
 
@@ -182,21 +177,20 @@ export const listCommitsLive = implement(
     Effect.gen(function* commits() {
       yield* note({ path, project, ref });
       const page = yield* pageOf(paging);
-      return {
-        commits: yield* get(
-          account,
-          below(repoAt(project), "/commits"),
-          Schema.Array(Commit),
-          {
-            author,
-            path,
-            ref_name: ref,
-            since,
-            until,
-            ...page,
-          }
-        ),
-      };
+      const found = yield* getPage(
+        account,
+        below(repoAt(project), "/commits"),
+        Commit,
+        {
+          author,
+          path,
+          ref_name: ref,
+          since,
+          until,
+          ...page,
+        }
+      );
+      return { commits: found.items, next_page: found.next_page };
     })
 );
 

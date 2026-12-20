@@ -11,7 +11,7 @@ import {
   listMrDiscussions,
   replyMr,
 } from "./contracts.ts";
-import { below, get, mrAt, pageOf, write } from "./requests.ts";
+import { below, get, getPage, mrAt, pageOf, write } from "./requests.ts";
 import { note, service } from "./service.ts";
 
 export const listMrDiscussionsLive = implement(
@@ -20,14 +20,13 @@ export const listMrDiscussionsLive = implement(
     Effect.gen(function* discussions() {
       yield* note({ iid, project });
       const page = yield* pageOf(paging);
-      return {
-        discussions: yield* get(
-          account,
-          below(mrAt(project, iid), "/discussions"),
-          Schema.Array(Discussion),
-          page
-        ),
-      };
+      const found = yield* getPage(
+        account,
+        below(mrAt(project, iid), "/discussions"),
+        Discussion,
+        page
+      );
+      return { discussions: found.items, next_page: found.next_page };
     })
 );
 

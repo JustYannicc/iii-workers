@@ -16,6 +16,7 @@ import {
   ProjectId,
   Ref,
   User,
+  NextPage,
 } from "./shapes.ts";
 
 export const PipelineSummary = Schema.Struct({
@@ -104,7 +105,10 @@ export const listPipelines = defineFunction({
         : "ref, sha and status filter a project's pipelines, not a merge request's"
     )
   ),
-  output: Schema.Struct({ pipelines: Schema.Array(PipelineSummary) }),
+  output: Schema.Struct({
+    pipelines: Schema.Array(PipelineSummary),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 

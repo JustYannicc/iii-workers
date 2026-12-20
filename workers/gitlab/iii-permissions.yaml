@@ -29,6 +29,7 @@ rules:
   - gitlab::mr::list
   - gitlab::mr::view
   - gitlab::mr::diff
+  - gitlab::mr::commits
   - gitlab::mr::discussions
   - gitlab::issue::list
   - gitlab::issue::view
