@@ -102,6 +102,20 @@ export const playFromStorageLive = implement(playFromStorage, (input) =>
       volume === undefined
         ? undefined
         : yield* guardSensitive(VOLUME_SET, target, undefined, volume);
+    // A backend can report different members in player state and in each action's reach.
+    // Never add one to the target: the rule judged only the players in the request.
+    const named = new Set(input.players);
+    if (
+      targets.some((player) => player.group.some((id) => !named.has(id))) ||
+      [...reachedPlay, ...(reachedVolume ?? [])].some(
+        (entity) => entity.kind === "media_player" && !named.has(entity.id)
+      )
+    ) {
+      return yield* new Refused({
+        reason:
+          "The group or action reaches another player. Check the group and name every intended player.",
+      });
+    }
     const { media } = yield* settings.get;
     const { url } = yield* signedForPlayer({
       bucket: input.bucket,

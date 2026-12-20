@@ -232,7 +232,9 @@ Both lists start empty. Add the rule to the existing `rules` configuration, pres
 
 Home applies the same entity checks and safety floor as `home::media::play` for `media_player.play_media`. The rule covers only the address. The media type and queue mode must still pass the usual data checks. An announcement needs a person by default. Home checks playback and any volume change before asking `storage::presignUrl` for a GET link, setting the volume and sending the link to the named players.
 
-The result gives their ids and the link lifetime in minutes. It means the backend accepted the action. The wide event omits object names, player ids and the link. Anyone with the link can fetch the file until it expires. The backend and players receive it and may report it in their state.
+If a reported group member or a media player reached by playback or volume is missing from `players`, home refuses before signing or changing volume. It never adds players to the request. A backend may omit members, and a group can change after these checks. Check grouping before playing private audio.
+
+The result gives the requested player ids and the link lifetime in minutes. It means the backend accepted the action. The wide event omits object names, player ids and the link. Anyone with the link can fetch the file until it expires. The backend and players receive it and may report it in their state.
 
 ## Functions
 

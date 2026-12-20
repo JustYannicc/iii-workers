@@ -185,8 +185,50 @@ test("an arbitrary media type is judged before signing or changing volume and st
   assert.equal(JSON.stringify(events).includes(KEY), false);
 });
 
-test("a volume is set first, judged as an everyday volume", async () => {
+const grouped = (flat: ReturnType<typeof flatOf>) => {
+  flat.states = flat.states.map((state) =>
+    state.entity === "media_player.speaker"
+      ? {
+          ...state,
+          attributes: {
+            ...state.attributes,
+            group_members: ["media_player.speaker", "media_player.kitchen"],
+          },
+        }
+      : state
+  );
+};
+
+for (const source of [
+  "group_members",
+  "media_player.play_media",
+  "media_player.volume_set",
+]) {
+  test(`an extra player in ${source} stops both actions before signing`, async () => {
+    const { fake, presigns, run } = home(THE_RULE);
+    if (source === "group_members") {
+      grouped(fake.flat);
+    } else {
+      fake.extraReach.set(source, ["media_player.kitchen"]);
+    }
+    const result = await run(
+      call(playFromStorage, {
+        bucket: BUCKET,
+        key: KEY,
+        players: [SPEAKER],
+        volume: 0.4,
+      })
+    );
+    assert.ok(result._tag === "Failure" && result.failure._tag === "Refused");
+    assert.deepEqual(presigns, []);
+    assert.deepEqual(fake.acted, []);
+  });
+}
+
+test("a fully named group gets volume then playback on exactly the named players", async () => {
   const { fake, run } = home(THE_RULE);
+  grouped(fake.flat);
+  fake.flat.members.set("media_player.speaker", ["media_player.kitchen"]);
   const result = await run(
     call(playFromStorage, {
       bucket: BUCKET,
