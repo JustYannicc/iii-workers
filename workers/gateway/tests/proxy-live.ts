@@ -1,4 +1,6 @@
-// Run from the repository root on a disposable scratch engine only:
+// Use a scratch engine configured with the disposable worker backend named
+// by POOL_SECRETS_BACKEND and an empty disposable loopback PostgreSQL
+// database with PROXY_TEST_PORT and PROXY_TEST_PASSWORD:
 // pnpm exec node --env-file=.env workers/gateway/tests/proxy-live.ts
 import "iii-effect/private";
 import assert from "node:assert/strict";
@@ -6,11 +8,13 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { call, defineFunction, layer } from "iii-effect";
 
 import { exitUnlessScratch } from "../../../scripts/scratch-engine.ts";
 import { serveVault } from "../src/proxy/vault.ts";
+import { proveAccountAudit, proxyDatabase } from "./proxy-audit-live.ts";
 
 assert.notEqual(process.env.III_ALLOW_SHARED_ENGINE, "1");
 exitUnlessScratch();
@@ -19,7 +23,11 @@ const socket = `${dir}/bridge`;
 const account = `proof-${randomBytes(8).toString("hex")}`;
 const key = randomBytes(32).toString("hex");
 const serviceName = `pool-key.${account}`;
-const worker = `gateway-${account}`;
+// Run on an isolated scratch engine without a pools worker. The name
+// must match the exclusive grant the vault accepts.
+const worker = "pools";
+const expectedBackend = process.env.POOL_SECRETS_BACKEND;
+assert.ok(expectedBackend !== undefined && expectedBackend !== "");
 const name = `pool.${account}`;
 const set = defineFunction({
   id: "secrets::set",
@@ -37,7 +45,12 @@ const remove = defineFunction({
   input: Schema.Struct({ name: Schema.String }),
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });
-const ask = async (expected = "", value = "", token = key) => {
+const ask = async (
+  expected = "",
+  value = "",
+  token = key,
+  operation = expected === "" ? "" : "account.enroll"
+) => {
   const result = Promise.withResolvers<string>();
   const req = request(
     {
@@ -59,13 +72,22 @@ const ask = async (expected = "", value = "", token = key) => {
       res.on("error", result.reject);
     }
   );
+  if (operation !== "") {
+    req.setHeader("X-Pool-Operation", operation);
+  }
   req.on("error", result.reject);
   req.end(JSON.stringify({ account, expected, value }));
   return await result.promise;
 };
 const program = Effect.gen(function* checkBridge() {
+  const audit = yield* proveAccountAudit;
+  const sql = yield* SqlClient.SqlClient;
   let current = true;
   yield* serveVault({
+    ttlMs: 60_000,
+    consumer: worker,
+    expectedBackend,
+    audit,
     accounts: [account],
     serviceAccounts: [account],
     key,
@@ -76,6 +98,7 @@ const program = Effect.gen(function* checkBridge() {
   assert.equal(yield* Effect.promise(async () => await ask()), "denied");
   const service = randomBytes(32).toString("hex");
   yield* call(set, { consumers: [worker], name: serviceName, value: service });
+  yield* call(set, { consumers: [worker], name, value: "empty" });
   assert.ok(
     (yield* Effect.promise(async () => await ask("", "key"))) === service
   );
@@ -84,12 +107,18 @@ const program = Effect.gen(function* checkBridge() {
     yield* Effect.promise(async () => await ask("", "key")),
     "denied"
   );
-  yield* call(set, { consumers: [worker], name, value: "empty" });
+  yield* call(set, { consumers: [worker], name: serviceName, value: service });
   yield* Effect.promise(async () => {
     assert.equal(await ask(), "empty");
     assert.equal(await ask("", "", "other"), "denied");
     const first = randomBytes(64).toString("base64url");
     const second = randomBytes(64).toString("base64url");
+    const deniedWrites = await Promise.all(
+      ["", "refresh", "account.sign_in", "account.retire"].map(
+        async (op) => await ask("empty", first, key, op)
+      )
+    );
+    assert.ok(deniedWrites.every((answer) => answer === "denied"));
     const results = await Promise.all([
       ask("empty", first),
       ask("empty", second),
@@ -101,19 +130,36 @@ const program = Effect.gen(function* checkBridge() {
   });
   current = true;
   const old = yield* Effect.promise(async () => await ask());
-  const retire = (verified: boolean) =>
+  const retire = (verified: boolean, previous = old) =>
     serveVault({
+      ttlMs: 60_000,
+      consumer: worker,
+      expectedBackend,
+      audit,
       accounts: [account],
       inactiveAccounts: [account],
       key,
       socket: `${dir}/inactive`,
       check: Effect.void,
-      matchesSlots: async () => verified && (await ask()) === old,
+      matchesSlots: async () => verified && (await ask()) === previous,
     });
   assert.equal(yield* Effect.isFailure(retire(false)), true);
   assert.ok((yield* Effect.promise(async () => await ask())) === old);
-  yield* retire(true);
+  yield* retire(true).pipe(Effect.scoped);
   assert.equal(yield* Effect.promise(async () => await ask()), "empty");
+  yield* retire(true, "empty").pipe(Effect.scoped);
+  const changes =
+    yield* sql`SELECT operation FROM events_admin_outbox WHERE outcome='applied' AND operation <> 'account.sign_in' ORDER BY operation`;
+  assert.deepEqual(changes, [
+    { operation: "account.enroll" },
+    { operation: "account.retire" },
+  ]);
+  assert.equal(
+    JSON.stringify(yield* sql`SELECT * FROM events_admin_outbox`).includes(
+      account
+    ),
+    false
+  );
   yield* call(set, { consumers: [], name, value: "empty" });
   assert.equal(yield* Effect.promise(async () => await ask()), "denied");
 }).pipe(
@@ -121,11 +167,14 @@ const program = Effect.gen(function* checkBridge() {
   Effect.ensuring(call(remove, { name: serviceName }).pipe(Effect.orDie)),
   Effect.scoped,
   Effect.provide(
-    layer({
-      name: worker,
-      version: "0.0.0",
-      description: "Scratch check of the socket and consumer grant.",
-    })
+    Layer.merge(
+      proxyDatabase,
+      layer({
+        name: worker,
+        version: "0.0.0",
+        description: "Scratch check of the socket and consumer grant.",
+      })
+    )
   )
 );
 try {
