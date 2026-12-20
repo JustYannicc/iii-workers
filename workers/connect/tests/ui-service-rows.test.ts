@@ -38,7 +38,6 @@ test("web placeholders are not identities, and an explicit key alias can resembl
   for (const identity of [
     { id: "luma:main", name: "main" },
     { id: "luma:main", name: "Other" },
-    { id: "else", name: "main" },
   ]) {
     const [suite] = suitesOf(
       [service("luma", "Luma", "web")],
@@ -56,7 +55,7 @@ test("web placeholders are not identities, and an explicit key alias can resembl
 // Home Assistant names an installation by its location name, the same value as its id
 // (workers/home-assistant/src/service.ts), so that pair is a real name, not a placeholder.
 test("a vendor identity whose id equals its name keeps that name", () => {
-  const places = ["Home", "Cabin"].map((place, index) => ({
+  const places = ["Home", "cabin"].map((place, index) => ({
     ...Struct.omit(
       keyAccount("home-assistant", `home-assistant-${index + 1}`),
       ["identity_unknown", "key_unchecked"]
@@ -72,7 +71,7 @@ test("a vendor identity whose id equals its name keeps that name", () => {
       .map(accountTitle)
       .map(({ title }) => title)
       .toSorted(),
-    ["Cabin", "Home"]
+    ["Home", "cabin"]
   );
 });
 
@@ -239,6 +238,74 @@ test("the installed vault refreshes on a secrets keeper change without an extra 
     ).length,
     0
   );
+});
+
+// A fresh answer replaces the cached state only until anything changes: a later keeper
+// change is newer information, so the listing's own state shows again.
+test("a fresh vault answer stops overriding the listing after a keeper change", async ({
+  onTestFinished,
+}) => {
+  const workers = [{ ...vault, status: { state: "needs_attention" as const } }];
+  const reply = answers(workers);
+  const client = fakeConsole(reply);
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(installations);
+  await Effect.runPromise(AtomRegistry.getResult(registry, installed));
+  registry.set(checkInstalledVault, undefined);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, checkInstalledVault, {
+      suspendOnWaiting: true,
+    })
+  );
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
+  );
+  assert.equal(registry.get(installations).apps[0]?.status?.state, "working");
+  await client.fire("connect::keeper::on-settings-changed");
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
+  );
+  assert.equal(
+    registry.get(installations).apps[0]?.status?.state,
+    "needs_attention"
+  );
+});
+
+// Without a status of the app's own, the row is drawn from the keeper read, which the
+// same fresh check updates.
+test("the fresh check updates a row drawn from the keeper read", async ({
+  onTestFinished,
+}) => {
+  const { status: _status, ...bare } = vault;
+  const reply = answers([bare]);
+  const client = fakeConsole((id, payload) =>
+    id === "connect::keeper::status" && isDeepStrictEqual(payload, CHECK_NOW)
+      ? {
+          keeper: "onepassword",
+          reason: "vault_not_found",
+          state: "needs_attention",
+        }
+      : reply(id, payload)
+  );
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(installations);
+  await Effect.runPromise(AtomRegistry.getResult(registry, installed));
+  registry.set(checkInstalledVault, undefined);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, checkInstalledVault, {
+      suspendOnWaiting: true,
+    })
+  );
+  const shownKeeper = await Effect.runPromise(
+    AtomRegistry.getResult(registry, keeperShown, { suspendOnWaiting: true })
+  );
+  assert.equal(shownKeeper.state, "needs_attention");
 });
 
 test("Reconnect never enables an available member when all enabled members are blocked", () => {

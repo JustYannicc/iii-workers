@@ -7,7 +7,7 @@ import { constUndefined } from "effect/Function";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { AtomRegistry } from "effect/reactivity/AtomRegistry";
+import { AtomRegistry, getResult } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
 import {
   action,
@@ -33,7 +33,6 @@ import {
   listClients,
   listConnections,
   keeperSettingsChanged,
-  keeperStatus,
   listSiteIcons,
   siteIconsChanged,
   mcpClientsCreate,
@@ -72,7 +71,13 @@ import {
   signInExpired,
 } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
-import { keeperShown, CHECK_NOW } from "./keeper.ts";
+import {
+  CHECK_NOW,
+  checkKeeper,
+  keeperFresh,
+  keeperRead,
+  keeperShown,
+} from "./keeper.ts";
 import type { Installation } from "./page-lists.ts";
 import { accountsForPage, servicesForPage } from "./page-lists.ts";
 import { reportsVault } from "./service-list.ts";
@@ -185,35 +190,27 @@ export const installed = consoleRuntime.atom((get) => {
 
 type VaultState = NonNullable<Installation["status"]>["state"];
 
-/**
- * The state 1Password's last fresh check answered. The listing reads a cached status
- * that can disagree for minutes, so a fresh answer wins until the next Check now.
- */
-export const freshVaultState = Atom.make<VaultState | undefined>(undefined);
-
-// Ask the keeper for a fresh check first, keep what it said, then read the listing
-// again for the app's own message and settings.
+// Ask the keeper for a fresh check (the same read the keeper's own Check now uses,
+// so a fallback row updates too), then read the listing again for the app's own
+// message and settings.
 export const checkInstalledVault = consoleRuntime.fn<undefined>()(() =>
   Effect.gen(function* freshVault() {
     const registry = yield* AtomRegistry;
-    const result = yield* call(keeperStatus, CHECK_NOW, READ).pipe(
-      Effect.option
-    );
-    const answer = Option.getOrUndefined(result);
-    const state =
-      answer?.keeper === "onepassword" && answer.state !== "not_in_use"
-        ? answer.state
-        : undefined;
-    registry.set(freshVaultState, state);
+    registry.set(checkKeeper, CHECK_NOW);
+    const answer = yield* getResult(registry, keeperRead, {
+      suspendOnWaiting: true,
+    }).pipe(Effect.option);
     registry.refresh(installed);
     return (
-      answer !== undefined &&
-      (answer.keeper === "onepassword" || answer.keeper === "server")
+      Option.isSome(answer) &&
+      (answer.value.keeper === "onepassword" ||
+        answer.value.keeper === "server")
     );
   })
 );
 
-// A fresh answer that disagrees with the cached listing replaces its state; the
+// The listing reads a cached status (1Password remembers a vault for minutes). A
+// fresh answer that disagrees replaces its state until anything changes again; the
 // listing's sentence describes the cached state, so it goes with it.
 const withFresh = (
   apps: readonly Installation[],
@@ -228,6 +225,16 @@ const withFresh = (
           ? { ...app, status: { state: fresh } }
           : app
       );
+
+const freshVaultState = Atom.make((get): VaultState | undefined => {
+  if (!get(keeperFresh)) {
+    return;
+  }
+  const answer = Option.getOrUndefined(AsyncResult.value(get(keeperRead)));
+  return answer?.keeper === "onepassword" && answer.state !== "not_in_use"
+    ? answer.state
+    : undefined;
+});
 
 // An app that reports its own availability needs no separate vault probe on load.
 export const installations = Atom.make((get) => {

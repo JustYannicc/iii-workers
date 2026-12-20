@@ -4,12 +4,17 @@
 // sign-in, step-row.tsx draws it. A row says one true thing at a time, and a step nobody answered
 // is never drawn as connected or as gone.
 
-import type { StepShown } from "../../src/contracts.ts";
+import type { stepsList, StepShown } from "../../src/contracts.ts";
 import { readable } from "./account-name.ts";
-import type { withStepNames } from "./page-lists.ts";
 
-/** One service whose worker signs it in, as connect lists it. */
-export type StepRow = ReturnType<typeof withStepNames>["services"][number];
+type ListedStep = (typeof stepsList.output.Type)["services"][number];
+
+/** One service whose worker signs it in, as connect lists it, with the names connect gives. */
+export type StepRow = Omit<ListedStep, "accounts"> & {
+  readonly accounts: readonly (ListedStep["accounts"][number] & {
+    readonly display_name?: string;
+  })[];
+};
 export type StepAccountRow = StepRow["accounts"][number];
 
 /** What a sign-in that waits for the person shows. */

@@ -250,7 +250,11 @@ const Body = ({
         onStopWaiting={onStopWaiting}
         problem={problems[suite.id] ?? null}
         suite={suite}
-        retry={retryable(wait?.retry, data.services)}
+        retry={
+          suite.needsApp === undefined
+            ? retryable(wait?.retry, data.services)
+            : undefined
+        }
         waiting={wait !== undefined}
       />
     );
