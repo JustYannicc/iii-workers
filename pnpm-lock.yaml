@@ -599,6 +599,22 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/managed-contract:
+    dependencies:
+      effect:
+        specifier: 4.2.1
+        version: 4.2.1
+      iii-effect:
+        specifier: workspace:*
+        version: link:../iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/person-approval:
     dependencies:
       connect:
@@ -1375,6 +1391,9 @@ importers:
       ledger:
         specifier: workspace:*
         version: link:../ledger
+      managed-contract:
+        specifier: workspace:*
+        version: link:../../packages/managed-contract
       pool-routing:
         specifier: workspace:*
         version: link:../../packages/pool-routing
