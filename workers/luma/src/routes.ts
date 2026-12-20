@@ -68,8 +68,9 @@ const encodeKept = Schema.encodeSync(Kept);
 
 /** What the page says after acting. */
 const AfterRead = Schema.Struct({
+  outcomes: Schema.optionalKey(Schema.Array(Schema.Struct({}))),
   [AFTER]: Schema.optionalKey(
-    Schema.Struct({ button: Said, status: Said, text: Said })
+    Schema.Struct({ button: Said, status: Said, text: Said, title: Said })
   ),
 });
 
@@ -81,8 +82,10 @@ const pageSays = (results: Parameters<ReturnType<typeof parse>>[0]) =>
   )(results).pipe(
     Effect.map((read): After => ({
       button: said(read[AFTER]?.button),
+      single: read.outcomes?.length === 1,
       status: said(read[AFTER]?.status),
       text: said(read[AFTER]?.text),
+      title: said(read[AFTER]?.title),
     }))
   );
 
