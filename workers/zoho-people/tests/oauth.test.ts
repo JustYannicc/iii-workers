@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { isOAuth } from "connect/contracts";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { testLayer } from "iii-effect";
 import { test } from "vitest";
 
@@ -26,7 +26,7 @@ test("Zoho identifies the account by subject and renews without repeating the ID
   const clientId = "example-client";
   const person = {
     email: "person@example.com",
-    first: "Example",
+    first: "Zoë",
     last: "Person",
     subject: "123456789.987654321",
   };
@@ -37,6 +37,7 @@ test("Zoho identifies the account by subject and renews without repeating the ID
     person,
   });
   const requests: URLSearchParams[] = [];
+  const tokens: string[] = [];
   const people = atSite(service.service, "zoho.com");
   assert.ok(isOAuth(people));
   const { auth } = people;
@@ -99,6 +100,11 @@ test("Zoho identifies the account by subject and renews without repeating the ID
         requests.push(new URLSearchParams(body));
         const answer = provider.route(options.method, new URL(url), body);
         assert.ok(answer);
+        if (
+          Schema.is(Schema.Struct({ id_token: Schema.String }))(answer.body)
+        ) {
+          tokens.push(answer.body.id_token);
+        }
         return Response.json(answer.body, { status: answer.status });
       })
     )
@@ -112,6 +118,9 @@ test("Zoho identifies the account by subject and renews without repeating the ID
     assert.equal(request.get("client_id"), clientId);
     assert.equal(request.get("client_secret"), "example");
   }
+  // Padded standard Base64, including a slash in the payload and both symbols in the signature.
+  assert.equal(tokens.length, 1);
+  assert.match(tokens[0] ?? "", /^[^.]+=\.[^.]*\/[^.]*=\.\+\/8=$/u);
   assert.deepEqual(first.identity, { id: person.subject, name: person.email });
   assert.equal(renewed.identity, undefined);
   assert.ok(Option.isNone(renewed.refreshToken));

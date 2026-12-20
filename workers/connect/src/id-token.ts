@@ -20,16 +20,22 @@ const claimsOf = Schema.is(
   })
 );
 
-// Some providers pad the base64url segments in their examples.
-const COMPACT = /^[\w-]+={0,2}\.(?<payload>[\w-]+)={0,2}\.[\w-]+={0,2}$/u;
+// Node's base64 decoder accepts both alphabets with or without padding. The signature
+// is opaque, and no header field participates in deciding who signed in.
+const COMPACT =
+  /^(?<header>[\w+/-]+={0,2})\.(?<payload>[\w+/-]+={0,2})\.[^.]+$/u;
 
 const payloadOf = (token: string) => {
-  const payload = COMPACT.exec(token)?.groups?.payload;
-  if (payload === undefined) {
+  const { header, payload } = COMPACT.exec(token)?.groups ?? {};
+  if (
+    header === undefined ||
+    payload === undefined ||
+    Buffer.from(header, "base64").length === 0
+  ) {
     return;
   }
-  const bytes = Buffer.from(payload, "base64url");
-  if (!isUtf8(bytes) || bytes.toString("base64url") !== payload) {
+  const bytes = Buffer.from(payload, "base64");
+  if (!isUtf8(bytes)) {
     return;
   }
   const answer = readAnswerJson(bytes.toString("utf-8"));

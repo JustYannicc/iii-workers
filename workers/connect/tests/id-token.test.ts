@@ -14,6 +14,7 @@ import { operatorClients, TokenFetch } from "../src/oauth.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
+import { signsInAlike } from "../src/suite-replaced.ts";
 import { makeWorld, SCOPES } from "./harness.ts";
 
 const issuer = "accounts.example.com";
@@ -61,7 +62,8 @@ const jwt = (changes: Fields = {}) =>
 // The only HTTP exchange allowed is a POST to the declared HTTPS endpoint.
 const signIn = async (
   first: string | undefined,
-  renewals: readonly (string | undefined)[] = []
+  renewals: readonly (string | undefined)[] = [],
+  problem?: "http" | "redirect" | "access" | "refresh"
 ) => {
   const events: WideEvent[] = [];
   const lines: string[] = [];
@@ -74,25 +76,41 @@ const signIn = async (
       lines.push(message);
     },
   });
+  const tokenUrl = problem === "http" ? "http://127.0.0.1/token" : endpoint;
+  const given =
+    problem === "http"
+      ? {
+          ...service,
+          auth: {
+            ...service.auth,
+            issuer: new URL(tokenUrl).origin,
+            token_endpoint: tokenUrl,
+          },
+        }
+      : service;
   const requests: string[] = [];
   const responses = [first, ...renewals];
   const send = async (url: string, options: RequestInit) => {
     const form = new URLSearchParams(await new Request(url, options).text());
     requests.push(`${options.method} ${url} ${form.get("grant_type")}`);
-    return Response.json({
-      access_token: "private-access-key",
+    const response = Response.json({
+      access_token: problem === "access" ? first : "private-access-key",
       expires_in: 1,
       id_token: responses.shift(),
-      refresh_token: "private-refresh-key",
+      refresh_token: problem === "refresh" ? first : "private-refresh-key",
       token_type: "Bearer",
     });
+    if (problem === "redirect") {
+      Object.defineProperty(response, "redirected", { value: true });
+    }
+    return response;
   };
   const live = serve(callbackPageLive).pipe(Layer.provideMerge(world.layer));
   const result = await Effect.runPromise(
     Effect.gen(function* run() {
-      yield* services.set(service.id, service);
+      yield* services.set(given.id, given);
       yield* operatorClients.set(service.id, { client_id: clientId });
-      const url = yield* (yield* SignIns).begin(service, "main");
+      const url = yield* (yield* SignIns).begin(given, "main");
       const state = new URL(url).searchParams.get("state") ?? "";
       const page = yield* call(callbackPage, {
         headers: {},
@@ -123,8 +141,8 @@ const signIn = async (
     }
   }
   assert.deepEqual(requests, [
-    `POST ${endpoint} authorization_code`,
-    ...renewals.map(() => `POST ${endpoint} refresh_token`),
+    `POST ${tokenUrl} authorization_code`,
+    ...renewals.map(() => `POST ${tokenUrl} refresh_token`),
   ]);
   return { ...result, writes: world.writes };
 };
@@ -156,6 +174,8 @@ for (const [reason, token] of [
   ["malformed", "broken-id-token"],
   ["issuer", jwt({ iss: `https://${issuer}` })],
   ["audience", jwt({ aud: "another" })],
+  ["authorized party", jwt({ azp: "another" })],
+  ["empty signature", jwt().replace(/c2ln$/u, "")],
   ["expiry", jwt({ exp: 1 })],
   ["echoed refresh key", jwt({ sub: "private-refresh-key" })],
 ] as const) {
@@ -197,5 +217,32 @@ test("ID token identity needs openid, an exact issuer and HTTPS without a GET", 
       ...service,
       auth: { ...service.auth, token_endpoint: "http://127.0.0.1/token" },
     })
+  );
+});
+
+for (const problem of ["http", "redirect", "access", "refresh"] as const) {
+  test(`the ID token must be distinct and arrive directly over TLS (${problem})`, async () => {
+    const result = await signIn(jwt(), [], problem);
+    assert.equal(result.page.status_code, 400);
+    assert.match(result.page.body, /missing or invalid ID token/u);
+    assert.equal(result.writes, 0);
+  });
+}
+
+test("suite members must agree on the ID token issuer and claims", () => {
+  assert.equal(
+    signsInAlike(service, { ...service, identity: { ...identity, issuer } }),
+    false
+  );
+  assert.equal(
+    signsInAlike(service, {
+      ...service,
+      identity: { ...identity, id: "email" },
+    }),
+    false
+  );
+  assert.equal(
+    signsInAlike(service, { ...service, identity: { path: "/me", id: "sub" } }),
+    false
   );
 });
