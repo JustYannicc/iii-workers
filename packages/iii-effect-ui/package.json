@@ -11,8 +11,9 @@
     "./tsconfig.page.json": "./tsconfig.page.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p browser/tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts && pnpm test:browser",
+    "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
     "@effect/atom-react": "4.2.1",

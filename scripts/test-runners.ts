@@ -26,6 +26,7 @@ const NODE_TEST = /node(?: --import \S+)* --test(?<globs>(?: "[^"]+")+)/gu;
 const GLOB = /"(?<glob>[^"]+)"/gu;
 const RUNS_SCRIPT = /\bpnpm (?:run )?(?<name>[\w:-]+)/gu;
 const HEAVY_SLOT = /\bscripts\/heavy-slot\.ts (?<name>[\w:-]+)/gu;
+const RUN_VITEST = /\bvitest run(?: --config (?<config>[\w./-]+))?/gu;
 const VITEST = new Set(["vitest", "@effect/vitest"]);
 
 const Manifest = Schema.fromJsonString(
@@ -65,43 +66,47 @@ export const testCommand = (folder: string): string => {
 };
 
 export interface Runners {
-  /** `"root"` for the root's config, `"own"` for the package's, absent for none. */
-  readonly vitest?: "root" | "own";
-  /** What a config of the package's own includes; Vitest's default when it names nothing. */
-  readonly ownInclude?: readonly string[];
+  readonly vitest: readonly {
+    readonly name: string;
+    readonly include: readonly string[] | undefined;
+  }[];
   /** The globs `node --test` is given. */
   readonly node: readonly string[];
 }
 
-export const runnersOf = (command: string): Runners => {
+export const runnersOf = (command: string, folder?: string): Runners => {
   const node = [...command.matchAll(NODE_TEST)].flatMap((match) =>
     [...(match.groups?.globs ?? "").matchAll(GLOB)].map(
       (glob) => glob.groups?.glob ?? ""
     )
   );
-  if (!command.includes("vitest run")) {
-    return { node };
-  }
-  return {
-    node,
-    vitest: command.includes("vitest.config.ts") ? "root" : "own",
-  };
+  const vitest = [...command.matchAll(RUN_VITEST)].map((match) => {
+    const file = match.groups?.config;
+    if (
+      file === "../../vitest.config.ts" ||
+      (file === "vitest.config.ts" && (folder ?? "") === "")
+    ) {
+      return { include: config.test?.include, name: "vitest" };
+    }
+    return {
+      include: folder === undefined ? undefined : ownIncludeOf(folder, file),
+      name: file === undefined ? "vitest" : `vitest (${file})`,
+    };
+  });
+  return { node, vitest };
 };
-
-const ROOT_INCLUDE = config.test?.include ?? [];
 
 /** Which runners take a file, by its path inside its package. */
 export const runnersFor = (runners: Runners, file: string): string[] => {
   const taken: string[] = [];
-  if (
-    (runners.vitest === "root" &&
-      ROOT_INCLUDE.some((glob) => path.matchesGlob(file, glob))) ||
-    (runners.vitest === "own" &&
-      (runners.ownInclude === undefined
+  for (const { include, name } of runners.vitest) {
+    if (
+      include === undefined
         ? VITEST_DEFAULT.test(file)
-        : runners.ownInclude.some((glob) => path.matchesGlob(file, glob))))
-  ) {
-    taken.push("vitest");
+        : include.some((glob) => path.matchesGlob(file, glob))
+    ) {
+      taken.push(name);
+    }
   }
   if (runners.node.some((glob) => path.matchesGlob(file, glob))) {
     taken.push("node --test");
@@ -130,12 +135,13 @@ const QUOTED = /["'](?<glob>[^"']+)["']/gu;
  * The globs a package's own vitest.config names under `include` (every project's, read from its
  * text: the package may install on its own, so its config is not imported here), or undefined.
  */
-export const ownIncludeOf = (folder: string): string[] | undefined => {
-  for (const name of [
-    "vitest.config.ts",
-    "vitest.config.mts",
-    "vitest.config.js",
-  ]) {
+export const ownIncludeOf = (
+  folder: string,
+  explicit?: string
+): string[] | undefined => {
+  for (const name of explicit === undefined
+    ? ["vitest.config.ts", "vitest.config.mts", "vitest.config.js"]
+    : [explicit]) {
     const file = path.join(root, folder, name);
     if (existsSync(file)) {
       const globs = [...readFileSync(file, "utf-8").matchAll(INCLUDE)].flatMap(
@@ -147,7 +153,7 @@ export const ownIncludeOf = (folder: string): string[] | undefined => {
       return globs.length > 0 ? globs : undefined;
     }
   }
-  return undefined;
+  return explicit === undefined ? undefined : [];
 };
 
 interface Files {
@@ -212,9 +218,7 @@ const main = () => {
   const problems: string[] = [];
   const counts = new Map<string, number>();
   for (const [folder, files] of packages("")) {
-    const read = runnersOf(testCommand(folder === "" ? "." : folder));
-    const own = read.vitest === "own" ? ownIncludeOf(folder) : undefined;
-    const runners = own === undefined ? read : { ...read, ownInclude: own };
+    const runners = runnersOf(testCommand(folder), folder);
     for (const file of files.tests) {
       const inside = folder === "" ? file : path.posix.relative(folder, file);
       const taken = runnersFor(runners, inside);

@@ -78,3 +78,18 @@ test("only workers are packed, by folder", () => {
   assert.equal(plan.shards[0]?.packages, "anki greeter iii-effect");
   assert.equal(plan.shards[0]?.python, true);
 });
+
+test("each page in the browser test selects iii-effect-ui once without packing other workers", () => {
+  for (const name of ["capture", "sample-service"]) {
+    const worker = { dir: `workers/${name}`, name };
+    const ui = { dir: "packages/iii-effect-ui", name: "iii-effect-ui" };
+    for (const selected of [[worker], [worker, ui]]) {
+      const plan = planFor(false, selected);
+      assert.equal(plan.workers, name);
+      assert.equal(
+        plan.shards[0]?.packages,
+        [name, ui.name].toSorted().join(" ")
+      );
+    }
+  }
+});
