@@ -35,6 +35,15 @@ export const CalendarId = Schema.String.check(
     "A calendar's id, cal-…: from Luma's MCP server resolving the calendar's link.",
 });
 
+const DiscoverId = Schema.String.check(
+  Schema.isPattern(/^discplace-[A-Za-z0-9]+$/u)
+).annotate({
+  description:
+    "A city or community's Discover id (discplace-…) from the id parameter in its public iCal subscription link.",
+});
+
+export const PublicFeedId = Schema.Union([CalendarId, DiscoverId]);
+
 export const GuestRef = Schema.String.check(
   Schema.isPattern(
     /^(?:gst-[A-Za-z0-9]+|g-[A-Za-z0-9]+|[A-Za-z0-9]{4,32}|[^\s@]+@[^\s@]+)$/u

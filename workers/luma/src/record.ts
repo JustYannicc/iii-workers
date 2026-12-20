@@ -29,7 +29,7 @@ export const sourceKey = (source: {
 }) => `${source.kind}:${source.id}`;
 
 export const watchKindOf = (id: string) =>
-  id.startsWith("cal-") ? "calendar" : "event";
+  id.startsWith("evt-") ? "event" : "calendar";
 
 const unchanged = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);

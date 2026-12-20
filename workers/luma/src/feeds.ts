@@ -30,8 +30,10 @@ export const webFetch = defineFunction({
 });
 
 /** Where Luma serves the public feeds it links from calendar and city pages. */
-export const publicFeedUrl = (entity: "calendar" | "discover", id: string) =>
-  `https://api.lu.ma/ics/get?entity=${entity}&id=${encodeURIComponent(id)}`;
+const publicFeedUrl = (id: string) => {
+  const entity = id.startsWith("discplace-") ? "discover" : "calendar";
+  return `https://api.lu.ma/ics/get?entity=${entity}&id=${encodeURIComponent(id)}`;
+};
 
 /** A feed's events; a body that is not a calendar (an error page, nothing) is not "no events". */
 const calendarOf = (text: string) =>
@@ -42,13 +44,13 @@ const calendarOf = (text: string) =>
       );
 
 /** A public feed's events, or why it could not be read. */
-export const readPublicFeed = (url: string) =>
+export const readPublicFeed = (id: string) =>
   call(webFetch, {
     headers: { accept: "text/calendar" },
     max_bytes: 5_242_880,
     response_format: "text",
     timeout_ms: 30_000,
-    url,
+    url: publicFeedUrl(id),
   }).pipe(
     Effect.catchTag("CallFailed", ({ message }) =>
       Effect.fail(
@@ -117,6 +119,5 @@ const windowed = <E, R>(
 
 export const calendarEventsLive = implement(
   calendarEvents,
-  ({ calendar_id, ...window }) =>
-    windowed(readPublicFeed(publicFeedUrl("calendar", calendar_id)), window)
+  ({ calendar_id, ...window }) => windowed(readPublicFeed(calendar_id), window)
 );
