@@ -375,12 +375,20 @@ const accountRow = (
   };
 };
 
+const appLink = (from: GetItRow | undefined): GetItRow | undefined =>
+  from?.url === undefined ? undefined : { url: from.url };
+
 /** Where to add the callbacks, for both a new app and one already given. */
 const appRedirects = (
   client: ClientEntry,
   own: readonly ServiceEntry[]
 ): AppRedirects => {
-  const from = agreedAppFrom(own);
+  const setup = agreedAppFrom(own);
+  // Registration steps can ask for a fresh secret. An existing app only needs its callback edited.
+  const from =
+    client.state === "set" && client.suite !== "google"
+      ? appLink(setup)
+      : setup;
   const app: Mutable<AppRedirects> = { redirect: client.redirect_uri };
   if (client.next_redirect_uri !== undefined) {
     app.next = client.next_redirect_uri;
@@ -398,7 +406,7 @@ const appRedirects = (
     app.from = {
       ...from,
       how:
-        from?.how === undefined
+        from?.how === undefined || client.state === "set"
           ? GOOGLE_REDIRECT
           : `${GOOGLE_REDIRECT} ${from.how}`,
     };

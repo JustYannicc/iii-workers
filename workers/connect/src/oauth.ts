@@ -114,18 +114,14 @@ export const OperatorClient = Schema.Struct({
   signs_in_at: Schema.optionalKey(Schema.String),
 });
 
-/**
- * Whether an operator's app is set that would be used: at where the service signs in, or, for a
- * service whose sign-in is each account's own, at some site.
- */
-export const operatorSet = Effect.fnUntraced(function* operatorSet(
-  service: Service
-) {
-  if (service.site !== undefined) {
-    return Option.isSome(yield* operatorClients.get(suiteOf(service)));
-  }
-  return Option.isSome(yield* operatorAt(service));
-});
+/** The app to show for this sign-in, or any configured site for a per-site service. */
+export const listedOperator = (service: Service) =>
+  service.site === undefined
+    ? operatorAt(service)
+    : operatorClients.get(suiteOf(service));
+
+export const operatorSet = (service: Service) =>
+  listedOperator(service).pipe(Effect.map(Option.isSome));
 
 /**
  * The operator's app for where a service signs in, or an older one with no `signs_in_at`. Reads

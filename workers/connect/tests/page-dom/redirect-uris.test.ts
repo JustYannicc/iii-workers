@@ -174,3 +174,46 @@ test("a client that registers itself needs no setup instructions", () => {
   assert.ok(suite);
   assert.equal(rowOf(suite).textContent, "");
 });
+
+test("changing a callback keeps the app link without asking for a new secret", () => {
+  const url = "https://dev.example.com/apps";
+  const how = "Register Your Application. Then Manage, New Secret.";
+  const services = sample.services
+    .filter((service) => service.id === "zendesk")
+    .map((service) => ({ ...service, connecting: { app_from: { how, url } } }));
+  const [suite] = signInsOf(
+    services,
+    [],
+    sample.clients.map((client) => ({
+      ...client,
+      client_id: "existing",
+      state: "set" as const,
+      redirect_changed: true as const,
+      registered_redirect_uri: OLD,
+    }))
+  );
+  assert.ok(suite);
+  const row = rowOf(suite);
+  assert.equal(row.querySelector("a")?.href, url);
+  assert.match(row.textContent, /allowed redirect or callback URLs/u);
+  assert.doesNotMatch(row.textContent, /Register Your Application|New Secret/u);
+});
+
+test("a configured Google app keeps the service's redirect instructions once", () => {
+  const how =
+    "Open your OAuth client and add the address under Authorized redirect URIs, then Save.";
+  const [suite] = signInsOf(
+    sample.services
+      .filter((service) => service.suite === "google")
+      .map((service) => ({
+        ...service,
+        connecting: { app_from: { how } },
+      })),
+    [],
+    sample.clients
+  );
+  assert.ok(suite?.givenApp);
+  const row = rowOf(suite);
+  assert.ok(row.textContent.includes(how));
+  assert.equal(row.textContent.split("Authorized redirect URIs").length, 2);
+});
