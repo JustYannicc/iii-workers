@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants, lstatSync, realpathSync } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
@@ -29,8 +30,12 @@ const decode = Schema.decodeUnknownOption(snapshot, {
 const compact = (text: string) => text.replaceAll(/[ \t\r\n]/gu, "");
 
 export type MonitorInventory = ReadonlyMap<string, MeteredInventory | null>;
+// The digest and issue time name this exact file to the inventory head.
 interface TimedInventory {
   readonly declarations: MonitorInventory;
+  readonly pool: string;
+  readonly issuedAt: number;
+  readonly digest: string;
   readonly checkedAt: number;
   readonly expiresAt: number;
   readonly effectiveFrom: number;
@@ -112,6 +117,9 @@ export const parseInventory = (
     }
     return {
       declarations,
+      pool,
+      issuedAt: row.issuedAt,
+      digest: createHash("sha256").update(bytes).digest("hex"),
       checkedAt: now,
       expiresAt: row.expiresAt,
       effectiveFrom: row.effectiveFrom,

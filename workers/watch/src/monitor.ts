@@ -17,8 +17,12 @@ import {
   openIncidents,
 } from "./incidents.ts";
 import type { Signal } from "./incidents.ts";
+import {
+  agreeing,
+  authorizedInventory,
+  initializeInventoryHead,
+} from "./inventory-head.ts";
 import { inventoryKnown, unverifiedReadings } from "./monitor-readings.ts";
-import type { MonitorInventory } from "./monitor-readings.ts";
 import { initializePolicy, savePolicy } from "./policy.ts";
 import type { PolicyValues } from "./policy.ts";
 import { exceedsFailureRate } from "./projection.ts";
@@ -47,6 +51,7 @@ export const setup = (config: Monitor) =>
       yield* aliases;
       yield* initialize;
       yield* initializePolicy;
+      yield* initializeInventoryHead;
       yield* initializeReadiness(config.token);
     })
   );
@@ -92,7 +97,7 @@ const emptyPlan = {
   breaches: new Set<string>(),
 };
 
-export const checkMinute = (config: Monitor, supplied?: MonitorInventory) =>
+export const checkMinute = (config: Monitor) =>
   Effect.gen(function* checkReadings() {
     const log = yield* EvlogLogger;
     const { token, healthFile } = config;
@@ -103,7 +108,11 @@ export const checkMinute = (config: Monitor, supplied?: MonitorInventory) =>
     yield* collectReadiness(token, config.availabilityFile, retentionDays);
     const policy = { ...config.policy, reserve, failureRate };
     yield* fenced(token, savePolicy(policy));
-    const input = config.inventory ? yield* config.inventory : supplied;
+    // Only the file the inventory head names may count. A restored or
+    // superseded file holds its providers like a missing one.
+    const input = config.inventory
+      ? yield* authorizedInventory(yield* config.inventory)
+      : undefined;
     const expected = scopeOf(input);
     const { status, routes, current } = yield* latestForMonitor(input);
     const missing =
@@ -205,9 +214,15 @@ export const checkMinute = (config: Monitor, supplied?: MonitorInventory) =>
         }
         // A delayed check may outlive a counter or its declaration.
         // Only current capacity evidence can raise or clear an alarm.
+        // Read the file again and check it against the head under a shared
+        // lock, so nothing can supersede it before the credit commits. A
+        // publication since the first read counts where it declares the same.
+        const recheck = config.inventory
+          ? agreeing(input, yield* authorizedInventory(yield* config.inventory))
+          : undefined;
         const unverified = unverifiedReadings(
           current,
-          input,
+          recheck,
           expected && expected.size > 0 ? yield* Clock.currentTimeMillis : now
         );
         return yield* evaluate({

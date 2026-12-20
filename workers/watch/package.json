@@ -9,7 +9,8 @@
     "./report": "./src/report.ts",
     "./queries": "./src/queries.ts",
     "./collector": "./src/collector.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./inventory": "./src/inventory-publisher.ts"
   },
   "scripts": {
     "calendar-spend": "node src/check-calendar-spend.ts",
@@ -28,6 +29,7 @@
     "pool-routing": "workspace:*"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@types/node": "^24.10.0",
     "typescript": "7.0.2"
   },
