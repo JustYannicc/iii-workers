@@ -256,7 +256,7 @@ export const transcriptLive = implement(transcript, (input) =>
     // only where the container's network keeps those off this host and its private networks.
     const loose =
       input.strict === true
-        ? notHeld(host.containerArgs, yield* host.route, host.proxied)
+        ? notHeld(host.containerArgs, yield* host.route)
         : null;
     if (loose !== null) {
       return yield* new MediaFailed({

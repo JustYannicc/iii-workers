@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, IncomingMessage, request } from "node:http";
 import type { Server } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer as createNetServer } from "node:net";
+import type { Socket } from "node:net";
 import { text } from "node:stream/consumers";
 
 import { isPrivateAddress as guardSays } from "address-guard";
@@ -15,7 +16,11 @@ import { test } from "vitest";
 import type { TestContext } from "vitest";
 
 import { isPrivateAddress } from "../container/guard/address.ts";
-import { guardProxy, PROXY_URL } from "../container/guard/proxy.ts";
+import {
+  guardProxy,
+  keepServing,
+  PROXY_URL,
+} from "../container/guard/proxy.ts";
 import type { GuardOptions } from "../container/guard/proxy.ts";
 import { download, transcript } from "../src/contracts.ts";
 import { makeWorld, ran, WHISPER, withCaptions } from "./harness.ts";
@@ -33,17 +38,19 @@ const listening = async (t: TestContext, server: Server) => {
   return Schema.decodeUnknownSync(Bound)(server.address()).port;
 };
 
-/** A site on this machine's loopback that answers with the Host it was asked for. */
+/** A site on this machine's loopback that answers with the Host it was asked for, and counts connections. */
 const site = async (t: TestContext) => {
   const asked: string[] = [];
-  const port = await listening(
-    t,
-    createServer((incoming, response) => {
-      asked.push(incoming.headers.host ?? "");
-      response.end(`hello ${incoming.headers.host ?? ""}`);
-    })
-  );
-  return { asked, port };
+  const connections: Socket[] = [];
+  const server = createServer((incoming, response) => {
+    asked.push(incoming.headers.host ?? "");
+    response.end(`hello ${incoming.headers.host ?? ""}`);
+  });
+  server.on("connection", (socket: Socket) => {
+    connections.push(socket);
+  });
+  const port = await listening(t, server);
+  return { asked, connections, port };
 };
 
 /** One GET through the proxy: its status and body. */
@@ -58,19 +65,27 @@ const viaProxy = async (proxyPort: number, url: string) => {
   const answered: unknown[] = await once(asking, "response");
   const [answer] = answered;
   assert.ok(answer instanceof IncomingMessage);
-  return { body: await text(answer), status: answer.statusCode ?? 0 };
+  return {
+    body: await text(answer),
+    phrase: answer.statusMessage ?? "",
+    status: answer.statusCode ?? 0,
+  };
 };
 
-/** The first line a CONNECT through the proxy is answered with. */
+/**
+ * The first line a CONNECT through the proxy is answered with, or "" when the proxy closes it
+ * without one: a proxy that dialled out instead of refusing ends the test at once, not by timeout.
+ */
 const tunnelTo = async (proxyPort: number, authority: string) => {
   const socket = connect({ host: "127.0.0.1", port: proxyPort });
   await once(socket, "connect");
   socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
-  const received: unknown[] = await once(socket, "data");
-  const [chunk] = received;
-  assert.ok(chunk instanceof Buffer);
+  const first = await Promise.race([
+    once(socket, "data").then((received: unknown[]) => String(received[0])),
+    once(socket, "close").then(() => ""),
+  ]);
   socket.destroy();
-  return String(chunk).split("\r\n")[0] ?? "";
+  return first.split("\r\n")[0] ?? "";
 };
 
 /** The proxy with names resolved from a table, counting each lookup. */
@@ -117,7 +132,15 @@ test("a host that resolves to a private address is refused, and nothing is diall
   // check-public: allow-next-line a reserved .test name, standing for a host on a private network
   const plain = await viaProxy(proxy.port, `http://lan.test:${target.port}/v`);
   assert.equal(plain.status, 403);
-  assert.match(plain.body, /lan\.test is 127\.0\.0\.1, not a public address/u);
+  assert.equal(plain.phrase, "Blocked Address");
+  // The answer names the host asked for, never the address it resolved to.
+  assert.equal(plain.body, "lan.test is not a public address\n");
+  // A literal address is checked without a lookup; first, since a proxy that skipped the check
+  // would answer it at once from the site on this machine.
+  assert.equal(
+    await tunnelTo(proxy.port, `127.0.0.1:${target.port}`),
+    "HTTP/1.1 403 Blocked Address"
+  );
   // One private address among public ones is enough.
   const mixed = await proxyWith(
     t,
@@ -127,12 +150,7 @@ test("a host that resolves to a private address is refused, and nothing is diall
   );
   assert.equal(
     await tunnelTo(mixed.port, "mixed.test:443"),
-    "HTTP/1.1 403 Forbidden"
-  );
-  // A literal address is checked without a lookup.
-  assert.equal(
-    await tunnelTo(proxy.port, `127.0.0.1:${target.port}`),
-    "HTTP/1.1 403 Forbidden"
+    "HTTP/1.1 403 Blocked Address"
   );
   assert.deepEqual(target.asked, []);
 });
@@ -195,4 +213,186 @@ test("every tool goes out through the guard, with the job's own rule for private
   }
   // A host that refuses private addresses gives every job's guard the same rule.
   assert.deepEqual(new Set(world.calls.guards), new Set([false]));
+});
+
+/** A site on this machine's loopback that answers each request's first bytes by hand. */
+const rawSite = async (t: TestContext, answer: (socket: Socket) => void) => {
+  const sockets: Socket[] = [];
+  const server = createNetServer((socket) => {
+    sockets.push(socket);
+    socket.on("error", () => {
+      socket.destroy();
+    });
+    socket.once("data", () => {
+      answer(socket);
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.onTestFinished(() => {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    server.close();
+  });
+  return {
+    port: Schema.decodeUnknownSync(Bound)(server.address()).port,
+    sockets,
+  };
+};
+
+/** A site that sends its headers and part of a body, then resets. */
+const resetting = async (t: TestContext) => {
+  const broken = await rawSite(t, (socket) => {
+    socket.write("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\npartial");
+    socket.resetAndDestroy();
+  });
+  return broken.port;
+};
+
+test("a site that resets mid-answer, or a client that does, ends that connection and nothing else", async (t) => {
+  const target = await site(t);
+  const broken = await resetting(t);
+  const proxy = await proxyWith(
+    t,
+    { "flaky.test": [["127.0.0.1"]], "site.test": [["127.0.0.1"]] },
+    true
+  );
+  // The answer begun is cut: the client sees an abort, or the part that came.
+  // check-public: allow-next-line a reserved .test name, standing for a flaky site
+  const cut = await viaProxy(proxy.port, `http://flaky.test:${broken}/v`)
+    .then((answer) => answer.status)
+    .catch(() => 0);
+  assert.ok(cut === 0 || cut === 200, String(cut));
+  // A client that resets inside a tunnel, and one that sends what is not HTTP.
+  const tunnelled = connect({ host: "127.0.0.1", port: proxy.port });
+  await once(tunnelled, "connect");
+  tunnelled.write(`CONNECT site.test:${target.port} HTTP/1.1\r\n\r\n`);
+  await once(tunnelled, "data");
+  tunnelled.resetAndDestroy();
+  const garbled = connect({ host: "127.0.0.1", port: proxy.port });
+  await once(garbled, "connect");
+  garbled.write("\u0000\u0001 not http\r\n\r\n");
+  await once(garbled, "close");
+  // The proxy still serves the next request.
+  // check-public: allow-next-line a reserved .test name, standing for any site
+  const next = await viaProxy(proxy.port, `http://site.test:${target.port}/v`);
+  assert.equal(next.status, 200);
+});
+
+test("an error no handler took is written down, and nothing ends", () => {
+  const handlers: ((failure: Error) => void)[] = [];
+  const written: string[] = [];
+  keepServing(
+    {
+      on: (event, handler) => {
+        assert.equal(event, "uncaughtException");
+        handlers.push(handler);
+      },
+    },
+    (line) => {
+      written.push(line);
+    }
+  );
+  assert.equal(handlers.length, 1);
+  handlers[0]?.(new Error("one connection broke"));
+  assert.deepEqual(written, ["guard: Error: one connection broke\n"]);
+});
+
+test("an answer the proxy cannot pass on is cut, and the proxy goes on", async (t) => {
+  const target = await site(t);
+  // A status below 100, which Node will not send, and a protocol switch, which is not relayed.
+  const below = await rawSite(t, (socket) => {
+    socket.write("HTTP/1.1 099 Odd\r\nContent-Length: 0\r\n\r\n");
+  });
+  const upgrade = await rawSite(t, (socket) => {
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: other\r\nConnection: upgrade\r\n\r\n"
+    );
+  });
+  const proxy = await proxyWith(
+    t,
+    { "odd.test": [["127.0.0.1"]], "site.test": [["127.0.0.1"]] },
+    true
+  );
+  for (const port of [below.port, upgrade.port]) {
+    // check-public: allow-next-line a reserved .test name, standing for an odd site
+    const url = `http://odd.test:${port}/v`;
+    // oxlint-disable-next-line no-await-in-loop -- one site after another
+    const answer = await viaProxy(proxy.port, url)
+      .then((got) => got.status)
+      .catch(() => 0);
+    assert.equal(answer, 0, url);
+  }
+  // check-public: allow-next-line a reserved .test name, standing for any site
+  const next = await viaProxy(proxy.port, `http://site.test:${target.port}/v`);
+  assert.equal(next.status, 200);
+});
+
+test("a client that leaves mid-answer takes the site's connection with it", async (t) => {
+  const slow = await rawSite(t, (socket) => {
+    socket.write("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\npartial");
+  });
+  const proxy = await proxyWith(t, { "slow.test": [["127.0.0.1"]] }, true);
+  const asking = request({
+    host: "127.0.0.1",
+    method: "GET",
+    // check-public: allow-next-line a reserved .test name, standing for a slow site
+    path: `http://slow.test:${slow.port}/v`,
+    port: proxy.port,
+  });
+  asking.on("error", () => {
+    asking.destroy();
+  });
+  asking.end();
+  const answered: unknown[] = await once(asking, "response");
+  assert.ok(answered[0] instanceof IncomingMessage);
+  const [held] = slow.sockets;
+  assert.ok(held !== undefined);
+  const closed = once(held, "close");
+  asking.destroy();
+  await closed;
+});
+
+test("a client that leaves while the name is looked up gets no site connection", async (t) => {
+  const target = await site(t);
+  const looking = Promise.withResolvers<undefined>();
+  const answer = Promise.withResolvers<readonly string[]>();
+  const proxy = guardProxy({
+    allowPrivate: true,
+    lookup: async (host) => {
+      if (host === "site.test") {
+        return await Promise.resolve(["127.0.0.1"]);
+      }
+      looking.resolve(undefined);
+      return await answer.promise;
+    },
+  });
+  const left = Promise.withResolvers<undefined>();
+  proxy.on("connection", (socket: Socket) => {
+    socket.on("close", () => {
+      left.resolve(undefined);
+    });
+  });
+  const port = await listening(t, proxy);
+  const asking = request({
+    host: "127.0.0.1",
+    method: "GET",
+    // check-public: allow-next-line a reserved .test name, standing for a site asked for and left
+    path: `http://left.test:${target.port}/v`,
+    port,
+  });
+  asking.on("error", () => {
+    asking.destroy();
+  });
+  asking.end();
+  await looking.promise;
+  asking.destroy();
+  await left.promise;
+  answer.resolve(["127.0.0.1"]);
+  // The next request through the proxy reaches the site after any connection the first made.
+  // check-public: allow-next-line a reserved .test name, standing for any site
+  const next = await viaProxy(port, `http://site.test:${target.port}/v`);
+  assert.equal(next.status, 200);
+  assert.equal(target.connections.length, 1);
 });

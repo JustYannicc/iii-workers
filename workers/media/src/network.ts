@@ -133,7 +133,7 @@ const notOutward = (name: string, route: Route) => {
  * network at all (`none`), and Podman's `pasta` with only these options: bound to the outbound
  * interface (`--outbound-if4`, and `--ipv4-only` or `--outbound-if6`), that interface the default
  * route's (pasta is held only where there is a route table to check, and a default route in it)
- * and not named like a loopback, tunnel or bridge one, no proxy from the environment unless `--http-proxy=false`, the host's address not mapped
+ * and not named like a loopback, tunnel or bridge one, the host's address not mapped
  * into the container (`--map-guest-addr none`), and any of `--map-host-loopback`, `-T`, `-U`, `-t`,
  * `-u` only as `none`. The network is set once, as `--network=`, beside `--no-hosts`, `--dns=` and
  * `--http-proxy=false` only. Bound to that interface, the container cannot
@@ -142,8 +142,7 @@ const notOutward = (name: string, route: Route) => {
  */
 export const notHeld = (
   args: readonly string[],
-  route: Route = UNKNOWN,
-  proxied = false
+  route: Route = UNKNOWN
 ): string | null => {
   const set = networkOf(args);
   if (!set.ok) {
@@ -152,9 +151,6 @@ export const notHeld = (
   const network = set.value;
   if (network === "none") {
     return null;
-  }
-  if (proxied && !args.includes("--http-proxy=false")) {
-    return "a proxy set in the worker's environment goes into the container (add --http-proxy=false)";
   }
   if (network === null || !network.startsWith("pasta:")) {
     return `its network is ${network ?? "Podman's default"}`;
