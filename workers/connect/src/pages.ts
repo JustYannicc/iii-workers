@@ -1,5 +1,6 @@
 // The pages a person clicks through: plain HTML, no scripts. Shapes are ordered dither: every
 // cell comes from one Bayer matrix compared with a density, so density carries form and state.
+import { canConnect, notYetOf } from "./connection-status.ts";
 import type { Account } from "./contracts.ts";
 
 /** What a page function returns to iii's http worker. */
@@ -159,7 +160,7 @@ export interface SuiteView {
   readonly services: readonly {
     readonly id: string;
     readonly name: string;
-    readonly waiting?: boolean;
+    readonly connecting?: { readonly not_yet?: string };
     /** Left unticked: asked for only when the person ticks it. */
     readonly optIn?: boolean;
   }[];
@@ -217,15 +218,23 @@ export const tidyName = (given: string): string =>
     .replaceAll(/^-+|-+$/gu, "")
     .slice(0, 32);
 
-const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
+const accountState = (suite: SuiteView, account: Account) => {
   const needs = account.status === "needs_sign_in";
-  const names = suite.services
-    .filter((service) => account.services.includes(service.id))
-    .map((service) => service.name);
+  const on = suite.services.filter((service) =>
+    account.services.includes(service.id)
+  );
+  const names = on.map((service) => service.name);
+  // A suite may still offer a new sign-in while none of this account's services can renew.
+  const waiting = suite.notYet === undefined ? notYetOf(on) : undefined;
   const shown = suite.services.length > 1 ? ` · ${names.join(", ")}` : "";
   const state = needs
     ? `${account.site_blocked === true ? "Needs attention" : "Needs you"}. ${account.reason ?? "The saved sign-in stopped working."}`
     : `${account.key_unchecked === true ? "Key saved, not checked" : "Connected"}${account.identity_unknown === true ? "" : ` · ${account.identity.name}`}${account.default ? " · default" : ""}${shown}`;
+  return waiting === undefined ? state : `${state} ${waiting}`;
+};
+
+const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
+  const needs = account.status === "needs_sign_in";
   const again =
     suite.notYet === undefined &&
     account.sign_in_url !== `${base}/connect#${suite.id}` &&
@@ -241,7 +250,7 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
       : suite.services
           .filter(
             (service) =>
-              service.waiting !== true && !account.services.includes(service.id)
+              canConnect(service) && !account.services.includes(service.id)
           )
           .map((service) => {
             const url = new URL(`${base}/connect/start`);
@@ -251,7 +260,7 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
           })
           .join("");
   const mark = needs ? lamp(ALERT, 0.5) : lamp(ACCENT, 1);
-  return `<li class="${needs ? "needs" : "ok"}"><span class="lamp" aria-hidden="true">${mark}</span><span class="who"><span class="name">${escape(account.account)}</span><span class="state">${escape(state)}</span></span>${again}${more}</li>`;
+  return `<li class="${needs ? "needs" : "ok"}"><span class="lamp" aria-hidden="true">${mark}</span><span class="who"><span class="name">${escape(account.account)}</span><span class="state">${escape(accountState(suite, account))}</span></span>${again}${more}</li>`;
 };
 
 /**
@@ -333,7 +342,7 @@ const suiteSection = (base: string, listed: SuiteView): string => {
   const rows = listed.accounts.map(accountRow(base, listed));
   const suite = {
     ...listed,
-    services: listed.services.filter((service) => service.waiting !== true),
+    services: listed.services.filter(canConnect),
   };
   const more = suite.accounts.length > 0;
   let action = signInForm(base, suite, more);

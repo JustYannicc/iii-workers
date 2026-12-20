@@ -30,7 +30,7 @@ import {
   mcpServersList,
   vaultPickOffer,
 } from "./callees.ts";
-import { canConnect, notYetOf } from "./connection-status.ts";
+import { notYetOf } from "./connection-status.ts";
 import {
   AccountLabel,
   callbackPage,
@@ -134,7 +134,7 @@ export const homePageLive = implement(homePage, ({ headers }) =>
           needsSetUp,
           notYet: notYetOf(members),
           services: members.map((member) => ({
-            waiting: !canConnect(member),
+            connecting: member.connecting ?? {},
             id: member.id,
             name: member.name,
             ...(member.opt_in === true ? { optIn: true } : {}),

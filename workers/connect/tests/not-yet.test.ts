@@ -7,6 +7,7 @@ import { stateGet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { saveAccount, services } from "../src/accounts.ts";
+import type { AccountRecord } from "../src/accounts.ts";
 import { AmazonSignIns } from "../src/amazon-sign-in.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { DeclaredAttempts } from "../src/declared-attempts.ts";
@@ -24,7 +25,7 @@ import {
   pickPageLive,
   startPageLive,
 } from "../src/routes.ts";
-import { fromSaying } from "../src/said.ts";
+import { fromSaying, nameOf, say, sayingOf } from "../src/said.ts";
 import { canSignInHereLive, signInHereLive } from "../src/sign-in-here.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { webCanSignInLive, webSignInLive } from "../src/web-sign-in.ts";
@@ -235,7 +236,10 @@ const member = (id: string, name: string): OAuthService => ({
 const mail = member("mail", "Mail");
 const files = { ...member("files", "Files"), connecting: waiting };
 
-const officeAccount = async (on: readonly string[]) => {
+const officeAccount = async (
+  on: readonly string[],
+  state?: Pick<AccountRecord, "status" | "reason" | "last_error">
+) => {
   const { run, close } = open(makeWorld());
   onTestFinished(close);
   const result = await run(
@@ -250,6 +254,7 @@ const officeAccount = async (on: readonly string[]) => {
         scopes: on.map((id) => `${id}.read`),
         service: office.id,
         status: "needs_sign_in",
+        ...state,
       });
     })
   );
@@ -362,8 +367,26 @@ test("a waiting member that was off stays off and its scopes are never requested
   assert.deepEqual(provider.asked, ["mail.read"]);
 });
 
-test("when only Files is on the row explains why there is no renewal link", async () => {
-  const run = await officeAccount(["files"]);
+test("a waiting service leaves the account's revoked sign-in and last error intact", async () => {
+  const run = await officeAccount(["files"], {
+    last_error: sayingOf(say("credentials.store-silent")),
+    reason: sayingOf(
+      say("credentials.no-longer-accepted", { service: nameOf(files) })
+    ),
+    status: "needs_sign_in",
+  });
+  const result = await run(row);
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.equal(
+    result.value.reason,
+    "Files no longer accepts the saved sign-in."
+  );
+  assert.equal(result.value.last_error, "the token store did not answer");
+  assert.equal(result.value.sign_in_url, `${PUBLIC_URL}/connect#office`);
+});
+
+test("only the page explains the wait for a connected account with just Files on", async () => {
+  const run = await officeAccount(["files"], { status: "connected" });
   const result = await run(
     Effect.gen(function* waitingOnly() {
       const account = yield* row;
@@ -379,7 +402,8 @@ test("when only Files is on the row explains why there is no renewal link", asyn
     result.value.account.sign_in_url,
     `${PUBLIC_URL}/connect#office`
   );
-  assert.equal(result.value.account.reason, reason);
+  assert.equal(result.value.account.status, "connected");
+  assert.equal(result.value.account.reason, undefined);
   assert.ok(result.value.page.body.includes(reason));
   assert.doesNotMatch(result.value.page.body, />Sign in again</u);
 });

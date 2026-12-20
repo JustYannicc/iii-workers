@@ -28,7 +28,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
-import { canConnect, notYetOf } from "./connection-status.ts";
+import { canConnect } from "./connection-status.ts";
 import {
   Account,
   AccountLabel,
@@ -412,9 +412,7 @@ export const renewalFor = (
   const [renewed] = members
     .flatMap((member) => (canConnect(member) ? [member.id] : []))
     .toSorted();
-  const reason = renewed === undefined ? notYetOf(members) : undefined;
   return {
-    ...(reason === undefined ? {} : { reason }),
     sign_in_url:
       renewed === undefined
         ? signInUrl(base, record.service)
