@@ -56,7 +56,7 @@ export const qualifies = (change: Change, alerts: Alerts) =>
 const page =
   /^https:\/\/(?:luma\.com|lu\.ma)\/(?<path>event\/evt-[a-z0-9]+|[a-z0-9][a-z0-9_-]*)\/?(?:[?#][^\s]*)?$/iu;
 const reserved =
-  /^(?:calendar|calendars|discover|event|events|home|login|signin|settings|user|manage|api|cal-.+|discplace-.+)$/iu;
+  /^(?:calendar|calendars|discover|explore|event|events|home|login|logout|signin|signout|signup|settings|user|usr-.+|manage|create|pay|api|cal-.+|discplace-.+)$/iu;
 const eventLink = (url: string | null) => {
   const path = page.exec(url ?? "")?.groups?.path;
   return path === undefined || reserved.test(path)

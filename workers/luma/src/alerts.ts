@@ -16,6 +16,34 @@ import { settings } from "./settings.ts";
 
 const observer = "luma-public-alerts";
 
+/** A failure as the handler meets it: a tagged error, perhaps with a code, or the history's own words. */
+type Failure = { readonly _tag: string; readonly code?: unknown } | string;
+
+/** What failed, by its tag and code only: never a message, which could carry the event's text. */
+const causeOf = (failure: Failure) => {
+  if (Predicate.isString(failure)) {
+    return failure === "alert history busy" ? "history_busy" : "unknown";
+  }
+  return Predicate.isString(failure.code)
+    ? `${failure._tag}:${failure.code}`
+    : failure._tag;
+};
+
+/** Answers that say nothing reached the person: no chat of their own, or no notify to ask. */
+const undelivered = (failure: Failure) =>
+  !Predicate.isString(failure) &&
+  (failure._tag === "NowhereToTell" ||
+    (failure._tag === "CallFailed" && failure.code === "function_not_found"));
+
+/** Nothing could be read or kept: say why by tag, and tell nobody. */
+const unavailable = (failure: Failure) =>
+  Effect.gen(function* stateUnavailable() {
+    (yield* EvlogLogger).set({
+      alerts: { outcome: "state_unavailable", failure: causeOf(failure) },
+    });
+    return {};
+  });
+
 export const observeAlerts = Layer.effectDiscard(
   observe(
     {
@@ -71,19 +99,29 @@ export const alertLive = implement(alert, ({ input }) =>
       log.set({ alerts: { outcome: "settings_changed", dropped: 1 } });
       return {};
     }
-    // notify has no idempotency key. A lost reply or a crash leaves an intent, never a retry.
-    const sent = yield* call(notify, message(input)).pipe(
-      Effect.andThen(() => finish(reservation.receipt, true)),
-      Effect.orElseSucceed(() => false)
-    );
-    log.set({ alerts: { outcome: sent ? "sent" : "ambiguous" } });
-    return {};
-  }).pipe(
-    Effect.catch(() =>
-      Effect.gen(function* unavailable() {
-        (yield* EvlogLogger).set({ alerts: { outcome: "state_unavailable" } });
-        return {};
+    // notify has no idempotency key. A lost reply or a crash leaves an intent, never a retry; only
+    // an answer that nothing was delivered gives the slot back.
+    const outcome = yield* call(notify, message(input)).pipe(
+      Effect.as("sent" as const),
+      Effect.catch((error) => {
+        log.set({ alerts: { failure: causeOf(error) } });
+        return undelivered(error)
+          ? finish(reservation.receipt, false).pipe(
+              Effect.as("undelivered" as const),
+              Effect.orElseSucceed(() => "undelivered" as const)
+            )
+          : Effect.succeed("ambiguous" as const);
       })
-    )
-  )
+    );
+    if (outcome === "sent") {
+      // A send that worked and was not recorded stays an intent: redelivery says ambiguous.
+      const recorded = yield* finish(reservation.receipt, true).pipe(
+        Effect.orElseSucceed(() => false)
+      );
+      log.set({ alerts: { outcome: recorded ? "sent" : "sent_unrecorded" } });
+      return {};
+    }
+    log.set({ alerts: { outcome } });
+    return {};
+  }).pipe(Effect.catch(unavailable))
 );
