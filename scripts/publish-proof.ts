@@ -5,6 +5,7 @@
 // Names, hosts and accounts stay out: this repository is public. The notes live elsewhere.
 import { Option, Schema } from "effect";
 
+import { isOwnId } from "./stock-workers.ts";
 import { TEMPLATES } from "./templates.ts";
 
 /** What a worker's package.json records of the call that proved it. */
@@ -111,7 +112,7 @@ export const optOf = (
   } else if (proven > latestToday(now)) {
     problems.push(`"proven" is ${proven}, a day still to come`);
   }
-  if (call === undefined || !call.startsWith(`${worker}::`)) {
+  if (call === undefined || !isOwnId(worker, call)) {
     problems.push(
       `"call" must be the id of the ${worker}:: function the proving call went through`
     );

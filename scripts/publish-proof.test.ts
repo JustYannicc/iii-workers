@@ -122,6 +122,31 @@ test("the call is one of the worker's own contracts", () => {
   );
 });
 
+test("a router provider's proof may go through its provider::<id>:: functions", () => {
+  const routed = [
+    "provider::sherpa::voices",
+    "provider-sherpa::on-config-change",
+  ];
+  const opt = optOf(
+    JSON.stringify({
+      iii: { publish: { ...proof, call: "provider::sherpa::voices" } },
+      name: "provider-sherpa",
+    }),
+    "provider-sherpa",
+    routed
+  );
+  assert.equal(opt.kind, "proof");
+  const other = optOf(
+    JSON.stringify({
+      iii: { publish: { ...proof, call: "provider::edge::voices" } },
+      name: "provider-sherpa",
+    }),
+    "provider-sherpa",
+    [...routed, "provider::edge::voices"]
+  );
+  assert.equal(other.kind, "refused");
+});
+
 test("a proof holds nothing beyond its three fields", () => {
   assert.match(
     problemsOf({ ...proof, account: "someone" }).join("\n"),
