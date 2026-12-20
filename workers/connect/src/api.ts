@@ -32,6 +32,7 @@ import { kindSaid, nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { isSecretPath } from "./secret-answers.ts";
 import { settings } from "./settings.ts";
+import { identityAddress } from "./sites.ts";
 import { statusAttributes, traceWithoutUrl } from "./traced.ts";
 
 export interface ApiRequest {
@@ -185,7 +186,7 @@ export const urlOf = (
   Effect.gen(function* urlOfRequest() {
     if (request.url !== undefined) {
       // Only the identity address the description names; the caller checked it is the account's.
-      return request.url === service.identity?.url
+      return request.url === identityAddress(service)
         ? new URL(request.url)
         : yield* requestRefused(
             say("api.not-its-address", { service: nameOf(service) })
@@ -290,10 +291,10 @@ export const identityRequest = (service: Service): ApiRequest | undefined => {
 };
 
 /** The origin of the service's own identity address, when it has one. */
-export const identityOrigin = (service: Service): string | undefined =>
-  service.identity?.url === undefined
-    ? undefined
-    : new URL(service.identity.url).origin;
+export const identityOrigin = (service: Service): string | undefined => {
+  const address = identityAddress(service);
+  return address === undefined ? undefined : new URL(address).origin;
+};
 
 /** The identity address an account is bound to when it is connected, as a record's field. */
 export const identityBinding = (
@@ -600,9 +601,13 @@ export const withhold = (body: unknown, fields: readonly string[]): unknown => {
  * How an answer is judged: on connect's own identity check ("identity-check": a key's check when it
  * is linked, a sign-in's, and the scheduled check), on the API's own JSON answer to a request a
  * caller made ("request"), or on what a caller fetched that is not the API's own JSON ("content":
- * an answer whose type is not JSON, or one asked for as bytes).
+ * an answer whose type is not JSON, or one asked for as bytes). A "confirmation" uses only HTTP status.
  */
-export type JudgedAs = "request" | "identity-check" | "content";
+export type JudgedAs =
+  | "request"
+  | "identity-check"
+  | "confirmation"
+  | "content";
 
 /**
  * The status an answer stands for. An API that answers everything with 200 (Slack) says in the
@@ -620,6 +625,10 @@ export const statusOf = (
   status: number,
   from: JudgedAs = "request"
 ): number => {
+  // A confirmation endpoint speaks only through its HTTP status.
+  if (from === "confirmation") {
+    return status;
+  }
   const success = status >= 200 && status < 300;
   const readsRefusal =
     success || (from === "identity-check" && status >= 400 && status < 500);
@@ -1202,9 +1211,9 @@ export const send = Effect.fn("connect.send")(function* send(
   destination: Destination = "declared",
   /**
    * How the answer is judged (statusOf), on the body as it was read, JSON whatever its content
-   * type: "request" for a request a caller makes, "identity-check" for connect's own.
+   * type: "request" for a caller, "identity-check" for Connect, "confirmation" for HTTP status alone.
    */
-  from: "request" | "identity-check" = "request"
+  from: "request" | "identity-check" | "confirmation" = "request"
 ) {
   const secrets = [token];
   const client = yield* HttpClient.HttpClient;
@@ -1249,7 +1258,7 @@ export const send = Effect.fn("connect.send")(function* send(
       !redirected &&
       response.url ===
         Option.getOrUndefined(HttpClientRequest.toUrl(outgoing))?.href;
-    if (from === "identity-check" && !direct) {
+    if (from !== "request" && !direct) {
       return yield* untrustedAnswer(service);
     }
     const type = contentTypeOf(response.headers["content-type"]);
@@ -1325,6 +1334,20 @@ const workedOnce = (
 ) =>
   response.keyCheck === "accepted" ? keyWorked(service, record) : Effect.void;
 
+/** ID token services can confirm a direct HTTP 401 without using the reply for identity. */
+const confirmationRequest = (
+  service: Service,
+  response: SentAnswer
+): ApiRequest | undefined => {
+  if (service.identity?.from !== "id_token") {
+    return identityRequest(service);
+  }
+  const url = service.identity.confirm_url;
+  return url === undefined || response.refusedInBody === true
+    ? undefined
+    : { method: "GET", path: "/", url };
+};
+
 /**
  * Send a request as an account. Where the service has an identity endpoint, confirm a refusal there.
  * A second such refusal on the renewed token means the sign-in itself is gone.
@@ -1394,7 +1417,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     }
     // A caller's path can echo its input. Only the account's own identity request, with
     // the very same token, can confirm this refusal before a renewal or a sign-in ends.
-    const asked = identityRequest(service);
+    const asked = confirmationRequest(service, response);
     if (asked === undefined) {
       // Some sign-ins (Amazon devices, Identity Center, Maps keys) have no identity endpoint:
       // a declared key-specific refusal speaks, and a plain 401 does, but not a refusal read
@@ -1415,7 +1438,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       undefined,
       undefined,
       undefined,
-      "identity-check"
+      service.identity?.from === "id_token" ? "confirmation" : "identity-check"
     ).pipe(Effect.option);
     const confirmed = Option.isSome(check) && check.value.status === 401;
     return {

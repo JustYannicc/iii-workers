@@ -51,7 +51,7 @@ import {
 } from "./said.ts";
 import type { Said } from "./said.ts";
 import { clearSiteIcon, storeRegistration } from "./site-icon-records.ts";
-import { atSite, placeOf, siteRefusal } from "./sites.ts";
+import { atSite, identityAddress, placeOf, siteRefusal } from "./sites.ts";
 import type { Place } from "./sites.ts";
 import { readReason, StoredReason, writeReason } from "./stored-said.ts";
 
@@ -105,7 +105,7 @@ const RecordFields = {
   // connect gave it, has none.
   named: Schema.optionalKey(Schema.Literal(true)),
   client_id: Schema.optionalKey(Schema.String),
-  // The origin of the suite's identity address, when it has one of its own (identity.url).
+  // The origin of the suite's identity address, when it has one of its own (identity.url or confirm_url).
   identity_origin: Schema.optionalKey(Schema.String),
   // Where the sign-in was made: the issuer and token endpoint its refresh token goes back to.
   signed_in_at: Schema.optionalKey(Schema.String),
@@ -484,11 +484,9 @@ export const movedSince = (
       to: issuerOf(signedIn),
     });
   }
-  // Where it asks who is signed in: the fresh token goes there right after the sign-in.
-  const asks =
-    at.identity?.url === undefined
-      ? undefined
-      : new URL(at.identity.url).origin;
+  // Both an identity check and confirmation of a refusal carry the access token.
+  const address = identityAddress(at);
+  const asks = address === undefined ? undefined : new URL(address).origin;
   if (asks !== undefined && asks !== record.identity_origin) {
     moves.push({
       from: record.identity_origin ?? "nowhere",

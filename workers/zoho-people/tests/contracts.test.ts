@@ -27,6 +27,7 @@ test("Zoho People offers regional sign-in with an operator app", () => {
   assert.deepEqual(auth.scopes, [
     "openid",
     "email",
+    "AaaServer.profile.READ",
     "ZOHOPEOPLE.attendance.ALL",
     "ZOHOPEOPLE.timetracker.ALL",
     "ZOHOPEOPLE.leave.ALL",

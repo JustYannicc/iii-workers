@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { Buffer } from "node:buffer";
 
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
@@ -9,55 +8,20 @@ import { test } from "vitest";
 import { accountsOf, services } from "../src/accounts.ts";
 import { checkAccount } from "../src/check.ts";
 import { callbackPage } from "../src/contracts.ts";
-import type { OAuthService } from "../src/contracts.ts";
 import { operatorClients, TokenFetch } from "../src/oauth.ts";
 import { callbackPageLive } from "../src/routes.ts";
 import { whyNot } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { signsInAlike } from "../src/suite-replaced.ts";
 import { makeWorld, SCOPES } from "./harness.ts";
-
-const issuer = "accounts.example.com";
-const clientId = "example-client";
-const endpoint = "https://accounts.example.com/token";
-const identity = {
-  from: "id_token",
-  id: "sub",
-  issuer: ["accounts.example.org", issuer],
-  name: "email",
-} as const;
-const service: OAuthService = {
-  api: { base_url: "https://api.example.com" },
-  auth: {
-    authorization_endpoint: "https://accounts.example.com/authorize",
-    client: { type: "operator" },
-    issuer: "https://accounts.example.com",
-    scopes: ["openid", "email"],
-    token_endpoint: endpoint,
-    type: "oauth2",
-  },
-  id: "tasks",
+import {
+  clientId,
+  endpoint,
   identity,
-  name: "Tasks",
-};
-
-type Fields = Readonly<Record<string, string | number | readonly string[]>>;
-const encoded = (value: Fields) =>
-  Buffer.from(JSON.stringify(value)).toString("base64url");
-const jwt = (changes: Fields = {}) =>
-  [
-    encoded({ alg: "RS256" }),
-    encoded({
-      aud: clientId,
-      email: "person@example.com",
-      exp: 4_102_444_800,
-      iss: issuer,
-      private: "never-keep-this-claim",
-      sub: "user-42",
-      ...changes,
-    }),
-    "c2ln",
-  ].join(".");
+  issuer,
+  jwt,
+  service,
+} from "./id-token-provider.ts";
 
 // The only HTTP exchange allowed is a POST to the declared HTTPS endpoint.
 const signIn = async (
