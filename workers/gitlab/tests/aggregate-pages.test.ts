@@ -99,6 +99,28 @@ describe.each(["jobs", "diffs"])("reading all %s", (kind) => {
     assert.deepEqual(pages, [1, 7, 8]);
   });
 
+  test("empty link entries do not hide the page GitLab names", async () => {
+    const { pages, result } = await read((page) =>
+      page === 1
+        ? { count: 1, link: `, </items?page=1>; rel=first, , ${next(3)},` }
+        : { count: 1 }
+    );
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success, { count: 2, more: false });
+    assert.deepEqual(pages, [1, 3]);
+  });
+
+  test("only the first relation on each link decides whether to read on", async () => {
+    const { pages, result } = await read((page) =>
+      page === 1
+        ? { count: 1, link: `${next(3)}; rel=prev` }
+        : { count: 1, link: "</items?page=4>; rel=prev; rel=next" }
+    );
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(result.success, { count: 2, more: false });
+    assert.deepEqual(pages, [1, 3]);
+  });
+
   test("a malformed header fails the read even on a full page", async () => {
     const { pages, result } = await read(() => ({
       count: 100,

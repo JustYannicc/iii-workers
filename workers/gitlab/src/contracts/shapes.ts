@@ -91,15 +91,12 @@ export const paging = {
   ),
 };
 
-/**
- * The page after the one answered, as GitLab names it; null on the last page. Optional in the
- * contract so a caller built on it still reads an answer from a worker older than the field;
- * this worker always sends it.
- */
+/** Optional so callers can decode answers from workers older than the field. */
 export const NextPage = Schema.NullOr(Iid).annotate({
   description:
-    "The page to ask for next, or null when this was the last: pass it as page to read on. Always sent; absent only from a worker older than the field.",
+    "Pass this number as page. GitLab's next link takes precedence. Without one, a full page gives the following number and a short or empty page gives null. Older workers may omit this field.",
 });
+
 /** A person, as GitLab names an author, assignee or reviewer. */
 export const User = Schema.Struct({
   id: Schema.Int,

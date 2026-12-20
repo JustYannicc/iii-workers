@@ -83,15 +83,17 @@ export const get = <A>(
     .pipe(service.as(schema));
 
 /**
- * One page of a list as the account, decoded with the item's schema, and the number of the page
- * after it (null on the last), as GitLab's `link` header names it. A next page named but
- * unreadable fails as `UnexpectedAnswer`, so a caller never stops early unknowing.
+ * Follow GitLab's next link, even on a short page. Without a next link, a full
+ * page needs one more request to tell whether the list is complete.
  */
 export const getPage = <A>(
   account: string | undefined,
   where: At,
   item: Schema.Codec<A, unknown>,
-  query: Query & { readonly page?: number | undefined } = {}
+  query: Query & {
+    readonly page?: number | undefined;
+    readonly per_page: number;
+  }
 ) =>
   service.sendWithHeaders({ account, method: "GET", ...where, query }).pipe(
     Effect.flatMap(({ body, headers }) =>
@@ -99,11 +101,15 @@ export const getPage = <A>(
         const items = yield* Effect.succeed(body).pipe(
           service.as(Schema.Array(item))
         );
-        const next_page = nextPageIn(headers.link, query.page ?? 1);
+        const asked = query.page ?? 1;
+        let next_page = nextPageIn(headers.link, asked);
+        if (next_page === null && items.length >= query.per_page) {
+          next_page = asked < Number.MAX_SAFE_INTEGER ? asked + 1 : undefined;
+        }
         if (next_page === undefined) {
           return yield* new UnexpectedAnswer({
             reason:
-              "GitLab returned a malformed link header or a next link without a single later page number",
+              "GitLab returned an invalid link header or the next page cannot be represented as a single later page number",
             service: "GitLab",
           });
         }
@@ -124,18 +130,17 @@ export const everyPage = <A>(
 ) =>
   Effect.gen(function* allPages() {
     const items: A[] = [];
-    const perPage = 100;
     let page = 1;
     for (let read = 0; read < pages; read += 1) {
       const found = yield* getPage(account, where, schema, {
         page,
-        per_page: perPage,
+        per_page: 100,
       });
       items.push(...found.items);
-      if (found.next_page === null && found.items.length < perPage) {
+      if (found.next_page === null) {
         return { items, more: false };
       }
-      page = found.next_page ?? page + 1;
+      page = found.next_page;
     }
     return { items, more: true };
   });

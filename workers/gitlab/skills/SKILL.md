@@ -36,7 +36,7 @@ It needs `connect` running on the same engine, with an OAuth app set up there fo
 - `gitlab::api` refuses, with `NotOffered`, a GraphQL query that selects `value` or a field ending in `token`, `secret`, `password`, `apiKey` or another credential's name, whatever alias it is given: select other fields.
 - A job log or download above 10 MB fails with `NotOffered`, naming connect's setting; `lines` only cuts what was read.
 - A masked CI/CD variable cannot be set and no variable's value can be read: secrets never pass through a function.
-- Pass a numeric `next_page` back as `page`, keeping the same filters and ordering. Null means the last page. If an older worker omits the field, report that the list may be incomplete.
+- Pass a numeric `next_page` back as `page`, keeping the same filters and ordering. Without a next link, a full page gives the following number. Read it even if it may be empty. A short or empty page without a next link gives null. If an older worker omits the field, report that the list may be incomplete.
 - Only `gitlab::mr::view` gives `changes_count` when available. Keep the trailing `+` on a capped count; a missing count is not zero.
 - If a file has `too_large` or `collapsed` set to true, report its `diff` as incomplete, even if it is empty.
 - Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).

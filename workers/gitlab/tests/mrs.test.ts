@@ -253,7 +253,7 @@ test("a list says the page to read next from GitLab's link header, and null on t
   assert.ok(first._tag === "Success");
   assert.equal(first.success.next_page, 3);
   assert.equal(more.sent[0]?.query?.page, "2");
-  // The last page names no rel="next"; an answer without a link header is the last page too.
+  // Both short pages lack a next link.
   const last = gitlab({
     ...ok([mergeRequest]),
     headers: {
