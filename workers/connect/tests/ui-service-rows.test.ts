@@ -55,11 +55,13 @@ test("web placeholders are not identities, and an explicit key alias can resembl
 // Home Assistant names an installation by its location name, the same value as its id
 // (workers/home-assistant/src/service.ts), so that pair is a real name, not a placeholder.
 test("a vendor identity whose id equals its name keeps that name", () => {
-  const places = ["Home", "cabin"].map((place, index) => ({
-    ...Struct.omit(
-      keyAccount("home-assistant", `home-assistant-${index + 1}`),
-      ["identity_unknown", "key_unchecked"]
-    ),
+  // Connect makes a key's label from the vendor's name, so "cabin" is both the label
+  // and the identity; that pair is still the vendor's own name.
+  const places = ["Home", "cabin"].map((place) => ({
+    ...Struct.omit(keyAccount("home-assistant", place.toLowerCase()), [
+      "identity_unknown",
+      "key_unchecked",
+    ]),
     identity: { id: place, name: place },
   }));
   const [suite] = suitesOf(
@@ -268,6 +270,49 @@ test("a fresh vault answer stops overriding the listing after a keeper change", 
   await Effect.runPromise(
     AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
   );
+  assert.equal(
+    registry.get(installations).apps[0]?.status?.state,
+    "needs_attention"
+  );
+});
+
+// A second check that fails leaves the last success as the read's value; that old
+// answer must not keep overriding what the listing now says.
+test("a failed second check drops the fresh override", async ({
+  onTestFinished,
+}) => {
+  const workers = [{ ...vault, status: { state: "needs_attention" as const } }];
+  const reply = answers(workers);
+  let checks = 0;
+  const client = fakeConsole((id, payload) => {
+    if (id === "connect::keeper::status") {
+      checks += 1;
+      if (checks > 1) {
+        throw new Error("the bus dropped it");
+      }
+    }
+    return reply(id, payload);
+  });
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(installations);
+  const check = async () => {
+    registry.set(checkInstalledVault, undefined);
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, checkInstalledVault, {
+        suspendOnWaiting: true,
+      })
+    );
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
+    );
+  };
+  await Effect.runPromise(AtomRegistry.getResult(registry, installed));
+  await check();
+  assert.equal(registry.get(installations).apps[0]?.status?.state, "working");
+  await check();
   assert.equal(
     registry.get(installations).apps[0]?.status?.state,
     "needs_attention"
