@@ -2,7 +2,7 @@
 import "iii-effect/private";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +25,7 @@ import {
   accessClient,
   boundAccessClient,
   isAccessDenied,
+  isAccessForbidden,
   isAccessKeyMissing,
   isAccessOutcomeUnknown,
   isAccessRateLimited,
@@ -334,8 +335,42 @@ try {
   });
   await Effect.runPromise(readOnly.pipe(Effect.provide(pg), privateSql));
   const verifiedSession = await client.verifySession(session);
-  assert.ok(verifiedSession.admin);
-  assert.deepEqual(verifiedSession.entitlements, [grant]);
+  // A device sign-in never grants administrator rights.
+  assert.equal(verifiedSession.admin, false);
+  assert.deepEqual(verifiedSession.entitlements, []);
+  const adminSignIn = async (verifier: string, presented = verifier) => {
+    const begun = await exchange("/access/v1/admin/start", {
+      redirectUri: "http://127.0.0.1:53682/callback",
+      codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
+    });
+    assert.equal(begun.status, 200);
+    const approval = idp.authorize(field(begun.value, "url"), subject);
+    return await exchange("/access/v1/admin/complete", {
+      ...approval,
+      codeVerifier: presented,
+    });
+  };
+  const intercepted = await adminSignIn(secret(), secret());
+  assert.deepEqual(intercepted, {
+    status: 400,
+    value: { error: "access_denied" },
+  });
+  const signedIn = await adminSignIn(secret());
+  assert.equal(signedIn.status, 200);
+  const admin = field(signedIn.value, "session");
+  const verifiedAdmin = await client.verifySession(admin);
+  assert.ok(verifiedAdmin.admin);
+  assert.deepEqual(verifiedAdmin.entitlements, [grant]);
+  const adminIssue = await exchange(
+    "/access/v1/keys/issue",
+    { kind: "short" },
+    admin
+  );
+  assert.equal(adminIssue.status, 401);
+  await assert.rejects(
+    client.listKeys(session, 0, signal()),
+    isAccessForbidden
+  );
   const issue = async (kind: string) => {
     const response = await exchange("/access/v1/keys/issue", { kind }, session);
     assert.deepEqual(Object.keys(response.value).toSorted(), [
@@ -370,15 +405,16 @@ try {
     )
   );
   const list = async (offset: number) =>
-    await client.listKeys(session, offset, signal());
+    await client.listKeys(admin, offset, signal());
   const revoke = async (credential: string) =>
-    await client.revokeKey(session, credential, signal());
+    await client.revokeKey(admin, credential, signal());
   await assert.rejects(client.listKeys(key, 0, signal()), isAccessDenied);
   await assert.rejects(
     client.revokeKey(key, principal.credential, signal()),
     isAccessDenied
   );
   await assert.rejects(revoke(verifiedSession.credential), isAccessKeyMissing);
+  await assert.rejects(revoke(verifiedAdmin.credential), isAccessKeyMissing);
   const referenced = async () => {
     const issued = await exchange(
       "/access/v1/keys/issue",
@@ -415,6 +451,7 @@ try {
   assert.equal(ids.size, 65);
   assert.ok(ids.has(selected.credential) && ids.has(sibling.credential));
   assert.ok(!ids.has(verifiedSession.credential));
+  assert.ok(!ids.has(verifiedAdmin.credential));
   assert.ok(!JSON.stringify(entries).includes(principal.caller));
   assert.deepEqual(await revoke(selected.credential), { revoked: true });
   await assert.rejects(revoke(selected.credential), isAccessKeyMissing);
@@ -440,7 +477,7 @@ try {
   const revokedTools = await request(
     "/internal/keys/revoke",
     { credential: reference.credential },
-    session
+    admin
   );
   assert.equal(revokedTools.status, 200);
   await assert.rejects(client.consumeTools(removed), isAccessDenied);
@@ -509,9 +546,9 @@ try {
       const failure = yield* Effect.flip(
         store(policy, fence).transact((tx) => {
           if (auditOnly) {
-            manage(tx, session);
+            manage(tx, admin);
           } else {
-            manage(tx, session, sibling.credential);
+            manage(tx, admin, sibling.credential);
           }
         })
       );
@@ -548,7 +585,7 @@ try {
   const revoked = await request(
     "/internal/keys/revoke",
     { credential: principal.credential },
-    session
+    admin
   );
   assert.equal(revoked.status, 200);
   await assert.rejects(client.verify(key), isAccessDenied);
@@ -576,6 +613,7 @@ try {
   assert.equal(updated.status, 200);
   await assert.rejects(client.verify(next), isAccessDenied);
   await assert.rejects(client.verifySession(session), isAccessDenied);
+  await assert.rejects(client.verifySession(admin), isAccessDenied);
   assert.ok(Date.now() - began < 60_000);
   const check = Effect.gen(function* inspect() {
     const sql = yield* SqlClient.SqlClient;
@@ -621,6 +659,7 @@ try {
     const statements = readFileSync(statementLog, "utf-8");
     for (const value of [
       session,
+      admin,
       key,
       next,
       selected.bearer,

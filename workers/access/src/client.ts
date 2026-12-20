@@ -184,7 +184,13 @@ const adminReply = async (response: Response, write: boolean) => {
   throw new AccessVerificationError(reason);
 };
 
-const device = new Set(["/access/v1/device/start", "/access/v1/device/poll"]);
+// Sign-in routes carry no session: device sign-in and administrator sign-in.
+const device = new Set([
+  "/access/v1/device/start",
+  "/access/v1/device/poll",
+  "/access/v1/admin/start",
+  "/access/v1/admin/complete",
+]);
 const authenticated = new Set([
   "/access/v1/logout",
   "/access/v1/keys/issue",
@@ -193,6 +199,8 @@ const authenticated = new Set([
 export type AccessPath =
   | "/access/v1/device/start"
   | "/access/v1/device/poll"
+  | "/access/v1/admin/start"
+  | "/access/v1/admin/complete"
   | "/access/v1/logout"
   | "/access/v1/keys/issue"
   | "/access/v1/keys/rotate";
