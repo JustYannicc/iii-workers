@@ -95,11 +95,11 @@ test("only base64 PNG data URLs replace the letters", () => {
 
 test("a mounted mark follows both console theme selectors and returns to light", async () => {
   const draw = tile();
-  const logo = draw({ service: "firecrawl", src: PNG });
+  const logo = draw({ service: "vercel", src: PNG });
   const parent = logo.parentElement;
   assert.ok(parent);
   const fill = () => logo.querySelector("path")?.getAttribute("fill");
-  assert.equal(fill(), "#FA5D19");
+  assert.equal(fill(), "#000000");
   const changeTheme = async (change: () => void) => {
     await act(async () => {
       // Wait for the same attribute change the component observes.
@@ -120,7 +120,7 @@ test("a mounted mark follows both console theme selectors and returns to light",
   await changeTheme(() => {
     parent.classList.remove("dark");
   });
-  assert.equal(fill(), "#FA5D19");
+  assert.equal(fill(), "#000000");
   await changeTheme(() => {
     parent.dataset.theme = "dark";
   });
@@ -128,6 +128,28 @@ test("a mounted mark follows both console theme selectors and returns to light",
   await changeTheme(() => {
     parent.dataset.theme = "light";
   });
-  assert.equal(fill(), "#FA5D19");
-  assert.equal(logo.querySelector("title")?.textContent, "Firecrawl");
+  assert.equal(fill(), "#000000");
+  assert.equal(logo.querySelector("title")?.textContent, "Vercel");
+});
+
+test("dark tiles keep Firecrawl orange and switch the five black marks to white", () => {
+  for (const service of [
+    "firecrawl",
+    "onepassword",
+    "vercel",
+    "patreon",
+    "planetscale",
+    "messages-bridges-twitter",
+  ]) {
+    const draw = tile();
+    const container = draw({ service: "anki" }).parentElement;
+    assert.ok(container);
+    container.classList.add("dark");
+    const logo = draw({ service });
+    assert.equal(
+      logo.querySelector("path")?.getAttribute("fill"),
+      service === "firecrawl" ? "#FA5D19" : "#FFFFFF",
+      service
+    );
+  }
 });

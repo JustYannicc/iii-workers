@@ -165,6 +165,17 @@
       },
       "redistribution": "repository-license"
     },
+    "obsidian": {
+      "title": "Obsidian",
+      "url": "https://obsidian.md/",
+      "license": "MIT",
+      "brandUrl": "https://obsidian.md/brand",
+      "light": {
+        "file": "obsidian.svg",
+        "blob": "f5568a7dcff160ec85105a35c9c4d662f9ebe99a"
+      },
+      "redistribution": "repository-license"
+    },
     "patreon": {
       "title": "Patreon",
       "url": "https://www.patreon.com/",

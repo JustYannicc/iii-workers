@@ -119,6 +119,7 @@ test("a mark that would vanish on a light or dark page is drawn in the text colo
   assert.equal(vanishes("000000"), true);
   assert.equal(vanishes("181717"), true);
   assert.equal(vanishes("FFFFFF"), true);
+  assert.equal(vanishes("FFFFFF", "dark"), false);
   assert.equal(vanishes("E44332"), false);
   assert.equal(vanishes("0052CC"), false);
   assert.match(

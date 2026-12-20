@@ -1,8 +1,7 @@
 import type { Drawing, Ink } from "../src/drawing.ts";
 import pin from "../vendor/svgl-pin.json" with { type: "json" };
 import { pinnedText } from "./blob.ts";
-import { readSvg } from "./svg.ts";
-import type { SourcePath } from "./svg.ts";
+import { gradientId, readSvg } from "./svg.ts";
 
 export const notice = pinnedText("svgl", {
   file: "LICENSE",
@@ -22,7 +21,7 @@ interface Mark {
   readonly dark?: FilePin;
 }
 
-const colours = new Map([
+const namedColours = new Map([
   ["red", "FF0000"],
   ["white", "FFFFFF"],
   ["black", "000000"],
@@ -30,7 +29,7 @@ const colours = new Map([
 ]);
 
 const solid = (fill: string) => {
-  const hex = colours.get(fill) ?? fill.replace(/^#/u, "").toUpperCase();
+  const hex = namedColours.get(fill) ?? fill.replace(/^#/u, "").toUpperCase();
   if (/^[A-F\d]{3}$/u.test(hex)) {
     return hex.replaceAll(/./gu, "$&$&");
   }
@@ -40,108 +39,166 @@ const solid = (fill: string) => {
   return hex;
 };
 
-// The three bands end where they meet the rounded triangle in drive.svg.
-// Cut them there at generation time instead of shipping a mask or a paint server.
-const driveBands = (outline: string): Ink[] => {
-  const [top, right, left] = outline.match(/c[\d. -]+/gu) ?? [];
-  if (top === undefined || right === undefined || left === undefined) {
-    throw new Error("Expected Drive's three rounded corners");
+// Only these decorations from the blob-checked files are replaced by our
+// drawing instructions. The SVG reader accepts no URL except a local paint.
+const sourceOf = (file: FilePin) => {
+  const text = pinnedText("svgl", file);
+  if (file.file === "todoist.svg") {
+    // Two unreferenced groups share the same id in the original.
+    return readSvg(text.replaceAll(' id="layer"', ""));
   }
-  return [
-    { hex: "FEC700", path: `M141.95 59.5L173.942 115${right}H115L96 139.086Z` },
-    { hex: "3186FF", path: `M115 172.001H50.967${left}L31.048 92.422H69.052Z` },
-    {
-      hex: "0EBC5F",
-      path: `M31.048 92.428L63.09 37${top}L141.954 59.5L122.943 92.428Z`,
-    },
-  ];
+  return readSvg(
+    text
+      .replaceAll(/ clip-path="url\(#[ai]\)"/gu, "")
+      .replaceAll(
+        / mask="url\(#(?:gcal-[ac]|gdrive-a|gmeet-e|gsheets-a|gslides-e)\)"/gu,
+        ""
+      )
+      .replaceAll(
+        / filter="url\(#(?:[kq]|gcal-e|gmeet-c|gsheets-b|gslides-c)\)"/gu,
+        ""
+      )
+  );
 };
 
-// Select solid paths in paint order. Gradients use a colour from their stops,
-// shadow layers drop out and the Google G uses its clip outline in its own coordinates.
-const project = (slug: string, paths: SourcePath[], box: string) => {
+interface Projection {
+  readonly inks: Ink[];
+  readonly clip?: Drawing["clip"];
+  readonly box?: string;
+}
+
+// Masks in these marks are opaque silhouettes. Clip the original paints to
+// those paths, including the soft highlights. No original filter is copied.
+const project = (
+  slug: string,
+  { paths, colours }: ReturnType<typeof readSvg>
+): Projection => {
   const at = (index: number, colour?: string): Ink => {
     const item = paths[index];
     if (!item) {
       throw new Error(`Missing path ${index} in ${slug}`);
     }
-    const ink = { path: item.path, hex: solid(colour ?? item.fill) };
-    return item.evenOdd ? { ...ink, evenOdd: true } : ink;
+    const strokeOnly = item.fill === "none" && item.stroke !== undefined;
+    const fill = colour ?? (strokeOnly ? item.stroke : item.fill);
+    const gradient = gradientId(fill);
+    const hex = gradient === undefined ? solid(fill) : colours.get(gradient);
+    if (hex === undefined) {
+      throw new Error(`Unknown gradient in ${slug}`);
+    }
+    return {
+      path: item.path,
+      hex,
+      ...(gradient !== undefined && { gradient }),
+      ...(strokeOnly && { strokeWidth: item.strokeWidth }),
+      ...(item.evenOdd && { evenOdd: true }),
+    };
   };
   switch (slug) {
     case "1password": {
-      return { box, inks: [at(0)] };
-    }
-    case "atlassian": {
-      return { box, inks: [at(0, "0052CC"), at(1)] };
-    }
-    case "gmail": {
-      return { box, inks: [at(0, "0EBC5F"), at(1), at(2, "FC413D")] };
+      return { inks: [at(0)] };
     }
     case "google": {
-      return { box: "94.135 80.038 279.932 277.982", inks: [at(0, "3086FF")] };
+      return {
+        clip: {
+          path: at(0).path,
+          start: 0,
+          count: 9,
+          transform: "matrix(.95792 0 0 .98525 -90.174 -78.856)",
+        },
+        inks: paths.slice(1).map((_, index) => ({
+          ...at(index + 1),
+          blur: index === 6 ? 1.701 : 0.242,
+          ...(index === 8 && { opacity: 0.5 }),
+        })),
+      };
     }
     case "googlecalendar": {
-      return { box, inks: [at(0), at(1), at(6)] };
+      return {
+        clip: { path: at(2).path, start: 2, count: 2 },
+        inks: [
+          at(0),
+          at(1),
+          { ...at(3), transform: "matrix(1 0 0 -1 13 172)" },
+          { ...at(5), blur: 6 },
+          at(6),
+        ],
+      };
     }
     case "googledrive": {
-      return { box, inks: driveBands(at(0).path) };
+      return {
+        clip: { path: at(0).path, start: 0, count: 3 },
+        inks: [at(1), at(2), at(3)],
+      };
     }
     case "googlemeet": {
-      // The white indicator is the source circle (38,135), radius 14.
       return {
-        box,
+        clip: { path: at(2).path, start: 2, count: 1, blur: 14 },
         inks: [
-          at(0, "F6A100"),
-          at(1, "FEC700"),
+          at(0),
+          at(1),
+          at(3),
           { hex: "FFFFFF", path: "M24 135a14 14 0 1 0 28 0a14 14 0 1 0-28 0" },
         ],
       };
     }
     case "googlesheets": {
-      // The front sheet takes its rounded outline from the mask's rect.
+      // Both rounded rectangles in the source become paths.
+      const outline =
+        "M44 32h120a20 20 0 0 1 20 20v88a20 20 0 0 1-20 20H44a20 20 0 0 1-20-20V52a20 20 0 0 1 20-20Z";
       return {
-        box,
+        clip: { path: outline, start: 1, count: 2 },
         inks: [
           at(0),
+          at(1),
           {
-            ...at(1),
-            path: "M44 32h120a20 20 0 0 1 20 20v88a20 20 0 0 1-20 20H44a20 20 0 0 1-20-20V52a20 20 0 0 1 20-20Z",
+            ...at(1, "url(#gsheets-c)"),
+            path: "M25.6 0h92.8a25.6 25.6 0 0 1 25.6 25.6v50.8a25.6 25.6 0 0 1-25.6 25.6H25.6A25.6 25.6 0 0 1 0 76.4V25.6A25.6 25.6 0 0 1 25.6 0Z",
+            transform: "matrix(1 0 0 -1 8 147)",
+            blur: 6,
           },
-          { ...at(2, "FFFFFF"), strokeWidth: 12 },
+          at(2),
         ],
       };
     }
     case "googleslides": {
-      return { box, inks: [at(0, "FFDB0F"), at(1, "FFBE00"), at(5)] };
+      return {
+        clip: { path: at(2).path, start: 2, count: 2, blur: 6 },
+        inks: [at(0), at(1), at(3), at(4), at(5)],
+      };
     }
-    case "grafana": {
-      return { box, inks: [at(0, "F05A28")] };
+    case "obsidian": {
+      return {
+        inks: paths.map((_, index) =>
+          index === 0 ? { ...at(0), opacity: 0.3 } : at(index)
+        ),
+      };
     }
     case "todoist": {
-      // Both paths share the same net translation after their group transforms.
       return {
         box: "25.8 249.8 152 152",
         inks: [at(0, "E44332"), at(1, "FFFFFF")],
       };
     }
-    case "trello": {
-      return { box, inks: [at(0, "0052CC")] };
-    }
     default: {
-      return { box, inks: paths.map((_, index) => at(index)) };
+      return { inks: paths.map((_, index) => at(index)) };
     }
   }
 };
 
 const drawing = (slug: string, file: FilePin): Drawing => {
-  const { paths, viewBox } = readSvg(pinnedText("svgl", file));
-  const { box, inks } = project(slug, paths, viewBox);
+  const source = sourceOf(file);
+  const { box, inks, clip } = project(slug, source);
   const [first, ...layers] = inks;
   if (!first) {
     throw new Error(`No paths for ${slug}`);
   }
-  return { ...first, viewBox: box, layers };
+  return {
+    ...first,
+    viewBox: box ?? source.viewBox,
+    layers,
+    ...(clip && { clip }),
+    ...(source.gradients.length > 0 && { gradients: source.gradients }),
+  };
 };
 
 export const svglIcon = (slug: string, mark: Mark) => {

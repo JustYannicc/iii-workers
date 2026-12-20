@@ -12,33 +12,35 @@ import { ServiceLogo } from "service-logos/react";
 
 `ServiceLogo` needs no stylesheet. It picks the first available option below.
 
-- **A bundled mark** always wins. For a mark with two variants, the component follows the console kit's `.dark` or `[data-theme="dark"]` ancestor, including changes while mounted. It defaults to light. For a single variant, `vanishes` switches to text colour when every fill has less than 1.5:1 contrast against near-black or white. A contrasting detail on a coloured field, such as YouTube's white triangle, keeps its colour.
+- **A bundled mark** always wins. For a mark with two variants, the component follows the console kit's `.dark` or `[data-theme="dark"]` ancestor, including changes while mounted. It defaults to light. On dark tiles, the light variant wins when it still has contrast. [Firecrawl](https://www.firecrawl.dev/brand) stays Heat orange (`#FA5D19`) on both themes. 1Password, Patreon, PlanetScale, [Vercel](https://vercel.com/geist/brands) and [X](https://about.x.com/en/who-we-are/brand-toolkit) switch from black to white. For a single variant, `vanishes` switches to text colour when every fill has less than 1.5:1 contrast against near-black or white. A contrasting detail on a coloured field, such as YouTube's white triangle, keeps its colour.
 - **A supplied PNG** fills the tile when there is no bundled mark. Pass the engine's re-encoded icon as `src`. Only `data:image/png;base64,…` URLs are accepted. A missing, rejected or broken image falls back to the letters.
 - **A monogram** shows the service's initials in a rounded square in the text colour. AWS and SBB keep their acronyms.
 - **Name:** the SVG takes its name from its `<title>`. A PNG's wrapper has the same accessible name and the image has empty alt text. Pass `decorative` when the name is written beside it, so a screen reader says it once. For an id this package does not know, pass `name`, the name the service registered under: the monogram and the title take it instead of the id's words (`<ServiceLogo name="Chat" service="some-worker-chat" />` shows CH).
 - **Size:** 24 when left out. iii's console lint refuses icon sizes under 16. A monogram of one or two letters stays at the console's 11px floor from 24 up; one of three (AWS, SBB) from 32 up.
 
-`logoOf(service, name?)` returns a monogram with `title` and `letters` or an icon with `title`, `hex` and `path`. An icon can also have a `viewBox` (default `0 0 24 24`), additional `layers` in paint order and a `dark` drawing. `serviceOf(service)` returns the longest known ID matching the whole ID or a hyphen-delimited prefix. For example, `google-maps-routes` uses `google-maps`.
+`logoOf(service, name?)` returns a monogram with `title` and `letters` or an icon with `title`, `hex` and `path`. An icon can also have a `viewBox` (default `0 0 24 24`), additional `layers` in paint order, `gradients`, a `clip` and a `dark` drawing. A gradient layer’s `hex` is its first stop. `ServiceLogo` centres the full drawing with `xMidYMid meet`, so a wide mark such as Cloudflare stays wide. `serviceOf(service)` returns the longest known ID matching the whole ID or a hyphen-delimited prefix. For example, `google-maps-routes` uses `google-maps`.
 
 ## Sources and terms
 
 The generator picks the first eligible mark in this order. Pages receive only the selected drawings in `src/icons.ts`. Neither the page nor a server contacts a logo library.
 
-1. [svgl](https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2) supplies 24 marks from 30 files. Its [MIT licence](vendor/svgl/LICENSE) is included in the generated file. Keep the notice when redistributing a bundle. [The catalogue](https://github.com/pheralb/svgl/blob/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2/src/data/svgs.ts) gives product links and sometimes brand guidelines. These entries have no separate licence or redistribution notes. [The pin](vendor/svgl-pin.json) records the repository licence, redistribution decision, product URL and each available `brandUrl` (Firecrawl, Trello, Vercel, WhatsApp, X and YouTube). Missing or refused redistribution approval and non-MIT entries fail generation.
-2. [Simple Icons](https://simpleicons.org) supplies the next 15 marks. The package is CC0-1.0, but individual icons can have other licences. The generator refuses any stated licence other than CC0-1.0. That excludes Anki (AGPL-3.0-only).
+1. [svgl](https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2) supplies 25 marks from 31 files. Its [MIT licence](vendor/svgl/LICENSE) is included in the generated file. Keep the notice when redistributing a bundle. [The catalogue](https://github.com/pheralb/svgl/blob/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2/src/data/svgs.ts) gives product links and sometimes brand guidelines. These entries have no separate licence or redistribution notes. [The pin](vendor/svgl-pin.json) records the repository licence, redistribution decision, product URL and each available `brandUrl` (Firecrawl, Obsidian, Trello, Vercel, WhatsApp, X and YouTube). Missing or refused redistribution approval and non-MIT entries fail generation.
+2. [Simple Icons](https://simpleicons.org) supplies the next 14 marks. The package is CC0-1.0, but individual icons can have other licences. The generator refuses any stated licence other than CC0-1.0. That excludes Anki (AGPL-3.0-only).
 3. [gilbarbara/logos](https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/LICENSE.txt) supplies Exa. [Its CC0-1.0 pin](vendor/logos-pin.json) also includes Firecrawl, which svgl takes precedence over.
 
 The marks belong to their owners. Repository licences grant no trademark rights. Use them to identify the service and follow each brand's guidelines.
 
-Both vendored sets are verified against Git blob IDs before parsing. The svgl reader rejects active elements, external references, event handlers and style URLs. It emits only path geometry and solid colours. Gradients use colours from their stops. Masks, filters and shadows never reach the page. Google uses the G outline, Drive uses three clipped colour bands, and Meet and Sheets convert the circle and rounded rectangle to paths.
+Both vendored sets are verified against Git blob IDs before parsing. The svgl reader rejects active elements, event handlers, duplicate IDs, external URLs and missing or cyclic gradient references. Paints can refer only to gradients in the same file. A single local fill or stroke declaration can be read from a style attribute. No CSS or raw SVG markup reaches React.
+
+Atlassian, Gmail, Google, Google Calendar, Drive, Meet, Sheets, Slides, Grafana, Obsidian and Trello retain their linear or radial gradients. Each rendered mark uses its own IDs for paints, inherited stops, clips and blurs. The generator converts opaque masks to clipping paths and recreates the soft highlights with fixed Gaussian blurs. It converts Meet's circle and Sheets' rounded rectangles to paths.
 
 - svgl has AWS (`aws_light.svg`, `aws_dark.svg`) and LinkedIn (`linkedin.svg`). Both companies asked Simple Icons to remove their marks, so neither is bundled.
-- Google Maps and Obsidian keep Simple Icons. svgl's `googleMaps.svg` contains a script element. Its `obsidian.svg` requires gradients that cannot be flattened under [Obsidian's no-recolouring rule](https://obsidian.md/brand).
+- Google Maps keeps Simple Icons because svgl's `googleMaps.svg` contains a script element. [Obsidian](https://obsidian.md/brand) asks that the logo remain unaltered and that commercial users contact them.
 - The [gilbarbara catalogue](https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos.json) names `lumalabs.ai`, a different product from Luma events. Apple Health and ChatGPT likewise do not borrow their vendors' logos.
 
 ## Connections coverage
 
-These are the service IDs registered by workers, including the sample worker, and every suite or service in `src/services.ts`. The running page shows only connected workers. The second column names the selected svgl files. The third lists the existing source even when svgl wins. Only **Neither** rows can use a supplied site icon, with letters as the final fallback.
+These are the service IDs registered by workers, including the sample worker, and every suite or service in `src/services.ts`. The running page shows only connected workers. The second column lists the bundled svgl files. Firecrawl uses its orange variant in both themes. The third lists the existing source even when svgl wins. Only **Neither** rows can use a supplied site icon, with letters as the final fallback.
 
 | Service or suite ID | svgl file (light / dark) | Already bundled | Neither |
 | --- | --- | --- | --- |
@@ -97,7 +99,7 @@ These are the service IDs registered by workers, including the sample worker, an
 | `migros` | — | — | Yes |
 | `miro` | — | Simple Icons | — |
 | `nebula` | — | Simple Icons | — |
-| `obsidian` | — | Simple Icons | — |
+| `obsidian` | `obsidian.svg` | Simple Icons | — |
 | `onepassword` | `1password-light.svg` / `1password-dark.svg` | Simple Icons | — |
 | `patreon` | `patreon.svg` / `patreon_dark.svg` | Simple Icons | — |
 | `planetscale` | `planetscale.svg` / `planetscale_dark.svg` | Simple Icons | — |
@@ -124,4 +126,4 @@ These are the service IDs registered by workers, including the sample worker, an
 
 ## Adding a service
 
-Add the ID, title and any eligible icon slug to `src/services.ts`. For a vendored mark, verify the catalogue entry and terms at the pinned commit. Keep the original bytes from `static/library/` (svgl) or `logos/` (gilbarbara) with the blob IDs from the same Git tree. Check the solid paths when an upstream file changes, update the table, then run `pnpm --filter service-logos generate` and `pnpm --filter service-logos test`.
+Add the ID, title and any eligible icon slug to `src/services.ts`. For a vendored mark, verify the catalogue entry and terms at the pinned commit. Keep the original bytes from `static/library/` (svgl) or `logos/` (gilbarbara) with the blob IDs from the same Git tree. Compare the rendered mark with the original when an upstream file changes, update the table, then run `pnpm --filter service-logos generate` and `pnpm --filter service-logos test`.

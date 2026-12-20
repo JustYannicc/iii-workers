@@ -6,8 +6,9 @@
 import { useCallback, useState } from "react";
 import type { ReactElement } from "react";
 
-import type { Icon, Ink } from "./drawing.ts";
+import type { Icon } from "./drawing.ts";
 import { charactersOf, logoOf, vanishes } from "./index.ts";
+import { Paint } from "./paint.tsx";
 
 /** A monogram's font size in the 24-unit box, by its number of letters (one, two, three). */
 const MONOGRAM_FONT = [13, 11, 8.5] as const;
@@ -62,18 +63,6 @@ const ImageTile = ({
   );
 };
 
-const layer = (ink: Ink, colour: string) => (
-  <path
-    d={ink.path}
-    fill={ink.strokeWidth === undefined ? colour : "none"}
-    fillRule={ink.evenOdd === true ? "evenodd" : undefined}
-    key={ink.path}
-    stroke={ink.strokeWidth === undefined ? undefined : colour}
-    strokeLinecap={ink.strokeWidth === undefined ? undefined : "round"}
-    strokeWidth={ink.strokeWidth}
-  />
-);
-
 // Match console-blocks' dark variant even when the console theme differs
 // from the OS. Observe only the ancestors of a mark that has two variants.
 const Mark = ({
@@ -106,7 +95,8 @@ const Mark = ({
       observer.disconnect();
     };
   }, []);
-  const drawing = isDark && logo.dark ? logo.dark : logo;
+  const alternate = vanishes(logo.hex, "dark") ? logo.dark : undefined;
+  const drawing = isDark && alternate ? alternate : logo;
   const inks = [drawing, ...(drawing.layers ?? [])];
   // Keep a light detail on a coloured field (YouTube's play triangle).
   // Use text colour if the mark as a whole would disappear.
@@ -115,13 +105,15 @@ const Mark = ({
     <svg
       aria-hidden={decorative || undefined}
       height={size}
-      ref={logo.dark ? watch : undefined}
+      overflow="visible"
+      preserveAspectRatio="xMidYMid meet"
+      ref={alternate ? watch : undefined}
       role={decorative ? undefined : "img"}
       viewBox={drawing.viewBox ?? "0 0 24 24"}
       width={size}
     >
       {decorative ? null : <title>{logo.title}</title>}
-      {inks.map((ink) => layer(ink, tint ? "currentColor" : `#${ink.hex}`))}
+      <Paint drawing={drawing} tint={tint} />
     </svg>
   );
 };
