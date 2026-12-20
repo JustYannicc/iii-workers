@@ -60,7 +60,7 @@ export const WORKING =
 export const READY =
   "Your 1Password vault is ready: the next key you add goes there.";
 export const NOT_IN_USE =
-  "1Password answers, but new keys aren't kept there yet. Keeping them there is turned on on the server, not here.";
+  "1Password answers, but new keys aren't kept there yet. Keeping them there is turned on from the server, not here.";
 export const ON_SERVER = "Keys you add are kept on this server itself.";
 export const ELSEWHERE =
   "Keys you add are kept somewhere this page can't check.";

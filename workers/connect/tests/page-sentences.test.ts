@@ -151,7 +151,7 @@ const DECLARED_ROWS: readonly SuiteRow[] = [
 /** What a declared row says, from each function that words it. */
 const declaredSentences = (suite: SuiteRow): readonly string[] => {
   const sheet = pasteWords(suite);
-  const replacing = pasteWords(suite, true);
+  const replacing = pasteWords(suite, "work");
   return [
     ...declaredLines(suite),
     declaredLook(suite, suite.accounts)?.label ?? "",
@@ -297,6 +297,37 @@ test("no sentence the page says repeats one before it, a pasted key's refusal wi
       `${from}: ${words}`
     );
   }
+});
+
+/** A word said twice in a row, such as "in in". */
+const DOUBLED = /\b(?<word>\w+) \k<word>\b/iu;
+
+/** A sentence that asks the person to try again, in any of the page's ways of saying it. */
+const ASKS_AGAIN = /\bagain\b|\bonce more\b/iu;
+
+test("a pasted key's refusal asks to try again once, whatever connect said", async () => {
+  const ids = await phraseIds();
+  const twice = ids
+    // A phrase said only inside another (a key check's answer) has no words of its own here.
+    .filter((id) => id.startsWith("keys.") && pageWords(id) !== GENERIC)
+    .flatMap((id) => {
+      const words = withPasteAgain(withNext(pageWords(id), TRY_KEY_AGAIN));
+      return sentencesOf(words).filter((each) => ASKS_AGAIN.test(each)).length >
+        1
+        ? [`${id}: ${words}`]
+        : [];
+    });
+  assert.deepEqual(twice, []);
+});
+
+test("no text in the page's sources says a word twice in a row", () => {
+  const doubled = pageSourceTexts().flatMap(({ at, text }) =>
+    // A class list repeats its prefixes; it is code, not words.
+    text.includes(" ") && !text.includes("-") && DOUBLED.test(text)
+      ? [`${at}: ${text}`]
+      : []
+  );
+  assert.deepEqual(doubled, []);
 });
 
 test("no text in the page's sources names a worker or how the server keeps things", () => {

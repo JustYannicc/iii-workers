@@ -18,6 +18,7 @@ import {
 } from "effect";
 
 import {
+  keyNeverWorked,
   linkOf,
   needsSignIn,
   signedInAt,
@@ -464,8 +465,15 @@ const credentialsOnly: Layer.Layer<
         rejected !== undefined &&
         service.auth.type !== "client_credentials"
       ) {
+        // A token comes back refused only after a 401. A key nobody could check that is refused
+        // the first time it is used never worked: said as that, with what to do.
         return yield* fail(
-          say("credentials.key-refused", { service: serviceName })
+          say(
+            keyNeverWorked(record)
+              ? "credentials.key-refused-first-use"
+              : "credentials.key-refused",
+            { service: serviceName }
+          )
         );
       }
       // What the credential is made from, read where grantOf reads it (credential-parts.ts).

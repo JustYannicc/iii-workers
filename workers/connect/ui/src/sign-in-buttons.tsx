@@ -92,7 +92,7 @@ export const HereProblem = ({
 /** Where the person finishes a sign-in the row waits for. */
 const waitingWords = (here: boolean, onContinue: (() => void) | undefined) => {
   if (onContinue !== undefined) {
-    return "Sign in in the Browser panel, then press Continue.";
+    return "Sign in through the Browser panel, then press Continue.";
   }
   return here
     ? "Finish in the Browser panel. This page updates when you are done."

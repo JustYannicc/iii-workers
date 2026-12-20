@@ -200,7 +200,7 @@ test("keys kept on the server name where they are, and 1Password set up but unus
   const unused = keeperRow({ ...SERVER, state: "not_in_use" });
   assert.equal(
     unused.line,
-    "1Password answers, but new keys aren't kept there yet. Keeping them there is turned on on the server, not here."
+    "1Password answers, but new keys aren't kept there yet. Keeping them there is turned on from the server, not here."
   );
   assert.equal(unused.line, NOT_IN_USE);
   assert.deepEqual(unused.tag, { text: "Not in use", tone: "neutral" });

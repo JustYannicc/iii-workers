@@ -10,6 +10,7 @@ import {
 } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
+import { keyWorked } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
@@ -1237,6 +1238,17 @@ export const send = Effect.fn("connect.send")(function* send(
 });
 
 /**
+ * A request that went through with the account's credential: for a key nobody could check, the
+ * first sign it works, recorded once (keyWorked).
+ */
+const workedOnce = (record: AccountRecord, response: ApiResponse) =>
+  response.credentialed === true &&
+  response.status >= 200 &&
+  response.status < 300
+    ? keyWorked(record)
+    : Effect.void;
+
+/**
  * Send a request as an account. Where the service has an identity endpoint, confirm a refusal there.
  * A second such refusal on the renewed token means the sign-in itself is gone.
  */
@@ -1323,11 +1335,13 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   });
   const first = yield* attempt(token);
   if (!first.refused) {
+    yield* workedOnce(record, first.response);
     return yield* answered(first.response);
   }
   const renewed = yield* credentials.token(service, record, token);
   const second = yield* attempt(renewed);
   if (!second.refused) {
+    yield* workedOnce(record, second.response);
     return yield* answered(second.response);
   }
   const reason = say("api.renewed-refused", { service: nameOf(service) });

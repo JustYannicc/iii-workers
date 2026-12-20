@@ -146,7 +146,7 @@ export const KeySheet = ({
   problem,
   onLink,
   pending,
-  replacing = false,
+  replacing,
 }: {
   suite: SuiteRow;
   open: boolean;
@@ -155,8 +155,8 @@ export const KeySheet = ({
   onLink: (key: KeyInput) => Promise<void>;
   /** Whether the page has a send of this key in flight already. */
   pending: boolean;
-  /** Whether it replaces an account's key. */
-  replacing?: boolean;
+  /** The title of the account whose key it replaces, as its row shows it; none for any other. */
+  replacing?: string | undefined;
 }) => {
   const pane = useContext(PaneContext);
   return (
@@ -175,7 +175,7 @@ export const KeySheet = ({
         }
         onLink={onLink}
         pending={pending}
-        replacing={replacing}
+        replacing={replacing !== undefined}
         suite={suite}
       />
     </FormFrame>

@@ -5,6 +5,7 @@
 // its tests need no browser.
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 
+import { knownWho } from "./suites.ts";
 import type { AccountRow, Action, SuiteRow } from "./suites.ts";
 
 /** A row's status, with the words shown in place of the status's own (look.ts's Look). */
@@ -95,8 +96,9 @@ export const declaredLook = (
   }
   // What the key can see, when there is one account to say it of.
   const [only] = working;
-  return working.length === 1 && only !== undefined && only.who !== ""
-    ? { label: `Kept · can see ${only.who}`, status: "disconnected" }
+  const who = only === undefined ? undefined : knownWho(only);
+  return working.length === 1 && who !== undefined
+    ? { label: `Kept · can see ${who}`, status: "disconnected" }
     : { label: "Kept", status: "disconnected" };
 };
 
@@ -250,12 +252,16 @@ export interface SheetWords {
 }
 
 /**
- * The words on a key sheet: replacing an account's key, a key given once is given, any other
+ * The words on a key sheet: replacing an account's key (`replacing` is that account's title, as its
+ * row shows it, so two accounts' sheets never read alike), a key given once is given, any other
  * connected.
  */
-export const pasteWords = (suite: SuiteRow, replacing = false): SheetWords => {
-  if (replacing) {
-    return { button: "Replace key", title: `Replace the ${suite.name} key` };
+export const pasteWords = (suite: SuiteRow, replacing?: string): SheetWords => {
+  if (replacing !== undefined) {
+    return {
+      button: "Replace key",
+      title: `Replace the ${suite.name} key for ${replacing}`,
+    };
   }
   return suite.declared?.kind === "one_time"
     ? {

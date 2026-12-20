@@ -69,8 +69,18 @@ export interface AccountRow {
     readonly label: string;
     readonly value: string;
   }[];
-  /** Who it is at the service: an email, a user name. */
+  /** Who it is at the service: an email, a user name. Not shown while `whoUnknown`. */
   readonly who: string;
+  /**
+   * The service says nobody's name for its key (connect's identity_unknown): `who` is connect's own
+   * placeholder, so the row shows the account's name alone.
+   */
+  readonly whoUnknown?: boolean;
+  /**
+   * A key saved without a check, since its service cannot check one without using it, that no
+   * request has used yet (connect's key_unchecked): not known to work.
+   */
+  readonly unchecked?: boolean;
   readonly isDefault: boolean;
   readonly needsPerson: boolean;
   /** Why it needs a person, or why the last check did not go through. */
@@ -92,6 +102,10 @@ export interface AccountRow {
    */
   readonly signInAgain?: true;
 }
+
+/** Who an account is at the service, when the service said: never connect's placeholder. */
+export const knownWho = (row: AccountRow): string | undefined =>
+  row.whoUnknown === true || row.who === "" ? undefined : row.who;
 
 /** One secret of the person's a service's requests may carry, for one account. */
 export interface InputRow {
@@ -322,6 +336,8 @@ const accountRow = (
         service: member.id,
       })),
     who: account.identity.name,
+    unchecked: account.key_unchecked === true,
+    whoUnknown: account.identity_unknown === true,
     details: Object.entries(account.fields ?? {}).map(([name, value]) => ({
       label:
         members

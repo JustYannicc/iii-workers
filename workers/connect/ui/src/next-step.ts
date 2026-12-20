@@ -58,7 +58,7 @@ const firstStep = (suite: SuiteRow): string => {
   }
   return suite.takes === "key"
     ? "No key linked yet. Give the key to connect it."
-    : "No account connected yet. Connect one so iii can act as it.";
+    : "No account connected yet. Connect one so iii can use it.";
 };
 
 /**

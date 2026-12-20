@@ -1,0 +1,126 @@
+// @vitest-environment happy-dom
+// Replace key on a key service's account rows, drawn with the kit in a DOM as the page draws it:
+// each account's button and sheet name that account by its title, so two accounts' sheets never
+// read alike and the person sees whose key they overwrite before they paste.
+import assert from "node:assert/strict";
+
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { test } from "vitest";
+
+import type { Give } from "../../ui/src/actions.ts";
+import { KeyAdderView } from "../../ui/src/key-sheet.tsx";
+import { accountTitle } from "../../ui/src/look.ts";
+import { suitesOf } from "../../ui/src/suites.ts";
+import type { Account, AccountRow, ServiceEntry } from "../../ui/src/suites.ts";
+
+declare global {
+  // React's switch for act() outside a test library.
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const BASE = "https://engine.example.com:3111";
+
+const EXA: ServiceEntry = {
+  accounts: [],
+  id: "exa",
+  name: "Exa",
+  sign_in_url: `${BASE}/connect#exa`,
+  suite: "exa",
+  suite_name: "Exa",
+  takes: "key",
+};
+
+/** An Exa account as connect::accounts::list answers it, under the name the person gave it. */
+const exaAccount = (account: string): Account => ({
+  account,
+  connected_at: "2026-12-20T09:00:00Z",
+  default: account === "home",
+  identity: { id: "key:0123456789abcdef", name: account },
+  identity_unknown: true,
+  labels: [],
+  named: true,
+  scopes: [],
+  service: "exa",
+  services: ["exa"],
+  sign_in_url: `${BASE}/connect/start?service=exa&account=${account}`,
+  status: "connected",
+});
+
+const give: Give = {
+  // No consent is asked: an account's own key replaced here names no copy.
+  consent: async () => await Promise.resolve<string | undefined>("unused"),
+  field: undefined,
+  forgetInput: () => {
+    // Not used here.
+  },
+  giveInput: async () => {
+    await Promise.resolve();
+  },
+  linkKey: async () => {
+    await Promise.resolve();
+  },
+  pending: () => false,
+  saveApp: async () => {
+    await Promise.resolve();
+  },
+};
+
+const dialog = () => document.querySelector("[role=dialog]");
+
+/** One account's Replace key as its row draws it: opened, its button's name and sheet's title read. */
+const openReplace = (
+  suite: ReturnType<typeof suitesOf>[number],
+  row: AccountRow
+) => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(
+      createElement(KeyAdderView, {
+        account: row.account,
+        ask: async () => await Promise.resolve(true),
+        give,
+        label: "replace",
+        problem: null,
+        suite,
+        title: accountTitle(row).title,
+      })
+    );
+  });
+  const open = container.querySelector("button");
+  assert.ok(open, "the row offers Replace key");
+  assert.equal(open.textContent?.trim(), "Replace key");
+  act(() => {
+    open.click();
+  });
+  const sheet = dialog();
+  assert.ok(sheet, "the sheet opened");
+  const said = {
+    label: open.getAttribute("aria-label"),
+    sheet: sheet.textContent ?? "",
+  };
+  // Gone before the next account's is drawn, so the sheet read next is that one's.
+  act(() => {
+    root.unmount();
+  });
+  container.remove();
+  assert.equal(dialog(), null, "the sheet is gone");
+  return said;
+};
+
+test("Replace key on each of two accounts names the account whose key it replaces", () => {
+  const [suite] = suitesOf([EXA], [exaAccount("home"), exaAccount("work")]);
+  assert.ok(suite, "Exa is a row");
+  const [home, work] = suite.accounts;
+  assert.ok(home && work, "both accounts are rows");
+  const homeSaid = openReplace(suite, home);
+  assert.match(homeSaid.sheet, /Replace the Exa key for home/u);
+  assert.equal(homeSaid.label, "Replace the key of home at Exa");
+  const workSaid = openReplace(suite, work);
+  assert.match(workSaid.sheet, /Replace the Exa key for work/u);
+  assert.doesNotMatch(workSaid.sheet, /for home/u);
+  assert.equal(workSaid.label, "Replace the key of work at Exa");
+});
