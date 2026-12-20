@@ -1,6 +1,6 @@
 // The tables in the root README.md, generated from what the workers and packages say about
 // themselves: each worker's iii.worker.yaml (name, description, tags) and package.json (what it
-// depends on, whether it opts into the registry), each package's own README. Written by hand they
+// depends on, whether it records a real-use proof), each package's own README. Written by hand they
 // went stale within a day. CI on main reruns it after every merge and commits what changed, so
 // nobody has to remember; `--check` says whether the README is current without writing it.
 //   pnpm readme            write the tables
@@ -57,8 +57,8 @@ interface Row {
   readonly about: string;
   readonly tags: readonly string[];
   readonly uses: readonly string[];
-  /** A recorded proof in package.json (scripts/publish-proof.ts): what the publish job reads too. */
-  readonly published: boolean;
+  /** A valid real-use proof in package.json (scripts/publish-proof.ts). */
+  readonly proofRecorded: boolean;
 }
 
 const workerRow = (folder: string): Row => {
@@ -69,7 +69,7 @@ const workerRow = (folder: string): Row => {
     about: text(manifest.description, ""),
     link: `workers/${folder}`,
     name: text(manifest.name, folder),
-    published: recordsProof(packageJson, text(manifest.name, folder)),
+    proofRecorded: recordsProof(packageJson, text(manifest.name, folder)),
     tags: Array.isArray(manifest.tags) ? manifest.tags.map(String) : [],
     uses: Object.keys(record(pkg.dependencies)),
   };
@@ -91,21 +91,24 @@ const packageRow = (folder: string): Row => {
       .trim(),
     link: `packages/${folder}`,
     name: text(pkg.name, folder),
-    published: false,
+    proofRecorded: false,
     tags: [],
     uses: [],
   };
 };
 
-const table = (rows: readonly Row[], registry: boolean): string => {
-  const head = registry
-    ? "| Worker | What it does | On the registry |\n| --- | --- | --- |"
+export const table = (
+  rows: readonly Row[],
+  showProofColumn: boolean
+): string => {
+  const head = showProofColumn
+    ? "| Worker | What it does | Proof recorded |\n| --- | --- | --- |"
     : "| Worker | What it does |\n| --- | --- |";
   const lines = rows.map((row) => {
     const cells = [
       `[${row.name}](${row.link})`,
       row.about.replaceAll("|", "\\|"),
-      ...(registry ? [row.published ? "yes" : ""] : []),
+      ...(showProofColumn ? [row.proofRecorded ? "yes" : ""] : []),
     ];
     return `| ${cells.join(" | ")} |`;
   });
@@ -125,7 +128,7 @@ export const generated = (): string => {
     connect !== undefined && row.uses.includes(connect);
   const vendorOf = (row: Row) =>
     row.tags.map((tag) => VENDORS[tag]).find((vendor) => vendor !== undefined);
-  const registry = workers.some((row) => row.published);
+  const showProofColumn = workers.some((row) => row.proofRecorded);
 
   const ours = workers.filter((row) => !isService(row) && !isTemplate(row));
   const services = workers.filter((row) => isService(row) && !isTemplate(row));
@@ -136,13 +139,15 @@ export const generated = (): string => {
   const others = services.filter((row) => vendorOf(row) === undefined);
   const sections = [
     "### Workers of our own\n\nLayers and tools beside iii's own workers.",
-    table(ours, registry),
+    table(ours, showProofColumn),
     "### Services\n\nOne outside product each, reached as the accounts a person connected through `connect`.",
     ...byVendor.flatMap(([vendor, rows]) => [
       `#### ${vendor}`,
-      table(rows, registry),
+      table(rows, showProofColumn),
     ]),
-    ...(others.length === 0 ? [] : ["#### Others", table(others, registry)]),
+    ...(others.length === 0
+      ? []
+      : ["#### Others", table(others, showProofColumn)]),
     "### Templates\n\n`pnpm new-worker` and `pnpm new-service` copy these; they are never published.",
     table(workers.filter(isTemplate), false),
     "### Packages\n\nShared code the workers are built on; each is bundled into the workers that use it.",
