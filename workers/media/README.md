@@ -86,6 +86,38 @@ Downloads are deleted `keepFileHours` after they were made (24 by default), by a
 
 Video is fetched as MP4 where the site offers it, so most of it is merged without being encoded again; `max_height` picks the largest picture up to that height. Audio is taken as the site serves it, M4A where it can. Formats the site says are larger than `maxDownloadMb` are passed over for smaller ones; a stream whose size the site does not say is measured once it is down and refused if larger. Only a whole file is handed out: if a part was too large, the job fails with `too_large`, never with the other part alone.
 
+## Offline clips and timed text
+
+The Node entry `media/clip` works in memory, without an engine, storage calls or transcription. A client with a recording or a playback buffer can keep a playable clip independently of the download cache.
+
+```ts
+import { Effect } from "effect";
+import { cutClip, playClip, restoreClip } from "media/clip";
+
+// The buffer begins 12 seconds into the recording. expectedSha256 names the whole buffer.
+const source = { source_id: item.id, sha256: expectedSha256, origin_ms: 12000 };
+const clip = Effect.runSync(
+  cutClip(buffer, {
+    source,
+    context: { start_ms: 12100, end_ms: 12900 },
+    selection: { start_ms: 12250, end_ms: 12750 },
+  })
+);
+const restored = Effect.runSync(
+  restoreClip(clip.id, JSON.stringify(clip.manifest), clip.audio)
+);
+const selected = Effect.runSync(playClip(restored));
+```
+
+- Use a stable item id and the lowercase SHA-256 of the exact input bytes. A feed GUID or enclosure URL alone cannot identify an edit. Use `origin_ms: 0` for a whole recording. A buffer needs its own digest and a known start on the recording clock.
+- All ranges include the start and exclude the end, in integer milliseconds at normal playback speed. Cutting accepts mono or stereo 16-bit PCM WAV at 8–192 kHz. Each boundary selects the first frame at or after it. `clip.audio` contains the full saved context as WAV without the source metadata. `selected.audio` contains just the selection. Keep the context private when sharing a selection.
+- Persist the WAV and manifest together outside the download cache. Retain the expected `id` separately to check both on restore. A manifest alone fails with `missing_audio`. The id checks consistency with a previously kept result. Whoever supplies the source id, origin and track is responsible for establishing their provenance.
+- `editClip(clip, range)` returns a new selection within the context, leaving the old clip intact. To edit by text, pass `{ first_cue, last_cue }` instead. These are inclusive, zero-based indexes into the kept track, also returned with the playback cues. Widening past the saved context requires the original bytes.
+
+Supply a matched `track` when cutting or use `attachTimedText(clip, track)` later. For any recording format, `timedTextFor(bytes, source, range, track)` checks the byte digest and projects text onto the requested interval without decoding the media or checking its duration. A track has the same `source`, a `kind` of `captions`, `automatic_captions` or `speech`, `precision` of `word` or `segment`, and ordered, non-overlapping `cues` of `{ range, text }`. Use `segmentTrack(source, kind, segments)` for media segments in seconds relative to the input. Only use captions already matched to those bytes. A URL match cannot establish that.
+
+Cue times use the recording clock unless the track includes `corrections`, an ordered list of `{ track, recording }` range pairs. Each pair scales one continuous interval to correct drift. Gaps in the track clock remove cut material. A cue crossing a cut is ambiguous and fails with `invalid_timing`. The manifest retains the original and corrected times of overlapping cues. Playback times start at zero, and a clipped cue retains its whole text with `partial: true`. Missing text returns `voice_required`. No audio leaves the process.
+
 ## Words
 
 `media::transcript` takes a written caption track first: the language asked for, then the language spoken, then English. Without one, it takes the site's automatic captions in the language spoken. Without those, the audio is put into words by OpenAI's Whisper models through whisper.cpp, on this host: the better `small` model up to `fineModelMinutes`, the faster `base` beyond. The model is told the `language` asked for when it knows it, and finds the language out by itself otherwise. Silero's voice detector keeps music and silence out. `source` says where the words came from, and `warnings` says what limits trust in them, in this worker's own words, as `notes` do: a caption track is named there only by a language code, and what yt-dlp or a site said is left out, also for a transcript kept from before (`steps` keeps each step's own note, for whoever looks into a job). `media::captions` is the same without the speech model.
