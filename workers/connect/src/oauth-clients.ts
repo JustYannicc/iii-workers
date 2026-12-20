@@ -24,6 +24,8 @@ export const OperatorClient = Schema.Struct({
    * account at another site, does not get them.
    */
   signs_in_at: Schema.optionalKey(Schema.String),
+  /** First use can bind an app, but cannot establish where an older grant was issued. */
+  legacy_address_unknown: Schema.optionalKey(Schema.Literal(true)),
 });
 export const operatorClients = collection(
   "connect.operator-clients",
@@ -39,6 +41,8 @@ export const OAuthClient = Schema.Struct({
   client_secret: Schema.optionalKey(Schema.String),
   registered_redirect_uri: Schema.optionalKey(Schema.String),
   signs_in_at: Schema.optionalKey(Schema.String),
+  /** First use can bind an app, but cannot establish where an older grant was issued. */
+  legacy_address_unknown: Schema.optionalKey(Schema.Literal(true)),
   /** Absent on the client read from before names, until it is first changed. */
   created_at: Schema.optionalKey(Schema.String),
   updated_at: Schema.optionalKey(Schema.String),
@@ -67,9 +71,16 @@ export const LEGACY_NAME = "Default";
 
 const NO_CLIENTS: Clients = { clients: [] };
 
-const fromLegacy = (app: typeof OperatorClient.Type): Clients => ({
-  clients: [{ ...app, client_ref: LEGACY_REF, name: LEGACY_NAME }],
-});
+const fromLegacy = (app: typeof OperatorClient.Type): Clients => {
+  const client = { ...app, client_ref: LEGACY_REF, name: LEGACY_NAME };
+  return {
+    clients: [
+      app.signs_in_at === undefined
+        ? { ...client, legacy_address_unknown: true }
+        : client,
+    ],
+  };
+};
 
 /** A suite's clients: its record, or the client from before names, or none. Writes nothing. */
 export const clientsOf = Effect.fnUntraced(function* clientsOf(suite: string) {
@@ -301,7 +312,11 @@ export const bindPlace = Effect.fnUntraced(function* bindPlace(
   if (ref === LEGACY_REF && (yield* stillLegacy(suite))) {
     yield* operatorClients.modify(suite, (current) =>
       current.signs_in_at === undefined
-        ? Option.some({ ...current, signs_in_at: at })
+        ? Option.some({
+            ...current,
+            signs_in_at: at,
+            legacy_address_unknown: true,
+          })
         : Option.none()
     );
     return;
@@ -314,7 +329,9 @@ export const bindPlace = Effect.fnUntraced(function* bindPlace(
           ok: {
             ...view,
             clients: view.clients.map((each) =>
-              each.client_ref === ref ? { ...each, signs_in_at: at } : each
+              each.client_ref === ref
+                ? { ...each, signs_in_at: at, legacy_address_unknown: true }
+                : each
             ),
           },
         };

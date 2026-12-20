@@ -352,6 +352,7 @@ const sameOAuthGrant = Effect.fnUntraced(function* sameOAuthGrant(
   const saved = byRef(yield* clientsOf(record.service), ref);
   return (
     saved?.signs_in_at === binding.address &&
+    saved.legacy_address_unknown !== true &&
     saved.client_id === grant.client_id
   );
 });

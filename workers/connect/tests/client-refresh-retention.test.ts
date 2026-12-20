@@ -6,7 +6,7 @@ import { onTestFinished, test } from "vitest";
 import { services } from "../src/accounts.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { decodeGrant } from "../src/grant.ts";
-import { setClientLive } from "../src/oauth-client-functions.ts";
+import { addClientLive, setClientLive } from "../src/oauth-client-functions.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
@@ -134,5 +134,57 @@ test.each([
       exit.value,
       change === "unchanged" || (legacy && !addressChanged)
     );
+  }
+);
+
+test.each(["first use", "set", "migrate"])(
+  "an address learned on %s cannot establish where an older grant came from",
+  async (mode) => {
+    const world = makeWorld();
+    const { run, close } = open(world);
+    onTestFinished(close);
+    onTestFinished(() => {
+      provider.omitRefreshOnConsent = false;
+    });
+    const exit = await run(
+      Effect.gen(function* unknownAddress() {
+        const { id } = original;
+        const app = { client_id: "shared" };
+        yield* services.set(id, original);
+        yield* operatorClients.set(id, { ...app, signs_in_at: issuer });
+        const signIns = yield* SignIns;
+        const begin = yield* signIns.begin(original, "main");
+        yield* signIns.finish(provider.consent(begin));
+        world.changeAccount(
+          id,
+          "main",
+          ({ client_ref: _ref, signed_in_at: _at, ...record }) => record
+        );
+        yield* operatorClients.set(id, app);
+        yield* services.set(id, moved);
+        if (mode === "set") {
+          yield* setClientLive.handler({ ...app, service: id });
+        }
+        if (mode === "migrate") {
+          yield* addClientLive.handler({
+            suite: id,
+            client_id: "another",
+            name: "Other",
+          });
+        }
+        // Even an earlier abandoned attempt can leave a newly learned address on the app.
+        yield* signIns.begin(moved, "main");
+        provider.omitRefreshOnConsent = true;
+        const url = yield* signIns.begin(moved, "main");
+        yield* signIns.finish(provider.consent(url));
+        const stored = world.secrets.get(tokenName(id, "main"));
+        assert.ok(stored !== undefined);
+        const grant = decodeGrant(stored);
+        assert.ok(Option.isSome(grant));
+        return grant.value.refresh_token !== undefined;
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    assert.equal(exit.value, false);
   }
 );
