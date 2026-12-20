@@ -57,7 +57,7 @@ const Person = Schema.Struct({ email: Schema.String, id: Schema.String });
 const startGoogle = async () => {
   const tokenRequests: { client: string; grant: string }[] = [];
   const server = createServer((request, response) => {
-    const handle = async () => {
+    const respond = async () => {
       const url = new URL(request.url ?? "/", providerOrigin);
       if (url.pathname === "/token") {
         const body = await read(request);
@@ -98,6 +98,17 @@ const startGoogle = async () => {
         return;
       }
       response.writeHead(404).end();
+    };
+    // A request the stand-in cannot pass on fails at once, with why, not at the time limit.
+    const handle = async () => {
+      try {
+        await respond();
+      } catch (error) {
+        if (!response.headersSent) {
+          response.writeHead(500, { "content-type": "text/plain" });
+        }
+        response.end(String(error));
+      }
     };
     void handle();
   });
@@ -162,14 +173,15 @@ interface Authorized {
 
 const authorized: Authorized[] = [];
 
-const signIn = (
+/** One sign-in through the start and callback routes, consented by person `consenting`. */
+const attempt = (
   account: string,
-  index: number,
   service: string,
+  consenting: number,
   again = false
 ) =>
   Effect.gen(function* consent() {
-    provider.person = person(index);
+    provider.person = person(consenting);
     const { url } = yield* signInLive.handler({ account, again, service });
     const started = yield* startPageLive.handler({
       ...POSTED,
@@ -185,10 +197,20 @@ const signIn = (
       client: asked.searchParams.get("client_id"),
       prompt: asked.searchParams.get("prompt"),
     });
-    const back = yield* callbackPageLive.handler({
+    return yield* callbackPageLive.handler({
       headers: {},
       query_params: provider.consent(location),
     });
+  });
+
+const signIn = (
+  account: string,
+  index: number,
+  service: string,
+  again = false
+) =>
+  Effect.gen(function* signedIn() {
+    const back = yield* attempt(account, service, index, again);
     assert.equal(back.status_code, 200, account);
     const token = provider.accessToken;
     assert.ok(token !== undefined);
@@ -206,6 +228,13 @@ const readAs = (index: number, account: string, service: string) =>
     });
     assert.equal(reply.status, 200, `${account} through ${service}`);
     assert.deepEqual(reply.body, person(index));
+  });
+
+/** The token an account's request went out with, read from the provider's side. */
+const tokenOf = (index: number, account: string, service: string) =>
+  Effect.gen(function* sentWith() {
+    yield* readAs(index, account, service);
+    return provider.headers.at(-1)?.authorization;
   });
 
 const checkAll = (expected: ReadonlyMap<string, number>) =>
@@ -278,11 +307,38 @@ test("a hundred Google identities share one Google app, each its own account, an
       yield* signIn("person-101", 101, drive.id);
       expected.set("person-101", 101);
       yield* checkAll(expected);
+
+      // Picking another Google account when reconnecting is refused, and nobody's sign-in moves.
+      const held37 = yield* tokenOf(37, "person-37", mail.id);
+      const held38 = yield* tokenOf(38, "person-38", mail.id);
+      const wrong = yield* attempt("person-37", mail.id, 38, true);
+      assert.equal(wrong.status_code, 400);
+      assert.match(
+        wrong.body,
+        /signed in to another account of Google than this one/u
+      );
+      assert.equal(yield* tokenOf(37, "person-37", mail.id), held37);
+      assert.equal(yield* tokenOf(37, "person-37", drive.id), held37);
+      assert.equal(yield* tokenOf(38, "person-38", mail.id), held38);
+
+      // The same Google account under a second name is refused: one account per person.
+      const twice = yield* attempt("person-12-again", mail.id, 12);
+      assert.equal(twice.status_code, 400);
+      assert.match(twice.body, /already connected under another name/u);
+      yield* readAs(12, "person-12", mail.id);
+      yield* readAs(12, "person-12", drive.id);
+      const listed = yield* listAccountsLive.handler({ service: "google" });
+      assert.equal(listed.accounts.length, expected.size);
+      assert.equal(
+        new Set(listed.accounts.map((entry) => entry.identity.id)).size,
+        listed.accounts.length,
+        "no identity twice"
+      );
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
 
-  assert.equal(authorized.length, 203);
+  assert.equal(authorized.length, 205);
   for (const each of authorized) {
     assert.deepEqual(each, {
       access: "offline",
@@ -298,7 +354,7 @@ test("a hundred Google identities share one Google app, each its own account, an
   );
   assert.equal(
     tokenRequests.filter((each) => each.grant === "authorization_code").length,
-    203
+    205
   );
   assert.ok(
     tokenRequests.some((each) => each.grant === "refresh_token"),
