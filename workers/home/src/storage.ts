@@ -54,6 +54,8 @@ const PictureKey = Schema.String.check(
 );
 const PictureRecord = Schema.Struct({
   bucket: Schema.String,
+  // The entity pictured; a record from before it was kept has none.
+  entity: Schema.optionalKey(Schema.String),
   key: PictureKey,
   putAt: Schema.Int,
 });
@@ -80,6 +82,7 @@ const readPictureRecord = (key: string) =>
 /** Keep the location and the time this worker handed it to the backend in its own state scope. */
 export const recordPicture = (object: {
   readonly bucket: string;
+  readonly entity: string;
   readonly key: string;
   readonly putAt: number;
 }) =>
@@ -88,6 +91,7 @@ export const recordPicture = (object: {
     scope: PICTURE_SCOPE,
     value: {
       bucket: object.bucket,
+      entity: object.entity,
       key: object.key,
       putAt: object.putAt,
     },

@@ -20,6 +20,7 @@ import { countsOf, kindOfId, setWhenPresent, text } from "../model.ts";
 import { keptCall, offerCall, store, TOTAL } from "../quotes.ts";
 import { pageOf } from "../router.ts";
 import type { Judged } from "../sensitive.ts";
+import { refuseWithheld } from "../withheld.ts";
 import {
   everyState,
   guardSensitive,
@@ -86,6 +87,7 @@ export const callActionLive = implement(callAction, (input) =>
   Effect.gen(function* call() {
     yield* logAction(input, false);
     yield* refuseTargetsInData(input);
+    yield* refuseWithheld(input.target?.entities ?? []);
     const reached = yield* guardSensitive(
       input.action,
       input.target,
@@ -151,6 +153,7 @@ export const askActionLive = implement(askAction, (input) =>
   Effect.gen(function* ask() {
     yield* logAction(input, true);
     yield* refuseCodes(input);
+    yield* refuseWithheld(input.target?.entities ?? []);
     // Whether it needs a person or not, the quote says what would run; nothing runs here.
     const { matched, reached } = yield* judge(
       input.action,

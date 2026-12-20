@@ -139,6 +139,7 @@ export const settings = defineSettings({
     },
     { title: "History and images", fields: ["historyHours", "pictures"] },
     { title: "Limits and timeouts", fields: ["readLimit", "timeoutSeconds"] },
+    { title: "Privacy", fields: ["withheld"] },
   ],
   operator: [
     {
@@ -253,6 +254,13 @@ export const settings = defineSettings({
         }
       ),
       10
+    ),
+    withheld: withDefault(
+      Patterns(
+        "Who is home stays private",
+        "Who is home is not handed out: the states, history and change events of these kinds are left out of everything home answers, to every caller. home's own rules still see them (for example, starting a vacuum while nobody is home). Empty hands everything out."
+      ),
+      ["person", "device_tracker"]
     ),
   }),
 });

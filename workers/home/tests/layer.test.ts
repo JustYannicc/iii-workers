@@ -29,6 +29,7 @@ import { fakeBackend, flatOf } from "./fake-backend.ts";
 
 const PictureRecord = Schema.Struct({
   bucket: Schema.String,
+  entity: Schema.String,
   key: Schema.String,
   putAt: Schema.Int,
 });
@@ -52,7 +53,8 @@ test("a backend is found by its function ids and its ids carry its name", async 
 
 test("every page of a backend is read before the layer filters and pages", async () => {
   const { live } = fakeBackend("fake");
-  const { run } = withHome(live);
+  // Every state, those of withheld kinds included.
+  const { run } = withHome(live, { settings: { withheld: [] } });
   // The fake answers five states a page; the layer still sees all of them.
   const first = await run(call(listStates, { limit: 10 }));
   assert.ok(first._tag === "Success");
@@ -280,6 +282,7 @@ test("pictures use the machine bucket, get random keys and are recorded", async 
   const record = Schema.decodeUnknownSync(PictureRecord)(recorded.success);
   assert.deepEqual(record, {
     bucket: "pictures-test",
+    entity: "fake:camera.door",
     key: first.success.key,
     putAt: record.putAt,
   });

@@ -25,6 +25,7 @@ import type { InputOf } from "../router.ts";
 import { entriesFor, refuseSensitive, whatIsSensitive } from "../sensitive.ts";
 import type { Judged } from "../sensitive.ts";
 import { settings } from "../settings.ts";
+import { handedOut, withheldNow } from "../withheld.ts";
 
 // A home's states in one or two pages; the layer reads them all before it filters.
 const PAGE = 5000;
@@ -71,7 +72,10 @@ const actInput = (
 
 const noTarget: LocalTarget | undefined = undefined;
 
-/** Every state of one backend, in layer ids. */
+/**
+ * Every state of one backend that home hands out, in layer ids: a withheld kind's is left out.
+ * Every door reads states through here; the judge reads what a call reaches through `reach`.
+ */
 export const statesOf = (backend: string, entities?: readonly string[]) =>
   allPages(backend, (cursor) =>
     ask(backend, (home) =>
@@ -83,7 +87,8 @@ export const statesOf = (backend: string, entities?: readonly string[]) =>
       }))
     )
   ).pipe(
-    Effect.map((states) => states.map((state) => stateIn(backend, state)))
+    Effect.map((states) => states.map((state) => stateIn(backend, state))),
+    Effect.flatMap(handedOut((state) => state.entity))
   );
 
 /** Every state of every usable backend, and a problem for each that could not answer. */
@@ -120,7 +125,7 @@ export const stateById = (id: string) =>
     )
   );
 
-/** Every device of one backend, in layer ids. */
+/** Every device of one backend, in layer ids, listing only the entities home hands out. */
 export const devicesOf = (backend: string) =>
   allPages(backend, (cursor) =>
     ask(backend, (home) => call(home.devices, devicePage(cursor))).pipe(
@@ -130,7 +135,17 @@ export const devicesOf = (backend: string) =>
       }))
     )
   ).pipe(
-    Effect.map((devices) => devices.map((device) => deviceIn(backend, device)))
+    Effect.map((devices) => devices.map((device) => deviceIn(backend, device))),
+    Effect.flatMap((devices) =>
+      withheldNow.pipe(
+        Effect.map((withheld) =>
+          devices.map((device) => ({
+            ...device,
+            entities: device.entities.filter((entity) => !withheld(entity)),
+          }))
+        )
+      )
+    )
   );
 
 export const everyDevice = fanOut(devicesOf).pipe(
@@ -238,6 +253,7 @@ export const judge = (
     const { sensitive: setting } = yield* settings.get;
     const sensitive = withFloor(setting);
     const answers = yield* reachOf(action, target, backend);
+    const withheld = yield* withheldNow;
     const reportedIds = new Set(
       answers.flatMap(({ entities }) => entities.map((entity) => entity.id))
     );
@@ -254,28 +270,36 @@ export const judge = (
         ({ backend: name }) =>
           `${name}: an area or device its backend reported nothing in`
       );
+    // The judge saw everything reached, presence included; what it names to the caller leaves a
+    // withheld entity unnamed, while still saying something was matched.
+    const said = (matched: string) =>
+      reportedIds.has(matched) && withheld(matched)
+        ? "an entity home does not hand out"
+        : matched;
     return {
       matched: [
-        ...new Set([
-          ...answers.flatMap(({ entities, nobodyHome }) =>
-            whatIsSensitive(sensitive, action, entities, nobodyHome)
-          ),
-          ...unreported,
-          ...silent,
-          ...whatDataAsks(sensitive, action, data, {
-            entries: entriesFor(
-              sensitive,
-              action,
-              answers.flatMap(({ entities }) => entities)
+        ...new Set(
+          [
+            ...answers.flatMap(({ entities, nobodyHome }) =>
+              whatIsSensitive(sensitive, action, entities, nobodyHome)
             ),
-            reached: answers.flatMap(({ entities }) => entities),
-            targetIds: [
-              ...(target?.entities ?? []),
-              ...(target?.devices ?? []),
-              ...(target?.areas ?? []),
-            ],
-          }),
-        ]),
+            ...unreported,
+            ...silent,
+            ...whatDataAsks(sensitive, action, data, {
+              entries: entriesFor(
+                sensitive,
+                action,
+                answers.flatMap(({ entities }) => entities)
+              ),
+              reached: answers.flatMap(({ entities }) => entities),
+              targetIds: [
+                ...(target?.entities ?? []),
+                ...(target?.devices ?? []),
+                ...(target?.areas ?? []),
+              ],
+            }),
+          ].map(said)
+        ),
       ],
       reached: answers.flatMap(({ entities }) => entities),
     };
