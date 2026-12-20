@@ -4,7 +4,7 @@
 // The three are the secrets worker's backend contract, as it calls `<worker>::secrets::<op>`: a
 // failure is a reply, `{ error: { code, message } }`, never a thrown error, and no message
 // quotes a value. Only `get`'s reply carries one.
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
 /** A failure, as the secrets worker reads it from the reply. */
@@ -102,7 +102,7 @@ export const items = defineFunction({
   readOnly: true,
   id: "onepassword::items",
   description:
-    "For iii call only. List this worker's items in its configured vault that no current secret references. Include referenced items on request. Never reads item fields.",
+    "For the console and iii call. List this worker's items in its configured vault that no current secret references. Include referenced items on request. Never reads item fields.",
   input: Schema.Struct({
     includeReferenced: Schema.optionalKey(
       Schema.Boolean.annotate({
@@ -120,6 +120,12 @@ export const items = defineFunction({
           }),
           id: Schema.String,
           referenced: Schema.Boolean,
+          removableAt: Schema.optionalKey(
+            Schema.Int.annotate({
+              description:
+                "Earliest removal time in Unix milliseconds, shown in the console.",
+            })
+          ),
           title: Schema.String,
           updatedAt: Schema.Int.annotate({
             description: "Last change in milliseconds since the Unix epoch.",
@@ -129,6 +135,31 @@ export const items = defineFunction({
     }),
     ErrorReply,
   ]),
+});
+
+export class RemovalFailed extends Schema.TaggedError<RemovalFailed>()(
+  "RemovalFailed",
+  { code: Schema.String }
+) {}
+
+export const removeOrphan = defineFunction({
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  id: "onepassword::items::remove",
+  description:
+    "Remove one unreferenced item by exact id after its safety interval. Only the console and the secrets worker may ask.",
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]+$/u)).annotate({
+      description: "One exact 1Password item id in the configured vault.",
+    }),
+    ...stamped,
+  }),
+  output: Schema.Struct({
+    count: Schema.Int,
+    ids: Schema.Array(Schema.String),
+  }),
+  error: RemovalFailed,
 });
 
 /** Why the worker can or cannot reach its vault, as a fixed code. */

@@ -8,6 +8,15 @@ export const settings = defineSettings({
   description: "Choose the vault this worker can read and write.",
   requiredForUse: ["vault"],
   schema: Schema.Struct({
+    orphanAgeHours: Schema.Int.check(
+      Schema.isBetween({ minimum: 1, maximum: 8760 })
+    )
+      .annotate({
+        title: "Minimum age for orphan removal (hours)",
+        description:
+          "Protect recently created items for this long so a save can finish recording its reference.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(24))),
     vault: Schema.String.annotate({
       title: "Vault name or ID",
       description:
