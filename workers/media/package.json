@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./clip": "./src/clip.ts",
     "./contracts": "./src/contracts.ts",
     "./warnings": "./src/warnings.ts"
   },
