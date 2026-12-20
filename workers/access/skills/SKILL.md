@@ -20,3 +20,4 @@ Never put a key, device code, identity token or session in a function call. Prov
 ## Functions
 
 - `access::status` — Read `ready` to check the current database lease and directory.
+- `access::enrollment::daily` — Internal daily headcounts for reporting workers. Agents cannot call it.

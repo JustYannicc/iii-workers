@@ -1,6 +1,6 @@
 # access
 
-Verify a private client's key against a provisioned directory. Access checks one active team on every model request and counts enrolled people even when they make no requests. The engine sees a readiness check. Private listeners handle credentials.
+Verify a private client's key against a provisioned directory. Access checks one active team on every model request and counts enrolled people even when they make no requests. The engine offers a readiness check and daily headcounts. Private listeners handle credentials.
 
 ## Install
 
@@ -104,7 +104,17 @@ Access does not retry writes. A lost database acknowledgement can leave an opera
 
 This worker targets small directories. One locked PostgreSQL row serializes changes and verification. It stores directory data, random key digests and rate counters. The separate `access_audit` table records actor, action, target and time for directory changes, issuance, rotation, key listing, revocation and policy changes. Restrict both tables to trusted operators.
 
-Give reporting roles only SELECT on `access_enrollment`. The `enrollment({from,to})` Effect from `access/queries` returns the tracking start and half-open intervals of headcounts by team. Split intervals at local day boundaries for person-days. Earlier history is unknown.
+Reporting workers call `access::enrollment::daily` through the `dailyEnrollment` contract from `access/contracts`. Access uses its own PostgreSQL role. Callers need no table grants. The lower-level `enrollment({from,to})` query in `access/queries` returns raw change intervals without suppression. Keep it private.
+
+### Daily enrollment
+
+Supply `from` (inclusive) and `to` (exclusive) as YYYY-MM-DD dates. The response contains `days` in ascending order. Each entry has `day`, the pool headcount `total` and a `teams` array ordered by team slug. Each team has `team` and `enrolled`, an integer or `"unavailable"`. Use the pool total directly. Never treat a withheld count as zero.
+
+Access uses the last recorded state strictly before the next UTC midnight. An active person in exactly one distinct mapped team counts once, even with multiple groups for that team, multiple keys, multiple sessions or no usage. A same-day addition counts if still enrolled at close. Removal or deactivation before close excludes the person. A transfer counts only in the closing team. An unresolved overlap between different teams counts in neither. A change at midnight belongs to the new day. This is a closing headcount, so usage earlier in the day may belong to a different team.
+
+Access records each mapped team when it first sees the mapping, even if the count is zero. A team appears from that first observation onward. This assumes intact history. Access cannot distinguish lost historical rows from a team added later. Zero, one and two all return `"unavailable"`. When any team is below three, Access also withholds the first team with at least three people in slug order so subtraction from the total cannot isolate a single hidden row. The rule is the same for overlapping ranges. Pool totals include everyone enrolled, even for a single-team pool or an empty day. Exact totals can still reveal a single team's size in a one-team pool or when combined with outside information. For example, if a two-team pool has three people and one team is known to have at least three, the other must be empty. Use only team slugs suitable for disclosure to every worker.
+
+Request 1–181 completed UTC days with up to 128 teams. `DailyEnrollmentError.reason` is `invalid_range` for malformed, reversed or empty ranges, `range_too_long` for longer requests, or `too_many_teams` for oversized results. An unfinished day or a day without recorded history returns `incomplete_history` for the whole request. Missing configuration, lease loss and database failures return `unavailable`.
 
 ## Private readiness
 
@@ -115,10 +125,11 @@ A probe reads the directory without taking its write lock and checks the startup
 ## Functions
 
 - `access::status` checks the current lease and directory. It takes no arguments and reports `ready`.
+- `access::enrollment::daily` reads daily pool and team headcounts for a date range.
 
 ## Permissions
 
-Agents may check readiness. No engine function accepts credentials, makes grants or manages keys.
+Agents may check readiness. The daily read is internal and denied to agents. Any worker on the engine can call it, including Ledger. No engine function accepts credentials, makes grants or manages keys.
 
 ## Verification
 
