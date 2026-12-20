@@ -1,6 +1,3 @@
-// Every function that reads or changes something in Nebula is served with its real contract and
-// refuses with NotOffered, naming the signed-in web sessions route in words. No refusal names how
-// the site is reached (tests/scan.test.ts scans the rest).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -32,7 +29,7 @@ import {
   sendingLive,
   watchingLive,
 } from "../src/functions.ts";
-import { refusals, reasonFor, ROUTE } from "../src/refusals.ts";
+import { refusals, REASON, ROUTE } from "../src/refusals.ts";
 import { settings } from "../src/settings.ts";
 
 const watching = backendContracts("nebula");
@@ -97,8 +94,6 @@ test("serves every operation of the watching layer for nebula, and its version",
 
 /** Every call, and the refusal it answers with. */
 const REFUSING = [
-  [call(watching.lists, {}), refusals.lists],
-  [call(watching.listItems, { list: "watch-later" }), refusals.listItems],
   [
     call(watching.addToList, { item_id: FIXTURES.item, list: "watch-later" }),
     refusals.listAdd,
@@ -110,7 +105,6 @@ const REFUSING = [
     }),
     refusals.listRemove,
   ],
-  [call(watching.subscriptions, {}), refusals.subscriptions],
   [
     call(watching.releases, { since: "2026-12-01T00:00:00Z" }),
     refusals.releases,
@@ -179,7 +173,7 @@ test("each function refuses with its own capability and reason, and the route in
     }),
     REFUSING.map(([, refusal]) => ({
       capability: refusal.capability,
-      reason: reasonFor(refusal),
+      reason: REASON,
       route: ROUTE,
     }))
   );
@@ -228,7 +222,7 @@ test("the contract refuses a channel or video that is not a slug or an id, befor
 
 test("the account and the settings reach the wide event", async () => {
   const { events } = await failuresOf([
-    call(watching.lists, { account: "personal" }),
+    call(watching.history, { account: "personal" }),
     call(getChannel, { channel: FIXTURES.channel }),
   ]);
   assert.deepEqual(
@@ -237,7 +231,7 @@ test("the account and the settings reach the wide event", async () => {
       {
         account: "personal",
         include_podcasts: true,
-        refused: refusals.lists.capability,
+        refused: refusals.history.capability,
       },
       { include_podcasts: true, refused: refusals.channel.capability },
     ]

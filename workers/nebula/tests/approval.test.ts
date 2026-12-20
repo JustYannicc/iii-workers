@@ -1,5 +1,5 @@
 // Changing the membership spends the person's money, and following a creator acts as the person
-// where the creator may see it; nothing serves either route, so each refuses with NotOffered at
+// where the creator may see it; neither write is implemented, so each refuses with NotOffered at
 // once, before anything is asked of approval-gate. However the gate decided (a hold, a standing
 // rule, its permissive mode, no guard, or the person's exact allow), the call refuses with
 // NotOffered, no allow is spent, and nothing is sent. A call the rules hold never runs.
@@ -33,7 +33,7 @@ import {
   sendingLive,
   spending,
 } from "../src/functions.ts";
-import { reasonFor, refusals, ROUTE } from "../src/refusals.ts";
+import { REASON, refusals, ROUTE } from "../src/refusals.ts";
 import { settings } from "../src/settings.ts";
 
 type Decision = typeof decide.output.Type;
@@ -200,7 +200,7 @@ const refusesWhatever = (
       },
       {
         capability: refusal.capability,
-        reason: reasonFor(refusal),
+        reason: REASON,
         route: ROUTE,
       }
     );

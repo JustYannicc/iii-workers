@@ -4,8 +4,7 @@
 //    the person's lists, who they follow, what is new, progress and history;
 //  - what only Nebula has: its creators' channels, following one, its catalogue of videos with
 //    Nebula Originals, Plus and First, search, and the person's membership.
-// Every function has its full contract. Each that reads or changes something in Nebula refuses
-// with NotOffered, naming the signed-in web sessions route (src/refusals.ts).
+// The Library reads use the signed-in site. Other operations return NotOffered.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -44,15 +43,42 @@ const NextCursor = Schema.NullOr(Schema.String).annotate({
 // exported by name so the registry and check:worker see them as nebula's own.
 const watching = backendContracts("nebula");
 export const watchingVersion = watching.version;
-export const watchingLists = watching.lists;
-export const watchingListItems = watching.listItems;
-export const watchingAddToList = watching.addToList;
-export const watchingRemoveFromList = watching.removeFromList;
-export const watchingSubscriptions = watching.subscriptions;
+export const watchingLists = {
+  ...watching.lists,
+  description: "The read-only lists available in this Nebula Library.",
+};
+export const watchingListItems = {
+  ...watching.listItems,
+  description: "Loaded Nebula Library cards with direct links, in page order.",
+};
+export const watchingAddToList = {
+  ...watching.addToList,
+  description: "Adding to Nebula lists is unavailable. Use Nebula directly.",
+  refuses: "Adding to Nebula lists is not implemented.",
+};
+export const watchingRemoveFromList = {
+  ...watching.removeFromList,
+  description:
+    "Removing from Nebula lists is unavailable. Use Nebula directly.",
+  refuses: "Removing from Nebula lists is not implemented.",
+};
+export const watchingSubscriptions = {
+  ...watching.subscriptions,
+  description:
+    "Followed channels and optional podcasts with direct links in this Nebula Library.",
+};
 export const watchingReleases = watching.releases;
 export const watchingProgress = watching.progress;
-export const watchingSetProgress = watching.setProgress;
-export const watchingSetWatched = watching.setWatched;
+export const watchingSetProgress = {
+  ...watching.setProgress,
+  description: "Saving progress is unavailable. Use Nebula directly.",
+  refuses: "Saving progress is not implemented.",
+};
+export const watchingSetWatched = {
+  ...watching.setWatched,
+  description: "Changing watched status is unavailable. Use Nebula directly.",
+  refuses: "Changing watched status is not implemented.",
+};
 export const watchingHistory = watching.history;
 
 const account = optional(
@@ -83,8 +109,7 @@ export const Exclusivity = Schema.Literals([
 });
 
 /** Said in every description below, so a caller reading only the function list knows. */
-const WAITS =
-  " It refuses with NotOffered, naming the signed-in web sessions route.";
+const WAITS = " This operation is not implemented and returns NotOffered.";
 
 const ChannelRef = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+$/u)
@@ -146,7 +171,7 @@ const SET_FOLLOWING = "nebula::following::set";
 /**
  * Follows or unfollows as the person, which the creator may see (`onBehalf: "sends"`), so it runs
  * only after the person approves exactly this call in approval-gate (`person-approval`): keep it in
- * the deployment's `always_ask`. Nothing serves its route, so it refuses (`refuses`); its describe
+ * the deployment's `always_ask`. The write is not implemented, so it refuses (`refuses`); its describe
  * function says what, which channel and from which account.
  */
 export const setFollowing = defineFunction({
@@ -174,8 +199,7 @@ export const setFollowing = defineFunction({
   }),
   onBehalf: "sends",
   output: Schema.Struct({}),
-  refuses:
-    "Nothing serves the following route: it needs the person's signed-in Nebula web session",
+  refuses: "Following and unfollowing are not implemented.",
 });
 
 /** What the person approving a follow or an unfollow reads; approval-gate calls it. It changes nothing. */
@@ -307,7 +331,7 @@ const CHANGE_MEMBERSHIP = "nebula::membership::change";
  */
 export const changeMembership = defineFunction({
   approvalDescribe: describeId({ id: CHANGE_MEMBERSHIP }),
-  description: `Changes the person's Nebula membership: another plan, cancel at the end of the period, or resume a cancelled one. It spends the person's money, and nothing serves its route: it refuses with NotOffered, naming the route it needs, before anything is asked of the person.`,
+  description: `Changes the person's Nebula membership: another plan, cancel at the end of the period, or resume a cancelled one. It spends the person's money, and refuses with NotOffered before asking for approval.`,
   error: Schema.Union([
     NotOffered,
     NotPossible,
@@ -347,8 +371,7 @@ export const changeMembership = defineFunction({
     )
   ),
   onBehalf: "spends",
-  refuses:
-    "Nothing serves the membership route yet: it needs the person's signed-in Nebula web session",
+  refuses: "Membership changes are not implemented.",
   output: Membership,
 });
 

@@ -2305,6 +2305,9 @@ importers:
 
   workers/nebula:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -2320,6 +2323,9 @@ importers:
       watching:
         specifier: workspace:*
         version: link:../watching
+      web-sessions:
+        specifier: workspace:*
+        version: link:../web-sessions
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

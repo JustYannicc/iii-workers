@@ -1,26 +1,24 @@
 ---
 name: nebula
 description: >-
-  Nebula for one viewer: creators' channels, following one, Nebula's catalogue with its Originals, Plus and First videos, search, and the person's membership. Every function that reads or changes something in Nebula refuses with NotOffered and names the route it needs, so call it to learn that, then point the person to Nebula's own app. For Watch Later, followed creators, what is new, progress and history use the watching layer, which calls this worker.
+  Use watching to read a connected Nebula account’s Watch Later, followed creators and saved podcast episodes.
 ---
 
 # nebula
 
-Nebula has no public API for a viewer's account. Every function that reads or changes something in Nebula refuses with `NotOffered`, which names the capability, why, and the signed-in web sessions route it needs. Tell the person that, and point them to Nebula's own app to do it there.
+The person connects Nebula by hand through Connections and finishes sign-in in iii’s Browser app. Read the Library through watching. Omit the account for Connect’s default.
 
 ## When to Use
 
-- A creator's channel, podcast or class on Nebula, its videos, or following it.
-- Browsing or searching Nebula's catalogue: a category, or only Nebula Originals, Plus or First.
-- The person's Nebula membership: what it is, or changing or cancelling it.
-- Not for the person's Watch Later, followed creators, what is new, progress or history: call `watching::…` (`watching::list-items::list`, `watching::releases::list`), which asks Nebula and every other service at once.
+- Discover supported sections with `watching::lists::list` for Nebula.
+- Call `watching::list-items::list` with service `nebula` and list `watch-later`, `followed-channels`, `saved-podcast-episodes` or `followed-podcasts`. Use `account` to select one account.
+- Use `watching::subscriptions::list` for channels and shows. The multi-service calls take `services` and an `accounts` map of service names to account names.
 
 ## Boundaries
 
-- Every function that reads or changes something in Nebula refuses with `NotOffered`; retrying does not help.
-- `nebula::following::set` acts as the person where the creator may see it: it refuses with `NotOffered` before anything is asked of the person. `nebula::membership::change` spends money: it refuses with `NotOffered` before anything is asked of the person. Pass `charge`, what it costs each period, with change_plan and resume: the contract requires it.
-- Channels are named by slug, the last part of a channel page's address; videos by slug or by the id a function gave. Item ids are opaque: pass back what a function gave.
-- The `include_podcasts` setting decides whether the lists, followed creators and what is new reached through `watching` include podcasts; it does not change these functions. Do not call `nebula::on-config-change`.
+- Report only loaded cards with direct links. Some links may be withheld. If all are withheld, the read returns `unavailable`. Direct the person to the Library in Nebula. A null cursor can still leave more items on a long list that requires scrolling. Keep the same account and list when paging.
+- Check `problems` on multi-service reads. For `sign_in_required`, give the person the `sign_in_url` from Connect. A changed page is an error. Never report a failed read as an empty Library.
+- With `include_podcasts` off, the worker omits podcasts. All changes, releases, history, progress and the direct functions below refuse with `NotOffered`. Point the person to Nebula for those actions.
 
 ## Functions
 
