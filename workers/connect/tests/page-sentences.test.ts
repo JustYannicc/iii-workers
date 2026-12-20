@@ -20,6 +20,7 @@ import {
   KEPT_UNREADABLE,
   pasteWords,
   REPLACE_IT,
+  withNext,
   withPasteAgain,
 } from "../ui/src/declared.ts";
 import {
@@ -31,6 +32,7 @@ import {
   signInExpired,
   wordsFor,
 } from "../ui/src/failure-words.ts";
+import { TRY_KEY_AGAIN } from "../ui/src/state.ts";
 import type { AccountRow, DeclaredRow, SuiteRow } from "../ui/src/suites.ts";
 import { pageWords, phraseIds } from "./page-phrases.ts";
 import { pageSourceTexts } from "./page-source-sentences.ts";
@@ -269,6 +271,33 @@ const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
     "importer.parked's page words, excepted above.",
   ],
 ]);
+
+/** The sentences of a text, compared without case or the space around them. */
+const sentencesOf = (text: string) =>
+  text
+    .split(/(?<=[.!?])\s+/u)
+    .map((each) => each.trim().toLowerCase())
+    .filter((each) => each !== "");
+
+test("no sentence the page says repeats one before it, a pasted key's refusal with what to do next included", async () => {
+  const texts = await pageSentences();
+  const said = texts.flatMap(([from, words]) => [
+    [from, words] as const,
+    // As a pasted key's row and its sheet say a refusal: why, then what to do next, once each.
+    [
+      `${from} as a pasted key's refusal`,
+      withPasteAgain(withNext(words, TRY_KEY_AGAIN)),
+    ] as const,
+  ]);
+  for (const [from, words] of said) {
+    const each = sentencesOf(words);
+    assert.equal(new Set(each).size, each.length, `${from}: ${words}`);
+    assert.ok(
+      (words.match(/paste the key again/giu) ?? []).length <= 1,
+      `${from}: ${words}`
+    );
+  }
+});
 
 test("no text in the page's sources names a worker or how the server keeps things", () => {
   const broken = pageSourceTexts().flatMap(({ at, text }) => {

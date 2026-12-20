@@ -50,7 +50,7 @@ import {
   webSignInFn,
 } from "../../src/contracts.ts";
 import { agentAdded, agentRevoked } from "./agents.ts";
-import { vouched } from "./declared.ts";
+import { vouched, withNext } from "./declared.ts";
 import {
   causeWords,
   GENERIC,
@@ -898,9 +898,6 @@ export const revokeMcpClient = consoleRuntime.fn<{
  * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for
  * the suite, and what it did said out loud. The page reads again when it lands (CHANGES).
  */
-/** A sentence that ends by saying to paste the key again. */
-const PASTE_AGAIN_END = /paste the key again\.?\s*$/iu;
-
 const forSuite = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
@@ -921,10 +918,7 @@ const forSuite = <A, E extends Failure, R>(
           registry.set(problems, {
             ...registry.get(problems),
             // A sentence that says to paste the key again already says what to do next: once.
-            [suite.id]:
-              next === undefined || PASTE_AGAIN_END.test(message)
-                ? message
-                : `${message} ${next}`,
+            [suite.id]: withNext(message, next),
           });
         },
         onSuccess: () => {
@@ -1165,7 +1159,8 @@ const pastedWords = (suite: SuiteRow): string => {
     : `The ${suite.name} key is kept.`;
 };
 
-const TRY_KEY_AGAIN = "To try again, paste the key again.";
+/** What a refused pasted key says to do next. */
+export const TRY_KEY_AGAIN = "To try again, paste the key again.";
 
 /**
  * Connects an account of a key service in one step (connect::accounts::link-new-key): connect keeps

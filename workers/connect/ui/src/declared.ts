@@ -167,6 +167,9 @@ export const declaredAccountLine = (
 
 const PASTE_AGAIN = "Paste the key again.";
 
+/** A sentence that ends by saying to paste the key again. */
+const PASTE_AGAIN_END = /paste the key again\.?\s*$/iu;
+
 /** What stops a declared row being checked, said of what is stopped and never of the row. */
 // The badge says Can't check already: the sentence says why, once.
 const OWNER_STOPPED =
@@ -183,9 +186,16 @@ const KEPT_FOR_SETUP =
  * again is left as it is.
  */
 export const withPasteAgain = (problem: string): string =>
-  /paste the key again\.?\s*$/iu.test(problem)
-    ? problem
-    : `${problem} ${PASTE_AGAIN}`;
+  PASTE_AGAIN_END.test(problem) ? problem : `${problem} ${PASTE_AGAIN}`;
+
+/**
+ * A write's failure with what to do next after why, said once: a failure that already says to
+ * paste the key again is left as it is.
+ */
+export const withNext = (message: string, next?: string): string =>
+  next === undefined || PASTE_AGAIN_END.test(message)
+    ? message
+    : `${message} ${next}`;
 
 /**
  * Whether a declared row is held: its entry refused, or the file unread. Then nothing on the row

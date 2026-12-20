@@ -1,4 +1,5 @@
-// How Exa is reached and whose a key is: everything connect needs to offer "Link Exa key".
+// How Exa is reached and how a key is put on a request: everything connect needs to offer
+// "Link Exa key".
 // Connect's README explains each field.
 import { defineService } from "connect/service";
 
@@ -17,9 +18,10 @@ export const exa = defineService({
     },
   },
   id: "exa",
-  // The team the key belongs to. It names the account on connect's page, keeps two keys of one
-  // team from being linked twice, and is the daily check that the key still works. It lives
-  // under the Websets API on the same origin; it reads the team and searches nothing.
-  identity: { id: "id", name: "name", path: "/websets/v0/teams/me" },
+  // No identity. Exa's only "whose is this key" request, the team under its Websets API, refuses
+  // an ordinary key with the same 401 INVALID_API_KEY as a made-up one, and every other request
+  // spends credits or answers a made-up key and a real one alike, so no request tells a working
+  // key from a refused one for free. A key is linked untested, two keys are told apart by the
+  // names the person gives them, and a refused key shows on its first call, as SignInRequired.
   name: "Exa",
 });
