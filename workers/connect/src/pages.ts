@@ -249,11 +249,14 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
   return `<li class="${needs ? "needs" : "ok"}"><span class="lamp" aria-hidden="true">${mark}</span><span class="who"><span class="name">${escape(account.account)}</span><span class="state">${escape(state)}</span></span>${again}${more}</li>`;
 };
 
-/** For an Identity Center sign-in: the region its Identity Center lives in. */
+/**
+ * For an Identity Center sign-in: the region its Identity Center lives in. Not required: a
+ * regional portal's start URL names its region, and connect asks when it is needed.
+ */
 const regionField = (suite: SuiteView) =>
   suite.site?.region === undefined
     ? ""
-    : `<label for="region-${escape(suite.id)}">${escape(suite.site.region)}, such as us-east-1<input id="region-${escape(suite.id)}" name="region" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`;
+    : `<label for="region-${escape(suite.id)}">${escape(suite.site.region)}, such as us-east-1<input id="region-${escape(suite.id)}" name="region" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false"></label>`;
 
 const nameField = (suite: SuiteView, more: boolean) => {
   const id = `name-${escape(suite.id)}`;

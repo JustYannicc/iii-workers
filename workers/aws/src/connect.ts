@@ -62,7 +62,7 @@ export const description = {
   },
   connecting: {
     site_from: {
-      how: "In the AWS access portal, choose Access keys for a permission set, then IAM Identity Center credentials. Enter the host of the SSO Start URL, without the scheme or path, and the SSO Region shown there.",
+      how: "In the AWS access portal, choose Access keys for a permission set, then IAM Identity Center credentials. Paste the SSO Start URL as shown there, and the SSO Region unless the start URL names it.",
       url: "https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html",
     },
   },
@@ -71,8 +71,11 @@ export const description = {
   site: {
     example: "example.awsapps.com",
     kind: "host",
-    name: "SSO Start URL host from Access keys in the AWS access portal",
-    region: "SSO Region from IAM Identity Center credentials",
+    // Connect takes the start URL as pasted (https://d-…awsapps.com/start, or a regional portal
+    // whose address names its region) and keeps the portal by its host.
+    name: "SSO Start URL from Access keys in the AWS access portal",
+    region:
+      "SSO Region from IAM Identity Center credentials (empty when the start URL names it)",
   },
 } as const;
 

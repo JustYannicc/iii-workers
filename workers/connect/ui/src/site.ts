@@ -1,3 +1,4 @@
+import { portalOf } from "../../src/aws-portal.ts";
 import {
   insideHost,
   hasHostLabels,
@@ -36,7 +37,27 @@ export const whyNotSite = (
       message: `Enter just the subdomain, such as ${asks.example ?? "your-company"}, without the rest of the address.`,
     };
   }
-  if (asks.kind === "host" && !validHost(site)) {
+  // An Identity Center sign-in (a site with a region) takes the access portal's start URL as
+  // pasted, and the region from it when the URL names one.
+  if (asks.region !== undefined) {
+    const portal = portalOf(site);
+    // A bare host of another form (an organization's own domain) keeps the host rule.
+    if (portal === undefined && !validHost(site.trim().toLowerCase())) {
+      return {
+        field: "site",
+        message: `Paste the access portal's start URL, such as https://${asks.example ?? "example.awsapps.com"}/start.`,
+      };
+    }
+    if (portal?.region !== undefined) {
+      return region.trim() === "" ||
+        region.trim().toLowerCase() === portal.region
+        ? null
+        : {
+            field: "region",
+            message: `This portal's address is in ${portal.region}. Leave the region empty, or give ${portal.region}.`,
+          };
+    }
+  } else if (asks.kind === "host" && !validHost(site)) {
     return {
       field: "site",
       message: `Enter just the host name, such as ${asks.example ?? "git.example.com"}, not a full address, port or IP number.`,
