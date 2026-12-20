@@ -2,14 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import { AccessVerificationError } from "access/client";
-import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
-import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
 import { SignInBlockedError } from "../src/proxy/client.ts";
-import { signIn, signInJournal } from "../src/team/sign-in.ts";
-import { postgres } from "./team-postgres.ts";
+import { signIn } from "../src/team/sign-in.ts";
 
 const state = "a".repeat(64);
 const redirect = "http://localhost:1455/auth/callback";
@@ -24,7 +20,7 @@ const fixture = (
   let verifies = 0;
   const actions: string[] = [];
   const bindings: string[] = [];
-  const audit: string[][] = [];
+
   const handle = randomUUID();
   const login = signIn(
     {
@@ -69,10 +65,7 @@ const fixture = (
         await Promise.resolve();
       },
     },
-    async (caller, action) => {
-      audit.push([caller, action]);
-      return await Promise.resolve(mode !== "blocked");
-    }
+    async () => await Promise.resolve(mode !== "blocked")
   );
   const expiry = Date.now() + 60_000;
   const request = async (action: string, session = handle) =>
@@ -82,11 +75,11 @@ const fixture = (
       signal: new AbortController().signal,
       body: action === "start" ? { account } : { account, callback },
     });
-  return { actions, audit, request, handle, bindings };
+  return { actions, request, handle, bindings };
 };
 
-test("only the same fresh admin reaches sign-in and the audit contains no session or callback", async () => {
-  const { actions, audit, request, handle, bindings } = fixture("ok");
+test("only the same fresh admin reaches sign-in", async () => {
+  const { actions, request, handle, bindings } = fixture("ok");
   assert.deepEqual(await request("start"), { status: 200, body: { url } });
   assert.deepEqual(await request("complete"), {
     status: 200,
@@ -96,10 +89,6 @@ test("only the same fresh admin reaches sign-in and the audit contains no sessio
   assert.match(bindings[0] ?? "", /^[a-f0-9]{64}$/u);
   assert.equal(bindings[0], bindings[1]);
   assert.ok(!bindings.includes(handle));
-  assert.deepEqual(audit, [
-    [actor, "start"],
-    [actor, "complete"],
-  ]);
 });
 
 test("a denied, changed or blocked admin cannot start and an uncertain completion never retries", async () => {
@@ -115,22 +104,6 @@ test("a denied, changed or blocked admin cannot start and an uncertain completio
       const other = await request("other");
       assert.equal(other.status, 404);
     })
-  );
-});
-
-test("the sign-in audit records the opaque actor, action and database time", async () => {
-  await Effect.runPromise(
-    Effect.gen(function* audit() {
-      yield* createLeaseTable;
-      const token = yield* acquire(randomUUID(), randomUUID(), 60_000);
-      const record = yield* signInJournal(token);
-      yield* record(actor, "start");
-      const sql = yield* SqlClient.SqlClient;
-      assert.deepEqual(
-        yield* sql`SELECT actor,action,occurred_at IS NOT NULL AS timed FROM pool_sign_in_audit`,
-        [{ actor, action: "start", timed: true }]
-      );
-    }).pipe(Effect.provide(postgres))
   );
 });
 

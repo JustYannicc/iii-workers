@@ -2,60 +2,30 @@ import { createHmac, generateKeySync } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Schema } from "effect";
-import { SqlClient } from "effect/sql";
-import { fenced } from "iii-effect-adapters/generation";
-import type { Generation } from "iii-effect-adapters/generation";
 
 import { failure } from "../pool-http.ts";
-import type { PrivateRequest } from "../pool-http.ts";
 import { providerLogin } from "../pool-sign-in.ts";
 import type { AccountControl } from "../pool-sign-in.ts";
 import { SignInBlockedError } from "../proxy/client.ts";
 import type { Principal } from "../routing/types.ts";
 import { adminFailure, verifyAdmin } from "./admin.ts";
 import type { AdminAccess } from "./admin.ts";
+import type { AdminRequest, AdminReply } from "./managed-http.ts";
 import { refused, unavailable } from "./managed-http.ts";
-import type { AdminReply } from "./managed-http.ts";
-
-type Action = "start" | "complete";
-type Audit = (
-  actor: string,
-  action: Action,
-  account: string,
-  signal: AbortSignal
-) => Promise<boolean>;
-
-export const signInJournal = (token: Generation) =>
-  Effect.gen(function* open() {
-    const sql = yield* SqlClient.SqlClient;
-    yield* fenced(
-      token,
-      sql`CREATE TABLE IF NOT EXISTS pool_sign_in_audit(
-    pool text NOT NULL, actor text NOT NULL, action text NOT NULL CHECK(action IN ('start','complete')),
-    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp())`
-    );
-    // This is an authorization record. Only the vault knows whether it changed.
-    return (actor: string, action: Action) =>
-      fenced(
-        token,
-        sql`INSERT INTO pool_sign_in_audit(pool,actor,action)
-    VALUES (${token.pool},${actor},${action})`
-      );
-  });
 
 const connected = Schema.is(Schema.Struct({ connected: Schema.Literal(true) }));
 
 export const signIn = (
   access: AdminAccess,
   proxy: AccountControl,
-  audit: Audit
+  available: (account: string, signal: AbortSignal) => Promise<boolean>
 ) => {
   // Created once when the managed runtime opens. A restart invalidates
   // outstanding bindings without rotating the proxy transport credential.
   const key = generateKeySync("hmac", { length: 256 });
   const bind = (session: string) =>
     createHmac("sha256", key).update(session).digest("hex");
-  return async (request: PrivateRequest) => {
+  return async (request: AdminRequest) => {
     const start = request.path === "/pool/v1/sign-in/start";
     if (!start && request.path !== "/pool/v1/sign-in/complete") {
       return failure(404);
@@ -70,7 +40,11 @@ export const signIn = (
         refusal = adminFailure(answer.failure);
         throw new Error("verification failed");
       }
-      if (binding && !isDeepStrictEqual(binding, answer.success)) {
+      if (
+        (request.actor !== undefined &&
+          request.actor !== answer.success.caller) ||
+        (binding && !isDeepStrictEqual(binding, answer.success))
+      ) {
         refusal = refused(403, "access_denied");
         throw new Error("binding changed");
       }
@@ -83,19 +57,11 @@ export const signIn = (
       signal: AbortSignal
     ) => {
       refusal = unavailable();
-      if (
-        !binding ||
-        !(await audit(
-          binding.caller,
-          start ? "start" : "complete",
-          account,
-          signal
-        ))
-      ) {
+      if (!binding || !(await available(account, signal))) {
         refusal = refused(409, "blocked");
         throw new Error("blocked");
       }
-      // The journal write can wait. Authorize the same admin again at dispatch.
+      // The availability check can wait. Authorize the same admin again at dispatch.
       await verify(session);
       refusal = undefined;
       return bind(session);

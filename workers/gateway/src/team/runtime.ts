@@ -21,6 +21,7 @@ import { serveVault } from "../proxy/vault.ts";
 import { makeRouter } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
 import { liveHolds } from "../routing/store.ts";
+import { adminJournal } from "./admin-audit.ts";
 import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
 import { requireNoGrantStore } from "./grant-recovery.ts";
@@ -29,7 +30,7 @@ import { managedRoutes } from "./managed-http.ts";
 import { modelPolicy } from "./model-policy.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
-import { signIn, signInJournal } from "./sign-in.ts";
+import { signIn } from "./sign-in.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
 
@@ -167,7 +168,7 @@ const recover = (config: TeamConfig, token: Generation) =>
     );
     // Opening and maintenance own their commits. Only begin and finish
     // participate in the router's transactions.
-    const record = yield* signInJournal(token);
+    const record = yield* adminJournal(token);
     const outbox = yield* openOutbox(token);
     const owner = { stopped: (): boolean => false };
     const available = serviceProbe(restored, access, () => owner.stopped());
@@ -299,19 +300,8 @@ const runTeam = (
     const login = signIn(
       access,
       proxy,
-      async (actor, action, account, signal) =>
-        await run(
-          state.audit
-            .isAvailable(account)
-            .pipe(
-              Effect.flatMap((ok) =>
-                ok
-                  ? state.record(actor, action).pipe(Effect.as(true))
-                  : Effect.succeed(false)
-              )
-            ),
-          signal
-        )
+      async (account, signal) =>
+        await run(state.audit.isAvailable(account), signal)
     );
     const failed = yield* open({
       ...managedRoutes(
@@ -338,7 +328,10 @@ const runTeam = (
           return result.success;
         },
         login,
-        modelPolicy(access, router, run)
+        modelPolicy(access, router, run),
+        async (entry) => {
+          await run(state.record(entry), AbortSignal.timeout(5000));
+        }
       ),
       authorize: authorization({
         fault: stopOnFault(runtime, loggers),

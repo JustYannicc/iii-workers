@@ -30,6 +30,7 @@ import { postgres } from "./team-postgres.ts";
 // gets as far as admission: the socket and its routes are the subject.
 const recorder = () => {
   const reached: string[] = [];
+  const audit: string[] = [];
   const options: DoorOptions = {
     authorize: async () => {
       reached.push("authorize");
@@ -64,6 +65,10 @@ const recorder = () => {
       async () => {
         reached.push("models");
         return await Promise.resolve({ status: 200, body: { revision: 0 } });
+      },
+      async (entry) => {
+        audit.push(`${entry.action}.${entry.outcome}`);
+        await Promise.resolve();
       }
     ),
     health: async (probe) => {
@@ -72,7 +77,7 @@ const recorder = () => {
     },
     totalMs: 60_000,
   };
-  return { reached, options };
+  return { reached, options, audit };
 };
 
 const directory = () => {
@@ -279,7 +284,7 @@ test("only an accepted peer reaches bound Access and unknown control paths stay 
 
 test("even a fresh device session with admin true is forbidden on every admin path", async () => {
   const path = pathsNode.join(directory(), "worker.sock");
-  const { options, reached } = recorder();
+  const { options, reached, audit } = recorder();
   await open(path, accepting, options);
   const routes = [
     "/pool/v1/sign-in/start",
@@ -304,6 +309,12 @@ test("even a fresh device session with admin true is forbidden on every admin pa
     missing.map((reply) => reply.status),
     [404, 404]
   );
+  assert.deepEqual(audit.toSorted(), [
+    "models.read.refused",
+    "models.set-enabled.refused",
+    "sign-in.complete.refused",
+    "sign-in.start.refused",
+  ]);
   assert.deepEqual(
     reached,
     routes.map(() => "verify")

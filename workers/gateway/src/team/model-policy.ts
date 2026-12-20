@@ -31,7 +31,7 @@ export const modelPolicy =
     router: Pick<Router, "catalog" | "setEnabled">,
     run: Services["run"]
   ): AdminAction =>
-  async ({ path, handle, body, signal }) => {
+  async ({ path, handle, body, signal, actor }) => {
     const read = path === "/pool/v1/models/policy";
     if (!read && path !== "/pool/v1/models/set-enabled") {
       return refused(404, "not_found");
@@ -39,6 +39,9 @@ export const modelPolicy =
     const verify = verifyAdmin(access, handle, signal);
     const operation = Effect.gen(function* policy() {
       const principal = yield* verify;
+      if (actor !== undefined && principal.caller !== actor) {
+        return yield* refusal("forbidden");
+      }
       if (read) {
         if (
           !Schema.is(Schema.JsonObject)(body) ||

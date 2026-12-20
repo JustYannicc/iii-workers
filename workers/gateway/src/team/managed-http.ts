@@ -3,14 +3,20 @@ import type { ServerResponse } from "node:http";
 import type { AccessExchange, Principal } from "access/client";
 
 import type { PrivateRequest, Reply } from "../pool-http.ts";
+import { recordOutcome } from "./admin-audit.ts";
+import type { RecordAdmin } from "./admin-audit.ts";
 import type { AdminAccess } from "./admin.ts";
 import { boundAccessRoute, managedBearer, readJson } from "./identity.ts";
 import type { DoorOptions } from "./transport.ts";
+import { verificationFailure } from "./verification.ts";
 
 export interface AdminReply extends Reply {
   readonly retryAfterSeconds?: number;
 }
-export type AdminAction = (request: PrivateRequest) => Promise<AdminReply>;
+export interface AdminRequest extends PrivateRequest {
+  readonly actor?: string;
+}
+export type AdminAction = (request: AdminRequest) => Promise<AdminReply>;
 
 export const refused = (
   status: number,
@@ -50,7 +56,8 @@ export const managedRoutes = (
   access: AdminAccess,
   exchange: AccessExchange,
   login: AdminAction,
-  models: AdminAction
+  models: AdminAction,
+  record: RecordAdmin
 ): Pick<DoorOptions, "console" | "access"> => {
   const admin: DoorOptions["console"] = async (req, res) => {
     const path = req.url;
@@ -82,28 +89,40 @@ export const managedRoutes = (
       AbortSignal.timeout(modelRoute ? 15_000 : 30_000),
     ]);
     try {
-      let allowed = false;
-      try {
-        allowed = adminAllowed(await access.verifySession(handle, signal));
-      } catch {
-        // Refuse unavailable and unverified sessions identically.
-      }
-      if (!allowed || signal.aborted) {
-        send(refused(403, "access_denied"));
+      const principal = await verifiedSession(access, handle, signal);
+      if ("status" in principal) {
+        send(principal);
         return;
       }
       const parsed = await readJson(req, 4096, signal);
-      if ("status" in parsed) {
-        send(refused(parsed.status, "invalid_request"));
-        return;
+      const body = "status" in parsed ? null : parsed.value;
+      let answer: AdminReply;
+      if (!adminAllowed(principal)) {
+        answer = refused(403, "access_denied");
+      } else if ("status" in parsed) {
+        answer = refused(parsed.status, "invalid_request");
+      } else if (signal.aborted) {
+        answer = unavailable();
+      } else {
+        const handler = modelRoute ? models : login;
+        try {
+          answer = await handler({
+            path,
+            handle,
+            body,
+            signal,
+            actor: principal.caller,
+          });
+        } catch {
+          answer = refused(502, "outcome_unknown");
+        }
       }
-      const handler = modelRoute ? models : login;
-      const answer = await handler({
-        path,
-        handle,
-        body: parsed.value,
-        signal,
-      });
+      try {
+        await recordOutcome(record, principal.caller, path, body, answer);
+      } catch {
+        // A successful step may already have changed the account.
+        answer = refused(502, "outcome_unknown");
+      }
       if (!res.destroyed) {
         send(answer);
       }
@@ -120,4 +139,20 @@ export const managedRoutes = (
       await boundAccessRoute(req, res, exchange);
     },
   };
+};
+
+const verifiedSession = async (
+  access: AdminAccess,
+  handle: string,
+  signal: AbortSignal
+): Promise<Principal | AdminReply> => {
+  try {
+    return await access.verifySession(handle, signal);
+  } catch (error) {
+    const { status } = verificationFailure(error);
+    if (status === 401 || status === 403) {
+      return refused(status, "access_denied");
+    }
+    return status === 429 ? refused(429, "rate_limited") : unavailable();
+  }
 };
