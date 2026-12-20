@@ -37,6 +37,7 @@ const facts: TurnFacts = {
   outcome: "completed",
   path: "/v1/responses",
   streamed: false,
+  transport: "http",
   websocket: false,
   durationMs: 1,
   status: 200,

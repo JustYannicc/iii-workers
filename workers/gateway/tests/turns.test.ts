@@ -21,6 +21,7 @@ const facts = (over: Partial<TurnFacts> = {}): TurnFacts => ({
   streamed: true,
   tokens: { input: 10, output: 4 },
   tool: "test-tool/1.0",
+  transport: "http",
   websocket: false,
   ...over,
 });

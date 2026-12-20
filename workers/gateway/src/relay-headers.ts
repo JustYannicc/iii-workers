@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
+import * as Schema from "effect/Schema";
+
+import { Box } from "./turn-contract.ts";
+
 // Hop-by-hop headers belong to one connection and are not passed on (RFC 9110 7.6.1).
 const HOP_BY_HOP = new Set([
   "connection",
@@ -38,8 +42,10 @@ export const FORWARDING = new Set([
 const hash = (text: string, length: number) =>
   createHash("sha256").update(text).digest("hex").slice(0, length);
 
-// The caller's priority is the front door's own header: read here, never passed to the proxy.
-export const PRIORITY_HEADER = "x-signalbox-priority";
+// The front door reads these once, and never passes them to the proxy.
+const BOX_HEADER = "x-signalbox-box";
+const isBox = Schema.is(Box);
+const PRIORITY_HEADER = "x-signalbox-priority";
 const isPriority = (
   value: string | undefined
 ): value is "high" | "normal" | "low" =>
@@ -51,7 +57,12 @@ export const passOn = (
   extra: readonly string[] = []
 ) => {
   // Headers the Connection header names are hop-by-hop too.
-  const named = new Set([...HOP_BY_HOP, ...FORWARDING, PRIORITY_HEADER]);
+  const named = new Set([
+    ...HOP_BY_HOP,
+    ...FORWARDING,
+    PRIORITY_HEADER,
+    BOX_HEADER,
+  ]);
   for (let i = 0; i + 1 < raw.length; i += 2) {
     if ((raw[i] ?? "").toLowerCase() === "connection") {
       for (const token of (raw[i + 1] ?? "").split(",")) {
@@ -80,6 +91,7 @@ export const header = (req: IncomingMessage, name: string) => {
  * its account by them (session affinity).
  */
 interface RelayCaller {
+  box?: string;
   client: string;
   conversation: string;
   tool?: string;
@@ -109,6 +121,10 @@ export const callerOf = (req: IncomingMessage): RelayCaller => {
   const asked = header(req, PRIORITY_HEADER)?.trim().toLowerCase();
   const priority = isPriority(asked) ? asked : undefined;
   const caller: RelayCaller = { client, conversation };
+  const box = header(req, BOX_HEADER);
+  if (isBox(box)) {
+    caller.box = box;
+  }
   if (tool !== undefined) {
     caller.tool = tool;
   }

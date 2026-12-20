@@ -65,6 +65,7 @@ export const relayHttp = (
       upstreamSent,
       path: pathOf(req.url),
       streamed,
+      transport: "http",
       websocket: false,
       ...(firstByte === undefined
         ? {}

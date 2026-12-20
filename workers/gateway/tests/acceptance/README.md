@@ -12,6 +12,10 @@ A refused key must stop before the provider. A valid call must return the provid
 
 This exercises personal mode, where the gateway records caller and conversation fingerprints. It checks raw values only. It does not establish privacy or recovery for team mode.
 
+## Personal WebSocket turns
+
+Run `pnpm exec node workers/gateway/tests/acceptance/personal-sockets.ts` from the repository root. This starts a fresh scratch engine, the gateway and a loopback WebSocket peer. It verifies a preparation and two generating turns on one socket, including a follow-up by response ID. It checks the usage and labels on the recorded events and scans the engine’s spans for the synthetic key, session ID, request text, answer text and box label. It requires no proxy installation or account.
+
 ## Egress and lease replacement
 
 Run as an unprivileged user on macOS or Linux with the workspace installed. Put PostgreSQL 18's `initdb`, `postgres` and `pg_ctl`, Python 3.8 or newer, Rust with Cargo, `ps`, `lsof` and pnpm on `PATH`. If the pinned engine is not cached yet, its installer also needs `tar` on `PATH`.

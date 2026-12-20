@@ -8,6 +8,7 @@ import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { serve, testLayer, waitFor } from "iii-effect";
 import { test } from "vitest";
+import { WebSocket, WebSocketServer } from "ws";
 
 import type { TriggerKind } from "../src/balance-contract.ts";
 import { balanceDefaults } from "../src/balance-settings.ts";
@@ -141,24 +142,27 @@ test("HTTP and WebSocket client keys stay at the front door when the traffic ori
 });
 
 test("the front door relays on its listen address, and shutting down does not wait on an open WebSocket", async () => {
-  const switchStart = "HTTP/1.1 1";
-  const switchEnd =
-    "01 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n";
+  const upgrades = new WebSocketServer({ noServer: true });
   let finishSwitch: (() => void) | undefined;
   const proxy = createServer((_req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
     res.end('{"data":[]}');
   });
-  proxy.on("upgrade", (req, socket) => {
+  proxy.on("upgrade", (req, socket, head) => {
+    const accept = () => {
+      upgrades.handleUpgrade(req, socket, head, (ws) => {
+        ws.on("message", () => {
+          ws.send(
+            '{"type":"response.completed","response":{"model":"example"}}'
+          );
+        });
+      });
+    };
     if (req.url === "/v1/responses?split=yes") {
-      finishSwitch = () => {
-        socket.write(switchEnd);
-      };
-      socket.write(switchStart);
+      finishSwitch = accept;
     } else {
-      socket.write(switchStart + switchEnd);
+      accept();
     }
-    socket.pipe(socket);
   });
   const proxyPort = await listenOn(proxy);
   const port = await freePort();
@@ -220,28 +224,26 @@ test("the front door relays on its listen address, and shutting down does not wa
           yield* waitFor("the WebSocket switched", () =>
             received.startsWith("HTTP/1.1 101")
           );
-          const finished = socket(port, "127.0.0.1");
-          finished.write(
-            "GET /v1/responses?split=yes HTTP/1.1\r\nHost: door\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+          const finished = new WebSocket(
+            `ws://127.0.0.1:${port}/v1/responses?split=yes`
           );
-          let answer = "";
-          finished.on("data", (chunk: Buffer) => {
-            answer += chunk.toString();
-          });
-          // Half a status line from the proxy is no answer yet: nothing goes back to the caller
-          // until the proxy has switched.
           yield* waitFor(
-            "the proxy's first chunk",
+            "the proxy to receive the upgrade",
             () => finishSwitch !== undefined
           );
-          assert.equal(answer, "");
+          assert.equal(finished.readyState, WebSocket.CONNECTING);
           assert.ok(finishSwitch);
           finishSwitch();
-          yield* waitFor(
-            "the second WebSocket switched",
-            () => answer === switchStart + switchEnd
+          yield* Effect.promise(async () => {
+            await once(finished, "open");
+            finished.send('{"type":"response.create","generate":false}');
+            await once(finished, "message");
+            finished.send('{"type":"response.create"}');
+            await once(finished, "message");
+          });
+          yield* waitFor("the separate preparation event", () =>
+            events.some((event) => event.action === "gateway.preparation")
           );
-          finished.end();
           yield* waitFor(
             "the completed WebSocket turn",
             () =>
@@ -257,6 +259,11 @@ test("the front door relays on its listen address, and shutting down does not wa
             () => nudges.length > 0
           );
           assert.deepEqual(nudges, [["main", "turn"]]);
+          assert.equal(
+            events.filter((event) => event.action === "gateway::turn").length,
+            2
+          );
+          finished.close();
         })
       )
     );

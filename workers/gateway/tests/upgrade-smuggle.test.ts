@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import type { Socket } from "node:net";
@@ -6,6 +7,7 @@ import type { Socket } from "node:net";
 import { Effect, Layer } from "effect";
 import { waitFor } from "iii-effect";
 import { test } from "vitest";
+import { WebSocket, WebSocketServer } from "ws";
 
 import { frontDoorLayer, frontDoorWith } from "../src/front-door.ts";
 import { doorBeside, freePort, listenOn } from "./door-fixture.ts";
@@ -56,16 +58,18 @@ const standIn = () => {
   const server = createServer((_req, res) => {
     res.writeHead(200).end();
   });
-  server.on("upgrade", (req, socket) => {
+  const upgrades = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (req, socket, head) => {
     socket.on("error", () => {
       // The door ends a refused handshake's connection: a reset here is expected.
     });
     handshakes.push(`${req.headers.upgrade} ${req.headers.authorization}`);
     if (req.headers.authorization === "Bearer good") {
-      socket.write(
-        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
-      );
-      socket.pipe(socket);
+      upgrades.handleUpgrade(req, socket, head, (ws) => {
+        ws.on("message", (data, binary) => {
+          ws.send(data, { binary });
+        });
+      });
       return;
     }
     const status =
@@ -120,6 +124,20 @@ test("a request smuggled behind an upgrade never reaches the proxy, and a refuse
             )
         );
         assert.match(post, /^HTTP\/1\.1 400 /u);
+        for (const path of [
+          "/v1/models",
+          "/v1/responses/compact",
+          "/v1beta/models",
+        ]) {
+          const rejected = yield* Effect.promise(
+            async () =>
+              await exchange(
+                port,
+                `GET ${path} HTTP/1.1\r\nHost: door\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${KEY}\r\n`
+              )
+          );
+          assert.match(rejected, /^HTTP\/1\.1 400 /u);
+        }
         assert.deepEqual(handshakes, []);
         // A WebSocket handshake without a key, the smuggled request in the same write: the proxy's
         // 401 comes back with Connection: close, the connection ends, and the request never left.
@@ -156,28 +174,19 @@ test("a request smuggled behind an upgrade never reaches the proxy, and a refuse
         assert.deepEqual(after, []);
         // With the right key the handshake switches and frames pass both ways.
         const echoed = yield* Effect.promise(async () => {
-          const client = connect(port, "127.0.0.1");
-          client.on("error", () => {
-            // Closed from this side once the echo came back.
+          const client = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`, {
+            headers: { authorization: "Bearer good" },
           });
-          let received = "";
-          client.on("data", (chunk: Buffer) => {
-            received += chunk.toString();
-            if (received.endsWith("\r\n\r\n")) {
-              client.write("frame");
-            }
-            if (received.endsWith("frame")) {
-              client.destroy();
-            }
-          });
-          client.write(
-            `GET /v1/responses HTTP/1.1\r\nHost: door\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${KEY}Authorization: Bearer good\r\n\r\n`
-          );
-          await closed(client);
-          return received;
+          await once(client, "open");
+          client.send('{"type":"echo"}');
+          const message: unknown[] = await once(client, "message");
+          const [data] = message;
+          client.close();
+          await once(client, "close");
+          assert.ok(Buffer.isBuffer(data));
+          return data.toString();
         });
-        assert.match(echoed, /^HTTP\/1\.1 101 /u);
-        assert.match(echoed, /frame$/u);
+        assert.equal(echoed, '{"type":"echo"}');
       }).pipe(Effect.scoped)
     );
   } finally {

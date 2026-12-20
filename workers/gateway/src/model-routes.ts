@@ -99,5 +99,5 @@ export const refuseSocket = (
 
 export const NOT_A_WEBSOCKET = JSON.stringify({
   error:
-    "front door: an upgrade is relayed only as a WebSocket handshake (GET, Upgrade: websocket, no body)",
+    "front door: only WebSocket upgrades on GET /v1/responses without a body are supported",
 });

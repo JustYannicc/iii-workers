@@ -1,11 +1,15 @@
-import { request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
 import type { Duplex } from "node:stream";
 
-import { wasInterrupted } from "./personal-drain.ts";
-import { callerOf, pathOf } from "./relay-headers.ts";
+import { WebSocket, WebSocketServer } from "ws";
+import type { RawData } from "ws";
+
+import { NOT_A_WEBSOCKET, refuseSocket } from "./model-routes.ts";
+import { passOn } from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
+import { socketTurns } from "./socket-turns.ts";
+import type { RecordTurn } from "./socket-turns.ts";
+import { bodyLimit } from "./team/request.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 import { upstreamHeaders } from "./upstream-request.ts";
 
@@ -32,186 +36,204 @@ export const isWebSocketHandshake = (req: IncomingMessage): boolean =>
   (req.headers["content-length"] === undefined ||
     req.headers["content-length"] === "0");
 
-/** The handshake for the proxy: the allowlisted headers, and the upgrade written out by the door. */
-const handshakeHeaders = (raw: readonly string[], host: string) => [
-  ...upstreamHeaders(raw, host, true),
-  "Connection",
-  "Upgrade",
-  "Upgrade",
-  "websocket",
-];
-
-/** An answer's head as it goes back to the caller: status line, headers, blank line. */
-const headOf = (status: number, message: string, raw: readonly string[]) => {
-  const lines = [`HTTP/1.1 ${status} ${message}`];
-  for (let i = 0; i + 1 < raw.length; i += 2) {
-    lines.push(`${raw[i]}: ${raw[i + 1]}`);
-  }
-  return `${lines.join("\r\n")}\r\n\r\n`;
+// Let ws build the protocol headers. Only the model headers pass between handshakes.
+const connect = (req: IncomingMessage, target: Target) => {
+  const protocols =
+    one(req.headers["sec-websocket-protocol"])
+      ?.split(",")
+      .map((name) => name.trim()) ?? [];
+  return new WebSocket(new URL(req.url ?? "/", target.url.origin), protocols, {
+    perMessageDeflate: false,
+    maxPayload: bodyLimit,
+    finishRequest: (outgoing) => {
+      const headers = upstreamHeaders(req.rawHeaders, target.url.host);
+      // ws already supplied the proxy's Host.
+      for (let i = 2; i + 1 < headers.length; i += 2) {
+        outgoing.appendHeader(headers[i] ?? "", headers[i + 1] ?? "");
+      }
+      outgoing.end();
+    },
+  });
 };
 
-/** A refused handshake's headers for the caller: its own, its length, and the end of it. */
-const closingHeaders = (raw: readonly string[], length: number) => {
+const replyHeaders = (answer: IncomingMessage) => {
   const kept: string[] = [];
+  const raw = passOn(answer.rawHeaders);
   for (let i = 0; i + 1 < raw.length; i += 2) {
-    const name = (raw[i] ?? "").toLowerCase();
-    if (
-      name !== "connection" &&
-      name !== "content-length" &&
-      name !== "transfer-encoding" &&
-      name !== "keep-alive"
-    ) {
-      kept.push(raw[i] ?? "", raw[i + 1] ?? "");
+    const name = raw[i] ?? "";
+    if (!/^sec-websocket-|^content-length$/iu.test(name)) {
+      kept.push(`${name}: ${raw[i + 1]}`);
     }
   }
-  kept.push("Content-Length", String(length), "Connection", "close");
   return kept;
 };
 
-/**
- * Relay a WebSocket upgrade. The handshake goes to the proxy on a connection of its own; nothing
- * the caller sends is passed on until the proxy has answered 101, and then every frame goes both
- * ways, byte for byte. Any other answer goes back to the caller with `Connection: close`, and both
- * connections end, so nothing sent after the handshake reaches the proxy. One turn's facts for the
- * whole socket when it closes; frames are not read.
- */
+// A refused handshake is still HTTP. Give the caller the bounded answer and
+// end the connection, without ever forwarding the bytes behind its request.
+const refused = (answer: IncomingMessage, socket: Duplex, end: () => void) => {
+  const body: Buffer[] = [];
+  let size = 0;
+  answer.on("data", (chunk: Buffer) => {
+    if (size < MAX_REFUSAL_BYTES) {
+      body.push(chunk.subarray(0, MAX_REFUSAL_BYTES - size));
+      size += chunk.length;
+    }
+  });
+  answer.once("end", () => {
+    const kept = Buffer.concat(body);
+    socket.write(
+      [
+        `HTTP/1.1 ${answer.statusCode ?? 502} ${answer.statusMessage ?? ""}`,
+        ...replyHeaders(answer),
+        `Content-Length: ${kept.length}`,
+        "Connection: close",
+        "",
+        "",
+      ].join("\r\n")
+    );
+    socket.write(kept, end);
+  });
+  answer.once("error", end);
+};
+
+// Slow readers must apply backpressure, just as they do on the HTTP relay.
+const forward = (
+  from: WebSocket,
+  to: WebSocket,
+  data: RawData,
+  binary: boolean
+) => {
+  if (to.bufferedAmount < bodyLimit) {
+    to.send(data, { binary });
+    return;
+  }
+  from.pause();
+  to.send(data, { binary }, () => {
+    from.resume();
+  });
+};
+
 export const relayUpgrade = (
   req: IncomingMessage,
   socket: Duplex,
   head: Buffer,
   target: Target,
-  done: (facts: TurnFacts) => void
+  record: RecordTurn,
+  prepare: RecordTurn
 ) => {
-  const started = performance.now();
-  const secure = target.url.protocol === "https:";
-  let closed = false;
-  let status: number | undefined;
-  let idle: ReturnType<typeof setTimeout> | undefined;
-  let upstream: Duplex | undefined;
-  // Nothing of the caller's is read until the proxy has switched protocols.
   socket.pause();
-  const outgoing = (secure ? httpsRequest : httpRequest)({
-    agent: false,
-    headers: handshakeHeaders(req.rawHeaders, target.url.host),
-    host: target.url.hostname,
-    method: "GET",
-    path: req.url ?? "/",
-    port: target.url.port === "" ? undefined : Number(target.url.port),
-    servername: secure ? target.url.hostname : undefined,
-  });
-  // The same limits as an HTTP answer, on traffic in either direction.
-  const timers = {
-    connecting: setTimeout(() => {
-      close("timed-out");
-    }, target.connectMs),
-    total: setTimeout(() => {
-      close("timed-out");
-    }, target.totalMs),
-  };
-  const close = (outcome: TurnFacts["outcome"]) => {
-    if (closed) {
+  let upstream: WebSocket;
+  try {
+    upstream = connect(req, target);
+  } catch {
+    // ws rejects malformed subprotocol offers before making a request.
+    refuseSocket(socket, "400 Bad Request", NOT_A_WEBSOCKET);
+    return;
+  }
+
+  const turns = socketTurns(req, target.instance, record, prepare);
+  let client: WebSocket | undefined;
+  let stopped = false;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const stop = (outcome: TurnFacts["outcome"], code?: number) => {
+    if (stopped) {
       return;
     }
-    closed = true;
+    stopped = true;
+    clearTimeout(connecting);
+    clearTimeout(total);
     clearTimeout(idle);
-    clearTimeout(timers.total);
-    clearTimeout(timers.connecting);
-    upstream?.destroy();
-    outgoing.destroy();
-    socket.destroy();
-    const turn: TurnFacts = {
-      ...callerOf(req),
-      durationMs: Math.round(performance.now() - started),
-      instance: target.instance,
-      method: req.method ?? "GET",
-      ...(wasInterrupted(socket)
-        ? { outcome: "interrupted", usageUnknown: true }
-        : { outcome }),
-      path: pathOf(req.url),
-      streamed: true,
-      websocket: true,
-    };
-    const facts = status === undefined ? turn : { ...turn, status };
-    done(facts);
-  };
-  const touch = () => {
-    clearTimeout(idle);
-    idle = setTimeout(() => {
-      close("timed-out");
-    }, target.idleMs);
-  };
-  outgoing.on("upgrade", (answer, proxied, proxiedHead) => {
-    clearTimeout(timers.connecting);
-    status = answer.statusCode;
-    upstream = proxied;
-    touch();
-    socket.write(
-      headOf(
-        101,
-        answer.statusMessage ?? "Switching Protocols",
-        answer.rawHeaders
-      )
-    );
-    if (proxiedHead.length > 0) {
-      socket.write(proxiedHead);
-    }
-    if (head.length > 0) {
-      proxied.write(head);
-    }
-    proxied.on("data", touch);
-    socket.on("data", touch);
-    proxied.pipe(socket);
-    socket.pipe(proxied);
-    socket.resume();
-    proxied.on("error", () => {
-      close("upstream-failed");
-    });
-    proxied.on("close", () => {
-      close("completed");
-    });
-  });
-  // Not switched: the answer goes back whole (bounded), and the connection ends with it.
-  outgoing.on("response", (answer) => {
-    clearTimeout(timers.connecting);
-    status = answer.statusCode;
-    touch();
-    const body: Buffer[] = [];
-    let size = 0;
-    answer.on("data", (chunk: Buffer) => {
-      touch();
-      if (size < MAX_REFUSAL_BYTES) {
-        body.push(chunk.subarray(0, MAX_REFUSAL_BYTES - size));
-        size += chunk.length;
+    turns.close(outcome);
+    upstream.terminate();
+    if (client && code !== undefined) {
+      // ws validates wire codes. These two are local indicators only.
+      if (code === 1005) {
+        client.close();
+      } else {
+        client.close(code === 1006 ? 1011 : code);
       }
-    });
-    answer.once("end", () => {
-      const kept = Buffer.concat(body);
-      socket.write(
-        headOf(
-          answer.statusCode ?? 502,
-          answer.statusMessage ?? "",
-          closingHeaders(answer.rawHeaders, kept.length)
-        )
-      );
-      socket.write(kept, () => {
-        close("upstream-failed");
-      });
-    });
-    answer.once("error", () => {
-      close("upstream-failed");
-    });
-  });
-  outgoing.on("error", () => {
-    close("upstream-failed");
-  });
-  outgoing.end();
-  // A caller that leaves ends both sides.
-  const left = () => {
-    close(status === 101 ? "completed" : "client-gone");
+    } else {
+      socket.destroy();
+    }
   };
-  socket.on("end", left);
-  socket.on("close", left);
-  socket.on("error", () => {
-    close("client-gone");
+  const timeout = () => {
+    stop("timed-out");
+  };
+  const connecting = setTimeout(timeout, target.connectMs);
+  const total = setTimeout(timeout, target.totalMs);
+  const touch = () => {
+    if (!stopped) {
+      clearTimeout(idle);
+      idle = setTimeout(timeout, target.idleMs);
+    }
+  };
+  const left = () => {
+    stop("client-gone");
+  };
+  socket.once("close", left);
+  socket.once("end", left);
+  socket.once("finish", left);
+  socket.on("error", left);
+  upstream.on("error", () => {
+    stop("upstream-failed", 1011);
+  });
+  upstream.once("close", (code) => {
+    stop("upstream-failed", code);
+  });
+
+  upstream.once("unexpected-response", (_outgoing, answer) => {
+    clearTimeout(connecting);
+    touch();
+    answer.on("data", touch);
+    refused(answer, socket, () => {
+      stop("upstream-failed");
+    });
+  });
+
+  const server = new WebSocketServer({
+    clientTracking: false,
+    noServer: true,
+    handleProtocols: () => upstream.protocol || false,
+    perMessageDeflate: false,
+    maxPayload: bodyLimit,
+  });
+  upstream.once("upgrade", (answer) => {
+    // Reset idle on wire traffic, including pings and fragments of a message.
+    answer.socket.on("data", touch);
+    const headers = replyHeaders(answer);
+    server.once("headers", (lines) => {
+      lines.push(...headers);
+    });
+  });
+  // Wait for ws to validate the upstream handshake before answering 101.
+  upstream.once("open", () => {
+    clearTimeout(connecting);
+    touch();
+    server.handleUpgrade(req, socket, head, (ws) => {
+      client = ws;
+      ws.on("error", left);
+      ws.once("close", left);
+      ws.on("message", (data, binary) => {
+        if (stopped || upstream.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        if (binary || !Buffer.isBuffer(data) || !turns.sent(data)) {
+          stop("client-gone", 1008);
+          return;
+        }
+        forward(ws, upstream, data, false);
+      });
+      upstream.on("message", (data, binary) => {
+        if (stopped || ws.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        if (Buffer.isBuffer(data)) {
+          turns.received(data);
+        }
+        forward(upstream, ws, data, binary);
+      });
+      socket.on("data", touch);
+      socket.resume();
+    });
   });
 };

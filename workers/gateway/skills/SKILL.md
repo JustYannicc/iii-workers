@@ -6,7 +6,7 @@ description: >-
 
 # gateway
 
-The front door listens on its own address and passes model requests to a CLIProxyAPI instance unchanged, including HTTP streams and WebSockets for uncapped keys, so agents on the engine and coding tools use the proxy's pooled subscriptions without signing in anywhere themselves. iii's `llm-router` reaches it by pointing a provider's `api_url` at it. Every request it relays becomes one call of `gateway::turn`, with caller, model, outcome, timings and tokens and never the text.
+The front door listens on its own address and passes model requests to a CLIProxyAPI instance unchanged, including HTTP streams and WebSockets for uncapped keys, so agents on the engine and coding tools use the proxy's pooled subscriptions without signing in anywhere themselves. iii's `llm-router` reaches it by pointing a provider's `api_url` at it. The door records each HTTP request and each generating WebSocket turn with `gateway::turn`.
 
 CLIProxyAPI pools model subscriptions (Claude, Codex, xAI and others) behind one address. This worker reads what such a proxy knows, through its own management API, and gives it typed functions on the engine: the accounts with their state, cooldowns and the vendor's limit figures (percent used, reset time, per window), the models on offer, and request counts per account. Its accounts page in iii's console (Models) also turns accounts on and off, removes them and signs new ones in, through the proxy's own management calls.
 
@@ -46,7 +46,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::status` — an instance's version, whether usage statistics are on, its routing strategy, and its accounts counted by vendor.
 - `gateway::accounts::list` — every account with vendor, plan, state, cooldowns, last error, and limit windows with their reset times.
 - `gateway::models::list` — the models the instance serves, with the vendors and number of accounts behind each.
-- `gateway::turn` — private: one relayed turn's facts, called by the worker itself after each request.
+- `gateway::turn` — the worker’s private record of one HTTP request or generating WebSocket turn.
 - `gateway::caps::list` — the daily limits and separate measured and estimated spend for every client label. Denied to agents by default. A client can read its own cap at `GET /v1/iii/limits`.
 - `gateway::history::status` — source, retained time range and row counts by month, last successful sync and last error.
 - `gateway::usage::overview` — daily usage by lab and the previous period, with an hourly heatmap and last-hour failures.
@@ -68,4 +68,15 @@ Internal functions are `gateway::on-config-change` for reloading settings, `gate
 
 ## Observing events
 
-Observe `gateway::turn` to run something after every model turn that went through the front door, without polling the proxy: count tokens per conversation, notice failures or slow answers. Its input is the turn's facts (see `get function info`); it never carries text or keys. It is private. Observe it through the engine. For an estimated charge, read `estimateReason`, `chargedInput`, `chargedOutput` and `estimatedUsd`. A null amount has no known bound.
+Observe the private `gateway::turn` to count tokens per conversation or notice failures and slow answers. Never call it yourself. Filter on `input.transport` for HTTP or WebSocket traffic. One socket can yield many turns. Preparation (`generate: false`) is logged separately and never reaches the observer. A missing token count means usage is unknown. For an estimated charge, read `estimateReason`, `chargedInput`, `chargedOutput` and `estimatedUsd`. A null amount has no known bound.
+
+```ts
+worker.registerFunction("meter::record", async ({ input }) => {
+  await recordUsage(input.conversation, input.tokens, input.outcome);
+  return null;
+});
+worker.observe(
+  { function_id: "gateway::turn", capture: ["input"] },
+  "meter::record"
+);
+```
