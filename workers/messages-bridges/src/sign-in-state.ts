@@ -22,7 +22,7 @@ import { cancelLogin, loginsOf, logout } from "./bridges.ts";
 import type { BridgeLogin } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
-import { accountOf } from "./portals.ts";
+import { accountId, accountOf } from "./portals.ts";
 import { settings } from "./settings.ts";
 
 /**
@@ -198,6 +198,44 @@ export const keptSince = call(stateList, { scope: SCOPE }).pipe(
   }),
   Effect.mapError(notAnswering)
 );
+
+/**
+ * Draws a line for each account kept before keep times were recorded (a record without
+ * `kept_at`): `atFor` gives its time by account id, taken by the look before its sync. Each is
+ * written by compare-and-set on exactly the record read, so a record that gained a `kept_at`
+ * meanwhile (a sign-in) is never moved. The account ids whose line was written; one that could not
+ * be is tried again on the next look.
+ */
+export const drawMissingLines = (atFor: (account: string) => number) =>
+  Effect.gen(function* drawing() {
+    const { keys } = yield* call(stateKeys, { scope: SCOPE }).pipe(
+      Effect.mapError(notAnswering)
+    );
+    const drawn = new Set<string>();
+    for (const key of keys) {
+      const raw = yield* call(stateGet, { key, scope: SCOPE }).pipe(
+        Effect.mapError(notAnswering)
+      );
+      const kept = Schema.decodeUnknownOption(Kept)(raw);
+      if (Option.isSome(kept) && kept.value.kept_at === undefined) {
+        const account = accountId(kept.value.network, kept.value.login);
+        const swapped = yield* call(stateSwap, {
+          expected: raw,
+          key,
+          scope: SCOPE,
+          value: {
+            kept_at: new Date(atFor(account)).toISOString(),
+            login: kept.value.login,
+            network: kept.value.network,
+          },
+        }).pipe(Effect.mapError(notAnswering));
+        if (swapped.swapped) {
+          drawn.add(account);
+        }
+      }
+    }
+    return drawn;
+  });
 
 /** Each account kept here: connect's name for it, its row's service, and the login it is. */
 export const keptAccounts = Effect.gen(function* listing() {

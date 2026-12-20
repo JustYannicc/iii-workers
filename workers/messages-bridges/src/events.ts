@@ -24,6 +24,7 @@ import { accept, eventIdOf, giveUp, newsOf, startingPoint } from "./record.ts";
 import type { FollowedRecord, Found } from "./record.ts";
 import { settings } from "./settings.ts";
 import { botOf, keptLoginsByNetwork, note, onePortalWith } from "./shared.ts";
+import { drawMissingLines } from "./sign-in-state.ts";
 
 type LookCode = typeof c.LookCode.Type;
 
@@ -133,11 +134,48 @@ const foundIn = (
   });
 
 /**
+ * Each account's line for this look, by account id: when it was kept, a stored time. An account
+ * kept before keep times were recorded gets its line now, taken before the sync so a message
+ * arriving while it waits is raised, and written into its record so it holds from then on. Until
+ * the write goes through, that time is kept in `undrawn` and used again by the next look.
+ */
+const linesFor = (
+  since: ReadonlyMap<string, number | undefined>,
+  undrawn: Map<string, number>
+) =>
+  Effect.gen(function* drawing() {
+    const before = yield* Clock.currentTimeMillis;
+    for (const [account, at] of since) {
+      if (at === undefined) {
+        undrawn.set(account, undrawn.get(account) ?? before);
+      } else {
+        undrawn.delete(account);
+      }
+    }
+    // This pass's lines, before a written one leaves `undrawn`: `since` was read before the write.
+    const drawnNow = new Map(undrawn);
+    if (undrawn.size > 0) {
+      const drawn = yield* drawMissingLines(
+        (account) => undrawn.get(account) ?? before
+      ).pipe(saidOnce("messages-bridges sign-in line", { say: "kind" }));
+      for (const account of Option.getOrElse(drawn, () => new Set<string>())) {
+        undrawn.delete(account);
+      }
+    }
+    return (account: string) => since.get(account) ?? drawnNow.get(account);
+  });
+
+/**
  * One look, as a function of its own so each is one wide event: counts and codes, never what a
  * message said or whose it was. Looks that overlap are kept apart by the compare-and-set.
  */
 export const lookLive = (() => {
   const portalOf = portals();
+  /**
+   * The line drawn for each account kept before keep times were recorded, by account id, while
+   * its write into the record has not gone through: tried again on the next look with this time.
+   */
+  const undrawn = new Map<string, number>();
   return implement(c.look, () =>
     Effect.gen(function* looking() {
       const { mostWaiting, raiseAttempts, raisesPerLook, syncSeconds } =
@@ -223,6 +261,7 @@ export const lookLive = (() => {
       } else if (Option.isNone(logins)) {
         codes.push("accounts_unread");
       } else {
+        const lineOf = yield* linesFor(logins.value.since, undrawn);
         // While something waits, the sync does not wait for more: what waits goes out first.
         const answer = yield* sync({
           filter: lookFilter(TIMELINE),
@@ -236,10 +275,9 @@ export const lookLive = (() => {
             answer.value,
             portalOf,
             logins.value.byNetwork,
-            // An account's line is when it was kept, a stored time: never when this look's answer
-            // came back. One kept before keep times were recorded has none, and everything after the
-            // stored sync token is raised, since that token is already past its sign-in's history.
-            (account) => logins.value.since.get(account)
+            // An account's line is when it was kept, a stored time (or the one drawn above, taken
+            // before the sync): never when this look's answer came back.
+            lineOf
           );
           const { cutShort, found } = seen;
           ({ older } = seen);
