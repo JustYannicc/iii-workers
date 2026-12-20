@@ -281,6 +281,7 @@ test("the default list covers every known way around step A", () => {
     "harness::state::get",
     "audiobook-feed::feeds::mint",
     "audiobook-feed::feeds::revoke",
+    "agent-activity::list",
     "approval::resolve",
     "approval::approve-always",
     "approval::set-mode",

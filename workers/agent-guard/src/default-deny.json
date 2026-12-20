@@ -296,6 +296,10 @@
     "why": "Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does."
   },
   {
+    "glob": "agent-activity::list",
+    "why": "Activity across sessions includes other sessions' pending approvals."
+  },
+  {
     "glob": "approval::*",
     "why": "A person's decisions in approval-gate: allowing a held call (which issues the receipt a spending function runs on), \"approve always\" grants, modes, allow-lists, and taking a receipt. approval-gate's own hook refuses these to agents too; this does not rest on it alone."
   },
