@@ -76,7 +76,7 @@ export const SIGN_IN_FIELDS = {
   },
   aws_identity_center: { credential: ["type"], other: ["scopes"] },
   client_credentials: {
-    credential: ["auth_method", "token_endpoint", "type"],
+    credential: ["auth_method", "read_by", "token_endpoint", "type"],
     other: ["scope_separator", "scopes"],
   },
   mcp: { credential: ["server", "sign_in_origins", "type"], other: [] },

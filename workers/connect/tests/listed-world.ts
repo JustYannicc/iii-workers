@@ -111,6 +111,7 @@ export const sendToListed = async (
     discard: () => Effect.die("not used"),
     device: () => Effect.die("not used"),
     forget: () => Effect.die("not used"),
+    machineEnds: () => Effect.succeed(Option.none()),
     move: () => Effect.die("not used"),
     pendingGrants: Effect.die("not used"),
     save: () => Effect.die("not used"),
