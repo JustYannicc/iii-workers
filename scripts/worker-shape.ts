@@ -426,14 +426,24 @@ export const matches = (pattern: string, id: string) =>
     "u"
   ).test(id);
 
-/** One rule of iii's two forms: `id` / `'!id'`, or `{ function, action }`. */
+/** One permission rule in the unconditional subset this checker understands. */
 export const ruleOf = (
   rule: unknown
 ): { readonly pattern: string; readonly deny: boolean } | undefined => {
   if (typeof rule === "string") {
     return { deny: rule.startsWith("!"), pattern: rule.replace(/^!/u, "") };
   }
-  if (isRecord(rule) && typeof rule.function === "string") {
+  if (
+    isRecord(rule) &&
+    Object.keys(rule).every((key) =>
+      ["function", "action", "rule_id"].includes(key)
+    ) &&
+    (rule.rule_id === undefined ||
+      rule.rule_id === null ||
+      typeof rule.rule_id === "string") &&
+    typeof rule.function === "string" &&
+    (rule.action === "allow" || rule.action === "deny")
+  ) {
     return { deny: rule.action === "deny", pattern: rule.function };
   }
   return undefined;
@@ -461,7 +471,7 @@ export const permissionProblems = (
   for (const [index, rule] of rules.entries()) {
     if (rule === undefined) {
       problems.push(
-        `iii-permissions.yaml rule ${index + 1} is neither an id, '!id', nor { function, action }. Fix: write it in one of those forms`
+        `iii-permissions.yaml rule ${index + 1} is not an id, '!id', or an unconditional { function, action } with action allow or deny. Fix: use one of those forms. Only an optional string rule_id is supported alongside function and action`
       );
     } else if (!ids.some((id) => matches(rule.pattern, id))) {
       problems.push(

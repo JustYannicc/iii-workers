@@ -198,6 +198,14 @@ test("a backend write agents are offered is named; a deny or no allow keeps it f
   );
 });
 
+test("unsupported structured rules do not count as agent allows", () => {
+  const offered = offeredToAgents(
+    "version: 1\nrules:\n  - function: messages-beeper::send\n    action: allow\n    modes: [full]\n  - function: messages-beeper::edit\n    action: permit\n"
+  );
+  assert.equal(offered("messages-beeper::send"), false);
+  assert.equal(offered("messages-beeper::edit"), false);
+});
+
 test("approvedBy beside the person's approval, or on any mark but a send, spend or act, is named", () => {
   assert.match(
     onBehalfProblems(
