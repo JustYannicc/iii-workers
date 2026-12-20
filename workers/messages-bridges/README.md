@@ -10,6 +10,15 @@ iii call compose::add worker=messages worker=messages-bridges worker=connect
 
 A network that signs in in a browser (X) needs [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) and iii's `browser` too: `iii call compose::add worker=web-sessions worker=browser`.
 
+Compose starts a registry bundle in a VM by default. This worker needs the Matrix homeserver and bridge provisioning APIs on the host's loopback. If those services run in containers, publish their API ports on host loopback only. Install Node on the host and leave the working directory at the bundle root. In `worker-compose.yaml`, replace this container’s VM scripts with the host command below.
+
+```yaml
+scripts:
+  run: node dist/index.js
+```
+
+Keep the generated `worker`, `version`, `start_after` and `environment` or `env_file` fields. Put the `MESSAGES_BRIDGES_*` values below in that container's environment. The worker accepts only `http://127.0.0.1`, `http://[::1]` or `http://localhost` URLs. Store actual access tokens and provisioning secrets in iii's secrets worker and pass their `secret://NAME` references here.
+
 The machine runs the rest, which the deployment provides:
 
 - a Matrix homeserver (such as [Tuwunel](https://github.com/matrix-construct/tuwunel)) answering on loopback, federation off, registration closed, with one account for this worker;
