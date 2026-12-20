@@ -115,6 +115,19 @@ const off = {
   "typescript/consistent-return": "off",
 } satisfies DummyRuleMap;
 
+// The one named exception to two jsx-a11y rules, in the one file it covers: PageScroll, the column
+// every page's content scrolls in, is a named region (a role jsx-a11y counts as non-interactive)
+// with a tab stop and a focus handler, because a scrollable region must be reachable and operable
+// by keyboard (WCAG 2.1.1, Keyboard). Counted: one finding of each rule, both in that file.
+const scrollRegion = {
+  files: ["packages/iii-effect-ui/src/page-scroll.tsx"],
+  plugins: react.plugins,
+  rules: {
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+  },
+} as const;
+
 // Findings that were there when a rule was adopted, counted per file in lint-counts.json: the rule
 // is off in those files only, and `scripts/lint-counts.ts` (part of `pnpm check`) fails when a
 // count grows or shrinks, so the list only goes down. `LINT_COUNTED=1` turns them all on, for that
@@ -173,6 +186,7 @@ export default defineConfig({
       plugins: react.plugins,
       rules: react.rules,
     },
+    scrollRegion,
     ...countedOff,
   ],
   rules: {

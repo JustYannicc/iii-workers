@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { onTestFinished, test } from "vitest";
 
-import { shownByStyle } from "../../ui/src/pane-visible.ts";
+import { shownByStyle } from "../src/pane.ts";
 
 /** A root two levels inside a pane, in the document. */
 const pane = () => {

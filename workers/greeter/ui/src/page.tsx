@@ -152,7 +152,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
         title="Greeter"
       />
       <PageMain>
-        <PageScroll>
+        <PageScroll label="Greeter">
           <Blocks>
             <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
               <Card>

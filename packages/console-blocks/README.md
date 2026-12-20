@@ -4,7 +4,7 @@
 
 ```tsx
 // ui/src/page.tsx: iii's frame, a column that scrolls, blocks inside the kit's <Blocks>
-//   <PageShell><PageHeader … /><PageMain><PageScroll><Blocks>…</Blocks></PageScroll></PageMain></PageShell>
+//   <PageShell><PageHeader … /><PageMain><PageScroll label="<title>"><Blocks>…</Blocks></PageScroll></PageMain></PageShell>
 import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Blocks } from "console-blocks/react";

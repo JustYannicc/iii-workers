@@ -85,7 +85,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
       onClose={onRequestClose}
     />
     <PageMain>
-      <PageScroll>
+      <PageScroll label="Captures">
         <Blocks>
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
             <History />

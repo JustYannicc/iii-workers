@@ -5,13 +5,13 @@
 // what was pasted. Asserted on the DOM nodes themselves, which a walk of React's tree leaves out.
 import assert from "node:assert/strict";
 
+import { PANE_CHECK_MS, PaneContext } from "iii-effect-ui/pane";
 import { act, createElement } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test, vi } from "vitest";
 
 import { sample } from "../../ui/fixtures/sample.ts";
-import { PANE_CHECK_MS, PaneContext } from "../../ui/src/pane-visible.ts";
 import { AppSheet, KeySheet } from "../../ui/src/sheets.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { SuiteRow } from "../../ui/src/suites.ts";

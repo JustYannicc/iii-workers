@@ -10,12 +10,12 @@ import {
   FieldError,
   FieldLabel,
 } from "console-blocks/ui/field";
+import { PANE_CHECK_MS, PaneContext } from "iii-effect-ui/pane";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { ComponentType, RefObject, SubmitEvent } from "react";
 
 import { inputSecret } from "../../src/input-names.ts";
 import { useOneSend } from "./one-send.ts";
-import { PANE_CHECK_MS, PaneContext } from "./pane-visible.ts";
 import {
   IDLE_BLANK_MS,
   SECRET_INPUT_CLASS,

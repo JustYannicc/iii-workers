@@ -35,6 +35,7 @@ import {
 } from "console-blocks/ui/tabs";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { PaneContext, usePane } from "iii-effect-ui/pane";
 import {
   PageScroll,
   useAtom,
@@ -63,7 +64,6 @@ import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
 import { sendsInFlight } from "./one-send.ts";
-import { PaneContext, usePane } from "./pane-visible.ts";
 import { webSignInOf } from "./sign-in-tab.ts";
 import type { Opener, Panels } from "./sign-in-tab.ts";
 import {
@@ -612,7 +612,7 @@ export const AccountsPage = ({
         title="Connections"
       />
       <PageMain>
-        <PageScroll>
+        <PageScroll label="Connections">
           <Blocks>
             <div
               className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"

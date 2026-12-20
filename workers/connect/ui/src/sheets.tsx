@@ -12,6 +12,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "console-blocks/ui/sheet";
+import {
+  PANE_CHECK_MS,
+  PaneContext,
+  UNSEEN_PANE_IDLE_MS,
+} from "iii-effect-ui/pane";
+import type { Pane } from "iii-effect-ui/pane";
 import { useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -20,12 +26,6 @@ import type { AppControls, AppInput } from "./app-needed.tsx";
 import { pasteWords, withPasteAgain } from "./declared.ts";
 import { KeyForm } from "./key-form.tsx";
 import type { KeyInput } from "./key-form.tsx";
-import {
-  PANE_CHECK_MS,
-  PaneContext,
-  UNSEEN_PANE_IDLE_MS,
-} from "./pane-visible.ts";
-import type { Pane } from "./pane-visible.ts";
 import { IDLE_BLANK_MS } from "./secret-field.ts";
 import type { SuiteRow } from "./suites.ts";
 
@@ -41,7 +41,7 @@ export const KIT_CONTROLS: AppControls = {
  * only while the sheet is open and the page's pane is shown: closing the sheet unmounts it at
  * once, which blanks the field (secret-field.ts), rather than keeping it through the sheet's exit
  * transition, where reopening it quickly would bring back the same filled field. While open, it
- * checks that the page's pane is still shown, and closes when it is not (pane-visible.ts).
+ * checks that the page's pane is still shown, and closes when it is not (`iii-effect-ui/pane`).
  */
 export const FormFrame = ({
   open,

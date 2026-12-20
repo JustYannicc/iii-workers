@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 
 import * as Predicate from "effect/Predicate";
+import { PANE_CHECK_MS, PaneContext } from "iii-effect-ui/pane";
 import { act, createElement } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,7 +18,6 @@ import { InputForm } from "../../ui/src/give.tsx";
 import type { InputValue } from "../../ui/src/give.tsx";
 import { KeyForm } from "../../ui/src/key-form.tsx";
 import type { KeyInput } from "../../ui/src/key-form.tsx";
-import { PANE_CHECK_MS, PaneContext } from "../../ui/src/pane-visible.ts";
 import { KIT_CONTROLS } from "../../ui/src/sheets.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { InputRow, SuiteRow } from "../../ui/src/suites.ts";
