@@ -51,6 +51,7 @@ const facts: TurnFacts = {
   outcome: "completed",
   path: "/v1/responses",
   streamed: false,
+  transport: "http",
   websocket: false,
 };
 const measured = { ...facts, tokens: { input: 2, output: 1 } };

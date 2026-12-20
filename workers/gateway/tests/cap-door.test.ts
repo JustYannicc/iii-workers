@@ -157,12 +157,14 @@ test("an uncapped key can upgrade and exchange frames while another key has a ca
     });
     try {
       await once(ws, "open");
-      assert.equal(ws.extensions, "permessage-deflate");
+      // The door terminates Responses sockets: no compression, JSON text frames only.
+      assert.equal(ws.extensions, "");
       const reply = once(ws, "message");
-      const data = Buffer.from("still open");
-      ws.send(data);
+      const data = Buffer.from('{"type":"still.open"}');
+      ws.send(data.toString());
       const received: unknown[] = await reply;
       assert.deepEqual(received[0], data);
+      assert.equal(received[1], false);
       assert.deepEqual(reached, ["upgrade"]);
     } finally {
       ws.terminate();
@@ -288,7 +290,7 @@ test("ambiguous credential spellings are rejected at HTTP and upgrade without na
   });
 });
 
-test("no caps leaves key handling and WebSocket extension negotiation with the proxy", async () => {
+test("no caps leaves key handling with the proxy and Responses sockets uncompressed", async () => {
   await withDoor(
     memoryState(),
     async (port) => {
@@ -297,7 +299,7 @@ test("no caps leaves key handling and WebSocket extension negotiation with the p
       const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`);
       try {
         await once(ws, "open");
-        assert.equal(ws.extensions, "permessage-deflate");
+        assert.equal(ws.extensions, "");
       } finally {
         ws.terminate();
       }

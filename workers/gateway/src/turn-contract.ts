@@ -7,7 +7,14 @@ import { EstimateReason, priceStatus } from "./cap-contract.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
+export const Box = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u)
+).annotate({
+  description: "The caller's X-Signalbox-Box label, for recording only.",
+});
+
 export const Turn = Schema.Struct({
+  box: Schema.optionalKey(Box),
   client: Schema.String.annotate({
     description:
       "The caller's key, as key-<first 6 of its SHA-256>; never the key",
@@ -80,6 +87,7 @@ export const Turn = Schema.Struct({
         "The cap includes an estimated or unbounded charge. See estimateReason and the charged amounts.",
     })
   ),
+  transport: Schema.Literals(["websocket", "http"]),
   websocket: Schema.Boolean,
 });
 export type TurnFacts = typeof Turn.Type;

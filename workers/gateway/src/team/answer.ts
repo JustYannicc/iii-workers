@@ -228,6 +228,23 @@ const readUsage = (into: UsageValues, json: JsonObject, anthropic: boolean) => {
   }
 };
 
+/** A complete WebSocket event. Only a Responses ending can supply the turn's usage. */
+export const responseEnding = (event: JsonObject) => {
+  if (!isResponsesEnding(event.type)) {
+    return;
+  }
+  const answer = objectAt(event, "response") ?? event;
+  const tokens: UsageValues = {};
+  readUsage(tokens, event, false);
+  return {
+    failed: isFailureEvent(event, event.type),
+    model: Schema.is(Schema.NonEmptyString)(answer.model)
+      ? answer.model
+      : undefined,
+    tokens: Object.keys(tokens).length > 0 ? tokens : undefined,
+  };
+};
+
 // The index of the next SSE line ending, LF or CR, or -1. One forward scan,
 // so a stream costs work in proportion to its length.
 const lineEnd = (chunk: Uint8Array, from: number) => {

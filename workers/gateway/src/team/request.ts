@@ -37,7 +37,7 @@ export const readBody = async (req: IncomingMessage) => {
   return await readBodyBytes(req);
 };
 
-const decode = Schema.decodeUnknownSync(
+export const decodeObject = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.JsonObject)
 );
 const name = Schema.is(
@@ -69,7 +69,7 @@ export const parseInference = (
   onUnsupported?: (field: RefusedField | "previous_response_id") => void
 ): Inference | undefined => {
   try {
-    const value = decode(
+    const value = decodeObject(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes)
     );
     if (websocket && value.type !== "response.create") {

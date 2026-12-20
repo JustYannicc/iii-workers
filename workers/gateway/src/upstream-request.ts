@@ -4,8 +4,6 @@
 // another, so no spelling of a request can make the proxy read a second one.
 import type { IncomingMessage } from "node:http";
 
-import { PRIORITY_HEADER } from "./relay-headers.ts";
-
 /**
  * Header names a model client sends that the proxy may read: the key, content negotiation, the
  * vendors' version and feature headers, and the session ids the proxy keeps a conversation on one
@@ -44,32 +42,21 @@ const FORWARDED_PREFIXES = [
   "x-stainless-",
 ];
 
-/** A WebSocket handshake's own headers, forwarded on the handshake only. */
-const WEBSOCKET = new Set([
-  "sec-websocket-extensions",
-  "sec-websocket-key",
-  "sec-websocket-protocol",
-  "sec-websocket-version",
-]);
-
-const forwarded = (name: string, websocket: boolean) =>
+// ws builds the WebSocket handshake itself, including a fresh key. Neither
+// the caller's extensions nor the door's priority and box headers are allowed.
+const forwarded = (name: string) =>
   FORWARDED.has(name) ||
-  FORWARDED_PREFIXES.some((prefix) => name.startsWith(prefix)) ||
-  (websocket && WEBSOCKET.has(name));
+  FORWARDED_PREFIXES.some((prefix) => name.startsWith(prefix));
 
 /**
  * The caller's headers the proxy gets, as a raw list starting with `Host`: only names on the
  * allowlist, never one about framing, the connection or where the request came from.
  */
-export const upstreamHeaders = (
-  raw: readonly string[],
-  host: string,
-  websocket = false
-) => {
+export const upstreamHeaders = (raw: readonly string[], host: string) => {
   const kept = ["Host", host];
   for (let i = 0; i + 1 < raw.length; i += 2) {
     const name = (raw[i] ?? "").toLowerCase();
-    if (name !== PRIORITY_HEADER && forwarded(name, websocket)) {
+    if (forwarded(name)) {
       kept.push(raw[i] ?? "", raw[i + 1] ?? "");
     }
   }

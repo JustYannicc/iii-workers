@@ -32,9 +32,11 @@ export const listen = async (server: Server) => {
 
 /** A fake proxy and a front door in front of it; `answer` plays the proxy. */
 export const setUp = async (
-  answer: (req: IncomingMessage, res: ServerResponse, body: string) => void
+  answer: (req: IncomingMessage, res: ServerResponse, body: string) => void,
+  totalMs = 60_000
 ) => {
   const facts: TurnFacts[] = [];
+  const preparations: TurnFacts[] = [];
   const seen: { headers: string[]; body: string; closed: boolean }[] = [];
   const proxy = createServer((req, res) => {
     const entry = { body: "", closed: false, headers: req.rawHeaders };
@@ -54,7 +56,7 @@ export const setUp = async (
     connectMs: 2000,
     idleMs: 10_000,
     instance: "main",
-    totalMs: 60_000,
+    totalMs,
     url: new URL(`http://127.0.0.1:${proxyPort}`),
   };
   const door = createServer((req, res) => {
@@ -63,9 +65,18 @@ export const setUp = async (
     });
   });
   door.on("upgrade", (req, socket, head) => {
-    relayUpgrade(req, socket, head, target, (f) => {
-      facts.push(f);
-    });
+    relayUpgrade(
+      req,
+      socket,
+      head,
+      target,
+      (f) => {
+        facts.push(f);
+      },
+      (f) => {
+        preparations.push(f);
+      }
+    );
   });
   const doorPort = await listen(door);
   const close = () => {
@@ -74,7 +85,7 @@ export const setUp = async (
     proxy.close();
     door.close();
   };
-  return { close, doorPort, facts, proxy, seen };
+  return { close, doorPort, facts, preparations, proxy, seen };
 };
 
 export const SSE = [

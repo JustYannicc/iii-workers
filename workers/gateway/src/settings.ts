@@ -139,7 +139,7 @@ export const settings = defineSettings({
   itemTitles: { caps: "label", instances: "name" },
   emptyWarnings: {
     listen:
-      "Clearing this address stops the gateway. Coding agents that use it will lose access to their models.",
+      "Clearing this address stops the TCP listener. Coding agents using that address will lose access to their models.",
   },
   sections: [
     { title: "Proxies", fields: ["instances", "listen"] },
@@ -178,6 +178,12 @@ export const settings = defineSettings({
     },
   ],
   operator: [
+    {
+      env: "GATEWAY_UNIX_LISTEN",
+      title: "Local socket",
+      description:
+        "The host can also accept model requests on a Unix socket it names.",
+    },
     {
       env: "GATEWAY_INSTANCES",
       title: "Allowed destinations and keys",

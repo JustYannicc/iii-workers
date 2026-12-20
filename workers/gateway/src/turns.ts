@@ -1,11 +1,20 @@
 // Each relayed turn is one invocation of gateway::turn (one trace, one wide event); the turns of
 // one conversation add up to one more wide event, when the conversation has been quiet an hour.
 import { Effect } from "effect";
+import { withLogger } from "evlog/effect";
 import { defineSession, EvlogLogger, implement } from "iii-effect";
 
 import { present } from "./fields.ts";
 import { turn } from "./turn-contract.ts";
 import type { TurnFacts } from "./turn-contract.ts";
+
+// A warm-up gets its own wide event so observers counting gateway::turn never count it.
+export const recordPreparation = (facts: TurnFacts) =>
+  Effect.void.pipe(
+    withLogger("gateway.preparation", {
+      fields: { gateway: { preparation: facts } },
+    })
+  );
 
 export const conversation = defineSession({
   idle: "60 minutes",
@@ -52,7 +61,12 @@ export const turnLive = implement(turn, (facts) =>
     const status = facts.status ?? 0;
     const failed =
       facts.outcome !== "completed" || status === 429 || status >= 500;
-    if (facts.model === undefined && !failed && !facts.usageEstimated) {
+    if (
+      !facts.websocket &&
+      facts.model === undefined &&
+      !failed &&
+      !facts.usageEstimated
+    ) {
       return {};
     }
     yield* conversation.set(facts.conversation, {
