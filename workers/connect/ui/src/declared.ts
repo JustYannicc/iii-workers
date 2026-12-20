@@ -27,7 +27,7 @@ export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
 
 /** The person's words for a key kept there that connect may not read, with what has to happen. */
 export const KEPT_UNREADABLE =
-  "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.";
+  "A key for this is already kept on this server, and this page can't replace it. Ask whoever runs this server to remove it first.";
 
 /** What a row says when the store could not say what is kept where its copy goes. */
 export const KEPT_UNKNOWN =

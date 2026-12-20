@@ -262,7 +262,7 @@ test("a sign-in connect refuses with a typed failure shows the page's sentence f
   // UnknownService carries no phrase of connect's: the page's own sentence, never its message.
   assert.deepEqual(registry.get(problems), {
     todoist:
-      "That service is not registered any more. Reload the page to see what can be connected.",
+      "That service isn't here any more. Reload the page to see what can be connected.",
   });
   assert.equal(JSON.stringify(registry.get(problems)).includes("gmail"), false);
   assert.deepEqual(registry.get(waitState).waiting, []);
@@ -485,7 +485,7 @@ test("an app connect refuses keeps the page's sentence for connect's phrase", as
   // The page's own sentence for the phrase's id, named from the suite's row; the reason is not read.
   assert.deepEqual(registry.get(problems), {
     zendesk:
-      "Zendesk's apps belong to one site: give the site this one was registered at.",
+      "Zendesk's apps belong to one site: give the site this app was made at.",
   });
 });
 
@@ -900,7 +900,7 @@ test("a phrase connect knows, with a planted value in every string the failure c
           id: "keys.check-answered",
         },
       },
-      shown: `Notes did not answer as expected when connect asked whose the key is. This is the check, not necessarily your key. ${PASTE}`,
+      shown: `Notes did not answer as expected when asked whose the key is. This is the check, not necessarily your key. ${PASTE}`,
     },
   ];
   await Promise.all(

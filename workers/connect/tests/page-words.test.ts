@@ -13,8 +13,21 @@ import { readdirSync } from "node:fs";
 import { Schema } from "effect";
 import { test } from "vitest";
 
-import { SignInFailed } from "../src/contracts.ts";
-import { GENERIC, wordsFor } from "../ui/src/failure-words.ts";
+import {
+  NotHere,
+  SignInFailed,
+  WebNotReady,
+  WebRouteState,
+} from "../src/contracts.ts";
+import {
+  GENERIC,
+  NOT_CONNECTED,
+  notHereWords,
+  notReadyWords,
+  signInEndedWords,
+  signInExpired,
+  wordsFor,
+} from "../ui/src/failure-words.ts";
 
 /** Whole tables none of whose phrases can reach the page, each with why. */
 const TABLES_OFF_THE_PAGE = new Map<string, string>([
@@ -397,4 +410,38 @@ test("every exception names a phrase or a table there is, and one the page has n
   for (const table of TABLES_OFF_THE_PAGE.keys()) {
     assert.ok(tables.has(table), `${table} is no table`);
   }
+});
+
+/**
+ * Words the page's sentences never hold: the reader is the person, not whoever runs the server, so
+ * no worker's name and nothing of how the server keeps things. "connect" stays as the verb
+ * ("connect it again"); connect the worker is caught where it is the subject or an owner.
+ */
+const NOT_FOR_THE_PERSON =
+  /\b(?:engine|readme|tokens?|stores?|cop(?:y|ies)|registered|web-sessions|workers?)\b|\bconnect's\b|\bconnect (?:asks|asked|can|cannot|could|has|keeps|sends|takes|will)\b/iu;
+
+test("no sentence the page says names a worker or how the server keeps things", async () => {
+  const ids = await phraseIds();
+  const sentences = [
+    GENERIC,
+    NOT_CONNECTED,
+    signInEndedWords("Cloudflare DNS", "declined"),
+    signInEndedWords("Cloudflare DNS", "failed"),
+    signInExpired("Cloudflare DNS"),
+    ...ids.map(pageWords),
+    ...WebNotReady.literals.map((why) =>
+      notReadyWords({ why }, "Cloudflare DNS")
+    ),
+    ...WebRouteState.literals.map((state) =>
+      notReadyWords(
+        { route: "home", route_state: state, why: "route_unavailable" },
+        "Cloudflare DNS"
+      )
+    ),
+    ...NotHere.literals.flatMap((why) => notHereWords(why) ?? []),
+  ];
+  assert.deepEqual(
+    sentences.filter((sentence) => NOT_FOR_THE_PERSON.test(sentence)),
+    []
+  );
 });

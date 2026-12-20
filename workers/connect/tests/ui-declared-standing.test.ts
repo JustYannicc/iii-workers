@@ -371,7 +371,7 @@ test("a key kept where the copy goes that this page may not read says so and wha
   ]) {
     const suite = row(declared, [], "Home exit node");
     assert.deepEqual(declaredLines(suite), [
-      "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.",
+      "A key for this is already kept on this server, and this page can't replace it. Ask whoever runs this server to remove it first.",
     ]);
     assert.deepEqual(suiteLook(suite), {
       label: "Already kept",
@@ -390,7 +390,7 @@ test("a key kept where the copy goes that this page may not read wins over a sto
       status: "error",
     });
     assert.deepEqual(declaredLines(suite), [
-      "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.",
+      "A key for this is already kept on this server, and this page can't replace it. Ask whoever runs this server to remove it first.",
     ]);
   }
   const unknown = row({ ...ONCE, keptUnknown: true }, [], "Home exit node");
