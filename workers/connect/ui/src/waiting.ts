@@ -190,13 +190,24 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
         };
       }
       const { done, left } = settle(state.waiting, action.event, action.who);
-      return done.length === 0
-        ? state
-        : {
-            ...withUndo(
+      const next =
+        event.status === "connected"
+          ? {
+              ...state,
+              undo: state.undo.filter(
+                (entry) =>
+                  entry.suite !== event.service ||
+                  entry.action.input.account !== event.account
+              ),
+            }
+          : withUndo(
               state,
               state.waiting.find((entry) => matches(entry, event))
-            ),
+            );
+      return done.length === 0
+        ? next
+        : {
+            ...next,
             said: { seq: (state.said?.seq ?? 0) + 1, text: done.join(" ") },
             waiting: left,
           };

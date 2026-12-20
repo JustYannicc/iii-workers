@@ -446,7 +446,13 @@ const credentialsOnly: Layer.Layer<
       const fail = Effect.fnUntraced(function* fail(reason: Said) {
         const url = quiet
           ? linkOf(yield* publicUrl, record)
-          : yield* needsSignIn(record, service.name, reason);
+          : yield* needsSignIn(
+              record,
+              service.name,
+              reason,
+              undefined,
+              (current) => current.secret === record.secret
+            );
         return yield* signInRequired({
           account: record.account,
           reason,
@@ -982,7 +988,13 @@ const credentialsOnly: Layer.Layer<
 
     return Credentials.of({
       broken: (service, record, reason, detail) =>
-        needsSignIn(record, service.name, reason, detail).pipe(
+        needsSignIn(
+          record,
+          service.name,
+          reason,
+          detail,
+          (current) => current.secret === record.secret
+        ).pipe(
           Semaphore.withPermits(
             lockOf(tokenName(record.service, record.account)),
             1

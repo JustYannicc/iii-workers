@@ -61,6 +61,13 @@ export const accountTitle = (row: AccountRow): AccountTitle => {
     : { title: who };
 };
 
+export const renameInput = (suite: SuiteRow, row: AccountRow, to: string) => ({
+  account: row.account,
+  suite,
+  to,
+  who: accountTitle(row).title,
+});
+
 export const accountAt = (suite: SuiteRow, row: AccountRow): string =>
   `${accountTitle(row).title} at ${suite.name}`;
 
@@ -100,14 +107,14 @@ const uncheckedHere = (suite: SuiteRow, row: AccountRow): boolean =>
 /** One explanation for all the unchecked keys on the row. */
 export const uncheckedLine = (suite: SuiteRow): string | null =>
   suite.accounts.some((row) => uncheckedHere(suite, row))
-    ? `${suite.name} has no way to check a key without using it, so it is checked when it is first used.`
+    ? `${suite.name} must accept the key before it can show as connected.`
     : null;
 
 /**
  * An account's status: never connected on a declared row connect cannot vouch for, nor for a key
  * nobody has checked.
  */
-export const accountLook = (suite: SuiteRow, row: AccountRow): Look => {
+export const accountLook = (suite: SuiteRow, row: AccountRow): Look | null => {
   const declared = declaredAccountLook(suite, row);
   if (declared !== undefined) {
     return declared;
@@ -115,7 +122,11 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look => {
   if (row.needsPerson) {
     return row.siteBlocked === true ? NEEDS_ATTENTION : NEEDS_SIGN_IN;
   }
-  return uncheckedHere(suite, row) ? KEY_UNCHECKED : { status: "connected" };
+  if (!uncheckedHere(suite, row)) {
+    return { status: "connected" };
+  }
+  // When every key is unchecked the suite already says so.
+  return suiteLook(suite) === KEY_UNCHECKED ? null : KEY_UNCHECKED;
 };
 
 /** An account that works and whose credential is in use: not one whose copy waits on another key. */

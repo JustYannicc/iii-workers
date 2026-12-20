@@ -266,7 +266,12 @@ export const SuiteView = ({
     start,
     suite,
   });
-  const progress = waiting || undo !== undefined;
+  const reopen = suite.accounts.some(
+    (row) => row.account === undo?.input.account && !row.needsPerson
+  )
+    ? undefined
+    : undo;
+  const progress = waiting || reopen !== undefined;
   return (
     <li>
       {dialog}
@@ -299,7 +304,7 @@ export const SuiteView = ({
         <div className="flex flex-col gap-2 pb-4 @md:pl-13">
           {progress && (
             <SignInProgress
-              undo={undo}
+              undo={reopen}
               onStart={start}
               here={clickedHere !== undefined}
               onContinue={onContinue}

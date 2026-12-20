@@ -63,7 +63,6 @@ const Lines = ({ row }: { row: KeeperRow }) => (
 export const KeeperView = () => {
   const shown = useAtomValue(keeperShown);
   const checking = useAtomValue(keeperChecking);
-  const lastCheck = useAtomValue(checkKeeper);
   const check = useAtomSet(checkKeeper);
   const row = AsyncResult.isSuccess(shown) ? keeperRow(shown.value) : null;
   const loading = row === null && !AsyncResult.isFailure(shown);
@@ -82,14 +81,9 @@ export const KeeperView = () => {
             <>
               <h2 className="text-sm font-medium">{KEEPER_TITLE}</h2>
               <p className="text-sm" role="alert">
-                {NOT_READ}
+                {AsyncResult.isFailure(shown) ? CHECK_FAILED : NOT_READ}
               </p>
             </>
-          )}
-          {row !== null && AsyncResult.isFailure(lastCheck) && (
-            <p className="text-destructive text-sm" role="alert">
-              {CHECK_FAILED}
-            </p>
           )}
         </div>
         <Button

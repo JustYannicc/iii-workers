@@ -61,7 +61,24 @@ export const describeLinkedIn = (pace_ms: number): Site => ({
   // Signed in when the feed answers: LinkedIn sends a visitor from /feed/ to its sign-in page with
   // a redirect. Its pages are CSS modules now, whose class names are hashes that change with each
   // build, and its nav is drawn after the page loads, so no element is a lasting sign.
-  signed_in: { endpoint: "/feed/" },
+  signed_in: {
+    endpoint: "/feed/",
+    redirects: {
+      challenge: [
+        "/checkpoint",
+        "/security/challenge",
+        "/challenge",
+        "/security-verification",
+      ],
+      consent: [
+        "/consent",
+        "/checkpoint/consent",
+        "/oauth/v2/authorization",
+        "/psettings/consent",
+      ],
+      login: ["/uas/login", "/login"],
+    },
+  },
   trouble: {
     // Arkose's puzzle, which LinkedIn shows on sign-in and on its security checks.
     captcha: ['iframe[src*="arkoselabs"]', "#captcha-internal"],

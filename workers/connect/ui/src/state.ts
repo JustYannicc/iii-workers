@@ -1186,7 +1186,7 @@ export const pastedWords =
       return `Given to ${suite.name}.`;
     }
     if (suite.declared === undefined && "key_unchecked" in answer) {
-      return `The ${suite.name} key is saved. It is checked when it is first used.`;
+      return `The ${suite.name} key is saved.`;
     }
     return suite.declared === undefined || vouched(suite)
       ? `${suite.name} is connected.`

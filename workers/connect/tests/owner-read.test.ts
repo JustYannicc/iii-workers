@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Exit, Option } from "effect";
 import { CurrentInvocation } from "iii-effect";
+import { stateSet, stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { services, storedAccount } from "../src/accounts.ts";
@@ -15,7 +16,7 @@ import { link } from "../src/keys.ts";
 import { reportAccountLive } from "../src/report.ts";
 import { claim, PinnedOwners } from "../src/service-owners.ts";
 import { registerServiceLive } from "../src/services.ts";
-import { makeWorld, open } from "./harness.ts";
+import { inScope, makeWorld, open } from "./harness.ts";
 
 const KEY = "ops_the-service-account-token-0123456789";
 
@@ -385,4 +386,62 @@ test("a description stored before the registration rule, first taken by another 
     reported: "NotOwner",
     tokens: [null, null],
   });
+});
+
+test("the first good report announces once and a racing replacement wins over a report", async () => {
+  let replace = false;
+  const made = makeWorld(
+    { owner_reads: [vault.id] },
+    ({ functionId, payload }, proceed) => {
+      if (
+        replace &&
+        (functionId === stateSwap.id || functionId === stateSet.id) &&
+        inScope("connect.accounts")(payload)
+      ) {
+        replace = false;
+        made.changeAccount(
+          vault.id,
+          "main",
+          ({ key_worked_at: _worked, ...record }) => ({
+            ...record,
+            secret: "secret://NEW_KEY",
+          })
+        );
+      }
+      return proceed;
+    }
+  );
+  made.secrets.set("VAULTKEEPER_MAIN_KEY", KEY);
+  const { run, close } = open(made);
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* reports() {
+      yield* registerServiceLive.handler(vault).pipe(as(vault.id));
+      yield* link({
+        secret: "secret://VAULTKEEPER_MAIN_KEY",
+        service: vault.id,
+      });
+      const count = made.events.length;
+      const ok = reportAccountLive
+        .handler({ account: "main", service: vault.id, ok: true })
+        .pipe(as(vault.id));
+      yield* ok;
+      yield* ok;
+      replace = true;
+      yield* ok;
+      return {
+        count,
+        saved: yield* storedAccount({ service: vault.id, account: "main" }),
+      };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { count, saved } = exit.value;
+  assert.ok(Option.isSome(saved));
+  assert.equal(saved.value.secret, "secret://NEW_KEY");
+  assert.equal(saved.value.key_worked_at, undefined);
+  assert.deepEqual(
+    made.events.slice(count).map((event) => event.status),
+    ["connected"]
+  );
 });

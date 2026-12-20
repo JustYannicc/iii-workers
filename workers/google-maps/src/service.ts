@@ -19,8 +19,13 @@ const connecting = {
   },
 };
 
-const mapsService = (id: string, name: string, base_url: string): Service => ({
-  api: { base_url },
+const mapsService = (
+  id: string,
+  name: string,
+  base_url: string,
+  check: Omit<Service["api"], "base_url">
+): Service => ({
+  api: { base_url, ...check },
   auth,
   connecting,
   // Places, Routes, Weather and Air Quality refuse as every Google API does; Geocoding answers 200
@@ -36,7 +41,15 @@ export const geocoding = defineService(
   mapsService(
     "google-maps-geocoding",
     "Google Maps Geocoding",
-    "https://maps.googleapis.com"
+    "https://maps.googleapis.com",
+    // https://developers.google.com/maps/documentation/geocoding/requests-geocoding
+    {
+      key_check: {
+        paths: ["/maps/api/geocode/json"],
+        accepted: { field: "status", values: ["OK", "ZERO_RESULTS"] },
+      },
+      token_refused: { field: "status", values: ["REQUEST_DENIED"] },
+    }
   )
 );
 
@@ -45,7 +58,19 @@ export const places = defineService(
   mapsService(
     "google-maps-places",
     "Google Maps Places",
-    "https://places.googleapis.com"
+    "https://places.googleapis.com",
+    // https://developers.google.com/maps/documentation/places/web-service/usage-and-billing
+    {
+      key_check: {
+        paths: [
+          "/v1/places:searchText",
+          "/v1/places:searchNearby",
+          "/v1/places:autocomplete",
+          "/v1/places/{id}",
+        ],
+        refused: [400, 403],
+      },
+    }
   )
 );
 
@@ -54,7 +79,15 @@ export const routes = defineService(
   mapsService(
     "google-maps-routes",
     "Google Maps Routes",
-    "https://routes.googleapis.com"
+    "https://routes.googleapis.com",
+    {
+      key_check: {
+        paths: [
+          "/directions/v2:computeRoutes",
+          "/distanceMatrix/v2:computeRouteMatrix",
+        ],
+      },
+    }
   )
 );
 
@@ -63,7 +96,8 @@ export const weather = defineService(
   mapsService(
     "google-maps-weather",
     "Google Maps Weather",
-    "https://weather.googleapis.com"
+    "https://weather.googleapis.com",
+    { key_check: { paths: ["/v1/currentConditions:lookup"] } }
   )
 );
 
@@ -72,6 +106,7 @@ export const airQuality = defineService(
   mapsService(
     "google-maps-air-quality",
     "Google Maps Air Quality",
-    "https://airquality.googleapis.com"
+    "https://airquality.googleapis.com",
+    { key_check: { paths: ["/v1/currentConditions:lookup"] } }
   )
 );

@@ -16,7 +16,7 @@ import {
   signOut,
 } from "../src/contracts.ts";
 import { withholdMinted } from "../src/credentials.ts";
-import { saveAccount } from "../src/records.ts";
+import { findAccount, saveAccount } from "../src/records.ts";
 import { putSite, siteEntry } from "../src/registry.ts";
 import { approvalFrom, harness, sweepNow } from "./harness.ts";
 import {
@@ -93,9 +93,10 @@ const paysPreview = {
 /** How a sign-in with `login` ends: connected, or the failure's tag and reason. */
 const signInWith = (
   account: string,
-  login: { readonly username: string; readonly password: string }
+  login: { readonly username: string; readonly password: string },
+  again = false
 ) =>
-  Effect.result(call(signIn, { account, login, site: "stand-in" })).pipe(
+  Effect.result(call(signIn, { account, again, login, site: "stand-in" })).pipe(
     Effect.map((r) => (r._tag === "Success" ? r.success.state : r.failure._tag))
   );
 
@@ -145,16 +146,18 @@ test("a login signs in the account that used it first, until that account is for
       yield* call(register, describeStandIn(site.origin));
       const first = yield* signInWith("personal", login);
       const other = yield* signInWith("work", login);
-      const again = yield* signInWith("personal", login);
+      const stale = yield* signInWith("personal", login);
+      const again = yield* signInWith("personal", login, true);
       yield* call(signOut, { account: "personal", site: "stand-in" });
       const afterForget = yield* signInWith("work", login);
-      return { afterForget, again, first, other };
+      return { afterForget, again, first, other, stale };
     })
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
     afterForget: "connected",
     again: "connected",
+    stale: "NotAllowed",
     first: "connected",
     other: "NotAllowed",
   });
@@ -875,4 +878,22 @@ test("the hourly check never opens an account whose route is not available", asy
 // After every test: Vitest runs top-level code while it collects the tests, before any runs.
 afterAll(async () => {
   await site.close();
+});
+
+test("a sign-in start cannot overwrite an account that connected during the start", async () => {
+  const h = harness({ vault });
+  const result = await h.run(
+    Effect.gen(function* lateStart() {
+      const id = { account: "personal", site: "stand-in" };
+      const before = yield* findAccount(id.site, id.account);
+      yield* saveAccount({ ...id, state: "connected" });
+      const stale = yield* Effect.result(
+        saveAccount({ ...id, state: "signing_in" }, before)
+      );
+      const after = yield* findAccount(id.site, id.account);
+      return { stale: stale._tag, state: Option.getOrUndefined(after)?.state };
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, { stale: "Failure", state: "connected" });
 });

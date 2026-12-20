@@ -152,7 +152,11 @@ export const webFetch = defineFunction({
 export const webSignIn = defineFunction({
   description: "Starts signing an account in to a site in web-sessions.",
   id: "web-sessions::accounts::sign-in",
-  input: Schema.Struct({ account: Schema.String, site: Schema.String }),
+  input: Schema.Struct({
+    account: Schema.String,
+    again: Schema.optionalKey(Schema.Boolean),
+    site: Schema.String,
+  }),
   output: Schema.Struct({
     expires_at: Schema.optionalKey(Schema.String),
     state: Schema.Literals(["connected", "signing_in"]),

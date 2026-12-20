@@ -132,6 +132,7 @@ export const refusal = (problem: Problem) =>
     if (problem === "auth_failed") {
       const store = yield* OnePassword;
       recentStatus.delete(store);
+      lastFresh.delete(store);
       vaultFound.delete(store);
     }
     const [code, message] = PROBLEMS[problem];

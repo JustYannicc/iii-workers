@@ -112,7 +112,7 @@ const STATES: readonly (readonly [string, SuiteRow])[] = [
 /** Everything the row says, in every state: its status, its account's, its lines, its sheet. */
 const wordsOf = (suite: SuiteRow): readonly string[] => [
   suiteLook(suite).label ?? "",
-  ...suite.accounts.map((account) => accountLook(suite, account).label ?? ""),
+  ...suite.accounts.map((account) => accountLook(suite, account)?.label ?? ""),
   ...declaredLines(suite),
   pasteWords(suite).button,
   pasteWords(suite).title,

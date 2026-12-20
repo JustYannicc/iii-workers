@@ -55,7 +55,8 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     site: string,
     account: string,
     /** Whether the person gave the name (`named` on a new account), rather than connect. */
-    named: boolean
+    named: boolean,
+    again: boolean
   ) {
     const suite = suiteNameOf(service);
     if (!(yield* servedByKeeper(webSignIn.id))) {
@@ -71,9 +72,8 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
         say("web-sign-in.not-kept", { suite, why: made.why })
       );
     }
-    const started = yield* call(webSignIn, { account, site }).pipe(
-      Effect.option
-    );
+    const request = again ? { account, site, again } : { account, site };
+    const started = yield* call(webSignIn, request).pipe(Effect.option);
     if (Option.isNone(started)) {
       if (made.created) {
         yield* takeBackWaitingWebAccount(made.kept.value);
@@ -204,7 +204,8 @@ export const webSignInLive = implement(webSignInFn, (input) =>
         service,
         site,
         account,
-        input.account !== undefined
+        input.account !== undefined,
+        input.account !== undefined && input.again === true
       )),
     };
   })

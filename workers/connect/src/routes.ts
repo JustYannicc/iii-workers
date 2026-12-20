@@ -267,7 +267,8 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
     service,
     site,
     account,
-    namedIn(query, account)
+    namedIn(query, account),
+    query.again === "1"
   ).pipe(Effect.result);
   if (Result.isFailure(started)) {
     return pages.failedPage(

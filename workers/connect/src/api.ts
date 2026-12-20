@@ -73,6 +73,7 @@ export interface SentAnswer extends ApiResponse {
    * On a caller's request this is a signal to check the token before acting on it.
    */
   readonly refusedInBody?: true;
+  readonly keyCheck?: "accepted" | "refused";
 }
 
 // Headers passed back to the caller. A link or a location may echo a key in the query, so their
@@ -1117,6 +1118,40 @@ export const judgeRequest = (
     ? "request"
     : "content";
 
+/** Only a direct answer from a declared endpoint can vouch for this key. */
+const checkKey = (
+  service: Service,
+  path: string,
+  raw: number,
+  status: number,
+  from: JudgedAs,
+  answer: Answered
+): Pick<SentAnswer, "keyCheck"> => {
+  const check = service.api.key_check;
+  if (
+    service.auth.type !== "api_key" ||
+    check === undefined ||
+    !check.paths.includes(path)
+  ) {
+    return {};
+  }
+  if (
+    (raw >= 400 && raw < 500 && check.refused?.includes(raw) === true) ||
+    (raw !== 401 && status === 401)
+  ) {
+    return { keyCheck: "refused" };
+  }
+  if (check.accepted !== undefined) {
+    const value = valueAt(answer.judged, check.accepted.field);
+    if (!Predicate.isString(value) || !check.accepted.values.includes(value)) {
+      return {};
+    }
+  }
+  return from === "request" && status >= 200 && status < 300
+    ? { keyCheck: "accepted" }
+    : {};
+};
+
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
@@ -1210,6 +1245,9 @@ export const send = Effect.fn("connect.send")(function* send(
       (from === "identity-check"
         ? statusOf(service, read.judged, 400, from) === 401
         : response.status !== 401);
+    const evidence = direct
+      ? checkKey(service, request.path, response.status, status, judgedAs, read)
+      : {};
     const answer = {
       body:
         request.answer === "base64"
@@ -1217,7 +1255,9 @@ export const send = Effect.fn("connect.send")(function* send(
           : read.body,
       content_type: type,
       headers: passedOn(service, response.headers, secrets, filled),
+      // Only a direct answer, which a redirect never is, speaks for the credential.
       credentialed: direct,
+      ...evidence,
       status,
     } satisfies SentAnswer;
     const judged: SentAnswer & { readonly credentialed: boolean } =
@@ -1244,13 +1284,9 @@ export const send = Effect.fn("connect.send")(function* send(
 const workedOnce = (
   service: Service,
   record: AccountRecord,
-  response: ApiResponse
+  response: SentAnswer
 ) =>
-  response.credentialed === true &&
-  response.status >= 200 &&
-  response.status < 300
-    ? keyWorked(service, record)
-    : Effect.void;
+  response.keyCheck === "accepted" ? keyWorked(service, record) : Effect.void;
 
 /**
  * Send a request as an account. Where the service has an identity endpoint, confirm a refusal there.
@@ -1338,6 +1374,17 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     };
   });
   const first = yield* attempt(token);
+  // A declared key check's refusal is the service's own direct answer about this key.
+  if (first.response.keyCheck === "refused") {
+    const reason = say("credentials.key-refused", { service: nameOf(service) });
+    const url = yield* credentials.broken(service, record, reason);
+    return yield* signInRequired({
+      account: record.account,
+      reason,
+      service: record.service,
+      sign_in_url: url,
+    });
+  }
   if (!first.refused) {
     yield* workedOnce(service, record, first.response);
     return yield* answered(first.response);

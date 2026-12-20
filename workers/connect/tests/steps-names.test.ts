@@ -212,3 +212,13 @@ test("a new account the same person signed in under a name is kept, its sign-out
     "work"
   );
 });
+
+test("another worker cannot rename an account through the page", async () => {
+  const steps = stepsWorld({ caller: "gateway" });
+  onTestFinished(steps.close);
+  const result = await rename(steps, "work", "Other");
+  assert.ok(Exit.isFailure(result));
+  const [reason] = result.cause.reasons;
+  assert.ok(reason?._tag === "Fail");
+  assert.equal(reason.error._tag, "CallFailed");
+});

@@ -106,6 +106,12 @@ export const signIn = defineFunction({
   id: "web-sessions::accounts::sign-in",
   input: Schema.Struct({
     account: AccountName,
+    again: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Set only when the person asked to replace a connected session.",
+      })
+    ),
     login: Schema.optionalKey(Login),
     origin: Schema.optionalKey(CallOrigin),
     site: SiteId,

@@ -26,6 +26,27 @@ export const signInPage = (site: Site) =>
     : (ownPage(site, site.sign_in.path, providerOf(site) ?? site.origins[0]) ??
       home(site));
 
+/** Never use the query, or repeat a destination the site supplied. */
+const redirectedTo = (site: Site, destination: string) => {
+  const paths =
+    "endpoint" in site.signed_in ? site.signed_in.redirects : undefined;
+  const url = URL.parse(destination, home(site));
+  if (paths !== undefined && url !== null && speaksFor(site, url.origin)) {
+    const matches = (path: string) =>
+      url.pathname === path || url.pathname.startsWith(`${path}/`);
+    if (paths.login.some(matches)) {
+      return "signed_out";
+    }
+    if (paths.consent.some(matches)) {
+      return "consent";
+    }
+    if (paths.challenge.some(matches)) {
+      return "confirm_identity";
+    }
+  }
+  return "unexpected_redirect";
+};
+
 /**
  * Whether the tab is signed in, by the site's own test: an element on a page, or an endpoint
  * that answers 2xx. Fails with NeedsPerson when the page asks for one.
@@ -42,6 +63,12 @@ export const isSignedIn = (tab: Tab, site: Site, account: string, turn: Turn) =>
     // still showing after a redirect can match the same selector. Nor does another of the site's
     // origins that signs in on its own, or a provider (`sign_in_at`): only the call's origin.
     if (!speaksFor(site, seen.origin)) {
+      if (
+        "endpoint" in site.signed_in &&
+        site.signed_in.redirects !== undefined
+      ) {
+        return yield* needsPerson(site, account, "unexpected_redirect");
+      }
       return false;
     }
     const what = classify(seen.matched);
@@ -62,7 +89,39 @@ export const isSignedIn = (tab: Tab, site: Site, account: string, turn: Turn) =>
       at(site, site.signed_in.endpoint),
       undefined
     );
-    return answer.status >= 200 && answer.status < 300;
+    if (
+      answer.redirected === true ||
+      (answer.status >= 300 && answer.status < 400)
+    ) {
+      if (site.signed_in.redirects === undefined) {
+        return false;
+      }
+      // A manual fetch hides Location. Navigate only to the declared endpoint,
+      // without any request headers, and classify the final page. Never count it as a success.
+      let destination = answer.location;
+      if (destination === undefined) {
+        yield* pace.turn(site.id, account, turn.gapMs, turn.mostWaitMs);
+        destination = yield* tab
+          .go(at(site, site.signed_in.endpoint))
+          .pipe(
+            Effect.catchTag("BrowserFailed", () =>
+              Effect.fail(needsPerson(site, account, "unexpected_redirect"))
+            )
+          );
+      }
+      const why = redirectedTo(site, destination);
+      if (why !== "signed_out") {
+        return yield* needsPerson(site, account, why);
+      }
+      return false;
+    }
+    if (answer.status >= 200 && answer.status < 300) {
+      return true;
+    }
+    if (site.signed_in.redirects !== undefined) {
+      return yield* needsPerson(site, account, "sign_in_failed");
+    }
+    return false;
   });
 
 /** Types into a field as a person would: click it, select what it holds, type. */

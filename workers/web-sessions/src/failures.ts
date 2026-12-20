@@ -9,6 +9,8 @@ export const Why = Schema.Literals([
   "second_factor",
   "captcha",
   "confirm_identity",
+  "consent",
+  "unexpected_redirect",
   "sign_in_failed",
   "payment_confirmation",
 ]);
@@ -175,6 +177,8 @@ export const MaybeDoneCause = Schema.Literals([
   "NeedsPerson second_factor",
   "NeedsPerson captcha",
   "NeedsPerson confirm_identity",
+  "NeedsPerson consent",
+  "NeedsPerson unexpected_redirect",
   "NeedsPerson sign_in_failed",
   "NotAllowed",
   "NotAsAgreed",

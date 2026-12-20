@@ -45,7 +45,12 @@ const why = (phrase: ServicePhrase, service: StepService) =>
  */
 const connectedAs = (service: StepService, name: string): string =>
   name === ""
-    ? why("steps.still-connected", service)
+    ? why(
+        service.accounts === "one"
+          ? "steps.one-account-there"
+          : "steps.still-connected",
+        service
+      )
     : `${service.name} is already connected as ${name}. ${say("steps.use-another-account").text}`;
 
 /** The page asking: the engine's name for its connection, and the id it made when it loaded. */
@@ -327,7 +332,7 @@ export const stepsStepLive = implement(stepsStep, (input) =>
             why:
               first.status === "connected"
                 ? connectedAs(service, first.identity.name)
-                : why("steps.one-account-there", service),
+                : why("steps.one-account-waiting", service),
           },
         };
       }

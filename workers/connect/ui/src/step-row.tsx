@@ -371,6 +371,11 @@ export const StepServiceRow = ({
               ))}
             </ul>
           )}
+          {row.accounts_kept === "one" && row.accounts.length > 0 && (
+            <p className={QUIET}>
+              {row.name} takes one account on this machine for now.
+            </p>
+          )}
         </div>
       )}
     </li>

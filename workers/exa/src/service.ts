@@ -7,6 +7,8 @@ export const exa = defineService({
   api: {
     // The only origin the account's key is ever sent to. check-public: allow Exa's public API
     base_url: "https://api.exa.ai",
+    // https://docs.exa.ai/reference/error-codes — INVALID_API_KEY is HTTP 401.
+    key_check: { paths: ["/search", "/answer", "/contents"] },
   },
   // Exa takes its key in x-api-key; it also accepts Authorization: Bearer.
   auth: { in: "header", name: "x-api-key", type: "api_key" },

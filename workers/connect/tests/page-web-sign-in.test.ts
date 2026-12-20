@@ -478,3 +478,38 @@ test("Continue connect refuses keeps the page's sentence for it, never what came
   });
   assert.equal(JSON.stringify(registry.get(problems)).includes(PLANTED), false);
 });
+
+test("a successful sign-in clears the reopen button even when Continue finishes late", async () => {
+  const registry = fakeConsole(connect()).registry();
+  registry.mount(waitState);
+  const web = suite("network");
+  await click(registry, web, web.connect, { panels: panelsSeen() });
+  const [wait] = registry.get(waitState).waiting;
+  assert.ok(wait);
+  registry.set(waitState, { type: "continued", wait });
+  registry.set(waitState, {
+    type: "event",
+    event: {
+      account: "home",
+      at: home.connected_at,
+      message: "",
+      service: web.id,
+      status: "connected",
+    },
+  });
+  registry.set(waitState, { type: "continued", wait });
+  assert.deepEqual(registry.get(waitState).undo, []);
+  assert.deepEqual(registry.get(waitState).waiting, []);
+});
+
+test("only Reconnect on a connected account asks to replace the session", () => {
+  const [web] = suitesOf([network], [{ ...home, status: "connected" }]);
+  const row = web?.accounts[0];
+  assert.ok(web && row);
+  assert.deepEqual(webSignInOf(web, row.again), {
+    account: "home",
+    service: "network",
+    again: true,
+  });
+  assert.deepEqual(webSignInOf(web, web.connect), { service: "network" });
+});

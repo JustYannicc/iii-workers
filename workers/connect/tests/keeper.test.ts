@@ -372,3 +372,15 @@ test("no answer or wide event holds a secret's name, a hint, a fingerprint or a 
   assert.doesNotMatch(seen, /made\u2026/u);
   assert.match(seen, /"keeper_state":"working"/u, "the events were read");
 });
+
+test("the server's own store must answer before the page can say it works", async () => {
+  const responses = await Promise.all(
+    (["fails", "ok", "token_missing"] as const).map(
+      async (onePassword) =>
+        await keeperOn({ entries: {}, onePassword, records: "fails" })
+    )
+  );
+  for (const { answer } of responses) {
+    assert.deepEqual(answer, { keeper: "server", state: "cant_check" });
+  }
+});

@@ -304,7 +304,7 @@ const againOf = (
     account: account.account,
     service: (renewing ? firstOn : first)?.id ?? account.service,
   };
-  if (renewing) {
+  if (renewing || (first?.takes === "web" && account.status === "connected")) {
     input.again = true;
   }
   if (account.site !== undefined) {

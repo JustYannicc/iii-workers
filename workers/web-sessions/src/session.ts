@@ -69,6 +69,10 @@ export const FIX: Record<Why, string> = {
     "the site shows a captcha: sign the account in again with web-sessions::accounts::sign-in and solve it in iii's Browser app",
   confirm_identity:
     "the site wants the person to confirm it is them: sign in again with web-sessions::accounts::sign-in and confirm in iii's Browser app",
+  consent:
+    "Review the site's consent request in the Browser app before continuing.",
+  unexpected_redirect:
+    "Open the site in the Browser app and check where it sent you before trying again.",
   payment_confirmation:
     "a payment waits for the person to confirm it (3-D Secure, an app on their phone); nothing more was done, and the service worker reads the order's state once they have",
   never_signed_in:
