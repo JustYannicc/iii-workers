@@ -42,6 +42,7 @@ import {
   labelAccount,
   listAccounts,
   isAmazon,
+  isServiceAccount,
   NameTaken,
   removeAccount,
   renameAccount,
@@ -432,7 +433,13 @@ export const getAccountLive = implement(getAccount, (input) =>
   Effect.gen(function* getAccountHandler() {
     const row = yield* accountForRead(input);
     const log = yield* EvlogLogger;
-    log.set({ connect: { account: row.account, service: input.service } });
+    // A worker-driven account's label may be the person's own number: the event names only that
+    // it is one, never the label.
+    log.set({
+      connect: isServiceAccount(row)
+        ? { account: row.account, service: input.service }
+        : { service: input.service, worker_driven: true },
+    });
     return row;
   })
 );

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 
-import { AccountNotFound, getAccount } from "connect/contracts";
+import {
+  AccountNotFound,
+  getAccount,
+  isServiceAccount,
+} from "connect/contracts";
 import { withConnect } from "connect/testing";
 import { Effect, Layer } from "effect";
 import { call, implement, serve } from "iii-effect";
@@ -26,6 +30,8 @@ export const start = async (pages: Pages, include = true) => {
       );
       assert.ok(selected._tag === "Success");
       const record = selected.success;
+      // Nebula's accounts are web sign-ins, never a worker's own steps.
+      assert.ok(isServiceAccount(record));
       if (record.account === "unknown") {
         return yield* new AccountNotFound({
           account: record.account,
