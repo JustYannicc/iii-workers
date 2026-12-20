@@ -1,7 +1,7 @@
 // connect::accounts::report for an account its worker's steps signed in: only that worker may say
 // whether it still works, and what the row then says is connect's sentence for the kind it chose,
-// never the worker's own words. The answer is the account as connect::accounts::list would show
-// one, with no token, scope or link of its own.
+// never the worker's own words. The report keeps its original Account response, including a link
+// to the service and the rendered reason.
 import { Effect, Option } from "effect";
 import { CurrentInvocation } from "iii-effect";
 
@@ -35,7 +35,7 @@ const REASONS: Readonly<
   sign_in_again: "steps.report.sign-in-again",
 };
 
-/** A step account as connect's account listings show one. */
+/** The account as the reporting worker receives it. */
 const shownAccount = (
   record: StepAccount,
   base: string,

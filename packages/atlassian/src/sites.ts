@@ -1,6 +1,10 @@
 /* oxlint-disable max-classes-per-file, no-redeclare -- two small services the site lookup needs; a schema and its type share a name. */
 import type { Account } from "connect/contracts";
-import { listAccounts, ServiceUnavailable } from "connect/contracts";
+import {
+  isServiceAccount,
+  listAccounts,
+  ServiceUnavailable,
+} from "connect/contracts";
 import type { defineService } from "connect/service";
 // Which Atlassian site a call goes to. Every product call is /ex/<product>/<cloud id>/…, the same
 // whether the account signed in or is an API token. A signed-in account asks Atlassian which
@@ -206,7 +210,7 @@ export const makeSiteLookup = (
     const accounts = yield* Cache.makeWith(
       (_: "all") =>
         call(listAccounts, { service: suite }).pipe(
-          Effect.map((listed) => listed.accounts),
+          Effect.map((listed) => listed.accounts.filter(isServiceAccount)),
           Effect.mapError(
             (failure) =>
               new ServiceUnavailable({

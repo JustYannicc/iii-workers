@@ -39,7 +39,7 @@ test("a token answer whose scope is a list signs in and renews", async () => {
   assert.ok(Exit.isSuccess(exit));
   const [account] = exit.value.accounts.accounts;
   assert.equal(account?.status, "connected");
-  assert.ok((account?.scopes.length ?? 0) > 0);
+  assert.ok((account?.scopes?.length ?? 0) > 0);
   assert.equal(exit.value.call.status, 200);
   assert.ok(provider.refreshes > 0);
 });

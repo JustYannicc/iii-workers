@@ -113,6 +113,10 @@ Choose **Name it** or **Rename** beside the account to change its name. Use the 
 
 Account rows keep `account` for calls and `identity` for who signed in. Show `display_name` to a person. Older versions of connect omit it. It uses the name they chose (the title for a sign-in by steps), then the name the service gave. Accounts without either use the suite name, such as Google Maps, Google Maps 2 and Google Maps 3, in order of `connected_at` and then `account`. Removing or naming one can change the numbers.
 
+Both `connect::accounts::list` and `connect::accounts::get` read sign-ins a worker drives directly from the steps store. Each row has `service`, `account`, `display_name`, `identity` (`id` and `name`), `status` and, when present, `reason` with the phrase's `key` and rendered `text`. A title set through Rename wins. The row carries no session, pairing data, scopes or `account_id`. Rename and Remove still go through the steps on the Connections page.
+
+The list sorts by `service:account`. If both stores have the same pair, the steps record wins for a service registered with `worker_steps`. Otherwise the regular account wins. The `needs_person` filter applies to that one row.
+
 Two rules keep names honest, per suite. Signing in again under an existing name must be the same person at the service, so `work` cannot quietly become someone else. And one person cannot be connected under two names: a browser still signed in to the first account would otherwise connect it again as the second. Both are refused with a sentence that says to sign out at the service first.
 
 ### Site icons
@@ -132,10 +136,10 @@ Run `image-resize` for icons to appear. It re-encodes each image as a PNG within
 | Function | For |
 | --- | --- |
 | `connect::services::list` | Services with their sign-in details in `services`, plus an optional `unserved` list of stored descriptions and, for the app, `refused_registrations` |
-| `connect::accounts::list` | Accounts with their state, services and labels, never their tokens |
+| `connect::accounts::list` | Accounts including worker-driven sign-ins, optionally filtered by `service`. Set `needs_person` to true for accounts needing a sign-in |
 | `connect::accounts::attempt` | Read one sign-in by its attempt id on the Connections page (`callers: "app"`, denied to agents) |
 | `connect::accounts::sign-in` | The attempt id and link a person opens to connect, reconnect, or turn a service on; for service workers and the console, denied to agents |
-| `connect::accounts::get` | Which account a call would use, with its labels and state, without calling the service, and its `account_id`: a UUID connect makes when it first keeps the account (a record from before gets one the first time it is read, written back) and keeps through renames and sign-ins again, for a worker that keys a cache on the account. The key can still change: removing the account and connecting it again makes a new one, and a connect from before ids that rewrites the account drops it, and a new one is made. No listing or page carries it |
+| `connect::accounts::get` | The named account or the default, without calling the service. For a worker-driven sign-in, returns the same row as the list. Name the account when there are several. Other accounts also have an `account_id`, a UUID connect makes when it first keeps the account (a record from before gets one the first time it is read, written back) and keeps through renames and sign-ins again, for a worker that keys a cache on the account. The key can still change: removing the account and connecting it again makes a new one, and a connect from before ids that rewrites the account drops it, and a new one is made. No listing or page carries it |
 | `connect::accounts::import`, `connect::accounts::import-check` | Bring in an account signed in elsewhere, by its exported refresh token's reference: `import` is the Connections page's alone (**Bring in an account**); `import-check` is its dry run, which changes nothing and is denied to agents |
 | `connect::accounts::link` | The Connections page's alone: connect an account of a key service, from a key given to connect alone |
 | `connect::accounts::check`, `connect::accounts::check-all` | Ask the service whether a sign-in or key still works; `check-all` is connect's own schedule, denied to agents. With `force`, it checks an account of a service only its own worker reads (`auth.read_by: "owner"`) only when that worker forced it; otherwise such an account is checked when it is due |
@@ -1070,7 +1074,7 @@ Anything connected to the engine can call `connect::request`, and so act as any 
 | `src/sign-in.ts`, `src/keys.ts`, `src/page-routes.ts`, `src/routes.ts`, `src/pages.ts` | A sign-in from click to saved account, a key from reference to account, and the pages |
 | `src/sign-in-here.ts` | A sign-in whose consent page opens in iii's browser: whether it can, starting it there, and the tabs that close when their sign-in ends |
 | `src/worker-steps.ts`, `src/step-shapes.ts` | The contract a worker implements to sign its accounts in itself (`connect/worker-steps`), and the shapes it shares with the page's |
-| `src/steps.ts`, `src/steps-manage.ts`, `src/steps-register.ts`, `src/steps-records.ts`, `src/steps-sign-ins.ts`, `src/steps-report.ts` | A sign-in a worker drives: the page's steps, stopping one and removing an account, registering such a service, what connect keeps of it, the sign-ins in progress, and its worker's report |
+| `src/steps.ts`, `src/steps-accounts.ts`, `src/steps-manage.ts`, `src/steps-register.ts`, `src/steps-records.ts`, `src/steps-sign-ins.ts`, `src/steps-report.ts` | A sign-in a worker drives: the page's steps, stopping one and removing an account, registering such a service, what connect keeps of it, the sign-ins in progress, and its worker's report |
 | `src/check.ts` | The scheduled check, and recovery when the store changes |
 | `src/mcp-accounts.ts`, `src/mcp-account-rows.ts`, `src/mcp-account-records.ts`, `src/mcp-account-write.ts`, `src/mcp-oauth.ts`, `src/mcp-grants.ts`, `src/mcp-grant-state.ts`, `src/mcp-client-calls.ts`, `src/mcp-guard.ts`, `src/mcp-names.ts`, `src/testing/mcp-client.ts`, `src/testing/mcp-oauth.ts`, `ui/src/mcp-accounts*.ts*` | MCP servers whose accounts are mcp-client entries: adding, signing in and out and removing one, the page's rows, what connect keeps, the calls to mcp-client and agent-guard, the guard's rule, names and states, the stand-in (`connect/testing`), and the row on the page |
 | `src/functions.ts` | The account functions |

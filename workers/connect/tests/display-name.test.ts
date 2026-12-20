@@ -74,6 +74,7 @@ test("the name from the service stays beside the name a person chooses", async (
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { before, after, listed } = exit.value;
+  assert.ok(before.services !== undefined);
   const { display_name: display, ...older } =
     Schema.encodeSync(Account)(before);
   assert.equal(display, identity.name);

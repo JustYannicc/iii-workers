@@ -388,7 +388,12 @@ export const defineService = (service: Service) => {
         Effect.catchTag("CallFailed", () =>
           Effect.fail(unavailable(service.id, say("kit.connect-silent")))
         ),
-        Effect.catchTag("UnknownService", Effect.die)
+        Effect.catchTag("UnknownService", Effect.die),
+        // This kit registers only services connect signs in itself.
+        Effect.filterOrFail(
+          (row) => row.services !== undefined,
+          () => unavailable(service.id, say("kit.not-expected"))
+        )
       ),
     download,
     send,

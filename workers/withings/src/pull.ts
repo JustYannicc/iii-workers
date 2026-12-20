@@ -6,7 +6,7 @@
 // so a night is never handed in without them and then again with them. Once the sweeps have
 // caught up, recent days are read again whole and declared `complete`: Withings has no deletion
 // feed, so that is how a deletion there reaches the layer. The phases are in phases.ts.
-import { listAccounts } from "connect/contracts";
+import { isServiceAccount, listAccounts } from "connect/contracts";
 import { Clock, Effect } from "effect";
 import type { Types } from "effect";
 import { PullRefused } from "health/backend";
@@ -54,13 +54,14 @@ const refused = (reason: string) => Effect.fail(new PullRefused({ reason }));
  * again is skipped, so it does not hold the others back: connect tells the person about it.
  */
 const accounts = Effect.gen(function* listing() {
-  const { accounts: all } = yield* call(listAccounts, {
+  const { accounts: rows } = yield* call(listAccounts, {
     service: service.id,
   }).pipe(
     Effect.catchTag("CallFailed", ({ message }) =>
       refused(`connect did not answer: ${message}`)
     )
   );
+  const all = rows.filter(isServiceAccount);
   const connected = all
     .filter((one) => one.status === "connected")
     .map((one) => one.account)

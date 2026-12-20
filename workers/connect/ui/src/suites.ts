@@ -3,6 +3,7 @@
 // suite still needs before anyone can connect it (an OAuth app the instance has not been given). Stored
 // descriptions without a running worker stay separate, even in a suite that still has a sign-in.
 import { canConnect, notYetOf } from "../../src/connection-status.ts";
+import { isServiceAccount } from "../../src/contracts.ts";
 import type {
   Account,
   listAccounts,
@@ -37,7 +38,7 @@ export interface Snapshot {
   readonly unavailable?: readonly Installation[];
   readonly unserved?: readonly Unserved[];
   readonly services: (typeof listServices.output.Type)["services"];
-  readonly accounts: (typeof listAccounts.output.Type)["accounts"];
+  readonly accounts: readonly Account[];
   /** Which sign-ins need an OAuth app the instance has not been given yet. */
   readonly clients: (typeof listClients.output.Type)["clients"];
   /** Why connect's pages cannot trust who is asking now, when they cannot (connect::services::list). */
@@ -540,10 +541,11 @@ const declaredRowOf = (
  */
 export const signInsOf = (
   services: readonly ServiceEntry[],
-  accounts: readonly Account[],
+  accounts: (typeof listAccounts.output.Type)["accounts"],
   clients: readonly ClientEntry[] = [],
   readiness?: WebReadiness
 ): readonly SuiteRow[] => {
+  const regular = accounts.filter(isServiceAccount);
   // Managed MCP accounts have their own actions and never use a suite's sign-in or key form.
   const bySuite = Map.groupBy(
     services.filter(({ takes }) => takes !== "mcp_client"),
@@ -560,7 +562,7 @@ export const signInsOf = (
       if (first === undefined) {
         return undefined;
       }
-      const peers = accounts.filter((account) => account.service === id);
+      const peers = regular.filter((account) => account.service === id);
       const row: Mutable<SuiteRow> = {
         accounts: peers
           .toSorted(
@@ -677,7 +679,7 @@ export const signInsOf = (
  */
 export const suitesOf = (
   services: readonly ServiceEntry[],
-  accounts: readonly Account[],
+  accounts: (typeof listAccounts.output.Type)["accounts"],
   clients: readonly ClientEntry[] = [],
   readiness?: WebReadiness
 ): readonly SuiteRow[] => {

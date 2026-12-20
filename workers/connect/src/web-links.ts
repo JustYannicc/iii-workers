@@ -211,15 +211,15 @@ export const requireUnlinked = Effect.fnUntraced(function* requireUnlinked(
 });
 
 export const websitesOf = Effect.fnUntraced(function* websitesOf(
-  app: Service,
+  appId: string,
   record: AccountRecord
 ) {
-  if (record.account_id === undefined || !Object.hasOwn(onOf(record), app.id)) {
+  if (record.account_id === undefined || !Object.hasOwn(onOf(record), appId)) {
     return {};
   }
   const children = (yield* services.list).filter(
     (web) =>
-      web.auth.type === "web_session" && web.connecting?.part_of === app.id
+      web.auth.type === "web_session" && web.connecting?.part_of === appId
   );
   if (children.length === 0) {
     return {};
@@ -228,14 +228,14 @@ export const websitesOf = Effect.fnUntraced(function* websitesOf(
   const pairs = new Map<string, string>();
   for (const web of children) {
     const matches = accounts.filter(
-      (row) => row.service === suiteOf(web) && linked(row, app.id, record)
+      (row) => row.service === suiteOf(web) && linked(row, appId, record)
     );
     const [only] = matches;
     if (
       matches.length === 1 &&
       only?.status === "connected" &&
       only.web_pending === undefined &&
-      (yield* sameOwner(web.id, app.id))
+      (yield* sameOwner(web.id, appId))
     ) {
       pairs.set(web.id, only.account);
     }

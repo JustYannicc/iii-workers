@@ -44,8 +44,8 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 
 - `auth::get_token` — not for agents (denied to them): iii's credential slot, which stock workers such as `email` ask for a sign-in; it answers only a worker a person allowed an account to on the delivery page, and `null` to anyone else.
 - `connect::services::list` — the `services` array with sign-in links and an optional `unserved` array of stored descriptions.
-- `connect::accounts::list` — the connected accounts with their state; `needs_person: true` returns only those waiting for someone.
-- `connect::accounts::get` — which account a call for a service would use, the one named or the default, with its labels, state and `account_id` (kept through renames). For a worker that has to know before it acts.
+- `connect::accounts::list` — includes accounts signed in through a worker's own steps. Show `display_name` and, for those accounts, `reason.text` when present. Use `needs_person: true` for accounts waiting for someone.
+- `connect::accounts::get` — returns the named account or the default. A worker-driven sign-in has the same row as in the list, without labels or `account_id`. Name the account when there are several. Other accounts keep their `account_id` through renames.
 - `connect::accounts::sign-in` — not for agents (denied to them): the sign-in link for a service worker or the Connections page. A new account uses the default OAuth client unless the caller supplies `client_ref`.
 - `connect::accounts::link` — not for agents (only the Connections page may call it): connect an account of a service that uses an API key, from a key given to connect alone.
 - `connect::accounts::import` — only the Connections page may call it (its **Bring in an account**), never an agent: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.

@@ -689,6 +689,12 @@ export const serviceFor = Effect.fnUntraced(function* serviceFor(
   return pickService(yield* membersOf(record.service), record);
 });
 
+/** Both account stores use the same order in a listing. */
+export const accountOrder = (
+  a: Pick<Account, "service" | "account">,
+  b: Pick<Account, "service" | "account">
+) => keyOf(a.service, a.account).localeCompare(keyOf(b.service, b.account));
+
 /** The accounts of one suite, or of all. */
 export const accountsOf = Effect.fnUntraced(function* accountsOf(
   service?: string
@@ -696,9 +702,7 @@ export const accountsOf = Effect.fnUntraced(function* accountsOf(
   const all = yield* accounts.list;
   return all
     .filter((record) => service === undefined || record.service === service)
-    .toSorted((a, b) =>
-      keyOf(a.service, a.account).localeCompare(keyOf(b.service, b.account))
-    );
+    .toSorted(accountOrder);
 });
 
 /**

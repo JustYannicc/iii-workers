@@ -31,6 +31,7 @@ import {
   linkKey,
   linkNewKey,
   addClient,
+  isServiceAccount,
   listClients,
   listConnections,
   keeperSettingsChanged,
@@ -186,7 +187,8 @@ export const snapshot = consoleRuntime.atom((get) => {
   ).pipe(
     Effect.map(({ accounts, clients, services }): Snapshot => {
       const data: Mutable<Snapshot> = {
-        accounts: accounts.accounts,
+        // The page manages worker sign-ins through steps::list.
+        accounts: accounts.accounts.filter(isServiceAccount),
         clients: clients.clients,
         ...services.listed,
       };
