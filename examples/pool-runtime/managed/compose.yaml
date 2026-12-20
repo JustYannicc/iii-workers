@@ -1,0 +1,41 @@
+# Opt in with a second -f, alongside a base with separate engine and gateway services.
+services:
+  gateway:
+    user: "10003:10004"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: service:engine
+    environment:
+      III_URL: ws://127.0.0.1:39869
+      GATEWAY_MODE: managed
+      POOLS_SOCKET: /run/managed/worker.sock
+    volumes:
+      - type: volume
+        source: managed-socket
+        target: /run/managed
+        read_only: true
+        volume: { nocopy: true }
+  pools:
+    image: ${POOLS_IMAGE:?Supply the managed worker image by digest}
+    user: "10002:10004"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: service:engine
+    environment:
+      III_URL: ws://127.0.0.1:39869
+      III_DISABLE_TRACE_PAYLOADS: "1"
+      POOLS_SOCKET: /run/managed/worker.sock
+    volumes:
+      - type: volume
+        source: managed-socket
+        target: /run/managed
+        volume: { nocopy: true }
+volumes:
+  managed-socket:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=10002,gid=10004,mode=0710,size=1m,nosuid,nodev,noexec"

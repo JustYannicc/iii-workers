@@ -1,0 +1,48 @@
+# Separate a managed worker from Gateway on Linux
+
+This optional **Docker Compose** overlay runs the managed worker (`pools`) under a dedicated UID. Gateway and the worker connect to one iii engine. The private Unix socket carries the application stream. The existing Gateway endpoint stays in place. No second public listener or authentication protocol is needed.
+
+This is a layout and connector example. It requires a compatible ordinary Gateway and managed worker. The personal-only Gateway rejects `GATEWAY_MODE=managed`. The two-container Fargate example in the parent directory launches Gateway as the engine user. It cannot use this overlay. Do not add the socket to that container or either proxy volume.
+
+## Select the profile
+
+Personal installations omit this file entirely. Keep the existing Gateway image, command, port mappings and engine. The managed profile requires a base Docker Compose file with separate `engine` and `gateway` services. Gateway already shares the engine's network namespace. The engine listens on loopback port 39869. Any existing port publication belongs on the engine service. Use a fresh project and volume per task, including after a crash.
+
+Pin both application images by digest. The worker image must start the worker itself. Keep the Gateway image identical in both modes and include the connector inside each artifact. Both images need an immutable `/usr/bin/python3` with the standard library, a trusted Node runtime and root-controlled parent directories. Neither process may modify them. Use separate PID namespaces and the same UID mapping across containers.
+
+Review the merged declarations before launch. With `POOLS_IMAGE` set to the worker image reference, from this directory run
+
+```sh
+set -o pipefail
+docker compose -p "$PROJECT" -f "$BASE" -f compose.yaml config --format json |
+  python3 -IBS check_layout.py
+```
+
+The check rejects conflicting declarations such as additional groups. It checks a narrow base contract. It cannot attest images, host paths, volume freshness, actual process identities, database policy or the live engine. Check the deployment independently. Never supply a control socket, host filesystem, credentials or unrelated files through a code mount. Reserve the two UIDs and the group exclusively for these roles. No extra processes under either UID, privileged workers, shared PID namespace or capability grants.
+
+| Process | UID:GID | Socket mount |
+| --- | --- | --- |
+| Managed worker | 10002:10004 | Read/write |
+| Gateway | 10003:10004 | Read-only |
+| Engine, other workers and proxy | 10001:10001 | Absent |
+
+The Docker local volume driver mounts a fresh tmpfs at `/run/managed` owned by 10002:10004 with mode 0710. Gateway can traverse the directory and connect to a known socket. It cannot list, write, rename or unlink entries. Neither proxy volume carries the socket. No worker receives supplementary groups. A stale socket must stop startup. Retire the whole project and its task-local volume after all clients and workers have stopped.
+
+Keep lease ownership, database grants, private inputs and state mounts out of Gateway, including through iii settings and process environment. A shared network namespace still permits loopback traffic. The database must require authentication even on loopback, with no usable credential or trusted local rule for Gateway. This check covers only the Gateway-to-worker socket. It does not establish trust in another worker, a service on a TCP port or a database generation.
+
+## Use the connected socket
+
+- The managed worker must require `POOLS_SOCKET=/run/managed/worker.sock`, refuse an existing entry without removing it, and bind with umask 0117 for socket mode 0660. Accept paused connections. Before reading anything or attaching a parser, await `verifyPeer(socket)` from [peer.mjs](peer.mjs). Reject on false or error.
+- On each managed request Gateway awaits `connectManaged()`. Only then give the returned paused socket to the HTTP client. Use that exact connection once. Do not reconnect by pathname, pool it across replacements or retry after sending. Fail closed when the peer is unavailable. Never fall back to personal processing.
+- Node's public `net.Socket` API does not expose Linux peer credentials. The check passes the same open socket to a short-lived Python process as descriptor 3 via Node's supported child process stdio. The interpreter and snippet are fixed, the environment is empty, and ordinary streams are ignored. Only a successful check within the two-second child timeout permits use. Budget a process per side per connection and bound concurrent accepts and requests in the host applications.
+- [SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html) reports credentials captured at connection or listen time. Each side verifies the other UID and primary GID in addition to the path, mount and file metadata. PID is not an identity across container namespaces. A different listener UID is rejected even with matching filesystem metadata. This binds the connection to the dedicated identity. It cannot authenticate code running as that identity, detect a compromised host, distinguish two generations sharing a UID or prevent a trusted peer from handing off a descriptor. Keep readiness, fencing, user authentication and authorization independent.
+
+## Exercise the layout
+
+Use a disposable Linux ARM64 Docker host with Docker Compose, a local copy of the Python image pinned in [tests/check.py](tests/check.py), and the repository's frozen dependencies. Set `LINUX_NODE` and `LINUX_III` to verified Linux ARM64 executables from Node 26.15.0 and iii 0.28.0. The check verifies their bytes, builds one fixture bundle with the installed SDK, and runs
+
+```sh
+python3 -IBS tests/check.py
+```
+
+The fixture uses a real isolated iii engine, synthetic workers and one loopback HTTP endpoint. It publishes no ports and pulls no images. It checks both profiles with the same bundle, owner-file absence, refusal of unrelated identities, a stale socket and a replacement that receives no application bytes. Only the isolated replacement fixture gets SETUID to bind and listen under different UIDs. The test never starts the actual application workers or a database. The timing samples are local observations, not a throughput guarantee.
