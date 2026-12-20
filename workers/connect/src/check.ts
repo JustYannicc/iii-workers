@@ -117,17 +117,8 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     return "unreachable";
   }
   const { status } = answer.success;
-  if (status === 403) {
-    yield* credentials.broken(
-      service,
-      record,
-      say("check.no-longer-allowed", {
-        service: nameOf(service),
-        what: say(isOAuth(service) ? "check.sign-in" : "check.key"),
-      })
-    );
-    return "needs_sign_in";
-  }
+  // A 403 by itself can mean missing permission. A declared token refusal was
+  // already judged as a 401 and handled by sendAs.
   if (status !== 200) {
     yield* noted(
       record,
