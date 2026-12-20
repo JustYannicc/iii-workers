@@ -1,8 +1,7 @@
 // Each service a worker of ours offers, by the id Connect and the worker use, with its name and
-// the Simple Icons slug of its own logo. A service with no `icon` is drawn as a monogram: Simple
-// Icons has no icon for it (several brands asked it to remove theirs), the icon's own licence keeps
-// it out of this package (Anki's is AGPL-3.0-only), the brand's rules keep others from using its
-// mark (Apple's), or the product has no mark of its own and another product's would misname it
+// the slug of its own logo. A service defaults to a monogram when we have no suitable
+// mark, the licence keeps it out (Anki's is AGPL-3.0-only), the brand's rules keep others
+// from using its mark (Apple's), or another product's mark would misname it
 // (Google Admin under Google's G). A more specific id Connect uses (`luma-api`, `plex-tv`,
 // `google-maps-routes`) takes the entry of the longest id here it starts with. `cloudflare` and
 // `tailscale` are here for the rows a declaration names them on (Connect's declared `logo`), with no
@@ -27,8 +26,8 @@ export const SERVICES = {
   cloudflare: { icon: "cloudflare", title: "Cloudflare" },
   confluence: { icon: "confluence", title: "Confluence" },
   dropout: { title: "Dropout" },
-  exa: { title: "Exa" },
-  firecrawl: { title: "Firecrawl" },
+  exa: { icon: "exa", title: "Exa" },
+  firecrawl: { icon: "firecrawl", title: "Firecrawl" },
   gitlab: { icon: "gitlab", title: "GitLab" },
   gmail: { icon: "gmail", title: "Gmail" },
   google: { icon: "google", title: "Google" },

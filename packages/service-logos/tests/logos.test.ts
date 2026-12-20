@@ -37,7 +37,7 @@ const offersAService = (worker: string) => {
 const SERVICE_ID = new Map([["messages-beeper", "beeper"]]);
 const NOT_A_SERVICE = new Set(["connect", "sample-service"]);
 
-test("src/icons.ts is what the pinned simple-icons renders for src/services.ts", () => {
+test("src/icons.ts is what both pinned sources render for src/services.ts", () => {
   assert.equal(
     readFileSync(new URL("../src/icons.ts", import.meta.url), "utf-8"),
     render(installedIcons(), manifest.devDependencies["simple-icons"])

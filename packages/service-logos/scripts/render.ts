@@ -1,4 +1,4 @@
-// What `src/icons.ts` holds, rendered from Simple Icons: the title, colour and path of each icon
+// What `src/icons.ts` holds, rendered from both pinned sources: the title, colour and path of each icon
 // `src/services.ts` names, and nothing else, so a page carries only our services' logos. Simple
 // Icons' package is CC0-1.0, and its disclaimer says not every icon in it need be: an icon whose
 // data names any licence but CC0-1.0 (Anki's AGPL-3.0-only) is refused, not copied. The marks are
@@ -6,6 +6,8 @@
 import * as simpleIcons from "simple-icons";
 
 import { SERVICES } from "../src/services.ts";
+import pin from "../vendor/logos-pin.json" with { type: "json" };
+import { vendoredIcons } from "./vendor.ts";
 
 /** One icon as Simple Icons gives it. */
 export interface SimpleIcon {
@@ -29,7 +31,7 @@ export const wantedSlugs = (): string[] =>
     ),
   ].toSorted();
 
-/** `src/icons.ts`, from Simple Icons' icons by slug; throws on a missing or refused icon. */
+/** `src/icons.ts`, from both sets of icons by slug; throws on a missing or refused icon. */
 export const render = (
   bySlug: ReadonlyMap<string, SimpleIcon>,
   version: string
@@ -38,22 +40,23 @@ export const render = (
     const icon = bySlug.get(slug);
     if (icon === undefined) {
       throw new Error(
-        `Simple Icons ${version} has no icon "${slug}": fix its slug in src/services.ts, or drop "icon" for a monogram`
+        `Neither source has an icon "${slug}": fix its slug in src/services.ts, or drop "icon" for a monogram`
       );
     }
     const licence = icon.license?.type;
     if (licence !== undefined && !ALLOWED.has(licence)) {
       throw new Error(
-        `Simple Icons' "${slug}" is under ${licence}, which this package does not carry: drop "icon" for a monogram`
+        `"${slug}" is under ${licence}, which this package does not carry: drop "icon" for a monogram`
       );
     }
     return `  ${JSON.stringify(slug)}: {\n    hex: ${JSON.stringify(icon.hex)},\n    path: ${JSON.stringify(icon.path)},\n    title: ${JSON.stringify(icon.title)},\n  },`;
   });
-  return `// Written by scripts/generate.ts from simple-icons ${version}: every icon src/services.ts names. The
-// marks are their owners' trademarks. Do not edit; change src/services.ts and run
+  return `// Written by scripts/generate.ts from simple-icons ${version} and
+// ${pin.repository} at ${pin.commit}.
+// The marks are their owners' trademarks. Do not edit; change src/services.ts and run
 // \`pnpm --filter service-logos generate\`.
 
-/** An icon's colour, its 24 by 24 path and the brand's name, as Simple Icons gives them. */
+/** An icon's colour, its 24 by 24 path and the brand's name. */
 export interface Icon {
   readonly hex: string;
   readonly path: string;
@@ -75,7 +78,7 @@ const isIcon = (value: unknown): value is SimpleIcon =>
   "path" in value &&
   typeof value.path === "string";
 
-/** The installed simple-icons' icons by slug. */
+/** Both pinned sources by slug. */
 export const installedIcons = (): ReadonlyMap<string, SimpleIcon> => {
   const values: readonly unknown[] = Object.values(simpleIcons);
   const bySlug = new Map<string, SimpleIcon>();
@@ -83,6 +86,12 @@ export const installedIcons = (): ReadonlyMap<string, SimpleIcon> => {
     if (isIcon(value)) {
       bySlug.set(value.slug, value);
     }
+  }
+  for (const icon of vendoredIcons()) {
+    if (bySlug.has(icon.slug)) {
+      throw new Error(`Both sources supply "${icon.slug}": choose one`);
+    }
+    bySlug.set(icon.slug, icon);
   }
   return bySlug;
 };
