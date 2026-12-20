@@ -128,6 +128,7 @@ export const storeWorld = (
   const layer = standIns.pipe(
     Layer.provideMerge(
       testLayer({
+        caller: { worker: "capture" },
         intercept: ({ functionId, payload }, proceed) => {
           sent.push({ functionId, payload });
           if (title !== undefined && functionId === "router::route") {

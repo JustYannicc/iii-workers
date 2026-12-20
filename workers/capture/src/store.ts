@@ -155,9 +155,7 @@ const itemOf = (bucket: string, found: CaptureRecord) =>
     const text =
       found.text === null
         ? ""
-        : new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-            yield* getObject(bucket, found.text)
-          );
+        : new TextDecoder().decode(yield* getObject(bucket, found.text));
     const item: Item = {
       audio: found.audio,
       createdAt: found.createdAt,

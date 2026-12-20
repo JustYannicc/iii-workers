@@ -128,14 +128,17 @@ const reply = (
     "content-type": audio ? "audio/wav" : "application/json",
     "x-content-type-options": "nosniff",
   });
+  res.setTimeout(30_000, () => {
+    res.destroy();
+  });
   res.end(data);
 };
 
-const route = (req: IncomingMessage, res: ServerResponse) =>
+const route = (req: IncomingMessage, res: ServerResponse, idleMs: number) =>
   Effect.gen(function* routeDevice() {
     const path = req.url ?? "";
     if (req.method === "GET" && path === "/v1/recent") {
-      yield* sendOriginals(res, yield* StoreBucket, yield* recentRefs);
+      yield* sendOriginals(res, yield* StoreBucket, yield* recentRefs, idleMs);
       return;
     }
     if (req.method === "GET" && path === "/v1/previews") {
@@ -147,7 +150,12 @@ const route = (req: IncomingMessage, res: ServerResponse) =>
     const suffix = match?.groups?.suffix;
     if (id !== undefined && validId(id)) {
       if (req.method === "GET" && suffix === undefined) {
-        yield* sendDetail(res, yield* StoreBucket, yield* originalRef(id));
+        yield* sendDetail(
+          res,
+          yield* StoreBucket,
+          yield* originalRef(id),
+          idleMs
+        );
         return;
       }
       if (req.method === "GET" && suffix === "/audio") {
@@ -163,10 +171,17 @@ const route = (req: IncomingMessage, res: ServerResponse) =>
     reply(res, 404);
   });
 
-export const makeListener = (login: string) =>
+const transferKind = (req: IncomingMessage) => {
+  if (req.method === "PUT") {
+    return "upload";
+  }
+  return req.url?.endsWith("/audio") === true ? "audio" : "history";
+};
+
+export const makeListener = (login: string, idleMs = 30_000) =>
   Effect.gen(function* makeDeviceListener() {
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
-    let busy = false;
+    const active = { upload: 0, audio: 0, history: 0 };
     return createServer(
       { maxHeaderSize: 65_536, requestTimeout: 600_000 },
       (req, res) => {
@@ -179,24 +194,24 @@ export const makeListener = (login: string) =>
           reply(res, 403);
           return;
         }
-        // Bound peak memory while the original WAV moves to or from storage.
-        if (busy) {
+        // Only one WAV per direction. A new history read may arrive before the
+        // previous pipeline has closed its file, even after the client got all bytes.
+        const slot = transferKind(req);
+        if (active[slot] >= (slot === "history" ? 2 : 1)) {
           reply(res, 503);
           return;
         }
-        busy = true;
-        // The caller may request the next item as soon as the response is sent.
-        // Closing the old spool must not clear the next request’s busy flag.
+        active[slot] += 1;
         let released = false;
         const release = () => {
           if (!released) {
             released = true;
-            busy = false;
+            active[slot] -= 1;
           }
         };
         res.once("finish", release);
         run(
-          route(req, res).pipe(
+          route(req, res, idleMs).pipe(
             Effect.match({
               onFailure: ({ reason }) => {
                 reply(res, httpStatus[reason]);
@@ -208,7 +223,15 @@ export const makeListener = (login: string) =>
                 reply(res, 503);
               })
             ),
-            Effect.ensuring(Effect.sync(release))
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (slot !== "audio" || res.destroyed || res.writableFinished) {
+                  release();
+                } else {
+                  res.once("close", release);
+                }
+              })
+            )
           )
         );
       }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { displayTitle } from "../src/history.ts";
 import {
   buildTitlePrompt,
   InvalidCaptureTitle,
@@ -77,4 +78,26 @@ test("long answers clip once at a word or Unicode boundary and controls disappea
   );
   assert.equal(sanitizeTitle(`${"x".repeat(38)}🧩end`), "x".repeat(38));
   assert.equal(sanitizeTitle("Bike\u0000trip\u202Eplan"), "Bike trip plan");
+});
+
+test("generated and fallback titles keep complete flags, families and combining marks", () => {
+  const flag = "🇨🇭";
+  const family = "👨‍👩‍👧‍👦";
+  const accent = "q\u0301";
+
+  assert.equal(sanitizeTitle(`${"x".repeat(37)}${flag} rest`), "x".repeat(37));
+  assert.equal(
+    sanitizeTitle(`${"x".repeat(28)}${family}`),
+    `${"x".repeat(28)}${family}`
+  );
+  assert.equal(sanitizeTitle(`${"x".repeat(38)}${accent}`), "x".repeat(38));
+
+  assert.equal(
+    displayTitle(`${"x".repeat(37)}${flag}`, ""),
+    `${"x".repeat(37)}…`
+  );
+  assert.equal(
+    displayTitle(`${"x".repeat(28)}${family} rest`, ""),
+    `${"x".repeat(28)}…`
+  );
 });

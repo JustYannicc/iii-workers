@@ -179,3 +179,59 @@ test("only a new transcript resets an exhausted title budget", async () => {
   assert.equal(records.get(id)?.titleAttempts, 2);
   assert.match(JSON.stringify(turns()[2]), /Try the Alpine route/u);
 });
+
+test("enabling a model admits only new notes, even after retries and late transcripts", async () => {
+  const { run, storage, sent, turns, records } = await setup("Winter drive");
+  const disabled = settings.of({ titleModel: "", titleOlderNotes: false });
+  const off = admission.pipe(Layer.provide(disabled));
+  const bytes = Buffer.from("Private legacy text");
+  const text = refOf(olderId, "text", bytes);
+  storage.objects.set(text.key, bytes);
+  records.set(olderId, { ...note, id: olderId, text, wav: null, version: 1 });
+  const savedOff = {
+    ...note,
+    id: "30000000-0000-4000-8000-000000000001",
+    text: "Private disabled note",
+  };
+  await run(save(savedOff, undefined).pipe(Effect.provide(off)));
+  const voice: Item = {
+    ...note,
+    id: "30000000-0000-4000-8000-000000000002",
+    audio: "wav",
+    text: "Private caption",
+  };
+  await run(save(voice, new Uint8Array([1])).pipe(Effect.provide(off)));
+  const retry = {
+    ...note,
+    id: "30000000-0000-4000-8000-000000000003",
+    text: "Private retry",
+  };
+  await run(save(retry, undefined).pipe(Effect.provide(off)));
+  const receipt = await run(submit(retry));
+  assert.equal(receipt.created, false);
+  await run(
+    rememberTranscript(voice.id, "Private transcript").pipe(
+      Effect.provide(admission.pipe(Layer.provide(configured)))
+    )
+  );
+  await run(submit(note));
+  await run(pass);
+  await run(pass);
+  await run(
+    fillTitles.pipe(
+      Effect.provide(
+        settings.of({ titleModel: "other", titleOlderNotes: false })
+      )
+    )
+  );
+  assert.equal(turns().length, 1);
+  assert.ok(JSON.stringify(turns()).includes(note.text));
+  const requests = sent.filter((call) =>
+    call.functionId.startsWith("router::")
+  );
+  assert.ok(!JSON.stringify(requests).includes("Private"));
+  assert.ok(records.get(id)?.title);
+  for (const key of [olderId, savedOff.id, voice.id, retry.id]) {
+    assert.equal(records.get(key)?.title, undefined);
+  }
+});

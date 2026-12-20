@@ -20,6 +20,9 @@ export const StoredCapture = Schema.Struct({
   title: Schema.optionalKey(StoredObject),
   titleEnabledAtSave: Schema.optionalKey(Schema.Boolean),
   titleAttempts: Schema.optionalKey(Schema.Int),
+  titleFailures: Schema.optionalKey(Schema.Int),
+  titleLeaseUntil: Schema.optionalKey(Schema.Int),
+  titleRetryAt: Schema.optionalKey(Schema.Int),
   transcript: Schema.optionalKey(StoredObject),
   version: Schema.Literal(1),
   wav: Schema.NullOr(StoredObject),
@@ -43,6 +46,10 @@ export const sameRecord = (a: CaptureRecord, b: CaptureRecord): boolean =>
 
 /** The object keys a record points at. */
 export const keysOf = (record: CaptureRecord): readonly string[] =>
-  [record.text?.key, record.wav?.key, record.sample?.key].filter(
-    (key): key is string => key !== undefined
-  );
+  [
+    record.text?.key,
+    record.wav?.key,
+    record.sample?.key,
+    record.title?.key,
+    record.transcript?.key,
+  ].filter((key): key is string => key !== undefined);

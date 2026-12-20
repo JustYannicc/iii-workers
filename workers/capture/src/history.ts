@@ -1,8 +1,14 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 
 import type { Item, Preview } from "./contracts.ts";
-import { prefix, suffix, SAMPLE_LIMIT } from "./sample.ts";
-import { getObject, getSample, putObject, refOf } from "./store-objects.ts";
+import { graphemePrefix, prefix, suffix, SAMPLE_LIMIT } from "./sample.ts";
+import {
+  getObject,
+  getSample,
+  getSampleInfo,
+  putObject,
+  refOf,
+} from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
 import { enrich } from "./store-state.ts";
 
@@ -13,7 +19,7 @@ const collapse = (text: string) => text.replaceAll(/\s+/gu, " ").trim();
 
 export const displayTitle = (text: string, audio: Item["audio"]) => {
   const first = collapse(
-    text.slice(0, PREVIEW_LENGTH).trimStart().split(/\r?\n/u, 1)[0] ?? ""
+    graphemePrefix(text, PREVIEW_LENGTH).trimStart().split(/\r?\n/u, 1)[0] ?? ""
   );
   if (!first) {
     return audio === "wav" ? "Voice note" : "Text note";
@@ -21,7 +27,7 @@ export const displayTitle = (text: string, audio: Item["audio"]) => {
   if (first.length <= TITLE_LENGTH) {
     return first;
   }
-  const start = prefix(first, TITLE_LENGTH - 1);
+  const start = graphemePrefix(first, TITLE_LENGTH - 1);
   const space = start.lastIndexOf(" ");
   return `${space > 12 ? start.slice(0, space) : start}…`;
 };
@@ -46,21 +52,32 @@ export const readTitle = (bucket: string, record: CaptureRecord) =>
   record.title === undefined
     ? Effect.succeed("")
     : getSample(bucket, record.title).pipe(
-        Effect.map((value) => prefix(collapse(value), TITLE_LENGTH))
+        Effect.map((value) => graphemePrefix(collapse(value), TITLE_LENGTH))
       );
 
-// Old records predate stored samples. Cache a verified excerpt without changing the
-// original. A concurrent metadata update wins and the next reader can populate it.
+// Old records predate stored samples. Cache by UTF-16 units, the same bound used
+// when new notes are saved. Keep a verified in-memory sample if storage is read-only
+// or the metadata CAS loses, and never include it in the durable record by accident.
 export const withSample = (bucket: string, record: CaptureRecord) =>
   Effect.gen(function* cacheSample() {
     if (record.sample || !record.text || record.text.bytes <= SAMPLE_LIMIT) {
-      return record;
+      return { record };
     }
-    const value = yield* getSample(bucket, record.text);
-    const sample = yield* putDerived(bucket, record.id, "sample", value);
-    const cached = { ...record, sample };
-    yield* enrich(record, cached);
-    return cached;
+    const result = yield* getSampleInfo(bucket, record.text);
+    if (!result.truncated) {
+      return { record, sample: result.text };
+    }
+    const saved = yield* Effect.result(
+      putDerived(bucket, record.id, "sample", result.text)
+    );
+    if (Result.isFailure(saved)) {
+      return { record, sample: result.text };
+    }
+    const cached = { ...record, sample: saved.success };
+    const indexed = yield* Effect.result(enrich(record, cached));
+    return Result.isSuccess(indexed) && indexed.success
+      ? { record: cached, sample: result.text }
+      : { record, sample: result.text };
   });
 
 const excerpt = (bucket: string, ref: ObjectRef | null | undefined) =>
@@ -74,9 +91,14 @@ const contextEnds = (text: string, limit: number) => {
   return `${prefix(text, half)}\n…\n${suffix(text, half)}`;
 };
 
-export const titleContext = (bucket: string, record: CaptureRecord) =>
+export const titleContext = (
+  bucket: string,
+  record: CaptureRecord,
+  sampledText?: string
+) =>
   Effect.gen(function* titleContextFor() {
-    const note = yield* excerpt(bucket, record.sample ?? record.text);
+    const note =
+      sampledText ?? (yield* excerpt(bucket, record.sample ?? record.text));
     const speech = yield* excerpt(bucket, record.transcript);
     if (!(note.trim() && speech.trim())) {
       return contextEnds(note.trim() ? note : speech, 2000);
@@ -89,7 +111,7 @@ const summary = (
   content: string,
   title: string
 ): Preview => {
-  const clipped = prefix(content, PREVIEW_LENGTH);
+  const clipped = graphemePrefix(content, PREVIEW_LENGTH);
   const text = record.audio === "" && !clipped.trim() ? "…" : clipped;
   return {
     audio: record.audio,
@@ -104,11 +126,14 @@ const summary = (
 
 export const previewOf = (bucket: string, record: CaptureRecord) =>
   Effect.gen(function* preview() {
-    const indexed = yield* withSample(bucket, record);
-    const content = yield* excerpt(
-      bucket,
-      indexed.sample ?? indexed.text ?? indexed.transcript
-    );
+    const sampled = yield* withSample(bucket, record);
+    const indexed = sampled.record;
+    const content =
+      sampled.sample ??
+      (yield* excerpt(
+        bucket,
+        indexed.sample ?? indexed.text ?? indexed.transcript
+      ));
     const title = yield* readTitle(bucket, indexed);
     return summary(indexed, content, title);
   });
