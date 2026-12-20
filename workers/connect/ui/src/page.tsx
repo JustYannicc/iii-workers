@@ -63,7 +63,7 @@ import {
   openingNow,
   importHere,
   installations,
-  installed,
+  checkInstalledVault,
   labelHere,
   consentHere,
   linkKeyHere,
@@ -81,6 +81,7 @@ import type { InputGiven, SignInStart } from "./state.ts";
 import { StepRowView, useStepRows } from "./step-rows.tsx";
 import type { StepRow } from "./steps.ts";
 import { SuiteView, UnservedServices } from "./suite-view.tsx";
+import { retryable } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import type { Waiting, WaitState } from "./waiting.ts";
 
@@ -249,7 +250,7 @@ const Body = ({
         onStopWaiting={onStopWaiting}
         problem={problems[suite.id] ?? null}
         suite={suite}
-        retry={wait?.retry}
+        retry={retryable(wait?.retry, data.services)}
         waiting={wait !== undefined}
       />
     );
@@ -328,22 +329,23 @@ export const AccountsPage = ({
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
   const { pane, rootRef } = usePane();
   const refresh = useAtomRefresh(shown);
-  const refreshInstalled = useAtomRefresh(installed);
-  // A change to a worker's own settings need not change Connect's keeper.
+  const checkVault = useAtomSet(checkInstalledVault);
+  // A change to a worker's own settings need not change Connect's keeper, and the
+  // listing's status is cached: check 1Password fresh when Settings closes.
   useEffect(() => {
     const returned = (event: HashChangeEvent) => {
       if (
         new URL(event.oldURL).hash.startsWith("#/configuration") &&
         !window.location.hash.startsWith("#/configuration")
       ) {
-        refreshInstalled();
+        checkVault(undefined);
       }
     };
     window.addEventListener("hashchange", returned);
     return () => {
       window.removeEventListener("hashchange", returned);
     };
-  }, [refreshInstalled]);
+  }, [checkVault]);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
   // Why each web suite's sign-in cannot start now; until read, every row offers its sign-in.

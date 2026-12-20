@@ -18,7 +18,7 @@ import {
 } from "../ui/src/state.ts";
 import { stepRows } from "../ui/src/steps-state.ts";
 import { stepAccountTitle } from "../ui/src/steps.ts";
-import { suitesOf } from "../ui/src/suites.ts";
+import { retryable, suitesOf } from "../ui/src/suites.ts";
 import { tabsOf, countsOf } from "../ui/src/tally.ts";
 import {
   answers,
@@ -51,6 +51,29 @@ test("web placeholders are not identities, and an explicit key alias can resembl
     [{ ...keyAccount("exa", "exa-2"), named: true }]
   );
   assert.deepEqual(exa?.accounts.map(accountTitle), [{ title: "exa-2" }]);
+});
+
+// Home Assistant names an installation by its location name, the same value as its id
+// (workers/home-assistant/src/service.ts), so that pair is a real name, not a placeholder.
+test("a vendor identity whose id equals its name keeps that name", () => {
+  const places = ["Home", "Cabin"].map((place, index) => ({
+    ...Struct.omit(
+      keyAccount("home-assistant", `home-assistant-${index + 1}`),
+      ["identity_unknown", "key_unchecked"]
+    ),
+    identity: { id: place, name: place },
+  }));
+  const [suite] = suitesOf(
+    [service("home-assistant", "Home Assistant", "key")],
+    places
+  );
+  assert.deepEqual(
+    suite?.accounts
+      .map(accountTitle)
+      .map(({ title }) => title)
+      .toSorted(),
+    ["Cabin", "Home"]
+  );
 });
 
 test("a saved Maps member slug with a provisional identity is called Google Maps", () => {
@@ -257,6 +280,41 @@ test("Reconnect never enables an available member when all enabled members are b
   );
 });
 
+// The listing keeps a cached status (onepassword remembers a vault for ten minutes),
+// so a fresh check that disagrees must win, or a vanished vault reads Connected.
+test("a fresh vault failure wins over a cached working listing", async ({
+  onTestFinished,
+}) => {
+  const cached = { ...vault, status: { state: "working" as const } };
+  const reply = answers([cached]);
+  const client = fakeConsole((id, payload) =>
+    id === "connect::keeper::status"
+      ? {
+          keeper: "onepassword",
+          reason: "vault_not_found",
+          state: "needs_attention",
+        }
+      : reply(id, payload)
+  );
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(installations);
+  await Effect.runPromise(AtomRegistry.getResult(registry, installed));
+  registry.set(checkInstalledVault, undefined);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, checkInstalledVault, {
+      suspendOnWaiting: true,
+    })
+  );
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
+  );
+  const [shownApp] = registry.get(installations).apps;
+  assert.deepEqual(shownApp?.status, { state: "needs_attention" });
+});
+
 test("Check now asks for a fresh keeper check before re-reading installed availability", async ({
   onTestFinished,
 }) => {
@@ -294,4 +352,21 @@ test("Check now asks for a fresh keeper check before re-reading installed availa
       "connect::connections::list",
     ]
   );
+});
+
+test("Try again is offered only while the waiting service may still start", () => {
+  const retry = {
+    input: { account: "main", service: "aws" },
+    kind: "sign-in" as const,
+  };
+  const aws = service("aws", "AWS", "sign_in");
+  assert.deepEqual(retryable(retry, [aws]), retry);
+  assert.equal(
+    retryable(retry, [
+      { ...aws, connecting: { not_yet: "The sign-in isn't ready yet." } },
+    ]),
+    undefined
+  );
+  assert.equal(retryable(retry, []), undefined);
+  assert.equal(retryable(undefined, [aws]), undefined);
 });

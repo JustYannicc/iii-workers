@@ -318,6 +318,18 @@ const againOf = (
 const startableMember = (member: ServiceEntry) =>
   member.connecting?.not_yet === undefined;
 
+/** A saved sign-in to retry, only while its service is still listed and may start. */
+export const retryable = (
+  retry: Action | undefined,
+  services: readonly ServiceEntry[]
+): Action | undefined =>
+  retry !== undefined &&
+  services.some(
+    (member) => member.id === retry.input.service && startableMember(member)
+  )
+    ? retry
+    : undefined;
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[],
