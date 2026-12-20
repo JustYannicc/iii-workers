@@ -107,10 +107,10 @@ export interface Tab {
     body: unknown,
     options?: FetchOptions
   ) => Run<Answer>;
-  /** Inspect immediately, or wait for the document and read its navigation status. */
+  /** Inspect immediately, wait for a visible account indicator, or read the status of the completed document. */
   readonly probe: (
     checks: Readonly<Record<string, readonly string[]>>,
-    mode?: "document"
+    mode?: "document" | "indicator"
   ) => Run<Probe>;
   /**
    * What the first element matching `css` is as a form field: its tag, its type, and where its
