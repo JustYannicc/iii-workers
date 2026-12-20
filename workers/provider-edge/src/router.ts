@@ -192,7 +192,10 @@ export const routerLink = Layer.effectDiscard(
       Queue.offer(kicks, "declare").pipe(Effect.as({ ok: true }))
     );
     yield* Layer.build(serve(ready, refreshModelsLive));
-    const declareUntilAccepted = declareOnce([]).pipe(
+    // With the languages already known, so a router that starts again keeps listing them.
+    const voices = yield* Voices;
+    const declareUntilAccepted = voices.cached.pipe(
+      Effect.flatMap((rows) => declareOnce(languagesOf(rows ?? []))),
       Effect.tapError((failed) =>
         Effect.logWarning(
           `llm-router did not take the declaration (${failed.code})`

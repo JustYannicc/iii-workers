@@ -69,6 +69,14 @@ export const rateOf = (speed: number) => {
   return percent < 0 ? `${percent}%` : `+${percent}%`;
 };
 
+const escapeXml = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("'", "&apos;")
+    .replaceAll('"', "&quot;");
+
 export const ssmlMessage = (
   voice: string,
   rate: string,
@@ -77,19 +85,11 @@ export const ssmlMessage = (
 ) =>
   `X-RequestId:${connectionId()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${timestamp(now)}Z\r\nPath:ssml\r\n\r\n` +
   `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>` +
-  `<voice name='${longVoiceName(voice)}'><prosody pitch='+0Hz' rate='${rate}' volume='+0%'>${escapedText}</prosody></voice></speak>`;
+  `<voice name='${escapeXml(longVoiceName(voice))}'><prosody pitch='+0Hz' rate='${rate}' volume='+0%'>${escapedText}</prosody></voice></speak>`;
 
 // Control characters the service refuses (vertical tab, common in text taken from PDFs).
 // oxlint-disable-next-line no-control-regex -- these are exactly the characters it refuses.
 const REFUSED = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/gu;
-
-const escapeXml = (text: string) =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll("'", "&apos;")
-    .replaceAll('"', "&quot;");
 
 export const unescapeXml = (text: string) =>
   text
@@ -199,6 +199,32 @@ const Metadata = Schema.fromJsonString(
   })
 );
 const decodeMetadata = Schema.decodeUnknownOption(Metadata);
+
+/** 2^32 ticks in seconds: where Edge's 32-bit offsets would wrap, past 429 s of one turn. */
+const WRAP_SECONDS = 2 ** 32 / TICKS;
+/** A drop larger than this is a wrapped offset, not Edge going back a word. */
+const WRAP_DROP_SECONDS = 60;
+
+/**
+ * Boundaries with any 32-bit wrap undone: each one that falls far behind the one before it is
+ * moved on by 2^32 ticks. Offsets past 2^31 ticks were seen not to wrap (one turn of 367 s);
+ * past 2^32 has not been seen, and edge-tts speaks of Microsoft's offsets overflowing.
+ */
+export const unwrapped = (boundaries: readonly Boundary[]): Boundary[] => {
+  let shift = 0;
+  let previous = 0;
+  return boundaries.map((boundary) => {
+    if (boundary.start + shift < previous - WRAP_DROP_SECONDS) {
+      shift += WRAP_SECONDS;
+    }
+    previous = boundary.start + shift;
+    return {
+      ...boundary,
+      end: boundary.end + shift,
+      start: boundary.start + shift,
+    };
+  });
+};
 
 /** The word boundaries an `audio.metadata` body carries; undefined when it is not one. */
 export const boundariesOf = (body: string): Boundary[] | undefined =>

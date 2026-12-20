@@ -128,16 +128,6 @@ export const speakLive = implement(speak, (input) =>
           voice: choice.voice,
         })
       )
-    ).pipe(
-      Effect.timeoutOrElse({
-        duration: `${BUDGET_SECONDS} seconds`,
-        orElse: () =>
-          Effect.fail(
-            new EdgeUnavailable({
-              reason: `it took longer than ${BUDGET_SECONDS} s`,
-            })
-          ),
-      })
     );
     log.set({
       speak: {
@@ -189,5 +179,16 @@ export const speakLive = implement(speak, (input) =>
     }
     log.set({ speak: { word_count: words.length } });
     return { ...answer, words };
-  })
+  }).pipe(
+    // The voice list, every turn and its retries, all within one bound.
+    Effect.timeoutOrElse({
+      duration: `${BUDGET_SECONDS} seconds`,
+      orElse: () =>
+        Effect.fail(
+          new EdgeUnavailable({
+            reason: `it took longer than ${BUDGET_SECONDS} s`,
+          })
+        ),
+    })
+  )
 );

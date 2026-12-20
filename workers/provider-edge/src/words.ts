@@ -39,7 +39,9 @@ export const alignWords = (
     const own = key(word);
     letters += own;
     // One entry per UTF-16 unit, which is what indexOf counts in.
-    owner.push(...Array.from({ length: own.length }, () => index));
+    const from = owner.length;
+    owner.length += own.length;
+    owner.fill(index, from);
   }
   const starts = Array.from<number | undefined>({ length: words.length });
   const ends = Array.from<number | undefined>({ length: words.length });

@@ -24,6 +24,8 @@ iii call provider::edge::voices language=de
 
 Call the router, not the provider, from anything you build: the router picks the provider from the model, and a later provider for the same job then slots in behind the same function. `provider::edge::speak` and `provider::edge::voices` can be called directly to test this worker alone.
 
+`router::speak` carries `duration_secs` through on every llm-router release. `words` (in and out) and `characters_billed` reach the caller only through a router that passes them on; one that does not leaves word times out. Call `provider::edge::speak` directly for them on such a router.
+
 ## Configuration
 
 Entry `provider-edge` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/provider-edge.yaml`); the next call uses the new value, without a restart.
@@ -62,7 +64,7 @@ The router sends `null` for every field its caller left out; each is taken as ab
 - **`format`**: `mp3` (default) or `opus`, an Ogg/Opus file remuxed from the WebM Edge sends (no re-encoding). Edge offers no PCM, so `wav` and `pcm16` are answered as MP3, which `mime` says, as the router's contract allows. Anything else is `InvalidSpeech`.
 - **`speed`**: 0.5 to 2, sent as SSML's rate; Edge does nothing beyond that range, so a speed outside it is `InvalidSpeech`.
 - **`duration_secs`**: read from the audio itself: MP3 frames counted, or Opus samples less the stream's pre-skip. It is what a decoder plays.
-- **`words`**: with `words: true`, one entry per word of the input text split on whitespace, same count and order, each `{text, start, end}` in seconds from the start of the returned audio. Edge reports the words it speaks; they are matched to the input by their letters and digits, so punctuation stays on its word, and a word Edge does not speak (a dash) gets the gap between its neighbours.
+- **`words`**: with `words: true`, one entry per word of the input text split on whitespace, same count and order, each `{text, start, end}` in seconds from the start of the returned audio. Edge reports the words it speaks; they are matched to the input by their letters and digits, so punctuation stays on its word, and a word Edge does not speak (a dash) gets the gap between its neighbours. A wrap of Edge's 32-bit offsets, past 429 s of one part, is undone; one part of 367 s was seen with no wrap.
 - **`characters_billed`**: always 0.
 - **`voice`**: an Edge id such as `en-US-AndrewNeural`, case aside. A voice Edge does not list is `UnknownVoice`: Edge still answers some ids it has taken off its list, but in another voice, so the worker refuses rather than speak in someone else's. When the list cannot be read, a named voice goes as given.
 
@@ -84,9 +86,9 @@ Edge's online service is not a published API: Microsoft can change or close it w
 
 ## How it works
 
-Each request is one WebSocket to `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1`, carrying a configuration frame (the output format, word boundaries on) and an SSML frame (the voice, the rate, the escaped text); Edge answers with audio frames, `audio.metadata` frames holding word boundaries, and `turn.end`. The token in the address is computed from the current time, as the Edge browser computes it; the algorithm is ported from [edge-tts](https://github.com/rany2/edge-tts) 7.4.2, and the tests hold it to the values edge-tts produces. A refused token whose answer shows the host's clock is off corrects the clock and is tried once more. The voice list comes from `…/readaloud/voices/list` over HTTPS with the same token.
+Each request is one WebSocket to `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1`, carrying a configuration frame (the output format, word boundaries on) and an SSML frame (the voice, the rate, the escaped text); Edge answers with audio frames, `audio.metadata` frames holding word boundaries, and `turn.end`. The token in the address is computed from the current time, as the Edge browser computes it; the algorithm is ported from [edge-tts](https://github.com/rany2/edge-tts) 7.4.2, and the tests hold it to the values edge-tts produces. A refused token whose answer shows the host's clock is off corrects the clock and is tried once more, beyond `attempts`. The voice list comes from `…/readaloud/voices/list` over HTTPS with the same token, within 8 s (under the router's 10 s), with one more try after a 429 or 5xx. When it cannot be read, the last list read still answers; a failed read is remembered for 30 s, so requests arriving meanwhile do not each wait for it. A request that names a voice while no list has ever been read is checked only by the voice id's form.
 
-A dropped connection, a quiet service, a network failure or an HTTP 429 or 5xx is tried again, after 0.4 s, then 0.8 s, and so on, up to `attempts`; nothing is returned until a part is whole, so a retry never repeats audio. One request takes at most 110 s, under the router's 120 s.
+A dropped connection, a quiet service, a network failure or an HTTP 429 or 5xx is tried again, after 0.4 s, then 0.8 s, and so on, up to `attempts`; nothing is returned until a part is whole, so a retry never repeats audio. One request takes at most 110 s from start to answer, the voice list included, under the router's 120 s.
 
 The worker registers with the router the way iii's own provider workers do: `router::provider::register` at start and on every `router::on-ready`, the registration token kept in iii's `state` under the scope `provider-edge`, and `router::models::reconcile` with the languages its voices speak. It declares `supports_voice_listing`, so a router that lists voices asks `provider::edge::voices`; an older router ignores the flag.
 

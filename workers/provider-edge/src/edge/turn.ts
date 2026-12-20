@@ -5,7 +5,7 @@ import { Data, Effect } from "effect";
 import { WebSocket } from "ws";
 import type { RawData } from "ws";
 
-import { boundariesOf, parseBinary, parseText } from "./protocol.ts";
+import { boundariesOf, parseBinary, parseText, unwrapped } from "./protocol.ts";
 import type { Boundary } from "./protocol.ts";
 
 export type TurnProblem =
@@ -19,7 +19,7 @@ export type TurnProblem =
   | { readonly kind: "closed"; readonly code: number; readonly audio: boolean }
   | { readonly kind: "silent"; readonly seconds: number }
   | { readonly kind: "network"; readonly detail: string }
-  /** A refused token after which the client corrected its clock: worth another attempt. */
+  /** A token refused again after the client corrected its clock. */
   | { readonly kind: "clock" }
   | { readonly kind: "unexpected"; readonly detail: string };
 
@@ -135,7 +135,12 @@ export const runTurn = (
           }
           boundaries.push(...found);
         } else if (path === "turn.end") {
-          finish(Effect.succeed({ audio: join(audio), boundaries }));
+          finish(
+            Effect.succeed({
+              audio: join(audio),
+              boundaries: unwrapped(boundaries),
+            })
+          );
         }
         return;
       }
