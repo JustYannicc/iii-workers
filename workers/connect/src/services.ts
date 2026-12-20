@@ -871,7 +871,11 @@ export const listServicesLive = implement(listServices, () =>
   Effect.gen(function* listServicesHandler() {
     const base = yield* publicUrl;
     const records = yield* accountsOf();
-    const descriptions = yield* services.list;
+    // A successful retry replaces a refusal with a service. Read both before it can do so.
+    const [descriptions, refusals] = yield* Effect.all([
+      services.list,
+      refusedForPage,
+    ]).pipe(registering);
     const known = yield* liveServices(descriptions);
     const offered = new Set(known.map(({ id }) => id));
     const unserved = descriptions
@@ -947,7 +951,7 @@ export const listServicesLive = implement(listServices, () =>
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
     const offeredRows = {
-      ...(yield* refusedForPage),
+      ...refusals,
       services: known
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((service) => ({
