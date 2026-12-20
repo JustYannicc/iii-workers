@@ -59,6 +59,36 @@ Use UTF-8 and unique keys. Like the monitor, the command replaces malformed UTF-
 
 The command does not check file permissions, the supervisor's calendar rules, account aliases, price freshness or service readiness. Extra fields can pass this check. Worker settings still supply the reserve and failure threshold.
 
+## Check metered runway offline
+
+From the source repository with dependencies installed and Node 26.15.0, run this anonymous example. It starts no worker and calls no service.
+
+```sh
+node workers/watch/tests/metered-example.ts | node workers/watch/src/check-runway.ts
+```
+
+```json
+{
+  "firstMissAfterMinutes": 4,
+  "oneLimitResetAfterMinutes": 8,
+  "fullMinuteAfterPauseMinutes": 18,
+  "bindingLimits": 3,
+  "requiredRefills": 3
+}
+```
+
+All times count from the final observation. Three limits bind together at minute 4. The first one listed resets at minute 8. The others reset at minutes 14 and 18. Changing their order can change the single reset shown. A whole new minute fits at minute 18 if the feasible part of the first miss runs, further use pauses, nothing queues and each reset restores its full limit before work. Even a limit that did not bind may need a refill. These times cannot establish service recovery.
+
+For another synthetic example, pipe a single UTF-8 JSON document of at most 2 MiB to the same command with no arguments. Use JSON.stringify spelling for strings and integers. Line breaks and indentation are fine. The three required fields are shown in [the example](tests/metered-example.ts).
+
+- `schema` is `"watch-metered-v1"`.
+- `expected` declares the complete limits independently of the readings. Supply `complete: true`, one provider and model, the aliases of one project and every shared spend and rate window with its bucket, unit, limit and schedule. Fixed schedules use a period and a known boundary in epoch milliseconds. Calendar schedules use a time zone. Copying the list from the readings can hide a missing limit. The command cannot verify the source of the declaration.
+- `readings` uses the `watch::runway` input shape with the provider, `now` and 61 consecutive minute observations ending at `now`. Use anonymous labels, integer counts, UTC epoch milliseconds and matching observations for every alias. Each alias repeats the same shared balances and reservations.
+
+The check compares balances and demand in integer sixtieths of a unit. Even a one-unit shortage counts before a reset. It withholds the estimate when a sample needs prorating at a cutoff, the peak rate for a unit cannot be expressed in sixtieths or a usage total or scaled rate exceeds the safe integer range.
+
+Exit 0 prints only relative times and counts. Exit 1 withholds the entire estimate for invalid or unsupported input, incomplete evidence, no future miss within 48 hours or no established full minute. This includes a limit too small even when full. Exit 2 means unexpected arguments or an I/O failure. Errors omit the input. The source command is separate from the packaged worker.
+
 ## Private monitoring
 
 A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities, "regular")` inside the gateway’s generation-checked transaction on a fixed one-minute schedule. Include outstanding reservations and settled project debits. Omit disabled or restricted models and inactive slots from the available inventory. Mark additional observations at resets with `"extra"`. They remain available to quota replay but cannot advance the monitor. The original three-argument call still works for untagged histories.
