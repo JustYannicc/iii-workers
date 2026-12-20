@@ -23,6 +23,12 @@ export const Turn = Schema.Struct({
     description:
       "The conversation the turn belongs to: the tool's thread id when it sends one (hashed), else the client and tool",
   }),
+  closedBy: Schema.optionalKey(
+    Schema.Literal("socket").annotate({
+      description:
+        "The socket ended before the response had its own ending. Duration is an upper bound.",
+    })
+  ),
   durationMs: Schema.Int,
   firstByteMs: Schema.optionalKey(Schema.Int),
   instance: Schema.String,
@@ -76,6 +82,7 @@ export const Turn = Schema.Struct({
       cacheWrite: Schema.optionalKey(Count),
       input: Schema.optionalKey(Count),
       output: Schema.optionalKey(Count),
+      total: Schema.optionalKey(Count),
     })
   ),
   tool: Schema.optionalKey(
@@ -106,7 +113,6 @@ export type TurnFacts = typeof Turn.Type;
 
 export const SocketError = Schema.Struct({
   attribution: Schema.Literals(["client-event", "unattributed"]),
-  event: Schema.optionalKey(Schema.Literal("response.incomplete")),
   instance: Schema.String,
   status: Schema.optionalKey(Schema.Int),
 });

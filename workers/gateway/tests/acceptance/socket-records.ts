@@ -38,14 +38,23 @@ export const socketRecords = (privateId: string) => {
     ["running", "3/1"],
     ["queued", "8/5"],
     ["after-http", "10/7"],
-    ["http", "client-gone"],
+    ["http", "socket client-gone"],
     ["r-recovered", "9/6"],
-    ["r-quota", "client-gone"],
+    ["r-quota", "socket client-gone"],
     ["r1", "2/1"],
     ["r3", "13/2"],
-    ["r2", "client-gone"],
+    ["r2", "socket client-gone"],
     ["after", "6/3"],
-    ["http-first", "client-gone"],
+    ["http-first", "socket client-gone"],
+    ["A", "23/7"],
+    ["http-1", "socket client-gone"],
+    ["http-2", "socket client-gone total 5"],
+    ["http-1", "socket upstream-failed"],
+    ["http-2", "socket upstream-failed total 5"],
+    ["total-only", "client-gone total 30"],
+    ["zero-only", "completed total 0"],
+    ["collision", "13/4"],
+    ["collision-next", "0/0"],
     ["b", "12/3"],
     ["a", "23/7"],
     ["native-zero", "0/0"],
@@ -60,7 +69,7 @@ export const socketRecords = (privateId: string) => {
     ["first", "completed"],
     ["automatic", "98/2"],
     ["explicit", "42/2"],
-    ["r-quota", "upstream-failed"],
+    ["r-quota", "socket upstream-failed"],
   ] as const;
   const preparations = [
     "linked",
@@ -74,7 +83,6 @@ export const socketRecords = (privateId: string) => {
     "unattributed 400",
     "unattributed 400",
     "client-event 400",
-    "unattributed response.incomplete",
     "client-event 409",
     "unattributed 400",
     "unattributed 429",
@@ -96,7 +104,7 @@ export const socketRecords = (privateId: string) => {
       if (action === "gateway.socket-error") {
         const error = gateway.socketError;
         assert.ok(error);
-        return `error ${error.attribution} ${error.event ?? error.status}`;
+        return `error ${error.attribution} ${error.status}`;
       }
       const preparation = action === "gateway.preparation";
       const facts = preparation ? gateway.preparation : gateway.turn;
@@ -106,6 +114,7 @@ export const socketRecords = (privateId: string) => {
       assert.equal(facts.priority, "low");
       assert.equal(facts.box, box);
       if (facts.responseKey === undefined) {
+        assert.equal(facts.closedBy, undefined);
         assert.equal(facts.tokens, undefined);
         return `handshake ${facts.status} ${facts.outcome}`;
       }
@@ -118,10 +127,17 @@ export const socketRecords = (privateId: string) => {
         explicit ? "client-event" : expectedAttribution
       );
       const prefix = preparation ? "preparation" : "turn";
-      if (facts.tokens === undefined) {
+      const closed = facts.closedBy === "socket" ? "socket " : "";
+      if (facts.tokens === undefined || facts.tokens.total !== undefined) {
         assert.equal(facts.model, undefined);
-        return `${prefix} ${facts.responseKey} ${facts.outcome}`;
+        const usage =
+          facts.tokens === undefined ? "" : ` total ${facts.tokens.total}`;
+        if (facts.tokens !== undefined) {
+          assert.deepEqual(facts.tokens, { total: facts.tokens.total });
+        }
+        return `${prefix} ${facts.responseKey} ${closed}${facts.outcome}${usage}`;
       }
+      assert.equal(facts.closedBy, undefined);
       assert.equal(facts.outcome, "completed");
       assert.equal(facts.model, "test-model");
       return `${prefix} ${facts.responseKey} ${facts.tokens.input}/${facts.tokens.output}`;

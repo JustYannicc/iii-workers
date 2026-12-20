@@ -23,6 +23,10 @@ import {
 } from "../responses-peer.ts";
 import {
   automaticSuccessor,
+  ambiguousEvents,
+  repeatedStale,
+  sameTarget,
+  totalOnly,
   markedWarmup,
   nativeWarmups,
   refusedFrame,
@@ -156,6 +160,15 @@ const run = async () => {
   };
   await replay(silentInterrupt);
   await replay(twoInterrupts);
+  await replay(repeatedStale);
+  await replay(sameTarget);
+  const dropped = await connectPeer();
+  await sameTarget(dropped);
+  const disconnected = once(dropped.client, "close", { signal });
+  dropped.upstream.close();
+  await disconnected;
+  await replay(totalOnly);
+  await replay(ambiguousEvents);
   await replay(refusedFrame);
   await replay(nativeWarmups);
   await replay(markedWarmup);
@@ -204,7 +217,7 @@ const run = async () => {
   checkCanaries("worker", gateway.output(), canaries);
   expected.verify(logs, box);
   process.stdout.write(
-    `WebSocket acceptance passed. ${expected.turnCount} turn records, three preparations and ten separate socket errors. No private data in spans.\n`
+    `WebSocket acceptance passed. ${expected.turnCount} turn records, three preparations and nine separate socket errors. No private data in spans.\n`
   );
 };
 

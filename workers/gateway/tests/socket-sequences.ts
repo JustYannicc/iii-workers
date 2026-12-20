@@ -208,7 +208,7 @@ export const markedWarmup = async ({ client, upstream }: Peers) => {
   await relay(
     client,
     upstream,
-    '{"type":"response.create","event_id":"  prep  ","generate":false,"input":[]}'
+    '{"type":"response.create","event_id":"\u0085 prep \u0085","generate":false,"input":[]}'
   );
   await relay(
     upstream,
@@ -231,4 +231,73 @@ export const unmatchedEndings = async ({ client, upstream }: Peers) => {
   await relay(upstream, client, ending("left", 5, 2));
   await relay(upstream, client, ending("right", 9, 4));
   await relay(upstream, client, ending("unopened", 3, 1));
+};
+
+// A stale synthetic completion can be repeated on either side of a new turn.
+export const repeatedStale = async ({ client, upstream }: Peers) => {
+  await relay(upstream, client, interrupted("old"));
+  await relay(client, upstream, create);
+  await relay(upstream, client, created("A"));
+  await relay(upstream, client, interrupted("old"));
+  await relay(upstream, client, ending("A", 23, 7));
+};
+
+// openai_responses_websocket_forward.go begins a fresh HTTP interrupt
+// window for each response. Both acknowledgements echo the same target.
+export const sameTarget = async ({ client, upstream }: Peers) => {
+  const turn = async (id: string) => {
+    await relay(client, upstream, create);
+    await relay(upstream, client, created(id));
+    await relay(client, upstream, interrupt("stale"));
+    await relay(upstream, client, interrupted("stale"));
+  };
+  await turn("http-1");
+  await turn("http-2");
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.in_progress","response":{"id":"http-2","usage":{"total_tokens":5}}}'
+  );
+};
+
+export const totalOnly = async ({ client, upstream }: Peers) => {
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.incomplete","response":{"id":"total-only","incomplete_details":{"reason":"interrupted"},"usage":{"total_tokens":30}}}'
+  );
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.completed","response":{"id":"zero-only","usage":{"total_tokens":0}}}'
+  );
+};
+
+export const ambiguousEvents = async ({ client, upstream }: Peers) => {
+  await relay(
+    client,
+    upstream,
+    JSON.stringify({
+      type: "response.create",
+      event_id: "\u0085same",
+      input: [],
+    })
+  );
+  await relay(
+    client,
+    upstream,
+    '{"type":"response.create","event_id":" same ","generate":false,"input":[]}'
+  );
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.created","response":{"id":"collision","event_id":"same"}}'
+  );
+  await relay(upstream, client, ending("collision", 13, 4));
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.created","response":{"id":"collision-next","event_id":"same"}}'
+  );
+  await relay(upstream, client, ending("collision-next", 0, 0));
 };
