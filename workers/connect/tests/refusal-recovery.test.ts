@@ -159,3 +159,49 @@ test("a successful registration after restart clears its key even if listing his
   );
   assert.equal(restored, undefined);
 });
+
+test("when listing and deleting both fail after restart, a success still clears only its own row", async () => {
+  let offline = false;
+  let deleting = false;
+  const world = makeWorld({}, ({ functionId, payload }, proceed) => {
+    if (
+      inScope(SCOPE)(payload) &&
+      (offline || (deleting && functionId === stateTake.id))
+    ) {
+      return Effect.die(new Error("history unavailable"));
+    }
+    return proceed;
+  });
+  await Effect.runPromise(
+    refused().pipe(
+      Effect.andThen(refused(undefined, "other")),
+      Effect.provide(world.layer)
+    )
+  );
+  offline = true;
+  await Effect.runPromise(
+    Effect.gen(function* recovered() {
+      yield* register(notes);
+      assert.equal(world.records(SCOPE).length, 2);
+      offline = false;
+      deleting = true;
+      const shown = yield* page();
+      assert.equal(shown.services[0]?.id, notes.id);
+      assert.deepEqual(
+        shown.refused_registrations?.map(({ worker }) => worker),
+        ["other"]
+      );
+      assert.equal(world.records(SCOPE).length, 2);
+      deleting = false;
+      yield* sweepRefusals;
+      assert.equal(world.records(SCOPE).length, 1);
+    }).pipe(Effect.provide(world.layer))
+  );
+  const restored = await Effect.runPromise(
+    rows().pipe(Effect.provide(world.layer))
+  );
+  assert.deepEqual(
+    restored?.map(({ worker }) => worker),
+    ["other"]
+  );
+});

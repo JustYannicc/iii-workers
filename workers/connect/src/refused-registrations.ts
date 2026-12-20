@@ -8,15 +8,13 @@ import type { ServiceRejected } from "./contracts.ts";
 import { Declaring } from "./declared-entries.ts";
 import { fromSaid } from "./failures.ts";
 import { collection } from "./records.ts";
+import { admitRefusal } from "./refusal-capacity.ts";
 import { registering } from "./registering.ts";
 import { SaidSpec } from "./said-spec.ts";
 import { anonymousReason, sayingOf } from "./said.ts";
 import { WORKER } from "./token-store.ts";
 
 const INVALID = "invalid id";
-const MOST = 200;
-const PER_WORKER = 20;
-const NEW_PER_MINUTE = 10;
 const ANONYMOUS = "a worker";
 // iii's worker names start with a lowercase letter or digit. Bound the name we keep too.
 const WORKER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
@@ -55,10 +53,16 @@ interface History {
   readonly starts: Map<string, number[]>;
 }
 
-class Refusals extends Context.Service<Refusals, { history?: History }>()(
-  "connect/Refusals"
-) {}
-export const refusalsLive = Layer.sync(Refusals, () => Refusals.of({}));
+interface Cache {
+  history?: History;
+  // Successful registrations whose rows could neither be listed nor deleted at startup.
+  readonly clearedBeforeLoad: Set<string>;
+}
+
+class Refusals extends Context.Service<Refusals, Cache>()("connect/Refusals") {}
+export const refusalsLive = Layer.sync(Refusals, () =>
+  Refusals.of({ clearedBeforeLoad: new Set() })
+);
 
 /** Oldest first, including after a restart. Never take the sentence from state. */
 const current = Effect.gen(function* current() {
@@ -71,13 +75,19 @@ const current = Effect.gen(function* current() {
       const times = starts.get(row.worker) ?? [];
       times.push(row.first_at);
       starts.set(row.worker, times);
-      rows.set(keyOf(row.worker, row.service), {
+      const key = keyOf(row.worker, row.service);
+      const recent = {
         entry: { ...row, ...anonymousReason(row.phrase) },
         pending: false,
         written: row.written_at,
-      });
+      };
+      rows.set(
+        key,
+        cache.clearedBeforeLoad.has(key) ? { ...recent, cleared: true } : recent
+      );
     }
     cache.history = { rows, starts };
+    cache.clearedBeforeLoad.clear();
   }
   return cache.history;
 });
@@ -102,7 +112,11 @@ const clear = Effect.fnUntraced(function* clear(key: string) {
   const history = yield* current.pipe(Effect.catchDefect(unavailable));
   if (history === undefined) {
     // A successful retry identifies the exact key even if the initial list failed.
-    return yield* records.remove(key);
+    const { clearedBeforeLoad } = yield* Refusals;
+    clearedBeforeLoad.add(key);
+    yield* records.remove(key);
+    clearedBeforeLoad.delete(key);
+    return;
   }
   const { rows } = history;
   const row = rows.get(key);
@@ -142,17 +156,6 @@ const tidy = Effect.fnUntraced(function* tidy(
   }
 });
 
-/** Keys in refusal order. At capacity, take from the largest group, oldest first. */
-const keysByWorker = (rows: Rows) => {
-  const groups = new Map<string, string[]>();
-  for (const [key, { entry }] of rows) {
-    const keys = groups.get(entry.worker) ?? [];
-    keys.push(key);
-    groups.set(entry.worker, keys);
-  }
-  return groups;
-};
-
 const keep = Effect.fnUntraced(function* keep(
   rows: Rows,
   key: string,
@@ -175,12 +178,11 @@ const add = Effect.fnUntraced(function* add(
   entry: Entry,
   at: number
 ) {
-  const groups = keysByWorker(rows);
-  const own = groups.get(entry.worker) ?? [];
   const times = starts.get(entry.worker) ?? [];
-  if (times.length >= NEW_PER_MINUTE) {
+  const admission = admitRefusal(rows, entry.worker, key, times.length);
+  if (admission.action === "count") {
     // Count overflow without attributing a different id's reason to this service.
-    const newest = own.findLast((id) => !rows.get(id)?.cleared);
+    const { newest } = admission;
     const previous = newest === undefined ? undefined : rows.get(newest)?.entry;
     if (newest !== undefined && previous !== undefined) {
       yield* keep(
@@ -192,19 +194,8 @@ const add = Effect.fnUntraced(function* add(
     }
     return;
   }
-  // Overwriting a cleared row needs no extra place.
-  if (!rows.has(key)) {
-    let oldest: string | undefined;
-    if (own.length >= PER_WORKER) {
-      [oldest] = own;
-    } else if (rows.size >= MOST) {
-      oldest = [...groups.values()].toSorted(
-        (a, b) => b.length - a.length
-      )[0]?.[0];
-    }
-    if (oldest !== undefined) {
-      yield* forget(rows, oldest);
-    }
+  if (admission.remove !== undefined) {
+    yield* forget(rows, admission.remove);
   }
   yield* keep(rows, key, entry, at);
   times.push(at);
