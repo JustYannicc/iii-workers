@@ -195,24 +195,30 @@ export const fromClient = (
   observe: (source: ObserveSource, target, observeOptions: ObserveOptions) =>
     Effect.gen(function* observe() {
       const handle = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          client.observe(
-            {
-              function_id: source.function_id,
-              ...definedOnly({
-                args: source.args,
-                capture:
-                  source.capture === undefined
-                    ? undefined
-                    : [...source.capture],
-                filters: source.filters,
-                namespace: source.namespace,
-              }),
-            },
-            target,
-            definedOnly({ ...observeOptions })
-          )
-        ),
+        Effect.try({
+          catch: (error) =>
+            new ObserveFailed({
+              code: codeOf(error),
+              message: messageOf(error),
+            }),
+          try: () =>
+            client.observe(
+              {
+                function_id: source.function_id,
+                ...definedOnly({
+                  args: source.args,
+                  capture:
+                    source.capture === undefined
+                      ? undefined
+                      : [...source.capture],
+                  filters: source.filters,
+                  namespace: source.namespace,
+                }),
+              },
+              target,
+              definedOnly({ ...observeOptions })
+            ),
+        }),
         (observer) =>
           Effect.promise(async () => {
             await observer.dispose();
