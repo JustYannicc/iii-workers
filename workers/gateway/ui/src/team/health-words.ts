@@ -12,9 +12,6 @@ import { providerName, whenText } from "../format.ts";
 import { readerFormat } from "../pool/moments.ts";
 import type { DisplayFormat } from "../pool/moments.ts";
 
-/** A next reset the source does not know. */
-export const UNAVAILABLE = "Unavailable";
-
 const LEVELS: Readonly<
   Record<ProviderView["level"], { readonly label: string; readonly tone: Tone }>
 > = {
@@ -46,7 +43,8 @@ export interface ProviderLines {
   readonly name: string;
   readonly level: { readonly label: string; readonly tone: Tone };
   readonly accounts: string;
-  readonly nextReset: string;
+  /** Null when the source publishes no reset: windows that start on first use have none. */
+  readonly nextReset: string | null;
 }
 
 export const providerLines = (
@@ -58,7 +56,7 @@ export const providerLines = (
   name: providerName(provider.provider),
   nextReset:
     provider.nextResetAt === null
-      ? UNAVAILABLE
+      ? null
       : whenText(provider.nextResetAt, display),
 });
 
