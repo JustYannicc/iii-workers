@@ -91,6 +91,8 @@ export const exportSpreadsheetLive = implement(exportSpreadsheet, (input) =>
       ...file,
       as: input.format === "xlsx" ? "office" : "pdf",
     }).pipe(
+      // Asked for the whole file, never a range: WholeOnly cannot come back.
+      Effect.catchTag("WholeOnly", Effect.die),
       Effect.catchTag("NotDownloadable", ({ mime_type }) =>
         Effect.fail(
           new ServiceRefused({

@@ -2,21 +2,29 @@
 // suite: one Google sign-in serves Gmail, Drive and any other Google service a person turns on.
 import { defineService, suites } from "connect/service";
 
-export const service = defineService(
-  suites.google({
-    base_url: "https://www.googleapis.com",
-    id: "google-drive",
-    name: "Google Drive",
-    // drive (restricted): every file the person can reach, to read, share, comment on and
-    // change; the narrower drive.file covers only files this app created or opened.
-    // drive.apps.readonly: apps.list and apps.get accept no other scope. Changing these makes
-    // every connected account sign in again.
-    scopes: [
-      "https://www.googleapis.com/auth/drive",
-      "https://www.googleapis.com/auth/drive.apps.readonly",
-    ],
-    // A client-side encryption token is a credential for the key service: connect blanks it in
-    // the answer, so it never leaves connect.
-    withhold: [{ fields: ["jwt"], path: "/drive/v3/files/generateCseToken" }],
-  })
-);
+const google = suites.google({
+  base_url: "https://www.googleapis.com",
+  id: "google-drive",
+  name: "Google Drive",
+  // drive (restricted): every file the person can reach, to read, share, comment on and
+  // change; the narrower drive.file covers only files this app created or opened.
+  // drive.apps.readonly: apps.list and apps.get accept no other scope. Changing these makes
+  // every connected account sign in again.
+  scopes: [
+    "https://www.googleapis.com/auth/drive",
+    "https://www.googleapis.com/auth/drive.apps.readonly",
+  ],
+  // A client-side encryption token is a credential for the key service: connect blanks it in
+  // the answer, so it never leaves connect.
+  withhold: [{ fields: ["jwt"], path: "/drive/v3/files/generateCseToken" }],
+});
+
+export const service = defineService({
+  ...google,
+  api: {
+    ...google.api,
+    // Part of a file: a request may ask for a byte range, and the answer says which bytes it is.
+    pass_headers: ["content-range"],
+    send_headers: ["range"],
+  },
+});

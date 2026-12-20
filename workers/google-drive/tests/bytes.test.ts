@@ -16,6 +16,7 @@ import {
   NotOffered,
   restoreRevision,
   uploadFile,
+  WholeOnly,
 } from "../src/contracts.ts";
 import { service } from "../src/service.ts";
 import { served } from "./harness.ts";
@@ -288,4 +289,94 @@ test("what agents read of base64 keeps its pattern and its description", () => {
     pattern: "^[A-Za-z0-9+/]*={0,2}$",
     type: "string",
   });
+});
+
+const ZIP = { ...DOC, mimeType: "application/zip", name: "archive.zip" };
+const TEN = Buffer.from("0123456789");
+
+/** Metadata as JSON; for bytes, a 206 holding the part asked for, as Drive answers a range. */
+const ranged = (sent: Sent): Answer => {
+  if (sent.answer !== "base64") {
+    return { body: ZIP, status: 200 };
+  }
+  const asked = /^bytes=(?<first>\d+)-(?<last>\d+)$/u.exec(
+    sent.headers?.range ?? ""
+  )?.groups;
+  const from = Number(asked?.first);
+  const to = Math.min(Number(asked?.last), TEN.length - 1);
+  return {
+    body: TEN.subarray(from, to + 1).toString("base64"),
+    content_type: "application/zip",
+    headers: { "Content-Range": `bytes ${from}-${to}/${TEN.length}` },
+    status: 206,
+  };
+};
+
+test("a range reads only those bytes, and says where they are in the file", async () => {
+  const { run, sent } = withConnect(served, ranged, {
+    service: service.service,
+  });
+  const got = await run(
+    call(downloadFile, { id: ID, range: { length: 4, offset: 3 } })
+  );
+  assert.ok(got._tag === "Success", JSON.stringify(got));
+  assert.deepEqual(got.success, {
+    base64: Buffer.from("3456").toString("base64"),
+    id: ID,
+    mime_type: "application/zip",
+    name: "archive.zip",
+    part: { offset: 3, total: 10 },
+    size: 4,
+  });
+  assert.deepEqual(sent[1]?.headers, { range: "bytes=3-6" });
+  // At the end, fewer come back.
+  const tail = await run(
+    call(downloadFile, { id: ID, range: { length: 8, offset: 6 } })
+  );
+  assert.ok(tail._tag === "Success");
+  assert.deepEqual(tail.success.part, { offset: 6, total: 10 });
+  assert.equal(tail.success.size, 4);
+});
+
+test("a whole file answered for a range is cut to the bytes asked for", async () => {
+  const { run } = withConnect(
+    served,
+    drive(ZIP, TEN.toString("base64"), "application/zip"),
+    {
+      service: service.service,
+    }
+  );
+  const got = await run(
+    call(downloadFile, { id: ID, range: { length: 2, offset: 8 } })
+  );
+  assert.ok(got._tag === "Success");
+  assert.equal(got.success.base64, Buffer.from("89").toString("base64"));
+  assert.deepEqual(got.success.part, { offset: 8, total: 10 });
+});
+
+/** A part that starts at 4 whatever was asked. */
+const shifted = (sent: Sent): Answer =>
+  sent.answer === "base64"
+    ? {
+        body: Buffer.from("4567").toString("base64"),
+        headers: { "Content-Range": "bytes 4-7/10" },
+        status: 206,
+      }
+    : { body: ZIP, status: 200 };
+
+test("a part that is not the one asked for is refused, and a Google file is never read in parts", async () => {
+  const wrong = await withConnect(served, shifted, {
+    service: service.service,
+  }).run(call(downloadFile, { id: ID, range: { length: 4, offset: 3 } }));
+  assert.ok(
+    wrong._tag === "Failure" && wrong.failure._tag === "UnexpectedAnswer"
+  );
+  const { run, sent } = withConnect(served, drive(DOC, "", "application/pdf"), {
+    service: service.service,
+  });
+  const doc = await run(
+    call(downloadFile, { id: ID, range: { length: 4, offset: 0 } })
+  );
+  assert.ok(doc._tag === "Failure" && doc.failure instanceof WholeOnly);
+  assert.equal(sent.length, 1, "only the metadata, no export");
 });

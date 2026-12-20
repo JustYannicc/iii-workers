@@ -14,6 +14,7 @@ import {
   NotOffered,
   restoreRevision,
   uploadFile,
+  WholeOnly,
 } from "./contracts.ts";
 import {
   ask,
@@ -28,6 +29,7 @@ import {
   SHORTCUT,
 } from "./drive.ts";
 import { fileIdOf } from "./links.ts";
+import { partOf, rangeHeader } from "./parts.ts";
 import { service } from "./service.ts";
 
 const GOOGLE = "application/vnd.google-apps.";
@@ -88,9 +90,13 @@ export const downloadFileLive = implement(downloadFile, (input) =>
     if (exportAs === undefined && file.mimeType.startsWith(GOOGLE)) {
       return yield* new NotDownloadable({ mime_type: file.mimeType });
     }
-    const downloaded = yield* service.download({
+    const { range } = input;
+    if (range !== undefined && exportAs !== undefined) {
+      return yield* new WholeOnly({ mime_type: file.mimeType });
+    }
+    const asked = {
       account,
-      method: "GET",
+      method: "GET" as const,
       ...(exportAs === undefined
         ? {
             ...fileAt(file.id),
@@ -100,7 +106,28 @@ export const downloadFileLive = implement(downloadFile, (input) =>
             ...below(fileAt(file.id), "/export"),
             query: { mimeType: exportAs },
           }),
-    });
+    };
+    if (range !== undefined) {
+      const part = yield* service
+        .download({ ...asked, headers: rangeHeader(range) })
+        .pipe(Effect.flatMap((answer) => partOf(range, answer)));
+      yield* note({
+        file: {
+          id: file.id,
+          mime_type: file.mimeType,
+          part: { offset: part.offset, size: part.size },
+        },
+      });
+      return {
+        base64: part.base64,
+        id: file.id,
+        mime_type: file.mimeType,
+        name: file.name,
+        part: { offset: part.offset, total: part.total },
+        size: part.size,
+      };
+    }
+    const downloaded = yield* service.download(asked);
     const size = sizeOf(downloaded.base64);
     yield* note({
       file: {

@@ -8,6 +8,7 @@ import { defineFunction } from "iii-effect/contract";
 import { account, Base64, Failure, FileId, Id } from "./common.ts";
 import { FileDetails, FileOrLink } from "./files.ts";
 import { NotOffered } from "./planned.ts";
+import { WholeOnly } from "./whole-only.ts";
 
 /** A Google item that has no file to download, such as a form, a site or a folder. */
 export class NotDownloadable extends Schema.TaggedError<NotDownloadable>()(
@@ -19,6 +20,9 @@ export class NotDownloadable extends Schema.TaggedError<NotDownloadable>()(
   }
 }
 
+/** The most one part may ask for: connect carries an answer up to its most_answer_megabytes. */
+export const MOST_PART_BYTES = 64 * 1024 * 1024;
+
 const Downloaded = Schema.Struct({
   base64: Base64,
   id: Schema.String,
@@ -27,14 +31,22 @@ const Downloaded = Schema.Struct({
       "The type of what was downloaded; for a Google file, the type it was exported as.",
   }),
   name: Schema.String,
+  part: Schema.optionalKey(
+    Schema.Struct({
+      offset: Schema.Int.annotate({
+        description: "Where the part starts in the file.",
+      }),
+      total: Schema.Int.annotate({ description: "The whole file's bytes." }),
+    }).annotate({ description: "Only when a range was asked for." })
+  ),
   size: Schema.Int.annotate({ description: "Bytes." }),
 });
 
 export const downloadFile = defineFunction({
   ...reads,
   description:
-    "Downloads a file of a Google Drive account as it is, base64-encoded: an image, a PDF, any file. A Google Doc comes as PDF or Word, a Sheet as Excel, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. A shortcut is followed. Larger than connect passes on: AnswerTooLarge.",
-  error: Schema.Union([Failure, NotDownloadable]),
+    "Downloads a file of a Google Drive account as it is, base64-encoded: an image, a PDF, any file. A Google Doc comes as PDF or Word, a Sheet as Excel, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. A shortcut is followed. Larger than connect passes on: AnswerTooLarge. With `range`, only those bytes of a file stored in Drive, so a file of any size is read in parts; a Google file is exported whole and fails with WholeOnly.",
+  error: Schema.Union([Failure, NotDownloadable, WholeOnly]),
   id: "google-drive::files::download",
   input: Schema.Struct({
     account,
@@ -45,6 +57,21 @@ export const downloadFile = defineFunction({
       })
     ),
     id: FileOrLink,
+    range: Schema.optionalKey(
+      Schema.Struct({
+        length: Schema.Int.check(
+          Schema.isBetween({ maximum: MOST_PART_BYTES, minimum: 1 })
+        ).annotate({
+          description:
+            "How many bytes, at most 64 MiB and no more than connect passes on (its most_answer_megabytes); fewer come back at the file's end.",
+        }),
+        offset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+          description: "The first byte, counting from 0.",
+        }),
+      }).annotate({
+        description: "Read only these bytes of a file stored in Drive.",
+      })
+    ),
   }),
   output: Downloaded,
 });
