@@ -25,8 +25,7 @@ import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
 import { requireNoGrantStore } from "./grant-recovery.ts";
 import { usageReporter } from "./health-file.ts";
-import { boundAccessRoute } from "./identity.ts";
-import { adminRoute } from "./managed-http.ts";
+import { managedRoutes } from "./managed-http.ts";
 import { modelPolicy } from "./model-policy.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
@@ -315,34 +314,32 @@ const runTeam = (
         )
     );
     const failed = yield* open({
-      access: async (req, res) => {
-        await boundAccessRoute(
-          req,
-          res,
-          async (path, body, session, signal) => {
-            const result = await run(
-              Effect.result(
-                Effect.tryPromise({
-                  try: async (active) =>
-                    await access.exchange(
-                      path,
-                      body,
-                      session,
-                      AbortSignal.any([active, signal])
-                    ),
-                  catch: (error) => error,
-                })
-              ),
-              signal
-            );
-            if (result._tag === "Failure") {
-              throw result.failure;
-            }
-            return result.success;
+      ...managedRoutes(
+        access,
+        async (path, body, session, signal) => {
+          const result = await run(
+            Effect.result(
+              Effect.tryPromise({
+                try: async (active) =>
+                  await access.exchange(
+                    path,
+                    body,
+                    session,
+                    AbortSignal.any([active, signal])
+                  ),
+                catch: (error) => error,
+              })
+            ),
+            signal
+          );
+          if (result._tag === "Failure") {
+            throw result.failure;
           }
-        );
-      },
-      console: adminRoute(login, modelPolicy(access, router, run)),
+          return result.success;
+        },
+        login,
+        modelPolicy(access, router, run)
+      ),
       authorize: authorization({
         fault: stopOnFault(runtime, loggers),
         stopped: runtime.isStopped,

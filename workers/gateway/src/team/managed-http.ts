@@ -1,7 +1,10 @@
 import type { ServerResponse } from "node:http";
 
+import type { AccessExchange, Principal } from "access/client";
+
 import type { PrivateRequest, Reply } from "../pool-http.ts";
-import { managedBearer, readJson } from "./identity.ts";
+import type { AdminAccess } from "./admin.ts";
+import { boundAccessRoute, managedBearer, readJson } from "./identity.ts";
 import type { DoorOptions } from "./transport.ts";
 
 export interface AdminReply extends Reply {
@@ -38,9 +41,18 @@ const respond = (res: ServerResponse, reply: AdminReply, limit: number) => {
   res.end(body);
 };
 
-export const adminRoute =
-  (login: AdminAction, models: AdminAction): DoorOptions["console"] =>
-  async (req, res) => {
+// Device sessions cannot establish admin authority, even if an older
+// verifier sets the admin bit. Require proof of the separate sign-in here
+// once Access can supply it. No setting can enable device administration.
+const adminAllowed = (_principal: Principal): boolean => false;
+
+export const managedRoutes = (
+  access: AdminAccess,
+  exchange: AccessExchange,
+  login: AdminAction,
+  models: AdminAction
+): Pick<DoorOptions, "console" | "access"> => {
+  const admin: DoorOptions["console"] = async (req, res) => {
     const path = req.url;
     const policy = path === "/pool/v1/models/policy";
     const modelRoute = policy || path === "/pool/v1/models/set-enabled";
@@ -70,6 +82,16 @@ export const adminRoute =
       AbortSignal.timeout(modelRoute ? 15_000 : 30_000),
     ]);
     try {
+      let allowed = false;
+      try {
+        allowed = adminAllowed(await access.verifySession(handle, signal));
+      } catch {
+        // Refuse unavailable and unverified sessions identically.
+      }
+      if (!allowed || signal.aborted) {
+        send(refused(403, "access_denied"));
+        return;
+      }
       const parsed = await readJson(req, 4096, signal);
       if ("status" in parsed) {
         send(refused(parsed.status, "invalid_request"));
@@ -91,3 +113,11 @@ export const adminRoute =
       }
     }
   };
+
+  return {
+    console: admin,
+    access: async (req, res) => {
+      await boundAccessRoute(req, res, exchange);
+    },
+  };
+};

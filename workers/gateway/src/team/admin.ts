@@ -55,7 +55,7 @@ export const adminFailure = (error: RoutingError) => {
     return refused(401, "access_denied");
   }
   if (error.reason === "forbidden") {
-    return refused(403, "admin_expired");
+    return refused(403, "access_denied");
   }
   if (error.reason === "rate_limited") {
     return refused(429, "rate_limited", error.retryAfterSeconds);

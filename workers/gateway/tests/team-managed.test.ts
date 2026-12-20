@@ -18,8 +18,7 @@ import { onTestFinished, test } from "vitest";
 
 import { makeRouter } from "../src/routing/router.ts";
 import { authorization } from "../src/team/dispatch.ts";
-import { boundAccessRoute } from "../src/team/identity.ts";
-import { adminRoute } from "../src/team/managed-http.ts";
+import { managedRoutes } from "../src/team/managed-http.ts";
 import { readStatus, socketDoor } from "../src/team/managed.ts";
 import type { AcceptPeer } from "../src/team/managed.ts";
 import { openOutbox } from "../src/team/outbox.ts";
@@ -36,13 +35,25 @@ const recorder = () => {
       reached.push("authorize");
       return await Promise.reject(new Error("not in this test"));
     },
-    access: async (req, res) => {
-      await boundAccessRoute(req, res, async () => {
+    ...managedRoutes(
+      {
+        verifySession: async () => {
+          reached.push("verify");
+          return await Promise.resolve({
+            caller: randomUUID(),
+            credential: randomUUID(),
+            team: "team",
+            admin: true,
+            expiresAt: Date.now() + 60_000,
+            maxConcurrent: 1,
+            entitlements: [],
+          });
+        },
+      },
+      async () => {
         reached.push("access");
         return await Promise.resolve(Response.json({ pending: true }));
-      });
-    },
-    console: adminRoute(
+      },
       async () => {
         reached.push("sign-in");
         return await Promise.resolve({
@@ -242,7 +253,7 @@ const post = async (path: string, url: string, key?: string) => {
   return await promise;
 };
 
-test("only an accepted peer reaches the bound access and sign-in handlers", async () => {
+test("only an accepted peer reaches bound Access and unknown control paths stay closed", async () => {
   const path = pathsNode.join(directory(), "worker.sock");
   const { options, reached } = recorder();
   const peer = Promise.withResolvers<boolean>();
@@ -260,16 +271,43 @@ test("only an accepted peer reaches the bound access and sign-in handlers", asyn
   assert.deepEqual(reached, []);
   peer.resolve(true);
   const response = await device;
-  const login = await post(path, "/pool/v1/sign-in/start", "s".repeat(43));
   const other = await post(path, "/pool/v1/status", "session");
   assert.equal(response.status, 200);
-  assert.equal(login.status, 200);
   assert.equal(other.status, 404);
-  const read = await post(path, "/pool/v1/models/policy", "s".repeat(43));
-  const write = await post(path, "/pool/v1/models/set-enabled", "s".repeat(43));
-  assert.equal(read.status, 200);
-  assert.equal(write.status, 200);
-  assert.deepEqual(reached, ["access", "sign-in", "models", "models"]);
+  assert.deepEqual(reached, ["access"]);
+});
+
+test("even a fresh device session with admin true is forbidden on every admin path", async () => {
+  const path = pathsNode.join(directory(), "worker.sock");
+  const { options, reached } = recorder();
+  await open(path, accepting, options);
+  const routes = [
+    "/pool/v1/sign-in/start",
+    "/pool/v1/sign-in/complete",
+    "/pool/v1/models/policy",
+    "/pool/v1/models/set-enabled",
+  ];
+  await Promise.all(
+    routes.map(async (route) => {
+      const answer = await post(path, route, "s".repeat(43));
+      assert.equal(answer.status, 403, route);
+      assert.deepEqual(JSON.parse(answer.body), { error: "access_denied" });
+    })
+  );
+  const missing = await Promise.all(
+    ["list", "revoke"].map(
+      async (action) =>
+        await post(path, `/access/v1/keys/${action}`, "s".repeat(43))
+    )
+  );
+  assert.deepEqual(
+    missing.map((reply) => reply.status),
+    [404, 404]
+  );
+  assert.deepEqual(
+    reached,
+    routes.map(() => "verify")
+  );
 });
 
 test("a hanging peer check closes the socket without reading a request", async () => {

@@ -71,7 +71,7 @@ export const signIn = (
         throw new Error("verification failed");
       }
       if (binding && !isDeepStrictEqual(binding, answer.success)) {
-        refusal = refused(403, "admin_expired");
+        refusal = refused(403, "access_denied");
         throw new Error("binding changed");
       }
       binding = answer.success;
