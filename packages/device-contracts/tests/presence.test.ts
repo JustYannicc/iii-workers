@@ -32,12 +32,28 @@ const answer = (...sources: Schema.Json[]) => {
   return found;
 };
 
-test("the device read and event use the same snapshot and the hub accepts no observations from its caller", () => {
+test("presence events carry only a revision, even if a snapshot is supplied", () => {
+  const revision = { event_id: "12" };
+  for (const notice of [onChanged.input, onChanged.output]) {
+    assert.deepEqual(
+      Schema.decodeUnknownSync(notice)({ ...revision, ...desk.snapshot }),
+      revision
+    );
+    assert.equal(
+      Schema.decodeUnknownOption(notice)(desk.snapshot)._tag,
+      "None"
+    );
+    assert.equal(
+      Schema.decodeUnknownOption(notice)({ event_id: "at-home" })._tag,
+      "None"
+    );
+  }
+});
+
+test("the device and hub reads accept no observations from their caller", () => {
   assert.equal(status.id, "presence::status");
   assert.equal(onChanged.id, "presence::on-changed");
   assert.equal(where.id, "presence::where");
-  assert.equal(onChanged.input, status.output);
-  assert.equal(onChanged.output, status.output);
   assert.ok(Schema.is(status.output)(desk.snapshot));
   assert.equal(where.readOnly, true);
   assert.equal(onChanged.private, true);

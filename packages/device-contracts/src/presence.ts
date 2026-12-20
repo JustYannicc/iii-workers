@@ -26,12 +26,19 @@ export const status = defineFunction({
   readOnly: true,
 });
 
+const change = Schema.Struct({
+  event_id: Schema.String.check(Schema.isPattern(/^[1-9][0-9]*$/u)).annotate({
+    description:
+      "A stable, increasing revision within this device namespace. Repeated notifications use the same revision.",
+  }),
+});
+
 export const onChanged = defineFunction({
   description:
-    "Raised by a device when its presence changes. Carries a full snapshot.",
+    "The presence snapshot changed. An authorized collector reads presence::status for the latest report.",
   id: "presence::on-changed",
-  input: Status,
-  output: Status,
+  input: change,
+  output: change,
   private: true,
 });
 
