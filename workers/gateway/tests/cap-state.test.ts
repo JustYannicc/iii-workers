@@ -15,6 +15,8 @@ import type { TurnFacts } from "../src/turn-contract.ts";
 const entry = {
   label: "Example",
   period: "day",
+  models: ["gpt-example"],
+  endpoints: ["/v1/responses"],
   sha256: "ab".repeat(32),
   timeZone: "America/New_York",
 } as const;

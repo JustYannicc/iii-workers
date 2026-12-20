@@ -6,15 +6,18 @@ import { Effect, FiberSet } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import { matchCap } from "./cap-keys.ts";
+import { applyModelSuffix } from "./cap-reasoning.ts";
 import { requestBound } from "./cap-request.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import { makeCaps } from "./cap-state.ts";
 import { refuseSocket } from "./model-routes.ts";
+import { pathOf } from "./relay-headers.ts";
 import { readBodyBytes } from "./request-body.ts";
 import type { CurrentSettings } from "./settings.ts";
+import type { StreamReading } from "./stream-output.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 
-type RecordTurn = (facts: TurnFacts, streamedOutput?: number) => void;
+type RecordTurn = (facts: TurnFacts, reading?: StreamReading) => void;
 type Reply = ServerResponse | Duplex;
 
 const unsupported = JSON.stringify({
@@ -84,6 +87,10 @@ export const capDoor = (record: RecordTurn) =>
           refuseSocket(reply, "403 Forbidden", unsupported);
           return;
         }
+        if (!cap.endpoints.includes(pathOf(req.url))) {
+          refuse(reply, 403, "cap_not_allowed");
+          return;
+        }
         run(
           Effect.gen(function* check() {
             const body = yield* Effect.tryPromise(
@@ -96,11 +103,23 @@ export const capDoor = (record: RecordTurn) =>
               refuse(reply, 413, "request_too_large");
               return;
             }
-            const bound = body === null ? undefined : requestBound(body);
-            if (body === null || bound === "duplicate" || bound === undefined) {
+            if (body === null) {
+              refuse(reply, 403, "cap_not_allowed");
+              return;
+            }
+            const bound = requestBound(body);
+            if (bound === "duplicate") {
               refuse(reply, 400, "invalid_request");
               return;
             }
+            if (
+              bound.model === undefined ||
+              !cap.models.includes(bound.model)
+            ) {
+              refuse(reply, 403, "cap_not_allowed");
+              return;
+            }
+            bound.catalogueModel = applyModelSuffix(bound.model, bound);
             const result = yield* admit(cap);
             if (reply.destroyed) {
               if ("finish" in result) {
@@ -113,9 +132,10 @@ export const capDoor = (record: RecordTurn) =>
               return;
             }
             const turn = yield* Effect.callback<TurnFacts>((resume) => {
-              start((facts, streamedOutput) => {
-                if (streamedOutput !== undefined) {
-                  bound.streamedOutput = streamedOutput;
+              start((facts, reading) => {
+                if (reading !== undefined) {
+                  bound.streamedOutput = reading.streamedOutput;
+                  bound.reportedReasoning = reading.reportedReasoning;
                 }
                 resume(Effect.succeed(facts));
               }, body);

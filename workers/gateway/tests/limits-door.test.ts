@@ -397,6 +397,8 @@ test("the gateway's own segment is no model route, in any spelling of its letter
 test("a verified caller sees its own cap split, never the label, digest or a second key's limits", async () => {
   const cap = {
     period: "day",
+    models: [OPUS],
+    endpoints: ["/v1/messages/count_tokens"],
     timeZone: "UTC",
     requests: 1,
     label: "private client",
@@ -404,7 +406,17 @@ test("a verified caller sees its own cap split, never the label, digest or a sec
   } as const;
   await withDoor({ timing: BRISK, caps: [cap] }, (door) =>
     Effect.gen(function* readCaps() {
-      yield* ask(door.port, "/v1/models", bearer(KEYS.narrow));
+      const counted = yield* Effect.promise(
+        async () =>
+          await raw(
+            door.port,
+            "/v1/messages/count_tokens",
+            bearer(KEYS.narrow),
+            "POST",
+            JSON.stringify({ model: OPUS })
+          )
+      );
+      assert.equal(counted.status, 200);
       yield* waitFor(
         "a pool reading",
         Effect.gen(function* available() {

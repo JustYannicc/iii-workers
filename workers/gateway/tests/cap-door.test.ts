@@ -18,6 +18,11 @@ import { SSE } from "./relay-fixtures.ts";
 
 const headers = bearer(key);
 const path = "/v1/messages";
+const post = async (
+  port: number,
+  fields: readonly string[] = headers,
+  route = path
+) => await raw(port, route, fields, "POST", '{"model":"example"}');
 const handshake = [
   ...headers,
   "Connection: Upgrade",
@@ -49,10 +54,10 @@ test("the crossing stream finishes unchanged, then HTTP stops before the proxy, 
     return state(id, payload);
   };
   await withDoor(observe, async (port, events, reached) => {
-    const first = await raw(port, path, headers, "POST");
+    const first = await post(port);
     assert.equal(first.status, 200);
     assert.equal(first.text, SSE.join(""));
-    const refused = await raw(port, path, [`x-api-key: ${key}`], "POST");
+    const refused = await post(port, [`x-api-key: ${key}`]);
     assert.equal(refused.status, 429);
     assert.equal(refused.text, '{"error":{"code":"cap_reached"}}');
     const delay = Number(refused.headers["retry-after"]);
@@ -80,11 +85,11 @@ test("the crossing stream finishes unchanged, then HTTP stops before the proxy, 
   });
   await withDoor(state, async (port, _events, reached) => {
     const results = await Promise.all([
-      raw(port, path, headers),
-      raw(port, path, [`x-goog-api-key: ${key}`]),
-      raw(port, path, [...bearer(KEYS.bad), `x-api-key: ${key}`]),
-      raw(port, `${path}?key=${key}`),
-      raw(port, `${path}?auth_token=${key}`),
+      post(port),
+      post(port, [`x-goog-api-key: ${key}`]),
+      post(port, [...bearer(KEYS.bad), `x-api-key: ${key}`]),
+      post(port, [], `${path}?key=${key}`),
+      post(port, [], `${path}?auth_token=${key}`),
     ]);
     assert.deepEqual(
       results.map(({ status }) => status),
@@ -105,7 +110,7 @@ test("a state outage fails closed only for capped callers and leaves the reserve
     return state(id, payload);
   };
   await withDoor(unavailable, async (port, _events, reached) => {
-    const http = await raw(port, path, headers, "POST");
+    const http = await post(port);
     const upgrade = await raw(port, "/v1/responses", handshake);
     assert.equal(http.status, 503);
     assert.equal(http.headers["retry-after"], "10");
@@ -121,7 +126,7 @@ test("a state outage fails closed only for capped callers and leaves the reserve
 });
 
 const expectStatus = (status: number) => async (port: number) => {
-  const result = await raw(port, path, headers, "POST");
+  const result = await post(port);
   assert.equal(result.status, status);
 };
 
@@ -134,7 +139,7 @@ test.each([{ requests: 1 }, { tokens: 20 }, { costUsd: 1 }])(
         expectUnsupported(await raw(port, "/v1/responses", handshake));
         assert.deepEqual(reached, []);
         assert.ok(!events.some((event) => event.action === "gateway::turn"));
-        const stream = await raw(port, path, headers, "POST");
+        const stream = await post(port);
         assert.equal(stream.status, 200);
         assert.equal(stream.text, SSE.join(""));
         assert.deepEqual(reached, ["POST"]);

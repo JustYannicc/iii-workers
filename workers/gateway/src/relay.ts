@@ -7,6 +7,7 @@ import { request as httpsRequest } from "node:https";
 
 import { answerCopy } from "./answer-copy.ts";
 import { callerOf, passOn, pathOf } from "./relay-headers.ts";
+import type { StreamReading } from "./stream-output.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 import { framingHeaders, upstreamHeaders } from "./upstream-request.ts";
 import type { Framing } from "./upstream-request.ts";
@@ -32,7 +33,7 @@ export const relayHttp = (
   res: ServerResponse,
   target: Target,
   framing: Framing,
-  done: (facts: TurnFacts, streamedOutput?: number) => void,
+  done: (facts: TurnFacts, reading?: StreamReading) => void,
   checkedBody?: Buffer
 ) => {
   const started = performance.now();
@@ -72,7 +73,7 @@ export const relayHttp = (
       done(
         facts,
         facts.outcome === "client-gone" && streamed
-          ? reader?.visibleOutput
+          ? reader?.cancellation
           : undefined
       );
     });

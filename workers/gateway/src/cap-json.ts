@@ -1,3 +1,5 @@
+import { isUtf8 } from "node:buffer";
+
 import { Option, Schema } from "effect";
 
 const fields = Schema.Record(Schema.String, Schema.Unknown);
@@ -22,8 +24,8 @@ const nested = (scope: Scope, key: string): Scope | undefined => {
 };
 
 // Run only on validated JSON. A colon outside a string follows a member name.
-// Track just the objects that affect charging, skipping arrays and user data.
-const repeated = (json: string) => {
+// Reject extra_body anywhere, and check duplicate names in billing settings.
+const scanMembers = (json: string) => {
   const scopes: { scope: Scope; names: Set<string> }[] = [];
   let nextScope: Scope | undefined = "request";
   let depth = 0;
@@ -50,29 +52,42 @@ const repeated = (json: string) => {
           scopes.pop();
         }
         depth -= 1;
-      } else if (ch === ":" && depth === scopes.length) {
-        const current = scopes.at(-1);
+      } else if (ch === ":") {
         const key: unknown = JSON.parse(json.slice(start, index));
+        if (key === "extra_body") {
+          return "not_allowed";
+        }
+        if (depth !== scopes.length) {
+          continue;
+        }
+        const current = scopes.at(-1);
         if (
           current === undefined ||
           !Schema.is(Schema.String)(key) ||
           current.names.has(key)
         ) {
-          return true;
+          return "duplicate";
         }
         current.names.add(key);
         nextScope = nested(current.scope, key);
       }
     }
   }
-  return false;
+  return "valid";
 };
 
 export const requestFields = (bytes: Buffer) => {
+  if (!isUtf8(bytes)) {
+    return;
+  }
   const json = bytes.toString("utf-8");
   const value = Option.getOrUndefined(decode(json));
   if (value === undefined) {
     return;
   }
-  return repeated(json) ? "duplicate" : value;
+  const invalid = scanMembers(json);
+  if (invalid === "not_allowed") {
+    return;
+  }
+  return invalid === "duplicate" ? invalid : value;
 };

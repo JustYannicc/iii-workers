@@ -39,6 +39,11 @@ export const Delta = Schema.Struct({
 });
 const bytes = (value?: string | null) => Buffer.byteLength(value ?? "");
 
+export interface StreamReading {
+  readonly streamedOutput: number;
+  readonly reportedReasoning: number;
+}
+
 export const streamedOutput = () => {
   let ordinary = 0;
   let thinking = 0;
@@ -109,11 +114,17 @@ export const streamedOutput = () => {
         }
       }
     },
-    count(output: number | undefined, reasoning: number) {
-      // Providers may include hidden reasoning in output. Replace that part
-      // with the reasoning that actually crossed the wire.
+    count(output: number | undefined, reasoning: number): StreamReading {
+      // Reported reasoning is part of output. Settle it against the request
+      // budget separately, without dropping a larger measured amount.
       const reported = Math.max(0, (output ?? 0) - reasoning);
-      return (reported > 0 ? reported : ordinary) + thinking + media;
+      return {
+        streamedOutput:
+          (reported > 0 ? reported : ordinary) +
+          (reasoning > 0 ? 0 : thinking) +
+          media,
+        reportedReasoning: reasoning,
+      };
     },
   };
 };

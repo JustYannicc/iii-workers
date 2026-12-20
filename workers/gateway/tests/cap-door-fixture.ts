@@ -21,6 +21,8 @@ export const key = KEYS.narrow;
 export const identity = {
   label: "Test cap",
   period: "day",
+  models: ["private-request-model", "example"],
+  endpoints: ["/v1/messages", "/v1/responses"],
   sha256: createHash("sha256").update(key).digest("hex"),
   timeZone: "UTC",
 } as const;

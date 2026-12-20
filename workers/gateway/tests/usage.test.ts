@@ -111,10 +111,10 @@ test.each([
   ],
   [
     {
-      candidates: [{ content: { parts: [{ thought: true, text: "abc" }] } }],
-      usageMetadata: { candidatesTokenCount: 0, thoughtsTokenCount: 33 },
+      candidates: [{ content: { parts: [{ text: "abc" }] } }],
+      usageMetadata: { candidatesTokenCount: 3, thoughtsTokenCount: 20_000 },
     },
-    3,
+    20_003,
   ],
 ] as const)(
   "streamed thinking and encoded output on cancellation count their own bytes %j",
@@ -122,7 +122,8 @@ test.each([
     const reader = usageReader(true, { countDeltas: true });
     reader.feed(Buffer.from(`data: ${JSON.stringify(data)}\n\n`));
     reader.done();
-    assert.equal(reader.visibleOutput, expected);
+    const { streamedOutput, reportedReasoning } = reader.cancellation;
+    assert.equal(streamedOutput + reportedReasoning, expected);
   }
 );
 

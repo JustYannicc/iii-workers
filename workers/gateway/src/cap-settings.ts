@@ -14,6 +14,18 @@ const Cap = Schema.Struct({
   sha256: Schema.String.annotate({ message: digestHelp })
     .check(Schema.isPattern(/^[a-fA-F0-9]{64}$/u, { message: digestHelp }))
     .annotate({ title: "Client key digest", description: digestHelp }),
+  models: Schema.NonEmptyArray(Schema.NonEmptyString).annotate({
+    title: "Allowed model IDs",
+    description:
+      "List the exact model IDs this key can request, including any reasoning suffix.",
+  }),
+  endpoints: Schema.NonEmptyArray(
+    Schema.String.check(Schema.isPattern(/^\/[^?#\s]+$/u))
+  ).annotate({
+    title: "Allowed endpoint paths",
+    description:
+      "List the exact paths this key can call, without a query string.",
+  }),
   period: Schema.Literal("day").annotate({
     title: "Period",
     description: "Limits reset each calendar day.",
@@ -64,6 +76,6 @@ export const caps = Schema.Array(Cap)
   .annotate({
     title: "Daily client key caps",
     description:
-      "Limit requests, tokens or estimated cost for individual keys. Unlisted keys have no cap.",
+      "Require model and endpoint lists and a daily request, token or estimated cost limit for each capped key.",
   })
   .pipe(Schema.withDecodingDefaultKey(Effect.succeed([])));

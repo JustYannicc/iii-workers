@@ -25,6 +25,7 @@ import { ManagementKeys } from "../src/management.ts";
 import { DOOR_LIMITS } from "../src/model-routes.ts";
 import { header } from "../src/relay-headers.ts";
 import { settings } from "../src/settings.ts";
+import { conversation, turnLive } from "../src/turns.ts";
 import { historyDefaults } from "../src/usage/history-settings.ts";
 import { freePort, listenOn } from "./door-fixture.ts";
 import { FABLE, OPUS } from "./limits-pool-builders.ts";
@@ -131,6 +132,13 @@ const proxyStandIn = () => {
       /^Bearer (?<key>.+)$/u.exec(req.headers.authorization ?? "")?.groups
         ?.key ?? header(req, "x-api-key");
     const visible = key === undefined ? undefined : VISIBLE.get(key);
+    if (req.url === "/v1/messages/count_tokens" && visible !== undefined) {
+      req.resume();
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end('{"input_tokens":6}');
+      return;
+    }
     if (req.url !== "/v1/models" || key === KEYS.broken) {
       res.writeHead(500).end();
       return;
@@ -177,6 +185,8 @@ export const limitsDoor = async (options: DoorOptions) => {
         )
       )
     ),
+    Layer.provide(serve(turnLive)),
+    Layer.provide(conversation.layer),
     Layer.provide(ManagementKeys.layer),
     Layer.provide(management.layer)
   );
@@ -236,15 +246,18 @@ export const raw = async (
   port: number,
   path: string,
   headers: readonly string[] = [],
-  method = "GET"
+  method = "GET",
+  payload = ""
 ): Promise<Answer> => {
   const client = connect(port, "127.0.0.1");
   const data: Buffer[] = [];
   client.on("data", (chunk: Buffer) => {
     data.push(chunk);
   });
+  const length =
+    payload === "" ? "" : `Content-Length: ${Buffer.byteLength(payload)}\r\n`;
   client.write(
-    `${method} ${path} HTTP/1.1\r\nHost: door\r\nConnection: close\r\n${headers.map((line) => `${line}\r\n`).join("")}\r\n`
+    `${method} ${path} HTTP/1.1\r\nHost: door\r\nConnection: close\r\n${headers.map((line) => `${line}\r\n`).join("")}${length}\r\n${payload}`
   );
   await once(client, "end");
   client.destroy();
