@@ -289,7 +289,7 @@ test("a key given once reads the lists again: connect raises nothing the page he
   assert.equal(reads(), 2);
 });
 
-test("a copy of one name offers no other account: its account's row offers Replace key instead of the menu's Reconnect", () => {
+test("a copy of one name offers no other account: its account's row offers Replace key, as every working key's account does", () => {
   const kept = row(KEPT, [ACCOUNT]);
   assert.equal(rowOffers(kept), "none");
   assert.deepEqual(reconnectPlace(kept, ACCOUNT), {
@@ -304,18 +304,24 @@ test("a copy of one name offers no other account: its account's row offers Repla
       .replaceKey,
     true
   );
-  // A copy per account keeps another account, and its menu's Reconnect.
+  // A copy per account keeps another account, and Replace key too: a key's account has no
+  // sign-in to reconnect with, in its menu or anywhere.
   const perAccount = row(KEY, [ACCOUNT]);
   assert.equal(rowOffers(perAccount), "another");
   assert.deepEqual(reconnectPlace(perAccount, ACCOUNT), {
     byKey: false,
-    inMenu: true,
+    inMenu: false,
+    onRow: false,
+    replaceKey: true,
+  });
+  // Not while it needs the person (Reconnect on the row pastes its key), nor when it is held.
+  const failed = { ...ACCOUNT, needsPerson: true };
+  assert.deepEqual(reconnectPlace(row(KEPT, [failed]), failed), {
+    byKey: true,
+    inMenu: false,
     onRow: false,
     replaceKey: false,
   });
-  // Not while it needs a sign-in (Reconnect is on the row), nor when it is held.
-  const failed = { ...ACCOUNT, needsPerson: true };
-  assert.equal(reconnectPlace(row(KEPT, [failed]), failed).replaceKey, false);
   assert.equal(
     reconnectPlace(row({ ...KEPT, held: true }, [ACCOUNT]), ACCOUNT).replaceKey,
     false

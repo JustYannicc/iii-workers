@@ -270,7 +270,8 @@ export const actionFor = (
  * other sign-in renewing one of the services the account has on (`again`), never the suite's first:
  * signing in again asks for what the account holds and nothing more, which connect holds it to as
  * well. An account with nothing of the suite on signs in to the suite's first service, as turning
- * it on would. A key's account is reconnected by pasting its key in the row, not by this.
+ * it on would. A key's account is reconnected by pasting its key in the row, never by this:
+ * reconnectPlace offers this to no account of a key service.
  */
 const againOf = (
   account: Account,
@@ -525,6 +526,12 @@ export const signInsOf = (
       }
       if (first.takes === "key") {
         row.keyHere = keyHereOf(first);
+        // Turning a service on is a sign-in, which connect refuses for a key: a new key pasted in
+        // the row turns on the suite's services that take it.
+        row.accounts = row.accounts.map((account) => ({
+          ...account,
+          turnOn: [],
+        }));
       } else if (first.site !== undefined) {
         row.asksSite =
           first.site_region === undefined

@@ -152,7 +152,7 @@ const AccountActions = ({
           suite={suite}
         />
       )}
-      {onRow && !byKey && (
+      {onRow && (
         <Button
           aria-label={`${again} for ${row.who} at ${suite.name}`}
           onClick={() => {
@@ -164,7 +164,7 @@ const AccountActions = ({
           {again}
         </Button>
       )}
-      {onRow && !byKey && (
+      {onRow && (
         <PrivateTab
           action={row.again}
           label={`${again} for ${row.who} at ${suite.name} in a private tab`}
