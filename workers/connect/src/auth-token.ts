@@ -15,7 +15,6 @@ import {
   chosenDefault,
   modifyAccount,
   originOf,
-  publicUrl,
   services,
   storedAccount,
   suiteOf,
@@ -26,8 +25,9 @@ import { deliveries, deliveryStates, freshToken } from "./deliver.ts";
 import { unavailable } from "./failures.ts";
 import { Operator } from "./operator.ts";
 import { keyOwnerOf } from "./owner-only.ts";
+import { ownPlace } from "./place.ts";
 import { say } from "./said.ts";
-import { atSite, isSite, placeOf } from "./sites.ts";
+import { atSite, isSite } from "./sites.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 
 type Issued = typeof IssuedCredential.Type;
@@ -144,7 +144,7 @@ const ownerRead = Effect.fnUntraced(function* ownerRead(
   }
   // The account's address is judged again, as at every use of a credential: one that no longer
   // fits connect's site rules gets nothing.
-  const place = placeOf(yield* publicUrl);
+  const place = yield* ownPlace;
   const { site } = record.value;
   if (
     service.site !== undefined &&

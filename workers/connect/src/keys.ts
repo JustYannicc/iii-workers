@@ -19,7 +19,6 @@ import {
   pageMarkOf,
   personConflict,
   publicAccount,
-  publicUrl,
   services,
   setDefault,
   signInBinding,
@@ -55,10 +54,11 @@ import {
 } from "./key-bindings.ts";
 import { operatorClients } from "./oauth.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
+import { ownPlace } from "./place.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { keptKeyName } from "./secret-names.ts";
-import { atSite, siteOf, placeOf } from "./sites.ts";
+import { atSite, siteOf } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
 const refused = (reason: Said): SignInFailed => signInFailed("key", reason);
@@ -478,7 +478,7 @@ export const link = (
       account,
       existing,
       input.site,
-      placeOf(yield* publicUrl)
+      yield* ownPlace
     );
     const service = atSite(given, site);
     // A key goes only where it was kept for; one this call itself kept is bound when it connects.

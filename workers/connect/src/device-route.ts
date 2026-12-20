@@ -9,7 +9,8 @@ import { DeviceSignIns } from "./device-sign-in.ts";
 import type { DeviceState } from "./device-sign-in.ts";
 import * as pages from "./pages.ts";
 import type { PageResponse } from "./pages.ts";
-import { isSite, placeOf } from "./sites.ts";
+import { ownPlace } from "./place.ts";
+import { isSite } from "./sites.ts";
 
 /** Seconds between the waiting page's own reloads. */
 const RELOAD_SECONDS = 5;
@@ -97,7 +98,7 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
   // Only from this page's own form; a link, with or without an address, is shown first.
   if (!fromThisPage) {
     const where =
-      site !== undefined && isSite(service, site, placeOf(base))
+      site !== undefined && isSite(service, site, yield* ownPlace)
         ? `https://${site}`
         : "AWS";
     return pages.confirmPage(base, service.name, where, query);

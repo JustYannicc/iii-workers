@@ -35,11 +35,12 @@ import { signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
 import { OAuth } from "./oauth.ts";
+import { ownPlace } from "./place.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
-import { atSite, siteOf, placeOf } from "./sites.ts";
+import { atSite, siteOf } from "./sites.ts";
 import { TokenStore } from "./token-store.ts";
 
 /** The services named one after another: `Gmail`, `Gmail and Drive`, `Gmail and Drive and Docs`. */
@@ -320,7 +321,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           account,
           existing,
           site,
-          placeOf(yield* publicUrl)
+          yield* ownPlace
         );
         const service = atSite(given, chosen);
         // Signing in again renews what the account has, and asks for nothing it does not have.

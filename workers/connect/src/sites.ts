@@ -41,18 +41,72 @@ export const hasSite = (service: Service): boolean =>
   addressesOf(service).some((address) => address.includes(PLACE));
 
 /**
- * Where connect itself is, from its public_url: its own host, which no site may be on any port,
- * and the tailnet that host is in (<tailnet>.ts.net for https://<hub>.<tailnet>.ts.net:<port>, a
- * MagicDNS name that resolves only inside that tailnet), whose devices may be given with a port.
+ * Where connect itself is, from its public_url and, when set, its tailnet_url: its own hosts,
+ * which no site may be on any port, and the tailnet it is in (<tailnet>.ts.net for
+ * https://<hub>.<tailnet>.ts.net:<port>, a MagicDNS name that resolves only inside that tailnet),
+ * whose devices may be given with a port.
  */
 export interface Place {
   /** Connect's own host, refused on every port; its own origin only, when it is this machine. */
   readonly host?: string;
   readonly origin?: string;
   readonly tailnet?: string;
+  /** Connect's own host on its tailnet, from tailnet_url, refused on every port as well. */
+  readonly tailnetHost?: string;
 }
 
-export const placeOf = (publicUrl: string): Place => {
+/** The tailnet a host name is in, for <device>.<tailnet>.ts.net; none for any other name. */
+const tailnetOfHost = (hostname: string): string | undefined => {
+  const labels = hostname.split(".");
+  return labels.length >= 4 && labels.slice(-2).join(".") === "ts.net"
+    ? labels.slice(1).join(".")
+    : undefined;
+};
+
+/** Why a tailnet_url was left out: never its value, which is the operator's words. */
+export type TailnetIgnored =
+  | "not_an_address"
+  | "not_https"
+  | "not_an_origin"
+  | "not_on_a_tailnet";
+
+/** What a tailnet_url says: nothing when empty, connect's host and tailnet, or why it is ignored. */
+export type TailnetUrl =
+  | { readonly kind: "unset" }
+  | { readonly kind: "ignored"; readonly why: TailnetIgnored }
+  | { readonly kind: "set"; readonly host: string; readonly tailnet: string };
+
+/** tailnet_url read: an https origin, https://<host>.<tailnet>.ts.net[:port], and nothing more. */
+export const tailnetOf = (tailnetUrl: string): TailnetUrl => {
+  const given = tailnetUrl.trim().replace(/\/+$/u, "");
+  if (given === "") {
+    return { kind: "unset" };
+  }
+  if (!URL.canParse(given)) {
+    return { kind: "ignored", why: "not_an_address" };
+  }
+  const url = new URL(given);
+  if (url.protocol !== "https:") {
+    return { kind: "ignored", why: "not_https" };
+  }
+  const extra =
+    url.pathname !== "/" ||
+    url.search !== "" ||
+    url.hash !== "" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    given.endsWith("?") ||
+    given.endsWith("#");
+  if (extra) {
+    return { kind: "ignored", why: "not_an_origin" };
+  }
+  const tailnet = tailnetOfHost(url.hostname);
+  return tailnet === undefined
+    ? { kind: "ignored", why: "not_on_a_tailnet" }
+    : { host: url.hostname, kind: "set", tailnet };
+};
+
+const publicPlaceOf = (publicUrl: string): Place => {
   if (!URL.canParse(publicUrl)) {
     return {};
   }
@@ -61,16 +115,38 @@ export const placeOf = (publicUrl: string): Place => {
   if (isLoopbackHttp(publicUrl)) {
     return { origin: url.origin };
   }
-  const labels = url.hostname.split(".");
-  return labels.length >= 4 && labels.slice(-2).join(".") === "ts.net"
-    ? { host: url.hostname, tailnet: labels.slice(1).join(".") }
-    : { host: url.hostname };
+  const tailnet = tailnetOfHost(url.hostname);
+  return tailnet === undefined
+    ? { host: url.hostname }
+    : { host: url.hostname, tailnet };
 };
 
-/** Whether an address is connect's own: its host on any port, or, on this machine, its origin. */
+/**
+ * Where connect is. With a tailnet_url that is a tailnet origin, its tailnet comes from there and
+ * never from public_url, and both hosts are connect's own; otherwise (empty, or ignored) it is
+ * all public_url's.
+ */
+export const placeOf = (publicUrl: string, tailnetUrl: string): Place => {
+  const fromPublic = publicPlaceOf(publicUrl);
+  const own = tailnetOf(tailnetUrl);
+  if (own.kind !== "set") {
+    return fromPublic;
+  }
+  // public_url's own tailnet, if it names one, is replaced: never both.
+  return { ...fromPublic, tailnet: own.tailnet, tailnetHost: own.host };
+};
+
+/**
+ * Whether an address is connect's own: either of its hosts on any port, or, on this machine, its
+ * origin.
+ */
 export const isOwn = (address: string, place: Place): boolean => {
   const url = new URL(address);
-  return url.hostname === place.host || url.origin === place.origin;
+  return (
+    url.hostname === place.host ||
+    url.hostname === place.tailnetHost ||
+    url.origin === place.origin
+  );
 };
 
 const HIGHEST_PORT = 65_535;
@@ -135,11 +211,12 @@ export const isSite = (
 export const siteRefusal = (
   service: Service,
   site: string | undefined,
-  base: string
+  /** Where connect is (placeOf, from public_url and tailnet_url), never public_url alone. */
+  place: Place
 ): Said | undefined =>
   service.site !== undefined &&
   site !== undefined &&
-  !isSite(service, site, placeOf(base))
+  !isSite(service, site, place)
     ? say("credentials.site-not-sent-to", { service: nameOf(service) })
     : undefined;
 

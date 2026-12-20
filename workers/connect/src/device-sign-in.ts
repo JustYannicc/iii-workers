@@ -13,7 +13,6 @@ import {
   now,
   originOf,
   personConflict,
-  publicUrl,
   renewalWidens,
   setDefault,
   suiteOf,
@@ -30,13 +29,14 @@ import { accountStartedOn, changedSince, keepSignIn } from "./keep-renewal.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { Tokens } from "./oauth.ts";
+import { ownPlace } from "./place.ts";
 import type { Saying } from "./said-spec.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { Roles } from "./signed.ts";
-import { atSite, siteOf, placeOf } from "./sites.ts";
+import { atSite, siteOf } from "./sites.ts";
 
 type PollFailure = OAuthRejected | OAuthUnavailable;
 
@@ -308,7 +308,7 @@ export const deviceSignInsLive: Layer.Layer<
           account,
           existing,
           site,
-          placeOf(yield* publicUrl)
+          yield* ownPlace
         );
         const where = existing?.region ?? region?.trim().toLowerCase();
         if (chosen === undefined || where === undefined || !isRegion(where)) {

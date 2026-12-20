@@ -67,11 +67,12 @@ import {
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { ownerOnly, ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
+import { ownPlace } from "./place.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
 import { Roles, sendSigned } from "./signed.ts";
-import { atSite, placeOf } from "./sites.ts";
+import { atSite } from "./sites.ts";
 import { WORKER } from "./token-store.ts";
 import { webSites } from "./web-accounts.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
@@ -522,7 +523,7 @@ const requestBody = (
     const store =
       input.site === undefined || !isAmazon(service)
         ? undefined
-        : storeFor(service, record, input.site, placeOf(yield* publicUrl));
+        : storeFor(service, record, input.site, yield* ownPlace);
     if (store?.ok === false) {
       log.set({ connect: { refused: "site" } });
       return yield* requestRefused(store.reason);

@@ -19,7 +19,6 @@ import {
   pageMarkOf,
   personConflict,
   publicAccount,
-  publicUrl,
   setDefault,
   signInBinding,
   suiteName,
@@ -34,10 +33,11 @@ import { askedOnly } from "./grant.ts";
 import { keepSignIn } from "./keep-renewal.ts";
 import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
+import { ownPlace } from "./place.ts";
 import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { IMPORT_PREFIX } from "./secret-names.ts";
-import { atSite, siteOf, placeOf } from "./sites.ts";
+import { atSite, siteOf } from "./sites.ts";
 import {
   keyName,
   secretRef,
@@ -205,7 +205,7 @@ export const importLive = implement(importAccount, (input) =>
       account,
       existing,
       input.site,
-      placeOf(yield* publicUrl)
+      yield* ownPlace
     );
     const service = atSite(given, site);
     // A refresh token works only with the app it was issued to, and that app's secret is the
