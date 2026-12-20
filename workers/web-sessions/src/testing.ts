@@ -37,6 +37,7 @@ import { hostsOf } from "./rules.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { canSignInLive, continueSignInLive } from "./sign-in-ready.ts";
+import { signInResultsLayer } from "./sign-in-results.ts";
 import type { Api, Auth } from "./site-shape.ts";
 import { memorySessions } from "./store.ts";
 import { fakeBrowser } from "./testing/fake-browser.ts";
@@ -190,6 +191,7 @@ export const withWebSessions = async (
     Layer.provide(
       Layer.mergeAll(
         browser.layer,
+        signInResultsLayer,
         sessions,
         Layer.succeed(Pace, Pace.of({ turn: () => Effect.void })),
         // Owned by its id unless pinned, as on an engine; managed by connect.

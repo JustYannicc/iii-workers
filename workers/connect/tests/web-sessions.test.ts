@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 import type { Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateGet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import { services } from "../src/accounts.ts";
+import { accountAttemptLive } from "../src/attempts.ts";
 import {
   functionsList,
   webAccountsList,
@@ -36,6 +38,7 @@ import {
 } from "../src/services.ts";
 import { applyWebState, reasonOf } from "../src/web-accounts.ts";
 import {
+  reconcileWebAccounts,
   WEB_OBSERVER_ID,
   webAccountChangedLive,
 } from "../src/web-reconcile.ts";
@@ -44,6 +47,7 @@ import {
   webSessionLive,
   webSessionOf,
 } from "../src/web-session-custody.ts";
+import { webSignInLive } from "../src/web-sign-in.ts";
 import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { inScope, makeWorld, open, POSTED } from "./harness.ts";
 
@@ -112,6 +116,11 @@ interface Keeper {
   readonly firstRead?: Deferred.Deferred<true>;
   readonly read?: { count: number };
   readonly signIn?: "answers" | "fails";
+  readonly opened?: () => {
+    tab: string;
+    sign_in_id?: string;
+    expires_at?: string;
+  };
   readonly forgotten?: unknown[];
 }
 
@@ -127,6 +136,7 @@ const keeperAs = (
     firstRead,
     read = { count: 0 },
     signIn = "answers",
+    opened = () => ({ tab: "t1" }),
     forgotten = [],
   }: Keeper
 ): Layer.Layer<never, never, IIIWorker> =>
@@ -154,7 +164,11 @@ const keeperAs = (
       Effect.suspend(() => {
         asked.push(input);
         return signIn === "answers"
-          ? Effect.succeed({ how: "", state: "signing_in" as const, tab: "t1" })
+          ? Effect.succeed({
+              how: "",
+              state: "signing_in" as const,
+              ...opened(),
+            })
           : Effect.die(new Error("no answer"));
       })
     ),
@@ -1164,6 +1178,126 @@ test("a new web account under the same name cannot complete an older sign-in", a
       yield* applyWebState(state("work", "connected"));
       yield* expectWaiting(attempt, network.id);
     }).pipe(Effect.provide(keeperAs("web-sessions", {})))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("two web tabs for one account finish independently, even out of order", async () => {
+  const { run, close } = open(makeWorld());
+  let tab = 0;
+  let listed: WebState[] = [];
+  const keeper = keeperAs("web-sessions", {
+    accounts: () => listed,
+    opened: () => {
+      tab += 1;
+      return { sign_in_id: `try-${tab}`, tab: `tab-${tab}` };
+    },
+  });
+  const result = await run(
+    Effect.gen(function* twoTabs() {
+      yield* services.set(network.id, network);
+      const input = { account: "work", service: network.id };
+      const first = yield* posted(input);
+      const second = yield* webSignInLive.handler(input);
+      assert.notEqual(first.attempt, second.attempt);
+      assert.equal(second.tab, "tab-2");
+      const refusal = {
+        id: "try-2",
+        state: "needs_person" as const,
+        why: "sign_in_failed",
+      };
+      listed = [
+        state("work", "needs_person", {
+          sign_ins: [refusal],
+          why: refusal.why,
+        }),
+      ];
+      yield* reconcileWebAccounts(network.id);
+      yield* expectWaiting(first.attempt, network.id);
+      const failed = yield* accountAttemptLive.handler({
+        attempt: second.attempt,
+      });
+      assert.equal(failed.state, "failed");
+      assert.equal(failed.reason.key, "web-accounts.reason.sign-in-failed");
+      yield* sessionOf("work");
+      listed = [
+        state("work", "connected", {
+          sign_ins: [refusal, { id: "try-1", state: "connected" }],
+        }),
+      ];
+      yield* reconcileWebAccounts(network.id);
+      assert.deepEqual(
+        yield* accountAttemptLive.handler({ attempt: second.attempt }),
+        failed
+      );
+      yield* expectEnded(first.attempt, network.id, { account: "work" });
+    }).pipe(Effect.provide(keeper))
+  );
+  await close();
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+for (const readFirst of [true, false]) {
+  test(`a web timeout stays readable when ${readFirst ? "read" : "reconciled"} at the deadline`, async () => {
+    const { run, close } = open(makeWorld());
+    const keeper = keeperAs("web-sessions", {
+      opened: () => ({ tab: "t1", expires_at: new Date(60_000).toISOString() }),
+    });
+    const result = await run(
+      Effect.gen(function* deadline() {
+        yield* services.set(network.id, network);
+        const { attempt } = yield* posted({
+          account: "work",
+          service: network.id,
+        });
+        yield* TestClock.setTime(59_999);
+        yield* expectWaiting(attempt, network.id);
+        yield* TestClock.adjust(1);
+        if (readFirst) {
+          assert.equal(
+            (yield* accountAttemptLive.handler({ attempt })).state,
+            "failed"
+          );
+        }
+        yield* applyWebState(
+          state("work", "needs_person", { why: "sign_in_failed" })
+        );
+        yield* expectEnded(attempt, network.id, { key: "sign-in.expired" });
+      }).pipe(Effect.provide(keeper), Effect.provide(TestClock.layer()))
+    );
+    await close();
+    assert.ok(Exit.isSuccess(result), String(result));
+  });
+}
+
+test("an older keeper's account state cannot decide between overlapping tabs", async () => {
+  const { run, close } = open(makeWorld());
+  let tab = 0;
+  const keeper = keeperAs("web-sessions", {
+    opened: () => {
+      tab += 1;
+      return {
+        tab: `tab-${tab}`,
+        expires_at: new Date(tab * 60_000).toISOString(),
+      };
+    },
+  });
+  const result = await run(
+    Effect.gen(function* noId() {
+      yield* services.set(network.id, network);
+      const input = { account: "work", service: network.id };
+      const first = yield* webSignInLive.handler(input);
+      const second = yield* webSignInLive.handler(input);
+      const refusal = state("work", "needs_person", { why: "sign_in_failed" });
+      yield* applyWebState(refusal);
+      yield* expectWaiting(first.attempt, network.id);
+      yield* expectWaiting(second.attempt, network.id);
+      yield* TestClock.adjust("1 minute");
+      yield* applyWebState(refusal);
+      yield* expectWaiting(second.attempt, network.id);
+      yield* expectEnded(first.attempt, network.id, { key: "sign-in.expired" });
+    }).pipe(Effect.provide(keeper), Effect.provide(TestClock.layer()))
   );
   await close();
   assert.ok(Exit.isSuccess(result), String(result));

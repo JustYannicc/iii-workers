@@ -40,7 +40,23 @@ export const listAccounts = defineFunction({
   id: "web-sessions::accounts::list",
   input: Schema.Struct({ site: Schema.optionalKey(SiteId) }),
   output: Schema.Struct({
-    accounts: Schema.Array(AccountState),
+    accounts: Schema.Array(
+      Schema.Struct({
+        ...AccountState.fields,
+        sign_ins: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({
+              id: Schema.String,
+              state: Schema.Literals(["connected", "needs_person"]),
+              why: Schema.optionalKey(Why),
+            })
+          ).annotate({
+            description:
+              "Recent tab outcomes by sign_in_id, for account managers.",
+          })
+        ),
+      })
+    ),
     sites: Schema.optionalKey(
       Schema.Array(
         Schema.Struct({
@@ -120,6 +136,12 @@ export const signIn = defineFunction({
     how: Schema.String.annotate({
       description: "What the person does next, if anything",
     }),
+    sign_in_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Matches this tab to its result in accounts::list, independent of the account's current state.",
+      })
+    ),
     state: Schema.Literals(["connected", "signing_in"]),
     tab: Schema.optionalKey(
       Schema.String.annotate({

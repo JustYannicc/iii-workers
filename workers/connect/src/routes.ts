@@ -419,23 +419,38 @@ const startCodeSignIn = (
 };
 
 /** An MCP server's sign-in from this page's own form; from a link, where it goes is shown first. */
-const mcpStart = (
+const mcpStart = Effect.fnUntraced(function* mcpStart(
   base: string,
   service: Service,
   auth: Extract<Service["auth"], { type: "mcp" }>,
   fromThisPage: boolean,
   query: Readonly<Record<string, string>>
-) =>
-  fromThisPage
-    ? startMcpSignIn(base, service, auth)
-    : Effect.succeed(
-        pages.confirmPage(
-          base,
-          service.name,
-          originOf(service.api.base_url) ?? service.api.base_url,
-          query
-        )
-      );
+) {
+  if (!fromThisPage) {
+    return pages.confirmPage(
+      base,
+      service.name,
+      originOf(service.api.base_url) ?? service.api.base_url,
+      query
+    );
+  }
+  const tracked = yield* (yield* Attempts).claim(
+    query.track,
+    service.id,
+    query.account ?? "",
+    false
+  );
+  const page = yield* startMcpSignIn(base, service, auth);
+  if (tracked !== undefined) {
+    // Only mcp-client sees its callback. A redirect cannot say the account connected.
+    yield* page.status_code === 302
+      ? tracked.forget()
+      : tracked.failed(
+          say("sign-in.not-reached", { suite: suiteNameOf(service) })
+        );
+  }
+  return page;
+});
 
 /** What a start a link or a form alone asks for, for a service whose sign-in writes a declared copy. */
 const START_IN_CONSOLE =
@@ -467,6 +482,17 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
     ? yield* findService(pending.value.service).pipe(Effect.option)
     : Option.none<Service>();
   if (Option.isNone(pending) || Option.isNone(service)) {
+    if (Option.isSome(pending) && Option.isSome(yield* attempts.take(id))) {
+      const tracked = yield* (yield* Attempts).claim(
+        id,
+        pending.value.service,
+        pending.value.account,
+        true
+      );
+      if (tracked !== undefined) {
+        yield* tracked.failed(say("sign-in.unavailable"));
+      }
+    }
     log.set({ connect: { refused: "attempt_gone" } });
     return pages.failedPage(base, 410, ATTEMPT_GONE);
   }
@@ -534,7 +560,20 @@ const startOf = Effect.fnUntraced(function* startOf(
     return { page: yield* attemptStart(base, query, fromThisPage) };
   }
   const found = yield* findService(query.service ?? "").pipe(Effect.option);
-  if (Option.isNone(found)) {
+  if (Option.isNone(found) || (yield* startsOnPageOnly(found.value))) {
+    const tracked = yield* (yield* Attempts).claim(
+      query.track,
+      query.service ?? "",
+      query.account ?? "",
+      false
+    );
+    if (tracked !== undefined) {
+      yield* tracked.failed(say("sign-in.unavailable"));
+    }
+    if (Option.isSome(found)) {
+      (yield* EvlogLogger).set({ connect: { refused: "declared_start" } });
+      return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
+    }
     return {
       page: pages.failedPage(
         base,
@@ -542,11 +581,6 @@ const startOf = Effect.fnUntraced(function* startOf(
         "That service is not available here right now."
       ),
     };
-  }
-  if (yield* startsOnPageOnly(found.value)) {
-    const log = yield* EvlogLogger;
-    log.set({ connect: { refused: "declared_start" } });
-    return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
   }
   return { service: found.value };
 });

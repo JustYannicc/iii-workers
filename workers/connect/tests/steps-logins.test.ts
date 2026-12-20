@@ -20,6 +20,7 @@ import { accountKey, saidOf, stepAccounts } from "../src/steps-records.ts";
 import type { StepService } from "../src/steps-records.ts";
 import { plain } from "../src/steps-words.ts";
 import { workerSteps } from "../src/worker-steps.ts";
+import { expectEnded } from "./attempt-checks.ts";
 import { IDENTITY, SERVICE, WORKER } from "./steps-stand-in.ts";
 import { accountsNow, PAGE, rowNow, stepsWorld } from "./steps-world.ts";
 import type { StepsWorld } from "./steps-world.ts";
@@ -231,8 +232,14 @@ test("removing an account stops its sign-in in progress at the worker", async ()
   await connected(steps);
   await needsSignIn(steps, "main");
   steps.worker.confirmed = false;
-  const id = signInIdOf(await step(steps, { account: "main", page: PAGE }));
+  const first = await step(steps, { account: "main", page: PAGE });
+  assert.ok("sign_in_id" in first && first.attempt !== undefined);
+  const id = first.sign_in_id;
   assert.deepEqual(await forget(steps, "main"), { removed: true });
+  const ended = await steps.run(
+    expectEnded(first.attempt, SERVICE, { key: "steps.removed" })
+  );
+  assert.ok(Exit.isSuccess(ended), String(ended));
   assert.deepEqual(steps.worker.cancelled, [id]);
   const next = await step(steps, { page: PAGE, sign_in_id: id });
   assert.ok("ended" in next);

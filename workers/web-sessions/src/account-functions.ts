@@ -43,6 +43,7 @@ import {
 import { callerName, isManager, visibleTo } from "./owners.ts";
 import { Pace } from "./pace.ts";
 import {
+  accountKey,
   findAccount,
   findSite,
   listAccounts as allAccounts,
@@ -50,12 +51,13 @@ import {
   removeAccount,
   saveAccount,
 } from "./records.ts";
-import type { Account } from "./records.ts";
+import type { Account, SignInFinished } from "./records.ts";
 import { noteAccount } from "./registry.ts";
 import { empty } from "./saved.ts";
 import { capture, FIX } from "./session.ts";
 import { settings } from "./settings.ts";
 import { waitsForPerson } from "./sign-in-ready.ts";
+import { SignInResults } from "./sign-in-results.ts";
 import { isSignedIn, signInPage } from "./signing.ts";
 import { Sessions } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
@@ -104,8 +106,18 @@ export const listAccountsLive = implement(listAccounts, ({ site }) =>
         }
       }
     }
+    const recent = (yield* isManager)
+      ? yield* (yield* SignInResults).byAccount
+      : undefined;
     return {
-      accounts: accounts.filter((a) => shown.has(a.site)).map(publicState),
+      accounts: accounts
+        .filter((a) => shown.has(a.site))
+        .map((a) => {
+          const results = recent?.get(accountKey(a.site, a.account));
+          return results === undefined
+            ? publicState(a)
+            : { ...publicState(a), sign_ins: results };
+        }),
       sites: described,
     };
   })
@@ -124,11 +136,16 @@ const originsOf = (site: Site): SiteOrigins =>
 const needs = (
   rec: Account,
   why: NonNullable<Account["why"]>,
-  fix: string = FIX[why]
+  fix: string = FIX[why],
+  finished?: SignInFinished
 ) =>
   now.pipe(
     Effect.flatMap((checked_at) =>
-      saveAccount({ ...rec, checked_at, fix, state: "needs_person", why })
+      saveAccount(
+        { ...rec, checked_at, fix, state: "needs_person", why },
+        undefined,
+        finished
+      )
     ),
     // The mark is told, not kept, when it cannot be saved: said once per change, never dropped.
     Effect.matchEffect({
@@ -269,9 +286,12 @@ const putBack = (
 const byPerson = (
   site: Site,
   rec: Account,
-  opened: Deferred.Deferred<string, RouteUnavailable | "closed">
-) =>
-  Effect.scoped(
+  opened: Deferred.Deferred<string, RouteUnavailable | "closed">,
+  finished: SignInFinished
+) => {
+  const failed = (why: NonNullable<Account["why"]>, fix?: string) =>
+    needs(rec, why, fix, finished);
+  return Effect.scoped(
     Effect.gen(function* person() {
       const s = yield* settings.get;
       const turn = turnOf(site, s);
@@ -295,8 +315,7 @@ const byPerson = (
       );
       const ok = confirmed && (yield* isSignedIn(tab, site, rec.account, turn));
       if (!ok) {
-        return yield* needs(
-          rec,
+        return yield* failed(
           confirmed &&
             "endpoint" in site.signed_in &&
             site.signed_in.redirects !== undefined
@@ -319,7 +338,7 @@ const byPerson = (
       const saved = signedInHere(site, base, captured);
       yield* saveSignIn(site, rec.account, before, saved);
       forgetTokens(site.id, rec.account);
-      return yield* markConnected(rec);
+      return yield* markConnected(rec, finished);
     })
   ).pipe(
     // Refused by the gate before the tab opened: the caller hears why and puts the record back.
@@ -327,24 +346,24 @@ const byPerson = (
     Effect.catchTag("RouteUnavailable", (refused) =>
       Deferred.fail(opened, refused).pipe(
         Effect.flatMap((first) =>
-          first ? Effect.void : needs(rec, "sign_in_failed")
+          first ? Effect.void : failed("sign_in_failed")
         )
       )
     ),
     Effect.catchTag("NeedsPerson", (failure) =>
-      needs(rec, failure.why, failure.fix)
+      failed(failure.why, failure.fix)
     ),
     // Where the session could not be kept (Connect does not know the account): its reason.
     Effect.catchTag("StoreFailed", (failure) =>
-      needs(
-        rec,
+      failed(
         "sign_in_failed",
         `the session could not be kept: ${failure.reason}`
       )
     ),
-    Effect.catch(() => needs(rec, "sign_in_failed")),
+    Effect.catch(() => failed("sign_in_failed")),
     Effect.ensuring(Deferred.fail(opened, "closed").pipe(Effect.ignore))
   );
+};
 
 export const signInLive = implement(
   signIn,
@@ -422,7 +441,9 @@ export const signInLive = implement(
         string,
         RouteUnavailable | "closed"
       >();
-      yield* Effect.forkDetach(byPerson(site, rec, opened));
+      const signInId = crypto.randomUUID();
+      const finished = (yield* SignInResults).finish(signInId);
+      yield* Effect.forkDetach(byPerson(site, rec, opened, finished));
       const tab = yield* Deferred.await(opened).pipe(
         Effect.mapError((why) =>
           why === "closed"
@@ -438,6 +459,7 @@ export const signInLive = implement(
         (yield* Clock.currentTimeMillis) + s.sign_in_minutes * 60_000;
       return {
         expires_at: new Date(until).toISOString(),
+        sign_in_id: signInId,
         how: `Open iii's Browser app: a private tab on ${site.name} waits for the person to sign in and press Continue on its banner, for up to ${s.sign_in_minutes} minutes.`,
         state: "signing_in" as const,
         tab,
@@ -469,6 +491,7 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
     const rec = yield* removeAccount(site, account).pipe(
       Effect.orElseSucceed(() => false)
     );
+    yield* (yield* SignInResults).forget(accountKey(site, account));
     return { forgotten: had || rec };
   })
 );

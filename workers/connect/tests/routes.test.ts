@@ -22,6 +22,7 @@ import { stateGet, stateList, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
 import { PublicUrl, services } from "../src/accounts.ts";
+import { accountAttemptLive } from "../src/attempts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
 import {
   configurationGet,
@@ -37,7 +38,11 @@ import { Service as ServiceSchema } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
-import { removeAccountLive, requestLive } from "../src/functions.ts";
+import {
+  removeAccountLive,
+  requestLive,
+  signInLive,
+} from "../src/functions.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
@@ -653,13 +658,21 @@ test("an MCP server is connected from connect's page: mcp-client starts and fini
   const exit = await run(
     Effect.gen(function* mcp() {
       yield* services.set(linear.id, linear);
+      const tracked = yield* signInLive.handler(query);
       const started = yield* startPageLive
-        .handler({ ...POSTED, query_params: query })
+        .handler({
+          ...POSTED,
+          query_params: Object.fromEntries(new URL(tracked.url).searchParams),
+        })
         .pipe(
           Effect.provide(
             servedFunctions({ "mcp-client::login::start": "mcp-client" })
           )
         );
+      assert.deepEqual(
+        yield* accountAttemptLive.handler({ attempt: tracked.attempt }),
+        { service: "", state: "gone" }
+      );
       // Answered by another worker than mcp-client, or listed under its name while no worker by
       // that name is connected: nobody is sent anywhere.
       const impostor = yield* startPageLive

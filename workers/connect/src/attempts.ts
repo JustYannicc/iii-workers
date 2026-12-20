@@ -7,7 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { accountAttempt } from "./contracts.ts";
 import type { SignInFailed } from "./contracts.ts";
 import { fromSaid } from "./failures.ts";
-import { sayingOf } from "./said.ts";
+import { say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
 
 type Status = typeof accountAttempt.output.Type;
@@ -18,7 +18,12 @@ interface Entry {
   until: number;
   status: Exclude<Status, { state: "gone" }>;
   link?: { account: string; declared: boolean };
-  web?: { accountId: string; site: string };
+  web?: {
+    accountId: string;
+    site: string;
+    signIn: string | undefined;
+    ambiguous?: boolean;
+  };
 }
 
 export interface Progress {
@@ -27,26 +32,40 @@ export interface Progress {
   readonly failed: (reason: Said) => Effect.Effect<void>;
 }
 
+const failure = (service: string, reason: Said): Entry["status"] => ({
+  reason: { key: sayingOf(reason).id, text: reason.text },
+  service,
+  state: "failed",
+});
+
+// The deadline ends the wait, even when nobody reads the result until later.
+const expired = (entry: Entry, now: number) => {
+  if (entry.web !== undefined && entry.until <= now) {
+    entry.status = failure(entry.status.service, say("sign-in.expired"));
+    entry.until += TEN_MINUTES;
+    delete entry.web;
+  }
+  return entry.until <= now;
+};
+
+const finish = (entry: Entry, status: Entry["status"], at: number) => {
+  if (entry.status.state === "waiting") {
+    entry.status = status;
+    entry.until = at + TEN_MINUTES;
+    delete entry.web;
+  }
+};
+
 const progress = (id: string, entry: Entry): Progress => {
   const { service } = entry.status;
   const end = (status: Entry["status"]) =>
     Effect.gen(function* ended() {
-      const at = yield* Clock.currentTimeMillis;
-      if (entry.status.state === "waiting") {
-        entry.status = status;
-        entry.until = at + TEN_MINUTES;
-        delete entry.web;
-      }
+      finish(entry, status, yield* Clock.currentTimeMillis);
     });
   return {
     id,
     done: (account) => end({ account, service, state: "done" }),
-    failed: (reason) =>
-      end({
-        reason: { key: sayingOf(reason).id, text: reason.text },
-        service,
-        state: "failed",
-      }),
+    failed: (reason) => end(failure(service, reason)),
   };
 };
 
@@ -55,7 +74,7 @@ const make = () => {
   const entries = new Map<string, { service: string; entry: Entry }>();
   const tidy = (now: number) => {
     for (const [id, { entry }] of entries) {
-      if (entry.until <= now) {
+      if (expired(entry, now)) {
         entries.delete(id);
       }
     }
@@ -74,6 +93,21 @@ const make = () => {
           status: { service, state: "waiting" },
           until,
         };
+        // Older keepers answer only by account. Once two waits overlap, even
+        // the first one's timeout cannot make a late answer safe to assign.
+        const { web } = entry;
+        if (web !== undefined && web.signIn === undefined) {
+          for (const { entry: other } of entries.values()) {
+            if (
+              other.web?.site === web.site &&
+              other.web.accountId === web.accountId &&
+              other.web.signIn === undefined
+            ) {
+              other.web.ambiguous = true;
+              web.ambiguous = true;
+            }
+          }
+        }
         entries.set(id, { service, entry });
         if (entries.size > MOST) {
           const oldest = entries.keys().next();
@@ -127,6 +161,7 @@ const make = () => {
         delete entry.link;
         return {
           ...progress(id, entry),
+          forget: () => Effect.sync(() => entries.delete(id)),
           follow: (target: string) =>
             Effect.sync(() => {
               const started = entries.get(target)?.entry;
@@ -136,7 +171,13 @@ const make = () => {
             }),
         };
       }),
-    web: (service: string, site: string, accountId: string, expires?: string) =>
+    web: (
+      service: string,
+      site: string,
+      accountId: string,
+      signIn?: string,
+      expires?: string
+    ) =>
       Clock.currentTimeMillis.pipe(
         Effect.flatMap((at) => {
           const until = Date.parse(expires ?? "");
@@ -144,7 +185,7 @@ const make = () => {
             service,
             Number.isFinite(until) ? until : at + TEN_MINUTES,
             undefined,
-            { web: { site, accountId } }
+            { web: { site, accountId, signIn } }
           );
         })
       ),
@@ -152,19 +193,28 @@ const make = () => {
     webEnded: (
       site: string,
       record: { readonly account: string; readonly account_id?: string },
-      reason?: Said
+      results: ReadonlyMap<string | undefined, Said | undefined>
     ) =>
       Effect.gen(function* webEnded() {
-        tidy(yield* Clock.currentTimeMillis);
-        for (const [id, { entry }] of entries) {
+        const at = yield* Clock.currentTimeMillis;
+        tidy(at);
+        for (const { entry } of entries.values()) {
+          const { web } = entry;
           if (
-            entry.web?.site === site &&
-            entry.web.accountId === record.account_id
+            web?.site === site &&
+            web.accountId === record.account_id &&
+            web.ambiguous !== true &&
+            results.has(web.signIn)
           ) {
-            const waiting = progress(id, entry);
-            yield* reason === undefined
-              ? waiting.done(record.account)
-              : waiting.failed(reason);
+            const { service } = entry.status;
+            const reason = results.get(web.signIn);
+            finish(
+              entry,
+              reason === undefined
+                ? { account: record.account, service, state: "done" }
+                : failure(service, reason),
+              at
+            );
           }
         }
       }),
@@ -172,7 +222,7 @@ const make = () => {
       Clock.currentTimeMillis.pipe(
         Effect.map((at): Status => {
           const found = entries.get(id);
-          if (found === undefined || found.entry.until <= at) {
+          if (found === undefined || expired(found.entry, at)) {
             entries.delete(id);
             return { service: "", state: "gone" };
           }

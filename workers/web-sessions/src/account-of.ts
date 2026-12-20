@@ -10,7 +10,7 @@ import { leaveFor } from "./egress.ts";
 import type { RouteUse } from "./egress.ts";
 import { authorise } from "./owners.ts";
 import { findAccount, findSite, listAccounts, saveAccount } from "./records.ts";
-import type { Account } from "./records.ts";
+import type { Account, SignInFinished } from "./records.ts";
 import { optionalSaved } from "./saved.ts";
 import { needsPerson } from "./session.ts";
 import type { Settings } from "./settings.ts";
@@ -143,11 +143,15 @@ export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
         Effect.andThen(Effect.fail(failure))
       );
 
-export const markConnected = (rec: Account) =>
+export const markConnected = (rec: Account, finished?: SignInFinished) =>
   now.pipe(
     Effect.flatMap((checked_at) => {
       const { fix: _fix, why: _why, ...rest } = rec;
-      return saveAccount({ ...rest, checked_at, state: "connected" });
+      return saveAccount(
+        { ...rest, checked_at, state: "connected" },
+        undefined,
+        finished
+      );
     })
   );
 

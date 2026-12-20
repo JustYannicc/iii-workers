@@ -28,6 +28,7 @@ export const Account = Schema.Struct({
   why: Schema.optionalKey(Why),
 });
 export type Account = typeof Account.Type;
+export type SignInFinished = (saved: Account) => Effect.Effect<void>;
 
 const unavailable = (site: string) => (failure: { readonly message: string }) =>
   new SiteUnavailable({
@@ -81,7 +82,11 @@ export const publicState = (a: Account): AccountState => {
  * Store an account's new state, and tell observers when its state or reason changed. The
  * event is best effort: an account is never left unsaved because nobody listened.
  */
-export const saveAccount = (next: Account, expected?: Option.Option<Account>) =>
+export const saveAccount = (
+  next: Account,
+  expected?: Option.Option<Account>,
+  finished?: SignInFinished
+) =>
   Effect.gen(function* save() {
     const before = expected ?? (yield* findAccount(next.site, next.account));
     const write = {
@@ -106,6 +111,10 @@ export const saveAccount = (next: Account, expected?: Option.Option<Account>) =>
         });
       }
     }
+    // Make the result readable before its hint, even for two identical refusals.
+    if (finished !== undefined) {
+      yield* finished(next);
+    }
     const moved = Option.match(before, {
       onNone: () => true,
       onSome: (b) =>
@@ -114,7 +123,7 @@ export const saveAccount = (next: Account, expected?: Option.Option<Account>) =>
     // Raised once. When it is refused or fails (a new connection's first calls arrive without
     // the engine naming their caller), the call's wide event says why: observers reconcile from
     // web-sessions::accounts::list, which carries the same fields.
-    if (moved) {
+    if (moved || finished !== undefined) {
       yield* call(changed, publicState(next)).pipe(
         Effect.catch((error) =>
           Effect.serviceOption(EvlogLogger).pipe(
