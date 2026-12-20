@@ -20,11 +20,11 @@ docker compose -p "$PROJECT" -f "$BASE" -f compose.yaml config --format json |
 
 The check rejects conflicting declarations such as additional groups. It checks a narrow base contract. It cannot attest images, host paths, volume freshness, actual process identities, database policy or the live engine. Check the deployment independently. Never supply a control socket, host filesystem, credentials or unrelated files through a code mount. Reserve the two UIDs and the group exclusively for these roles. No extra processes under either UID, privileged workers, shared PID namespace or capability grants.
 
-| Process | UID:GID | Socket mount |
-| --- | --- | --- |
-| Managed worker | 10002:10004 | Read/write |
-| Gateway | 10003:10004 | Read-only |
-| Engine, other workers and proxy | 10001:10001 | Absent |
+| Process                         | UID:GID     | Socket mount |
+| ------------------------------- | ----------- | ------------ |
+| Managed worker                  | 10002:10004 | Read/write   |
+| Gateway                         | 10003:10004 | Read-only    |
+| Engine, other workers and proxy | 10001:10001 | Absent       |
 
 The Docker local volume driver mounts a fresh tmpfs at `/run/managed` owned by 10002:10004 with mode 0710. Gateway can traverse the directory and connect to a known socket. It cannot list, write, rename or unlink entries. Neither proxy volume carries the socket. No worker receives supplementary groups. A stale socket must stop startup. Retire the whole project and its task-local volume after all clients and workers have stopped.
 
@@ -46,3 +46,5 @@ python3 -IBS tests/check.py
 ```
 
 The fixture uses a real isolated iii engine, synthetic workers and one loopback HTTP endpoint. It publishes no ports and pulls no images. It checks both profiles with the same bundle, owner-file absence, refusal of unrelated identities, a stale socket and a replacement that receives no application bytes. Only the isolated replacement fixture gets SETUID to bind and listen under different UIDs. The test never starts the actual application workers or a database. The timing samples are local observations, not a throughput guarantee.
+
+The test kills the managed stub after binding but before worker registration. It verifies that teardown removes the project and its socket volume, then restarts under the same project name and requires an empty socket directory before binding. It also interrupts the replacement fixture immediately after container creation and checks cleanup before reusing the name.

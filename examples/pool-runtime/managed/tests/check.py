@@ -59,12 +59,12 @@ def registration(dc, managed):
     raise TimeoutError("missing synthetic worker registration")
 
 
-def replacement(project, dc):
+def replacement(project, dc, interrupt=False):
     # Only this short-lived test process can switch UIDs. No network, no host socket mount.
     name = project + "-replacement"
     label = "managed-fixture=" + project
     owned = ["docker", "container", "ls", "-aq", "--filter", "label=" + label]
-    cmd = ["docker", "run", "-d", "--name", name, "--label", label, "--pull", "never", "--network", "none",
+    cmd = ["docker", "create", "--name", name, "--label", label, "--pull", "never", "--network", "none",
            "--read-only", "--cap-drop", "ALL", "--cap-add", "SETUID", "--user", "0:10004",
            "--security-opt", "no-new-privileges:true",
            "-v", project + "_managed-socket:/run/managed",
@@ -75,6 +75,10 @@ def replacement(project, dc):
     assert not run(*owned)
     try:
         run(*cmd)
+        if interrupt:
+            assert run(*owned)
+            raise InterruptedError("replacement created")
+        run("docker", "start", name)
         end = time.monotonic() + 10
         while "listening" not in run("docker", "logs", name):
             if time.monotonic() > end:
@@ -87,6 +91,30 @@ def replacement(project, dc):
         for ident in run(*owned).splitlines():
             run("docker", "rm", "-f", ident)
         assert not run(*owned)
+
+
+def teardown(project, dc):
+    dc("down", "--volumes", "--timeout", "3")
+    for kind, flag in (("container", "-aq"), ("volume", "-q"), ("network", "-q")):
+        assert not run("docker", kind, "ls", flag, "--filter", "label=com.docker.compose.project=" + project)
+    print("removed project containers, volumes and networks", project)
+
+
+def interrupt_startup(project, dc):
+    os.environ["STARTUP_CASE"] = "interrupt"
+    try:
+        dc("up", "-d", "--no-build", "--pull", "never", "pools")
+        deadline = time.monotonic() + 10
+        while "bound before registration" not in dc("logs", "pools"):
+            if time.monotonic() > deadline:
+                raise TimeoutError("worker did not bind")
+        dc("kill", "-s", "SIGKILL", "pools")
+        ident = dc("ps", "-aq", "pools")
+        assert run("docker", "inspect", "-f", "{{.State.ExitCode}}", ident) == "137"
+        print("killed after bind and before registration")
+    finally:
+        os.environ["STARTUP_CASE"] = "normal"
+        teardown(project, dc)
 
 
 def exercise(managed, digest):
@@ -119,6 +147,9 @@ def exercise(managed, digest):
             assert len(mounts) == 1 and mounts[0].get("read_only", False) == (role == "gateway")
         else:
             assert not mounts
+    if managed:
+        # Reuse the project name. The worker requires an empty root before binding.
+        interrupt_startup(project, dc)
     try:
         dc("up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "25")
         registration(dc, managed)
@@ -134,21 +165,25 @@ def exercise(managed, digest):
         print(dc("exec", "-T", "--user", "10005:10004", "gateway", *PROBE, "wrong-client"))
         dc("kill", "-s", "SIGKILL", "pools")
         print(dc("exec", "-T", "gateway", *PROBE, "stale"))
+        try:
+            replacement(project, dc, interrupt=True)
+        except InterruptedError as error:
+            assert str(error) == "replacement created"
+            print("removed interrupted replacement")
+        else:
+            raise AssertionError("replacement was not interrupted")
         replacement(project, dc)
     except BaseException:
         print(dc("logs", "--tail", "10"))
         raise
     finally:
-        dc("down", "--volumes", "--timeout", "3")
-        for kind, flag in (("container", "-aq"), ("volume", "-q"), ("network", "-q")):
-            assert not run("docker", kind, "ls", flag, "--filter", "label=com.docker.compose.project=" + project)
-        print("removed project containers, volumes and networks", project)
+        teardown(project, dc)
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("run with assertions enabled")
-    os.environ.update(POOLS_IMAGE=IMAGE, TEST_IMAGE=IMAGE)
+    os.environ.update(POOLS_IMAGE=IMAGE, TEST_IMAGE=IMAGE, STARTUP_CASE="normal")
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
         os.environ["TEST_BIN"] = str(folder)

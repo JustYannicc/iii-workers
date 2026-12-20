@@ -24,7 +24,17 @@ services:
       - "/run/pool/state:uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec"
     entrypoint: [/proof/iii, --no-update-check, --config, /proof/engine.yaml]
     healthcheck:
-      test: [CMD, /proof/iii, --no-update-check, call, "engine::workers::list", --engine, "ws://127.0.0.1:39869", --no-follow]
+      test:
+        [
+          CMD,
+          /proof/iii,
+          --no-update-check,
+          call,
+          "engine::workers::list",
+          --engine,
+          "ws://127.0.0.1:39869",
+          --no-follow,
+        ]
       interval: 1s
       timeout: 3s
       retries: 15

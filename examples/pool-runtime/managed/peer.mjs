@@ -34,8 +34,12 @@ with socket.socket(fileno=3) as stream:
 /** Check this connected stream in place. Never reopen the pathname after verification. */
 export async function verifyPeer(socket) {
   const usable = () =>
-    !socket.destroyed && !socket.connecting && socket.isPaused() &&
-    socket.readable && socket.writable && socket.bytesWritten === 0;
+    !socket.destroyed &&
+    !socket.connecting &&
+    socket.isPaused() &&
+    socket.readable &&
+    socket.writable &&
+    socket.bytesWritten === 0;
   if (process.platform === "linux" && usable()) {
     const verified = await new Promise((resolve) => {
       try {
