@@ -121,7 +121,8 @@ export const viewPipeline = defineFunction({
   output: Schema.Struct({
     jobs: Schema.Array(Job),
     more_jobs: Schema.Boolean.annotate({
-      description: "Whether it has more than the 1,000 jobs listed.",
+      description:
+        "Whether GitLab named another page after ten requests for jobs.",
     }),
     pipeline: Pipeline,
   }),

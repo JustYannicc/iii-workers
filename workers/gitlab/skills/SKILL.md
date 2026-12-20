@@ -34,7 +34,7 @@ It needs `connect` running on the same engine, with an OAuth app set up there fo
 - `gitlab::api` refuses, with `NotOffered`, a GraphQL query that selects `value` or a field ending in `token`, `secret`, `password`, `apiKey` or another credential's name, whatever alias it is given: select other fields.
 - A job log or download above 10 MB fails with `NotOffered`, naming connect's setting; `lines` only cuts what was read.
 - A masked CI/CD variable cannot be set and no variable's value can be read: secrets never pass through a function.
-- A list answers one page: read on while `next_page` is not null, passing it as `page`.
+- Pass a numeric `next_page` back as `page`. Null means the last page. If an older worker omits the field, report that the list may be incomplete.
 - Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
 - Anything that changes GitLab acts in the person's name where their colleagues see it, and needs approval. `gitlab::api` can change anything the account can.
 - GitHub is iii's `github` worker, not this one.

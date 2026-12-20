@@ -219,7 +219,8 @@ export const viewCommit = defineFunction({
     commit: Commit,
     diffs: Schema.Array(Diff),
     more_diffs: Schema.Boolean.annotate({
-      description: "Whether it changes more than the 1,000 files listed.",
+      description:
+        "Whether GitLab named another page after ten requests for changed files.",
     }),
   }),
   readOnly: true,

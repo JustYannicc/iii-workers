@@ -64,3 +64,35 @@ test("a hostile link header is read in one pass and refused", async () => {
     result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
   );
 });
+
+test("only the first rel parameter of an entry counts", async () => {
+  const result = await nextPageFor('<notes?page=2>; rel=prev; REL="next"');
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.next_page, null);
+});
+
+test("a broken entry anywhere invalidates the whole header", async () => {
+  const next = '<notes?page=2>; rel="next"';
+  const last = '<notes?page=9>; rel="last"';
+  const links = [
+    `<notes?page=2; rel="next", ${last}`,
+    `${next}, <notes?page=3, ${last}`,
+    `${next}, <notes?page=9>; rel=`,
+    `<notes?page=2>; rel="next,", ${last}`,
+    `${next}, <notes?page=9>; =last`,
+    `${next}, <notes?page=9>`,
+    `${next}, <//gitlab.example.com:bad/>; rel=last`,
+    `${next}, <notes?page=4>; rel=next`,
+    "<notes?page=2&page=4>; rel=next",
+    "",
+  ];
+  const results = await Promise.all(
+    links.map(async (link) => await nextPageFor(link))
+  );
+  for (const [index, result] of results.entries()) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof UnexpectedAnswer,
+      links[index]
+    );
+  }
+});

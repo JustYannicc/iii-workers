@@ -5,6 +5,7 @@ import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { NotOffered, TOO_LARGE } from "./contracts.ts";
+import { nextPageIn } from "./next-page.ts";
 import { API, service, WITHHELD } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -81,140 +82,6 @@ export const get = <A>(
     .send({ account, method: "GET", ...where, query })
     .pipe(service.as(schema));
 
-/** One entry of a `link` header: its address and its relation types, lowercased. */
-interface LinkEntry {
-  readonly url: string;
-  readonly rels: readonly string[];
-}
-
-const SPACE = /\s/u;
-const TOKEN_END = /[\s;,=]/u;
-
-/** Skip spaces from `at`. */
-const pastSpaces = (text: string, at: number) => {
-  let i = at;
-  while (i < text.length && SPACE.test(text.charAt(i))) {
-    i += 1;
-  }
-  return i;
-};
-
-/** A quoted parameter value from the `"` at `at`: its text and where it ends, or null when unclosed. */
-const quoted = (text: string, at: number) => {
-  let value = "";
-  let i = at + 1;
-  while (i < text.length) {
-    const c = text.charAt(i);
-    if (c === '"') {
-      return { end: i + 1, value };
-    }
-    if (c === "\\") {
-      i += 1;
-    }
-    value += text.charAt(i);
-    i += 1;
-  }
-  return null;
-};
-
-/** A token from `at` up to a space, `;`, `,` or `=`. */
-const token = (text: string, at: number) => {
-  let i = at;
-  while (i < text.length && !TOKEN_END.test(text.charAt(i))) {
-    i += 1;
-  }
-  return { end: i, value: text.slice(at, i) };
-};
-
-/** One entry's parameters from `at`: its relation types and where the entry ends, or null. */
-const parameters = (text: string, at: number) => {
-  const rels: string[] = [];
-  let i = pastSpaces(text, at);
-  while (i < text.length && text.charAt(i) !== ",") {
-    if (text.charAt(i) !== ";") {
-      return null;
-    }
-    const name = token(text, pastSpaces(text, i + 1));
-    i = pastSpaces(text, name.end);
-    let value = "";
-    if (text.charAt(i) === "=") {
-      i = pastSpaces(text, i + 1);
-      const read = text.charAt(i) === '"' ? quoted(text, i) : token(text, i);
-      if (read === null) {
-        return null;
-      }
-      ({ value } = read);
-      i = pastSpaces(text, read.end);
-    }
-    if (name.value.toLowerCase() === "rel") {
-      rels.push(...value.toLowerCase().split(SPACE).filter(Boolean));
-    }
-  }
-  return { end: i, rels };
-};
-
-/**
- * The entries of a `link` header (RFC 8288), read once from left to right: `<url>; name=value`,
- * values quoted or not, entries apart by commas. Null when it does not read as one.
- */
-const linkEntries = (header: string): LinkEntry[] | null => {
-  const entries: LinkEntry[] = [];
-  let i = 0;
-  while (i < header.length) {
-    i = pastSpaces(header, i);
-    if (header.charAt(i) === ",") {
-      i += 1;
-      continue;
-    }
-    if (i >= header.length) {
-      break;
-    }
-    const close = header.indexOf(">", i);
-    if (header.charAt(i) !== "<" || close === -1) {
-      return null;
-    }
-    const read = parameters(header, close + 1);
-    if (read === null) {
-      return null;
-    }
-    entries.push({ rels: read.rels, url: header.slice(i + 1, close) });
-    i = read.end;
-  }
-  return entries;
-};
-
-const PAGE = /^[1-9]\d{0,8}$/u;
-
-/**
- * The page after `asked`, as the answer's `link` header names it in its rel="next" entry; null
- * when it names none, which is the last page. A next page it names but this worker cannot read (no
- * `page`, a keyset cursor, a page that does not move forward) or a header that does not read is
- * `undefined`: never taken for the last page.
- */
-const nextPageIn = (
-  link: string | undefined,
-  asked: number
-): number | null | undefined => {
-  if (link === undefined) {
-    return null;
-  }
-  const entries = linkEntries(link);
-  if (entries === null) {
-    return undefined;
-  }
-  const next = entries.find(({ rels }) => rels.includes("next"));
-  if (next === undefined) {
-    return null;
-  }
-  // check-public: allow-next-line a placeholder base, never fetched
-  const base = "https://gitlab.example.com";
-  const page = URL.canParse(next.url, base)
-    ? new URL(next.url, base).searchParams.get("page")
-    : null;
-  const number = page !== null && PAGE.test(page) ? Number(page) : undefined;
-  return number !== undefined && number > asked ? number : undefined;
-};
-
 /**
  * One page of a list as the account, decoded with the item's schema, and the number of the page
  * after it (null on the last), as GitLab's `link` header names it. A next page named but
@@ -236,7 +103,7 @@ export const getPage = <A>(
         if (next_page === undefined) {
           return yield* new UnexpectedAnswer({
             reason:
-              "GitLab named a next page this worker cannot read: its link header has no plain page number after this one",
+              "GitLab returned a malformed link header or a next link without a single later page number",
             service: "GitLab",
           });
         }

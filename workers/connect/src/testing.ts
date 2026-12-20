@@ -41,19 +41,17 @@ const readJson = Schema.decodeUnknownOption(Schema.Json);
 /**
  * The answer's headers as connect passes them on: names lowercased as its HTTP client gives them,
  * then only those connect passes (link, location, retry-after, rate limits, and the description's
- * api.pass_headers), counts kept to counts. Without a service, every header as given.
+ * api.pass_headers), counts kept to counts. Without a service, only the built-in names pass.
  */
 const passedHeaders = (
   service: Service | undefined,
   headers: Readonly<Record<string, string>> | undefined
 ) => {
-  const lowered = Object.fromEntries(
-    Object.entries(headers ?? {}).map(([name, value]) => [
-      name.toLowerCase(),
-      value,
-    ])
-  );
-  return service === undefined ? lowered : passedOn(service, lowered, []);
+  const combined = new Headers();
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    combined.append(name, value);
+  }
+  return passedOn(service, Object.fromEntries(combined), []);
 };
 
 /** What the service answers: a status and a body, as connect::request passes it on. */
