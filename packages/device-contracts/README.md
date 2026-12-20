@@ -21,3 +21,17 @@ Each device namespace has a `presence::status` read and a `presence::on-changed`
 The hub's `presence::where` read takes an empty object. `locate` evaluates the collector's observations with an explicit clock and policy. Only a connected source with a fresh snapshot and recent **human** input can win. Both age limits include their boundary. Home network presence and agent input never select a device. Invalid observations, duplicate namespaces, a missing policy or disabled sharing return `unknown` with no device. Two leading inputs within the ambiguity window return `ambiguous` with no device. Only `active` names a device.
 
 `audioTarget` suggests `audio::play` in that exact namespace if it offers playback. It never substitutes another device, starts audio or moves a session. Device use is private. Restrict raw snapshots and events to the collector and decide whether the caller may receive a device name before evaluating presence. Keep payloads out of traces.
+
+## Playback sessions
+
+`beginSession` takes the first confirmed start of a play. `openSession` reads its snapshot without changing the revision or target. A controller can therefore open on a phone while playback stays on a display. A target names a device, web player or speaker and optionally a room. A controller can be a different device.
+
+`applyEvent` takes a current snapshot and an observation of a completed action. Every observation carries the original session and edition, the target before the action, the controller, an event id, the base revision, the event time and the measured position in milliseconds. The player's position is in recording time at normal speed, independent of the playback rate. Neither a timer nor the absence of service events proves playback.
+
+- Play and pause set the playing state. Seek can move backwards. Rate changes preserve the measured position.
+- Transfer moves the same play to the destination and preserves pause. Starting on a destination moves the play there and plays it. A seek or move clears the previous buffer.
+- Progress reports can replace the current buffer. A buffer covers `[origin_ms, end_ms)` on this recording. `bufferRange` translates a fully covered interval to offsets in that buffer, identified by its own SHA-256 digest. It never trims an incomplete interval or scales it by playback speed.
+
+Only `accepted` advances the revision. `retain` returns the original local observation separately alongside the unchanged current snapshot, including when a stale client reports a later wall clock time. `invalid` means the observation or snapshot failed to decode. These functions store nothing. A session owner must authenticate observations, atomically compare and advance revisions, deduplicate event ids, and keep unmerged offline events and their referenced bytes before acknowledging them.
+
+Watching owns the item and history. Use a stable play key across transfers. The source id identifies an item within a service and account. An exact recording also needs its digest, independent of a feed link or a buffer digest. If that identity is unavailable, this contract cannot bind a clip. Only accepted revisions can contribute progress to history. Its whole-second position cannot recover an exact clip range. How the play began (`origin`) does not establish the person's intent.
