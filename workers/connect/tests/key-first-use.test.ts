@@ -210,8 +210,9 @@ test("a refusal in a 200 body never announces success", async () => {
     ...search.api,
     token_refused: { field: "error", values: ["invalid_auth"] },
   });
-  assert.deepEqual(refusal.changes, ["needs_sign_in"]);
-  assert.doesNotMatch(refusal.after[0]?.reason ?? "", /HTTP 401/u);
+  // A service that cannot say whose a key is has nothing to confirm a body's refusal with.
+  assert.equal(refusal.after[0]?.key_unchecked, true);
+  assert.deepEqual(refusal.changes, []);
   const failed = await linkAndUse("k-invalid", "/api/things", {
     ...search.api,
     failed: { field: "ok", equals: false },

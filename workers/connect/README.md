@@ -127,6 +127,8 @@ Declare `api.key_check` only for paths that require the key. Paths match the wor
 
 Each entry of `key_check.refused` independently identifies a refused key. Use a 4xx number only when that status alone proves it. HTTP 401 already requires a new key. For a direct JSON 2xx or 4xx, use an exact string match such as `{ "field": "error.details[].reason", "values": ["API_KEY_INVALID"] }`. Dotted paths can name an array index (`details.0.reason`) or check any item of one array (`details[].reason`). Add `when` to require a second field as well. For example, Geocoding requires both an invalid key message and `"when": { "field": "status", "values": ["REQUEST_DENIED"] }`. A refusal takes precedence over success. Use `api.token_refused` for an unconditional token refusal in a successful response body and `api.failed` for other failures.
 
+Every refusal of a request goes through one decision. A service with an identity request asks it once with the same key, whether the refusal was a 401, a `token_refused` body or a declared `key_check.refused` entry: only a 401 there asks the person for a new key. A healthy answer, a redirect or a failure there leaves the account as it was, and the caller gets the service's refusal. A service with no identity request takes a declared `key_check.refused` match or a plain 401 as said; a `token_refused` body alone changes nothing there, since a body can echo what a caller sent.
+
 **Labels.** `connect::accounts::label` puts words such as `personal` or `work` on an account, the same across services, for rules that treat accounts alike wherever they are. `connect::request` answers with the labels of the account it used; `connect::accounts::get` gives them before a call, which is when a rule decides.
 
 ## Run
