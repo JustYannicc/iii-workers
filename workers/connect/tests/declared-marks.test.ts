@@ -6,20 +6,28 @@
 // move; and a key linked by reference meets the declaration's shape and kind.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option, Schema } from "effect";
-import { CallFailed, CurrentInvocation, implement, serve } from "iii-effect";
+import { Effect, Exit, Option, Redacted, Schema } from "effect";
+import {
+  call,
+  CallFailed,
+  CurrentInvocation,
+  implement,
+  serve,
+} from "iii-effect";
 import { stateList } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { services, signsInAt } from "../src/accounts.ts";
+import { findAccount, services, signsInAt } from "../src/accounts.ts";
 import {
   configurationGet,
   configurationList,
   workersList,
 } from "../src/callees.ts";
+import { registerService } from "../src/contracts.ts";
 import type { DeclaredEntry, OAuthService, Service } from "../src/contracts.ts";
+import { Credentials } from "../src/credentials.ts";
 import { copyPasted, syncDeclared } from "../src/declared-copies.ts";
-import { copies } from "../src/declared-copy-records.ts";
+import { allowCovers, copies, grantOf } from "../src/declared-copy-records.ts";
 import { takeOverDeliveries } from "../src/declared-deliveries.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
@@ -146,6 +154,7 @@ const accessOf = (made: ReturnType<typeof makeWorld>, account: string) =>
 /** What a refusal said: its phrase and the arguments it carried. */
 const Refusal = Schema.Struct({
   _tag: Schema.String,
+  reason: Schema.String,
   said: Schema.Struct({
     args: Schema.Record(Schema.String, Schema.String),
     id: Schema.String,
@@ -248,7 +257,7 @@ const allowedFirst = Effect.gen(function* allowed() {
   assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
 });
 
-test("a delivery the person allowed is handed to a declaration that grants no more, and marks its account", async () => {
+test("a delivery the person allowed is handed to a declaration that grants no more, its allow kept on that copy alone, never on the account", async () => {
   provider.person = { email: "lu@example.com", id: "u-lu" };
   const { made, run } = world();
   const first = await run(allowedFirst.pipe(under(nothing())));
@@ -272,13 +281,24 @@ test("a delivery the person allowed is handed to a declaration that grants no mo
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.doesNotMatch(JSON.stringify(unmarked), /begun_on_page/u);
-  assert.match(
+  assert.doesNotMatch(
     JSON.stringify(made.records("connect.accounts")),
-    /"begun_on_page":true/u
+    /begun_on_page/u
   );
   assert.deepEqual(
-    exit.value.map(({ readers, secret }) => ({ readers, secret })),
-    [{ readers: [], secret: "SLACK_WORK_USER_TOKEN" }]
+    exit.value.map(({ allowed, readers, secret }) => ({
+      allowed:
+        allowed === undefined ? undefined : [allowed.secret, allowed.reader],
+      readers,
+      secret,
+    })),
+    [
+      {
+        allowed: ["SLACK_WORK_USER_TOKEN", "slack"],
+        readers: [],
+        secret: "SLACK_WORK_USER_TOKEN",
+      },
+    ]
   );
   // Written again with only the readers declared.
   assert.deepEqual(made.readersOf.get("SLACK_WORK_USER_TOKEN"), []);
@@ -308,6 +328,12 @@ test("a worker refused into a declared suite is told which declaration closed it
     args: { service: "slack-files", service2: "slack" },
     id: "services.declared-suite",
   });
+  // Said by the names they are registered under: the declaration's resolves to its own, while
+  // the refused service, registered nowhere, is "a service".
+  assert.equal(
+    why.reason,
+    "a service would join a sign-in whoever runs the engine declared for Slack: only the declaration adds services to it."
+  );
   assert.deepEqual(exit.value.status.services[0]?.suite_refused, [
     "slack-files",
   ]);
@@ -735,7 +761,7 @@ test("a sign-in that did not begin on the page writes no copy, even when it reac
   assert.equal(exit.value, "not_begun_on_page");
 });
 
-test("a delivery handed over marks only the account the Allow page saw, never one made under its name since", async () => {
+test("a delivery handed over keeps no allow for an account made under its name since the Allow page saw it", async () => {
   provider.person = { email: "rae@example.com", id: "u-rae" };
   const { made, run } = world();
   const exit = await run(
@@ -764,8 +790,180 @@ test("a delivery handed over marks only the account the Allow page saw, never on
     }).pipe(under(nothing()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+  const kept = await run(copies.list);
+  assert.ok(Exit.isSuccess(kept), String(kept));
+  assert.deepEqual(
+    kept.value.map(({ allowed }) => allowed),
+    [undefined]
+  );
   assert.doesNotMatch(
     JSON.stringify(made.records("connect.accounts")),
     /begun_on_page/u
+  );
+});
+
+test("connect failing to read what closes a suite fails a registration as one the kit tries again, never as a refusal", async () => {
+  const failing = makeWorld({}, ({ functionId, payload }, proceed) =>
+    inScope("connect.declared-copies")(payload) && functionId === stateList.id
+      ? Effect.fail(
+          new CallFailed({ code: "TIMEOUT", functionId, message: "timed out" })
+        )
+      : proceed
+  );
+  const opened = open(failing);
+  onTestFinished(opened.close);
+  const exit = await opened.run(
+    Effect.gen(function* unrelated() {
+      const direct = yield* Effect.exit(
+        registerServiceLive.handler(notes).pipe(as("notes-worker"))
+      );
+      const called = yield* Effect.exit(call(registerService, notes));
+      return { called, direct };
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { called, direct } = exit.value;
+  // A defect, not ServiceRejected: what reaches the caller is CallFailed, the one failure a
+  // kit's registration retries.
+  assert.ok(Exit.isFailure(direct));
+  const died = direct.cause.reasons.find((reason) => reason._tag === "Die");
+  assert.ok(died?._tag === "Die");
+  assert.match(
+    String(died.defect),
+    /could not read which suites a declaration closes/u
+  );
+  assert.ok(Exit.isFailure(called));
+  const found = called.cause.reasons.find((reason) => reason._tag === "Fail");
+  assert.ok(found?._tag === "Fail");
+  assert.equal(found.error._tag, "CallFailed");
+});
+
+test("an old name a move left is kept while its read fails, and deleted once it reads", async () => {
+  provider.keys.set("k-eve", { email: "eve@example.com", id: "u-eve" });
+  const { made, run } = world();
+  await run(
+    Effect.gen(function* firstStart() {
+      yield* registerDeclared;
+      yield* linkNewKeyLive.handler({ key: "k-eve", service: "notes" });
+    }).pipe(under(readOf(notesAs("NOTES_EVE_OLD"))))
+  );
+  const moved = readOf(notesAs("NOTES_EVE_NEW"));
+  made.refuseRemoves.add("NOTES_EVE_OLD");
+  await run(registerDeclared.pipe(under(moved)));
+  made.refuseRemoves.clear();
+  made.refuseReads.add("NOTES_EVE_OLD");
+  const unread = await run(
+    Effect.gen(function* readFails() {
+      yield* syncDeclared();
+      return yield* declaredStatusLive.handler({});
+    }).pipe(under(moved))
+  );
+  assert.ok(Exit.isSuccess(unread), String(unread));
+  assert.equal(made.secrets.get("NOTES_EVE_OLD"), "k-eve");
+  assert.equal(unread.value.services[0]?.leftover_copies, 1);
+  made.refuseReads.clear();
+  const later = await run(syncDeclared().pipe(under(moved)));
+  assert.ok(Exit.isSuccess(later), String(later));
+  assert.equal(made.secrets.has("NOTES_EVE_OLD"), false);
+});
+
+/** The token work holds now, given back to connect so it renews it from the same grant. */
+const refreshWork = (made: ReturnType<typeof makeWorld>) =>
+  Effect.gen(function* refreshed() {
+    const record = yield* findAccount("slack", "work");
+    yield* (yield* Credentials).token(
+      slack,
+      record,
+      Redacted.make(accessOf(made, "work") ?? "")
+    );
+  });
+
+const declaredAs = (owner: string, secret: string) =>
+  readOf({
+    description: slack,
+    owner,
+    store_as: { readers: [owner], secret },
+  });
+
+const LATER_FILES = [
+  ["another name", declaredAs("slack", "SLACK_{ACCOUNT}_MOVED")],
+  ["another reader", declaredAs("slack-two", "SLACK_{ACCOUNT}_USER_TOKEN")],
+] as const;
+
+for (const [what, changed] of LATER_FILES) {
+  test(`a person's allow ends when a later file gives its copy ${what}, and does not come back`, async () => {
+    provider.person = { email: "vic@example.com", id: "u-vic" };
+    const { made, run } = world();
+    const first = await run(allowedFirst.pipe(under(nothing())));
+    assert.ok(Exit.isSuccess(first), String(first));
+    const allowed = declaredAs("slack", "SLACK_{ACCOUNT}_USER_TOKEN");
+    // Handed over, and kept current from the same grant.
+    const live = await run(
+      Effect.gen(function* handed() {
+        yield* registerDeclared;
+        yield* refreshWork(made);
+        yield* syncDeclared();
+      }).pipe(under(allowed))
+    );
+    assert.ok(Exit.isSuccess(live), String(live));
+    assert.equal(
+      made.secrets.get("SLACK_WORK_USER_TOKEN"),
+      accessOf(made, "work"),
+      what
+    );
+    const ended = await run(
+      Effect.gen(function* edited() {
+        yield* registerDeclared;
+        yield* refreshWork(made);
+        yield* syncDeclared();
+        return yield* copies.list;
+      }).pipe(under(changed))
+    );
+    assert.ok(Exit.isSuccess(ended), String(ended));
+    assert.equal(made.secrets.has("SLACK_WORK_MOVED"), false, what);
+    assert.deepEqual(
+      ended.value.map(({ allowed: kept }) => kept),
+      [undefined],
+      what
+    );
+    // The file as it was: the allow is gone, and nothing follows the token any more.
+    const back = await run(
+      Effect.gen(function* reverted() {
+        yield* registerDeclared;
+        yield* refreshWork(made);
+        yield* syncDeclared();
+      }).pipe(under(allowed))
+    );
+    assert.ok(Exit.isSuccess(back), String(back));
+    assert.notEqual(
+      made.secrets.get("SLACK_WORK_USER_TOKEN"),
+      accessOf(made, "work"),
+      what
+    );
+  });
+}
+
+test("a person's allow covers its copy only for that account, that credential, that name and that reader", () => {
+  const allowed = {
+    account_id: "acct-1",
+    grant: grantOf({ grant_generation: "g-1" }),
+    reader: "slack",
+    secret: "SLACK_WORK_USER_TOKEN",
+  };
+  const record = { account_id: "acct-1", grant_generation: "g-1" };
+  const covers = (
+    changed: Partial<typeof record>,
+    name = "SLACK_WORK_USER_TOKEN",
+    readers: readonly string[] = ["slack"]
+  ) => allowCovers(allowed, { ...record, ...changed }, name, readers);
+  assert.equal(covers({}), true);
+  assert.equal(covers({}, "SLACK_WORK_USER_TOKEN", []), true);
+  assert.equal(covers({ account_id: "acct-2" }), false);
+  assert.equal(covers({ grant_generation: "g-2" }), false);
+  assert.equal(covers({}, "SLACK_WORK_OTHER"), false);
+  assert.equal(covers({}, "SLACK_WORK_USER_TOKEN", ["other"]), false);
+  assert.equal(
+    allowCovers(undefined, record, "SLACK_WORK_USER_TOKEN", []),
+    false
   );
 });

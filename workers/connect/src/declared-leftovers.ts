@@ -1,7 +1,6 @@
 // The copies a declaration moved to another name leave behind under the old one: remembered on
 // the copy's record (leaving) until connect has deleted each, while it still holds what connect
 // wrote, or found someone else wrote over it, which it forgets without deleting.
-import type { Redacted } from "effect";
 import { Effect, Option } from "effect";
 
 import { copies, leftOf, sameName } from "./declared-copy-records.ts";
@@ -38,12 +37,15 @@ export const keep = Effect.fn("connect.declared.keep")(function* keep(
 /** Deletes one copy left behind while it holds what connect wrote: whether it is gone. */
 const deleteLeft = Effect.fn("connect.declared.deleteLeft")(
   function* deleteLeft(left: Leftover) {
-    const ours = yield* holdsOurs(left).pipe(
-      Effect.catchTag("TokenStoreFailed", () =>
-        Effect.succeed(Option.none<Redacted.Redacted>())
-      )
+    // A read that fails says nothing: the old copy is kept and tried again, never forgotten.
+    const read = yield* holdsOurs(left).pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("TokenStoreFailed", () => Effect.succeed(Option.none()))
     );
-    return Option.isNone(ours)
+    if (Option.isNone(read)) {
+      return false;
+    }
+    return Option.isNone(read.value)
       ? true
       : yield* (yield* TokenStore).remove(left.secret).pipe(
           Effect.as(true),

@@ -15,6 +15,7 @@ import { accountFor, accountsOf, now, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import {
+  allowCovers,
   copies,
   leftOf,
   nameFor,
@@ -52,6 +53,15 @@ const takeBack = Effect.fn("connect.declared.takeBack")(function* takeBack(
   yield* copies.remove(copy.key);
   yield* Effect.logInfo(`declared copy taken back: ${copy.service}`);
 });
+
+/**
+ * A person's allow stays on its copy's record when connect writes the copy again: it covers the
+ * copy only under the name and reader it was given for (allowCovers), so a move ends it there.
+ */
+const withAllow = (written: Copy, before: Option.Option<Copy>): Copy => {
+  const allowed = Option.getOrUndefined(before)?.allowed;
+  return allowed === undefined ? written : { ...written, allowed };
+};
 
 /**
  * Write `value` as the copy for `key`: over what connect wrote there last (its fingerprint
@@ -114,7 +124,7 @@ const put = Effect.fn("connect.declared.put")(function* put(
   if (Option.isNone(back) || (yield* fingerprintOf(back.value)) !== next) {
     return "unconfirmed";
   }
-  const record: Copy = {
+  const written: Copy = {
     account,
     at: yield* now,
     key,
@@ -123,7 +133,7 @@ const put = Effect.fn("connect.declared.put")(function* put(
     service: service.id,
     written: next,
   };
-  yield* keep(record, before, moved && Option.isSome(old));
+  yield* keep(withAllow(written, before), before, moved && Option.isSome(old));
   yield* Effect.logInfo(`declared copy written: ${service.id}`);
   return "written";
 });
@@ -142,31 +152,72 @@ export const accountsFor = Effect.fn("connect.declared.accountsFor")(
 );
 
 /**
- * Whether an account's credential may become a declared copy: only one whose sign-in or key began
- * on connect's page in the console (`begun_on_page`), so no start from anywhere else ever ends in
- * a copy, whatever let it begin. An account from before the mark needs one sign-in on the page.
+ * Whether an account's credential may become this declared copy: one whose sign-in or key began on
+ * connect's page in the console (`begun_on_page`), or, for this one copy alone, one a person
+ * allowed on the Allow page as it is now (allowCovers). No start from anywhere else ever ends in a
+ * copy, whatever let it begin. An account from before the mark needs one sign-in on the page.
  */
-export const mayCopy = (record: AccountRecord): boolean =>
-  record.begun_on_page === true;
+export const mayCopy = Effect.fn("connect.declared.mayCopy")(function* mayCopy(
+  service: Service,
+  handover: Handover,
+  record: AccountRecord
+) {
+  if (record.begun_on_page === true) {
+    return true;
+  }
+  const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
+  const copy = Option.getOrUndefined(yield* copies.get(key));
+  return allowCovers(
+    copy?.allowed,
+    record,
+    nameFor(handover, record.account),
+    handover.readers
+  );
+});
+
+/**
+ * Ends a person's allow that no longer covers its copy (another name, another reader, another
+ * account or credential): from then on only the page's mark writes it.
+ */
+const endAllow = Effect.fn("connect.declared.endAllow")(function* endAllow(
+  service: Service,
+  handover: Handover,
+  record: AccountRecord
+) {
+  const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
+  const copy = yield* copies.get(key);
+  if (Option.isNone(copy) || copy.value.allowed === undefined) {
+    return;
+  }
+  const { allowed: _allowed, ...rest } = copy.value;
+  yield* copies.set(key, rest);
+  yield* Effect.logInfo(
+    `a person's allow no longer covers ${service.id}'s copy`
+  );
+});
 
 /**
  * Keep one connected account's copy current: its credential as it is now, renewed ahead. An
  * account waiting for a person keeps what it had until it is signed in again, and one whose
- * credential did not begin on connect's page writes nothing.
+ * credential may not become the copy writes nothing.
  */
-const keepCurrent = (
-  service: Service,
-  handover: Handover,
-  record: AccountRecord
-) =>
-  record.status === "connected" && mayCopy(record)
-    ? freshToken(service, record).pipe(
-        Effect.flatMap((token) =>
-          put(service, handover, record.account, token, false)
-        ),
-        Effect.asVoid
-      )
-    : Effect.void;
+const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
+  function* keepCurrent(
+    service: Service,
+    handover: Handover,
+    record: AccountRecord
+  ) {
+    if (record.status !== "connected") {
+      return;
+    }
+    if (!(yield* mayCopy(service, handover, record))) {
+      yield* endAllow(service, handover, record);
+      return;
+    }
+    const token = yield* freshToken(service, record);
+    yield* put(service, handover, record.account, token, false);
+  }
+);
 
 /**
  * Keep every declared copy current, or take it back: one whose entry or description is gone,
@@ -315,7 +366,7 @@ export const copyPasted = Effect.fn("connect.declared.copyPasted")(
     if (handover === undefined || !forIt) {
       return "same";
     }
-    if (!mayCopy(record)) {
+    if (!(yield* mayCopy(service, handover, record))) {
       return "not_begun_on_page";
     }
     const token = yield* freshToken(service, record);

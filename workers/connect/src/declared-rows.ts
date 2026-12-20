@@ -125,7 +125,7 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
       for (const record of yield* accountsFor(service, handover)) {
         const key = deliveryKey(service.id, record.account, perAccount);
         const name = nameFor(handover, record.account);
-        if (!mayCopy(record)) {
+        if (!(yield* mayCopy(service, handover, record))) {
           again.push(record.account);
         } else if (perAccount ? yield* held(key, name) : blocked) {
           waiting.push(record.account);
