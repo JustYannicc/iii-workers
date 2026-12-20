@@ -22,7 +22,7 @@ After the task acquires its database lease, start the worker with the protected 
 
 Trust roots and access grants come from protected startup files. Only the operator may replace these files. Never send their contents through an engine configuration call. Restart after a change. Changing policy invalidates all sessions and keys. An issuer change requires a new directory.
 
-- `POOL_NAME` and `POOL_OWNER_FILE` identify the active task. The latter contains its unique owner ID. Acquisition belongs to the task supervisor. Access checks that same generation before and after every transaction.
+- `POOL_NAME` and `POOL_OWNER_FILE` identify the active task. The latter contains its unique owner ID. At startup, Access looks up the active lease for that pool and owner in PostgreSQL. If the lookup fails, Access cannot start. It checks the returned generation at the start and end of each directory transaction.
 - `ACCESS_PORT` (39871) and `ACCESS_SCIM_PORT` (39872) bind to IPv4 loopback. Terminate TLS at separate trusted ingress points. Disable request, response and header logging. Never expose the internal or provisioning paths on the model listener.
 - `ACCESS_CONFIG_FILE` names an owner-only JSON file with `databaseUrl`, `scimDigest` and `policy`. Mount it from a secret store. The PostgreSQL writer URL requires `sslmode=verify-full` outside local tests. Give the writer a private schema, access to the lease row for locking and permission to create its tables. Never grant general engine SQL callers access to this schema. `scimDigest` is the lowercase SHA-256 hex digest of the provisioning bearer, a 32-byte random value encoded as unpadded base64url.
 
