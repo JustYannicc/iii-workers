@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -16,6 +17,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,6 +28,7 @@ import (
 type pool struct {
 	key   string
 	slots map[string]*slot
+	order []string
 }
 
 var slug = regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$")
@@ -47,53 +51,74 @@ func (a *slot) offers(name string) bool {
 	return false
 }
 
+var providers = []string{"codex", "claude", "google-ultra", "meta", "xai", "gemini-api"}
+
 func configure(data []byte, key string, v *vault, transport http.RoundTripper) (*pool, error) {
 	var accounts []account
-	if !digest.MatchString(key) || strict(data, &accounts) != nil || len(accounts) == 0 {
-		return nil, unavailable
+	if !digest.MatchString(key) {
+		return nil, refuse("POOL_PROXY_KEY_FILE must hold 64 lowercase hex digits")
+	}
+	if strict(data, &accounts) != nil {
+		return nil, refuse("POOL_ACCOUNTS_FILE must be one JSON array of slots with only known fields")
+	}
+	if len(accounts) == 0 {
+		return nil, refuse("POOL_ACCOUNTS_FILE lists no slots")
 	}
 	p := &pool{key: key, slots: map[string]*slot{}}
 	buckets := map[string]bool{}
-	for _, a := range accounts {
-		if a.Inactive && !a.Service || !slug.MatchString(a.Account) || !slug.MatchString(a.Bucket) || p.slots[a.Account] != nil ||
-			a.Provider != "codex" && a.Provider != "claude" && a.Provider != "google-ultra" && a.Provider != "meta" && a.Provider != "xai" && a.Provider != "gemini-api" || a.MaxStreams <= 0 || len(a.Models) == 0 {
-			return nil, unavailable
+	for i, a := range accounts {
+		switch {
+		case !slug.MatchString(a.Account):
+			return nil, refuseSlot(i, a, "account must be a lowercase letter followed by up to 47 lowercase letters, digits or hyphens")
+		case p.slots[a.Account] != nil:
+			return nil, refuseSlot(i, a, "account appears more than once")
+		case !slug.MatchString(a.Bucket):
+			return nil, refuseSlot(i, a, "bucket must be a lowercase letter followed by up to 47 lowercase letters, digits or hyphens")
+		case !slices.Contains(providers, a.Provider):
+			return nil, refuseSlot(i, a, "provider must be one of "+strings.Join(providers, ", "))
+		case a.Inactive && !a.Service:
+			return nil, refuseSlot(i, a, "only a service slot can be inactive")
+		case a.MaxStreams <= 0:
+			return nil, refuseSlot(i, a, "maxStreams must be positive")
+		case len(a.Models) == 0:
+			return nil, refuseSlot(i, a, "lists no models")
 		}
 		group := a.Provider + ":" + a.Bucket
 		if shared, found := buckets[group]; found && (!shared || !a.Shared) {
-			return nil, unavailable
+			return nil, refuseSlot(i, a, "shares its provider bucket with another slot, so both need shared: true")
 		}
 		buckets[group] = a.Shared
 		seen := map[string]bool{}
 		for _, m := range a.Models {
 			if !modelName.MatchString(m.Model) || seen[m.Model] || m.Aliases == nil {
-				return nil, unavailable
+				return nil, refuseSlot(i, a, "each model needs a valid, unique name and an aliases list")
 			}
 			seen[m.Model] = true
 			for _, alias := range m.Aliases {
 				if !modelName.MatchString(alias) {
-					return nil, unavailable
+					return nil, refuseSlot(i, a, "a model alias is not a valid name")
 				}
 			}
 			if string(m.Restriction) != "null" {
 				var r restriction
 				if strict(m.Restriction, &r) != nil || r.Organization == "" || r.Group == "" || r.Workspace == "" || r.Project == "" || r.Product == "" || r.ExpiresAt <= 0 {
-					return nil, unavailable
+					return nil, refuseSlot(i, a, "a model restriction needs organization, workspace, project, product, group and expiresAt, or null")
 				}
 			}
 		}
 		meter, err := serviceFor(a)
 		if err != nil {
-			return nil, err
+			return nil, refuseSlot(i, a, "metering is only for a gemini-api slot with service: true, shared: true, a metered block and only models it supports, without aliases")
 		}
 		if meter != nil {
 			for _, prev := range p.slots {
 				if prev.Provider == a.Provider && (prev.Bucket != a.Bucket || !meter.SameProject(prev.meter)) {
-					return nil, unavailable
+					return nil, refuseSlot(i, a, "every service slot of a provider must use the same bucket and project")
 				}
 			}
 		}
 		p.slots[a.Account] = &slot{meter: meter, account: a, transport: transport, vault: v}
+		p.order = append(p.order, a.Account)
 	}
 	return p, nil
 }
@@ -187,46 +212,56 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func run() error {
 	addr := os.Getenv("POOL_PROXY_SOCKET")
 	if !filepath.IsAbs(addr) {
-		return unavailable
+		return refuse("POOL_PROXY_SOCKET must be an absolute path")
 	}
 	if len(os.Args) == 2 && os.Args[1] == "check" {
 		res, err := socket(addr).client().Get("http://localhost/livez")
 		if err != nil {
-			return unavailable
+			return refuse("check: nothing answers on POOL_PROXY_SOCKET yet")
 		}
 		defer res.Body.Close()
 		if res.StatusCode != 200 {
-			return unavailable
+			return refuse("check: POOL_PROXY_SOCKET answered but is not live")
 		}
 		return nil
 	}
 	key, _ := os.ReadFile(os.Getenv("POOL_PROXY_KEY_FILE"))
 	master, _ := os.ReadFile(os.Getenv("POOL_VAULT_KEY_FILE"))
 	vaultPath, egress := os.Getenv("POOL_VAULT_SOCKET"), os.Getenv("POOL_SOCKS_SOCKET")
-	if len(os.Args) != 1 || !filepath.IsAbs(vaultPath) || !filepath.IsAbs(egress) || !digest.Match(master) || bytes.Equal(master, key) {
-		return unavailable
+	switch {
+	case len(os.Args) != 1:
+		return refuse("takes no arguments except check")
+	case !filepath.IsAbs(vaultPath):
+		return refuse("POOL_VAULT_SOCKET must be an absolute path")
+	case !filepath.IsAbs(egress):
+		return refuse("POOL_SOCKS_SOCKET must be an absolute path")
+	case !digest.Match(master):
+		return refuse("POOL_VAULT_KEY_FILE must hold 64 lowercase hex digits")
+	case bytes.Equal(master, key):
+		return refuse("POOL_VAULT_KEY_FILE and POOL_PROXY_KEY_FILE must differ")
 	}
 	secret, _ := hex.DecodeString(string(master))
 	v, err := newVault(socket(vaultPath), string(key), secret)
 	if err != nil {
-		return unavailable
+		return refuse("POOL_VAULT_KEY_FILE is not a usable key")
 	}
 	transport, err := providerTransport(socket(egress), nil)
 	if err != nil {
-		return unavailable
+		return refuse("the provider transport through POOL_SOCKS_SOCKET could not be set up")
 	}
 	data, err := os.ReadFile(os.Getenv("POOL_ACCOUNTS_FILE"))
 	if err != nil {
-		return unavailable
+		return refuse("POOL_ACCOUNTS_FILE cannot be read")
 	}
 	p, err := configure(data, string(key), v, transport)
 	if err != nil {
-		return unavailable
+		return err
 	}
+	announceUnsupported(os.Stderr, p, p.order)
 	syscall.Umask(0177)
 	ln, err := net.Listen("unix", addr)
 	if err != nil {
-		return unavailable
+		return refuse("POOL_PROXY_SOCKET cannot be listened on")
 	}
 	defer ln.Close()
 	srv := &http.Server{Handler: p, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
@@ -246,7 +281,8 @@ func run() error {
 func main() {
 	logrus.SetOutput(io.Discard)
 	log.SetOutput(io.Discard)
-	if run() != nil {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, startupMessage(err))
 		os.Exit(1)
 	}
 }
