@@ -68,17 +68,22 @@ test("a silently accepted late interrupt cannot swallow a later error or success
   ]);
 });
 
-test("an HTTP fallback still acknowledges the first of two interrupts", async (ctx) => {
+test("a stale HTTP interruption leaves the unmatched response open until socket close", async (ctx) => {
   const { open, facts, errors } = await sockets(ctx);
   const pair = await open();
   await twoInterrupts(pair);
+  assert.deepEqual(records(facts), [completed("after", 6, 3)]);
   const closed = once(pair.upstream, "close");
   pair.client.close();
   await closed;
   assert.deepEqual(records(facts), [
-    failed("http-first", "client-gone"),
     completed("after", 6, 3),
+    failed("http-first", "client-gone"),
   ]);
+  assert.deepEqual(
+    facts.map((f) => f.closedBy),
+    [undefined, "socket"]
+  );
   assert.deepEqual(errors, [
     { instance: "main", attribution: "unattributed", status: 400 },
   ]);
@@ -143,6 +148,7 @@ test("subscription sharing sends an unattributed 429 then closes the open respon
     { instance: "main", attribution: "unattributed", status: 429 },
   ]);
   assert.deepEqual(records(facts), [failed("r-quota")]);
+  assert.equal(facts[0]?.closedBy, "socket");
 });
 
 test("a queued failure without usage does not open a turn or end the running response", async (ctx) => {

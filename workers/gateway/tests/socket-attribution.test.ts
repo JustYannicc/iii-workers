@@ -25,13 +25,7 @@ test("terminal events without an opening or usage never count and an ambiguous i
       ["completed", 3, "unknown"],
     ]
   );
-  assert.deepEqual(errors, [
-    {
-      instance: "main",
-      attribution: "unattributed",
-      event: "response.incomplete",
-    },
-  ]);
+  assert.deepEqual(errors, []);
 });
 
 test("an interruption without an open response is a no-op", async (ctx) => {
@@ -128,7 +122,7 @@ test("a repeated ambiguous interruption cannot cancel the sole remaining respons
     facts.map(({ tokens }) => tokens?.input),
     [12, 19]
   );
-  assert.equal(errors.length, 1);
+  assert.equal(errors.length, 0);
 });
 
 test("a synthetic interrupt target cannot suppress a later terminal carrying usage", async (ctx) => {
@@ -139,9 +133,6 @@ test("a synthetic interrupt target cannot suppress a later terminal carrying usa
   await relay(upstream, client, ending("other", 8, 1));
   assert.deepEqual(
     facts.map(({ outcome, tokens }) => [outcome, tokens?.input]),
-    [
-      ["client-gone", undefined],
-      ["completed", 8],
-    ]
+    [["completed", 8]]
   );
 });

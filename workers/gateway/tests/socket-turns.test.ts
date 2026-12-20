@@ -157,12 +157,16 @@ test.for([
 
 test("an HTTP fallback interrupt echoes a stale target and the next turn completes", async (ctx) => {
   const { open, facts } = await sockets(ctx);
-  await interruptHttpTurn(await open());
+  const pair = await open();
+  await interruptHttpTurn(pair);
+  const closed = once(pair.upstream, "close");
+  pair.client.close();
+  await closed;
   assert.deepEqual(
     facts.map(({ outcome, tokens }) => [outcome, tokens]),
     [
-      ["client-gone", undefined],
       ["completed", { input: 10, output: 7, cacheRead: 0 }],
+      ["client-gone", undefined],
     ]
   );
 });

@@ -17,6 +17,7 @@ export interface AnswerUsage {
 }
 
 interface UsageValues {
+  total?: number;
   input?: number;
   output?: number;
   cacheRead?: number;
@@ -192,11 +193,18 @@ const isTerminalEvent = (json: JsonObject, eventType: string) => {
   );
 };
 
-/** Extract only the supported usage counters from one whole answer or one event. */
-const readUsage = (into: UsageValues, json: JsonObject, anthropic: boolean) => {
+const usageOf = (json: JsonObject) => {
   const answer =
     objectAt(json, "message") ?? objectAt(json, "response") ?? json;
-  const usage = objectAt(answer, "usage") ?? objectAt(json, "usage");
+  return objectAt(answer, "usage") ?? objectAt(json, "usage");
+};
+
+/** Extract only the supported usage counters from one whole answer or one event. */
+const readUsage = (
+  into: UsageValues,
+  usage: JsonObject | undefined,
+  anthropic: boolean
+) => {
   if (usage === undefined) {
     return;
   }
@@ -231,8 +239,19 @@ const readUsage = (into: UsageValues, json: JsonObject, anthropic: boolean) => {
 /** A usage snapshot, for an open response when its socket drops. */
 export const responseUsage = (event: JsonObject) => {
   const tokens: UsageValues = {};
-  readUsage(tokens, event, false);
-  return Object.keys(tokens).length > 0 ? tokens : undefined;
+  const usage = usageOf(event);
+  readUsage(tokens, usage, false);
+  if (usage && (tokens.input === undefined || tokens.output === undefined)) {
+    const total = countAt(usage, "total_tokens");
+    if (total !== undefined) {
+      tokens.total = total;
+    }
+  }
+  return {
+    // Count an event even when its usage contains only counters we do not expose.
+    hasUsage: usage !== undefined && Object.keys(usage).length > 0,
+    tokens: Object.keys(tokens).length > 0 ? tokens : undefined,
+  };
 };
 
 /** A complete WebSocket event. Only a Responses ending can supply the turn's usage. */
@@ -249,7 +268,7 @@ export const responseEnding = (event: JsonObject) => {
     model: Schema.is(Schema.NonEmptyString)(answer.model)
       ? answer.model
       : undefined,
-    tokens: responseUsage(event),
+    ...responseUsage(event),
   };
 };
 
@@ -309,7 +328,7 @@ export const observeAnswer = (
     emit !== undefined && /(?:^|\/)responses$/u.test(route);
   const consume = (json: JsonObject, data: string, nowMs: number) => {
     const eventType = typeOf(json, eventName);
-    readUsage(usage, json, anthropic);
+    readUsage(usage, usageOf(json), anthropic);
     if (containsOutput(json, eventType) && firstTokenAt === undefined) {
       firstTokenAt = nowMs;
     }
