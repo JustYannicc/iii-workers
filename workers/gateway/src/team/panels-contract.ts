@@ -5,42 +5,43 @@
 import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
-// The page-safe view of watch::status, field for field and in the same order, so the gateway
-// hands it on byte for byte. Replaced by `StatusView` from `watch/report` when that lands.
+// The page-safe view of watch::status, field for field and in the same order. Replaced by
+// `StatusView` from `watch/report` when that lands. In v1 watch::status publishes no exact capacity
+// figure: `deficit`, `exhaustionAt`, `exactAt` and `unit` (which only labelled them) are always
+// null, and the gateway refuses an answer that carries any of them, so none can reach a page.
 
-const withheld = (what: string) =>
-  `${what}; null when withheld, exactly as when there is no data, never 0 for either`;
+const absent = (what: string) =>
+  Schema.Null.annotate({
+    description: `${what}; always null in v1, which publishes no exact capacity figure`,
+  });
 
 export const ProviderView = Schema.Struct({
-  deficit: Schema.NullOr(Schema.Finite).annotate({
-    description: withheld("How far draw outruns what is left before the reset"),
+  deficit: absent("How far draw outruns what is left before the reset"),
+  exactAt: absent(
+    "The quarter end of the reading behind deficit and exhaustionAt"
+  ),
+  exhaustionAt: absent("When the provider runs out"),
+  healthy: Schema.Int.annotate({
+    description:
+      "Healthy accounts, by connection and health-check state only: quota exhaustion, rate-limit holds and saturation never change it",
   }),
-  exactAt: Schema.NullOr(Schema.Int).annotate({
-    description: withheld(
-      "The quarter end of the reading behind deficit and exhaustionAt, UTC milliseconds; null whenever they are"
-    ),
-  }),
-  exhaustionAt: Schema.NullOr(Schema.Int).annotate({
-    description: withheld("When the provider runs out, UTC milliseconds"),
-  }),
-  healthy: Schema.Int.annotate({ description: "Healthy accounts" }),
   level: Schema.Literals(["ok", "tight", "exhausted", "unknown"]).annotate({
     description:
-      "The availability level, the one figure that follows thresholds",
+      "The availability level, the one capacity signal published: it follows thresholds and nothing finer",
   }),
   nextResetAt: Schema.NullOr(Schema.Int).annotate({
     description: "The next useful reset, UTC milliseconds",
   }),
   paid: Schema.Int.annotate({ description: "Paid accounts" }),
   provider: Schema.String,
-  unit: Schema.NullOr(Schema.String),
+  unit: absent("The unit of the exact figures"),
 });
 export type ProviderView = typeof ProviderView.Type;
 
 export const IncidentView = Schema.Struct({
-  kind: Schema.String.annotate({
+  kind: Schema.Literals(["disconnected", "readings", "heartbeat"]).annotate({
     description:
-      "disconnected, readings or heartbeat (health, always published); quota, capacity, failures, budget or reserve only where the gate allows",
+      "What an independent health check found; no incident opened by members' own requests is published in v1",
   }),
   openedAt: Schema.Null,
   provider: Schema.String,
@@ -72,7 +73,7 @@ export class UnexpectedTeamAnswer extends Schema.TaggedError<UnexpectedTeamAnswe
 export const teamHealth = defineFunction({
   callers: "app",
   description:
-    "The team pool's health as the Watch worker publishes it, handed on unchanged: per provider its availability level, account counts, next reset and, where published, exact figures; incidents without times. Reads only.",
+    "The team pool's health as the Watch worker publishes it, handed on unchanged: per provider its availability level, account counts and next reset (no exact capacity figure in v1); health incidents without times. Reads only.",
   error: Schema.Union([TeamNotConfigured, UnexpectedTeamAnswer, CallFailed]),
   id: "gateway::team::health",
   input: Schema.Struct({}),

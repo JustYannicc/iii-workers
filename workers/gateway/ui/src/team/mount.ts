@@ -15,3 +15,7 @@ export const pageFor = <E>(
   }
   return mode.value.mode === "personal" ? "personal" : "team";
 };
+
+/** The team panels a page mounts: none on the personal page, nor while the mode is unknown. */
+export const teamPanelsFor = (page: Mounted): readonly "health"[] =>
+  page === "team" ? ["health"] : [];

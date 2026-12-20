@@ -47,6 +47,8 @@ export interface World {
   readonly healthSent: () => Effect.Effect<unknown, unknown>;
   /** What watch::status sends, asked directly. */
   readonly sourceSent: () => Effect.Effect<unknown, unknown>;
+  /** Each payload the gateway sent watch::status, as it went over the wire. */
+  readonly sourceAsked: readonly string[];
 }
 
 /**
@@ -67,6 +69,7 @@ export const worldOf = async <I, O, E>(
   );
   // The engine hands the call to the Watch worker as it was sent.
   const decodeInput = Schema.decodeUnknownEffect(watchStatus.json.input);
+  const sourceAsked: string[] = [];
   const gateway: Context.Context<IIIWorker> = await build(
     serve(teamHealthLive).pipe(
       Layer.provide(pool),
@@ -75,7 +78,10 @@ export const worldOf = async <I, O, E>(
           caller: { worker: "browser:console-1" },
           intercept: ({ functionId, payload }, proceed) =>
             functionId === watchStatus.id
-              ? decodeInput(payload).pipe(
+              ? Effect.sync(() => {
+                  sourceAsked.push(JSON.stringify(payload));
+                }).pipe(
+                  Effect.andThen(decodeInput(payload)),
                   Effect.mapError(
                     (issue) =>
                       new CallFailed({
@@ -102,6 +108,7 @@ export const worldOf = async <I, O, E>(
     health: () => call(teamHealth, {}).pipe(Effect.provide(gateway)),
     healthSent: () =>
       call(undecoded(teamHealth), {}).pipe(Effect.provide(gateway)),
+    sourceAsked,
     sourceSent: () =>
       call(undecoded(watchStatus), {}).pipe(Effect.provide(watch)),
   };

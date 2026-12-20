@@ -1,14 +1,18 @@
-// What the Health panel says for each figure. A figure that is withheld and one that has no data
-// arrive alike, as null, and read alike, as Unavailable, which a zero never reads as.
+// What the Health panel draws, and nothing else: per provider its availability level, account
+// counts and next reset; health incidents in fixed words, without times. No capacity figure
+// reaches the panel, whatever the view carries: the model below has no field for one, so no slot,
+// placeholder or age can tell a viewer such a number exists.
 import type {
   IncidentView,
   ProviderView,
+  StatusView,
 } from "../../../src/team/panels-contract.ts";
 import type { Tone } from "../account-state.ts";
 import { providerName, whenText } from "../format.ts";
 import { readerFormat } from "../pool/moments.ts";
 import type { DisplayFormat } from "../pool/moments.ts";
 
+/** A next reset the source does not know. */
 export const UNAVAILABLE = "Unavailable";
 
 const LEVELS: Readonly<
@@ -20,65 +24,77 @@ const LEVELS: Readonly<
   unknown: { label: "Unknown", tone: "muted" },
 };
 
-const INCIDENTS = new Map([
-  ["budget", "Budget"],
-  ["capacity", "Capacity"],
-  ["disconnected", "Disconnected"],
-  ["failures", "Failures"],
-  ["heartbeat", "No heartbeat"],
-  ["quota", "Quota"],
-  ["readings", "No readings"],
-  ["reserve", "Reserve"],
-]);
+const INCIDENTS: Readonly<Record<IncidentView["kind"], string>> = {
+  disconnected: "Disconnected",
+  heartbeat: "No heartbeat",
+  readings: "No readings",
+};
 
-/** The availability level, the one figure always shown for a provider. */
+/** The availability level, the one capacity signal the panel shows. */
 export const levelOf = (level: ProviderView["level"]) => LEVELS[level];
 
-export const accountsText = ({ healthy, paid }: ProviderView) =>
+/** What the panel may read of a provider: no exact capacity figure is among it. */
+export type ShownProvider = Pick<
+  ProviderView,
+  "healthy" | "level" | "nextResetAt" | "paid" | "provider"
+>;
+
+export const accountsText = ({ healthy, paid }: ShownProvider) =>
   `${healthy} healthy · ${paid} paid`;
-
-/** A figure that may be withheld: its words, or Unavailable when it is null. */
-export const figureText = <A>(
-  value: A | null,
-  words: (present: A) => string
-): string => (value === null ? UNAVAILABLE : words(value));
-
-export const amountText = (amount: number, unit: string | null) => {
-  const figure = new Intl.NumberFormat(readerFormat.locale, {
-    maximumFractionDigits: 1,
-  }).format(amount);
-  return unit === null ? figure : `${figure} ${unit}`;
-};
 
 export interface ProviderLines {
   readonly name: string;
   readonly level: { readonly label: string; readonly tone: Tone };
   readonly accounts: string;
   readonly nextReset: string;
-  readonly deficit: string;
-  readonly exhaustion: string;
-  /** How old the exact figures are; absent when there are none. */
-  readonly asOf: string | null;
 }
 
 export const providerLines = (
-  provider: ProviderView,
+  provider: ShownProvider,
   display: DisplayFormat = readerFormat
 ): ProviderLines => ({
   accounts: accountsText(provider),
-  asOf:
-    provider.exactAt === null
-      ? null
-      : `as of ${whenText(provider.exactAt, display)}`,
-  deficit: figureText(provider.deficit, (amount) =>
-    amountText(amount, provider.unit)
-  ),
-  exhaustion: figureText(provider.exhaustionAt, (at) => whenText(at, display)),
   level: levelOf(provider.level),
   name: providerName(provider.provider),
-  nextReset: figureText(provider.nextResetAt, (at) => whenText(at, display)),
+  nextReset:
+    provider.nextResetAt === null
+      ? UNAVAILABLE
+      : whenText(provider.nextResetAt, display),
 });
 
 /** An incident without its times: what and where, and how bad. */
 export const incidentText = ({ kind, provider }: IncidentView) =>
-  `${INCIDENTS.get(kind) ?? kind} · ${providerName(provider)}`;
+  `${INCIDENTS[kind]} · ${providerName(provider)}`;
+
+export interface IncidentLine {
+  readonly key: string;
+  readonly text: string;
+  readonly severity: { readonly label: string; readonly tone: Tone };
+}
+
+export interface HealthModel {
+  readonly providers: readonly (ProviderLines & { readonly key: string })[];
+  readonly incidents: readonly IncidentLine[];
+}
+
+/** Everything the Health panel draws for `view`. */
+export const healthModel = (
+  view: {
+    readonly providers: readonly ShownProvider[];
+    readonly incidents: StatusView["incidents"];
+  },
+  display: DisplayFormat = readerFormat
+): HealthModel => ({
+  incidents: view.incidents.map((incident, index) => ({
+    key: `${index}:${incident.kind}:${incident.provider}`,
+    severity:
+      incident.severity === "critical"
+        ? { label: "Critical", tone: "warn" }
+        : { label: "Warning", tone: "muted" },
+    text: incidentText(incident),
+  })),
+  providers: view.providers.map((provider) => ({
+    ...providerLines(provider, display),
+    key: provider.provider,
+  })),
+});

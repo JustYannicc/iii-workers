@@ -1,50 +1,40 @@
 // Differencing drill for what the team Health panel reads. Every watch::status call of the drill's
-// call list goes through gateway::team::health, as the page makes it, against a synthetic pool;
-// the answers must not let anyone recover the draw of one or two members:
-// - figures scoped to a slice under three members: neighbour byte test (one member changes, no
-//   answer moves; a change in a busy slice must move one, or the drill reaches nothing);
-// - pool-wide figures: the subtraction audit, with one variable per member, 15-minute quarter
-//   and provider, built from the pool's ground truth, never from the answers.
-// Calls of functions the gateway does not pass on yet are pending, by name.
+// call list goes through gateway::team::health, as the page makes it, against a synthetic pool.
+// In v1 watch::status publishes no exact capacity figure, so no pool-wide sum reaches the page and
+// the subtraction audit has nothing to combine: what is checked here is that those fields are null
+// at every call and clock. The gated readings a source would otherwise publish stay only as
+// controls on the audit itself. Neighbour tests for presence and thresholds are in
+// team-neighbours.test.ts. Calls of functions the gateway does not pass on yet are pending, by name.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { Effect, Schema } from "effect";
-import { implement } from "iii-effect";
 import { test } from "vitest";
 
-import type { StatusView } from "../src/team/panels-contract.ts";
-import { watchStatus } from "../src/team/pending-sources.ts";
 import { audit } from "./differencing/audit.ts";
+import type { Figure } from "./differencing/audit.ts";
+import { answers, calls, callsFile } from "./differencing/drill.ts";
+import type { Seen } from "./differencing/drill.ts";
 import {
+  ALONE,
   basePool,
-  certifiedQuarterFigures,
-  CLOCKS,
-  owners,
-  readingFigure,
+  idle,
   scaled,
-  statusAt,
+  withDraw,
 } from "./differencing/fixture.ts";
-import type { Gate, Pool } from "./differencing/fixture.ts";
+import type { Pool } from "./differencing/fixture.ts";
 import { levelsLeak } from "./differencing/levels.ts";
-import { configured, worldOf } from "./team-world.ts";
+import {
+  certifiedQuarterFigures,
+  owners,
+  readingAt,
+  readingFigure,
+} from "./differencing/readings.ts";
+import type { Gate } from "./differencing/readings.ts";
 
 const here = (file: string) => new URL(file, import.meta.url);
 const sha256 = (bytes: Buffer | string) =>
   createHash("sha256").update(bytes).digest("hex");
-
-const Calls = Schema.Array(
-  Schema.Struct({
-    cases: Schema.optionalKey(Schema.Array(Schema.Int)),
-    clock: Schema.String,
-    fn: Schema.String,
-    input: Schema.Record(Schema.String, Schema.Unknown),
-    note: Schema.optionalKey(Schema.String),
-  })
-);
-const callsFile = readFileSync(here("differencing/calls.json"), "utf-8");
-const calls = Schema.decodeUnknownSync(Schema.fromJsonString(Calls))(callsFile);
 
 test("the drill's inputs are the pinned ones", () => {
   // The call list as written here, and as first written (one-space JSON).
@@ -67,43 +57,8 @@ test("the drill's inputs are the pinned ones", () => {
   assert.equal(calls.length, 200);
 });
 
-const health = calls.filter((call) => call.fn === watchStatus.id);
-
-/**
- * What answers watch::status behind the gateway: the stand-in over the synthetic pool. Swap this
- * line for the Watch worker's own handler once it lands.
- */
-const watchStatusSource = (pool: Pool, clock: { now: number }, gate: Gate) =>
-  implement(watchStatus, () =>
-    Effect.sync(() => statusAt(pool, clock.now, gate))
-  );
-
-/** Every watch::status call of the list, through gateway::team::health, by clock. */
-const answers = async (pool: Pool, gate: Gate = "every-quarter") => {
-  const clock = { now: 0 };
-  const world = await worldOf(watchStatusSource(pool, clock, gate), configured);
-  // One call after the other (Effect.all runs them in order): each sets the stand-in's clock.
-  return await Effect.runPromise(
-    Effect.all(
-      health.map((call) =>
-        Effect.gen(function* answerAt() {
-          const now = CLOCKS.get(call.clock);
-          assert.ok(now !== undefined, `no time for clock ${call.clock}`);
-          clock.now = now;
-          const sent = JSON.stringify(yield* world.healthSent());
-          const view: StatusView = yield* world.health();
-          return { clock: call.clock, now, sent, view };
-        })
-      )
-    )
-  );
-};
-
-/** The published readings of `seen`, as sums of the ground truth's draws. */
-const publishedFigures = (
-  pool: Pool,
-  seen: Awaited<ReturnType<typeof answers>>
-) =>
+/** The exact readings `seen` publishes, as sums of the ground truth's draws. */
+const publishedFigures = (pool: Pool, seen: Seen): Figure[] =>
   seen.flatMap(({ now, view }) =>
     view.providers.flatMap((provider) =>
       provider.exactAt === null
@@ -112,7 +67,18 @@ const publishedFigures = (
     )
   );
 
-const recovered = (pool: Pool, figures: ReturnType<typeof publishedFigures>) =>
+/** The readings `gate` would publish at the clocks of `seen`, were exact readings published. */
+const gatedFigures = (pool: Pool, seen: Seen, gate: Gate): Figure[] =>
+  seen.flatMap(({ now, view }) =>
+    view.providers.flatMap((provider) => {
+      const at = readingAt(pool, provider.provider, now, gate);
+      return at === null
+        ? []
+        : [readingFigure(pool, provider.provider, now, at)];
+    })
+  );
+
+const recovered = (pool: Pool, figures: readonly Figure[]) =>
   audit({ figures, members: owners(pool) }).map((found) =>
     found.members.join("+")
   );
@@ -131,74 +97,63 @@ test("every watch::status call of the list is answered, at every clock it names"
   }
 });
 
-test("exact figures are withheld together: exactAt is null exactly when deficit and exhaustion are", async () => {
-  const pools = [basePool(), scaled(basePool(), "m9", "claude", 2)];
+test("no exact capacity figure reaches the page at any call or clock, whatever the pool did", async () => {
+  const base = basePool();
+  const pools = [
+    base,
+    scaled(base, "m9", "claude", 50),
+    idle(base, "m1", "codex"),
+    withDraw(base, "m1", "claude", ALONE, 0),
+  ];
   const runs = await Promise.all(
-    pools.flatMap((pool) =>
-      (["every-quarter", "distinct"] as const).map(
-        async (gate) => await answers(pool, gate)
-      )
-    )
+    pools.map(async (pool) => await answers(pool))
   );
   for (const { clock, view } of runs.flat()) {
     for (const provider of view.providers) {
-      const nulls = [
-        provider.exactAt,
-        provider.deficit,
-        provider.exhaustionAt,
-      ].map((figure) => figure === null);
-      assert.ok(
-        nulls.every((isNull) => isNull === nulls[0]),
-        `${clock} ${provider.provider}: ${JSON.stringify(provider)}`
+      assert.deepEqual(
+        [
+          provider.deficit,
+          provider.exhaustionAt,
+          provider.exactAt,
+          provider.unit,
+        ],
+        [null, null, null, null],
+        `${clock} ${provider.provider}`
       );
     }
   }
 });
 
-test("a slice under three: one member's change moves no answer, while a change in a busy slice moves one", async () => {
-  const base = await answers(basePool());
-  // m1 and m2 are codex's only users.
-  const neighbour = await answers(scaled(basePool(), "m1", "codex", 2));
-  assert.deepEqual(
-    neighbour.map((entry) => entry.sent),
-    base.map((entry) => entry.sent)
-  );
-  // m9 is one of eight on claude: the drill does reach the figures.
-  const control = await answers(scaled(basePool(), "m9", "claude", 2));
-  assert.ok(
-    control.some((entry, index) => entry.sent !== base[index]?.sent),
-    "a change in a busy slice moved nothing: the drill reaches no figure"
-  );
-});
-
-test("case 25r: the published readings alone leave nothing under three", async () => {
+test("cases 25r and 28: with no exact reading published, there is nothing to combine, even beside every certified quarter's total", async () => {
   const pool = basePool();
   const seen = await answers(pool);
-  const figures = publishedFigures(pool, seen);
-  assert.ok(figures.length > 0, "no reading was published");
-  // After the quarter with one member alone, the next day's readings stay null until the reset.
-  const nextDay = seen.find((entry) => entry.clock === "t+1d");
+  const published = publishedFigures(pool, seen);
+  assert.deepEqual(published, []);
   assert.deepEqual(
-    nextDay?.view.providers.map((provider) => provider.exactAt),
-    [null, null]
+    recovered(pool, [...published, ...certifiedQuarterFigures(pool)]),
+    []
   );
-  assert.deepEqual(recovered(pool, figures), []);
 });
 
-test("case 28: readings beside every certified quarter's total still leave nothing under three", async () => {
+test("controls on the audit: readings gated on three members since the last one would leak, gated on every quarter would not", async () => {
+  // Not about the answers: readings v1 never publishes, built from the ground truth, to show the
+  // audit bites on this pool. Gated only on three members since the previous reading, a reading
+  // brackets the quarter where m1 drew alone, and the certified quarter totals beside it isolate
+  // m1. Gated on every quarter since the reset being certified, nothing is recoverable.
   const pool = basePool();
-  const figures = [
-    ...publishedFigures(pool, await answers(pool)),
-    ...certifiedQuarterFigures(pool),
-  ];
-  assert.deepEqual(recovered(pool, figures), []);
-  // The audit does bite here: readings gated only on three members since the last one bracket
-  // the quarter with one member alone, and the certified totals beside them isolate that member.
-  const loose = [
-    ...publishedFigures(pool, await answers(pool, "distinct")),
-    ...certifiedQuarterFigures(pool),
-  ];
-  assert.deepEqual(recovered(pool, loose), ["m1"]);
+  const seen = await answers(pool);
+  const certified = certifiedQuarterFigures(pool);
+  assert.deepEqual(
+    recovered(pool, [...gatedFigures(pool, seen, "distinct"), ...certified]),
+    ["m1"]
+  );
+  assert.deepEqual(
+    recovered(pool, [
+      ...gatedFigures(pool, seen, "every-quarter"),
+      ...certified,
+    ]),
+    []
+  );
 });
 
 test("case 29: what the availability level alone tells about one active member, measured", () => {
@@ -225,6 +180,15 @@ test("case 29: what the availability level alone tells about one active member, 
   assert.equal(measured.bitsPerWindow.toFixed(1), "24.7");
 });
 
+// Case 36, the residual accepted under v1: live levels beside a true day total can pin the draw of
+// a window where one member worked alone. Two reset windows that each start full and each hit the
+// same threshold, with a day total equal to twice that threshold, admit exactly one split of the
+// total between them. No exact figure is involved, so the linear audit cannot see it; it is a
+// threshold disclosure, accepted as case 29 is.
+test.todo(
+  "pending case 36: levels beside a true day total, measured once the day total is passed on (accepted residual under v1)"
+);
+
 const pendingCalls = (fn: string) =>
   calls.filter((call) => call.fn === fn).length;
 
@@ -240,4 +204,7 @@ test.todo(
 );
 test.todo(
   `pending watch::forecast: cases 11r and 26, ${pendingCalls("watch::forecast")} calls`
+);
+test.todo(
+  "pending publication model: cases 31-35, and the closed, fixed and two-day counts of cases 30 and 37, which need the day-total and tool-week publishers"
 );
