@@ -65,6 +65,7 @@ import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
+import { RefusedRegistration, refusedUnder } from "./refused-registration.tsx";
 import { webSignInOf } from "./sign-in-tab.ts";
 import type { Opener, Panels } from "./sign-in-tab.ts";
 import {
@@ -160,12 +161,14 @@ const EMPTY_TAB: Readonly<Record<Tab, string>> = {
 
 /** The services, by sign-in, under the kit's Integrations tabs. */
 const Services = ({
+  refused,
   suites,
   steps,
   render,
   onStart,
   renderStep,
 }: {
+  refused: NonNullable<Snapshot["refused_registrations"]>;
   suites: readonly SuiteRow[];
   /** The services whose own worker signs them in, drawn beside the suites. */
   steps: readonly StepRow[];
@@ -214,7 +217,10 @@ const Services = ({
     }),
     [steps]
   );
-  const counts = useMemo(() => countsOf(suites, steps), [suites, steps]);
+  const counts = useMemo(
+    () => countsOf(suites, steps, refused.length),
+    [suites, steps, refused.length]
+  );
   return (
     <Card>
       <CardHeader>
@@ -237,7 +243,9 @@ const Services = ({
           <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
             {TABS.map((each) => {
               const count =
-                under[each.value].length + stepsIn[each.value].length;
+                under[each.value].length +
+                stepsIn[each.value].length +
+                refusedUnder(refused, each.value).length;
               return (
                 <TabsTrigger key={each.value} value={each.value}>
                   {each.label}
@@ -255,14 +263,21 @@ const Services = ({
           {TABS.map((each) => {
             const listed = under[each.value];
             const stepRows = stepsIn[each.value];
+            const refusals = refusedUnder(refused, each.value);
             return (
               <TabsContent className="mt-2" key={each.value} value={each.value}>
-                {listed.length + stepRows.length === 0 ? (
+                {listed.length + stepRows.length + refusals.length === 0 ? (
                   <p className="text-muted-foreground border-t py-8 text-center text-sm">
                     {EMPTY_TAB[each.value]}
                   </p>
                 ) : (
                   <ul className="flex flex-col divide-y border-t">
+                    {refusals.map((row) => (
+                      <RefusedRegistration
+                        key={`refused/${row.worker}/${row.service ?? ""}`}
+                        row={row}
+                      />
+                    ))}
                     {stepRows.map(renderStep)}
                     {listed.map(renderRow)}
                   </ul>
@@ -350,11 +365,9 @@ const Body = ({
       </Card>
     );
   }
-  if (
-    suites.length === 0 &&
-    steps.rows.length === 0 &&
-    (data.unserved?.length ?? 0) === 0
-  ) {
+  const refused = data.refused_registrations ?? [];
+  const hasRows = suites.length + steps.rows.length + refused.length > 0;
+  if (!hasRows && (data.unserved?.length ?? 0) === 0) {
     return (
       <Card>
         <BlockMessage
@@ -419,8 +432,9 @@ const Body = ({
           tone="warning"
         />
       )}
-      {(suites.length > 0 || steps.rows.length > 0) && (
+      {hasRows && (
         <Services
+          refused={refused}
           renderStep={(row) => (
             <StepRowView key={row.id} panels={panels} row={row} />
           )}

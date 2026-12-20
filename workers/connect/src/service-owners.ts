@@ -43,6 +43,7 @@ import {
 import { takeBackService } from "./deliver.ts";
 import { notOwner, serviceKept, serviceRejected } from "./failures.ts";
 import { collection } from "./records.ts";
+import { clearRefusals } from "./refused-registrations.ts";
 import { registering } from "./registering.ts";
 import { nameOf, say } from "./said.ts";
 import type { RegisteredName } from "./said.ts";
@@ -428,6 +429,7 @@ export const removeServiceLive = implement(removeService, ({ service }) =>
       )
     );
     yield* services.remove(service);
+    yield* clearRefusals(service);
     return { service };
   }).pipe(registering)
 );

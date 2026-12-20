@@ -11,7 +11,6 @@ import { CurrentInvocation } from "iii-effect";
 import { publicUrl, services, signInUrl } from "./accounts.ts";
 import type { StepsDescription } from "./contracts.ts";
 import { serviceRejected } from "./failures.ts";
-import { registering } from "./registering.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
 import { knowService, nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -75,7 +74,6 @@ export const registerSteps = (given: StepsDescription) =>
     if (caller === undefined || caller === "") {
       return yield* serviceRejected(say("steps.no-worker"));
     }
-    knowService(given);
     const pinned = (yield* PinnedOwners)[given.id];
     if (
       pinned === undefined ? !namedFor(caller, given.id) : pinned !== caller
@@ -84,25 +82,24 @@ export const registerSteps = (given: StepsDescription) =>
         say("steps.worker-named", { service: nameOf(given) })
       );
     }
-    return yield* Effect.gen(function* stored() {
-      if (Option.isSome(yield* services.get(given.id))) {
-        return yield* serviceRejected(
-          say("steps.kind-taken", { service: nameOf(given) })
-        );
-      }
-      yield* claim(given.id, nameOf(given));
-      yield* stepServices.set(given.id, {
-        accounts: given.auth.accounts ?? "several",
-        id: given.id,
-        kept: "on_machine",
-        name: given.name,
-        worker: caller,
-      });
-      return {
-        service: given.id,
-        sign_in_url: signInUrl(yield* publicUrl, given.id),
-      };
-    }).pipe(registering);
+    if (Option.isSome(yield* services.get(given.id))) {
+      return yield* serviceRejected(
+        say("steps.kind-taken", { service: nameOf(given) })
+      );
+    }
+    yield* claim(given.id, nameOf(given));
+    yield* stepServices.set(given.id, {
+      accounts: given.auth.accounts ?? "several",
+      id: given.id,
+      kept: "on_machine",
+      name: given.name,
+      worker: caller,
+    });
+    knowService(given);
+    return {
+      service: given.id,
+      sign_in_url: signInUrl(yield* publicUrl, given.id),
+    };
   });
 
 /** Why a service connect signs in cannot take this id: its worker's steps sign it in already. */

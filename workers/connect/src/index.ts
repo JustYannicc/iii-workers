@@ -88,6 +88,7 @@ import {
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
+import { refusalsLive } from "./refused-registrations.ts";
 import { reportAccountLive } from "./report.ts";
 import {
   callbackPageLive,
@@ -425,6 +426,7 @@ const services = amazonSignInsLive.pipe(
       operatorLayer(),
       stepSignInsLayer,
       declaredAttemptsLive,
+      refusalsLive,
       // CONNECT_DESCRIPTIONS_FILE, read once, now.
       Layer.succeed(Declared, loadDeclarations(process.env))
     )

@@ -14,7 +14,8 @@ const TABS: readonly Tab[] = ["all", "attention", "connected", "available"];
 /** How many rows each tab holds: a row counts where it stands for the person, never by its badge. */
 export const countsOf = (
   suites: readonly SuiteRow[],
-  steps: readonly StepRow[]
+  steps: readonly StepRow[],
+  refused = 0
 ): Counts => {
   const counts: Record<Tab, number> = {
     all: 0,
@@ -26,6 +27,8 @@ export const countsOf = (
     counts[tab] =
       suitesUnder(suites, tab).length + stepsUnder(steps, tab).length;
   }
+  counts.all += refused;
+  counts.attention += refused;
   return counts;
 };
 

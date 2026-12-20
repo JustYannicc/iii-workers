@@ -68,6 +68,7 @@ import { forgetInputs, moveInputs } from "./inputs.ts";
 import { ownerOnly, ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
 import { ownPlace } from "./place.ts";
+import { sweepRefusals } from "./refused-registrations.ts";
 import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
@@ -189,6 +190,7 @@ export const checkAccountLive = implement(checkAccount, (input) =>
 export const checkAccountsLive = implement(checkAccounts, (input) =>
   Effect.gen(function* checkAccountsHandler() {
     const log = yield* EvlogLogger;
+    yield* sweepRefusals;
     const result = yield* checkAll(input.force === true);
     // Stock workers read their credential themselves: keep each delivered one current.
     yield* deliverAll();

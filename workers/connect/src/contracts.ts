@@ -1247,6 +1247,13 @@ export const siteIconsChanged = defineFunction({
   private: true,
 });
 
+// Check the id in the handler so even a malformed id gets a refusal in connect's words.
+// Stored descriptions, declarations and the rest of the contract still require ServiceId.
+const ProposedId = Schema.String.annotate({
+  description:
+    "1 to 32 lowercase letters, digits and dashes, starting with a letter or digit.",
+});
+
 export const registerService = defineFunction({
   description:
     "Registers or updates a service: how people sign in to it and where its API lives, or, with auth.type worker_steps, that the registering worker signs its accounts in itself, step by step, and keeps their sessions. Service workers call it when they start. Not for agents.",
@@ -1254,7 +1261,10 @@ export const registerService = defineFunction({
   id: "connect::services::register",
   // Service workers call it as they start; agents are denied it.
   onBehalf: "nobody_else",
-  input: ServiceDescription,
+  input: Schema.Union([
+    Schema.Struct({ ...Service.fields, id: ProposedId }),
+    Schema.Struct({ ...StepsDescription.fields, id: ProposedId }),
+  ]),
   output: Schema.Struct({ service: ServiceId, sign_in_url: Schema.String }),
 });
 
@@ -1478,6 +1488,34 @@ export const listServices = defineFunction({
   id: "connect::services::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
+    refused_registrations: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          count: Schema.Int.annotate({
+            description:
+              "How many times this worker's registration was refused since the first refusal.",
+          }),
+          last_at: Schema.String.annotate({
+            description: "When connect last refused it, in ISO 8601 UTC.",
+          }),
+          said: Schema.String.annotate({
+            description: "Why connect refused it, in connect's own words.",
+          }),
+          service: Schema.optionalKey(
+            ServiceId.annotate({
+              description:
+                "The proposed service id, omitted for an invalid id.",
+            })
+          ),
+          worker: Schema.String.annotate({
+            description: "The registering worker's name on the engine.",
+          }),
+        })
+      ).annotate({
+        description:
+          "For the app only. The last refusal per worker and service in the past 24 hours, omitted when empty.",
+      })
+    ),
     services: Schema.Array(
       Schema.Struct({
         accounts: Schema.Array(AccountLabel).annotate({

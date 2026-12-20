@@ -355,16 +355,16 @@ const checked = (saying: Saying): Saying | undefined => {
   return fit ? saying : undefined;
 };
 
-const render = (saying: Saying): string =>
+const render = (saying: Saying, names = nameNow): string =>
   (TEMPLATES.get(saying.id) ?? "").replaceAll(ARG, (_whole, name: string) => {
     const value = saying.args[name];
     if (value === undefined) {
       return "";
     }
     if (Predicate.isString(value)) {
-      return NAME_ARG.test(name) ? nameNow(name, value) : value;
+      return NAME_ARG.test(name) ? names(name, value) : value;
     }
-    return Predicate.isNumber(value) ? `${value}` : render(value);
+    return Predicate.isNumber(value) ? `${value}` : render(value, names);
   });
 
 const GENERIC: Saying = { args: {}, id: "said.generic" };
@@ -415,6 +415,31 @@ export const sayingOf = (said: Said): Saying => said[RENDERED];
 /** A carried or stored phrase, said again from connect's table; one that does not fit, generically. */
 export const fromSaying = (saying: Saying | undefined): Said =>
   make(saying ?? GENERIC);
+
+// A refused description may have proposed names and suite ids. Keep neither, even in
+// a nested phrase. The placeholder is a valid argument but never looked up as a name.
+const withoutNames = ({ id, args }: Saying): Saying => ({
+  args: Object.fromEntries(
+    Object.entries(args).map(([name, value]) => {
+      if (NAME_ARG.test(name)) {
+        return [name, "service"];
+      }
+      return [
+        name,
+        Predicate.isString(value) || Predicate.isNumber(value)
+          ? value
+          : withoutNames(value),
+      ];
+    })
+  ),
+  id,
+});
+
+/** A refusal to store or show, always rendered from the table, without any registered name. */
+export const anonymousReason = (saying: Saying) => {
+  const phrase = withoutNames(checked(saying) ?? GENERIC);
+  return { phrase, said: render(phrase, () => UNREGISTERED) };
+};
 
 /** Whether a carried or stored phrase is one of connect's, with arguments that fit it. */
 export const fitsTable = (saying: Saying): boolean =>

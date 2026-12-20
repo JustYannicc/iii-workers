@@ -131,6 +131,10 @@ const PLAIN = new Map<string, string>([
     "key-bindings.nowhere",
     "There's no record that this key was given here for this site, so it isn't sent. Paste the key again.",
   ],
+  [
+    "services.bad-id",
+    "The service id must start with a lowercase letter or digit and use up to 32 lowercase letters, digits or dashes.",
+  ],
   // An OAuth app given on the page (keep-secret, clients::set).
   [
     "client-secrets.kept-for-else",
