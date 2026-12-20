@@ -57,6 +57,7 @@ import { nameOf, say, suiteNameOf } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
+import { canConnect, mayStart } from "./start-service.ts";
 import { traceWithoutUrl } from "./traced.ts";
 
 /** Where a sign-in by code is: waiting for the person, finished, or given up. */
@@ -294,7 +295,7 @@ export const pinSignInsLive: Layer.Layer<
       // worker put in the suite stays off: nobody chose to give it the token.
       const owner = yield* ownerOf(service.id);
       const members: PinService[] = [service];
-      for (const member of yield* membersOf(suite)) {
+      for (const member of (yield* membersOf(suite)).filter(canConnect)) {
         if (
           isPin(member) &&
           member.id !== service.id &&
@@ -516,6 +517,7 @@ export const pinSignInsLive: Layer.Layer<
         named = false,
         renew = false
       ) {
+        yield* mayStart(given);
         if (!isPin(given)) {
           return yield* refused(
             "not_set_up",

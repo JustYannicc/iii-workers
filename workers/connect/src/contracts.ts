@@ -103,7 +103,7 @@ export const Connecting = Schema.Struct({
   ),
   not_yet: Schema.optionalKey(
     ConnectingText(
-      "Why it cannot be connected yet, and what it waits for, in plain words. The page offers no form while it is set."
+      "Why it cannot be connected yet, and what it waits for, in plain words. While set, the page offers no form and direct starts refuse with the same reason."
     )
   ),
   part_of: Schema.optionalKey(

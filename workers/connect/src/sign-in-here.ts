@@ -34,6 +34,7 @@ import { say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import { SignIns } from "./sign-in.ts";
+import { notYet, findForStart } from "./start-service.ts";
 
 /** How long the tab shows connect's page once the sign-in finished, before it closes. */
 const DONE_PAGE_MS = 3000;
@@ -345,6 +346,10 @@ export const canSignInHereLive = implement(canSignInHereFn, (input) =>
   Effect.gen(function* canSignInHereHandler() {
     const log = yield* EvlogLogger;
     const service = yield* findService(input.service);
+    const waiting = notYet(service);
+    if (waiting !== undefined) {
+      return { ready: false, reason: waiting.text };
+    }
     log.set({ connect: { service: service.id } });
     const why = yield* whyNotHere(service, yield* hereBase);
     if (Option.isNone(why)) {
@@ -359,7 +364,7 @@ export const canSignInHereLive = implement(canSignInHereFn, (input) =>
 export const signInHereLive = implement(signInHereFn, (input) =>
   Effect.gen(function* signInHereHandler() {
     const log = yield* EvlogLogger;
-    const service = yield* findService(input.service);
+    const service = yield* findForStart(input.service);
     const suite = suiteOf(service);
     const account = yield* accountFor(suite, input.account);
     log.set({ connect: { account, service: service.id } });

@@ -9,7 +9,6 @@ import {
   announceConnected,
   createAccount,
   findAccount,
-  findService,
   membersOf,
   modifyAccount,
   namedBy,
@@ -59,6 +58,7 @@ import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { keptKeyName } from "./secret-names.ts";
 import { atSite, siteOf } from "./sites.ts";
+import { canConnect, findForStart } from "./start-service.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
 const refused = (reason: Said): SignInFailed => signInFailed("key", reason);
@@ -294,7 +294,11 @@ const turnedOnTogether = Effect.fnUntraced(function* turnedOnTogether(
 ) {
   const together: Service[] = [];
   for (const member of yield* membersOf(suiteOf(service))) {
-    if (member.id !== service.id && (yield* takenTogether(member, service))) {
+    if (
+      member.id !== service.id &&
+      canConnect(member) &&
+      (yield* takenTogether(member, service))
+    ) {
       together.push(member);
     }
   }
@@ -466,7 +470,7 @@ export const link = (
 ) =>
   Effect.gen(function* linkKeyHandler() {
     const log = yield* EvlogLogger;
-    const given = yield* findService(input.service);
+    const given = yield* findForStart(input.service);
     const suite = suiteOf(given);
     const name = suiteName(given);
     if (signsIn(given) || given.auth.type === "web_session") {
@@ -613,7 +617,8 @@ const declaredLinkRefused = Effect.fnUntraced(function* declaredLinkRefused(
 });
 
 export const linkKeyLive = implement(linkKey, (input) =>
-  declaredLinkRefused(input.service, input.secret).pipe(
+  findForStart(input.service).pipe(
+    Effect.andThen(() => declaredLinkRefused(input.service, input.secret)),
     Effect.andThen(() => link(input, { onPage: true })),
     Effect.tap(() => deliverAll().pipe(Effect.ignore))
   )
@@ -805,7 +810,7 @@ const givenOnce = Effect.fnUntraced(function* givenOnce(
 
 export const linkNewKeyLive = implement(linkNewKey, (input) =>
   Effect.gen(function* linkNewKeyHandler() {
-    const service = yield* findService(input.service);
+    const service = yield* findForStart(input.service);
     const declared = yield* acceptedFor(service.id);
     // The person's yes, as a consent connect gave for one copy's name: used once, for it alone.
     const consent = input.replace;

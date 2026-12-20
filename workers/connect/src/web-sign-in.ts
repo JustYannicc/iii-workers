@@ -26,6 +26,7 @@ import type { Service } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { mayStart, notYet, findForStart } from "./start-service.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import { readOnHint } from "./web-reconcile.ts";
 import {
@@ -66,6 +67,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     named: boolean,
     again: boolean
   ) {
+    yield* mayStart(service);
     const suite = suiteNameOf(service);
     if (!(yield* servedByKeeper(webSignIn.id))) {
       return yield* signInFailed(
@@ -216,6 +218,10 @@ export const webCanSignInLive = implement(webCanSignInFn, (input) =>
   Effect.gen(function* webCanSignInHandler() {
     const log = yield* EvlogLogger;
     const service = yield* findService(input.service);
+    const waiting = notYet(service);
+    if (waiting !== undefined) {
+      return { ready: false, reason: waiting.text };
+    }
     const site = yield* siteOf(service);
     log.set({ connect: { service: service.id, site } });
     if (!(yield* servedByKeeper(webCanSignIn.id))) {
@@ -248,7 +254,7 @@ export const webCanSignInLive = implement(webCanSignInFn, (input) =>
 export const webSignInLive = implement(webSignInFn, (input) =>
   Effect.gen(function* webSignInHandler() {
     const log = yield* EvlogLogger;
-    const service = yield* findService(input.service);
+    const service = yield* findForStart(input.service);
     const site = yield* siteOf(service);
     const account = yield* accountFor(suiteOf(service), input.account);
     log.set({ connect: { account, service: service.id, site } });

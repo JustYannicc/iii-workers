@@ -10,6 +10,7 @@ export const connectingPhrases = {
   "connecting.how-words": "{{at}}.how is words; an address goes in url",
   "connecting.url-https":
     "{{at}}.url is an https page with no user or password in it",
+  "connecting.not-yet": "{{waiting}}",
   "connecting.not-yet-words":
     "connecting.not_yet is words, with no address in them",
   "connecting.part-of":

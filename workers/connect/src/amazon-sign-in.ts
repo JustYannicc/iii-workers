@@ -39,6 +39,7 @@ import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
+import { mayStart } from "./start-service.ts";
 
 /** Where an Amazon sign-in is: waiting for the person, finished, or given up. */
 export type AmazonState =
@@ -368,6 +369,7 @@ export const amazonSignInsLive: Layer.Layer<
         named = false,
         renew = false
       ) {
+        yield* mayStart(given);
         if (!isAmazon(given)) {
           return yield* refused(
             "not_set_up",

@@ -1,7 +1,7 @@
 // What connect says, and only what it says: a failure, a stored reason and a wide event's account
 // of what went wrong carry a `Said`, which is only ever rendered from one of connect's phrases (a
 // closed table, by id) and typed arguments: a service or suite by its id (`RegisteredName`, said by
-// the name registered under it when rendered),
+// the name or the reason to wait registered under it when rendered),
 // a whole number, an OAuth code connect knows, or another phrase. There is no way from a string to
 // a `Said`: a service's message, an identity, a label or anything a caller typed cannot reach a
 // failure, since no argument can hold it. A `Said` carried as data (a failure's `said`, a stored
@@ -212,7 +212,12 @@ type ArgNames<T extends string> =
     ? Name | ArgNames<Rest>
     : never;
 
-type NameArg = "service" | "suite" | `service${number}` | `suite${number}`;
+type NameArg =
+  | "waiting"
+  | "service"
+  | "suite"
+  | `service${number}`
+  | `suite${number}`;
 type IntArg = "status" | "count" | "attempt" | `count${number}`;
 
 /** What an argument of a given name holds: its name says which kind. */
@@ -239,7 +244,7 @@ export interface Said {
   readonly toString: () => string;
 }
 
-const NAME_ARG = /^(?:service|suite)\d*$/u;
+const NAME_ARG = /^(?:(?:service|suite)\d*|waiting)$/u;
 const SUITE_ARG = /^suite\d*$/u;
 
 /** A service's or a suite's id, as registration takes it. */
@@ -250,6 +255,7 @@ const UNREGISTERED = "a service";
 
 /** A description, as far as what it is called. */
 interface Described {
+  readonly connecting?: { readonly not_yet?: string } | undefined;
   readonly id: string;
   readonly name: string;
   readonly suite?: { readonly id: string; readonly name: string } | undefined;
@@ -260,7 +266,10 @@ interface Described {
  * tells this module each description it reads, writes or removes, and the whole list whenever it
  * reads it. Empty in any other process, where a name is said as `a service`.
  */
-const SERVICE_NAMES = new Map<string, string>();
+const SERVICE_NAMES = new Map<
+  string,
+  { name: string; notYet: string | undefined }
+>();
 const SUITE_NAMES = new Map<string, { name: string; services: Set<string> }>();
 
 /** A registered name as said: the name when it fits what registration takes, else the id. */
@@ -269,7 +278,10 @@ const shown = (name: string, id: string) =>
 
 /** A description connect's registry holds: its name, and its suite's, are said from now on. */
 export const knowService = (service: Described) => {
-  SERVICE_NAMES.set(service.id, shown(service.name, service.id));
+  SERVICE_NAMES.set(service.id, {
+    name: shown(service.name, service.id),
+    notYet: service.connecting?.not_yet,
+  });
   const suiteId = service.suite?.id ?? service.id;
   const suite = SUITE_NAMES.get(suiteId) ?? {
     name: "",
@@ -303,7 +315,12 @@ export const knowServices = (all: readonly Described[]) => {
 /** What an id given as a name argument is said as now. */
 const nameNow = (argName: string, id: string) => {
   const suite = SUITE_NAMES.get(id)?.name;
-  const service = SERVICE_NAMES.get(id);
+  // Only the registered description can supply the sentence. The phrase carries its id alone.
+  const registered = SERVICE_NAMES.get(id);
+  if (argName === "waiting") {
+    return registered?.notYet ?? "The service cannot be connected yet.";
+  }
+  const service = registered?.name;
   const found = SUITE_ARG.test(argName)
     ? (suite ?? service)
     : (service ?? suite);

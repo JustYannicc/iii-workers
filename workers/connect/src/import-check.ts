@@ -11,6 +11,7 @@ import { exported, importNeedsSignIn } from "./importer.ts";
 import { appServes, operatorClients } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
 import { atSite, siteOf } from "./sites.ts";
+import { notYet } from "./start-service.ts";
 
 type Check = (typeof checkImport.output.Type)["checks"][number];
 
@@ -37,6 +38,14 @@ export const checkImportLive = implement(checkImport, (input) =>
       rotating: isOAuth(given) && given.auth.rotating_refresh_tokens === true,
       service: suite,
     };
+    const waiting = notYet(given);
+    if (waiting !== undefined) {
+      return {
+        ...plan,
+        checks: [failed("service", waiting.text)],
+        ready: false,
+      };
+    }
     if (!isOAuth(given)) {
       return {
         ...plan,

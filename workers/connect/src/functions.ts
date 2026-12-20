@@ -76,6 +76,7 @@ import type { Said } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
+import { findForStart } from "./start-service.ts";
 import { WORKER } from "./token-store.ts";
 import { webSites } from "./web-accounts.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
@@ -129,7 +130,7 @@ export const listAccountsLive = implement(listAccounts, (input) =>
 export const signInLive = implement(signIn, (input) =>
   Effect.gen(function* signInHandler() {
     const log = yield* EvlogLogger;
-    const service = yield* findService(input.service);
+    const service = yield* findForStart(input.service);
     const account = yield* accountFor(suiteOf(service), input.account);
     log.set({ connect: { account, service: service.id } });
     // A sign-in that ends in writing a declared copy begins only here, for connect's own page:
