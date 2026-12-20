@@ -17,14 +17,9 @@ export type { Account } from "../../src/contracts.ts";
 export type ServiceEntry =
   (typeof listServices.output.Type)["services"][number];
 
-export type Unserved = Pick<ServiceEntry, "id" | "name">;
-
-/** Only offered services can contribute accounts, forms or alternative sign-ins to a suite. */
-export const splitServices = (listed: readonly ServiceEntry[]) => {
-  const services = listed.filter((row) => !row.unserved);
-  const unserved = listed.filter((row) => row.unserved);
-  return unserved.length === 0 ? { services } : { services, unserved };
-};
+export type Unserved = NonNullable<
+  (typeof listServices.output.Type)["unserved"]
+>[number];
 
 /** What connect::accounts::sign-in takes. */
 export type SignInInput = typeof signIn.input.Type;
@@ -199,7 +194,7 @@ export interface SuiteRow {
   readonly alternative?: true;
   readonly id: string;
   readonly name: string;
-  readonly takes: NonNullable<ServiceEntry["takes"]>;
+  readonly takes: ServiceEntry["takes"];
   readonly services: readonly { readonly id: string; readonly name: string }[];
   readonly accounts: readonly AccountRow[];
   /**
@@ -514,7 +509,7 @@ export const signInsOf = (
       // service another worker put in the suite is listed, never the one the row is drawn from.
       const own = ownServices(sorted, id);
       const [first] = own;
-      if (first?.takes === undefined) {
+      if (first === undefined) {
         return undefined;
       }
       const row: Mutable<SuiteRow> = {

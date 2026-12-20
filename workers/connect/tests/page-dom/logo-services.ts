@@ -3,7 +3,7 @@
 // including the Google, Atlassian and Zoho suite descriptions. Accounts are invented.
 import type { Account, ServiceEntry } from "../../ui/src/suites.ts";
 
-type Takes = NonNullable<ServiceEntry["takes"]>;
+type Takes = ServiceEntry["takes"];
 
 const service = (id: string, name: string, takes: Takes): ServiceEntry => ({
   accounts: [],

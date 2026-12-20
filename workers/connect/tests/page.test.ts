@@ -160,13 +160,14 @@ test("removing a stored description refreshes the list and leaves a live suite a
     name: "Google Drive",
     suite: "google",
     suite_name: "Google",
-    unserved: true,
   };
   const live = sample.services.filter((row) => row.id !== stopped.id);
   let removed = false;
   const console = fakeConsole((id, input) => {
     if (id === "connect::services::list") {
-      return { services: removed ? live : [...live, stopped] };
+      return removed
+        ? { services: live }
+        : { services: live, unserved: [stopped] };
     }
     if (id === "connect::services::remove") {
       assert.deepEqual(input, { service: stopped.id });

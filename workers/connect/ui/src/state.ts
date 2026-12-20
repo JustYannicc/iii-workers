@@ -83,12 +83,7 @@ import type {
   WebSignInInput,
   WebSignIns,
 } from "./sign-in-tab.ts";
-import {
-  signInServiceOf,
-  signInsOf,
-  splitServices,
-  webServiceOf,
-} from "./suites.ts";
+import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState } from "./waiting.ts";
@@ -139,16 +134,11 @@ export const snapshot = consoleRuntime.atom((get) => {
       { concurrency: 3 }
     )
   ).pipe(
-    Effect.map(({ accounts, clients, services }): Snapshot => {
-      const shown: Snapshot = {
-        accounts: accounts.accounts,
-        clients: clients.clients,
-        ...splitServices(services.services),
-      };
-      return services.warning === undefined
-        ? shown
-        : { ...shown, warning: services.warning };
-    })
+    Effect.map(({ accounts, clients, services }): Snapshot => ({
+      accounts: accounts.accounts,
+      clients: clients.clients,
+      ...services,
+    }))
   );
 });
 
