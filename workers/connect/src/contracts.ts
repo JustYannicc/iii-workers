@@ -2349,10 +2349,28 @@ export const labelAccount = defineFunction({
 const ClientState = Schema.Struct({
   client_id: Schema.optionalKey(Schema.String),
   name: Schema.String,
+  next_redirect_uri: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The planned callback from next_public_url, only when explicitly configured. Sign-ins still use redirect_uri.",
+    })
+  ),
+  redirect_changed: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Present only when the recorded callback is known and differs from the active one.",
+    })
+  ),
   redirect_uri: Schema.String.annotate({
     description:
-      "The address to register at the service as the app's redirect or callback address.",
+      "The active callback Connect sends now. Add it to the app's allowed redirect URIs.",
   }),
+  registered_redirect_uri: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The callback active when this app was given to Connect, if recorded. Only the provider knows which addresses it allows.",
+    })
+  ),
   services: Schema.Array(ServiceId),
   state: Schema.Literals(["set", "registers_itself", "needed"]).annotate({
     description:

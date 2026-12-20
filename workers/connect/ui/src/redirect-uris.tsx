@@ -1,0 +1,99 @@
+import type { AppControls } from "./app-needed.tsx";
+import { GetIt } from "./get-it.tsx";
+import { QUIET } from "./look.ts";
+import type { AppRedirects, SuiteRow } from "./suites.ts";
+
+type CopyControl = AppControls["Copy"];
+
+const Address = ({
+  label,
+  uri,
+  Copy,
+}: {
+  label: "Now" | "After the move";
+  uri: string;
+  Copy: CopyControl;
+}) => (
+  <div className="flex min-w-0 flex-col gap-1">
+    <dt className="text-sm font-medium">{label}</dt>
+    <dd className="bg-muted flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5">
+      <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere] select-all">
+        {uri}
+      </code>
+      {Copy !== undefined && (
+        <Copy
+          label={
+            label === "Now"
+              ? "Copy the redirect address"
+              : "Copy the planned redirect address"
+          }
+          value={uri}
+        />
+      )}
+    </dd>
+  </div>
+);
+
+export const RedirectUris = ({
+  app,
+  Copy,
+}: {
+  app: AppRedirects;
+  Copy: CopyControl;
+}) => (
+  <div className="flex min-w-0 flex-col gap-2">
+    <p className="text-sm font-medium">Redirect URI to add</p>
+    {app.changed === true && (
+      <p className="text-sm">
+        The redirect URI has changed. Add the address shown under Now to your
+        app&apos;s redirect URIs. You can keep the old one until the move is
+        done.
+      </p>
+    )}
+    {app.next !== undefined && (
+      <p className="text-sm">
+        Before the move, add both Now and After the move to your app&apos;s
+        redirect URIs.
+      </p>
+    )}
+    <dl className="flex min-w-0 flex-col gap-2">
+      <Address label="Now" uri={app.redirect} Copy={Copy} />
+      {app.next !== undefined && (
+        <Address label="After the move" uri={app.next} Copy={Copy} />
+      )}
+      {app.recorded !== undefined && (
+        <div className="text-muted-foreground flex min-w-0 flex-col gap-1 text-sm">
+          <dt>Recorded when set up</dt>
+          <dd>
+            <code className="block font-mono text-xs [overflow-wrap:anywhere] select-all">
+              {app.recorded}
+            </code>
+            Recorded when this app was given to Connect. Check the app to see
+            which addresses it allows.
+          </dd>
+        </div>
+      )}
+    </dl>
+    {app.from?.how === undefined && (
+      <p className={QUIET}>
+        Add it to your app&apos;s allowed redirect or callback URLs.
+      </p>
+    )}
+    <GetIt from={app.from} what="the app" />
+  </div>
+);
+
+export const RedirectRow = ({
+  suite,
+  Copy,
+}: {
+  suite: SuiteRow;
+  Copy: CopyControl;
+}) => {
+  const app = suite.needsApp ?? suite.givenApp;
+  return app === undefined ? null : (
+    <div className="min-w-0 pb-4 @md:pl-13">
+      <RedirectUris app={app} Copy={Copy} />
+    </div>
+  );
+};

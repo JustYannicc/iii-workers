@@ -168,6 +168,7 @@ test("a client secret pasted on the page is kept and the app set in one step, bo
   const { answer, elsewhere, reference } = exit.value;
   assert.equal(answer.state, "set");
   assert.equal(answer.client_id, "forge-app");
+  assert.equal(answer.registered_redirect_uri, answer.redirect_uri);
   assert.ok(!JSON.stringify(answer).includes(PASTED));
   assert.match(reference, /^secret:\/\/FORGE_CLIENT_SECRET_[0-9A-F]{32}$/u);
   assert.equal(made.secrets.get(reference.slice("secret://".length)), PASTED);
@@ -410,6 +411,7 @@ test("an app whose state cannot be read back once it is written stays set, its s
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value.state, "set");
+  assert.equal(exit.value.registered_redirect_uri, exit.value.redirect_uri);
   assert.deepEqual(
     { ...appSecret(made), reference: undefined },
     { bound: true, held: true, reference: undefined }

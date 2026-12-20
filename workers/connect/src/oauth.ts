@@ -109,6 +109,7 @@ const clients = collection("connect.clients", RegisteredClient);
 export const OperatorClient = Schema.Struct({
   client_id: Schema.String,
   client_secret: Schema.optionalKey(Schema.String),
+  registered_redirect_uri: Schema.optionalKey(Schema.String),
   /**
    * Where the app signs people in: the issuer and token endpoint it was set for. Its id and
    * secret go there and nowhere else: a service registered again to sign in somewhere else, or an
@@ -436,7 +437,10 @@ const classify = (error: unknown): OAuthRejected | OAuthUnavailable => {
     const code = codeOf(error.error);
     const reason = codeSaid(code);
     // A code codeOf kept: one connect knows, or `unknown`.
-    return FINAL.has(code)
+    // A callback mismatch ends this attempt. It says nothing about a refresh grant.
+    return FINAL.has(code) ||
+      (error instanceof oauth.AuthorizationResponseError &&
+        code === "redirect_uri_mismatch")
       ? oauthRejected(code, reason)
       : oauthUnavailable(say("oauth.coded", { code, reason }));
   }

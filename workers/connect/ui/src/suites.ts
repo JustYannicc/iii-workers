@@ -2,6 +2,7 @@
 // share (a suite), each with its accounts, their state, the one action each offers, and what the
 // suite still needs before anyone can connect it (an OAuth app the instance has not been given). Stored
 // descriptions without a running worker stay separate, even in a suite that still has a sign-in.
+import { GOOGLE_REDIRECT } from "../../src/callback-words.ts";
 import { notYetOf } from "../../src/connection-status.ts";
 import type {
   Account,
@@ -188,6 +189,14 @@ export interface DeclaredRow {
   readonly keptUnknown?: true;
 }
 
+export interface AppRedirects {
+  readonly redirect: string;
+  readonly next?: string;
+  readonly recorded?: string;
+  readonly changed?: true;
+  readonly from?: GetItRow;
+}
+
 export interface SuiteRow {
   /** Separate sign-ins on this row, each keeping its own accounts and actions. */
   readonly otherWays?: readonly SuiteRow[];
@@ -219,12 +228,9 @@ export interface SuiteRow {
    * The OAuth app nobody can sign in without, while the instance has none: where the app sends
    * people back, to register at the service, and the site it belongs to when apps are per site.
    */
-  readonly needsApp?: {
-    readonly redirect: string;
-    readonly site?: string;
-    /** Where the app is registered. */
-    readonly from?: GetItRow;
-  };
+  readonly needsApp?: AppRedirects & { readonly site?: string };
+  /** The app already given, including a client saved before callbacks were recorded. */
+  readonly givenApp?: AppRedirects;
   /**
    * Why nobody can connect it yet and what it waits for: the row offers no form while it is set.
    */
@@ -369,21 +375,64 @@ const accountRow = (
   };
 };
 
-/** The OAuth app a suite needs: where it sends people back, its site, and where it is registered. */
-const needsAppOf = (
-  first: ServiceEntry,
-  redirect: string,
+/** Where to add the callbacks, for both a new app and one already given. */
+const appRedirects = (
+  client: ClientEntry,
   own: readonly ServiceEntry[]
-): NonNullable<SuiteRow["needsApp"]> => {
-  const needsApp: Mutable<NonNullable<SuiteRow["needsApp"]>> = { redirect };
-  if (first.site !== undefined) {
-    needsApp.site = first.site;
-  }
+): AppRedirects => {
   const from = agreedAppFrom(own);
-  if (from !== undefined) {
-    needsApp.from = from;
+  const app: Mutable<AppRedirects> = { redirect: client.redirect_uri };
+  if (client.next_redirect_uri !== undefined) {
+    app.next = client.next_redirect_uri;
   }
-  return needsApp;
+  if (client.registered_redirect_uri !== undefined) {
+    app.recorded = client.registered_redirect_uri;
+    if (client.redirect_changed === true) {
+      app.changed = true;
+    }
+  }
+  if (
+    client.suite === "google" &&
+    from?.how?.includes("Authorized redirect URIs") !== true
+  ) {
+    app.from = {
+      ...from,
+      how:
+        from?.how === undefined
+          ? GOOGLE_REDIRECT
+          : `${GOOGLE_REDIRECT} ${from.how}`,
+    };
+  } else if (from !== undefined) {
+    app.from = from;
+  }
+  return app;
+};
+
+/** Setup is offered only for a missing app. An existing one can still need a new callback. */
+const appOf = (
+  client: ClientEntry | undefined,
+  first: ServiceEntry,
+  own: readonly ServiceEntry[]
+): Pick<SuiteRow, "needsApp" | "givenApp" | "importHere"> => {
+  if (
+    client === undefined ||
+    client.state === "registers_itself" ||
+    first.takes !== "sign_in"
+  ) {
+    return {};
+  }
+  const app = appRedirects(client, own);
+  const site = first.site === undefined ? {} : { site: first.site };
+  if (client.state === "needed") {
+    return { needsApp: { ...app, ...site } };
+  }
+  if (client.client_id === undefined) {
+    return { givenApp: app };
+  }
+  return {
+    givenApp: app,
+    importHere: { clientId: client.client_id, ...site },
+  };
 };
 
 /**
@@ -490,18 +539,7 @@ export const signInsOf = (
   cannotStart: ReadonlyMap<string, string> = new Map()
 ): readonly SuiteRow[] => {
   const bySuite = Map.groupBy(services, (service) => service.suite);
-  const needed = new Map(
-    clients.flatMap((client) =>
-      client.state === "needed" ? [[client.suite, client.redirect_uri]] : []
-    )
-  );
-  const given = new Map(
-    clients.flatMap((client) =>
-      client.state === "set" && client.client_id !== undefined
-        ? [[client.suite, client.client_id]]
-        : []
-    )
-  );
+  const apps = new Map(clients.map((client) => [client.suite, client]));
   return [...bySuite.entries()]
     .map(([id, members]): SuiteRow | undefined => {
       const sorted = members.toSorted((a, b) => a.name.localeCompare(b.name));
@@ -521,6 +559,7 @@ export const signInsOf = (
               a.account.localeCompare(b.account)
           )
           .map((account) => accountRow(account, sorted)),
+        ...appOf(apps.get(id), first, own),
         canName: first.takes !== "key",
         connect: actionFor(first),
         id,
@@ -534,17 +573,6 @@ export const signInsOf = (
       const notYet = notYetOf(sorted);
       if (notYet !== undefined) {
         row.notYet = notYet;
-      }
-      const redirect = needed.get(id);
-      if (redirect !== undefined) {
-        row.needsApp = needsAppOf(first, redirect, own);
-      }
-      const clientId = given.get(id);
-      if (clientId !== undefined && first.takes === "sign_in") {
-        row.importHere =
-          first.site === undefined
-            ? { clientId }
-            : { clientId, site: first.site };
       }
       if (first.takes === "key") {
         row.keyHere = keyHereOf(first);

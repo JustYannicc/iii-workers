@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+
+import { Effect, Exit } from "effect";
+import { test } from "vitest";
+
+import { PublicUrl, services } from "../src/accounts.ts";
+import { operatorClients } from "../src/oauth.ts";
+import { listClientsLive, setClientLive } from "../src/services.ts";
+import { SignIns } from "../src/sign-in.ts";
+import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+const { service } = provider;
+const MOVED = "https://new.example.com:8443";
+const HERE = `${PUBLIC_URL}/connect/callback`;
+const THERE = `${MOVED}/connect/callback`;
+
+const moved = Effect.provideService(PublicUrl, {
+  get: Effect.succeed(MOVED),
+  tailnet: Effect.succeed(""),
+});
+
+test("an app records only the active callback, and a move leaves the record alone", async () => {
+  const { close, run } = open(
+    makeWorld({ next_public_url: " https://later.example.com/ " })
+  );
+  const exit = await run(
+    Effect.gen(function* move() {
+      yield* services.set(service.id, service);
+      const set = yield* setClientLive.handler({
+        client_id: "given",
+        service: service.id,
+      });
+      const after = yield* listClientsLive.handler({}).pipe(moved);
+      yield* operatorClients.set(service.id, { client_id: "older" });
+      const legacy = yield* listClientsLive.handler({}).pipe(moved);
+      return { after, legacy, set };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, legacy, set } = exit.value;
+  assert.equal(set.redirect_uri, HERE);
+  assert.equal(set.registered_redirect_uri, HERE);
+  assert.ok(!("redirect_changed" in set));
+  assert.deepEqual(after.clients, [
+    {
+      ...set,
+      redirect_uri: THERE,
+      redirect_changed: true,
+      next_redirect_uri: "https://later.example.com/connect/callback",
+    },
+  ]);
+  const [older] = legacy.clients;
+  assert.ok(older);
+  assert.equal(older.redirect_uri, THERE);
+  assert.equal(older.state, "set");
+  assert.ok(!("registered_redirect_uri" in older));
+  assert.ok(!("redirect_changed" in older));
+});
+
+const withUser = new URL(MOVED);
+withUser.username = "name";
+
+test.each([
+  "",
+  "http://new.example.com",
+  `${MOVED}/path`,
+  `${MOVED}?`,
+  `${MOVED}#`,
+  withUser.href,
+])(
+  "a missing or invalid planned address gives no next callback (%s)",
+  async (next) => {
+    const { close, run } = open(
+      makeWorld({
+        next_public_url: next,
+        tailnet_url: "https://hub.example.com",
+      })
+    );
+    const exit = await run(
+      Effect.gen(function* list() {
+        yield* services.set(service.id, service);
+        return yield* listClientsLive.handler({});
+      })
+    );
+    await close();
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const [client] = exit.value.clients;
+    assert.ok(client);
+    assert.equal(client.redirect_uri, HERE);
+    assert.ok(!("next_redirect_uri" in client));
+  }
+);
+
+test("dynamic registration follows the actual move once and ignores a planned address", async () => {
+  const { close, run } = open(makeWorld({ next_public_url: MOVED }));
+  const start = provider.registeredRedirects.length;
+  const exit = await run(
+    Effect.gen(function* move() {
+      const signIns = yield* SignIns;
+      const begin = signIns.begin(service, "main");
+      return [yield* begin, yield* begin.pipe(moved), yield* begin.pipe(moved)];
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(provider.registeredRedirects.slice(start), [
+    [HERE],
+    [THERE],
+  ]);
+  const urls = exit.value.map((url) => new URL(url).searchParams);
+  assert.deepEqual(
+    urls.map((params) => params.get("redirect_uri")),
+    [HERE, THERE, THERE]
+  );
+  const [first, second, third] = urls.map((params) => params.get("client_id"));
+  assert.notEqual(first, second);
+  assert.equal(second, third);
+});

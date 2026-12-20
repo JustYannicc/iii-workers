@@ -30,6 +30,14 @@ const Fields = Schema.Struct({
     }),
     10
   ),
+  next_public_url: withDefault(
+    Schema.String.annotate({
+      description:
+        "The address Connect will be reached at after a planned move, left empty when no move is planned.",
+      title: "Next public address",
+    }),
+    ""
+  ),
   public_url: withDefault(
     Schema.String.annotate({
       description:

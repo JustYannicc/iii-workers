@@ -8,8 +8,8 @@
 import { useId, useState } from "react";
 import type { ChangeEvent, ComponentType, ReactNode, SubmitEvent } from "react";
 
-import { GetIt } from "./get-it.tsx";
 import { useOneSend } from "./one-send.ts";
+import { RedirectUris } from "./redirect-uris.tsx";
 import {
   IDLE_BLANK_MS,
   SECRET_INPUT_CLASS,
@@ -135,18 +135,9 @@ const AppForm = ({
     <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
         <p className="text-muted-foreground text-sm text-pretty">
-          Nobody can connect {name} until it has an app here. Make one at {name}{" "}
-          with this redirect address, then give its client ID and secret here.
+          Set up an app at {name}, then enter its client ID and secret here.
         </p>
-        <GetIt from={needs.from} what="the app" />
-        <div className="bg-muted flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5">
-          <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere]">
-            {needs.redirect}
-          </code>
-          {Copy === undefined ? null : (
-            <Copy label="Copy the redirect address" value={needs.redirect} />
-          )}
-        </div>
+        <RedirectUris app={needs} Copy={Copy} />
         <div className="flex flex-col gap-2">
           <label className={LABEL} htmlFor={`${id}-client`}>
             Client ID

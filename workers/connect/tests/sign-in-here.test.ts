@@ -637,7 +637,9 @@ const endsWith = async (
   change: (back: Record<string, string>) => Record<string, string>
 ) => {
   const seen = browser();
-  const { close, run } = open(makeWorld(CONFIGURED));
+  const { close, run } = open(
+    makeWorld({ ...CONFIGURED, public_address: HUB })
+  );
   provider.person = { email: "ada@example.com", id: "u-1" };
   const exit = await run(
     Effect.gen(function* ends() {
@@ -663,6 +665,30 @@ const endsWith = async (
   assert.ok(Exit.isSuccess(exit), String(exit));
   return { ...exit.value, seen };
 };
+
+test("a redirect mismatch shows the active callback and none of the provider's words", async () => {
+  const { account, page, seen } = await endsWith(({ state }) => ({
+    error: "redirect_uri_mismatch",
+    error_description: PLANTED,
+    state: state ?? "",
+  }));
+  assert.equal(page.status_code, 400);
+  assert.equal(account, undefined);
+  assert.match(page.body, /Add this address/u);
+  assert.ok(page.body.includes(`${HUB}/connect/callback`));
+  assert.ok(!JSON.stringify([page, seen.ended]).includes(PLANTED));
+});
+
+test("only a validated error code can trigger the redirect instructions", async () => {
+  const { page } = await endsWith(({ state }) => ({
+    error: "invalid_request",
+    error_description: "redirect_uri_mismatch",
+    state: state ?? "",
+  }));
+  assert.equal(page.status_code, 400);
+  assert.ok(!page.body.includes(`${HUB}/connect/callback`));
+  assert.doesNotMatch(page.body, /redirect_uri_mismatch/u);
+});
 
 test("a sign-in here the person declines tells the page it ended, declined, and closes its tab", async () => {
   const { account, page, seen } = await endsWith(({ state }) => ({
