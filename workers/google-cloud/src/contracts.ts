@@ -21,11 +21,14 @@ const ProjectRef = Schema.Union([
   Schema.String.check(Schema.isPattern(/^[1-9][0-9]*$/u)),
 ]).annotate({
   description:
-    "The project ID or its numeric project number, without projects/.",
+    "The project ID or its numeric project number, without projects/. A domain-scoped ID such as example.com:proj is given as its number.",
 });
 const ServiceName = Schema.String.check(
   Schema.isPattern(/^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.googleapis\.com$/u)
-);
+).annotate({
+  description:
+    "A Google API's service name, such as drive.googleapis.com. Only googleapis.com services.",
+});
 const page = {
   account,
   limit: Schema.optionalKey(PageSize),
@@ -113,18 +116,13 @@ export const createProject = defineFunction({
   onBehalf: "nobody_else",
   id: "google-cloud::projects::create",
   description:
-    "Starts creating a project with a globally unique, permanent ID. Returns the operation to poll.",
+    "Starts creating the person's own project, in no organization or folder, with a globally unique, permanent ID. Returns the operation to poll. A project inside an organization or folder is one others there see: create it in the Google Cloud console.",
   error: Failure,
   input: Schema.Struct({
     account,
     project_id: ProjectId,
     display_name: Schema.optionalKey(
       Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9'" !-]{4,30}$/u))
-    ),
-    parent: Schema.optionalKey(
-      Schema.String.check(
-        Schema.isPattern(/^(?:folders|organizations)\/[1-9][0-9]*$/u)
-      )
     ),
   }),
   output: Operation,
@@ -159,6 +157,20 @@ export const listServices = defineFunction({
     services: Schema.Array(Service),
     next_page_token: next,
   }),
+});
+
+export const getService = defineFunction({
+  ...reads,
+  id: "google-cloud::services::get",
+  description:
+    "Reads whether one Google API is enabled on a project: state ENABLED or DISABLED.",
+  error: Failure,
+  input: Schema.Struct({
+    account,
+    project_id: ProjectRef,
+    service: ServiceName,
+  }),
+  output: Service,
 });
 
 export const enableServices = defineFunction({

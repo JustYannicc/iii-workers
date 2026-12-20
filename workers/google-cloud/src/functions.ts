@@ -7,6 +7,7 @@ import {
   enableServices,
   getOperation,
   getProject,
+  getService,
   listProjects,
   listServices,
   OperationFields,
@@ -128,6 +129,26 @@ const listServicesLive = implement(
     })
 );
 
+const getServiceLive = implement(
+  getService,
+  ({ account, project_id, service }) =>
+    Effect.gen(function* get() {
+      const log = yield* EvlogLogger;
+      log.set({ cloud: { project_id, service } });
+      const project = yield* numberOf(account, project_id);
+      const found = yield* services
+        .send({
+          account,
+          method: "GET",
+          params: { project, service },
+          path: "/v1/projects/{project}/services/{service}",
+        })
+        .pipe(services.as(Service));
+      log.set({ cloud: { state: found.state } });
+      return found;
+    })
+);
+
 const operation = (
   api: typeof getOperation.output.Type.api,
   result: typeof Operation.Type
@@ -148,7 +169,7 @@ const operation = (
 
 const createProjectLive = implement(
   createProject,
-  ({ account, project_id, display_name, parent }) =>
+  ({ account, project_id, display_name }) =>
     Effect.gen(function* create() {
       const log = yield* EvlogLogger;
       log.set({ cloud: { project_id } });
@@ -157,11 +178,8 @@ const createProjectLive = implement(
           account,
           method: "POST",
           path: "/v3/projects",
-          body: given({
-            projectId: project_id,
-            displayName: display_name,
-            parent,
-          }),
+          // No parent: the person's own project, never one inside a shared organization.
+          body: given({ projectId: project_id, displayName: display_name }),
         })
         .pipe(creation.as(Operation));
       return yield* operation("resource_manager", result);
@@ -220,6 +238,7 @@ export const functions = serve(
   createProjectLive,
   getOperationLive,
   listServicesLive,
+  getServiceLive,
   enableServicesLive,
   setupOAuthClientsLive
 );

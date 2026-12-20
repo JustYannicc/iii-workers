@@ -162,6 +162,20 @@ test("HTTP and loopback addresses are never offered as public callbacks", async 
   assert.equal(ipv4.callbacks.mcp_client.state, "no_public_callback");
 });
 
+const refusedByGoogle = [
+  "https://0.0.0.0/connect/callback",
+  "https://callbacks.example.com/connect/callback#done",
+];
+
+for (const uri of refusedByGoogle) {
+  test(`an address Google refuses is never offered: ${uri}`, async () => {
+    const result = await setup(uri, uri);
+    assert.equal(result.callbacks.connect.state, "no_public_callback");
+    assert.equal(result.callbacks.mcp_client.state, "no_public_callback");
+    assert.ok(!JSON.stringify(result).includes(uri));
+  });
+}
+
 test("either worker can be missing without hiding the other's callback", async () => {
   const one = await setup(connect);
   assert.deepEqual(one.callbacks.mcp_client, {
