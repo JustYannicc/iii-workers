@@ -41,7 +41,7 @@ const functions = serve(
       media: { origin },
       method: way === "post" ? ("POST" as const) : ("GET" as const),
       params: { item },
-      path: "/lr/{+item}",
+      path: "/ppa/{+item}",
     };
     return way === "send" ? photos.send(asked) : photos.download(asked);
   })
@@ -55,9 +55,14 @@ const answered = {
 } as const;
 
 test("a download names the media origin, and connect's stand-in takes it as connect would", async () => {
-  const { run, sent } = withConnect(functions, answered, {
-    service: described,
-  });
+  const { run, sent } = withConnect(
+    functions,
+    (received) => {
+      assert.equal(received.media?.origin, ORIGIN);
+      return answered;
+    },
+    { service: described }
+  );
   const result = await run(
     call(bytes, { item: "AF1Qip=d", origin: ORIGIN, way: "download" })
   );
@@ -67,7 +72,7 @@ test("a download names the media origin, and connect's stand-in takes it as conn
     content_type: "image/jpeg",
     headers: {},
   });
-  assert.deepEqual(sent.map(wentTo), ["GET /lr/AF1Qip=d"]);
+  assert.deepEqual(sent.map(wentTo), ["GET /ppa/AF1Qip=d"]);
   assert.deepEqual(sent[0]?.media, { origin: ORIGIN });
   assert.equal(sent[0]?.answer, "base64");
 });

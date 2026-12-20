@@ -259,6 +259,7 @@ export const withConnect = (
       const asked = filled.ok ? filled.sent : input;
       const one: Sent = secret ? { ...asked, secret: true } : asked;
       sent.push(one);
+      let destination = one;
       if (at !== undefined) {
         // A path api.secret_answers names goes through connect::request-secret alone.
         const door =
@@ -266,12 +267,16 @@ export const withConnect = (
         if (door !== undefined) {
           return yield* requestRefused(door);
         }
-        yield* sendsTo(at, input);
+        const url = yield* sendsTo(at, input);
+        // The service sees the resolved media origin. The request log keeps what was asked.
+        if (input.media !== undefined) {
+          destination = { ...one, media: { origin: url.origin } };
+        }
       }
       if (!filled.ok) {
         return yield* requestRefused(filled.said);
       }
-      const reply = typeof answer === "function" ? answer(one) : answer;
+      const reply = typeof answer === "function" ? answer(destination) : answer;
       if (isFailure(reply)) {
         return yield* Effect.fail(reply);
       }

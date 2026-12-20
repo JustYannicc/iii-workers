@@ -526,6 +526,15 @@ export const againPage = (
     `<h1>Sign in to ${escape(serviceName)} again?</h1><p><code>${escape(account)}</code> is connected. Signing in again replaces its session: a private tab waits in iii's Browser app until you finish there.</p><form method="post" action="${escape(base)}/connect/start">${carried({ ...params, again: "1" })}<p class="actions"><button class="button" type="submit">Sign in again</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 
+/** Show the API and its media origins separately without changing the value the form confirms. */
+const movedAddress = (address: string): string => {
+  const [api, ...media] = address.split(" ");
+  return media.length > 0 &&
+    media.every((origin) => origin.startsWith("https://"))
+    ? `${api} (media at ${media.join(", ")})`
+    : address;
+};
+
 /**
  * Before signing an account in again at services that moved since it was connected: every move,
  * from where to where, and a button the person presses if those are still their services.
@@ -545,12 +554,12 @@ export const movedPage = (
   const [first] = moves;
   const title =
     moves.length === 1 && first !== undefined
-      ? `${first.name} moved to ${first.to}`
+      ? `${first.name} moved to ${movedAddress(first.to)}`
       : "Services moved";
   const listed = moves
     .map(
       (move) =>
-        `<li>${escape(move.name)}: from <code>${escape(move.from)}</code> to <code>${escape(move.to)}</code></li>`
+        `<li>${escape(move.name)}: from <code>${escape(movedAddress(move.from))}</code> to <code>${escape(movedAddress(move.to))}</code></li>`
     )
     .join("");
   return page(

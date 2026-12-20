@@ -26,7 +26,7 @@ import {
 } from "./failures.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs } from "./inputs.ts";
-import { atMediaOrigin } from "./media.ts";
+import { allowsMediaOrigin, atMediaOrigin } from "./media.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
 import { kindSaid, nameOf, say } from "./said.ts";
@@ -1389,10 +1389,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   const { media } = request;
   // A media origin is only ever one the description lists, judged again here before any token is
   // read; the origin is the caller's until it matches, so it is not repeated.
-  if (
-    media !== undefined &&
-    !(service.api.media_origins ?? []).includes(media.origin)
-  ) {
+  if (media !== undefined && !allowsMediaOrigin(service, media.origin)) {
     return yield* requestRefused(
       say("media.no-such-origin", { service: nameOf(service) })
     );
