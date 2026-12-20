@@ -61,7 +61,7 @@ export interface ApiResponse {
   readonly content_type: string | null;
   /** The answer's headers a caller may need: paging, redirects, rate limits. */
   readonly headers: Readonly<Record<string, string>>;
-  /** Whether the answer came from where the credential went; false after a redirect away. */
+  /** Whether the credentialed request was answered directly, without a redirect. */
   readonly credentialed?: boolean;
 }
 
@@ -704,7 +704,8 @@ const follow = Effect.fnUntraced(function* follow(
   // A declared service never reaches a near host, a redirect to one over HTTPS included.
   const declared = (yield* declaredFor(service.id)) !== undefined;
   const { loopback } = yield* Declared;
-  let response = yield* manual(client.execute(first));
+  const initial = yield* manual(client.execute(first));
+  let response = initial;
   let at = new URL(first.url);
   // Once a redirect has left the service, nothing of the credential goes out again, even if a
   // later one points back: the foreign host could steer an authenticated request anywhere.
@@ -764,7 +765,7 @@ const follow = Effect.fnUntraced(function* follow(
     );
     at = next;
   }
-  return { at, carried, response };
+  return { at, redirected: response !== initial, response };
 });
 
 // UTF-16: a code point past the basic plane is written as two units, high then low.
@@ -1161,13 +1162,22 @@ export const send = Effect.fn("connect.send")(function* send(
         });
   const exchanged = Effect.gen(function* exchange() {
     // A request carrying a person's input follows no redirect: the redirect is the answer.
-    const { at, carried, response } = redirects
+    const { at, redirected, response } = redirects
       ? yield* follow(client, service, token, request, outgoing)
       : {
           at: url,
-          carried: true,
+          redirected: false,
           response: yield* manual(client.execute(outgoing)),
         };
+    // Only a direct answer can speak for the account. Compare the URL as sent, including
+    // any query parameters the credential added, without putting it in the failure.
+    const direct =
+      !redirected &&
+      response.url ===
+        Option.getOrUndefined(HttpClientRequest.toUrl(outgoing))?.href;
+    if (from === "identity-check" && !direct) {
+      return yield* untrustedAnswer(service);
+    }
     const type = contentTypeOf(response.headers["content-type"]);
     // A size the service announces is refused before anything is read.
     const announced = Number(response.headers["content-length"] ?? Number.NaN);
@@ -1205,8 +1215,7 @@ export const send = Effect.fn("connect.send")(function* send(
           : read.body,
       content_type: type,
       headers: passedOn(service, response.headers, secrets, filled),
-      // A refusal from a host that never saw the credential says nothing about it.
-      credentialed: carried,
+      credentialed: direct,
       status,
     } satisfies SentAnswer;
     const judged: SentAnswer & { readonly credentialed: boolean } =
@@ -1227,7 +1236,7 @@ export const send = Effect.fn("connect.send")(function* send(
 });
 
 /**
- * Send a request as an account. Renew once on HTTP 401 or a confirmed body refusal.
+ * Send a request as an account. Where the service has an identity endpoint, confirm a refusal there.
  * A second such refusal on the renewed token means the sign-in itself is gone.
  */
 export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
@@ -1284,13 +1293,17 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     if (response.status !== 401 || !response.credentialed) {
       return { refused: false, response };
     }
-    if (from === "identity-check" || !response.refusedInBody) {
+    if (from === "identity-check") {
       return { refused: true, response };
     }
     // A caller's path can echo its input. Only the account's own identity request, with
     // the very same token, can confirm this refusal before a renewal or a sign-in ends.
     const asked = identityRequest(service);
-    if (asked === undefined || !identityBound(service, record)) {
+    if (asked === undefined) {
+      // Some sign-ins (Amazon devices, Identity Center) have no identity endpoint.
+      return { refused: !response.refusedInBody, response };
+    }
+    if (!identityBound(service, record)) {
       return { refused: false, response };
     }
     const check = yield* send(
@@ -1298,11 +1311,14 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       used,
       asked,
       undefined,
-      undefined,
+      false,
       undefined,
       "identity-check"
-    );
-    return { refused: check.credentialed && check.status === 401, response };
+    ).pipe(Effect.option);
+    return {
+      refused: Option.isSome(check) && check.value.status === 401,
+      response,
+    };
   });
   const first = yield* attempt(token);
   if (!first.refused) {
