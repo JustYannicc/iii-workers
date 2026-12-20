@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // PageScroll in a column shaped like iii's PageMain (a fixed-height flex column that clips what
 // overflows it): the content scrolls inside PageScroll instead of being cut off, a scroll at its
-// end does not carry on into the console, and a click on its text gives it focus for Page Down.
+// end does not carry on into the console, and its accessible name matches the page title.
 import assert from "node:assert/strict";
 
 import { act, createElement } from "react";
@@ -40,6 +40,7 @@ const draw = () => {
         { style: PAGE_MAIN },
         createElement(PageScroll, {
           children: createElement("ul", null, "rows"),
+          label: "Connections",
         })
       )
     );
@@ -67,9 +68,9 @@ test("PageScroll is the column that fills PageMain and scrolls, so nothing past 
   assert.equal(scroller.style.overscrollBehavior, "contain");
 });
 
-test("PageScroll takes focus on a click, outside the tab order, so Page Down scrolls it", () => {
+test("PageScroll names its section with the page title", () => {
   const scroller = draw();
-  assert.equal(scroller.tabIndex, -1);
-  scroller.focus();
-  assert.equal(document.activeElement, scroller);
+  assert.equal(scroller.tagName, "SECTION");
+  assert.equal(scroller.getAttribute("aria-label"), "Connections");
+  assert.equal(scroller.hasAttribute("tabindex"), false);
 });

@@ -146,7 +146,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
       onClose={onRequestClose}
     />
     <PageMain>
-      <PageScroll>
+      <PageScroll label="Captures">
         <Blocks>
           <div className="capture-history-content">
             <History />
