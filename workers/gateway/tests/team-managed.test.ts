@@ -21,7 +21,7 @@ import { onTestFinished, test } from "vitest";
 
 import { makeRouter } from "../src/routing/router.ts";
 import { authorization } from "../src/team/dispatch.ts";
-import { managedRoutes } from "../src/team/managed-http.ts";
+import { limitDeviceStarts, managedRoutes } from "../src/team/managed-http.ts";
 import { readStatus, socketDoor } from "../src/team/managed.ts";
 import type { AcceptPeer } from "../src/team/managed.ts";
 import { openOutbox } from "../src/team/outbox.ts";
@@ -457,4 +457,42 @@ test("the worker enforces the body cap of every handover route before dispatch",
     })
   );
   assert.deepEqual(reached, []);
+});
+
+test("the worker caps aggregate device starts without delaying polls", async () => {
+  let at = 0;
+  let forwarded = 0;
+  const exchange = limitDeviceStarts(
+    async () => {
+      forwarded += 1;
+      return await Promise.resolve(new Response(null, { status: 204 }));
+    },
+    () => at
+  );
+  const send = async (
+    path: "/access/v1/device/start" | "/access/v1/device/poll"
+  ) =>
+    await exchange(
+      path,
+      new Uint8Array(),
+      undefined,
+      AbortSignal.timeout(1000)
+    );
+  const start = "/access/v1/device/start";
+  await Promise.all(
+    Array.from({ length: 120 }, async () => {
+      const reply = await send(start);
+      assert.equal(reply.status, 204);
+    })
+  );
+  at = 59_999;
+  const limited = await send(start);
+  assert.equal(limited.status, 429);
+  assert.deepEqual(await limited.json(), { error: "rate_limited" });
+  const poll = await send("/access/v1/device/poll");
+  assert.equal(poll.status, 204);
+  assert.equal(forwarded, 121);
+  at = 60_000;
+  const renewed = await send(start);
+  assert.equal(renewed.status, 204);
 });

@@ -61,6 +61,7 @@ export const managedRoutes = (
   status: AdminAction,
   record: RecordAdmin
 ): Pick<DoorOptions, "console" | "access"> => {
+  const limited = limitDeviceStarts(exchange);
   const admin: DoorOptions["console"] = async (req, res) => {
     const route = handoverRoute(req.url);
     if (
@@ -129,7 +130,7 @@ export const managedRoutes = (
   return {
     console: admin,
     access: async (req, res) => {
-      await boundAccessRoute(req, res, exchange);
+      await boundAccessRoute(req, res, limited);
     },
   };
 };
@@ -170,4 +171,26 @@ const dispatchAdmin = async (
   } catch {
     return refused(502, "outcome_unknown");
   }
+};
+
+// The Gateway limits individual peers. Bound the aggregate number of
+// issuer requests, independent of the number of sockets or peers.
+export const limitDeviceStarts = (
+  exchange: AccessExchange,
+  now: () => number = () => performance.now()
+): AccessExchange => {
+  const starts: number[] = [];
+  return async (path, body, session, signal) => {
+    if (path === "/access/v1/device/start") {
+      const at = now();
+      while (starts[0] !== undefined && starts[0] <= at - 60_000) {
+        starts.shift();
+      }
+      if (starts.length >= 120) {
+        return Response.json({ error: "rate_limited" }, { status: 429 });
+      }
+      starts.push(at);
+    }
+    return await exchange(path, body, session, signal);
+  };
 };
