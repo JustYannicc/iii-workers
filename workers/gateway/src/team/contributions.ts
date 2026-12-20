@@ -27,13 +27,16 @@ const group = () => {
       return enough;
     },
     add(caller: string) {
-      if (!enough) {
-        people.add(caller);
-        if (people.size >= 3) {
-          enough = true;
-          people.clear();
-        }
+      if (enough || people.has(caller)) {
+        return;
       }
+      // The third distinct owner proves the threshold without joining the set.
+      if (people.size === 2) {
+        enough = true;
+        people.clear();
+        return;
+      }
+      people.add(caller);
     },
   };
 };
