@@ -244,6 +244,11 @@ const PLAIN = new Map<string, string>([
 
 /** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
+  [
+    "service-owners.kept",
+    (name) =>
+      `Kept ${name} because accounts use this sign-in and the server doesn't know which app provides it. Ask whoever runs the server to start that app first.`,
+  ],
   ["credentials.site-not-sent-to", blockedSiteWords],
   // A declared one_time key sent without a key (declared-copies.ts).
   ["declared.paste-it", (name) => `Paste the key to give it to ${name}.`],

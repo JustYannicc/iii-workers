@@ -96,7 +96,7 @@ import type { InputGiven, SignInStart } from "./state.ts";
 import { StepRowView, useStepRows } from "./step-rows.tsx";
 import { stepsUnder } from "./steps.ts";
 import type { StepRow } from "./steps.ts";
-import { SuiteView } from "./suite-view.tsx";
+import { SuiteView, UnservedServices } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine } from "./tally.ts";
@@ -350,7 +350,11 @@ const Body = ({
       </Card>
     );
   }
-  if (suites.length === 0 && steps.rows.length === 0) {
+  if (
+    suites.length === 0 &&
+    steps.rows.length === 0 &&
+    (data.unserved?.length ?? 0) === 0
+  ) {
     return (
       <Card>
         <BlockMessage
@@ -415,15 +419,17 @@ const Body = ({
           tone="warning"
         />
       )}
-      <Services
-        renderStep={(row) => (
-          <StepRowView key={row.id} panels={panels} row={row} />
-        )}
-        steps={steps.rows}
-        onStart={onStart}
-        render={renderSuite}
-        suites={suites}
-      />
+      {(suites.length > 0 || steps.rows.length > 0) && (
+        <Services
+          renderStep={(row) => (
+            <StepRowView key={row.id} panels={panels} row={row} />
+          )}
+          steps={steps.rows}
+          onStart={onStart}
+          render={renderSuite}
+          suites={suites}
+        />
+      )}
     </>
   );
 };
@@ -678,6 +684,7 @@ export const AccountsPage = ({
                     undo={undo}
                   />
                 </ReadinessContext>
+                <UnservedServices rows={data?.unserved ?? []} />
                 <McpClientsView />
                 {declared !== undefined && data !== null && (
                   <InstalledView

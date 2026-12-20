@@ -848,8 +848,9 @@ export const listServicesLive = implement(listServices, () =>
   Effect.gen(function* listServicesHandler() {
     const base = yield* publicUrl;
     const records = yield* accountsOf();
-    // Only what a person can use now: a service whose worker has gone is not offered.
-    const known = yield* liveServices(yield* services.list);
+    const descriptions = yield* services.list;
+    const known = yield* liveServices(descriptions);
+    const offered = new Set(known.map(({ id }) => id));
     // Each service's worker: it names who reads a key its own worker reads, and a row another
     // service is drawn on must be the same worker's.
     const owners = new Map<string, string>();
@@ -914,32 +915,40 @@ export const listServicesLive = implement(listServices, () =>
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
     const listed = {
-      services: known
+      services: descriptions
         .toSorted((a, b) => a.id.localeCompare(b.id))
-        .map((service) => ({
-          accounts: records
-            .filter(
-              (record) =>
-                record.service === suiteOf(service) &&
-                onOf(record)[service.id] !== undefined
-            )
-            .map((record) => record.account),
-          id: service.id,
-          name: service.name,
-          sign_in_url: signInUrl(base, service.id),
-          ...siteOf(service),
-          ...signInWithOf(service),
-          ...inputsOf(service),
-          // A declared row names no worker: not its owner, nor the one that reads its key.
-          ...keyOf(service, named.get(service.id)),
-          ...connectingOf(service, owners),
-          ...ownedBy(service.id, named),
-          ...declaredOf(declaredRows.get(service.id)),
-          ...savedKeyOf(service.id, saved),
-          suite: suiteOf(service),
-          suite_name: suiteName(service),
-          takes: takesOf(service),
-        })),
+        .map((service) => {
+          const row = {
+            id: service.id,
+            name: service.name,
+            suite: suiteOf(service),
+            suite_name: suiteName(service),
+          };
+          if (!offered.has(service.id)) {
+            return { ...row, unserved: true as const };
+          }
+          return {
+            ...row,
+            accounts: records
+              .filter(
+                (record) =>
+                  record.service === suiteOf(service) &&
+                  onOf(record)[service.id] !== undefined
+              )
+              .map((record) => record.account),
+            sign_in_url: signInUrl(base, service.id),
+            ...siteOf(service),
+            ...signInWithOf(service),
+            ...inputsOf(service),
+            // A declared row names no worker: not its owner, nor the one that reads its key.
+            ...keyOf(service, named.get(service.id)),
+            ...connectingOf(service, owners),
+            ...ownedBy(service.id, named),
+            ...declaredOf(declaredRows.get(service.id)),
+            ...savedKeyOf(service.id, saved),
+            takes: takesOf(service),
+          };
+        }),
     };
     return Option.isSome(off) ? { ...listed, warning: off.value } : listed;
   })

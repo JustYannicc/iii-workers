@@ -1,7 +1,7 @@
 // One suite's row, as settings-04's Integrations draws one: its logo, its name and status, the
 // one thing to do next, and under it each account. Every click hands an Action to the page, which
 // opens the sign-in in iii's browser where it can and in a tab of its own where not; a key or an
-// OAuth app is given in a sheet. Nothing here calls the engine.
+// OAuth app is given in a sheet. A stored description without a sign-in has only a confirmed removal.
 import { useConfirm } from "@iii-dev/console-ui";
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
@@ -28,7 +28,8 @@ import {
   SignInProgress,
 } from "./sign-in-buttons.tsx";
 import { SuiteLogo } from "./suite-logo.tsx";
-import type { Action, SuiteRow } from "./suites.ts";
+import type { Action, SuiteRow, Unserved } from "./suites.ts";
+import { UnservedList } from "./unserved.tsx";
 
 /** Connects the key saved before, once: inert until connect has answered. */
 const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
@@ -366,5 +367,15 @@ export const SuiteView = ({
         />
       )}
     </li>
+  );
+};
+
+export const UnservedServices = ({ rows }: { rows: readonly Unserved[] }) => {
+  const { confirm, dialog } = useConfirm();
+  return (
+    <>
+      {dialog}
+      <UnservedList confirm={confirm} rows={rows} />
+    </>
   );
 };

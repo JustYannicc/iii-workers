@@ -20,6 +20,7 @@ import {
   giveInput,
   linkKeyHere,
   problems,
+  removeDescription,
   pastedOnce,
   saveApp,
   snapshot,
@@ -151,6 +152,53 @@ test("the page reads both lists through connect's contracts, watching what chang
     console.observers.map((each) => each.source).toSorted(),
     [...CHANGES].toSorted()
   );
+});
+
+test("removing a stored description refreshes the list and leaves a live suite alone", async () => {
+  const stopped = {
+    id: "google-drive",
+    name: "Google Drive",
+    suite: "google",
+    suite_name: "Google",
+    unserved: true,
+  };
+  const live = sample.services.filter((row) => row.id !== stopped.id);
+  let removed = false;
+  const console = fakeConsole((id, input) => {
+    if (id === "connect::services::list") {
+      return { services: removed ? live : [...live, stopped] };
+    }
+    if (id === "connect::services::remove") {
+      assert.deepEqual(input, { service: stopped.id });
+      removed = true;
+      return { service: stopped.id };
+    }
+    return connect()(id, input);
+  });
+  const registry = console.registry();
+  registry.mount(shown);
+  const before = await Effect.runPromise(
+    AtomRegistry.getResult(registry, snapshot)
+  );
+  assert.deepEqual(before.unserved, [stopped]);
+  const google = suitesOf(before.services, before.accounts).find(
+    (row) => row.id === "google"
+  );
+  assert.deepEqual(google?.services, [{ id: "gmail", name: "Gmail" }]);
+  registry.set(removeDescription, { service: stopped.id });
+  const result = await Effect.runPromise(
+    AtomRegistry.getResult(registry, removeDescription, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.deepEqual(result, { service: stopped.id });
+  await console.fire("connect::services::remove", result);
+  const after = await Effect.runPromise(
+    AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
+  );
+  assert.equal(after.unserved, undefined);
+  assert.deepEqual(after.services, live);
+  assert.deepEqual(after.accounts, before.accounts);
 });
 
 test("the page reads again when an account's default changes anywhere", async () => {

@@ -85,10 +85,6 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
   ["request-headers", "Description checks at registration by workers."],
   ["secret-answers", "Registration, or connect::request-secret's door check."],
   [
-    "service-owners",
-    "Who owns a service, at registration and connect::services::remove by workers.",
-  ],
-  [
     "sign-in-here",
     "Connect's own callback page, or the reason text beside a code the page reads (why).",
   ],
@@ -120,6 +116,17 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
 
 /** Phrases of tables that do reach the page, which never do themselves, grouped by why. */
 const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
+  [
+    "Only a worker registering a service sees these ownership checks.",
+    [
+      "service-owners.this",
+      "service-owners.named",
+      "service-owners.no-worker-name",
+      "service-owners.belongs",
+      "service-owners.accounts-no-owner",
+      "service-owners.no-owner",
+    ],
+  ],
   [
     "Renewing a sign-in for a request or the scheduled check: account reason text, no page call renews.",
     [

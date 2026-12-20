@@ -1,5 +1,5 @@
 // A service belongs to the first worker that registered it, and is offered only while a worker
-// serves it: what the console's Accounts page and the sign-in page list is what can be used now.
+// serves it. The console also lists descriptions a person can remove.
 import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit } from "effect";
@@ -86,8 +86,12 @@ const running = (...names: readonly string[]) =>
     )
   );
 
-const ids = (list: { services: readonly { id: string }[] }) =>
-  list.services.map((service) => service.id);
+const offeredIds = (list: {
+  services: readonly { id: string; unserved?: true }[];
+}) =>
+  list.services
+    .filter((service) => !service.unserved)
+    .map((service) => service.id);
 
 const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   assert.ok(Exit.isFailure(exit));
@@ -240,7 +244,7 @@ test("only the owner whoever runs the engine names may move an id", async () => 
   assert.ok(Exit.isSuccess(exit));
   assert.equal(exit.value.moved.service, "chat");
   assert.match(failure(exit.value.old).message, /belongs to another worker/u);
-  assert.deepEqual(ids(exit.value.listed), ["chat"]);
+  assert.deepEqual(offeredIds(exit.value.listed), ["chat"]);
   assert.deepEqual(parsePinnedOwners('{"chat":"x","bad":3,"":""}'), {
     chat: "x",
   });
@@ -248,7 +252,7 @@ test("only the owner whoever runs the engine names may move an id", async () => 
   assert.deepEqual(parsePinnedOwners(undefined), {});
 });
 
-test("only a service a running worker serves is listed, on the list and the page", async () => {
+test("a stopped worker leaves only a description on the list and nothing on the sign-in page", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* listed() {
@@ -265,16 +269,32 @@ test("only a service a running worker serves is listed, on the list and the page
         .pipe(Effect.provide(running("chat-worker")));
       // The engine cannot say which workers run: nothing is hidden.
       const unsure = yield* listServicesLive.handler({});
-      return { both, one, page, unsure };
+      yield* removeServiceLive
+        .handler({ service: "notes" })
+        .pipe(asWorker("browser:tab-1"));
+      const after = yield* listServicesLive
+        .handler({})
+        .pipe(Effect.provide(running("chat-worker")));
+      return { after, both, one, page, unsure };
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.deepEqual(ids(exit.value.both), ["chat", "notes"]);
-  assert.deepEqual(ids(exit.value.one), ["chat"]);
+  assert.deepEqual(offeredIds(exit.value.both), ["chat", "notes"]);
+  assert.deepEqual(offeredIds(exit.value.one), ["chat"]);
+  const [served, stopped] = exit.value.one.services;
+  assert.ok(served && !("unserved" in served));
+  assert.deepEqual(exit.value.after.services, [served]);
+  assert.deepEqual(stopped, {
+    id: "notes",
+    name: "Notes",
+    suite: "notes",
+    suite_name: "Notes",
+    unserved: true,
+  });
   assert.match(exit.value.page.body, /Chat/u);
   assert.doesNotMatch(exit.value.page.body, /Notes/u);
-  assert.deepEqual(ids(exit.value.unsure), ["chat", "notes"]);
+  assert.deepEqual(offeredIds(exit.value.unsure), ["chat", "notes"]);
   assert.equal(exit.value.one.services[0]?.suite_name, "Chat");
 });
 
@@ -300,9 +320,9 @@ test("a service registered before owners were kept shows while its worker runs o
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.deepEqual(ids(exit.value.before), []);
-  assert.deepEqual(ids(exit.value.named), ["chat"]);
-  assert.deepEqual(ids(exit.value.after), ["notes"]);
+  assert.deepEqual(offeredIds(exit.value.before), []);
+  assert.deepEqual(offeredIds(exit.value.named), ["chat"]);
+  assert.deepEqual(offeredIds(exit.value.after), ["notes"]);
 });
 
 /** What the page's form carries back when the person confirms these new addresses. */
@@ -757,7 +777,7 @@ test("an owned service is offered only while its owner runs, whoever else is nam
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.deepEqual(ids(exit.value), []);
+  assert.deepEqual(offeredIds(exit.value), []);
 });
 
 test("a worker that serves more than one service takes the ids named for it", async () => {
@@ -799,7 +819,7 @@ test("a worker that serves more than one service takes the ids named for it", as
   await close();
   assert.ok(Exit.isSuccess(exit));
   const { contacts, feed, listed, near, other, photos } = exit.value;
-  assert.deepEqual(ids(listed), ["luma-feed"]);
+  assert.deepEqual(offeredIds(listed), ["luma-feed"]);
   assert.equal(contacts.service, "google-contacts-directory");
   assert.equal(photos.service, "google-photos-library");
   assert.equal(feed.service, "luma-feed");
