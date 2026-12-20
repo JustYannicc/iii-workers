@@ -6,7 +6,7 @@ description: >-
 
 # grafana
 
-This worker turns a Grafana into functions. Each one acts as one Grafana that a person connected through the `connect` worker by giving its address (such as `your-stack.grafana.net`) and picking a service account token from the secret store; the worker itself holds no token. A person can connect several Grafanas and give each a name, such as `prod` and `staging`. Every function takes that name as `account`, and uses the default one when it is left out. What a function may see is what the token's service account may see in Grafana.
+Each function uses one Grafana account managed by `connect`. Pass its name as `account` to choose between instances such as `prod` and `staging`, or omit it to use the default. The Grafana service account determines what the worker can see. The worker itself holds no token.
 
 Reach for it to answer questions about running services from their own dashboards and data: start from a dashboard to learn which queries people already trust, then run them, or run a fresh PromQL or LogQL query against a data source. It reads Grafana's own alerting (Grafana-managed rules and its built-in Alertmanager), not a separate Prometheus Alertmanager.
 
@@ -25,11 +25,11 @@ It needs `connect` running on the same engine and at least one connected Grafana
 - Someone wants to see a graph as it looks: `grafana::dashboards::render` with the dashboard's uid and the panel's id.
 - Anything the named functions do not cover (folders, playlists, teams, contact points, notification policies, saving a dashboard's JSON, a data source's own API through Grafana's proxy): `grafana::api::get` to read any endpoint, `grafana::api::send` to change one. Both need approval. Grafana's HTTP API reference names the paths. A path goes as given, with no query string (put it in `query`), no trailing `/` or `//`, and `%20`, `%5B`, `%5D`, `%25` for a space, `[`, `]` or `%`.
 - A function fails with `NeedsAnotherRoute`: tell the person what is missing and the `route` it names; nothing was sent.
-- A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can link a token.
+- If a function fails with `AccountNotFound` or `SignInRequired`, direct the person to **Connections → Grafana** in iii's console to connect or reconnect the account.
 
 ## Boundaries
 
-- It cannot connect a Grafana. A person links an address and a token on the Accounts page in iii's console (`connect::accounts::link` answers that page alone). Never ask anyone to paste a token into a chat.
+- Only the person can connect Grafana. In **Connections → Grafana**, they enter the hostname (such as `your-stack.grafana.net`, without `https://` or a path) in **Your Grafana address**, paste the service account token into **Grafana key** and press **Connect Grafana**. Never ask for the token in chat or put it in a command.
 - It never hands over a credential. Invitations are listed without their codes, contact points with their secrets null. `grafana::api::get` and `send` refuse paths that would answer with one; making a token and keeping a contact point's secrets fail with `NeedsAnotherRoute` until connect can keep them in the secret store.
 - OnCall, Synthetic Monitoring, k6, the Grafana Cloud account, server administration, installing plugins and Grafana Assistant are not reachable through a stack's API yet; their functions fail with `NeedsAnotherRoute`.
 - A panel query whose data source is a dashboard variable, such as `${datasource}`, names the variable, not the data source: read the variable's value in the dashboard's `variables` and look its uid up with `grafana::datasources::list`.
