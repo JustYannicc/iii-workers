@@ -991,6 +991,12 @@ export const Account = Schema.Struct({
         "The service says nobody's name for this key: identity is connect's own placeholder, never who it is at the service, so show the account's name alone. Absent when the service said who it is.",
     })
   ),
+  site_blocked: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The server's address settings prevent use of this account. Signing in again cannot fix it.",
+    })
+  ),
   key_unchecked: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:

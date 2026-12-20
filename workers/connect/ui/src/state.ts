@@ -19,6 +19,8 @@ import type { CallOptions, IIIWorker } from "iii-effect/client";
 
 import {
   accountChanged,
+  checkAccount,
+  checkAccounts,
   signInEnded,
   checkImport,
   importAccount,
@@ -93,6 +95,8 @@ import type { WaitAction, WaitState } from "./waiting.ts";
  */
 export const CHANGES = [
   accountChanged,
+  checkAccount,
+  checkAccounts,
   setDefaultAccount,
   renameAccount,
   labelAccount,

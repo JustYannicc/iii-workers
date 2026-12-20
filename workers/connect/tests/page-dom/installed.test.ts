@@ -23,7 +23,7 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const draw = () => {
+const draw = (extra = false) => {
   const installed = installedOf(
     [
       // Its row is above: the sample lists Todoist.
@@ -31,6 +31,7 @@ const draw = () => {
       // As withings declares it, with no service connect lists, and a key of its own beside.
       { needs: [{ key: { setting: "key" } }, "account"], worker: "withings" },
       { needs: [], worker: "reader" },
+      ...(extra ? [{ needs: [], worker: "events" }] : []),
     ],
     rowsAbove(sample.services, [])
   );
@@ -66,4 +67,15 @@ test("a worker that cannot be connected here says why first and offers nothing t
   assert.deepEqual(lines.slice(-2), [NO_SIGN_IN_HERE, KEY_IN_ITS_SETTINGS]);
   assert.doesNotMatch(container.textContent, /An account connected here/u);
   assert.equal(container.querySelectorAll("button, a, input").length, 0);
+});
+
+test("the card counts installed apps that work without connecting anything", () => {
+  assert.match(
+    draw().textContent,
+    /1 other installed app works without connecting anything\./u
+  );
+  assert.match(
+    draw(true).textContent,
+    /2 other installed apps work without connecting anything\./u
+  );
 });

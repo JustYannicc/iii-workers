@@ -252,15 +252,22 @@ export interface SheetWords {
 }
 
 /**
- * The words on a key sheet: replacing an account's key (`replacing` is that account's title, as its
- * row shows it, so two accounts' sheets never read alike), a key given once is given, any other
- * connected.
+ * An account's sheet names it as its row does. A first key is given once or connected.
  */
-export const pasteWords = (suite: SuiteRow, replacing?: string): SheetWords => {
-  if (replacing !== undefined) {
+export const pasteWords = (
+  suite: SuiteRow,
+  target?: { readonly action: "replace" | "reconnect"; readonly title: string }
+): SheetWords => {
+  if (target?.action === "reconnect") {
+    return {
+      button: "Reconnect",
+      title: `Reconnect ${target.title} at ${suite.name}`,
+    };
+  }
+  if (target !== undefined) {
     return {
       button: "Replace key",
-      title: `Replace the ${suite.name} key for ${replacing}`,
+      title: `Replace the ${suite.name} key for ${target.title}`,
     };
   }
   return suite.declared?.kind === "one_time"

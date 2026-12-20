@@ -151,7 +151,7 @@ const DECLARED_ROWS: readonly SuiteRow[] = [
 /** What a declared row says, from each function that words it. */
 const declaredSentences = (suite: SuiteRow): readonly string[] => {
   const sheet = pasteWords(suite);
-  const replacing = pasteWords(suite, "work");
+  const replacing = pasteWords(suite, { action: "replace", title: "work" });
   return [
     ...declaredLines(suite),
     declaredLook(suite, suite.accounts)?.label ?? "",
@@ -259,7 +259,7 @@ const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
     "A button that puts the address on the person's clipboard: copying is what the person does.",
   ],
   [
-    "An account another product signed in, brought in without signing in again. Its sign-in must have been made with the app set here, and kept as a secret on this server under a name starting IMPORT_ that only Connections reads. It is renewed once, kept as if it had been signed in here, and the export is deleted.",
+    "Use an account you signed in to elsewhere without signing in again. It must use the same app set up here. Save the exported sign-in as a secret on this server with a name starting with IMPORT_ and let only Connections read it. Connections renews the sign-in once, keeps it here and deletes the export.",
     "The import form asks for the name of a secret made for the import, which starts with IMPORT_.",
   ],
   [
@@ -361,4 +361,11 @@ test("the source reading finds the page's own sentences", () => {
   ]) {
     assert.ok(texts.has(known), known);
   }
+});
+
+test("an unreachable service explains the failed key check and gives one next step", () => {
+  assert.equal(
+    pageWords("keys.unreachable"),
+    "Cloudflare DNS couldn't be reached to check the key. In a moment, paste the key again."
+  );
 });

@@ -211,7 +211,11 @@ export const KeyAdderView = ({
         open={sheet.open}
         pending={give.pending(keySend(suite))}
         problem={problem}
-        replacing={label === "replace" ? (named ?? suite.name) : undefined}
+        target={
+          label === "replace" || label === "reconnect"
+            ? { action: label, title: named ?? suite.name }
+            : undefined
+        }
         suite={suite}
       />
     </>

@@ -19,7 +19,6 @@ import {
   accountTags,
   accountTitle,
   reconnectPlace,
-  uncheckedLine,
 } from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
@@ -218,9 +217,6 @@ export const AccountItem = ({
         </span>
         {who !== undefined && (
           <span className={`${QUIET} [overflow-wrap:anywhere]`}>{who}</span>
-        )}
-        {uncheckedLine(suite, row) !== undefined && (
-          <p className={QUIET}>{uncheckedLine(suite, row)}</p>
         )}
         {(tags.isDefault || tags.labels.length > 0) && (
           <span className="flex flex-wrap items-center gap-1">

@@ -18,6 +18,7 @@ import {
   ServiceRefused,
   whoIsOnCall,
 } from "../src/contracts.ts";
+import { grafana as description } from "../src/service.ts";
 import { grafana, ok } from "./harness.ts";
 
 test("any API path is read with GET, and its answer passed on as Grafana sent it", async () => {
@@ -200,4 +201,8 @@ test("each capability the API lacks fails with NeedsAnotherRoute, naming its rou
   assert.match(routes[5] ?? "", /k6/u);
   assert.match(routes[6] ?? "", /server admin/u);
   assert.deepEqual(sent, []);
+});
+
+test("the address field names the Grafana instance in plain language", () => {
+  assert.equal(description.service.site?.name, "Your Grafana address");
 });

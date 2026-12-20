@@ -35,6 +35,6 @@ export const grafana = defineService({
   site: {
     example: "your-stack.grafana.net",
     kind: "host",
-    name: "Your Grafana's address",
+    name: "Your Grafana address",
   },
 });

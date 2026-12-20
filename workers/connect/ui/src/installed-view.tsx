@@ -22,8 +22,8 @@ export const InstalledView = ({ installed }: { installed: Installed }) => (
       </CardTitle>
       <CardDescription>
         {installed.nothing === 1
-          ? "1 thing installed needs nothing to be connected."
-          : `${installed.nothing} things installed need nothing to be connected.`}
+          ? "1 other installed app works without connecting anything."
+          : `${installed.nothing} other installed apps work without connecting anything.`}
       </CardDescription>
     </CardHeader>
     {installed.needing.length > 0 && (

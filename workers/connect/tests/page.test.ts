@@ -33,6 +33,8 @@ import type { SuiteRow } from "../ui/src/suites.ts";
 
 const BASE = "https://engine.example.com:3111";
 const CHANGES = [
+  "connect::accounts::check",
+  "connect::accounts::check-all",
   "connect::accounts::on-changed",
   "connect::accounts::set-default",
   "connect::accounts::rename",

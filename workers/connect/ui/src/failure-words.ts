@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { blockedSiteWords } from "../../src/connection-status.ts";
 import type {
   NotHere,
   WebNotReady,
@@ -243,6 +244,7 @@ const PLAIN = new Map<string, string>([
 
 /** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
+  ["credentials.site-not-sent-to", blockedSiteWords],
   // A declared one_time key sent without a key (declared-copies.ts).
   ["declared.paste-it", (name) => `Paste the key to give it to ${name}.`],
   [
@@ -284,7 +286,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     "keys.unreachable",
     (name) =>
       // One way to try again, not two: the row adds nothing after a sentence that ends with it.
-      `${name} could not be reached to ask whose the key is. In a moment, paste the key again.`,
+      `${name} couldn't be reached to check the key. In a moment, paste the key again.`,
   ],
   [
     "keys.withheld",

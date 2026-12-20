@@ -7,7 +7,7 @@ import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, isRegion, safeAddress } from "./addresses.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
-import { say, suiteNameOf } from "./said.ts";
+import { nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { hasHostLabels, insideHost, isLabel } from "./site-rules.ts";
 
@@ -130,6 +130,18 @@ export const isSite = (
     )
   );
 };
+
+/** The same address rule for sending a credential and showing whether it can be used. */
+export const siteRefusal = (
+  service: Service,
+  site: string | undefined,
+  base: string
+): Said | undefined =>
+  service.site !== undefined &&
+  site !== undefined &&
+  !isSite(service, site, placeOf(base))
+    ? say("credentials.site-not-sent-to", { service: nameOf(service) })
+    : undefined;
 
 /**
  * An address that reaches an IP number or a name of the local network rather than a service.

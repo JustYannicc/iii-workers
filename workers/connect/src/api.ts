@@ -1241,11 +1241,15 @@ export const send = Effect.fn("connect.send")(function* send(
  * A request that went through with the account's credential: for a key nobody could check, the
  * first sign it works, recorded once (keyWorked).
  */
-const workedOnce = (record: AccountRecord, response: ApiResponse) =>
+const workedOnce = (
+  service: Service,
+  record: AccountRecord,
+  response: ApiResponse
+) =>
   response.credentialed === true &&
   response.status >= 200 &&
   response.status < 300
-    ? keyWorked(record)
+    ? keyWorked(service, record)
     : Effect.void;
 
 /**
@@ -1335,13 +1339,13 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   });
   const first = yield* attempt(token);
   if (!first.refused) {
-    yield* workedOnce(record, first.response);
+    yield* workedOnce(service, record, first.response);
     return yield* answered(first.response);
   }
   const renewed = yield* credentials.token(service, record, token);
   const second = yield* attempt(renewed);
   if (!second.refused) {
-    yield* workedOnce(record, second.response);
+    yield* workedOnce(service, record, second.response);
     return yield* answered(second.response);
   }
   const reason = say("api.renewed-refused", { service: nameOf(service) });

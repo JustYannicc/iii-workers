@@ -23,6 +23,7 @@ export interface Look {
   readonly label?: string;
 }
 
+const NEEDS_ATTENTION: Look = { label: "Needs attention", status: "error" };
 const NEEDS_SIGN_IN: Look = { label: "Needs sign-in", status: "error" };
 
 /**
@@ -96,14 +97,11 @@ const KEY_UNCHECKED: Look = {
 const uncheckedHere = (suite: SuiteRow, row: AccountRow): boolean =>
   row.unchecked === true && !row.needsPerson && suite.declared === undefined;
 
-/** What an unchecked key's row says under it: why it is not checked, and when it will be. */
-export const uncheckedLine = (
-  suite: SuiteRow,
-  row: AccountRow
-): string | undefined =>
-  uncheckedHere(suite, row)
+/** One explanation for all the unchecked keys on the row. */
+export const uncheckedLine = (suite: SuiteRow): string | null =>
+  suite.accounts.some((row) => uncheckedHere(suite, row))
     ? `${suite.name} has no way to check a key without using it, so it is checked when it is first used.`
-    : undefined;
+    : null;
 
 /**
  * An account's status: never connected on a declared row connect cannot vouch for, nor for a key
@@ -115,7 +113,7 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look => {
     return declared;
   }
   if (row.needsPerson) {
-    return NEEDS_SIGN_IN;
+    return row.siteBlocked === true ? NEEDS_ATTENTION : NEEDS_SIGN_IN;
   }
   return uncheckedHere(suite, row) ? KEY_UNCHECKED : { status: "connected" };
 };
@@ -156,7 +154,9 @@ export const suiteLook = (suite: SuiteRow): Look => {
     return KEY_UNCHECKED;
   }
   if (suite.accounts.length > 0) {
-    return NEEDS_SIGN_IN;
+    return suite.accounts.some((row) => row.siteBlocked === true)
+      ? NEEDS_ATTENTION
+      : NEEDS_SIGN_IN;
   }
   if (suite.needsApp !== undefined) {
     return { label: "Needs an app", status: "error" };
@@ -193,6 +193,7 @@ export const reconnectPlace = (
   // key pasted for it until whoever runs the server removes that key, and a sign-in, which would
   // connect the account, writes no copy over it.
   const canStart =
+    row.siteBlocked !== true &&
     suite.cannotStart === undefined &&
     suite.declared?.held !== true &&
     suite.declared?.keptUnreadable !== true;
@@ -284,12 +285,14 @@ export const suitesUnder = (
   return suites.toSorted((a, b) => rank(a) - rank(b));
 };
 
-/** The suite's services an account has on, matched by the names suitesOf gives for them. */
+/** The suite already lists every service. Repeat them only where accounts differ in coverage. */
 export const servicesOn = (
   suite: SuiteRow,
   row: AccountRow
 ): readonly { readonly id: string; readonly name: string }[] =>
-  suite.services.filter((service) => row.on.includes(service.name));
+  suite.accounts.every((account) => account.on.length === suite.services.length)
+    ? []
+    : suite.services.filter((service) => row.on.includes(service.name));
 
 /** A worker as a person reads it: its service's name when it is a service, else its own name. */
 export const workerName = (worker: string): string =>

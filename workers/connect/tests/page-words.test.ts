@@ -178,7 +178,6 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "credentials.no-user",
       "credentials.not-turned-on",
       "credentials.removed",
-      "credentials.site-not-sent-to",
       "credentials.stopped-working",
     ],
   ],
@@ -368,4 +367,11 @@ test("every exception names a phrase or a table there is, and one the page has n
   for (const table of TABLES_OFF_THE_PAGE.keys()) {
     assert.ok(tables.has(table), `${table} is no table`);
   }
+});
+
+test("a blocked address calls for a change to the server settings", () => {
+  assert.match(
+    pageWords("credentials.site-not-sent-to"),
+    /server's address settings.*Cloudflare DNS.*Signing in again won't help/u
+  );
 });
