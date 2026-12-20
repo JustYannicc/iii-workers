@@ -165,6 +165,8 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
         ...file,
         as: input.format === "pdf" ? "pdf" : "office",
       }).pipe(
+        // Asked for the whole file, never a range: WholeOnly cannot come back.
+        Effect.catchTag("WholeOnly", Effect.die),
         Effect.catchTag("NotDownloadable", ({ mime_type }) =>
           Effect.fail(notADoc(mime_type))
         )

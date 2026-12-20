@@ -137,6 +137,8 @@ export const exportPresentationLive = implement(exportPresentation, (input) =>
       ...file,
       as: input.format === "pptx" ? "office" : "pdf",
     }).pipe(
+      // Asked for the whole file, never a range: WholeOnly cannot come back.
+      Effect.catchTag("WholeOnly", Effect.die),
       Effect.catchTag("NotDownloadable", ({ mime_type }) =>
         Effect.fail(
           new ServiceRefused({

@@ -92,7 +92,7 @@ Of iii's stock workers, `storage` is the layer Drive sits nearest: it keeps plai
 
 | Function | Does |
 | --- | --- |
-| `google-drive::files::download` | A file as it is, by id or link; a Google Doc as PDF or Word, a Sheet as Excel or PDF, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. Forms, Sites and folders fail with `NotDownloadable` |
+| `google-drive::files::download` | A file as it is, by id or link; a Google Doc as PDF or Word, a Sheet as Excel or PDF, Slides as PDF or PowerPoint, a Drawing as PDF or PNG. Forms, Sites and folders fail with `NotDownloadable`. With `range` (`offset`, `length`), only those bytes of a file stored in Drive, with `part` saying where they are, so a file of any size is read in parts |
 | `google-drive::files::upload` | A new file into a folder or My Drive, optionally made a Google Doc, Sheet or Slides; or, with `replace_id`, a new version of a file. One multipart request, so a file never exists without its name |
 | `google-drive::revisions::download` | An earlier version of a file with bytes |
 | `google-drive::revisions::restore` | Make an earlier version current, by uploading it again as the newest; a Google Doc, Sheet or Slides refuses with `NotOffered` and its route |
@@ -169,6 +169,7 @@ Not possible from a server at all: making files available offline, scanning with
 | Failure | Means | What helps |
 | --- | --- | --- |
 | `NotDownloadable` | `google-drive::files::download` or `::revisions::download` on a form, a site, a folder or a Google file's version, which have no file to download | Open its `web_link` |
+| `WholeOnly` | `google-drive::files::download` with `range` on a Google Doc, Sheet, Slides or Drawing, which Drive exports whole | Download it without `range` |
 | `AnswerTooLarge` | The file is larger than connect passes on | Raise connect's `most_answer_megabytes`, or open the `web_link` |
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Drive is not turned on for the account | A person opens its `sign_in_url` |
