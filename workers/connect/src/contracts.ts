@@ -2206,6 +2206,115 @@ export const keeperStatus = defineFunction({
   visibility: ["app"],
 });
 
+/** An exact function id a client may call, never a pattern. */
+const ClientFunction = Schema.String.check(
+  Schema.isMaxLength(128),
+  Schema.isPattern(/^[a-z0-9][a-z0-9_-]*(?:::[a-z0-9][a-z0-9_-]*)+$/u)
+);
+
+/** The exact functions a client may call: at least one, at most 256, each once. */
+const ClientFunctions = Schema.Array(ClientFunction).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(256)
+);
+
+/** One account limit on what a client may read, enforced only where a caller says it can. */
+export const ClientScope = Schema.Struct({
+  account: Schema.String,
+  resources: Schema.optional(Schema.Array(Schema.String)),
+  service: Schema.String,
+});
+
+/** Where a client's bearer is valid: iii's MCP door, the engine's signed-in listener, or both. */
+export const ClientDoor = Schema.Literals(["mcp", "engine"]);
+
+/**
+ * One client of the engine's signed-in listener as connect stores it: apart from the MCP door's
+ * clients, so a connect from before these records never reads one as a door client.
+ */
+export const KeptEngineClient = Schema.Struct({
+  digest: McpClient.fields.digest,
+  doors: Schema.Array(ClientDoor),
+  functions: Schema.Array(Schema.String),
+  id: slug("The client's id."),
+  label: McpClient.fields.label,
+  made: madeAt,
+  scope: Schema.optional(Schema.Array(ClientScope)),
+});
+
+/**
+ * `connect::engine-clients::list`: the clients of the engine's signed-in listener, for the worker
+ * client-auth to check a bearer against. Only records whose doors include `engine`, each with its
+ * exact functions; a malformed record, or two sharing a digest, are left out whole.
+ */
+export const engineClientsList = defineFunction({
+  description:
+    "The clients of the engine's signed-in listener, each by id, the digest of its bearer and the exact functions it may call, never the bearer. For the worker client-auth alone.",
+  error: Schema.Union([NotOwnerOf]),
+  id: "connect::engine-clients::list",
+  input: Schema.Struct({
+    supports_functions: Schema.Literal(true).annotate({
+      description: "The caller enforces each client's functions.",
+    }),
+    supports_scope: Schema.optional(
+      Schema.Literal(true).annotate({
+        description:
+          "The caller enforces account scopes; without it, scoped clients are left out.",
+      })
+    ),
+  }),
+  internal: true,
+  observable: false,
+  output: Schema.Struct({
+    clients: Schema.Array(
+      Schema.Struct({
+        digest: McpClient.fields.digest,
+        functions: Schema.Array(Schema.String),
+        id: slug("The client's id."),
+        scope: Schema.optional(Schema.Array(ClientScope)),
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
+/**
+ * `connect::engine-clients::create`: a new client of the engine's signed-in listener, from the
+ * Connections page, with the exact functions it may call. Its bearer goes straight to the secret
+ * store; the answer is the client's id and label.
+ */
+export const engineClientsCreate = defineFunction({
+  callers: "app",
+  description:
+    "Makes a client of the engine's signed-in listener with the exact functions it may call: its bearer goes straight to the secret store, and only the client's id and label come back. For connect's own page.",
+  error: Schema.Union([ServiceUnavailable]),
+  id: "connect::engine-clients::create",
+  input: Schema.Struct({
+    functions: ClientFunctions,
+    label: McpClient.fields.label,
+  }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    id: slug("The client's id."),
+    label: Schema.String,
+  }),
+  visibility: ["app"],
+});
+
+/** `connect::engine-clients::revoke`: a client of the signed-in listener taken back, its bearer deleted. */
+export const engineClientsRevoke = defineFunction({
+  callers: "app",
+  description:
+    "Takes back a client of the engine's signed-in listener: it stops being listed and its bearer is deleted. For connect's own page.",
+  id: "connect::engine-clients::revoke",
+  input: Schema.Struct({ id: slug("The client's id.") }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ revoked: Schema.Boolean }),
+  visibility: ["app"],
+});
+
 /** `connect::mcp-clients::shown`: the clients and MCP address for the Connections page. */
 export const mcpClientsShown = defineFunction({
   callers: "app",

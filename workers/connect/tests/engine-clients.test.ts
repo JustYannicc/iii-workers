@@ -1,0 +1,215 @@
+// Clients of the engine's signed-in listener: kept apart from the MCP door's, answered to
+// client-auth alone, with their exact functions; anything malformed or shared is left out whole.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+
+import { Effect, Exit } from "effect";
+import { call, CurrentInvocation } from "iii-effect";
+import { stateSet } from "iii-effect/state";
+import { onTestFinished, test } from "vitest";
+
+import {
+  engineBearerName,
+  engineClientsCreateLive,
+  engineClientsListLive,
+  engineClientsRevokeLive,
+} from "../src/engine-clients.ts";
+import { mcpClientsListLive } from "../src/mcp-clients.ts";
+import { makeWorld, open } from "./harness.ts";
+
+const asWorker =
+  (worker: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker },
+      functionId: "connect::engine-clients::list",
+      invocationId: "test",
+      within: undefined,
+    });
+
+const world = () => {
+  const made = makeWorld();
+  const opened = open(made);
+  onTestFinished(opened.close);
+  return { made, run: opened.run };
+};
+
+/** A record as a test writes it straight into a store, broken ones included. */
+interface Stored {
+  readonly digest: string;
+  readonly doors?: readonly string[];
+  readonly functions?: readonly string[];
+  readonly id: string;
+  readonly label: string;
+  readonly scope?: readonly {
+    readonly account: string;
+    readonly service: string;
+  }[];
+}
+
+const keep = (scope: string, key: string, value: Stored) =>
+  call(stateSet, { key, scope, value });
+
+const digestOf = (bearer: string) =>
+  createHash("sha256").update(bearer, "ascii").digest("hex");
+
+test("a client's bearer goes to the secret store, and client-auth alone reads its digest and functions", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* engine() {
+      const created = yield* engineClientsCreateLive.handler({
+        functions: [
+          "secrets::lend::ask",
+          "secrets::lend::get",
+          "secrets::lend::ask",
+        ],
+        label: "T3 lender",
+      });
+      const listed = yield* engineClientsListLive
+        .handler({ supports_functions: true })
+        .pipe(asWorker("client-auth"));
+      const door = yield* engineClientsListLive
+        .handler({ supports_functions: true })
+        .pipe(asWorker("mcp-server"), Effect.exit);
+      const stranger = yield* engineClientsListLive
+        .handler({ supports_functions: true })
+        .pipe(asWorker("gateway"), Effect.exit);
+      // The MCP door never sees an engine client.
+      const mcp = yield* mcpClientsListLive
+        .handler({})
+        .pipe(asWorker("mcp-server"));
+      return { created, door, listed, mcp, stranger };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { created, door, listed, mcp, stranger } = exit.value;
+  assert.deepEqual(created, { id: "t3-lender", label: "T3 lender" });
+  const bearer = made.secrets.get(engineBearerName("t3-lender"));
+  assert.match(bearer ?? "", /^[0-9a-f]{64}$/u);
+  assert.deepEqual(listed.clients, [
+    {
+      digest: digestOf(bearer ?? ""),
+      functions: ["secrets::lend::ask", "secrets::lend::get"],
+      id: "t3-lender",
+    },
+  ]);
+  for (const refused of [door, stranger]) {
+    assert.ok(Exit.isFailure(refused));
+    assert.match(String(refused.cause), /NotOwnerOf/u);
+  }
+  assert.deepEqual(mcp.clients, []);
+});
+
+test("leaves out records that are not the engine's, broken, scoped without support, or share a digest", async () => {
+  const { run } = world();
+  const good = digestOf("a".repeat(64));
+  const shared = digestOf("b".repeat(64));
+  const exit = await run(
+    Effect.gen(function* sorted() {
+      const scope = "connect.engine-clients";
+      const base = { doors: ["engine"], functions: ["secrets::lend::ask"] };
+      yield* keep(scope, "good", {
+        ...base,
+        digest: good,
+        id: "good",
+        label: "Good",
+      });
+      yield* keep(scope, "mcp-only", {
+        ...base,
+        digest: digestOf("c".repeat(64)),
+        doors: ["mcp"],
+        id: "mcp-only",
+        label: "MCP only",
+      });
+      yield* keep(scope, "pattern", {
+        ...base,
+        digest: digestOf("d".repeat(64)),
+        functions: ["secrets::lend::*"],
+        id: "pattern",
+        label: "Pattern",
+      });
+      yield* keep(scope, "none", {
+        ...base,
+        digest: digestOf("e".repeat(64)),
+        functions: [],
+        id: "none",
+        label: "None",
+      });
+      yield* keep(scope, "scoped", {
+        ...base,
+        digest: digestOf("f".repeat(64)),
+        id: "scoped",
+        label: "Scoped",
+        scope: [{ account: "a", service: "github" }],
+      });
+      yield* keep(scope, "twin-1", {
+        ...base,
+        digest: shared,
+        id: "twin-1",
+        label: "Twin",
+      });
+      // The same digest on the MCP door's side: valid on both doors is refused on both.
+      yield* keep("connect.mcp-clients", "twin-2", {
+        digest: shared,
+        id: "twin-2",
+        label: "Twin door",
+      });
+      const plain = yield* engineClientsListLive
+        .handler({ supports_functions: true })
+        .pipe(asWorker("client-auth"));
+      const scoping = yield* engineClientsListLive
+        .handler({ supports_functions: true, supports_scope: true })
+        .pipe(asWorker("client-auth"));
+      return { plain, scoping };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { plain, scoping } = exit.value;
+  assert.deepEqual(
+    plain.clients.map(({ id }) => id),
+    ["good"]
+  );
+  assert.deepEqual(scoping.clients.map(({ id }) => id).toSorted(), [
+    "good",
+    "scoped",
+  ]);
+});
+
+test("a client taken back is gone at once, and the MCP door's clients keep reading as before", async () => {
+  const { made, run } = world();
+  const old = digestOf("9".repeat(64));
+  const exit = await run(
+    Effect.gen(function* revoke() {
+      // A door client from before engine clients existed: no doors, no functions.
+      yield* keep("connect.mcp-clients", "laptop", {
+        digest: old,
+        id: "laptop",
+        label: "Laptop",
+      });
+      const created = yield* engineClientsCreateLive.handler({
+        functions: ["secrets::lend::ask"],
+        label: "Phone",
+      });
+      const revoked = yield* engineClientsRevokeLive.handler({
+        id: created.id,
+      });
+      const again = yield* engineClientsRevokeLive.handler({ id: created.id });
+      const listed = yield* engineClientsListLive
+        .handler({ supports_functions: true })
+        .pipe(asWorker("client-auth"));
+      const door = yield* mcpClientsListLive
+        .handler({})
+        .pipe(asWorker("mcp-server"));
+      return { again, created, door, listed, revoked };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { again, created, door, listed, revoked } = exit.value;
+  assert.equal(revoked.revoked, true);
+  assert.equal(again.revoked, false);
+  assert.deepEqual(listed.clients, []);
+  assert.equal(made.secrets.has(engineBearerName(created.id)), false);
+  assert.deepEqual(door.clients, [
+    { digest: old, id: "laptop", label: "Laptop" },
+  ]);
+});
