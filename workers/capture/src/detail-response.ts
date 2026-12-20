@@ -1,7 +1,6 @@
 import type { FileHandle } from "node:fs/promises";
-import { mkdtemp, open, rm, rmdir, unlink } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rm, rmdir, unlink } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 
@@ -15,7 +14,10 @@ import { writeVerifiedText } from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
 
 const unavailable = new CaptureError({ reason: "unavailable" });
-const spoolPrefix = path.join(tmpdir(), "iii-capture-response-");
+const configuredDirectory = process.env.CAPTURE_DATA_DIR?.trim() ?? "";
+const dataDirectory = path.resolve(
+  configuredDirectory === "" ? "data/capture" : configuredDirectory
+);
 
 interface Spool {
   readonly file: FileHandle;
@@ -26,7 +28,8 @@ const mapUnavailable = () => unavailable;
 const makeSpool = (): Effect.Effect<Spool, CaptureError> =>
   Effect.tryPromise({
     try: async () => {
-      const directory = await mkdtemp(spoolPrefix);
+      await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+      const directory = await mkdtemp(path.join(dataDirectory, "response-"));
       let file: FileHandle | undefined;
       try {
         const filePath = path.join(directory, "response");
@@ -68,6 +71,7 @@ const appendObjectText = (
 
 const prepareAndSend = (
   res: ServerResponse,
+  idleMs: number,
   use: (spool: Spool) => Effect.Effect<void, CaptureError, IIIWorker>
 ): Effect.Effect<void, CaptureError, IIIWorker> =>
   Effect.acquireUseRelease(
@@ -81,6 +85,9 @@ const prepareAndSend = (
             return stat.size;
           },
           catch: mapUnavailable,
+        });
+        res.setTimeout(idleMs, () => {
+          res.destroy();
         });
         res.writeHead(200, {
           "cache-control": "no-store",
@@ -116,27 +123,53 @@ const originalPrefix = (record: CaptureRecord) =>
     source: record.source,
   }).slice(0, -1)},"text":"`;
 
-const appendOriginal = (spool: Spool, bucket: string, record: CaptureRecord) =>
-  Effect.gen(function* writeOriginal() {
-    yield* append(spool, originalPrefix(record));
-    yield* appendObjectText(spool, bucket, record.text);
-    yield* append(spool, '"}');
+// Read ordinary notes eight at a time. Large rows stream directly to the same file
+// in list order, so even eight enormous neighbours cannot multiply the memory bound.
+const READ_BATCH = 8;
+const smallOriginal = (bucket: string, record: CaptureRecord) =>
+  Effect.gen(function* readSmall() {
+    if (record.text === null) {
+      return "";
+    }
+    if (record.text.bytes > 64 * 1024) {
+      return;
+    }
+    let text = "";
+    yield* writeVerifiedText(bucket, record.text, (part) => {
+      text += part;
+    }).pipe(Effect.mapError(mapUnavailable));
+    return text;
   });
 
-/** Serve the legacy five-field array without buffering originals into memory. */
+/** Serve the legacy five-field array in its original order. */
 export const sendOriginals = (
   res: ServerResponse,
   bucket: string,
-  records: readonly CaptureRecord[]
+  records: readonly CaptureRecord[],
+  idleMs = 30_000
 ): Effect.Effect<void, CaptureError, IIIWorker> =>
-  prepareAndSend(res, (spool) =>
+  prepareAndSend(res, idleMs, (spool) =>
     Effect.gen(function* writeOriginals() {
       yield* append(spool, "[");
-      for (const [index, record] of records.entries()) {
-        if (index > 0) {
-          yield* append(spool, ",");
+      for (let offset = 0; offset < records.length; offset += READ_BATCH) {
+        const batch = records.slice(offset, offset + READ_BATCH);
+        const rows = yield* Effect.forEach(
+          batch,
+          (record) => smallOriginal(bucket, record),
+          { concurrency: READ_BATCH }
+        );
+        for (const [index, record] of batch.entries()) {
+          const comma = offset + index === 0 ? "" : ",";
+          const start = comma + originalPrefix(record);
+          const text = rows[index];
+          if (text === undefined) {
+            yield* append(spool, start);
+            yield* appendObjectText(spool, bucket, record.text);
+            yield* append(spool, '"}');
+          } else {
+            yield* append(spool, `${start}${escaped(text)}"}`);
+          }
         }
-        yield* appendOriginal(spool, bucket, record);
       }
       yield* append(spool, "]");
     })
@@ -146,9 +179,10 @@ export const sendOriginals = (
 export const sendDetail = (
   res: ServerResponse,
   bucket: string,
-  record: CaptureRecord
+  record: CaptureRecord,
+  idleMs = 30_000
 ): Effect.Effect<void, CaptureError, IIIWorker> =>
-  prepareAndSend(res, (spool) =>
+  prepareAndSend(res, idleMs, (spool) =>
     Effect.gen(function* writeDetail() {
       const title = yield* readTitle(bucket, record).pipe(
         Effect.mapError(mapUnavailable)

@@ -171,3 +171,33 @@ test("storage mismatch fails before the response sends headers", async () => {
   assert.equal(endpoint.headersSentAtFailure(), false);
   assert.equal(endpoint.failure(), true);
 });
+
+test("legacy history strips one initial BOM for streamed and batched rows", async () => {
+  const storage = await storageServer();
+  onTestFinished(storage.close);
+  const world = storeWorld(storage.base, storage.objects);
+  const originals = Array.from({ length: 12 }, (_, index) => ({
+    audio: "",
+    createdAt: 1_700_000_000_000,
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    source: "mac",
+    text: `\uFEFF${index} ${"🤖".repeat(index === 4 ? 50_000 : 2)}`,
+  }));
+  const records = originals.map(({ id, text }) => {
+    const bytes = Buffer.from(`\uFEFF${text}`);
+    const ref = refOf(id, "text", bytes);
+    storage.objects.set(ref.key, bytes);
+    return makeRecord(id, ref);
+  });
+  const endpoint = await serve(
+    (res) => sendOriginals(res, "files", records),
+    world.layer
+  );
+  onTestFinished(endpoint.close);
+  const expected = JSON.stringify(originals);
+  assert.equal(
+    endpoint.response.headers.get("content-length"),
+    String(Buffer.byteLength(expected))
+  );
+  assert.equal(await endpoint.response.text(), expected);
+});

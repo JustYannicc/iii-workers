@@ -4,7 +4,7 @@ import { Effect, Exit } from "effect";
 import type { CallFailed } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { sampleText } from "../src/sample.ts";
+import { graphemePrefix, sampleText } from "../src/sample.ts";
 import { getSample, refOf, TransferFailed } from "../src/store-objects.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
@@ -54,6 +54,22 @@ test("sampleText never separates an emoji's UTF-16 surrogate pair", () => {
   assert.equal(sample.length <= 8000, true);
   assert.equal(sample.startsWith("a".repeat(3998)), true);
   assert.equal(sample.endsWith("z".repeat(3997)), true);
+});
+
+test("graphemePrefix keeps flags, family emoji and combining marks intact", () => {
+  const flag = "🇨🇭";
+  const family = "👨‍👩‍👧‍👦";
+  const accent = "q\u0301";
+
+  assert.equal(graphemePrefix(`${"x".repeat(37)}${flag}`, 39), "x".repeat(37));
+  assert.equal(
+    graphemePrefix(`${"x".repeat(28)}${family}`, 39),
+    `${"x".repeat(28)}${family}`
+  );
+  assert.equal(
+    graphemePrefix(`${"x".repeat(38)}${accent}`, 39),
+    "x".repeat(38)
+  );
 });
 
 test("getSample matches the local sample across UTF-8 and stream chunk boundaries", async () => {

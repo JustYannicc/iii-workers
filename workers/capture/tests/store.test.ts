@@ -295,3 +295,35 @@ test("an unavailable object fails history instead of substituting a placeholder"
   assert.equal(reasonOf(await run(recent())), "unavailable");
   assert.equal(reasonOf(await run(detail(ID))), "unavailable");
 });
+
+test("a racing writer never deletes the text and sample shared with the winner", async () => {
+  const { run, storage, sent } = await world();
+  const text = "shared".repeat(2000);
+  const first = textItem({ text, audio: "wav" });
+  const second = { ...first, createdAt: 9 };
+  const [a, b] = await Promise.all([
+    run(save(first, wav(1))),
+    run(save(second, wav(2))),
+  ]);
+  assert.equal([a, b].filter(Exit.isSuccess).length, 1);
+  assert.equal(
+    sent.filter((call) => call.functionId === "capture::state::compare-and-set")
+      .length,
+    2
+  );
+  const winner = Exit.isSuccess(a) ? first : second;
+  assert.deepEqual(valueOf(await run(read(ID))), winner);
+  assert.deepEqual(
+    valueOf(await run(audioBytes(ID))),
+    Exit.isSuccess(a) ? wav(1) : wav(2)
+  );
+  assert.equal(valueOf(await run(recent()))[0]?.text, text.slice(0, 280));
+  assert.equal(storage.objects.size, 3);
+});
+
+test("inline reads use the legacy decoder for a leading byte order mark", async () => {
+  const { run } = await world();
+  const item = textItem({ text: "\uFEFF\uFEFFThree bytes" });
+  valueOf(await run(save(item, undefined)));
+  assert.equal(valueOf(await run(detail(ID))).text, "\uFEFFThree bytes");
+});

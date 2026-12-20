@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { Context, Effect, Option } from "effect";
+import type { Cause } from "effect";
+import { Clock, Context, Effect, Option } from "effect";
+import * as AiError from "effect/ai/AiError";
+import type { IIIWorker } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
 import { putDerived, readText, titleContext, withSample } from "./history.ts";
@@ -8,6 +11,7 @@ import { removeObject } from "./store-objects.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { enrich, getRef } from "./store-state.ts";
 import { StoreBucket } from "./store.ts";
+import { InvalidCaptureTitle } from "./titles.ts";
 
 export const WakeTitles = Context.Reference<Effect.Effect<void>>(
   "capture/WakeTitles",
@@ -61,9 +65,19 @@ export const rememberTranscript = (id: string, text: string) =>
       const {
         title: _oldTitle,
         titleAttempts: _oldAttempts,
+        titleFailures: _oldFailures,
+        titleLeaseUntil: _oldLease,
+        titleRetryAt: _oldRetryAt,
         ...original
       } = record;
       if (yield* enrich(record, { ...original, transcript })) {
+        if (record.title !== undefined) {
+          yield* removeObject(bucket, record.title.key).pipe(
+            Effect.catch(() =>
+              Effect.logWarning("Could not remove a replaced capture title.")
+            )
+          );
+        }
         yield* yield* WakeTitles;
         return text;
       }
@@ -76,45 +90,121 @@ export const rememberTranscript = (id: string, text: string) =>
     })
   );
 
-// The durable count is the stop flag. A new transcript gets a fresh budget.
+// Only a model-produced unusable answer spends the two-answer budget. Operational
+// failures get a persisted delay so restarts and idle passes cannot hammer the router.
 export const MAX_TITLE_ATTEMPTS = 2;
+const TITLE_LEASE_MS = 60_000;
+const TITLE_BACKOFF_MS = 15 * 60_000;
+const TITLE_MAX_BACKOFF_MS = 24 * 60 * 60_000;
 
-export const needsTitle = (record: CaptureRecord) =>
+export const needsTitle = (record: CaptureRecord, now: number) =>
   record.title === undefined &&
   (record.titleAttempts ?? 0) < MAX_TITLE_ATTEMPTS &&
+  (record.titleLeaseUntil ?? 0) <= now &&
+  (record.titleRetryAt ?? 0) <= now &&
   (record.text !== null || record.transcript !== undefined);
 
-export const titleOne = <E, R>(
+export type TitleGenerationError =
+  | AiError.AiError
+  | InvalidCaptureTitle
+  | Cause.TimeoutError
+  | CaptureError;
+
+const isRejectedAnswer = (error: TitleGenerationError) =>
+  (error instanceof InvalidCaptureTitle && error.reason === "invalid_output") ||
+  (AiError.isAiError(error) &&
+    (error.reason instanceof AiError.InvalidOutputError ||
+      error.reason instanceof AiError.StructuredOutputError));
+
+const clearTitleLease = (record: CaptureRecord) => {
+  const { titleLeaseUntil: _lease, ...withoutLease } = record;
+  return withoutLease;
+};
+
+const failTitleAttempt = (
+  reserved: CaptureRecord,
+  error: TitleGenerationError
+): Effect.Effect<void, never, IIIWorker> =>
+  Effect.gen(function* persistFailure() {
+    const next = clearTitleLease(reserved);
+    const now = yield* Clock.currentTimeMillis;
+    const failures = (reserved.titleFailures ?? 0) + 1;
+    const delay = Math.min(
+      TITLE_BACKOFF_MS * 2 ** (failures - 1),
+      TITLE_MAX_BACKOFF_MS
+    );
+    const failed = isRejectedAnswer(error)
+      ? {
+          ...next,
+          titleAttempts: (reserved.titleAttempts ?? 0) + 1,
+          titleFailures: 0,
+          titleRetryAt: 0,
+        }
+      : { ...next, titleFailures: failures, titleRetryAt: now + delay };
+    yield* enrich(reserved, failed).pipe(
+      Effect.asVoid,
+      Effect.catch(() =>
+        Effect.logWarning("Could not record a capture title failure.")
+      )
+    );
+  });
+
+export const titleOne = <R, REnabled>(
   record: CaptureRecord,
-  generate: (context: string) => Effect.Effect<string, E, R>
+  generate: (context: string) => Effect.Effect<string, TitleGenerationError, R>,
+  isEnabled: () => Effect.Effect<boolean, never, REnabled> = () =>
+    Effect.succeed(true)
 ) =>
   Effect.gen(function* titleOneCapture() {
-    if (!needsTitle(record)) {
+    if (!needsTitle(record, yield* Clock.currentTimeMillis)) {
       return;
     }
     const bucket = yield* StoreBucket;
-    const indexed = yield* withSample(bucket, record);
-    const context = yield* titleContext(bucket, indexed);
-    if (!context.trim()) {
+    const sampled = yield* withSample(bucket, record);
+    const indexed = sampled.record;
+    const context = yield* titleContext(bucket, indexed, sampled.sample);
+    if (!context.trim() || !(yield* isEnabled())) {
       return;
     }
-    // Reserve before calling the router. Crashes and failed responses use the same budget.
+
+    // Only the worker that wins this reservation can call the router.
+    const now = yield* Clock.currentTimeMillis;
     const reserved = {
       ...indexed,
-      titleAttempts: (indexed.titleAttempts ?? 0) + 1,
+      titleLeaseUntil: now + TITLE_LEASE_MS,
     };
     if (!(yield* enrich(indexed, reserved))) {
       return;
     }
-    const value = yield* generate(context);
-    // An attempt owns its object, even if another attempt produced identical words.
+    if (!(yield* isEnabled())) {
+      yield* enrich(reserved, clearTitleLease(reserved)).pipe(
+        Effect.asVoid,
+        Effect.catch(() =>
+          Effect.logWarning("Could not release a disabled capture title lease.")
+        )
+      );
+      return;
+    }
+
+    const generated = yield* generate(context).pipe(
+      Effect.tapError((error) => failTitleAttempt(reserved, error))
+    );
+
     const title = yield* putDerived(
       bucket,
       `${record.id}/${randomUUID()}`,
       "title",
-      value
+      generated
     );
-    if (!(yield* enrich(reserved, { ...reserved, title }))) {
+    const withoutLease = clearTitleLease(reserved);
+    const { titleRetryAt: _retryAt, ...withoutRetry } = withoutLease;
+    if (
+      !(yield* enrich(reserved, {
+        ...withoutRetry,
+        title,
+        titleFailures: 0,
+      }))
+    ) {
       yield* removeObject(bucket, title.key).pipe(
         Effect.catch(() =>
           Effect.logWarning("Could not remove an unused title.")

@@ -9,14 +9,8 @@ import { Duration, Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
-import {
-  SAMPLE_LIMIT,
-  SAMPLE_HEAD,
-  SAMPLE_TAIL,
-  joinSample,
-  prefix,
-  suffix,
-} from "./sample.ts";
+import { sampleAccumulator } from "./sample.ts";
+import type { SampleResult } from "./sample.ts";
 import type { ObjectRef } from "./store-record.ts";
 
 const SIGNED_SECONDS = 900;
@@ -163,7 +157,8 @@ export const getObject = (
 export const writeVerifiedText = (
   bucket: string,
   ref: ObjectRef,
-  write: (text: string) => void | Promise<void>
+  write: (text: string) => void | Promise<void>,
+  preserveBOM = false
 ): Effect.Effect<void, CallFailed | TransferFailed, IIIWorker> =>
   Effect.gen(function* streamText() {
     if (!Number.isSafeInteger(ref.bytes) || ref.bytes < 0) {
@@ -199,7 +194,7 @@ export const writeVerifiedText = (
       const digest = createHash("sha256");
       const decoder = new TextDecoder("utf-8", {
         fatal: true,
-        ignoreBOM: true,
+        ignoreBOM: preserveBOM,
       });
       let bytesRead = 0;
       try {
@@ -253,38 +248,27 @@ export const writeVerifiedText = (
  * Read and verify a text object's bounded UTF-8 sample without buffering the whole object.
  * The byte count and SHA-256 still cover every byte in storage.
  */
-export const getSample = (
+export const getSampleInfo = (
   bucket: string,
   ref: ObjectRef
-): Effect.Effect<string, CallFailed | TransferFailed, IIIWorker> =>
+): Effect.Effect<SampleResult, CallFailed | TransferFailed, IIIWorker> =>
   Effect.gen(function* sample() {
-    let full = "";
-    let head = "";
-    let tail = "";
-    let truncated = false;
+    const collected = sampleAccumulator();
 
-    const add = (text: string) => {
-      if (text.length === 0) {
-        return;
-      }
-      if (truncated) {
-        tail = suffix(tail + text, SAMPLE_TAIL);
-        return;
-      }
-      const complete = full + text;
-      if (complete.length <= SAMPLE_LIMIT) {
-        full = complete;
-        return;
-      }
-      truncated = true;
-      head = prefix(complete, SAMPLE_HEAD);
-      tail = suffix(complete, SAMPLE_TAIL);
-      full = "";
-    };
-
-    yield* writeVerifiedText(bucket, ref, add);
-    return truncated ? joinSample(head, tail) : full;
+    // Samples preserve all code units. Original reads retain the legacy decoder’s BOM handling.
+    yield* writeVerifiedText(
+      bucket,
+      ref,
+      (text) => {
+        collected.add(text);
+      },
+      true
+    );
+    return collected.finish();
   });
+
+export const getSample = (bucket: string, ref: ObjectRef) =>
+  getSampleInfo(bucket, ref).pipe(Effect.map(({ text }) => text));
 
 /** Delete the object at `key`; used only for a losing writer's own content. */
 export const removeObject = (bucket: string, key: string) =>

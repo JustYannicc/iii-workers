@@ -15,7 +15,7 @@ import { rememberTranscript, transcriptFor, WakeTitles } from "./enrichment.ts";
 import { audioBytes, detail, recent, save } from "./store.ts";
 import { maxInline, validAudio, validId, validItem } from "./validation.ts";
 
-const voice = defineFunction({
+export const voice = defineFunction({
   description: "Transcribe a WAV through the voice worker.",
   id: "voice::transcribe",
   input: Schema.Struct({ audio_base64: Schema.String }),
@@ -104,6 +104,10 @@ export const transcribeLive = implement(transcribe, ({ id }) =>
     ).pipe(
       Effect.mapError(() => new CaptureError({ reason: "voice_unavailable" }))
     );
+    // Silence is a valid reply. Keep it retryable without replacing the caption title.
+    if (!result.text.trim()) {
+      return result;
+    }
     return { text: yield* rememberTranscript(id, result.text) };
   })
 );

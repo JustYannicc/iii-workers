@@ -4,7 +4,7 @@ import type * as AiError from "effect/ai/AiError";
 import type { IIIWorker } from "iii-effect";
 import * as IiiLanguageModel from "iii-effect-adapters/language-model";
 
-import { prefix } from "./sample.ts";
+import { graphemePrefix } from "./sample.ts";
 
 export const MAX_TITLE_CONTEXT = 2000;
 const MAX_TITLE_LENGTH = 39;
@@ -26,7 +26,9 @@ export class InvalidCaptureTitle extends Schema.TaggedError<InvalidCaptureTitle>
 export const sanitizeTitle = (candidate: string): string => {
   const plain = candidate
     .normalize("NFC")
-    .replaceAll(/[\p{Cc}\p{Cf}]+/gu, " ")
+    .replaceAll(/[\p{Cc}\p{Cf}]/gu, (character) =>
+      character === "\u200C" || character === "\u200D" ? character : " "
+    )
     .replaceAll(/\s+/gu, " ")
     .trim();
   if (/[<>[\]]|(?:javascript|data|file|vbscript)\s*:|:\/\//iu.test(plain)) {
@@ -37,12 +39,12 @@ export const sanitizeTitle = (candidate: string): string => {
     .split(" ")
     .slice(0, MAX_TITLE_WORDS)
     .join(" ");
-  const bounded = prefix(name, MAX_TITLE_LENGTH);
+  const bounded = graphemePrefix(name, MAX_TITLE_LENGTH);
   const lastSpace = bounded.lastIndexOf(" ");
   const end =
-    name.length > MAX_TITLE_LENGTH &&
+    bounded.length < name.length &&
     lastSpace >= 12 &&
-    name[MAX_TITLE_LENGTH] !== " "
+    name[bounded.length] !== " "
       ? lastSpace
       : bounded.length;
   const title = bounded
