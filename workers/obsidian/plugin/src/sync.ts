@@ -4,7 +4,7 @@
 // short anywhere resumes from where it was.
 import { createPull } from "./pull.ts";
 import { createPush } from "./push.ts";
-import { localIndex } from "./spelling.ts";
+import { byIdentity, localIndex } from "./spelling.ts";
 import { MAX_PUSH_FILE } from "./transfer.ts";
 import { emptyState } from "./types.ts";
 import type { Core, SyncOptions, SyncState } from "./types.ts";
@@ -38,7 +38,7 @@ export const createSync = (options: SyncOptions) => {
   const push = createPush(core);
 
   const run = async (): Promise<SyncReport> => {
-    state = { ...emptyState, ...(await options.store.load()) };
+    state = byIdentity({ ...emptyState, ...(await options.store.load()) });
     await options.remote.hello({
       device: options.device.id,
       name: options.device.name,
