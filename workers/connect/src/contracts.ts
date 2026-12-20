@@ -710,7 +710,7 @@ export const Service = Schema.Struct({
     discovered: Schema.optionalKey(Discovered),
     base_url: Schema.String.annotate({
       description:
-        "The only origin connect::request sends this service's tokens to: https://api.todoist.com for Todoist.",
+        "The default address for this service's API requests. For downloads from a separate origin, see media_origins.",
     }),
     media_origins: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
