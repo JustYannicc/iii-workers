@@ -603,6 +603,9 @@ test("a service only its own worker reads is answered for that worker alone, as 
 test.each([
   ["application/json", "json", 401],
   ["Application/Vnd.Notes+JSON; Charset=UTF-8", "json", 401],
+  ["application/vnd.api+json", "json", 401],
+  ["x-application/json", "json", 200],
+  ["application/jsonp", "json", 200],
   ["text/plain", "json", 200],
   [null, "json", 200],
   ["application/json", "base64", 200],
