@@ -57,7 +57,8 @@ export const put = defineFunction({
 
 export const get = defineFunction({
   callers: "app",
-  description: "Read an original capture by id.",
+  description:
+    "Read a capture by id with up to 4 MiB of text and transcript. Use the device endpoint for larger captures.",
   error: CaptureError,
   id: "capture::get",
   input: Reference,

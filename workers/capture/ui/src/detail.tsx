@@ -5,8 +5,16 @@ import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 import { ArrowLeft, AudioLines } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { CaptureError } from "../../src/contracts.ts";
 import type { Preview } from "../../src/contracts.ts";
 import { detail, speech, when } from "./state.ts";
+
+const detailError = (error: Error | undefined) => {
+  if (error instanceof CaptureError && error.reason === "too_large") {
+    return "This note exceeds the console’s 4 MiB limit. Open it in the device app to read the full text.";
+  }
+  return "The original could not be loaded. Try again.";
+};
 
 export const CaptureDetail = ({
   id,
@@ -47,7 +55,7 @@ export const CaptureDetail = ({
             role="alert"
           >
             <h2 id="capture-detail-title">Couldn’t open this capture</h2>
-            <p>{error?.message}</p>
+            <p>{detailError(error)}</p>
             <Button onClick={refresh} type="button" variant="outline">
               Try again
             </Button>

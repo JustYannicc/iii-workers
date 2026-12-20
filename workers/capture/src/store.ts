@@ -16,6 +16,7 @@ import {
   readTitle,
 } from "./history.ts";
 import { sampleText, SAMPLE_LIMIT } from "./sample.ts";
+import { titleNewNotes } from "./settings.ts";
 import { getObject, putObject, refOf, removeObject } from "./store-objects.ts";
 import type { TransferFailed } from "./store-objects.ts";
 import { keysOf, sameRecord } from "./store-record.ts";
@@ -34,7 +35,7 @@ export const StoreBucket = Context.Reference<string>("capture/StoreBucket", {
 });
 
 export class StoreError extends Schema.TaggedError<StoreError>()("StoreError", {
-  reason: Schema.Literals(["missing", "conflict", "unavailable"]),
+  reason: Schema.Literals(["missing", "conflict", "unavailable", "too_large"]),
 }) {}
 
 const missing = new StoreError({ reason: "missing" });
@@ -93,7 +94,11 @@ export const save = (
     if (audio !== undefined && audio.byteLength > MAX_WAV_BYTES) {
       return yield* conflict;
     }
-    const mine = recordOf(item, audio);
+    const enabled = yield* titleNewNotes;
+    const mine = {
+      ...recordOf(item, audio),
+      titleEnabledAtSave: yield* enabled,
+    };
     const kept = yield* recordAt(item.id);
     if (Option.isSome(kept)) {
       if (sameRecord(kept.value, mine)) {
@@ -193,6 +198,12 @@ export const detail = (
     if (Option.isNone(found)) {
       return yield* missing;
     }
+    // The engine serializes one whole RPC response. The device route streams instead.
+    const size =
+      (found.value.text?.bytes ?? 0) + (found.value.transcript?.bytes ?? 0);
+    if (size > 4 * 1024 * 1024) {
+      return yield* new StoreError({ reason: "too_large" });
+    }
     const bucket = yield* StoreBucket;
     const item = yield* itemOf(bucket, found.value);
     const title = yield* readTitle(bucket, found.value);
@@ -210,17 +221,32 @@ export const detail = (
 const newestFirst = (a: CaptureRecord, b: CaptureRecord) =>
   b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 
-/** Up to 100 kept captures, newest first (by `createdAt`, then id). */
+export const recentRefs = listRefs.pipe(
+  Effect.map((records) => records.toSorted(newestFirst).slice(0, RECENT_LIMIT)),
+  Effect.catchTag("CallFailed", fromCall)
+);
+
+export const originalRef = (id: string) =>
+  recordAt(id).pipe(
+    Effect.catchTag("CallFailed", fromCall),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(missing),
+        onSome: (record: CaptureRecord) => Effect.succeed(record),
+      })
+    )
+  );
+
+/** Up to 100 previews, newest first (by `createdAt`, then id). */
 export const recent = (): Effect.Effect<
   readonly Preview[],
   StoreError,
   IIIWorker
 > =>
   Effect.gen(function* readRecent() {
-    const stored = yield* listRefs;
-    const newest = stored.toSorted(newestFirst).slice(0, RECENT_LIMIT);
+    const newest = yield* recentRefs;
     const bucket = yield* StoreBucket;
     return yield* Effect.forEach(newest, (found) => previewOf(bucket, found), {
       concurrency: RECENT_READS,
     });
-  }).pipe(Effect.catchTag("CallFailed", fromCall));
+  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));

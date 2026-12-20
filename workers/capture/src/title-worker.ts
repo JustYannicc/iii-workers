@@ -7,21 +7,39 @@ import { generateTitle } from "./titles.ts";
 
 // Unnamed records form the durable backlog. Run one generation at a time.
 export const fillTitles = Effect.gen(function* fillTitles() {
-  const { titleModel } = yield* settings.get;
+  const { titleModel, titleOlderNotes } = yield* settings.get;
   if (!titleModel.trim()) {
     return;
   }
   const records = yield* listRefs;
   const pending = records
-    .filter(needsTitle)
+    .filter(
+      (record) =>
+        needsTitle(record) &&
+        (record.titleEnabledAtSave === true || titleOlderNotes)
+    )
     .toSorted((a, b) => b.createdAt - a.createdAt);
   for (const record of pending) {
     const current = yield* settings.get;
-    if (current.titleModel !== titleModel) {
+    if (
+      current.titleModel !== titleModel ||
+      current.titleOlderNotes !== titleOlderNotes
+    ) {
       return;
     }
     yield* titleOne(record, (context) =>
-      generateTitle(titleModel, context).pipe(Effect.timeout("45 seconds"))
+      Effect.gen(function* generateIfAllowed() {
+        const latest = yield* settings.get;
+        if (
+          latest.titleModel !== titleModel ||
+          (record.titleEnabledAtSave !== true && !latest.titleOlderNotes)
+        ) {
+          return yield* Effect.fail("disabled");
+        }
+        return yield* generateTitle(titleModel, context).pipe(
+          Effect.timeout("45 seconds")
+        );
+      })
     ).pipe(
       Effect.catch(() => Effect.logWarning("A capture title is still pending."))
     );

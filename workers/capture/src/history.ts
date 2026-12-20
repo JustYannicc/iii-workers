@@ -1,9 +1,10 @@
 import { Effect } from "effect";
 
 import type { Item, Preview } from "./contracts.ts";
-import { prefix, suffix } from "./sample.ts";
+import { prefix, suffix, SAMPLE_LIMIT } from "./sample.ts";
 import { getObject, getSample, putObject, refOf } from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
+import { enrich } from "./store-state.ts";
 
 const PREVIEW_LENGTH = 280;
 const TITLE_LENGTH = 39;
@@ -45,9 +46,22 @@ export const readTitle = (bucket: string, record: CaptureRecord) =>
   record.title === undefined
     ? Effect.succeed("")
     : getSample(bucket, record.title).pipe(
-        Effect.map((value) => prefix(collapse(value), TITLE_LENGTH)),
-        Effect.orElseSucceed(() => "")
+        Effect.map((value) => prefix(collapse(value), TITLE_LENGTH))
       );
+
+// Old records predate stored samples. Cache a verified excerpt without changing the
+// original. A concurrent metadata update wins and the next reader can populate it.
+export const withSample = (bucket: string, record: CaptureRecord) =>
+  Effect.gen(function* cacheSample() {
+    if (record.sample || !record.text || record.text.bytes <= SAMPLE_LIMIT) {
+      return record;
+    }
+    const value = yield* getSample(bucket, record.text);
+    const sample = yield* putDerived(bucket, record.id, "sample", value);
+    const cached = { ...record, sample };
+    yield* enrich(record, cached);
+    return cached;
+  });
 
 const excerpt = (bucket: string, ref: ObjectRef | null | undefined) =>
   ref ? getSample(bucket, ref) : Effect.succeed("");
@@ -75,9 +89,8 @@ const summary = (
   content: string,
   title: string
 ): Preview => {
-  const sample = content.trimStart();
-  const clipped = prefix(sample, PREVIEW_LENGTH);
-  const text = clipped.trim() || (record.audio === "wav" ? "" : "…");
+  const clipped = prefix(content, PREVIEW_LENGTH);
+  const text = record.audio === "" && !clipped.trim() ? "…" : clipped;
   return {
     audio: record.audio,
     createdAt: record.createdAt,
@@ -85,25 +98,17 @@ const summary = (
     source: record.source,
     text,
     title: title || displayTitle(text, record.audio),
-    truncated:
-      record.sample !== undefined ||
-      content !== text ||
-      (record.transcript !== undefined && record.text !== null),
+    truncated: clipped.length < content.length,
   };
 };
 
 export const previewOf = (bucket: string, record: CaptureRecord) =>
   Effect.gen(function* preview() {
+    const indexed = yield* withSample(bucket, record);
     const content = yield* excerpt(
       bucket,
-      record.sample ?? record.text ?? record.transcript
+      indexed.sample ?? indexed.text ?? indexed.transcript
     );
-    const title = yield* readTitle(bucket, record);
-    return summary(record, content, title);
-  }).pipe(
-    // A missing object must not make all other notes disappear. Opening it still reports the failure.
-    Effect.orElseSucceed(() => ({
-      ...summary(record, "", "Preview unavailable"),
-      truncated: true,
-    }))
-  );
+    const title = yield* readTitle(bucket, indexed);
+    return summary(indexed, content, title);
+  });

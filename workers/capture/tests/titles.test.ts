@@ -36,11 +36,12 @@ test("title sanitization accepts non-Latin scripts and a genuinely short subject
   assert.equal(sanitizeTitle("Milk"), "Milk");
 });
 
-test("title sanitization refuses empty, oversized, and overlong-word-count answers", () => {
+test("title sanitization rejects empty answers and markup", () => {
   for (const candidate of [
     " \n ",
-    "w".repeat(40),
-    "one two three four five six seven eight nine",
+    "<img src=x>",
+    "[link](https://example.com)",
+    "javaScript :example",
   ]) {
     assert.throws(() => sanitizeTitle(candidate), InvalidCaptureTitle);
   }
@@ -63,4 +64,17 @@ test("title context is trimmed and rejected over the agreed bound", () => {
     () => validateTitleContext("x".repeat(MAX_TITLE_CONTEXT + 1)),
     InvalidCaptureTitle
   );
+});
+
+test("long answers clip once at a word or Unicode boundary and controls disappear", () => {
+  assert.equal(
+    sanitizeTitle("Steuererklärung für das Jahr 2025 vorbereiten"),
+    "Steuererklärung für das Jahr 2025"
+  );
+  assert.equal(
+    sanitizeTitle("one two three four five six seven eight nine"),
+    "one two three four five six seven eight"
+  );
+  assert.equal(sanitizeTitle(`${"x".repeat(38)}🧩end`), "x".repeat(38));
+  assert.equal(sanitizeTitle("Bike\u0000trip\u202Eplan"), "Bike trip plan");
 });

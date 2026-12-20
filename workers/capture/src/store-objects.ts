@@ -159,15 +159,13 @@ export const getObject = (
     });
   });
 
-/**
- * Read and verify a text object's bounded UTF-8 sample without buffering the whole object.
- * The byte count and SHA-256 still cover every byte in storage.
- */
-export const getSample = (
+/** Stream a text object through a bounded decoder and verify all its bytes before success. */
+export const writeVerifiedText = (
   bucket: string,
-  ref: ObjectRef
-): Effect.Effect<string, CallFailed | TransferFailed, IIIWorker> =>
-  Effect.gen(function* sample() {
+  ref: ObjectRef,
+  write: (text: string) => void | Promise<void>
+): Effect.Effect<void, CallFailed | TransferFailed, IIIWorker> =>
+  Effect.gen(function* streamText() {
     if (!Number.isSafeInteger(ref.bytes) || ref.bytes < 0) {
       return yield* Effect.fail(new TransferFailed({ reason: "mismatch" }));
     }
@@ -177,7 +175,7 @@ export const getSample = (
       key: ref.key,
       method: "GET",
     });
-    return yield* transfer(async (signal) => {
+    yield* transfer(async (signal) => {
       const answer = await fetch(url, { signal });
       if (!answer.ok) {
         await answer.body?.cancel();
@@ -204,65 +202,39 @@ export const getSample = (
         ignoreBOM: true,
       });
       let bytesRead = 0;
-      let full = "";
-      let head = "";
-      let tail = "";
-      let truncated = false;
-
-      const add = (text: string) => {
-        if (text.length === 0) {
-          return;
-        }
-        if (truncated) {
-          tail = suffix(tail + text, SAMPLE_TAIL);
-          return;
-        }
-        const complete = full + text;
-        if (complete.length <= SAMPLE_LIMIT) {
-          full = complete;
-          return;
-        }
-        truncated = true;
-        head = prefix(complete, SAMPLE_HEAD);
-        tail = suffix(complete, SAMPLE_TAIL);
-        full = "";
-      };
-
-      const { body } = answer;
       try {
-        for await (const value of body) {
-          const unknownValue: unknown = value;
-          const chunk = Schema.decodeUnknownSync(Schema.Uint8Array)(
-            unknownValue
-          );
+        for await (const value of answer.body) {
+          const chunk = Schema.decodeUnknownSync(Schema.Uint8Array)(value);
           digest.update(chunk);
           bytesRead += chunk.byteLength;
           if (bytesRead > ref.bytes) {
             throw new TransferFailed({ reason: "mismatch" });
           }
-          // A stream source may hand us a large chunk. Decode bounded slices so the sample
-          // path never creates a second full-size string while it checks the object's hash.
-          const sliceBytes = 64 * 1024;
-          for (
-            let offset = 0;
-            offset < chunk.byteLength;
-            offset += sliceBytes
-          ) {
+          for (let offset = 0; offset < chunk.byteLength; offset += 64 * 1024) {
             const view = chunk.subarray(
               offset,
-              Math.min(chunk.byteLength, offset + sliceBytes)
+              Math.min(chunk.byteLength, offset + 64 * 1024)
             );
+            let text: string;
             try {
-              add(decoder.decode(view, { stream: true }));
+              text = decoder.decode(view, { stream: true });
             } catch {
               throw new TransferFailed({ reason: "mismatch" });
             }
+            if (text.length > 0) {
+              // oxlint-disable-next-line no-await-in-loop -- keep storage reads backpressured by the sink.
+              await write(text);
+            }
           }
         }
+        let final: string;
         try {
-          add(decoder.decode());
+          final = decoder.decode();
         } catch {
           throw new TransferFailed({ reason: "mismatch" });
+        }
+        if (final.length > 0) {
+          await write(final);
         }
       } catch (error) {
         if (error instanceof TransferFailed) {
@@ -274,8 +246,44 @@ export const getSample = (
       if (bytesRead !== ref.bytes || digest.digest("hex") !== ref.sha256) {
         throw new TransferFailed({ reason: "mismatch" });
       }
-      return truncated ? joinSample(head, tail) : full;
     });
+  });
+
+/**
+ * Read and verify a text object's bounded UTF-8 sample without buffering the whole object.
+ * The byte count and SHA-256 still cover every byte in storage.
+ */
+export const getSample = (
+  bucket: string,
+  ref: ObjectRef
+): Effect.Effect<string, CallFailed | TransferFailed, IIIWorker> =>
+  Effect.gen(function* sample() {
+    let full = "";
+    let head = "";
+    let tail = "";
+    let truncated = false;
+
+    const add = (text: string) => {
+      if (text.length === 0) {
+        return;
+      }
+      if (truncated) {
+        tail = suffix(tail + text, SAMPLE_TAIL);
+        return;
+      }
+      const complete = full + text;
+      if (complete.length <= SAMPLE_LIMIT) {
+        full = complete;
+        return;
+      }
+      truncated = true;
+      head = prefix(complete, SAMPLE_HEAD);
+      tail = suffix(complete, SAMPLE_TAIL);
+      full = "";
+    };
+
+    yield* writeVerifiedText(bucket, ref, add);
+    return truncated ? joinSample(head, tail) : full;
   });
 
 /** Delete the object at `key`; used only for a losing writer's own content. */

@@ -217,7 +217,7 @@ test("recent answers the 100 newest, newest first", async () => {
 });
 
 const enabled = fillTitles.pipe(
-  Effect.provide(settings.of({ titleModel: "test" }))
+  Effect.provide(settings.of({ titleModel: "test", titleOlderNotes: true }))
 );
 test("one bounded model request titles a note without changing the original", async () => {
   const title = "Motorcycle trip packing list";
@@ -227,7 +227,11 @@ test("one bounded model request titles a note without changing the original", as
   });
   valueOf(await run(save(item, undefined)));
   valueOf(
-    await run(fillTitles.pipe(Effect.provide(settings.of({ titleModel: "" }))))
+    await run(
+      fillTitles.pipe(
+        Effect.provide(settings.of({ titleModel: "", titleOlderNotes: true }))
+      )
+    )
   );
   const turns = () =>
     sent.filter((entry) => entry.functionId === "router::complete");
@@ -278,7 +282,7 @@ test("a transcript supersedes a stale title job and keeps the original WAV and c
   assert.ok(JSON.stringify(calls).includes(speech));
 });
 
-test("a missing preview cannot hide the rest of history", async () => {
+test("an unavailable object fails history instead of substituting a placeholder", async () => {
   const { run, storage } = await world();
   valueOf(await run(save(textItem(), undefined)));
   storage.objects.clear();
@@ -288,8 +292,6 @@ test("a missing preview cannot hide the rest of history", async () => {
     createdAt: 1,
   });
   valueOf(await run(save(good, undefined)));
-  const [bad, other] = valueOf(await run(recent()));
-  assert.equal(bad?.truncated, true);
-  assert.equal(other?.text, good.text);
+  assert.equal(reasonOf(await run(recent())), "unavailable");
   assert.equal(reasonOf(await run(detail(ID))), "unavailable");
 });

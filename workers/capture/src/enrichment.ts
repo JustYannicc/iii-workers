@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
+
 import { Context, Effect, Option } from "effect";
 
 import { CaptureError } from "./contracts.ts";
-import { putDerived, readText, titleContext } from "./history.ts";
+import { putDerived, readText, titleContext, withSample } from "./history.ts";
+import { removeObject } from "./store-objects.ts";
 import type { CaptureRecord } from "./store-record.ts";
 import { enrich, getRef } from "./store-state.ts";
 import { StoreBucket } from "./store.ts";
@@ -55,7 +58,11 @@ export const rememberTranscript = (id: string, text: string) =>
       if (record.transcript !== undefined) {
         return yield* readText(bucket, record.transcript);
       }
-      const { title: _oldTitle, ...original } = record;
+      const {
+        title: _oldTitle,
+        titleAttempts: _oldAttempts,
+        ...original
+      } = record;
       if (yield* enrich(record, { ...original, transcript })) {
         yield* yield* WakeTitles;
         return text;
@@ -69,8 +76,12 @@ export const rememberTranscript = (id: string, text: string) =>
     })
   );
 
+// The durable count is the stop flag. A new transcript gets a fresh budget.
+export const MAX_TITLE_ATTEMPTS = 2;
+
 export const needsTitle = (record: CaptureRecord) =>
   record.title === undefined &&
+  (record.titleAttempts ?? 0) < MAX_TITLE_ATTEMPTS &&
   (record.text !== null || record.transcript !== undefined);
 
 export const titleOne = <E, R>(
@@ -82,11 +93,32 @@ export const titleOne = <E, R>(
       return;
     }
     const bucket = yield* StoreBucket;
-    const context = yield* titleContext(bucket, record);
+    const indexed = yield* withSample(bucket, record);
+    const context = yield* titleContext(bucket, indexed);
     if (!context.trim()) {
       return;
     }
+    // Reserve before calling the router. Crashes and failed responses use the same budget.
+    const reserved = {
+      ...indexed,
+      titleAttempts: (indexed.titleAttempts ?? 0) + 1,
+    };
+    if (!(yield* enrich(indexed, reserved))) {
+      return;
+    }
     const value = yield* generate(context);
-    const title = yield* putDerived(bucket, record.id, "title", value);
-    yield* enrich(record, { ...record, title });
+    // An attempt owns its object, even if another attempt produced identical words.
+    const title = yield* putDerived(
+      bucket,
+      `${record.id}/${randomUUID()}`,
+      "title",
+      value
+    );
+    if (!(yield* enrich(reserved, { ...reserved, title }))) {
+      yield* removeObject(bucket, title.key).pipe(
+        Effect.catch(() =>
+          Effect.logWarning("Could not remove an unused title.")
+        )
+      );
+    }
   });

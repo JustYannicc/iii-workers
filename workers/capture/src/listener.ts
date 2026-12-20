@@ -9,9 +9,15 @@ import type { IIIWorker } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
-import { sendDetail } from "./detail-response.ts";
+import { sendDetail, sendOriginals } from "./detail-response.ts";
 import { accept } from "./handlers.ts";
-import { audioBytes, detail, recent } from "./store.ts";
+import {
+  audioBytes,
+  originalRef,
+  recent,
+  recentRefs,
+  StoreBucket,
+} from "./store.ts";
 import { maxAudio, validId, validItem } from "./validation.ts";
 
 const refusal = (reason: "invalid" | "too_large") =>
@@ -107,6 +113,10 @@ const reply = (
   if (res.destroyed || res.writableEnded) {
     return;
   }
+  if (res.headersSent) {
+    res.destroy();
+    return;
+  }
   const audio = value instanceof Uint8Array;
   const data = audio ? value : Buffer.from(JSON.stringify(value ?? {}));
   if (code >= 400) {
@@ -125,6 +135,10 @@ const route = (req: IncomingMessage, res: ServerResponse) =>
   Effect.gen(function* routeDevice() {
     const path = req.url ?? "";
     if (req.method === "GET" && path === "/v1/recent") {
+      yield* sendOriginals(res, yield* StoreBucket, yield* recentRefs);
+      return;
+    }
+    if (req.method === "GET" && path === "/v1/previews") {
       reply(res, 200, yield* recent());
       return;
     }
@@ -133,8 +147,7 @@ const route = (req: IncomingMessage, res: ServerResponse) =>
     const suffix = match?.groups?.suffix;
     if (id !== undefined && validId(id)) {
       if (req.method === "GET" && suffix === undefined) {
-        const item = yield* detail(id);
-        yield* sendDetail(res, item);
+        yield* sendDetail(res, yield* StoreBucket, yield* originalRef(id));
         return;
       }
       if (req.method === "GET" && suffix === "/audio") {
@@ -172,6 +185,16 @@ export const makeListener = (login: string) =>
           return;
         }
         busy = true;
+        // The caller may request the next item as soon as the response is sent.
+        // Closing the old spool must not clear the next request’s busy flag.
+        let released = false;
+        const release = () => {
+          if (!released) {
+            released = true;
+            busy = false;
+          }
+        };
+        res.once("finish", release);
         run(
           route(req, res).pipe(
             Effect.match({
@@ -185,11 +208,7 @@ export const makeListener = (login: string) =>
                 reply(res, 503);
               })
             ),
-            Effect.ensuring(
-              Effect.sync(() => {
-                busy = false;
-              })
-            )
+            Effect.ensuring(Effect.sync(release))
           )
         );
       }
