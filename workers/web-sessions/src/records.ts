@@ -12,23 +12,64 @@ import {
   stateTake,
 } from "iii-effect/state";
 
-import { changed, Login, SiteUnavailable, Why } from "./contracts.ts";
-import type { AccountState } from "./contracts.ts";
+import { AccountState, changed, Login, SiteUnavailable } from "./contracts.ts";
 import { siteEntry } from "./registry.ts";
 
 const ACCOUNTS = "web-sessions.accounts";
 
 export const Account = Schema.Struct({
-  account: Schema.String,
-  checked_at: Schema.optionalKey(Schema.String),
-  fix: Schema.optionalKey(Schema.String),
+  ...AccountState.fields,
   login: Schema.optionalKey(Login),
-  site: Schema.String,
-  state: Schema.Literals(["connected", "needs_person", "signing_in"]),
-  why: Schema.optionalKey(Why),
 });
 export type Account = typeof Account.Type;
 export type SignInFinished = (saved: Account) => Effect.Effect<void>;
+
+// The previous decoder drops extra properties. Even one would leave its compare-and-set
+// unable to match the stored record. Keep a readable reference in its existing fix field.
+// These sentences identify the reason even after the advice that follows them changes.
+const explanations = [
+  ["account_not_found", "Connect could not find this account."],
+  ["check_refused", "The account could not be verified."],
+  ["sign_in_incomplete", "Sign-in did not finish."],
+  ["sign_in_unavailable", "Sign-in is unavailable."],
+] as const;
+const httpStatus = /^The site returned HTTP (?<status>[4-9]\d{2})\. /u;
+
+const storedAccount = (rec: Account): Account => {
+  const { check_status: status, ...base } = rec;
+  const entry = explanations.find(([why]) => why === rec.why);
+  if (entry === undefined) {
+    return base;
+  }
+  const http = status === undefined ? "" : `The site returned HTTP ${status}. `;
+  return {
+    ...base,
+    why: "sign_in_failed",
+    fix: `${entry[1]} ${http}${rec.fix ?? ""}`,
+  };
+};
+
+const restoredAccount = (rec: Account): Account => {
+  const { fix } = rec;
+  if (rec.why !== "sign_in_failed" || fix === undefined) {
+    return rec;
+  }
+  const entry = explanations.find(([, words]) => fix.startsWith(`${words} `));
+  if (entry === undefined) {
+    return rec;
+  }
+  const [why, words] = entry;
+  const advice = fix.slice(words.length + 1);
+  const match = why === "check_refused" ? httpStatus.exec(advice) : null;
+  return match === null
+    ? { ...rec, why, fix: advice }
+    : {
+        ...rec,
+        why,
+        fix: advice.slice(match[0].length),
+        check_status: Number(match.groups?.status),
+      };
+};
 
 const unavailable = (site: string) => (failure: { readonly message: string }) =>
   new SiteUnavailable({
@@ -53,7 +94,9 @@ export const accountKey = (site: string, account: string) =>
 
 export const findAccount = (site: string, account: string) =>
   call(stateGet, { key: accountKey(site, account), scope: ACCOUNTS }).pipe(
-    Effect.map((value) => decodeOr(Account, value)),
+    Effect.map((value) =>
+      decodeOr(Account, value).pipe(Option.map(restoredAccount))
+    ),
     Effect.mapError(unavailable(site))
   );
 
@@ -62,6 +105,7 @@ export const listAccounts = (site?: string) =>
     Effect.map((values) =>
       values
         .flatMap((value) => Option.toArray(decodeOr(Account, value)))
+        .map(restoredAccount)
         .filter((a) => site === undefined || a.site === site)
         .toSorted((a, b) =>
           accountKey(a.site, a.account).localeCompare(
@@ -72,11 +116,38 @@ export const listAccounts = (site?: string) =>
     Effect.mapError(unavailable(site ?? "web-sessions"))
   );
 
+/** A new attempt or result replaces all of the last check's explanation. */
+export const withoutReason = (rec: Account) => {
+  const { check_status: _status, fix: _fix, why: _why, ...rest } = rec;
+  return rest;
+};
+
 /** What others may see of an account: never its login references. */
 export const publicState = (a: Account): AccountState => {
   const { login: _login, ...shown } = a;
   return shown;
 };
+
+/** Additional tab results can become available without changing the account. */
+export const announceAccount = (account: Account) =>
+  call(changed, publicState(account)).pipe(
+    Effect.catch((error_) =>
+      Effect.serviceOption(EvlogLogger).pipe(
+        Effect.flatMap((found) =>
+          Option.isSome(found)
+            ? Effect.sync(() => {
+                found.value.set({
+                  web: {
+                    changed_not_raised:
+                      error_._tag === "CallFailed" ? error_.code : error_._tag,
+                  },
+                });
+              })
+            : Effect.void
+        )
+      )
+    )
+  );
 
 /**
  * Store an account's new state, and tell observers when its state or reason changed. The
@@ -92,7 +163,7 @@ export const saveAccount = (
     const write = {
       key: accountKey(next.site, next.account),
       scope: ACCOUNTS,
-      value: next,
+      value: storedAccount(next),
     };
     if (expected === undefined) {
       yield* call(stateSet, write).pipe(
@@ -102,7 +173,10 @@ export const saveAccount = (
       // Continue may have connected the account since this start read it.
       const { swapped } = yield* call(stateSwap, {
         ...write,
-        expected: Option.getOrUndefined(expected),
+        expected: expected.pipe(
+          Option.map(storedAccount),
+          Option.getOrUndefined
+        ),
       }).pipe(Effect.mapError(unavailable(next.site)));
       if (!swapped) {
         return yield* new SiteUnavailable({
@@ -118,30 +192,16 @@ export const saveAccount = (
     const moved = Option.match(before, {
       onNone: () => true,
       onSome: (b) =>
-        b.state !== next.state || b.why !== next.why || b.fix !== next.fix,
+        b.state !== next.state ||
+        b.why !== next.why ||
+        b.fix !== next.fix ||
+        b.check_status !== next.check_status,
     });
     // Raised once. When it is refused or fails (a new connection's first calls arrive without
     // the engine naming their caller), the call's wide event says why: observers reconcile from
     // web-sessions::accounts::list, which carries the same fields.
     if (moved || finished !== undefined) {
-      yield* call(changed, publicState(next)).pipe(
-        Effect.catch((error) =>
-          Effect.serviceOption(EvlogLogger).pipe(
-            Effect.flatMap((found) =>
-              Option.isSome(found)
-                ? Effect.sync(() => {
-                    found.value.set({
-                      web: {
-                        changed_not_raised:
-                          error._tag === "CallFailed" ? error.code : error._tag,
-                      },
-                    });
-                  })
-                : Effect.void
-            )
-          )
-        )
-      );
+      yield* announceAccount(next);
     }
   });
 

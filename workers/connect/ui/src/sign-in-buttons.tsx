@@ -8,7 +8,8 @@ import { useContext } from "react";
 
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
-import type { Action, SuiteRow } from "./suites.ts";
+import { accountTitle, reconnectPlace } from "./look.ts";
+import type { AccountRow, Action, SuiteRow } from "./suites.ts";
 
 /**
  * The new-tab mark on a button whose sign-in opens a tab of the person's own; nothing on one that
@@ -54,6 +55,48 @@ export const PrivateTab = ({
       Use a private tab
     </Button>
   ) : null;
+
+/** The sign-in on an account row that needs its person. */
+export const AccountSignIn = ({
+  row,
+  suite,
+  onStart,
+}: {
+  row: AccountRow;
+  suite: SuiteRow;
+  onStart: Start;
+}) => {
+  const renewal = row.again;
+  if (renewal === undefined || !reconnectPlace(suite, row).onRow) {
+    return null;
+  }
+  const { title } = accountTitle(row);
+  const again =
+    (suite.takes === "web" || suite.signInWith !== undefined) && row.needsPerson
+      ? "Sign in again"
+      : "Reconnect";
+  return (
+    <>
+      <Button
+        aria-label={`${again} for ${title} at ${suite.name}`}
+        onClick={() => {
+          onStart(suite, renewal);
+        }}
+        size="sm"
+      >
+        <NewTab action={renewal} suite={suite} />
+        {again}
+      </Button>
+
+      <PrivateTab
+        action={renewal}
+        label={`${again} for ${title} at ${suite.name} in a private tab`}
+        onStart={onStart}
+        suite={suite}
+      />
+    </>
+  );
+};
 
 /**
  * Why a sign-in could not finish, and, where it was one in iii's browser that was refused or ran

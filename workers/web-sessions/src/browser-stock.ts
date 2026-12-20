@@ -32,6 +32,9 @@ const stringRecord = (v: unknown): Record<string, string> =>
     : {};
 
 const STEP_MS = 20_000;
+const isStatus = Schema.is(
+  Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 999 }))
+);
 
 const failed =
   (what: string) =>
@@ -142,7 +145,7 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
           ).pipe(
             Effect.mapError(failed("loading the page")),
             Effect.flatMap((out) =>
-              out.ok
+              out.ok && out.timed_out !== true
                 ? Effect.succeed(out.url)
                 : Effect.fail(
                     new BrowserFailed({
@@ -204,10 +207,12 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
         probe: (checks) =>
           exec(session_id, script.probe(checks)).pipe(
             Effect.map((v) => {
+              const status = keyOf(v, "status");
               const matched = keyOf(v, "matched");
               const origin = keyOf(v, "origin");
               const path = keyOf(v, "path");
               return {
+                status: isStatus(status) ? status : 0,
                 matched: Array.isArray(matched)
                   ? matched.filter((m): m is string => typeof m === "string")
                   : [],

@@ -149,6 +149,7 @@ const makeTab = (tabId: string): Tab => {
   let jar: Cookie[] = [];
   const requested: Requested[] = [];
   let url = "about:blank";
+  let status = 0;
   let doc: Doc | undefined;
   const handles: El[] = [];
   let focused: El | undefined;
@@ -161,7 +162,7 @@ const makeTab = (tabId: string): Tab => {
     target: URL,
     payload?: string,
     hop = 0
-  ): Promise<{ text: string; url: string }> => {
+  ): Promise<{ text: string; url: string; status: number }> => {
     if (hop >= 6) {
       throw new Error("too many redirects");
     }
@@ -193,7 +194,7 @@ const makeTab = (tabId: string): Tab => {
         hop + 1
       );
     }
-    return { text: await res.text(), url: target.href };
+    return { text: await res.text(), url: target.href, status: res.status };
   };
 
   /** One GET from the page, as web-sessions' fetch script makes it: an unfollowed redirect is opaque. */
@@ -231,7 +232,7 @@ const makeTab = (tabId: string): Tab => {
       new URL(target, url === "about:blank" ? undefined : url),
       payload
     );
-    ({ url } = out);
+    ({ status, url } = out);
     doc = new DOMParser().parseFromString(out.text, "text/html");
     handles.length = 0;
     focused = undefined;
@@ -415,6 +416,7 @@ const makeTab = (tabId: string): Tab => {
           .map(([name]) => name),
         origin: origin(),
         path: url === "about:blank" ? "" : new URL(url).pathname,
+        status,
       })),
     read: (each, fields, single) =>
       attempt("read", () => {

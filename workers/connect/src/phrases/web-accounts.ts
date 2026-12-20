@@ -2,6 +2,20 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const webAccountsPhrases = {
+  "web-accounts.why.account-not-found": "account_not_found",
+  "web-accounts.reason.account-not-found":
+    "Add this account on the Connections page and finish signing in there.",
+  "web-accounts.why.check-refused": "check_refused",
+  "web-accounts.why.sign-in-incomplete": "sign_in_incomplete",
+  "web-accounts.why.sign-in-unavailable": "sign_in_unavailable",
+  "web-accounts.reason.check-refused":
+    "The site refused the sign-in check. Try signing in again later.",
+  "web-accounts.reason.check-status":
+    "The site refused the sign-in check (HTTP {{status}}). Try signing in again later.",
+  "web-accounts.reason.sign-in-incomplete":
+    "Time ran out or the tab closed. Sign in again and press Continue when you finish.",
+  "web-accounts.reason.sign-in-unavailable":
+    "This server couldn’t check or save your sign-in. Try again. If it keeps happening, ask the server operator for help.",
   "web-accounts.why.consent": "consent",
   "web-accounts.why.unexpected-redirect": "unexpected_redirect",
   "web-accounts.reason.consent":

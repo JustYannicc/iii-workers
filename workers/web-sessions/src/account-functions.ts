@@ -44,17 +44,19 @@ import { callerName, isManager, visibleTo } from "./owners.ts";
 import { Pace } from "./pace.ts";
 import {
   accountKey,
+  announceAccount,
   findAccount,
   findSite,
   listAccounts as allAccounts,
   publicState,
   removeAccount,
   saveAccount,
+  withoutReason,
 } from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
 import { noteAccount } from "./registry.ts";
 import { empty } from "./saved.ts";
-import { capture, FIX } from "./session.ts";
+import { capture, checkStatus, FIX } from "./session.ts";
 import { settings } from "./settings.ts";
 import { waitsForPerson } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
@@ -137,12 +139,20 @@ const needs = (
   rec: Account,
   why: NonNullable<Account["why"]>,
   fix: string = FIX[why],
+  status?: number,
   finished?: SignInFinished
 ) =>
   now.pipe(
     Effect.flatMap((checked_at) =>
       saveAccount(
-        { ...rec, checked_at, fix, state: "needs_person", why },
+        {
+          ...withoutReason(rec),
+          checked_at,
+          fix,
+          state: "needs_person",
+          why,
+          ...checkStatus(status),
+        },
         undefined,
         finished
       )
@@ -196,7 +206,7 @@ const checkOne = (registered: Site, rec: Account) =>
     return "needs_person" as const;
   }).pipe(
     Effect.catchTag("NeedsPerson", (failure) =>
-      needs(rec, failure.why, failure.fix).pipe(
+      needs(rec, failure.why, failure.fix, failure.check_status).pipe(
         Effect.as("needs_person" as const)
       )
     )
@@ -289,8 +299,11 @@ const byPerson = (
   opened: Deferred.Deferred<string, RouteUnavailable | "closed">,
   finished: SignInFinished
 ) => {
-  const failed = (why: NonNullable<Account["why"]>, fix?: string) =>
-    needs(rec, why, fix, finished);
+  const failed = (
+    why: NonNullable<Account["why"]>,
+    fix?: string,
+    status?: number
+  ) => needs(rec, why, fix, status, finished);
   return Effect.scoped(
     Effect.gen(function* person() {
       const s = yield* settings.get;
@@ -313,15 +326,39 @@ const byPerson = (
         `Sign in to ${site.name}${where} as the account "${rec.account}", then press Continue.`,
         minutes
       );
-      const ok = confirmed && (yield* isSignedIn(tab, site, rec.account, turn));
+      // A late timeout ends its own tab. Announce the account as it is now, without
+      // writing over the result that another tab already saved.
+      const stillSigningIn = Effect.gen(function* checkWait() {
+        const current = yield* findAccount(site.id, rec.account);
+        if (Option.isNone(current)) {
+          return false;
+        }
+        if (current.value.state === "signing_in") {
+          return true;
+        }
+        yield* finished({
+          account: rec.account,
+          site: rec.site,
+          state: "needs_person",
+          why: "sign_in_incomplete",
+        });
+        yield* announceAccount(current.value);
+        return false;
+      });
+      if (!confirmed && !(yield* stillSigningIn)) {
+        return;
+      }
+      const checked = yield* (
+        confirmed || (yield* tab.probe({}).pipe(Effect.isSuccess))
+          ? isSignedIn(tab, site, rec.account, turn)
+          : Effect.succeed(false)
+      ).pipe(Effect.result);
+      if (!confirmed && !(yield* stillSigningIn)) {
+        return;
+      }
+      const ok = yield* Effect.fromResult(checked);
       if (!ok) {
-        return yield* failed(
-          confirmed &&
-            "endpoint" in site.signed_in &&
-            site.signed_in.redirects !== undefined
-            ? "signed_out"
-            : "sign_in_failed"
-        );
+        return yield* failed(confirmed ? "signed_out" : "sign_in_incomplete");
       }
       const sessions = yield* Sessions;
       // A site whose origins sign in on their own keeps the others' sessions beside this one.
@@ -335,6 +372,9 @@ const byPerson = (
         true,
         pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs)
       );
+      if (!confirmed && !(yield* stillSigningIn)) {
+        return;
+      }
       const saved = signedInHere(site, base, captured);
       yield* saveSignIn(site, rec.account, before, saved);
       forgetTokens(site.id, rec.account);
@@ -346,21 +386,18 @@ const byPerson = (
     Effect.catchTag("RouteUnavailable", (refused) =>
       Deferred.fail(opened, refused).pipe(
         Effect.flatMap((first) =>
-          first ? Effect.void : failed("sign_in_failed")
+          first ? Effect.void : failed("sign_in_unavailable")
         )
       )
     ),
     Effect.catchTag("NeedsPerson", (failure) =>
-      failed(failure.why, failure.fix)
+      failed(failure.why, failure.fix, failure.check_status)
     ),
-    // Where the session could not be kept (Connect does not know the account): its reason.
+    // Browser and store failures can carry private details. Only the code leaves this worker.
     Effect.catchTag("StoreFailed", (failure) =>
-      failed(
-        "sign_in_failed",
-        `the session could not be kept: ${failure.reason}`
-      )
+      failed(failure.code ?? "sign_in_unavailable")
     ),
-    Effect.catch(() => failed("sign_in_failed")),
+    Effect.catch(() => failed("sign_in_unavailable")),
     Effect.ensuring(Deferred.fail(opened, "closed").pipe(Effect.ignore))
   );
 };
@@ -400,11 +437,13 @@ export const signInLive = implement(
       // The account counts for the site from now on: its hosts stay while it is signed in.
       yield* noteAccount(id, account, true);
       const rec: Account = {
-        ...Option.getOrElse(before, () => ({
-          account,
-          site: id,
-          state: "signing_in" as const,
-        })),
+        ...withoutReason(
+          Option.getOrElse(before, () => ({
+            account,
+            site: id,
+            state: "signing_in" as const,
+          }))
+        ),
         ...(login === undefined ? {} : { login }),
         state: "signing_in",
       };
@@ -417,11 +456,7 @@ export const signInLive = implement(
         const fromVault = yield* renew(site, rec, turnOf(site, s)).pipe(
           // A session that cannot be kept leaves the account needing its person, with why.
           Effect.tapErrorTag("StoreFailed", (failure) =>
-            needs(
-              rec,
-              "sign_in_failed",
-              `the session could not be kept: ${failure.reason}`
-            )
+            needs(rec, failure.code ?? "sign_in_unavailable")
           ),
           Effect.as(true),
           Effect.catchTag("NeedsPerson", (f) => {

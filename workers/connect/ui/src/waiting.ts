@@ -132,7 +132,7 @@ export type WaitAction =
 
 export const noWaits: WaitState = { said: null, undo: [], waiting: [] };
 
-// A first failed sign-in can stay at Needs sign-in without raising a change. Keep the
+// A change event can be lost. Keep the
 // exact account as soon as Continue answers, or when the Browser panel finishes it first.
 const withUndo = (state: WaitState, wait: Waiting | undefined): WaitState => {
   if (

@@ -183,10 +183,25 @@ export const probe = (
   withArgs(
     { checks },
     `${FIND}
+// A navigation can return before the new document has finished loading.
+if (document.readyState !== "complete") {
+  await new Promise((resolve) => {
+    const ready = () => {
+      if (document.readyState !== "complete") return;
+      document.removeEventListener("readystatechange", ready);
+      resolve();
+    };
+    document.addEventListener("readystatechange", ready);
+  });
+}
 const matched = Object.entries(args.checks)
   .filter(([, list]) => list.some((css) => { try { return find({ css }) !== null; } catch { return false; } }))
   .map(([name]) => name);
-return { path: location.pathname, origin: location.origin, matched };`
+const navigation = performance.getEntriesByType("navigation")[0];
+// This document's status, kept when the page rewrites its query or fragment in place.
+const loaded = (() => { try { return new URL(navigation?.name ?? ""); } catch { return null; } })();
+const status = loaded !== null && loaded.origin === location.origin && loaded.pathname === location.pathname ? (navigation?.responseStatus ?? 0) : 0;
+return { path: location.pathname, origin: location.origin, matched, status };`
   );
 
 /** What the first element matching `css` is as a form field, and where its form submits. */

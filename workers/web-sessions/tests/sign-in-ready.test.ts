@@ -80,11 +80,14 @@ test("a site the person put on a route that does not answer says so, naming the 
   assert.match(result.success.reason ?? "", /egress route home/u);
 });
 
-test("Continue from the manager's page finishes a sign-in the person did in the tab", async () => {
+const signingIn = (first?: () => Promise<boolean>) => {
   const h = harness();
   let submitted = false;
   // The person signs in in the tab and leaves it there: they never press the tab's own banner.
   h.browser.person = async (tab) => {
+    if (first !== undefined && h.browser.opened.count === 1) {
+      return await first();
+    }
     await Effect.runPromise(
       Effect.gen(function* person() {
         for (const [css, value] of [
@@ -106,6 +109,11 @@ test("Continue from the manager's page finishes a sign-in the person did in the 
     // …and never presses the banner: only Continue from the page ends the wait.
     return await Effect.runPromise(Effect.never);
   };
+  return { h, submitted: () => submitted };
+};
+
+test("Continue from the manager's page finishes a sign-in the person did in the tab", async () => {
+  const { h, submitted } = signingIn();
   const result = await h.run(
     Effect.gen(function* flow() {
       yield* call(register, describeStandIn(site.origin));
@@ -114,7 +122,7 @@ test("Continue from the manager's page finishes a sign-in the person did in the 
       assert.equal(started.state, "signing_in");
       yield* until(
         "the person to submit the form in the tab",
-        Effect.sync(() => submitted),
+        Effect.sync(submitted),
         (done) => done
       );
       const pressed = yield* until(
@@ -202,10 +210,78 @@ test("two tabs can report the same refusal in reverse order between account read
         [second, first].map((started) => ({
           id: started.sign_in_id,
           state: "needs_person",
-          why: "sign_in_failed",
+          why: "sign_in_incomplete",
         }))
       );
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
+});
+
+test("an older tab timing out leaves a newer completed sign-in connected", async () => {
+  const finish = Promise.withResolvers<boolean>();
+  const waiting = Promise.withResolvers<boolean>();
+  const { h, submitted } = signingIn(async () => {
+    waiting.resolve(true);
+    return await finish.promise;
+  });
+  const result = await h.run(
+    Effect.gen(function* reopen() {
+      yield* call(register, describeStandIn(site.origin));
+      const first = yield* call(signIn, as);
+      yield* Effect.promise(async () => await waiting.promise);
+      const second = yield* call(signIn, as);
+      yield* until(
+        "the second tab to sign in",
+        Effect.sync(submitted),
+        (done) => done
+      );
+      yield* call(continueSignIn, as);
+      yield* until(
+        "the newer account to connect",
+        call(listAccounts, {}),
+        (found) => found.accounts[0]?.state === "connected"
+      );
+      finish.resolve(false);
+      yield* until(
+        "both tabs to close",
+        Effect.sync(() => h.browser.opened.open),
+        (count) => count === 0
+      );
+      const { accounts } = yield* call(listAccounts, {});
+      assert.deepEqual(accounts[0]?.sign_ins, [
+        { id: second.sign_in_id, state: "connected" },
+        {
+          id: first.sign_in_id,
+          state: "needs_person",
+          why: "sign_in_incomplete",
+        },
+      ]);
+      return accounts[0]?.state;
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success, "connected");
+});
+
+test("a tab closed before Continue leaves an incomplete sign-in", async () => {
+  const h = harness();
+  h.browser.person = async (tab) => {
+    h.browser.tabs.delete(tab.id);
+    return await Promise.resolve(false);
+  };
+  const result = await h.run(
+    Effect.gen(function* close() {
+      yield* call(register, describeStandIn(site.origin));
+      yield* call(signIn, as);
+      return yield* until(
+        "the closed tab to be noticed",
+        call(listAccounts, {}),
+        (found) => found.accounts[0]?.state === "needs_person"
+      );
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.accounts[0]?.why, "sign_in_incomplete");
+  assert.equal(h.kept.size, 0);
 });

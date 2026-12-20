@@ -64,7 +64,12 @@ const REASONS = new Map([
  */
 const placeOf = (site: string, account: string, operation: string) =>
   call(webSession, { account, site }).pipe(
-    Effect.mapError((e) => failed(operation, REASONS.get(e._tag) ?? e.message)),
+    Effect.mapError((e) => {
+      const reason = REASONS.get(e._tag) ?? e.message;
+      return e._tag === "AccountNotFound"
+        ? new StoreFailed({ operation, reason, code: "account_not_found" })
+        : failed(operation, reason);
+    }),
     Effect.flatMap(({ consumers, secret }) => {
       const name = secret.replace(/^secret:\/\//u, "");
       return name === connectName(site, account)

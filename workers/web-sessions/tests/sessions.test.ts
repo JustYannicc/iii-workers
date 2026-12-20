@@ -205,7 +205,7 @@ test("a second factor with no seed in the vault needs the person, then fails fas
   const { accounts, failed, opened, openedAfter } = result.success;
   assert.deepEqual(
     accounts.accounts.map((a) => [a.state, a.why]),
-    [["needs_person", "sign_in_failed"]]
+    [["needs_person", "sign_in_incomplete"]]
   );
   assert.equal(failed._tag, "NeedsPerson");
   assert.equal(
@@ -322,7 +322,9 @@ test("a manual sign-in does not replace the session when its store read fails", 
     })
   );
   assert.equal(started._tag, "Success", JSON.stringify(started));
-  assert.equal(started.success.accounts.accounts[0]?.why, "sign_in_failed");
+  const [account] = started.success.accounts.accounts;
+  assert.equal(account?.why, "sign_in_unavailable");
+  assert.doesNotMatch(account.fix ?? "", /the store did not answer/u);
   assert.deepEqual(
     h.kept.get("stand-in/personal"),
     before,

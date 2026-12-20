@@ -193,6 +193,7 @@ export interface LivePage {
 export const fakeBrowser = (
   through: {
     readonly send?: Send;
+    readonly hideNavigationStatus?: boolean;
     /** Called after each read, with how many reads the tab has made: what the page does on its own. */
     readonly onRead?: ((reads: number, page: LivePage) => void) | undefined;
   } = {}
@@ -218,6 +219,7 @@ export const fakeBrowser = (
     const requested: Requested[] = [];
     const storage = new Map<string, Record<string, string>>();
     let url = "about:blank";
+    let status = 0;
     let doc: Doc | undefined;
     let reads = 0;
     const handles: El[] = [];
@@ -301,6 +303,7 @@ export const fakeBrowser = (
     ) => {
       const out = await request(method, target, body, type);
       ({ url } = out);
+      ({ status } = out.res);
       doc = parse(out.text);
       handles.length = 0;
       focused = undefined;
@@ -457,14 +460,18 @@ export const fakeBrowser = (
           ) {
             return { body: "cross-origin", status: 0 };
           }
+          // As the page's own script answers a call that did not go through.
           const out = await request(
             method,
             target,
             body === undefined ? undefined : JSON.stringify(body),
             "application/json",
-            headers,
+            { accept: "application/json", ...headers },
             true
-          );
+          ).catch(() => null);
+          if (out === null) {
+            return { body: "the call did not go through", status: 0 };
+          }
           if (out.res.status >= 300 && out.res.status < 400) {
             return { body: null, opaque: true, redirected: true, status: 302 };
           }
@@ -547,15 +554,21 @@ export const fakeBrowser = (
           });
         }),
       probe: (checks) =>
-        run("probe", () => ({
-          matched: Object.entries(checks)
-            .filter(([, list]) =>
-              list.some((css) => (doc?.querySelector(css) ?? null) !== null)
-            )
-            .map(([name]) => name),
-          origin: origin(),
-          path: url === "about:blank" ? "" : new URL(url).pathname,
-        })),
+        run("probe", () => {
+          if (!state.tabs.has(id)) {
+            throw new Error("tab closed");
+          }
+          return {
+            matched: Object.entries(checks)
+              .filter(([, list]) =>
+                list.some((css) => (doc?.querySelector(css) ?? null) !== null)
+              )
+              .map(([name]) => name),
+            origin: origin(),
+            path: url === "about:blank" ? "" : new URL(url).pathname,
+            status: through.hideNavigationStatus === true ? 0 : status,
+          };
+        }),
       requests: run("requests", () => ({
         dropped: 0,
         entries: [...requested],

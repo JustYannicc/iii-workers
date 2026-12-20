@@ -67,7 +67,7 @@ const asWorker = <A, E, R>(effect: Effect.Effect<A, E, R>, worker: string) =>
 
 /** What the person does in the Browser panel: fill in LinkedIn's form, maybe submit it, press Continue. */
 const person =
-  (submits: boolean) =>
+  (submits: boolean, confirmed: boolean) =>
   async (tab: Tab): Promise<boolean> =>
     await Effect.runPromise(
       Effect.gen(function* signsIn() {
@@ -86,7 +86,7 @@ const person =
         if (submits && submit._tag === "Some") {
           yield* tab.click(submit.value);
         }
-        return true;
+        return confirmed;
       })
     );
 
@@ -94,10 +94,29 @@ const person =
  * LinkedIn registered by its worker, an account signed in by the person as connect starts it, and
  * the account's state once the sign-in has ended. One engine's state, seen by each worker in turn.
  */
-const signedInByPerson = async (submits: boolean, origin = site.origin) => {
-  const browser = fakeBrowser();
-  browser.person = person(submits);
+const signedInByPerson = async (
+  submits: boolean,
+  origin = site.origin,
+  { confirmed = true, failedFetch = false, brokenBrowser = false } = {}
+) => {
+  const browser = fakeBrowser({
+    send: async (url, init) => {
+      assert.equal(url.origin, origin);
+      if (brokenBrowser && url.pathname === "/") {
+        throw new Error("private browser failure");
+      }
+      if (
+        failedFetch &&
+        new Headers(init.headers).get("accept") === "application/json"
+      ) {
+        return Response.error();
+      }
+      return await fetch(url, init);
+    },
+  });
+  browser.person = person(submits, confirmed);
   const state = memoryState();
+  const sessions = memorySessions();
   const secrets = fakeSecrets(new Map());
   const as =
     (name: string) =>
@@ -109,7 +128,7 @@ const signedInByPerson = async (submits: boolean, origin = site.origin) => {
               Layer.provide(
                 Layer.mergeAll(
                   browser.layer,
-                  memorySessions(),
+                  sessions,
                   paceWith(0),
                   signInResultsLayer,
                   kitSettings.of(kitDefaults),
@@ -141,7 +160,12 @@ const signedInByPerson = async (submits: boolean, origin = site.origin) => {
         call(listAccounts, { site: "linkedin" }),
         (found) => found.accounts.some((a) => a.state !== "signing_in")
       );
-      return seen.accounts.find((a) => a.account === "main");
+      const account = seen.accounts.find((a) => a.account === "main");
+      assert.equal(
+        sessions.kept.has("linkedin/main"),
+        account?.state === "connected"
+      );
+      return account;
     })
   );
 };
@@ -186,5 +210,57 @@ test("an unavailable feed does not say the member signed out", async ({
   const other = await startStandIn({ feedUnavailable: true });
   onTestFinished(other.close);
   const account = await signedInByPerson(true, other.origin);
-  assert.equal(account?.why, "sign_in_failed");
+  assert.equal(account?.why, "check_refused");
+  assert.equal(account.check_status, 503);
+});
+
+for (const feedFetch of [302, 403, 429, 999, 0]) {
+  test(`a member reaches the feed despite a page fetch returning ${feedFetch}`, async ({
+    onTestFinished,
+  }) => {
+    const other = await startStandIn({ feedFetch });
+    onTestFinished(other.close);
+    const account = await signedInByPerson(true, other.origin, {
+      failedFetch: feedFetch === 0,
+    });
+    assert.equal(account?.state, "connected", account?.why);
+  });
+}
+
+test("a member who finished before the wait ended stays connected without Continue", async () => {
+  const account = await signedInByPerson(true, site.origin, {
+    confirmed: false,
+  });
+  assert.equal(account?.state, "connected", account?.why);
+});
+
+test("an unfinished sign-in without Continue says the wait ended", async () => {
+  const account = await signedInByPerson(false, site.origin, {
+    confirmed: false,
+  });
+  assert.equal(account?.why, "sign_in_incomplete");
+});
+
+for (const [feedPage, why] of [
+  ["login", "signed_out"],
+  ["challenge", "confirm_identity"],
+  ["captcha", "captcha"],
+  ["code", "second_factor"],
+] as const) {
+  test(`a 200 feed showing a ${feedPage} still needs the person`, async ({
+    onTestFinished,
+  }) => {
+    const other = await startStandIn({ feedPage });
+    onTestFinished(other.close);
+    const account = await signedInByPerson(true, other.origin);
+    assert.equal(account?.why, why);
+  });
+}
+
+test("a browser failure after submitting the form reports a server problem without the error text", async () => {
+  const account = await signedInByPerson(true, site.origin, {
+    brokenBrowser: true,
+  });
+  assert.equal(account?.why, "sign_in_unavailable");
+  assert.doesNotMatch(JSON.stringify(account), /private browser failure/u);
 });

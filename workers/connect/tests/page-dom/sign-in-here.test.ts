@@ -24,6 +24,7 @@ import {
 import type { Readiness, SignInWay } from "../../ui/src/here.ts";
 import { OtherWays } from "../../ui/src/other-ways.tsx";
 import {
+  AccountSignIn,
   HereProblem,
   SignInProgress,
   NewTab,
@@ -31,6 +32,7 @@ import {
 } from "../../ui/src/sign-in-buttons.tsx";
 import { suitesOf } from "../../ui/src/suites.ts";
 import type { Action, SuiteRow } from "../../ui/src/suites.ts";
+import { singles } from "./logo-services.ts";
 
 declare global {
   // React's switch for act() outside a test library.
@@ -344,4 +346,62 @@ test("a sign-in tab reports its own problems and the same row can retry or stop"
   ]);
   press("Stop waiting");
   assert.equal(stopped, row.id);
+});
+
+test("a LinkedIn row shows why and Sign in again starts that account", () => {
+  const entry = singles.find((each) => each.id === "linkedin");
+  assert.ok(entry);
+  const reason = "The sign-in window closed. Sign in again.";
+  const [linkedin] = suitesOf(
+    [{ ...entry, accounts: ["main"] }],
+    [
+      {
+        account: "main",
+        connected_at: "2026-01-01T00:00:00Z",
+        default: true,
+        identity: { id: "linkedin:main", name: "main" },
+        labels: [],
+        reason,
+        scopes: [],
+        service: entry.id,
+        services: [entry.id],
+        sign_in_url: entry.sign_in_url,
+        status: "needs_sign_in",
+      },
+    ]
+  );
+  const row = linkedin?.accounts[0];
+  assert.ok(linkedin && row);
+  const { clicks, onStart } = recorder();
+  assert.equal(row.note, reason);
+  const { press } = draw(
+    new Map(),
+    createElement(AccountSignIn, { row, suite: linkedin, onStart })
+  );
+  press("Sign in again");
+  assert.deepEqual(clicks, [
+    {
+      action: {
+        input: { account: "main", again: true, service: "linkedin" },
+        kind: "sign-in",
+      },
+      suite: "linkedin",
+      way: undefined,
+    },
+  ]);
+});
+
+test("an account without an enabled service has no sign-in button", () => {
+  const google = suite("google");
+  const [account] = google.accounts;
+  assert.ok(account?.again);
+  const { container } = draw(
+    READY,
+    createElement(AccountSignIn, {
+      row: { ...account, again: undefined, needsPerson: true },
+      suite: google,
+      onStart: () => assert.fail("nothing to renew"),
+    })
+  );
+  assert.equal(container.querySelector("button"), null);
 });

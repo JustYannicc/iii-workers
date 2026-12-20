@@ -206,6 +206,7 @@ export const webContinue = defineFunction({
  * believes this list, read from the worker that keeps web sessions, and nothing an event carries.
  */
 export const WebAccountState = Schema.Struct({
+  check_status: Schema.optionalKey(Schema.Int),
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),
   fix: Schema.optionalKey(

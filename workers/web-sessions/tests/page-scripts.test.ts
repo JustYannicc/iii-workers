@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
 import { test } from "vitest";
 
-import { read, storageWrite } from "../src/page-scripts.ts";
+import { probe, read, storageWrite } from "../src/page-scripts.ts";
 
 const page = `<!doctype html><html><head><title>Account</title><script>window.boot = {"token":"hd-1234abcd"}</script><style>.x{}</style></head><body>
 <div data-user>Ada</div><script id="__NEXT_DATA__" type="application/json">{"token":"nd-1234abcd"}</script>
@@ -22,12 +22,27 @@ interface StorageArea {
 
 /** The page globals besides `document` that a script may read. */
 interface PageGlobals {
-  readonly location?: { readonly origin: string };
+  readonly document?: object;
+  readonly location?: {
+    readonly href?: string;
+    readonly origin: string;
+    readonly pathname?: string;
+  };
+  readonly performance?: {
+    readonly getEntriesByType: (
+      kind: string
+    ) => readonly { name: string; responseStatus?: number }[];
+  };
   readonly localStorage?: StorageArea;
   readonly sessionStorage?: StorageArea;
 }
 
-const PAGE_GLOBALS = ["location", "localStorage", "sessionStorage"] as const;
+const PAGE_GLOBALS = [
+  "location",
+  "localStorage",
+  "sessionStorage",
+  "performance",
+] as const;
 
 /**
  * Runs a page script on `html` as the tab would, with the page's document and any other page
@@ -46,7 +61,10 @@ const runOn = async (
     ...PAGE_GLOBALS,
     `return (async () => {${script}})();`
   ) as (d: unknown, ...rest: unknown[]) => Promise<unknown>;
-  return await run(document, ...PAGE_GLOBALS.map((name) => globals[name]));
+  return await run(
+    globals.document ?? document,
+    ...PAGE_GLOBALS.map((name) => globals[name])
+  );
 };
 
 /** A storage area as a page has it, kept in a map the test reads back. */
@@ -117,4 +135,70 @@ test("a storage write lands only while the page is still on the origin it was me
     local: {},
     wrote: false,
   });
+});
+
+const location = new URL("https://shop.example.com/account?from=private");
+
+for (const [kind, entry, status] of [
+  ["missing entry", [], 0],
+  ["missing status", [{ name: location.href }], 0],
+  ["zero", [{ name: location.href, responseStatus: 0 }], 0],
+  [
+    "stale",
+    [
+      {
+        name: "https://shop.example.com/sign-in?from=private",
+        responseStatus: 200,
+      },
+    ],
+    0,
+  ],
+  ["known", [{ name: location.href, responseStatus: 429 }], 429],
+  [
+    "query rewritten by the page",
+    [
+      {
+        name: "https://shop.example.com/account?from=old#top",
+        responseStatus: 429,
+      },
+    ],
+    429,
+  ],
+] as const) {
+  test(`a probe reports only this document's status (${kind})`, async () => {
+    const observed = await runOn(page, probe({}), {
+      document: { readyState: "complete" },
+      location,
+      performance: {
+        getEntriesByType: (type) => (type === "navigation" ? entry : []),
+      },
+    });
+    assert.deepEqual(observed, {
+      origin: location.origin,
+      path: location.pathname,
+      matched: [],
+      status,
+    });
+  });
+}
+
+test("a probe waits for document completion before reading the navigation", async () => {
+  const document = new EventTarget();
+  let readyState = "interactive";
+  Object.defineProperty(document, "readyState", { get: () => readyState });
+  const reads: string[] = [];
+  const observed = runOn(page, probe({}), {
+    document,
+    location,
+    performance: {
+      getEntriesByType: () => {
+        reads.push(readyState);
+        return [];
+      },
+    },
+  });
+  readyState = "complete";
+  document.dispatchEvent(new Event("readystatechange"));
+  await observed;
+  assert.deepEqual(reads, ["complete"]);
 });
