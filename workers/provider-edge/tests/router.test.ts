@@ -49,13 +49,16 @@ const withLink = async <A, E>(
   use: (
     seen: ReturnType<typeof router>,
     fake: FakeEdge
-  ) => Effect.Effect<A, E, IIIWorker>
+  ) => Effect.Effect<A, E, IIIWorker>,
+  /** Voice-list answers set before the worker starts, so its first round meets them. */
+  listAnswers: readonly number[] = []
 ) => {
   const seen = router();
   return await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* linked() {
         const fake = yield* fakeEdge;
+        fake.listAnswers.push(...listAnswers);
         const edge = voicesLayer.pipe(
           Layer.provideMerge(edgeLayer),
           Layer.provide(fake.layer),
@@ -155,18 +158,19 @@ test("a router that starts again is declared to with the languages already known
 });
 
 test("a ready event right after a round without Edge's list is served at once, not after the wait", async () => {
-  const seen = await withLink((link, fake) =>
-    Effect.gen(function* failedRound() {
-      fake.listAnswers.push(503, 503);
-      yield* waitFor("the first declaration", () => link.declared.length > 0);
-      yield* waitFor("the failed list reads", () => fake.listRequests() >= 2);
-      yield* call(onRouterReady, {});
-      yield* waitFor(
-        "the declaration the ready event asked for",
-        () => link.declared.length > 1
-      );
-      return link;
-    })
+  const seen = await withLink(
+    (link, fake) =>
+      Effect.gen(function* failedRound() {
+        yield* waitFor("the first declaration", () => link.declared.length > 0);
+        yield* waitFor("the failed list reads", () => fake.listRequests() >= 2);
+        yield* call(onRouterReady, {});
+        yield* waitFor(
+          "the declaration the ready event asked for",
+          () => link.declared.length > 1
+        );
+        return link;
+      }),
+    [503, 503]
   );
   assert.ok(seen.declared.length >= 2);
 });

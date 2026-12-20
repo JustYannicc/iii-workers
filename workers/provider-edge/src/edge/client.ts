@@ -24,11 +24,8 @@ export interface TurnOptions {
   readonly format: OutputFormat;
   readonly attempts: number;
   readonly silence: number;
-}
-
-/** One turn's answer and how many connections it took, clock retries included. */
-export interface Spoken extends Turn {
-  readonly connections: number;
+  /** Counts every connection made, clock retries included, failed ones too. */
+  readonly counted: { connections: number };
 }
 
 export type EdgeFailure = EdgeRefused | EdgeUnavailable | NoAudio;
@@ -113,7 +110,7 @@ export class Edge extends Context.Service<
     readonly turn: (
       escapedText: string,
       options: TurnOptions
-    ) => Effect.Effect<Spoken, EdgeFailure>;
+    ) => Effect.Effect<Turn, EdgeFailure>;
     /** Edge's voice list as it sends it. */
     readonly voiceList: Effect.Effect<unknown, EdgeRefused | EdgeUnavailable>;
   }
@@ -183,9 +180,8 @@ export const edgeLayer: Layer.Layer<
 
     const turn = (escapedText: string, options: TurnOptions) =>
       Effect.gen(function* speakTurn() {
-        const counted = { connections: 0 };
         const spoken = yield* Effect.suspend(() =>
-          attempt(escapedText, options, counted)
+          attempt(escapedText, options, options.counted)
         ).pipe(
           Effect.retry({
             schedule: Schedule.exponential(FIRST_WAIT),
@@ -200,7 +196,7 @@ export const edgeLayer: Layer.Layer<
               "it finished without audio; the voice may not be able to say this text",
           });
         }
-        return { ...spoken, connections: counted.connections };
+        return spoken;
       });
 
     const fetchList = Effect.gen(function* fetchVoiceList() {
