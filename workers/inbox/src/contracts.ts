@@ -39,6 +39,8 @@ export const ItemSchema = Schema.Struct({
   expiresAt: Schema.optionalKey(Schema.Int),
   prompts: Schema.Array(Prompt),
   functionId: Schema.optionalKey(Schema.String),
+  functionCallId: Schema.optionalKey(Schema.String),
+  namespace: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),
   status: Schema.Literals(["open", "answered", "expired"]),
   replies: Schema.optionalKey(Schema.Array(ReplySchema)),
@@ -77,7 +79,10 @@ export const ask = defineFunction({
   description:
     "Ask a question once per worker and request id. Omit choices for a written reply. A deadline is Unix milliseconds.",
   input: Schema.Struct({
-    requestId: Schema.String,
+    requestId: Schema.String.annotate({
+      description:
+        "Stable question key within the asking worker. Reuse it on retries, even after a restart.",
+    }),
     title: Schema.String,
     body: Schema.optionalKey(Schema.String),
     choices: Schema.optionalKey(Schema.Array(Schema.String)),

@@ -14,6 +14,7 @@ const itemBase = (source: NeedYouItem) => ({
 
 export const externalItem = (source: NeedYouItem): Item => ({
   ...itemBase(source),
+  asker: source.subagent?.name ?? source.harness,
   kind: "external",
   title: source.title ?? source.summary,
   body: source.summary,
@@ -30,6 +31,7 @@ export const approvalItem = (
     namespace !== undefined && namespace.length > 0
       ? `${namespace}/${function_id}`
       : function_id;
+  const target = namespace === undefined ? {} : { namespace };
   const args = JSON.stringify(arguments_excerpt, null, 2) ?? "{}";
   return {
     ...itemBase(source),
@@ -38,8 +40,9 @@ export const approvalItem = (
     body: `${source.summary}\n\nCall arguments (redacted):\n${args}`,
     prompts: [],
     functionId: function_id,
-    reason:
-      "approval-gate did not include the rule or reason in its pending record.",
+    functionCallId: pending.function_call_id,
+    ...target,
+    reason: "The approval gate did not report which rule applied or why.",
     status: "open",
     raisedAt: pending_at,
   };

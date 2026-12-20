@@ -1,19 +1,18 @@
 import type { Host } from "@iii-dev/console-ui";
 import { BlockMessage } from "console-blocks/blocks/block-state";
 import { StatusLabel } from "console-blocks/blocks/status-label";
-import { Button } from "console-blocks/ui/button";
 import {
   CircleCheck,
   Clock3,
   MessageCircleQuestion,
   ShieldCheck,
-  ArrowUpRight,
 } from "lucide-react";
 import { ServiceLogo } from "service-logos/react";
 import { SERVICES } from "service-logos/services";
 
 import type { Item } from "../../src/contracts.ts";
 import { AnswerForm } from "./answer-form.tsx";
+import { CallDetails } from "./call-details.tsx";
 
 type ConsoleHost = Pick<Host, "chat">;
 
@@ -26,7 +25,7 @@ const itemName = (item: Item) => {
       return "Held call";
     }
     case "external": {
-      return "Needs its own controls";
+      return "In chat";
     }
     case "question": {
       return "Question";
@@ -145,83 +144,6 @@ const SavedReply = ({ item }: { readonly item: Item }) => {
   }
   return null;
 };
-
-const ChatAction = ({
-  host,
-  sessionId,
-}: {
-  readonly host: ConsoleHost;
-  readonly sessionId: string | undefined;
-}) => {
-  if (sessionId === undefined) {
-    return (
-      <p className="text-muted-foreground mt-3 text-sm">
-        Open the conversation in iii to handle this request.
-      </p>
-    );
-  }
-  const canOpen =
-    host.chat?.openConversation !== undefined ||
-    host.chat?.selectConversation !== undefined;
-  if (!canOpen) {
-    return (
-      <p className="text-muted-foreground mt-3 text-sm">
-        Select this conversation in iii to handle the request.
-      </p>
-    );
-  }
-  return (
-    <Button
-      className="mt-4 w-fit"
-      onClick={() => {
-        if (host.chat?.openConversation === undefined) {
-          host.chat?.selectConversation?.(sessionId);
-        } else {
-          host.chat.openConversation(sessionId);
-        }
-      }}
-      size="sm"
-      type="button"
-      variant="outline"
-    >
-      Open in chat
-      <ArrowUpRight aria-hidden data-icon="inline-end" />
-    </Button>
-  );
-};
-
-const CallDetails = ({
-  host,
-  item,
-}: {
-  readonly host: ConsoleHost;
-  readonly item: Item;
-}) => (
-  <div className="bg-muted/30 mt-4 rounded-lg border p-3 @md:p-4">
-    {item.functionId !== undefined && item.functionId.length > 0 ? (
-      <p className="font-mono text-xs font-medium break-all">
-        {item.functionId}
-      </p>
-    ) : null}
-    {item.reason !== undefined && item.reason.length > 0 ? (
-      <p className="text-muted-foreground mt-2 text-sm">
-        <span className="text-foreground font-medium">Why it waits </span>
-        {item.reason}
-      </p>
-    ) : null}
-    {item.kind === "approval" ? (
-      <p className="mt-3 text-sm text-pretty">
-        Open this conversation to approve or deny the held call.
-      </p>
-    ) : (
-      <p className="mt-3 text-sm text-pretty">
-        Use the request’s own controls in its conversation. This page cannot
-        answer it.
-      </p>
-    )}
-    <ChatAction host={host} sessionId={item.sessionId} />
-  </div>
-);
 
 const ItemContent = ({
   host,
