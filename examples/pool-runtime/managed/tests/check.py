@@ -1,0 +1,158 @@
+"""Exercise the optional overlay in fresh network-isolated Docker Compose projects."""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import subprocess
+import tempfile
+import time
+import uuid
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[3]
+IMAGE = "python@sha256:21e1f4002b177286eb3a6d849a5c6f8d9040a865ce7ed3c8ea64eb799a86817d"
+CLI = ["/proof/iii", "--no-update-check", "call"]
+URL = "ws://127.0.0.1:39869"
+PROBE = ["/usr/bin/python3", "-IBS", "/proof/probe.py"]
+
+
+def run(*args, timeout=45):
+    result = subprocess.run(args, timeout=timeout, stdout=subprocess.PIPE, text=True, check=True)
+    return result.stdout.strip()
+
+
+def bundle(folder):
+    releases = json.loads((REPO / "scripts/iii-release.json").read_bytes())
+    for name, pin in [
+        ("iii", releases["0.28.0"]["platforms"]["linux-arm64"]["binarySha256"]),
+        ("node", "0a641ff36b2298049753e28ff4b53a89d94d2047eff914307920861278f21ce3"),
+    ]:
+        target = folder / name
+        shutil.copyfile(os.environ["LINUX_" + name.upper()], target)
+        assert sha256(target.read_bytes()).hexdigest() == pin, name
+        target.chmod(0o555)
+    for path in (HERE / "engine.yaml", HERE / "probe.py", REPO / "node_modules/iii-sdk/package.json"):
+        shutil.copyfile(path, folder / path.name)
+        (folder / path.name).chmod(0o444)
+    output = folder / "dist/stub.mjs"
+    run(REPO / "node_modules/.bin/esbuild", HERE / "stub.mjs", "--platform=node", "--bundle",
+        "--format=esm", "--banner:js=import {createRequire as __cr} from 'node:module';const require=__cr(import.meta.url);",
+        "--outfile=" + str(output), "--external:bufferutil", "--external:utf-8-validate")
+    output.parent.chmod(0o755)
+    output.chmod(0o444)
+    folder.chmod(0o755)
+    return sha256(output.read_bytes()).hexdigest()
+
+
+def registration(dc, managed):
+    expected = {"gateway", "other"} | ({"pools"} if managed else set())
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        data = dc("exec", "-T", "engine", *CLI, "engine::workers::list", "--engine", URL, "--no-follow")
+        workers = {row["name"] for row in json.loads(data)["workers"] if row["status"] == "connected"}
+        if expected <= workers:
+            assert ("pools" in workers) == managed
+            print("registered on same engine", sorted(expected))
+            return
+    raise TimeoutError("missing synthetic worker registration")
+
+
+def replacement(project, dc):
+    # Only this short-lived test process can switch UIDs. No network, no host socket mount.
+    name = project + "-replacement"
+    label = "managed-fixture=" + project
+    owned = ["docker", "container", "ls", "-aq", "--filter", "label=" + label]
+    cmd = ["docker", "run", "-d", "--name", name, "--label", label, "--pull", "never", "--network", "none",
+           "--read-only", "--cap-drop", "ALL", "--cap-add", "SETUID", "--user", "0:10004",
+           "--security-opt", "no-new-privileges:true",
+           "-v", project + "_managed-socket:/run/managed",
+           "-v", os.environ["TEST_BIN"] + ":/proof:ro", IMAGE, *PROBE, "replace"]
+    # The negative control can only use the isolated project's existing volume.
+    assert run("docker", "volume", "inspect", "--format", '{{index .Labels "com.docker.compose.project"}}',
+               project + "_managed-socket") == project
+    assert not run(*owned)
+    try:
+        run(*cmd)
+        end = time.monotonic() + 10
+        while "listening" not in run("docker", "logs", name):
+            if time.monotonic() > end:
+                raise TimeoutError("replacement listener")
+        print(dc("exec", "-T", "gateway", *PROBE, "replaced"))
+        assert run("docker", "wait", name, timeout=18) == "0"
+        print(run("docker", "logs", name))
+    finally:
+        # Even a client interruption after create can leave an owned container.
+        for ident in run(*owned).splitlines():
+            run("docker", "rm", "-f", ident)
+        assert not run(*owned)
+
+
+def exercise(managed, digest):
+    project = "peer-" + uuid.uuid4().hex
+    args = ["docker", "compose", "--env-file", os.devnull, "-p", project, "-f", HERE / "base.yaml"]
+    if managed:
+        args += ["-f", HERE.parent / "compose.yaml", "-f", HERE / "stub.yaml"]
+
+    def dc(*command):
+        return run(*args, *command)
+
+    print(project, "managed" if managed else "personal", digest)
+    spec = json.loads(dc("config", "--format", "json"))
+    assert set(spec["services"]) == {"engine", "gateway", "other", "proxy"} | ({"pools"} if managed else set())
+    if managed:
+        validator = [sys.executable, "-IBS", HERE.parent / "check_layout.py"]
+        subprocess.run(validator, input=json.dumps(spec), text=True, check=True)
+        spec["services"]["other"]["group_add"] = ["10004"]
+        denied = subprocess.run(validator, input=json.dumps(spec), capture_output=True, text=True)
+        assert denied.returncode == 1 and denied.stderr.strip() == "Invalid managed socket layout"
+        del spec["services"]["other"]["group_add"]
+        print("rejected shared group")
+    for role, service in spec["services"].items():
+        assert not service.get("ports") and service["image"] == IMAGE
+        assert service["network_mode"] == ("none" if role in ("engine", "proxy") else "service:engine")
+        assert not service.get("group_add") and not service.get("cap_add") and service["cap_drop"] == ["ALL"]
+        assert service["read_only"] and not service.get("privileged")
+        mounts = [m for m in service["volumes"] if m["source"] == "managed-socket"]
+        if managed and role in ("gateway", "pools"):
+            assert len(mounts) == 1 and mounts[0].get("read_only", False) == (role == "gateway")
+        else:
+            assert not mounts
+    try:
+        dc("up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "25")
+        registration(dc, managed)
+        print(dc("exec", "-T", "engine", *PROBE, "owner"))
+        for name in ("engine", "other", "proxy"):
+            print(name, dc("exec", "-T", name, "/usr/bin/python3", "-IBS", "-c",
+                           (HERE / "probe.py").read_text(), "unmounted"))
+        if not managed:
+            print(dc("exec", "-T", "gateway", *PROBE, "personal"))
+            return
+        print(dc("exec", "-T", "gateway", *PROBE, "client"))
+        print(dc("exec", "-T", "--user", "10001:10001", "gateway", *PROBE, "unrelated"))
+        print(dc("exec", "-T", "--user", "10005:10004", "gateway", *PROBE, "wrong-client"))
+        dc("kill", "-s", "SIGKILL", "pools")
+        print(dc("exec", "-T", "gateway", *PROBE, "stale"))
+        replacement(project, dc)
+    except BaseException:
+        print(dc("logs", "--tail", "10"))
+        raise
+    finally:
+        dc("down", "--volumes", "--timeout", "3")
+        for kind, flag in (("container", "-aq"), ("volume", "-q"), ("network", "-q")):
+            assert not run("docker", kind, "ls", flag, "--filter", "label=com.docker.compose.project=" + project)
+        print("removed project containers, volumes and networks", project)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("run with assertions enabled")
+    os.environ.update(POOLS_IMAGE=IMAGE, TEST_IMAGE=IMAGE)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp).resolve()
+        os.environ["TEST_BIN"] = str(folder)
+        digest = bundle(folder)
+        for enabled in (False, True):
+            assert sha256((folder / "dist/stub.mjs").read_bytes()).hexdigest() == digest
+            exercise(enabled, digest)

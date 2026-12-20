@@ -1,0 +1,60 @@
+"""Check the rendered Docker Compose profile before creating resources. Never echo its values."""
+import json
+import re
+import sys
+
+SOCKET = "managed-socket"
+PEERS = {"gateway": "10003:10004", "pools": "10002:10004"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate(plan):
+    services = plan["services"]
+    require({"engine", *PEERS} <= services.keys(), "missing service")
+    volume = plan["volumes"][SOCKET]
+    require(volume["name"] == plan["name"] + "_" + SOCKET and not volume.get("external")
+            and volume["driver"] == "local" and volume["driver_opts"] == {
+                "device": "tmpfs", "type": "tmpfs",
+                "o": "uid=10002,gid=10004,mode=0710,size=1m,nosuid,nodev,noexec",
+            }, "unexpected socket volume")
+    require(sum(v["name"] == volume["name"] for v in plan["volumes"].values()) == 1,
+            "aliased socket volume")
+    for name, service in services.items():
+        require(not any(service.get(key) for key in (
+            "group_add", "privileged", "cap_add", "volumes_from", "pid", "userns_mode",
+        )) and service.get("cap_drop") == ["ALL"], "unexpected privileges")
+        mounts = [m for m in service.get("volumes", []) if m.get("source") == SOCKET]
+        if name not in PEERS:
+            require(service.get("user") == "10001:10001" and not mounts, "unexpected worker identity or mount")
+            continue
+        client = name == "gateway"
+        require(service["user"] == PEERS[name] and service["read_only"] and not service.get("ports")
+                and service["network_mode"] == "service:engine"
+                and "no-new-privileges:true" in service["security_opt"], "unexpected peer isolation")
+        require(re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", service["image"]), "pin both images by digest")
+        require(len(mounts) == 1 and mounts[0]["type"] == "volume" and mounts[0]["target"] == "/run/managed"
+                and mounts[0].get("read_only", False) == client and mounts[0]["volume"]["nocopy"],
+                "unexpected peer mount")
+        env = service["environment"]
+        require(env["III_URL"] == "ws://127.0.0.1:39869" and env["POOLS_SOCKET"] == "/run/managed/worker.sock",
+                "unexpected endpoint")
+        if client:
+            require(env["GATEWAY_MODE"] == "managed" and not any(
+                k.startswith(("PG", "POOL_", "ACCESS_")) or k == "DATABASE_URL" for k in env
+            ), "unexpected Gateway environment")
+            require(not service.get("secrets") and not service.get("configs") and all(
+                m in mounts or (m["type"] == "bind" and m.get("read_only") and m["target"] == "/proof")
+                for m in service["volumes"]
+            ), "unexpected Gateway inputs")
+
+
+if __name__ == "__main__":
+    try:
+        validate(json.load(sys.stdin))
+    except (ValueError, TypeError, KeyError, AttributeError):
+        sys.exit("Invalid managed socket layout")
+    print("Managed socket declarations match")

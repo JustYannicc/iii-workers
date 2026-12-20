@@ -1,0 +1,12 @@
+# Supply the managed stub in place of an image's usual entry point.
+services:
+  pools:
+    init: true
+    depends_on:
+      engine: { condition: service_healthy }
+    entrypoint: [/proof/node, /proof/dist/stub.mjs, pools]
+    environment:
+      III_TELEMETRY_ENABLED: "false"
+      HOME: /tmp
+    volumes:
+      - ${TEST_BIN:?}:/proof:ro

@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:net";
+import { createServer as httpServer } from "node:http";
+import { once } from "node:events";
+import { lstatSync } from "node:fs";
+import { registerWorker } from "iii-sdk";
+import { verifyPeer, connectManaged } from "../peer.mjs";
+
+const name = process.argv[2];
+const path = process.env.POOLS_SOCKET;
+
+async function service() {
+  assert.equal(process.getuid(), 10002);
+  assert.equal(path, "/run/managed/worker.sock");
+  assert.equal(lstatSync(path, { throwIfNoEntry: false }), undefined);
+  process.umask(0o117);
+  const server = createServer({ pauseOnConnect: true }, async (socket) => {
+    socket.on("error", () => socket.destroy());
+    const start = performance.now();
+    if (!(await verifyPeer(socket))) return;
+    const elapsed = performance.now() - start;
+    let received = "";
+    socket.on("data", (body) => {
+      received += body.toString();
+      if (received.length < 4) return;
+      assert.equal(received, "ping");
+      socket.end(JSON.stringify({ answer: "pong", serverMs: elapsed }));
+    });
+    socket.resume();
+  });
+  server.listen(path);
+  await once(server, "listening");
+}
+
+async function gateway() {
+  const managed = process.env.GATEWAY_MODE === "managed";
+  assert.equal(process.getuid(), managed ? 10003 : 10001);
+  assert.equal(path, managed ? "/run/managed/worker.sock" : undefined);
+  const server = httpServer(async (req, res) => {
+    assert.equal(req.url, "/v1");
+    if (!managed) {
+      res.end("personal");
+      return;
+    }
+    try {
+      const start = performance.now();
+      const stream = await connectManaged();
+      const clientMs = performance.now() - start;
+      stream.setTimeout(3000, () => stream.destroy(new Error("stub timeout")));
+      stream.write("ping");
+      let reply = "";
+      for await (const chunk of stream) reply += chunk.toString();
+      res.end(JSON.stringify({ ...JSON.parse(reply), clientMs }));
+    } catch {
+      res.writeHead(503).end("unavailable");
+    }
+  });
+  server.listen(39870, "127.0.0.1");
+  await once(server, "listening");
+}
+
+async function start() {
+  if (name === "pools") await service();
+  else if (name === "gateway") await gateway();
+  else assert.equal(name, "other");
+  assert.equal(process.env.III_URL, "ws://127.0.0.1:39869");
+  const worker = registerWorker(process.env.III_URL, {
+    workerName: name, otel: { enabled: false }, enableMetricsReporting: false,
+  });
+  worker.registerFunction(`${name}::fixture`, async () => ({ ready: true }));
+}
+
+start().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

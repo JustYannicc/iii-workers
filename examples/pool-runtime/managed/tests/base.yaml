@@ -1,0 +1,52 @@
+# Disposable Linux fixture. No published ports or access to the host network.
+x-process: &process
+  image: ${TEST_IMAGE:?}
+  user: "10001:10001"
+  read_only: true
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment:
+    III_TELEMETRY_ENABLED: "false"
+    III_DISABLE_TRACE_PAYLOADS: "1"
+    III_URL: ws://127.0.0.1:39869
+    HOME: /tmp
+  working_dir: /tmp
+  tmpfs: ["/tmp:mode=1777,nosuid,nodev,noexec"]
+  volumes:
+    - ${TEST_BIN:?}:/proof:ro
+services:
+  engine:
+    <<: *process
+    network_mode: none
+    tmpfs:
+      - "/tmp:mode=1777,nosuid,nodev,noexec"
+      - "/run/pool/state:uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec"
+    entrypoint: [/proof/iii, --no-update-check, --config, /proof/engine.yaml]
+    healthcheck:
+      test: [CMD, /proof/iii, --no-update-check, call, "engine::workers::list", --engine, "ws://127.0.0.1:39869", --no-follow]
+      interval: 1s
+      timeout: 3s
+      retries: 15
+  gateway:
+    <<: *process
+    network_mode: service:engine
+    depends_on:
+      engine: { condition: service_healthy }
+    entrypoint: [/proof/node, /proof/dist/stub.mjs, gateway]
+  other:
+    <<: *process
+    network_mode: service:engine
+    depends_on:
+      engine: { condition: service_healthy }
+    entrypoint: [/proof/node, /proof/dist/stub.mjs, other]
+  proxy:
+    <<: *process
+    network_mode: none
+    entrypoint: [/bin/sleep, infinity]
+    volumes:
+      - inbound:/run/pool/in
+      - outbound:/run/pool/out:ro
+volumes:
+  inbound: {}
+  outbound: {}
