@@ -759,7 +759,7 @@ test("while its owner is not running the row says Can't check, a key can still b
     status: "disconnected",
   });
   assert.deepEqual(declaredLines(row), [
-    "Notes isn't running on the server right now.",
+    "Can't check: the part of the server that uses this isn't running right now. This comes back by itself once it runs.",
   ]);
 });
 

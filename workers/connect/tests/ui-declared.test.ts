@@ -14,6 +14,7 @@ import { SignInFailed } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import {
   declaredAccountLine,
+  heldDeclared,
   declaredLines,
   pasteKey,
   pasteWords,
@@ -28,6 +29,7 @@ import {
   suiteLook,
   suitesUnder,
 } from "../ui/src/look.ts";
+import { nextStep, rowOffers } from "../ui/src/next-step.ts";
 import { signInHereOf } from "../ui/src/sign-in-tab.ts";
 import { announcement, linkKeyHere, pastedOnce } from "../ui/src/state.ts";
 import type { KeyGiven } from "../ui/src/state.ts";
@@ -149,10 +151,10 @@ test("a row whose worker is not running says Can't check, neutral, and why, on t
     status: "disconnected",
   });
   assert.deepEqual(declaredLines(stopped), [
-    "Notes isn't running on the server right now.",
+    "Can't check: the part of the server that uses this isn't running right now. This comes back by itself once it runs.",
   ]);
   assert.deepEqual(declaredLines(row({ ...KEY, owner: "unknown" })), [
-    "Couldn't check whether Notes is running on the server.",
+    "Can't check: the server didn't say whether the part that uses this is running. Look again in a moment.",
   ]);
   // It is not under Connected, whatever its account says.
   assert.deepEqual(suitesUnder([stopped], "connected"), []);
@@ -478,4 +480,44 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
     { ...again("work"), replace: CONSENT },
     again("personal"),
   ]);
+});
+
+test("a held declared row offers nothing to do: no next step, no key to paste, no reconnect, and says there is nothing to do on this page", () => {
+  for (const kind of ["key", "one_time"] as const) {
+    const held = row({ ...KEY, held: true, kind }, [ACCOUNT]);
+    const fresh = row({ ...KEY, held: true, kind });
+    assert.equal(heldDeclared(held), true);
+    assert.equal(nextStep(fresh), null, kind);
+    assert.equal(rowOffers(fresh), "none", kind);
+    assert.equal(rowOffers(held), "none", kind);
+    // Not held, the same rows offer what they always did.
+    assert.equal(rowOffers(row({ ...KEY, kind })), "first", kind);
+    assert.deepEqual(reconnectPlace(held, { ...ACCOUNT, needsPerson: true }), {
+      byKey: false,
+      inMenu: false,
+      onRow: false,
+    });
+    assert.deepEqual(declaredLines(fresh), [
+      "Notes can't be kept current right now, and there's nothing to do for it on this page: whoever runs this server needs to look at how it is set up.",
+    ]);
+  }
+});
+
+test("a declared key's next step names the declaration's key, never an API key; a key given once has none", () => {
+  assert.equal(
+    nextStep(row({ ...KEY, kind: "key" })),
+    "No key linked yet. Give the Notes key."
+  );
+  assert.equal(nextStep(row({ ...KEY, kind: "one_time" })), null);
+  // A row no declaration holds keeps its own words.
+  const { declared: _declared, ...plain } = row({ ...KEY, kind: "key" });
+  assert.equal(nextStep(plain), "No key linked yet. Give the Notes API key.");
+});
+
+test("a row whose worker is stopped says what is stopped and that it comes back by itself, never naming the row as stopped", () => {
+  const lines = declaredLines(row({ ...KEY, owner: "not_running" }));
+  assert.deepEqual(lines, [
+    "Can't check: the part of the server that uses this isn't running right now. This comes back by itself once it runs.",
+  ]);
+  assert.ok(lines.every((line) => !line.startsWith("Notes")));
 });

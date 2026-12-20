@@ -247,7 +247,7 @@ test("an entry refused at a later start keeps its copies and accounts, says refu
     status: "disconnected",
   });
   assert.deepEqual(declaredLines(row), [
-    "Notes can't be kept current right now: whoever runs this server needs to look at how it is set up.",
+    "Notes can't be kept current right now, and there's nothing to do for it on this page: whoever runs this server needs to look at how it is set up.",
   ]);
 });
 

@@ -104,7 +104,9 @@ export const reconnectPlace = (
   suite: SuiteRow,
   row: AccountRow
 ): ReconnectPlace => {
-  const canStart = suite.cannotStart === undefined;
+  // A held declared row offers nothing: its entry is not one connect can keep current.
+  const canStart =
+    suite.cannotStart === undefined && suite.declared?.held !== true;
   const wanted = row.needsPerson || waitsOnPage(row);
   const byKey =
     canStart &&

@@ -1,0 +1,66 @@
+// What a suite's row says it needs next, in one sentence: a plain function of the row, so the
+// page's words are tested without drawing it.
+import { heldDeclared } from "./declared.ts";
+import type { SuiteRow } from "./suites.ts";
+
+/** What a suite says it needs next, in one sentence, or nothing while it works as it is. */
+export const nextStep = (suite: SuiteRow): string | null => {
+  // A held declared row has nothing for the person to do: its own line says so.
+  if (heldDeclared(suite)) {
+    return null;
+  }
+  if (suite.notYet !== undefined) {
+    return suite.notYet;
+  }
+  if (suite.needsApp !== undefined) {
+    return suite.accounts.length === 0
+      ? `Nobody can connect ${suite.name} until this instance has its OAuth app.`
+      : "New sign-ins need the OAuth app.";
+  }
+  // A key given once has no account to link: its declared lines say where it stands.
+  if (suite.accounts.length > 0 || suite.declared?.kind === "one_time") {
+    return null;
+  }
+  // A web account's sign-in that cannot start now: why, and no button that cannot work.
+  if (suite.cannotStart !== undefined) {
+    return `Cannot connect right now. ${suite.cannotStart}`;
+  }
+  if (suite.keyHere?.saved === true) {
+    return `You saved your ${suite.name} key here before. Connect it, or paste a new one.`;
+  }
+  if (suite.keyHere?.savedUnusable === true) {
+    return `The ${suite.name} key you saved before can't be used here: connect sends a key only where it was given. Paste it again.`;
+  }
+  if (suite.keyHere !== undefined) {
+    if (suite.keyHere.site !== undefined) {
+      return `No key linked yet. Give the ${suite.keyHere.site} and the ${suite.name} key.`;
+    }
+    // A declared key is the one its declaration names, whatever kind of key it is.
+    return suite.declared === undefined
+      ? `No key linked yet. Give the ${suite.name} API key.`
+      : `No key linked yet. Give the ${suite.name} key.`;
+  }
+  return suite.takes === "key"
+    ? "No key linked yet. Connect opens the form that takes it."
+    : "No account connected yet. Connect one so your workers can act as it.";
+};
+
+/**
+ * Which buttons a row offers: none for a held declared row (no key to paste, nothing to connect)
+ * or a row that cannot start; the first account's; another account's; or setting the app up.
+ */
+export const rowOffers = (
+  suite: SuiteRow
+): "none" | "first" | "another" | "set-up" => {
+  if (heldDeclared(suite)) {
+    return "none";
+  }
+  if (suite.accounts.length === 0) {
+    return "first";
+  }
+  if (suite.notYet !== undefined || suite.cannotStart !== undefined) {
+    return "none";
+  }
+  // Another account can sign in only once the app is set.
+  return suite.needsApp === undefined ? "another" : "set-up";
+};
