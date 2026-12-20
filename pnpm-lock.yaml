@@ -1342,6 +1342,9 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.6.1
+        version: 0.6.1
       '@iii-dev/console-ui':
         specifier: 0.5.0
         version: 0.5.0(react@19.3.1)

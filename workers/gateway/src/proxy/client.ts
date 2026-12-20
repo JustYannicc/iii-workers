@@ -19,6 +19,7 @@ const capability = Schema.Struct({
     "connected",
     "disconnected",
     "unknown_quota",
+    "not_rotated",
     "unavailable",
     "missing_permission",
     "unsupported",

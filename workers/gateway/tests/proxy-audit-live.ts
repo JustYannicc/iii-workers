@@ -89,9 +89,17 @@ export const proveAccountAudit = Effect.gen(function* proveAccountAudit() {
     yield* Effect.flip(audit.perform("rotation", signIn, applied));
     return "applied" as const;
   });
-  yield* audit.perform("rotation", "refresh", rotate);
+  yield* audit.perform("rotation", "refresh", rotate, {
+    step: "commit",
+    digest: "a".repeat(64),
+  });
   yield* audit.available("rotation");
-  yield* Effect.exit(audit.perform("orphan", "refresh", Effect.interrupt));
+  yield* Effect.exit(
+    audit.perform("orphan", "refresh", Effect.interrupt, {
+      step: "commit",
+      digest: "a".repeat(64),
+    })
+  );
   const afterSwap = Effect.gen(function* loseLease() {
     yield* Effect.flip(audit.available("late"));
     yield* Effect.flip(audit.perform("late", signIn, applied));
@@ -108,7 +116,12 @@ export const proveAccountAudit = Effect.gen(function* proveAccountAudit() {
   for (const account of ["lost", "rollback", "crash", "late", "orphan"]) {
     yield* Effect.flip(current.available(account));
     yield* Effect.flip(current.perform(account, signIn, applied));
-    yield* Effect.flip(current.perform(account, "refresh", applied));
+    yield* Effect.flip(
+      current.perform(account, "refresh", applied, {
+        step: "commit",
+        digest: "a".repeat(64),
+      })
+    );
   }
   yield* current.perform("healthy", signIn, applied);
   assert.equal(calls, 2);

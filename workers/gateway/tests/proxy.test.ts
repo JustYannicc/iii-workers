@@ -228,7 +228,8 @@ test("an unavailable slot preserves its sibling and each read requires the confi
     [inactive, { ...active, status: "unavailable" }, sibling],
     [inactive, active, { ...sibling, method: "unavailable" }],
   ];
-  const replies = [degraded, healthy, ...invalid, healthy];
+  const waiting = [inactive, { ...active, status: "not_rotated" }, sibling];
+  const replies = [degraded, waiting, healthy, ...invalid, healthy];
   let reads = 0;
   const server = createServer((req, res) => {
     assert.equal(req.url, "/capabilities");
@@ -240,6 +241,7 @@ test("an unavailable slot preserves its sibling and each read requires the confi
     await once(server, "listening");
     const client = proxyClient(socket, key, [a, b, service]);
     assert.deepEqual(await client.capabilities(), degraded);
+    assert.deepEqual(await client.capabilities(), waiting);
     assert.deepEqual(await client.capabilities(), healthy);
     await Promise.all(
       invalid.map(async () => {
@@ -247,7 +249,7 @@ test("an unavailable slot preserves its sibling and each read requires the confi
       })
     );
     assert.deepEqual(await client.capabilities(), healthy);
-    assert.equal(reads, 3 + invalid.length);
+    assert.equal(reads, 4 + invalid.length);
   } finally {
     server.close();
     server.closeAllConnections();

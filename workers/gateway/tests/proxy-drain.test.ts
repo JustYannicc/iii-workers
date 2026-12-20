@@ -1,0 +1,368 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+import { Clock, Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import {
+  acquire,
+  check,
+  createLeaseTable,
+  release,
+} from "iii-effect-adapters/generation";
+import type { Route } from "pool-routing";
+import { test } from "vitest";
+
+import { accountAudit, journalExclusions } from "../src/proxy/account-audit.ts";
+import { DrainTimeout } from "../src/proxy/account-drain.ts";
+import type { LiveHolds } from "../src/proxy/account-drain.ts";
+import { makeRouter } from "../src/routing/router.ts";
+import { liveHolds as countHolds } from "../src/routing/store.ts";
+import { postgres } from "./team-postgres.ts";
+
+const slot = { account: "one", provider: "lab" };
+const { account } = slot;
+
+const setup = Effect.gen(function* setup() {
+  yield* createLeaseTable;
+  const pool = randomUUID();
+  const owner = () => acquire(pool, randomUUID(), 60_000);
+  const token = yield* owner();
+  const now = Date.now() - 1000;
+  yield* TestClock.setTime(now);
+  const route: Route = {
+    ...slot,
+    model: "version",
+    aliases: [],
+    billing: "quota",
+    connected: true,
+    healthy: true,
+    maxStreams: 10,
+    restriction: null,
+    observedAt: now,
+    windows: [
+      {
+        bucket: "calls",
+        unit: "requests",
+        kind: "quota",
+        shared: false,
+        limit: 100,
+        remaining: 100,
+        observedAt: now,
+        resetAt: now + 60_000,
+        periodMs: 60_000,
+      },
+    ],
+  };
+  const principal = {
+    caller: randomUUID(),
+    credential: randomUUID(),
+    team: "team",
+    admin: false,
+    maxConcurrent: 10,
+    expiresAt: now + 60_000,
+    entitlements: [],
+  };
+  const exclusions = journalExclusions(token, [slot], {
+    pool,
+    generation: token.generation,
+  });
+  const poll = yield* Deferred.make<undefined>();
+  let calls = 0;
+  const liveHolds: LiveHolds = (lease, target) =>
+    countHolds(lease, target).pipe(
+      Effect.tap(() =>
+        Effect.suspend(() => {
+          calls += 1;
+          return calls === 2 ? Deferred.succeed(poll, undefined) : Effect.void;
+        })
+      )
+    );
+  const drain = { slots: [slot], liveHolds, drainMs: 200 };
+  const audit = yield* accountAudit(token, drain);
+  const router = makeRouter({
+    pool,
+    generation: token.generation,
+    check: check(token),
+    grantExclusions: exclusions,
+    key: Redacted.make(randomUUID()),
+    inventory: Effect.succeed([route]),
+    maxQueue: 2,
+    maxWaitMs: 1000,
+    pinMs: 300_000,
+    maxAgeMs: 60_000,
+  });
+  yield* router.initialize;
+  yield* router.recover;
+  const admit = router.admit(
+    {
+      principal,
+      verify: Effect.succeed(principal),
+      model: route.model,
+      estimate: { requests: 1 },
+    },
+    () => Effect.void
+  );
+  const takeover = Effect.gen(function* takeover() {
+    yield* release(token);
+    const next = yield* owner();
+    return yield* accountAudit(next, drain);
+  });
+  const sql = yield* SqlClient.SqlClient;
+  const rows = sql`SELECT phase,outcome FROM pool_account_audit WHERE pool=${pool}`;
+  return {
+    admit,
+    router,
+    audit,
+    rows,
+    exclusions,
+    takeover,
+    poll,
+    drain,
+    calls: () => calls,
+  };
+});
+
+const run = async <E>(program: Effect.Effect<void, E, SqlClient.SqlClient>) => {
+  await Effect.runPromise(
+    program.pipe(Effect.provide(Layer.merge(postgres, TestClock.layer())))
+  );
+};
+
+test("continuous admissions cannot extend a drain or start a second ticket", async () => {
+  await run(
+    Effect.gen(function* draining() {
+      for (const complete of [false, true]) {
+        const { router, admit, poll, drain, audit, rows, exclusions } =
+          yield* setup;
+        const ticket = yield* admit;
+        let swaps = 0;
+        const start = yield* Clock.currentTimeMillis;
+        const swap = Effect.sync(() => {
+          swaps += 1;
+          return "applied" as const;
+        });
+        const change = yield* Effect.forkChild(
+          Effect.result(
+            audit.perform(account, "refresh", swap, {
+              step: "commit",
+              digest: "a".repeat(64),
+            })
+          )
+        );
+        yield* Deferred.await(poll);
+        assert.deepEqual(yield* rows, [{ phase: "draining", outcome: null }]);
+        assert.deepEqual(yield* exclusions, [slot]);
+        for (let i = 0; i < 4; i += 1) {
+          assert.equal((yield* Effect.flip(admit)).reason, "capacity");
+          if (complete && i === 3) {
+            yield* router.finish(ticket, { kind: "never_dispatched" });
+          }
+          yield* TestClock.adjust(complete ? 40 : 50);
+        }
+        const answer = yield* Fiber.join(change);
+        assert.ok((yield* Clock.currentTimeMillis) - start <= drain.drainMs);
+        if (complete) {
+          assert.equal(answer._tag, "Success");
+          assert.equal(swaps, 1);
+        } else {
+          assert.ok(
+            answer._tag === "Failure" && answer.failure instanceof DrainTimeout
+          );
+          assert.equal(swaps, 0);
+          assert.deepEqual(yield* rows, [
+            { phase: "abandoned", outcome: "abandoned" },
+          ]);
+        }
+        assert.deepEqual(yield* exclusions, []);
+        assert.equal((yield* admit).account, account);
+      }
+    })
+  );
+});
+
+test("recovery abandons draining work and quarantines pending or unconfirmed swaps", async () => {
+  await run(
+    Effect.gen(function* crashes() {
+      for (const stage of ["draining", "pending", "sent"] as const) {
+        const { admit, poll, audit, takeover, rows } = yield* setup;
+        const entered = yield* Deferred.make<undefined>();
+        const resume = yield* Deferred.make<undefined>();
+        let sends = 0;
+        if (stage === "draining") {
+          yield* admit;
+        }
+        const swap = Effect.gen(function* external() {
+          if (stage === "sent") {
+            sends += 1;
+          }
+          yield* Deferred.succeed(entered, undefined);
+          yield* Deferred.await(resume);
+          return "applied" as const;
+        });
+        const work = yield* Effect.forkChild(
+          Effect.result(
+            audit.perform(account, "refresh", swap, {
+              step: "commit",
+              digest: "a".repeat(64),
+            })
+          )
+        );
+        yield* Deferred.await(stage === "draining" ? poll : entered);
+        const successor = yield* takeover;
+        yield* Deferred.succeed(resume, undefined);
+        yield* TestClock.adjust(50);
+        assert.equal((yield* Fiber.join(work))._tag, "Failure");
+        assert.equal(sends, stage === "sent" ? 1 : 0);
+        const abandoned = stage === "draining";
+        assert.equal(yield* successor.isAvailable(account), abandoned);
+        assert.deepEqual(
+          yield* rows,
+          abandoned
+            ? [{ phase: "abandoned", outcome: "abandoned" }]
+            : [{ phase: "pending", outcome: "uncertain" }]
+        );
+        assert.equal(
+          yield* Effect.isFailure(
+            audit.perform(account, "refresh", swap, {
+              step: "commit",
+              digest: "a".repeat(64),
+            })
+          ),
+          true
+        );
+      }
+    })
+  );
+});
+
+test("only a matching refresh commit can skip a second drain and a crash preserves the claim", async () => {
+  await run(
+    Effect.gen(function* refresh() {
+      for (const scenario of ["matching", "mismatch", "crash"] as const) {
+        const { audit, rows, calls, exclusions, takeover, admit } =
+          yield* setup;
+        const digest = "a".repeat(64);
+        let swaps = 0;
+        const swap = Effect.sync(() => {
+          swaps += 1;
+          return "applied" as const;
+        });
+        yield* audit.perform(account, "refresh", swap, {
+          step: "claim",
+          digest,
+        });
+        assert.deepEqual(yield* rows, [{ phase: "claimed", outcome: null }]);
+        assert.deepEqual(yield* exclusions, [slot]);
+        assert.equal((yield* Effect.flip(admit)).reason, "capacity");
+        const before = calls();
+        const commit = audit.perform(account, "refresh", swap, {
+          step: "commit",
+          digest: scenario === "mismatch" ? "b".repeat(64) : digest,
+        });
+        if (scenario === "crash") {
+          const next = yield* takeover;
+          assert.equal(yield* Effect.isFailure(commit), true);
+          assert.equal(yield* next.isAvailable(account), false);
+          assert.equal(swaps, 1);
+          assert.deepEqual(yield* rows, [
+            { phase: "claimed", outcome: "uncertain" },
+          ]);
+        } else {
+          yield* commit;
+          // One lock when matching, a fresh idle check otherwise.
+          assert.equal(calls() - before, scenario === "matching" ? 1 : 2);
+          assert.equal(swaps, 2);
+          assert.deepEqual(yield* exclusions, []);
+          assert.equal((yield* admit).account, account);
+        }
+      }
+    })
+  );
+});
+
+test("a disconnected claim abandons a drain but still records a pending swap", async () => {
+  await run(
+    Effect.gen(function* disconnect() {
+      for (const pending of [false, true]) {
+        const { audit, admit, poll, rows } = yield* setup;
+        if (!pending) {
+          yield* admit;
+        }
+        const peer = new AbortController();
+        let swaps = 0;
+        const swap = Effect.sync(() => {
+          peer.abort();
+          swaps += 1;
+          return "applied" as const;
+        });
+        const work = yield* Effect.forkChild(
+          Effect.result(
+            audit.perform(account, "refresh", swap, {
+              step: "claim",
+              digest: "a".repeat(64),
+              disconnected: peer.signal,
+            })
+          )
+        );
+        if (!pending) {
+          yield* Deferred.await(poll);
+          peer.abort();
+          yield* TestClock.adjust(50);
+        }
+        const result = yield* Fiber.join(work);
+        assert.equal(result._tag, pending ? "Success" : "Failure");
+        assert.equal(swaps, pending ? 1 : 0);
+        assert.deepEqual(
+          yield* rows,
+          pending
+            ? [{ phase: "claimed", outcome: null }]
+            : [{ phase: "abandoned", outcome: "abandoned" }]
+        );
+      }
+    })
+  );
+});
+
+test("legacy open writes default to pending and the migrated journal accepts abandonment", async () => {
+  await run(
+    Effect.gen(function* migrate() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* createLeaseTable;
+      const pool = randomUUID();
+      const first = yield* acquire(pool, randomUUID(), 60_000);
+      yield* accountAudit(first);
+      yield* sql`ALTER TABLE pool_account_audit DROP COLUMN phase, DROP COLUMN claim_digest,
+      DROP CONSTRAINT pool_account_audit_outcome_check,
+      ADD CONSTRAINT pool_account_audit_outcome_check CHECK(outcome IN ('applied','failed','uncertain','denied'))`;
+      yield* sql`INSERT INTO pool_account_audit(id,pool,generation,account,operation)
+       VALUES (${randomUUID()},${pool},${first.generation},'legacy','refresh')`;
+      yield* release(first);
+      const next = yield* acquire(pool, randomUUID(), 60_000);
+      const audit = yield* accountAudit(next, {
+        slots: [slot],
+        drainMs: 100,
+        liveHolds: () => Effect.succeed(0),
+      });
+      assert.equal(yield* audit.isAvailable("legacy"), false);
+      const peer = new AbortController();
+      peer.abort();
+      const result = yield* Effect.flip(
+        audit.perform(account, "refresh", Effect.die("unexpected swap"), {
+          step: "claim",
+          digest: "a".repeat(64),
+          disconnected: peer.signal,
+        })
+      );
+      assert.ok(result instanceof DrainTimeout);
+      assert.deepEqual(
+        yield* sql`SELECT phase,outcome FROM pool_account_audit ORDER BY account`,
+        [
+          { phase: "pending", outcome: "uncertain" },
+          { phase: "abandoned", outcome: "abandoned" },
+        ]
+      );
+      assert.deepEqual(yield* sql`SELECT * FROM events_admin_outbox`, []);
+    })
+  );
+});

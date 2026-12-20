@@ -76,6 +76,9 @@ const requestRecord = (
     req.on("error", answer.reject);
     if (write) {
       req.setHeader("X-Pool-Operation", write.operation);
+      if (write.operation === "refresh") {
+        req.setHeader("X-Pool-Step", "commit");
+      }
     }
     req.end(
       JSON.stringify({
