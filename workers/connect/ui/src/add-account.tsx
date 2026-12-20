@@ -201,7 +201,13 @@ export const KeyAdder = ({
         }),
       async (whose) => await give.consent(suite, whose),
       async (sent) => {
-        await give.linkKey(suite, sent);
+        // Replace key keeps the key under its account; any other paste names the account anew.
+        await give.linkKey(
+          suite,
+          label === "replace" && account !== undefined
+            ? { ...sent, account }
+            : sent
+        );
       },
       account
     );

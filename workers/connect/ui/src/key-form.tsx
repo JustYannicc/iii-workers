@@ -29,6 +29,8 @@ export interface KeyInput {
   readonly fields?: Readonly<Record<string, string>>;
   /** For a declared service: the consent connect gave, after the person's yes, to replace a key kept where its copy goes. */
   readonly replace?: string;
+  /** The account whose key this replaces (Replace key on its row). */
+  readonly account?: string;
 }
 
 const LABEL = "text-sm font-medium";

@@ -291,3 +291,42 @@ test("a copy of one name offers no other account: its account's row offers Repla
   const { keyHere: _key, ...signsIn } = kept;
   assert.equal(reconnectPlace(signsIn, ACCOUNT).replaceKey, false);
 });
+
+test("Replace key sends the key for its account, so connect keeps it there rather than naming one anew", async () => {
+  const console = fakeConsole(() => ({
+    account: "example-com",
+    connected_at: GIVEN_AT,
+    default: true,
+    identity: { id: "zone-1", name: "example.com" },
+    labels: [],
+    service: "dns",
+    services: ["dns"],
+    status: "connected",
+  }));
+  const registry = console.registry();
+  const kept = row(KEPT, [ACCOUNT]);
+  registry.set(linkKeyHere, {
+    account: ACCOUNT.account,
+    key: pastedOnce("made-up-key-0002"),
+    service: kept.id,
+    suite: kept,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(
+    console.calls.filter(
+      ({ functionId }) => functionId === "connect::accounts::link-new-key"
+    ),
+    [
+      {
+        functionId: "connect::accounts::link-new-key",
+        payload: {
+          account: "example-com",
+          key: "made-up-key-0002",
+          service: "dns",
+        },
+      },
+    ]
+  );
+});

@@ -171,6 +171,15 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   return found.error;
 };
 
+/** The kind of a link's SignInFailed. */
+const signInKind = <A, E extends { readonly _tag: string }>(
+  exit: Exit.Exit<A, E>
+) => {
+  const why = failure(exit);
+  assert.ok("kind" in why && why._tag === "SignInFailed", "a SignInFailed");
+  return why.kind;
+};
+
 /** The page's row for a service, from what connect lists. */
 const rowOf = (
   listed: typeof listServicesLive.handler extends (
@@ -757,6 +766,79 @@ test("a declared row says when its copy has one name, and wears the logo its dec
   const row = rowOf(exit.value, [], "dns");
   assert.equal(row.declared?.oneCopy, true);
   assert.equal(row.declared?.logo, "cloudflare");
+});
+
+test("Replace key keeps a new key under its account and in its copy; without the account the same person's key is refused, and another person's always", async () => {
+  for (const key of ["k-dns-first", "k-dns-second", "k-dns-third"]) {
+    provider.keys.set(key, { email: "unused@example.com", id: "u-dns" });
+  }
+  const { made, run, within } = world(declarationsOf(DNS_ENTRY));
+  const exit = await run(
+    Effect.gen(function* replaced() {
+      yield* registerDeclared;
+      const first = yield* linkNewKeyLive
+        .handler({ key: "k-dns-first", service: "dns" })
+        .pipe(Effect.flatMap(asAccount));
+      // A new key for the same zone, named anew: that account is there already.
+      const anew = yield* Effect.exit(
+        linkNewKeyLive.handler({ key: "k-dns-second", service: "dns" })
+      );
+      const kept = yield* linkNewKeyLive
+        .handler({
+          account: first.account,
+          key: "k-dns-second",
+          service: "dns",
+        })
+        .pipe(Effect.flatMap(asAccount));
+      const gone = yield* Effect.exit(
+        linkNewKeyLive.handler({
+          account: "not-here",
+          key: "k-dns-third",
+          service: "dns",
+        })
+      );
+      return {
+        anew,
+        first,
+        gone,
+        kept,
+        listed: yield* listAccountsLive.handler({}),
+      };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { anew, first, gone, kept, listed } = exit.value;
+  assert.equal(signInKind(anew), "already_connected");
+  assert.equal(kept.account, first.account);
+  assert.equal(made.secrets.get("DNS_API_TOKEN"), "k-dns-second");
+  assert.deepEqual(
+    listed.accounts
+      .filter(({ service }) => service === "dns")
+      .map(({ account }) => account),
+    [first.account]
+  );
+  assert.equal(signInKind(gone), "busy");
+  // Another person's key under an account is refused, as a sign-in is.
+  provider.keys.set("k-notes-ann", { email: "ann@example.com", id: "u-ann" });
+  provider.keys.set("k-notes-bob", { email: "bob@example.com", id: "u-bob" });
+  const notesWorld = world(declarationsOf(NOTES_ENTRY));
+  const other = await notesWorld.run(
+    Effect.gen(function* another() {
+      yield* registerDeclared;
+      const ann = yield* onPage(
+        linkNewKeyLive.handler({ key: "k-notes-ann", service: "notes" })
+      ).pipe(Effect.flatMap(asAccount));
+      return yield* Effect.exit(
+        linkNewKeyLive.handler({
+          account: ann.account,
+          key: "k-notes-bob",
+          service: "notes",
+        })
+      );
+    }).pipe(notesWorld.within)
+  );
+  assert.ok(Exit.isSuccess(other), String(other));
+  assert.equal(signInKind(other.value), "wrong_person");
 });
 
 test("while its owner is not running the row says Can't check, a key can still be pasted, and it never says Connected", async () => {

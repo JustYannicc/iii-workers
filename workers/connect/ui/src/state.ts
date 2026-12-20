@@ -1085,6 +1085,8 @@ export interface KeyGiven {
   readonly fields?: Readonly<Record<string, string>>;
   /** For a declared service: the consent connect gave, after the person's yes, to replace a key kept where its copy goes. */
   readonly replace?: string;
+  /** The account whose key this replaces: Replace key on that account's row. */
+  readonly account?: string;
 }
 
 const PASTE_KEY_AGAIN = "Paste the key again.";
@@ -1106,8 +1108,11 @@ const TRY_KEY_AGAIN = "To try again, paste the key again.";
  * the key, checks it with the service and names the account for whom the service says it is.
  */
 export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
-  whileConnected(({ fields, key, replace, service, site, suite }) => {
+  whileConnected(({ account, fields, key, replace, service, site, suite }) => {
     const input: Mutable<typeof linkNewKey.input.Type> = { service };
+    if (account !== undefined) {
+      input.account = account;
+    }
     if (key !== undefined) {
       const value = takeOnce(key);
       if (value === undefined) {
