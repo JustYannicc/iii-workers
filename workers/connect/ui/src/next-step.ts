@@ -72,11 +72,11 @@ export const rowOffers = (
   if (heldDeclared(suite) || suite.declared?.keptUnreadable === true) {
     return "none";
   }
-  if (suite.accounts.length === 0) {
-    return "first";
-  }
   if (suite.notYet !== undefined || suite.cannotStart !== undefined) {
     return "none";
+  }
+  if (suite.accounts.length === 0) {
+    return "first";
   }
   // A declared copy of one name holds the default account alone: another would never be read.
   // Its account's row offers to replace the key instead.

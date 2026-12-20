@@ -1,4 +1,4 @@
-// The "Accounts" page: first where the person's keys are kept (keeper-view.tsx), then every service a running worker offers, by the sign-in it shares, with each
+// Connections shows the installed apps and services by the sign-in they share, with each
 // account and its state. Connect, Reconnect and Turn on open connect's published sign-in in iii's
 // browser where connect says it can (here.ts), else in a new tab, or a web account's in iii's
 // Browser panel, with Continue on its row; the page reads again when connect says an account
@@ -17,22 +17,9 @@ import {
   BlockStateProvider,
   BlockStateRows,
 } from "console-blocks/blocks/block-state";
-import { Tag } from "console-blocks/blocks/tag";
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "console-blocks/ui/card";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "console-blocks/ui/tabs";
+import { Card, CardContent } from "console-blocks/ui/card";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
@@ -56,16 +43,12 @@ import {
   goesHere,
   inBrowserOf,
 } from "./here.ts";
-import { InstalledView } from "./installed-view.tsx";
-import { installedOf, rowsAbove } from "./installed.ts";
-import { KeeperView } from "./keeper-view.tsx";
-import { accountTitle, renameInput, suitesUnder } from "./look.ts";
-import type { Tab } from "./look.ts";
+import { accountTitle, renameInput } from "./look.ts";
 import type { Manage } from "./manage.tsx";
-import { McpClientsView } from "./mcp-clients-view.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
-import { RefusedRegistration, refusedUnder } from "./refused-registration.tsx";
+import { catalogue, setupOnly } from "./service-list.ts";
+import { Services } from "./services.tsx";
 import { webSignInOf } from "./sign-in-tab.ts";
 import type { Opener, Panels } from "./sign-in-tab.ts";
 import {
@@ -76,10 +59,10 @@ import {
   checkImportHere,
   continueSignIn,
   forgetInput,
-  installed,
   giveInput,
   openingNow,
   importHere,
+  installations,
   labelHere,
   consentHere,
   linkKeyHere,
@@ -95,12 +78,9 @@ import {
 } from "./state.ts";
 import type { InputGiven, SignInStart } from "./state.ts";
 import { StepRowView, useStepRows } from "./step-rows.tsx";
-import { stepsUnder } from "./steps.ts";
 import type { StepRow } from "./steps.ts";
 import { SuiteView, UnservedServices } from "./suite-view.tsx";
-import { suitesOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
-import { countsOf, servicesLine } from "./tally.ts";
 import type { Waiting, WaitState } from "./waiting.ts";
 
 /**
@@ -144,153 +124,6 @@ const Notice = ({
   </div>
 );
 
-const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
-  { label: "All", value: "all" },
-  { label: "Needs attention", value: "attention" },
-  { label: "Connected", value: "connected" },
-  { label: "Available", value: "available" },
-];
-
-/** What a tab with no suite under it says. */
-const EMPTY_TAB: Readonly<Record<Tab, string>> = {
-  all: "Nothing to connect yet.",
-  attention: "Nothing needs you.",
-  available: "Everything is connected.",
-  connected: "Nothing connected yet.",
-};
-
-/** The services, by sign-in, under the kit's Integrations tabs. */
-const Services = ({
-  refused,
-  suites,
-  steps,
-  render,
-  onStart,
-  renderStep,
-}: {
-  refused: NonNullable<Snapshot["refused_registrations"]>;
-  suites: readonly SuiteRow[];
-  /** The services whose own worker signs them in, drawn beside the suites. */
-  steps: readonly StepRow[];
-  render: (suite: SuiteRow, start: Start) => ReactNode;
-  onStart: Start;
-  renderStep: (row: StepRow) => ReactNode;
-}) => {
-  const [tab, setTab] = useState<Tab>("all");
-  // Starting a web sign-in creates a waiting account. Keep its row here for Continue
-  // and Reopen, even if that moves it out of the selected filter, until the person leaves.
-  const [keep, setKeep] = useState<ReadonlySet<string>>(new Set());
-  const renderRow = (row: SuiteRow): ReactNode =>
-    render(row, (suite, action, way) => {
-      if (suite.takes === "web" && tab !== "all") {
-        setKeep((before) => new Set(before).add(row.id));
-      }
-      onStart(suite, action, way);
-    });
-  const under = useMemo(
-    (): Readonly<Record<Tab, readonly SuiteRow[]>> => ({
-      all: suitesUnder(suites, "all"),
-      attention: suitesUnder(
-        suites,
-        "attention",
-        tab === "attention" ? keep : undefined
-      ),
-      available: suitesUnder(
-        suites,
-        "available",
-        tab === "available" ? keep : undefined
-      ),
-      connected: suitesUnder(
-        suites,
-        "connected",
-        tab === "connected" ? keep : undefined
-      ),
-    }),
-    [suites, tab, keep]
-  );
-  const stepsIn = useMemo(
-    (): Readonly<Record<Tab, readonly StepRow[]>> => ({
-      all: stepsUnder(steps, "all"),
-      attention: stepsUnder(steps, "attention"),
-      available: stepsUnder(steps, "available"),
-      connected: stepsUnder(steps, "connected"),
-    }),
-    [steps]
-  );
-  const counts = useMemo(
-    () => countsOf(suites, steps, refused.length),
-    [suites, steps, refused.length]
-  );
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>Services</h2>
-        </CardTitle>
-        <CardDescription>{servicesLine(counts)}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Tabs
-          onValueChange={(value) => {
-            const found = TABS.find((each) => each.value === value);
-            if (found !== undefined) {
-              setKeep(new Set());
-              setTab(found.value);
-            }
-          }}
-          value={tab}
-        >
-          <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
-            {TABS.map((each) => {
-              const count =
-                under[each.value].length +
-                stepsIn[each.value].length +
-                refusedUnder(refused, each.value).length;
-              return (
-                <TabsTrigger key={each.value} value={each.value}>
-                  {each.label}
-                  {each.value !== "all" && count > 0 && (
-                    <Tag
-                      tone={each.value === "attention" ? "warning" : "neutral"}
-                    >
-                      {count}
-                    </Tag>
-                  )}
-                </TabsTrigger>
-              );
-            })}
-          </TabsList>
-          {TABS.map((each) => {
-            const listed = under[each.value];
-            const stepRows = stepsIn[each.value];
-            const refusals = refusedUnder(refused, each.value);
-            return (
-              <TabsContent className="mt-2" key={each.value} value={each.value}>
-                {listed.length + stepRows.length + refusals.length === 0 ? (
-                  <p className="text-muted-foreground border-t py-8 text-center text-sm">
-                    {EMPTY_TAB[each.value]}
-                  </p>
-                ) : (
-                  <ul className="flex flex-col divide-y border-t">
-                    {refusals.map((row) => (
-                      <RefusedRegistration
-                        key={`refused/${row.worker}/${row.service ?? ""}`}
-                        row={row}
-                      />
-                    ))}
-                    {stepRows.map(renderStep)}
-                    {listed.map(renderRow)}
-                  </ul>
-                )}
-              </TabsContent>
-            );
-          })}
-        </Tabs>
-      </CardContent>
-    </Card>
-  );
-};
-
 const Body = ({
   data,
   error,
@@ -329,12 +162,13 @@ const Body = ({
   onStopWaiting: (suite: SuiteRow) => void;
   onContinue: (suite: SuiteRow, wait: Waiting) => void;
 }): ReactNode => {
-  const suites = useMemo(
+  const { apps, failed, keeper } = useAtomValue(installations);
+  const { rows } = useMemo(
     () =>
       data === null
-        ? []
-        : suitesOf(data.services, data.accounts, data.clients, notReady),
-    [data, notReady]
+        ? { rows: [] }
+        : catalogue(data, steps.rows, apps, keeper, notReady),
+    [data, steps.rows, apps, keeper, notReady]
   );
   const tryAgain = (
     <Button onClick={refresh} size="sm" variant="outline">
@@ -366,8 +200,13 @@ const Body = ({
     );
   }
   const refused = data.refused_registrations ?? [];
-  const hasRows = suites.length + steps.rows.length + refused.length > 0;
-  if (!hasRows && (data.unserved?.length ?? 0) === 0) {
+  const hasRows = rows.length + refused.length > 0;
+  if (
+    !hasRows &&
+    !failed &&
+    steps.error === null &&
+    (data.unserved?.length ?? 0) === 0
+  ) {
     return (
       <Card>
         <BlockMessage
@@ -378,11 +217,18 @@ const Body = ({
       </Card>
     );
   }
-  const renderSuite = (suite: SuiteRow, start: Start): ReactNode => {
+  const renderSuite = (
+    suite: SuiteRow,
+    start: Start,
+    secondary = false
+  ): ReactNode => {
     const wait = waiting.find((each) => each.suite === suite.id);
     return (
       <SuiteView
-        renderWay={(way): ReactNode => renderSuite(way, start)}
+        secondary={secondary}
+        renderWay={(way): ReactNode => (
+          <li key={way.id}>{renderSuite(way, start)}</li>
+        )}
         undo={undo.find((entry) => entry.suite === suite.id)?.action}
         clickedHere={clickedHere[suite.id]}
         fallen={fallen[suite.id] === true}
@@ -432,16 +278,27 @@ const Body = ({
           tone="warning"
         />
       )}
+      {failed && (
+        <Notice
+          tone="warning"
+          headline="Couldn't read the installed apps."
+          detail="Some services may be missing. Open this page again to try again."
+        />
+      )}
       {hasRows && (
         <Services
           refused={refused}
-          renderStep={(row) => (
-            <StepRowView key={row.id} panels={panels} row={row} />
+          renderStep={(row, secondary) => (
+            <StepRowView
+              key={row.id}
+              panels={panels}
+              row={row}
+              secondary={secondary}
+            />
           )}
-          steps={steps.rows}
+          rows={rows}
           onStart={onStart}
           render={renderSuite}
-          suites={suites}
         />
       )}
     </>
@@ -462,10 +319,6 @@ export const AccountsPage = ({
   const steps = useStepRows();
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
   const { pane, rootRef } = usePane();
-  // Every installed worker and what it needs, shown once read; a failed read shows nothing of it.
-  const declared = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(installed))
-  );
   const refresh = useAtomRefresh(shown);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
@@ -677,7 +530,6 @@ export const AccountsPage = ({
               ref={rootRef}
             >
               <PaneContext value={pane}>
-                <KeeperView />
                 <ReadinessContext value={readiness}>
                   <Body
                     clickedHere={clickedHere}
@@ -698,19 +550,13 @@ export const AccountsPage = ({
                     undo={undo}
                   />
                 </ReadinessContext>
-                <UnservedServices rows={data?.unserved ?? []} />
-                <McpClientsView />
-                {declared !== undefined && data !== null && (
-                  <InstalledView
-                    installed={installedOf(
-                      declared,
-                      rowsAbove(
-                        data.services,
-                        steps.rows.map((row) => row.worker)
-                      )
-                    )}
-                  />
-                )}
+                <UnservedServices
+                  rows={
+                    data?.unserved?.filter(
+                      (service) => !setupOnly(service.id)
+                    ) ?? []
+                  }
+                />
               </PaneContext>
             </div>
           </Blocks>

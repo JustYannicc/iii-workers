@@ -1,0 +1,190 @@
+// Synthetic list answers. The services follow page-dom/logo-services, with the site fields
+// from aws/src/connect, web rows like Luma and declared keys like ui-declared.
+import type { Installation } from "../ui/src/page-lists.ts";
+import type { StepRow } from "../ui/src/steps.ts";
+import type { Account, ServiceEntry, Snapshot } from "../ui/src/suites.ts";
+
+export const service = (
+  id: string,
+  name: string,
+  takes: ServiceEntry["takes"]
+): ServiceEntry => ({
+  accounts: [],
+  id,
+  name,
+  sign_in_url: `/connect#${id}`,
+  suite: id,
+  suite_name: name,
+  takes,
+});
+
+const key = (id: string, name: string): ServiceEntry => ({
+  ...service(id, name, "key"),
+  declared: { kind: "key", owner: "running", readers: "owner" },
+});
+
+// keys.ts starts a paste under new-<hex> and names the key for the member service.
+// accounts.ts omits key_unchecked after first use but retains identity_unknown.
+export const keyAccount = (id: string, account = id): Account => ({
+  account,
+  connected_at: "2026-03-01T09:00:00Z",
+  default: true,
+  identity: { id: "key:0123456789abcdef", name: "new-1a2b3c4d" },
+  identity_unknown: true,
+  key_unchecked: true,
+  labels: [],
+  named: false,
+  scopes: [],
+  service: id,
+  services: [id],
+  sign_in_url: `/connect#${id}`,
+  status: "connected",
+});
+
+const maps = ["Air Quality", "Geocoding", "Places", "Routes", "Weather"].map(
+  (member) => ({
+    ...service(
+      `google-maps-${member.toLowerCase().replaceAll(" ", "-")}`,
+      `Google Maps ${member}`,
+      "key"
+    ),
+    owner: "google-maps",
+    suite: "google-maps",
+    suite_name: "Google Maps",
+  })
+);
+
+export const listed: Snapshot = {
+  accounts: [
+    keyAccount("exa", "exa-2"),
+    keyAccount("firecrawl"),
+    {
+      ...keyAccount("google-maps", "google-maps-geocoding"),
+      services: maps.map(({ id }) => id),
+    },
+  ],
+  clients: [],
+  services: [
+    service("tailscale", "Tailscale", "sign_in"),
+    service("slack", "Slack", "sign_in"),
+    // luma/src/service.ts makes its two independent keys alternatives on the web row.
+    service("luma", "Luma", "web"),
+    {
+      ...service("luma-api", "Luma Plus hosting calendar", "key"),
+      connecting: { part_of: "luma" },
+    },
+    {
+      ...service("luma-feed", "Luma personal calendar feed", "key"),
+      connecting: { part_of: "luma" },
+    },
+    {
+      ...service("zoho-people", "Zoho People", "sign_in"),
+      connecting: { not_yet: "This sign-in isn't ready yet." },
+    },
+    service("nebula", "Nebula", "web"),
+    service("dropout", "Dropout", "web"),
+    service("asvz", "ASVZ", "web"),
+    service("gitlab", "GitLab", "sign_in"),
+    key("github", "GitHub"),
+    key("cloudflare-dns", "Cloudflare DNS"),
+    key("jev", "Jev"),
+    service("exa", "Exa", "key"),
+    service("firecrawl", "Firecrawl", "key"),
+    ...maps,
+    {
+      ...service("aws", "AWS", "sign_in"),
+      site: "SSO Start URL host from Access keys in the AWS access portal",
+      site_kind: "host",
+      site_region: "SSO Region from IAM Identity Center credentials",
+    },
+    {
+      ...service("home-exit-node", "Home exit node", "key"),
+      declared: {
+        kind: "one_time",
+        logo: "tailscale",
+        owner: "running",
+        readers: "owner",
+      },
+    },
+  ],
+  unserved: [
+    {
+      id: "old",
+      name: "Old calendar",
+      suite: "old",
+      suite_name: "Old calendar",
+    },
+  ],
+};
+
+// connect::connections::list from #744, with its sample configuration id and vault field.
+export const vault: Installation = {
+  name: "1Password",
+  needs: [{ key: { env: "ACCESS", why: "Set on the machine." } }],
+  settings: { configuration_id: "sample-backend", field: "vault" },
+  status: {
+    said: "Set up 1Password access on the server.",
+    state: "needs_attention",
+  },
+  worker: "onepassword",
+};
+
+export const apps: Installation[] = [
+  vault,
+  { worker: "aws", needs: ["account"] },
+  { worker: "google-maps", needs: ["account"] },
+  { worker: "gitlab", needs: ["account"] },
+  { worker: "messages-bridges", needs: ["account", "sign_in_by_hand"] },
+  ...["asvz", "dropout", "nebula"].map((worker): Installation => ({
+    worker,
+    needs: ["account", "sign_in_by_hand"],
+  })),
+];
+
+// connect::steps::list, as in page-dom/steps. The title belongs to the person.
+export const chat: StepRow = {
+  accounts: ["Personal", "Office", "Travel"].map((title, index) => ({
+    account: `account-${index}`,
+    name: `+1 202 555 010${index}`,
+    status: "connected",
+    title,
+  })),
+  accounts_kept: "several",
+  id: "whatsapp",
+  name: "WhatsApp",
+  reach: "running",
+  worker: "messages-bridges",
+};
+
+export const answers = (workers: readonly Installation[]) => (id: string) => {
+  switch (id) {
+    case "connect::connections::list": {
+      return { workers };
+    }
+    case "connect::keeper::status": {
+      return { keeper: "onepassword", state: "working" };
+    }
+    case "connect::steps::list": {
+      return { services: [chat] };
+    }
+    case "connect::services::list": {
+      return { services: listed.services, unserved: listed.unserved };
+    }
+    case "connect::clients::list": {
+      return { clients: listed.clients };
+    }
+    case "connect::accounts::list": {
+      return { accounts: listed.accounts };
+    }
+    case "connect::accounts::web-can-sign-in":
+    case "connect::accounts::can-sign-in-here": {
+      return { ready: true };
+    }
+    case "connect::mcp-clients::shown": {
+      return { clients: [] };
+    }
+    default: {
+      throw new Error(`Unexpected call to ${id}`);
+    }
+  }
+};

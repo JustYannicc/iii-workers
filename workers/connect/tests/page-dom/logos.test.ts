@@ -11,8 +11,7 @@ import { logoOf } from "service-logos";
 import { test } from "vitest";
 
 import { AccountServices, InputLabel } from "../../ui/src/account-services.tsx";
-import { InstalledView } from "../../ui/src/installed-view.tsx";
-import { installedOf } from "../../ui/src/installed.ts";
+import { AppConnection } from "../../ui/src/app-connection.tsx";
 import { StepServiceRow } from "../../ui/src/step-row.tsx";
 import { IDLE } from "../../ui/src/steps.ts";
 import { SuiteLogo } from "../../ui/src/suite-logo.tsx";
@@ -161,12 +160,9 @@ test("the installed list uses each worker ID before any step rows are shown", ()
     const { name, connections } = manifest(readFileSync(file, "utf-8"));
     return { needs: connections.needs, worker: name };
   });
-  const installed = installedOf(workers);
-  const page = draw(createElement(InstalledView, { installed }));
-  const rows = page.querySelectorAll("li");
-  assert.ok(rows.length > 0);
-  assert.equal(rows.length, installed.needing.length);
-  for (const [index, { worker }] of installed.needing.entries()) {
-    checkLogo(rows[index]?.querySelector("svg"), worker);
+  assert.ok(workers.length > 0);
+  for (const app of workers) {
+    const page = draw(createElement(AppConnection, { app }));
+    checkLogo(page.querySelector("svg"), app.worker);
   }
 });

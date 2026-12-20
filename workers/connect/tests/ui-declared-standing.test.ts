@@ -19,9 +19,10 @@ import {
   suitesUnder,
 } from "../ui/src/look.ts";
 import { nextStep, rowOffers } from "../ui/src/next-step.ts";
+import { serviceRows } from "../ui/src/service-list.ts";
 import { linkKeyHere, pastedOnce, shown, snapshot } from "../ui/src/state.ts";
 import type { AccountRow, DeclaredRow, SuiteRow } from "../ui/src/suites.ts";
-import { countsOf, servicesLine } from "../ui/src/tally.ts";
+import { countsOf, servicesLine, tabsOf } from "../ui/src/tally.ts";
 
 const ACCOUNT: AccountRow = {
   account: "example-com",
@@ -165,30 +166,33 @@ test("every declared row stands under exactly one tab, by whether it still needs
 test("the Services card counts Kept and Given as connected, and each tab's number is its rows", () => {
   const kept = row(KEPT, [ACCOUNT], "Cloudflare DNS");
   const given = row({ ...ONCE, givenAt: GIVEN_AT }, [], "Home exit node");
-  assert.equal(servicesLine(countsOf([kept, given], [])), "2 of 2 connected.");
+  assert.equal(
+    servicesLine(countsOf(tabsOf(serviceRows([kept, given], [])))),
+    "2 of 2 connected."
+  );
   const fresh = row(KEPT, [], "Cloudflare DNS");
   const notGiven = row(ONCE, [], "Home exit node");
-  assert.deepEqual(countsOf([fresh, notGiven], []), {
+  assert.deepEqual(countsOf(tabsOf(serviceRows([fresh, notGiven], []))), {
     all: 2,
     attention: 0,
     available: 2,
     connected: 0,
   });
   assert.equal(
-    servicesLine(countsOf([fresh, notGiven], [])),
+    servicesLine(countsOf(tabsOf(serviceRows([fresh, notGiven], [])))),
     "0 of 2 connected."
   );
-  const suites = STATES.map(([, suite]) => suite);
+  const suites = STATES.map(([name, suite]) => ({ ...suite, name }));
   const wanted = (standing: Standing) =>
     STATES.filter((state) => state[2] === standing).length;
-  assert.deepEqual(countsOf(suites, []), {
+  assert.deepEqual(countsOf(tabsOf(serviceRows(suites, []))), {
     all: STATES.length,
     attention: wanted("attention"),
     available: wanted("available"),
     connected: wanted("done"),
   });
   assert.equal(
-    servicesLine(countsOf(suites, [])),
+    servicesLine(countsOf(tabsOf(serviceRows(suites, [])))),
     `${wanted("done")} of ${STATES.length} connected, ${wanted("attention")} need attention.`
   );
   assert.equal(

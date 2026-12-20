@@ -11,6 +11,8 @@ import type {
   listServices,
   signIn,
 } from "../../src/contracts.ts";
+import { accountNames, readable } from "./account-name.ts";
+import type { Installation } from "./page-lists.ts";
 
 export type { Account } from "../../src/contracts.ts";
 
@@ -31,6 +33,7 @@ export type ClientEntry = (typeof listClients.output.Type)["clients"][number];
 /** What the page shows: the services a person can connect now, every account, and the apps. */
 export interface Snapshot {
   readonly refused_registrations?: (typeof listServices.output.Type)["refused_registrations"];
+  readonly unavailable?: readonly Installation[];
   readonly unserved?: readonly Unserved[];
   readonly services: (typeof listServices.output.Type)["services"];
   readonly accounts: (typeof listAccounts.output.Type)["accounts"];
@@ -63,6 +66,8 @@ export interface TurnOn {
 }
 
 export interface AccountRow {
+  readonly displayName?: string | undefined;
+  readonly serviceName?: string;
   readonly account: string;
   /**
    * Whether the person chose the name: until then it is connect's tag (main, or a label taken from
@@ -113,7 +118,7 @@ export interface AccountRow {
 
 /** Who an account is at the service, when the service said: never connect's placeholder. */
 export const knownWho = (row: AccountRow): string | undefined =>
-  row.whoUnknown === true || row.who === "" ? undefined : row.who;
+  row.whoUnknown === true ? undefined : readable(row.who);
 
 /** One secret of the person's a service's requests may carry, for one account. */
 export interface InputRow {
@@ -337,7 +342,7 @@ const accountRow = (
     again: againOf(account, first, firstOn),
     isDefault: account.default,
     labels: account.labels,
-    named: account.named === true,
+    ...accountNames(account, first?.suite_name ?? "Account", members),
     needsPerson: account.status === "needs_sign_in",
     siteBlocked: account.site_blocked === true,
     ...(note === undefined ? {} : { note }),
@@ -352,9 +357,7 @@ const accountRow = (
         name: member.name,
         service: member.id,
       })),
-    who: account.identity.name,
     unchecked: account.key_unchecked === true,
-    whoUnknown: account.identity_unknown === true,
     details: Object.entries(account.fields ?? {}).map(([name, value]) => ({
       label:
         members
@@ -582,6 +585,10 @@ export const signInsOf = (
       const notYet = notYetOf(sorted);
       if (notYet !== undefined) {
         row.notYet = notYet;
+        row.accounts = row.accounts.map((account) => ({
+          ...account,
+          turnOn: [],
+        }));
       }
       if (first.takes === "key") {
         row.keyHere = keyHereOf(first);

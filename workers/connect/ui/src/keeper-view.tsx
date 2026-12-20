@@ -1,4 +1,4 @@
-// The page's first row: where the person's keys are kept and whether that works, as keeper.ts
+// The vault check: where the person's keys are kept and whether that works, as keeper.ts
 // words it, with Check now, which asks again past what was kept for a few minutes. Nothing here
 // changes where keys are kept: that is set up on the server.
 import {
@@ -7,17 +7,16 @@ import {
 } from "console-blocks/blocks/block-state";
 import { Tag } from "console-blocks/blocks/tag";
 import { Button } from "console-blocks/ui/button";
-import { Card, CardContent } from "console-blocks/ui/card";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { KeyRound } from "lucide-react";
-import { ServiceLogo } from "service-logos/react";
 
+import { ConnectionLogo } from "./connection-logo.tsx";
 import {
   CHECK_FAILED,
   CHECK_NOW,
   checkKeeper,
-  KEEPER_TITLE,
+  ONEPASSWORD_TITLE,
   keeperChecking,
   keeperRow,
   keeperShown,
@@ -29,7 +28,7 @@ import { QUIET } from "./look.ts";
 const Logo = ({ row }: { row: KeeperRow | null }) => (
   <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
     {row?.logo === "onepassword" ? (
-      <ServiceLogo decorative service="onepassword" size={24} />
+      <ConnectionLogo decorative service="onepassword" size={24} />
     ) : (
       <KeyRound aria-hidden className="text-muted-foreground size-5" />
     )}
@@ -39,7 +38,7 @@ const Logo = ({ row }: { row: KeeperRow | null }) => (
 const Lines = ({ row }: { row: KeeperRow }) => (
   <>
     <span className="flex flex-wrap items-center gap-2">
-      <h2 className="text-sm font-medium">{row.title}</h2>
+      <h3 className="text-sm font-medium">{ONEPASSWORD_TITLE}</h3>
       <Tag tone={row.tag.tone}>{row.tag.text}</Tag>
     </span>
     <p className="text-sm text-pretty">{row.line}</p>
@@ -67,36 +66,37 @@ export const KeeperView = () => {
   const row = AsyncResult.isSuccess(shown) ? keeperRow(shown.value) : null;
   const loading = row === null && !AsyncResult.isFailure(shown);
   return (
-    <Card aria-busy={loading || checking}>
-      <CardContent className="flex flex-wrap items-start gap-3">
-        <Logo row={row} />
-        <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
-          {row !== null && <Lines row={row} />}
-          {loading && (
-            <BlockStateProvider state="loading">
-              <BlockStateRows rows={2} />
-            </BlockStateProvider>
-          )}
-          {row === null && !loading && (
-            <>
-              <h2 className="text-sm font-medium">{KEEPER_TITLE}</h2>
-              <p className="text-sm" role="alert">
-                {AsyncResult.isFailure(shown) ? CHECK_FAILED : NOT_READ}
-              </p>
-            </>
-          )}
-        </div>
-        <Button
-          disabled={checking}
-          onClick={() => {
-            check(CHECK_NOW);
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {checking ? "Checking…" : "Check now"}
-        </Button>
-      </CardContent>
-    </Card>
+    <div
+      aria-busy={loading || checking}
+      className="flex flex-wrap items-start gap-3 pt-4 pb-3"
+    >
+      <Logo row={row} />
+      <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
+        {row !== null && <Lines row={row} />}
+        {loading && (
+          <BlockStateProvider state="loading">
+            <BlockStateRows rows={2} />
+          </BlockStateProvider>
+        )}
+        {row === null && !loading && (
+          <>
+            <h3 className="text-sm font-medium">{ONEPASSWORD_TITLE}</h3>
+            <p className="text-sm" role="alert">
+              {AsyncResult.isFailure(shown) ? CHECK_FAILED : NOT_READ}
+            </p>
+          </>
+        )}
+      </div>
+      <Button
+        disabled={checking}
+        onClick={() => {
+          check(CHECK_NOW);
+        }}
+        size="sm"
+        variant="outline"
+      >
+        {checking ? "Checking…" : "Check now"}
+      </Button>
+    </div>
   );
 };

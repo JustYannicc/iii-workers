@@ -302,6 +302,7 @@ const problemOf = (
 };
 
 export const StepServiceRow = ({
+  secondary = false,
   row,
   phase,
   problems,
@@ -310,6 +311,7 @@ export const StepServiceRow = ({
 }: {
   row: StepRow;
   phase: Phase;
+  secondary?: boolean;
   /** Why removing an account did not go through, by account. */
   problems: Readonly<Record<string, string>>;
   /** Why renaming an account did not go through, by account. */
@@ -329,7 +331,7 @@ export const StepServiceRow = ({
     }
   }, [openTab, tab]);
   return (
-    <li>
+    <>
       <ConnectionRow
         actions={<RowActions actions={actions} phase={phase} row={row} />}
         className="pt-4 pb-3"
@@ -343,7 +345,13 @@ export const StepServiceRow = ({
             />
           </span>
         }
-        name={<h3 className="inline text-sm font-medium">{row.name}</h3>}
+        name={
+          secondary ? (
+            "Sign in on this machine"
+          ) : (
+            <h3 className="inline text-sm font-medium">{row.name}</h3>
+          )
+        }
         status={look.status}
         statusLabel={look.label}
       >
@@ -378,6 +386,6 @@ export const StepServiceRow = ({
           )}
         </div>
       )}
-    </li>
+    </>
   );
 };

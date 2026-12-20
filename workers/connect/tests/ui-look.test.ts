@@ -91,18 +91,18 @@ test("tabs hold what needs the person, what is connected and what can be connect
   assert.equal(needsAttention(suite("todoist")), false);
 });
 
-test("under All, what needs the person comes first and what cannot be connected last", () => {
+test("All preserves list order regardless of status", () => {
   const waiting: SuiteRow = {
     ...suite("notes"),
     id: "later",
     notYet: "Not yet.",
   };
   assert.deepEqual(idsUnder([waiting, ...suites], "all"), [
+    "later",
     "google",
-    "zendesk",
     "notes",
     "todoist",
-    "later",
+    "zendesk",
   ]);
 });
 
@@ -179,5 +179,5 @@ test("Default shows only beside another account", () => {
 
 test("a worker is named by its service, else by its own name", () => {
   assert.equal(workerName("google-drive"), "Google Drive");
-  assert.equal(workerName("web-sessions"), "web-sessions");
+  assert.equal(workerName("web-sessions"), "Web Sessions");
 });

@@ -2,7 +2,7 @@
 // shows, which tab a suite is under, and a worker's name as a person reads it. Plain data, so its
 // tests need no browser; nothing here decides what connect does.
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
-import { serviceOf } from "service-logos";
+import { logoOf } from "service-logos";
 
 import {
   declaredAccountLook,
@@ -52,13 +52,12 @@ export interface AccountTitle {
 
 export const accountTitle = (row: AccountRow): AccountTitle => {
   const who = knownWho(row);
-  if (who === undefined) {
-    // Nothing true to say under it: the service never said who the key is.
-    return { title: row.account };
+  if (!row.named) {
+    return { title: row.displayName ?? who ?? row.serviceName ?? "Account" };
   }
-  return row.named && row.account !== who
-    ? { title: row.account, who }
-    : { title: who };
+  return who === undefined || row.account === who
+    ? { title: row.account }
+    : { title: row.account, who };
 };
 
 export const renameInput = (suite: SuiteRow, row: AccountRow, to: string) => ({
@@ -204,6 +203,7 @@ export const reconnectPlace = (
   // key pasted for it until whoever runs the server removes that key, and a sign-in, which would
   // connect the account, writes no copy over it.
   const canStart =
+    suite.notYet === undefined &&
     row.siteBlocked !== true &&
     suite.cannotStart === undefined &&
     suite.declared?.held !== true &&
@@ -262,14 +262,6 @@ const anyNeedsAttention = (suite: SuiteRow) =>
 const anyDone = (suite: SuiteRow) =>
   done(suite) || suite.otherWays?.some(done) === true;
 
-/** Where a suite sorts under All: what needs the person first, what cannot be connected last. */
-const rank = (suite: SuiteRow): number => {
-  if (anyNeedsAttention(suite)) {
-    return 0;
-  }
-  return suite.notYet === undefined ? 1 : 2;
-};
-
 export const suitesUnder = (
   suites: readonly SuiteRow[],
   tab: Tab,
@@ -292,8 +284,7 @@ export const suitesUnder = (
             true)
     );
   }
-  // toSorted is stable: within a rank the suites keep suitesOf's order, by name.
-  return suites.toSorted((a, b) => rank(a) - rank(b));
+  return suites;
 };
 
 /** The suite already lists every service. Repeat them only where accounts differ in coverage. */
@@ -306,5 +297,4 @@ export const servicesOn = (
     : suite.services.filter((service) => row.on.includes(service.name));
 
 /** A worker as a person reads it: its service's name when it is a service, else its own name. */
-export const workerName = (worker: string): string =>
-  serviceOf(worker)?.title ?? worker;
+export const workerName = (worker: string): string => logoOf(worker).title;

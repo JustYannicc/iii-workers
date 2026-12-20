@@ -13,7 +13,7 @@ import {
   refusedUnder,
 } from "../../ui/src/refused-registration.tsx";
 import { shown, snapshot } from "../../ui/src/state.ts";
-import { countsOf, servicesLine } from "../../ui/src/tally.ts";
+import { countsOf, servicesLine, tabsOf } from "../../ui/src/tally.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,7 +45,7 @@ test("a refused service appears in All and Needs attention with the reason and n
   await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
   const rows = registry.get(shown).data?.refused_registrations;
   assert.deepEqual(rows, [row]);
-  const counts = countsOf([], [], rows.length);
+  const counts = countsOf(tabsOf([]), rows.length);
   assert.deepEqual(counts, {
     all: 0,
     attention: 1,

@@ -71,11 +71,13 @@ const ofRow = (
 
 /** One row, with its own sign-in's atoms. */
 export const StepRowView = ({
+  secondary,
   row,
   panels,
 }: {
   row: StepRow;
   panels: Panels | undefined;
+  secondary: boolean;
 }) => {
   const phase = useAtomValue(phases)[row.id] ?? IDLE;
   const problems = useAtomValue(forgetProblems);
@@ -155,6 +157,7 @@ export const StepRowView = ({
     <>
       {dialog}
       <StepServiceRow
+        secondary={secondary}
         actions={actions}
         phase={phase}
         problems={mine}

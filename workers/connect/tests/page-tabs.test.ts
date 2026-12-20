@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "vitest";
 
 const PAGE = readFileSync(
-  new URL("../ui/src/page.tsx", import.meta.url),
+  new URL("../ui/src/services.tsx", import.meta.url),
   "utf-8"
 );
 const TABS_LIST = /<TabsList className="(?<classes>[^"]*)"/u;

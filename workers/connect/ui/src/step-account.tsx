@@ -1,8 +1,9 @@
-import { FormSheet } from "console-blocks/blocks/forms";
 // An account of a row whose own worker signs it in, as the person names it: the name they give it
 // before its first step, which becomes connect's name for it for good, and the name Rename gives
 // later, which only the page shows. Its line is titled as a suite's accounts are (accountTitle in
 // look.ts): the name the person gave it, with who it is under it.
+
+import { FormSheet } from "console-blocks/blocks/forms";
 import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
@@ -10,6 +11,7 @@ import { Input } from "console-blocks/ui/input";
 import { Pencil } from "lucide-react";
 import { useId, useState } from "react";
 
+import { readable } from "./account-name.ts";
 import { QUIET } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
 import {
@@ -141,14 +143,14 @@ const RenameStepAccount = ({
       <OneLine
         check={(typed) => whyNotStepTitle(row, account, tidyTitle(typed))}
         description="Only the name shown here changes. The sign-in stays as it is."
-        initial={account.title ?? ""}
+        initial={readable(account.title) ?? ""}
         label="New name"
         onOpenChange={setOpen}
         onSubmit={(typed) => {
           onRename(tidyTitle(typed));
         }}
         open={open}
-        placeholder={account.title ?? "work"}
+        placeholder={readable(account.title) ?? "work"}
         submit="Rename"
         title={`Rename ${called}`}
       />

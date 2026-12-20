@@ -1,36 +1,43 @@
-// What the Services card counts: how many rows each tab holds, suites and step rows together, and
-// the one line under its title. Plain data, so its tests need no browser.
-import { suitesUnder } from "./look.ts";
+// Count the same rows the tabs render. Several ways to sign in still count once.
 import type { Tab } from "./look.ts";
-import { stepsUnder } from "./steps.ts";
-import type { StepRow } from "./steps.ts";
-import type { SuiteRow } from "./suites.ts";
+import { rowsUnder } from "./service-list.ts";
+import type { ServiceRow } from "./service-list.ts";
 
-/** How many rows each tab holds. */
 export type Counts = Readonly<Record<Tab, number>>;
 
-const TABS: readonly Tab[] = ["all", "attention", "connected", "available"];
+export const tabsOf = (
+  rows: readonly ServiceRow[],
+  tab: Tab = "all",
+  keep?: ReadonlySet<string>
+) => ({
+  all: rows,
+  attention: rowsUnder(
+    rows,
+    "attention",
+    tab === "attention" ? keep : undefined
+  ),
+  available: rowsUnder(
+    rows,
+    "available",
+    tab === "available" ? keep : undefined
+  ),
+  connected: rowsUnder(
+    rows,
+    "connected",
+    tab === "connected" ? keep : undefined
+  ),
+});
 
-/** How many rows each tab holds: a row counts where it stands for the person, never by its badge. */
+// Refusals need attention but aren't services the person can connect.
 export const countsOf = (
-  suites: readonly SuiteRow[],
-  steps: readonly StepRow[],
+  under: ReturnType<typeof tabsOf>,
   refused = 0
-): Counts => {
-  const counts: Record<Tab, number> = {
-    all: 0,
-    attention: 0,
-    available: 0,
-    connected: 0,
-  };
-  for (const tab of TABS) {
-    counts[tab] =
-      suitesUnder(suites, tab).length + stepsUnder(steps, tab).length;
-  }
-  // Refusals need attention, but there is no service to connect yet.
-  counts.attention += refused;
-  return counts;
-};
+): Counts => ({
+  all: under.all.length,
+  attention: under.attention.length + refused,
+  available: under.available.length,
+  connected: under.connected.length,
+});
 
 /** The line under the card's title: how many of all are done, and how many need the person. */
 export const servicesLine = ({ all, attention, connected }: Counts): string => {

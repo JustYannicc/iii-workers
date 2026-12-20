@@ -3,7 +3,9 @@
 // it stopped) and the one thing the row says. No React and no calls here: steps-state.ts drives the
 // sign-in, step-row.tsx draws it. A row says one true thing at a time, and a step nobody answered
 // is never drawn as connected or as gone.
+
 import type { stepsList, StepShown } from "../../src/contracts.ts";
+import { readable } from "./account-name.ts";
 
 /** One service whose worker signs it in, as connect lists it. */
 export type StepRow = (typeof stepsList.output.Type)["services"][number];
@@ -96,7 +98,7 @@ export interface Answered {
 
 export const phaseOf = (shown: StepShown): Answered => {
   if ("done" in shown) {
-    return { phase: IDLE, signedIn: shown.done.name ?? "" };
+    return { phase: IDLE, signedIn: readable(shown.done.name) ?? "" };
   }
   if ("refused" in shown) {
     return { phase: { kind: "stopped", why: shown.refused.why } };
@@ -212,12 +214,13 @@ export const rowLook = (row: StepRow, phase: Phase): RowLook => {
 
 /** Who an account is: its name, or the network's account when it has none to show. */
 export const accountWho = (account: StepAccountRow, network: string): string =>
-  account.name === "" ? `${network} account` : account.name;
+  readable(account.name) ?? `${network} account`;
 
 /** The accounts that were connected, named, as a list in words. */
 const wasConnected = (row: StepRow): string | undefined => {
   const named = row.accounts.filter(
-    (account) => account.status === "connected" && account.name !== ""
+    (account) =>
+      account.status === "connected" && readable(account.name) !== undefined
   );
   if (named.length === 0) {
     return row.accounts.some((account) => account.status === "connected")
@@ -266,7 +269,7 @@ export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
 export const accountCalled = (
   account: StepAccountRow,
   network: string
-): string => account.title ?? accountWho(account, network);
+): string => readable(account.title) ?? accountWho(account, network);
 
 /**
  * How an account is titled on its row, as a suite's accounts are (look.ts's accountTitle): the name
@@ -284,13 +287,11 @@ export const stepAccountTitle = (
   network: string
 ): StepAccountTitle => {
   const who = accountWho(account, network);
-  if (account.title === undefined || account.title === who) {
+  const title = readable(account.title);
+  if (title === undefined || title === who) {
     return { title: who };
   }
-  // Without a name to show, nothing better than the network's account goes under it.
-  return account.name === ""
-    ? { title: account.title }
-    : { title: account.title, who };
+  return readable(account.name) === undefined ? { title } : { title, who };
 };
 
 /** Why a name typed for a new account of the row cannot be used, if it cannot. */
