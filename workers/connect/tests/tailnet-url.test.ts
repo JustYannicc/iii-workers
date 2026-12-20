@@ -12,13 +12,14 @@ import manifest from "../package.json" with { type: "json" };
 import {
   PublicUrl,
   publicAccount,
+  publicAccounts,
   saveAccount,
   services,
 } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { ownPlace } from "../src/place.ts";
-import { defaults, settings } from "../src/settings.ts";
+import { settings } from "../src/settings.ts";
 import { atSite, isSite, placeOf, siteOf, tailnetOf } from "../src/sites.ts";
 import { makeWorld, open } from "./harness.ts";
 
@@ -139,8 +140,10 @@ test("the wide event says a tailnet_url was ignored and why, never what it held"
     ownPlace.pipe(
       Effect.provide(
         Layer.mergeAll(
-          settings.of({ ...defaults, tailnet_url: "https://hub.example.com" }),
-          Layer.succeed(PublicUrl, { get: Effect.succeed(FRONT) }),
+          Layer.succeed(PublicUrl, {
+            get: Effect.succeed(FRONT),
+            tailnet: Effect.succeed("https://hub.example.com"),
+          }),
           Layer.succeed(EvlogLogger, logger)
         )
       )
@@ -176,10 +179,11 @@ const linkedAt = async (tailnetUrl: string) => {
       yield* saveAccount(record);
       // The listing judges the site by the same place before the token is asked for.
       const listed = yield* publicAccount(record);
+      const [inList] = yield* publicAccounts("home");
       const token = yield* (yield* Credentials)
         .token(atSite(server, DEVICE), record)
         .pipe(Effect.exit);
-      return { listed, token };
+      return { inList, listed, token };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -187,13 +191,19 @@ const linkedAt = async (tailnetUrl: string) => {
 };
 
 test("an account linked at a device of the tailnet still resolves after public_url leaves it", async () => {
-  const { listed: shown, token: resolved } = await linkedAt(HUB);
+  const { inList, listed: shown, token: resolved } = await linkedAt(HUB);
   assert.ok(Exit.isSuccess(resolved), String(resolved));
   assert.equal(Redacted.value(resolved.value), "k-home");
   assert.equal("site_blocked" in shown, false);
+  assert.deepEqual(inList, shown, "the list judges as the single read does");
   assert.equal(shown.status, "connected");
   // Without tailnet_url, connect no longer knows its tailnet, and the account is refused.
-  const { listed: blocked, token: refused } = await linkedAt("");
+  const {
+    inList: blockedInList,
+    listed: blocked,
+    token: refused,
+  } = await linkedAt("");
+  assert.deepEqual(blockedInList, blocked);
   assert.ok("site_blocked" in blocked && blocked.site_blocked);
   assert.equal(blocked.status, "needs_sign_in");
   assert.ok(Exit.isFailure(refused));

@@ -313,6 +313,7 @@ const makeLayer = (
     }),
     Layer.succeed(PublicUrl, {
       get: Effect.succeed(changed.public_address ?? PUBLIC_URL),
+      tailnet: Effect.succeed(changed.tailnet_url ?? defaults.tailnet_url),
     }),
     Layer.succeed(Operator, {
       allowLogins: changed.allow_logins ?? [],

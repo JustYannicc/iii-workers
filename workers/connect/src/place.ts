@@ -3,8 +3,7 @@
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { publicUrl } from "./accounts.ts";
-import { settings } from "./settings.ts";
+import { publicUrl, tailnetUrl } from "./accounts.ts";
 import { placeOf, tailnetOf } from "./sites.ts";
 
 /**
@@ -13,13 +12,13 @@ import { placeOf, tailnetOf } from "./sites.ts";
  */
 export const ownPlace = Effect.gen(function* ownPlace() {
   const base = yield* publicUrl;
-  const { tailnet_url: tailnetUrl } = yield* settings.get;
-  const read = tailnetOf(tailnetUrl);
+  const tailnet = yield* tailnetUrl;
+  const read = tailnetOf(tailnet);
   if (read.kind === "ignored") {
     const log = yield* Effect.serviceOption(EvlogLogger);
     if (log._tag === "Some") {
       log.value.set({ connect: { tailnet_url_ignored: read.why } });
     }
   }
-  return placeOf(base, tailnetUrl);
+  return placeOf(base, tailnet);
 });

@@ -179,6 +179,10 @@ const publicUrl = Layer.effect(
         const url = configured.trim() === "" ? yield* local : configured.trim();
         return url.replace(/\/+$/u, "");
       }).pipe(Effect.provideContext(context)),
+      tailnet: settings.get.pipe(
+        Effect.map(({ tailnet_url: tailnet }) => tailnet),
+        Effect.provideContext(context)
+      ),
     };
   })
 );
