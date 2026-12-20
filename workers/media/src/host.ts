@@ -15,7 +15,7 @@ export class Host extends Context.Service<
   {
     /** The container program: `podman`, or the path to it. */
     readonly containerCommand: string;
-    /** Extra arguments for `podman run`, such as the network the container may use. */
+    /** MEDIA_CONTAINER_ARGS: the network of each job's guard container (network.ts, guardNetwork). */
     readonly containerArgs: readonly string[];
     /** The host's default route as it is now, read each time it is asked. */
     readonly route: Effect.Effect<Route>;

@@ -1,12 +1,17 @@
 // The guarded proxy every tool in the media container goes out through (container/guard): it
 // gives address-guard's answers, resolves a name once, connects to the address it checked, and
-// refuses one that is not public. Its servers run in this process, on this machine's loopback.
+// refuses one that is not public; and the forwarder that is the tools' only way to it, from their
+// container's loopback to the guard's socket. Its servers run in this process, on this machine's
+// loopback and in a folder of the test's own.
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, IncomingMessage, request } from "node:http";
 import type { Server } from "node:http";
 import { connect, createServer as createNetServer } from "node:net";
-import type { Socket } from "node:net";
+import type { Server as NetServer, Socket } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { text } from "node:stream/consumers";
 
 import { isPrivateAddress as guardSays } from "address-guard";
@@ -16,6 +21,7 @@ import { test } from "vitest";
 import type { TestContext } from "vitest";
 
 import { isPrivateAddress } from "../container/guard/address.ts";
+import { forwarder } from "../container/guard/forward.ts";
 import {
   guardProxy,
   keepServing,
@@ -395,4 +401,84 @@ test("a client that leaves while the name is looked up gets no site connection",
   const next = await viaProxy(port, `http://site.test:${target.port}/v`);
   assert.equal(next.status, 200);
   assert.equal(target.connections.length, 1);
+});
+
+/** A plain listener (the forwarder) on a free loopback port until the test ends; its port. */
+const listeningRaw = async (t: TestContext, server: NetServer) => {
+  const open: Socket[] = [];
+  server.on("connection", (socket: Socket) => {
+    open.push(socket);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.onTestFinished(() => {
+    for (const socket of open) {
+      socket.destroy();
+    }
+    server.close();
+  });
+  return Schema.decodeUnknownSync(Bound)(server.address()).port;
+};
+
+test("the forwarder hands the tools' requests and tunnels to the guard's socket, and the guard still decides", async (t) => {
+  const target = await site(t);
+  const folder = mkdtempSync(path.join(tmpdir(), "guard-"));
+  t.onTestFinished(() => {
+    rmSync(folder, { force: true, recursive: true });
+  });
+  // The guard's container: the proxy on a Unix socket in the shared folder.
+  const socket = path.join(folder, "proxy.sock");
+  const guard = guardProxy({
+    allowPrivate: false,
+    lookup: async (host) =>
+      // check-public: allow-next-line a private-range address standing for a host on the LAN, nobody's machine
+      await Promise.resolve(host === "lan.test" ? ["10.1.2.3"] : ["127.0.0.1"]),
+  });
+  guard.listen({ path: socket });
+  await once(guard, "listening");
+  t.onTestFinished(() => {
+    guard.closeAllConnections();
+    guard.close();
+  });
+  // The tools' container: the forwarder on loopback, to that socket.
+  const port = await listeningRaw(t, forwarder(socket));
+  // check-public: allow-next-line a reserved .test name, standing for a private host
+  const refused = await viaProxy(port, "http://lan.test/v");
+  assert.equal(refused.status, 403);
+  assert.equal(refused.phrase, "Blocked Address");
+  assert.equal(
+    await tunnelTo(port, "lan.test:443"),
+    "HTTP/1.1 403 Blocked Address"
+  );
+  // A guard that may not reach private addresses refuses this host's own too: nothing gets past it.
+  const local = await viaProxy(port, `http://127.0.0.1:${target.port}/v`);
+  assert.equal(local.status, 403);
+  assert.deepEqual(target.asked, []);
+});
+
+test("a forwarder whose guard is gone ends each connection, and goes on", async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "guard-"));
+  t.onTestFinished(() => {
+    rmSync(folder, { force: true, recursive: true });
+  });
+  const port = await listeningRaw(
+    t,
+    forwarder(path.join(folder, "nothing.sock"))
+  );
+  for (const attempt of [1, 2]) {
+    const client = connect({ host: "127.0.0.1", port });
+    // A reset is how it ends; once() would take it for a failure of the wait.
+    const closed = Promise.withResolvers<undefined>();
+    client.on("close", () => {
+      closed.resolve(undefined);
+    });
+    client.on("error", () => {
+      client.destroy();
+    });
+    // check-public: allow-next-line a reserved .test name, standing for any site
+    client.write("GET http://example.test/ HTTP/1.1\r\n\r\n");
+    // oxlint-disable-next-line no-await-in-loop -- one connection after another
+    await closed.promise;
+    assert.ok(client.destroyed, String(attempt));
+  }
 });

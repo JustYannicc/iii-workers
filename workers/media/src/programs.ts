@@ -17,8 +17,8 @@ const INFO = `${WORK}/info.json`;
 /**
  * Every yt-dlp run is told to go out through the guarded proxy (container/guard), and to fetch
  * streams itself where it can. It still hands some to ffmpeg (an HLS playlist with features its
- * own downloader lacks, RTMP): ffmpeg takes the proxy for http(s) from its environment
- * (tools.ts), and other protocols reach what the container's network reaches.
+ * own downloader lacks, RTMP): ffmpeg takes the proxy for http(s) from its environment (argv.ts),
+ * and reaches nothing by any other protocol, since the tools' container has no network.
  */
 export const GUARDED = ["--proxy", PROXY_URL, "--downloader", "native"];
 

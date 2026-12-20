@@ -1,16 +1,25 @@
 // The media tools (yt-dlp, ffmpeg, whisper.cpp) as programs in a container: one container per
-// job, started for it and removed with it, with nothing of the host mounted. The worker passes
-// arguments in and reads text out; a file crosses only by `podman cp`, one at a time, into or
-// out of the container's /work. Written for Podman's command line.
+// job, with no network, beside a container of the job's own guard, both started for it and
+// removed with it, with nothing of the host mounted. The worker passes arguments in and reads text
+// out; a file crosses only by `podman cp`, one at a time, into or out of the container's /work.
+// Written for Podman's command line; argv.ts has every argument list.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
 
 import { Context, Effect, Layer, Semaphore } from "effect";
 import type { Scope } from "effect";
 
-import { PROXY_URL } from "../container/guard/proxy.ts";
+import {
+  execArgv,
+  forwardArgv,
+  guardArgv,
+  guardName,
+  guardRunArgv,
+  removeArgv,
+  runArgv,
+} from "./argv.ts";
 import { Host } from "./host.ts";
+import { guardNetwork } from "./network.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { Trouble } from "./trouble.ts";
@@ -54,9 +63,10 @@ export class Tools extends Context.Service<
   Tools,
   {
     /**
-     * Start a container; it is removed when the scope closes. Waits for a free slot first. Every
-     * program in it reaches the network only through the guarded proxy, which refuses private
-     * addresses unless `allowPrivate` (the host allows them, and the job is not strict).
+     * Start a job's two containers; both are removed when the scope closes. Waits for a free slot
+     * first. The tools' container has no network: every program in it reaches out only through
+     * the job's guard, which refuses private addresses unless `allowPrivate` (the host allows
+     * them, and the job is not strict).
      */
     readonly session: (
       allowPrivate: boolean
@@ -149,117 +159,6 @@ export const execute = (
     });
   });
 
-// The guard's files ship beside the code: `container/guard`, from `dist/` in the bundle and from
-// `src/` in this repository.
-const GUARD = fileURLToPath(new URL("../container/guard", import.meta.url));
-const INSIDE_GUARD = "/tmp/guard";
-// Outside the folder copied in, so no file that came with it can say the guard listens.
-const GUARD_READY = "/tmp/guard-ready";
-
-// Every program in the container is told to go out through the guard; yt-dlp is also told so on
-// its command line (programs.ts). No address is let past it: `no_proxy` is emptied, whatever the
-// container was given, since ffmpeg and others obey it.
-const PROXY_ENV = [
-  ...[
-    "http_proxy",
-    "https_proxy",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-  ].map((variable) => `${variable}=${PROXY_URL}`),
-  "no_proxy=",
-  "NO_PROXY=",
-].flatMap((assignment) => ["--env", assignment]);
-
-/** What starts a job's container. */
-export interface RunPlan {
-  readonly name: string;
-  readonly image: string;
-  readonly memoryGb: number;
-  readonly cpus: number;
-  /** After this long the container ends by itself. */
-  readonly seconds: number;
-  /** MEDIA_CONTAINER_ARGS: the network, its DNS. */
-  readonly containerArgs: readonly string[];
-}
-
-/** `podman run`'s arguments for a job's container. */
-export const runArgv = (plan: RunPlan): string[] => [
-  "run",
-  "--detach",
-  // The image is built on this host: a missing one fails here, never pulled from a registry
-  // under that name.
-  "--pull=never",
-  "--rm",
-  "--init",
-  "--name",
-  plan.name,
-  "--label",
-  "signalbox.media=job",
-  "--cap-drop",
-  "all",
-  "--security-opt",
-  "no-new-privileges",
-  "--memory",
-  `${plan.memoryGb}g`,
-  "--cpus",
-  String(plan.cpus),
-  "--pids-limit",
-  "512",
-  // The worker's own proxy settings, `no_proxy` among them, stay out of the container.
-  "--http-proxy=false",
-  // The container ends by itself, so a worker that dies leaves nothing running for long.
-  "--timeout",
-  String(plan.seconds + 60),
-  ...plan.containerArgs,
-  plan.image,
-  "sleep",
-  "infinity",
-];
-
-/**
- * `podman exec`'s arguments for one program, with the guard in its environment. The time limit
- * is enforced inside the container: ending `podman exec` out here would leave it running in there.
- */
-export const execArgv = (
-  name: string,
-  program: string,
-  args: readonly string[],
-  seconds: number
-): string[] => [
-  "exec",
-  ...PROXY_ENV,
-  name,
-  "timeout",
-  "--signal=KILL",
-  String(seconds),
-  program,
-  ...args,
-];
-
-/** The three steps that start the guard in a container: copy it in, start it, wait for it. */
-export const guardArgv = (name: string, allowPrivate: boolean) => ({
-  copy: ["cp", GUARD, `${name}:${INSIDE_GUARD}`],
-  start: [
-    "exec",
-    "--detach",
-    name,
-    "node",
-    `${INSIDE_GUARD}/serve.ts`,
-    "--ready",
-    GUARD_READY,
-    ...(allowPrivate ? ["--allow-private"] : []),
-  ],
-  // A hundred looks a tenth of a second apart: it listens in well under one.
-  wait: [
-    "exec",
-    name,
-    "sh",
-    "-c",
-    `i=0; until [ -e ${GUARD_READY} ]; do i=$((i+1)); [ "$i" -gt 100 ] && exit 1; sleep 0.1; done`,
-  ],
-});
-
 /** What runs one host program: `execute`, or a test's stand-in. */
 export type Executor = (
   command: string,
@@ -269,6 +168,9 @@ export type Executor = (
 
 // `timeout --signal=KILL` ends a program with this exit code.
 const KILLED = 137;
+
+const unavailable = (message: string) =>
+  new Trouble({ message, reason: "unavailable" });
 
 /** The tools, running each host program through `run`. */
 const makeTools = (run: Executor) =>
@@ -299,6 +201,10 @@ const makeTools = (run: Executor) =>
     );
 
     const check = Effect.gen(function* checkTools() {
+      const network = guardNetwork(host.containerArgs);
+      if (!network.ok) {
+        return { note: network.why, ready: false };
+      }
       const version = yield* run(command, ["--version"], { seconds: 15 });
       if (!version.ok) {
         return {
@@ -322,64 +228,85 @@ const makeTools = (run: Executor) =>
           };
     });
 
-    // Copies the guard into the container, starts it, and waits until it says it listens.
-    const startGuard = (name: string, allowPrivate: boolean) =>
-      Effect.gen(function* guard() {
-        const steps = guardArgv(name, allowPrivate);
-        const copied = yield* run(command, steps.copy, { seconds: 30 });
-        if (!copied.ok) {
-          return copied;
+    // Runs a program's three steps (copy it in, start it, wait until it says it listens), stopping
+    // at the first that fails.
+    const bringUp = (steps: {
+      readonly copy: readonly string[];
+      readonly start: readonly string[];
+      readonly wait: readonly string[];
+    }) =>
+      Effect.gen(function* upTo() {
+        for (const step of [steps.copy, steps.start, steps.wait]) {
+          const done = yield* run(command, step, { seconds: 30 });
+          if (!done.ok) {
+            return done;
+          }
         }
-        const begun = yield* run(command, steps.start, { seconds: 30 });
-        if (!begun.ok) {
-          return begun;
-        }
-        return yield* run(command, steps.wait, { seconds: 30 });
+        return { ...steps, ok: true as const };
+      });
+
+    // A container that did not start: the container program or the image is missing, or it says why.
+    const failed = (what: string, says: string) =>
+      Effect.gen(function* notStarted() {
+        const state = yield* check;
+        return yield* unavailable(
+          state.ready ? `${what} did not start: ${says}` : state.note
+        );
       });
 
     const session = (allowPrivate: boolean) =>
       Effect.gen(function* startSession() {
+        const network = guardNetwork(host.containerArgs);
+        if (!network.ok) {
+          return yield* unavailable(network.why);
+        }
         // Waiting for a slot can be interrupted: a job that runs out of time while queued ends.
         yield* Semaphore.takeScoped(slots, 1);
         const current = yield* currentSettings;
         const name = `media-${randomUUID().slice(0, 12)}`;
-        const seconds = Math.ceil(current.timeoutMinutes * 60);
-        // Registered before the container starts, so one that started as the job was interrupted
-        // is removed too. Removing a container that is not there does nothing.
+        const plan = {
+          cpus: current.cpus,
+          guardNetwork: network.value,
+          image: host.mediaImage,
+          memoryGb: current.memoryGb,
+          name,
+          seconds: Math.ceil(current.timeoutMinutes * 60),
+        };
+        // Registered before each container starts, so one that started as the job was interrupted
+        // is removed too, the tools' first (finalizers run last to first), then the guard's with
+        // its volume. Removing a container that is not there does nothing.
         yield* Effect.addFinalizer(() =>
-          run(command, ["rm", "--force", "--time", "0", name], {
-            seconds: 30,
-          })
+          run(command, removeArgv(guardName(name)), { seconds: 30 })
         );
-        const started = yield* run(
-          command,
-          runArgv({
-            containerArgs: host.containerArgs,
-            cpus: current.cpus,
-            image: host.mediaImage,
-            memoryGb: current.memoryGb,
-            name,
-            seconds,
-          }),
-          { seconds: 120 }
+        yield* Effect.addFinalizer(() =>
+          run(command, removeArgv(name), { seconds: 30 })
         );
-        if (!started.ok) {
-          const state = yield* check;
-          return yield* new Trouble({
-            message: state.ready
-              ? `The media tools' container did not start: ${started.says}`
-              : state.note,
-            reason: "unavailable",
-          });
+        const guardStarted = yield* run(command, guardRunArgv(plan), {
+          seconds: 120,
+        });
+        if (!guardStarted.ok) {
+          return yield* failed(
+            "The media tools' link guard container",
+            guardStarted.says
+          );
         }
-        // The guarded proxy first: no tool runs until it listens, and a tool that cannot reach it
-        // reaches nothing.
-        const guarded = yield* startGuard(name, allowPrivate);
+        // The guard first, then the tools' container and its forwarder: no tool runs until the
+        // way out answers, and the tools' container has no other.
+        const guarded = yield* bringUp(guardArgv(name, allowPrivate));
         if (!guarded.ok) {
-          return yield* new Trouble({
-            message: `The media tools' link guard did not start: ${guarded.says}`,
-            reason: "unavailable",
-          });
+          return yield* unavailable(
+            `The media tools' link guard did not start: ${guarded.says}`
+          );
+        }
+        const started = yield* run(command, runArgv(plan), { seconds: 120 });
+        if (!started.ok) {
+          return yield* failed("The media tools' container", started.says);
+        }
+        const forwarded = yield* bringUp(forwardArgv(name));
+        if (!forwarded.ok) {
+          return yield* unavailable(
+            `The media tools' way to their link guard did not start: ${forwarded.says}`
+          );
         }
         const inside: Session = {
           copy: (direction, hostPath, path, limit) =>

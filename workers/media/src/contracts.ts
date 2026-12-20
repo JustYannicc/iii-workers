@@ -227,7 +227,7 @@ export const transcript = defineFunction({
     strict: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          "Refuse a link, or a redirect on its way, to this host or a private network even where this worker's host allows them, and start no job unless the container's network is held to the internet (MEDIA_CONTAINER_ARGS), since the media tools follow redirects of their own. It can only tighten the guard; a caller passing a link on for someone else sets it.",
+          "Refuse a link, or a redirect on its way, to this host or a private network even where this worker's host allows them, and start no job unless the network of the media guard's container is held to the internet (MEDIA_CONTAINER_ARGS), since the media tools follow redirects of their own. It can only tighten the guard; a caller passing a link on for someone else sets it.",
       })
     ),
     wait_seconds: waitSeconds,
@@ -277,7 +277,7 @@ export const download = defineFunction({
 const Ability = Schema.Struct({
   ability: Schema.Literals(["site", "speech", "files", "strict"]).annotate({
     description:
-      "site: details and captions. speech: speech put into words. files: downloads and stored files, through iii's storage worker. strict: transcripts with strict: true, which start only where the container's network is held to the internet (MEDIA_CONTAINER_ARGS).",
+      "site: details and captions. speech: speech put into words. files: downloads and stored files, through iii's storage worker. strict: transcripts with strict: true, which start only where the media guard's network is held to the internet (MEDIA_CONTAINER_ARGS).",
   }),
   does: Schema.String,
   note: Schema.String,
