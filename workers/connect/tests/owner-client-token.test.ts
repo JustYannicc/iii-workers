@@ -29,9 +29,18 @@ import {
   provider,
   world,
 } from "./owner-client.ts";
+import { startProvider } from "./provider.ts";
 
 /** A secret the service does not accept for the client. */
 const ROTATED = "fleet-rotated-secret-5555555555";
+
+/** A token endpoint of its own that leaves expires_in out, as RFC 6749 5.1 allows. */
+const silent = await startProvider();
+silent.omitsLifetime = true;
+silent.clients.set(CLIENT_ID, {
+  person: { email: "fleet@example.com", id: "u-fleet" },
+  secret: CLIENT_SECRET,
+});
 
 /** The token endpoint's tokens last an hour here, as the stand-in issues them. */
 const LIFETIME_SECONDS = 3600;
@@ -112,6 +121,52 @@ test("auth::get_token mints its owner a token, renewed once it ends, holding not
   assert.ok(secondEnds >= renewedAt + LIFETIME_SECONDS, String(secondEnds));
   assert.ok(secondEnds < renewedAt + LIFETIME_SECONDS + 60, String(secondEnds));
   assert.equal(holdsClient(JSON.stringify([first, second])), false);
+});
+
+test("auth::get_token renews its owner's token ahead of its end, not only past it", async () => {
+  const { run } = await world();
+  let ahead = 0;
+  const exit = await run(
+    Effect.gen(function* early() {
+      const clock = aheadOf(yield* Clock.Clock, () => ahead);
+      const timed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.provideService(effect, Clock.Clock, clock);
+      const first = yield* timed(askedBy(callers.owner));
+      const asked = provider.machineTokens;
+      // A minute before its end, inside the two minutes connect renews ahead by.
+      ahead = (LIFETIME_SECONDS - 60) * 1000;
+      const second = yield* timed(askedBy(callers.owner));
+      return { first, renewedAsked: provider.machineTokens - asked, second };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { first, second, renewedAsked } = exit.value;
+  assert.ok(first !== null && second !== null);
+  assert.equal(renewedAsked, 1);
+  assert.notEqual(second.access_token, first.access_token);
+});
+
+test("auth::get_token gives no end for a token whose end the service did not say", async () => {
+  const at = silent.service.api.base_url;
+  const { run } = await world({
+    ...fleet,
+    api: { ...fleet.api, base_url: at },
+    auth: {
+      read_by: "owner",
+      token_endpoint: `${at}/token`,
+      type: "client_credentials",
+    },
+  });
+  const exit = await run(askedBy(callers.owner));
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const answer = exit.value;
+  assert.ok(answer !== null);
+  // The token and nothing else: no end connect made up.
+  assert.deepEqual(answer, {
+    access_token: answer.access_token,
+    type: "oauth",
+  });
+  assert.match(answer.access_token ?? "", /^access-\d+$/u);
 });
 
 test("auth::get_token answers null to every caller but its owner", async () => {

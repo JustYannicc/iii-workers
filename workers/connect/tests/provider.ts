@@ -13,6 +13,8 @@ export interface Provider {
   readonly service: OAuthService;
   /** Seconds an access token lasts. */
   lifetime: number;
+  /** Leave expires_in out of a token answer, which RFC 6749 5.1 allows. */
+  omitsLifetime: boolean;
   /** Answer a token's scope as a JSON list, as Twitch does, not a space-separated string. */
   scopeAsList: boolean;
   /** Refuse an API request without a Client-Id header, as Twitch does. */
@@ -168,6 +170,7 @@ export const startProvider = async (): Promise<Provider> => {
     away: [] as Record<string, string | string[] | undefined>[],
     down: false,
     lifetime: 3600,
+    omitsLifetime: false,
     loseNextAnswer: false,
     scopeAsList: false,
     wantsClientId: false,
@@ -197,9 +200,13 @@ export const startProvider = async (): Promise<Provider> => {
     grants.set(refresh, { person, scope });
     state.accessToken = access;
     const said = [scope, ...state.grantExtra].filter(Boolean).join(" ");
+    const lifetime: Record<string, number> = {};
+    if (!state.omitsLifetime) {
+      lifetime.expires_in = state.lifetime;
+    }
     return {
       access_token: access,
-      expires_in: state.lifetime,
+      ...lifetime,
       refresh_token: refresh,
       scope: state.scopeAsList ? said.split(" ").filter(Boolean) : said,
       token_type: "Bearer",

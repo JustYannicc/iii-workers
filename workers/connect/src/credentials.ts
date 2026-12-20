@@ -120,13 +120,14 @@ export interface CredentialsShape {
     AccountsEnv | CurrentSettings
   >;
   /**
-   * When a client's own token (client_credentials) ends, in Unix milliseconds: the one `token`
-   * handed out for this account, while connect still holds it in memory. None for any other.
+   * Whether connect still holds a client's own token (client_credentials) in memory: the one
+   * `token` handed out for this account, with when it ends in Unix milliseconds only when the
+   * service said so. None for any other token.
    */
-  readonly machineEnds: (
+  readonly machineHeld: (
     record: Pick<AccountRecord, "account" | "service">,
     token: Redacted.Redacted
-  ) => Effect.Effect<Option.Option<number>>;
+  ) => Effect.Effect<Option.Option<{ readonly ends?: number }>>;
   /**
    * A token from the stored sign-in for a record that is not, or not yet, the stored one: an
    * account that waits for a person, or one about to be made. Nothing is written about the
@@ -277,6 +278,9 @@ const takenBack = (): undefined => undefined;
 
 /** How many times taking back or accepting a sign-in's write reads again after a write came between. */
 const SETTLE_TRIES = 3;
+
+/** How long a client's own token whose end the service did not give is used before asking again. */
+const UNSTATED_SECONDS = 3600;
 
 const credentialsOnly: Layer.Layer<
   Credentials,
@@ -557,8 +561,8 @@ const credentialsOnly: Layer.Layer<
         readonly token: Redacted.Redacted;
         /** When it is asked for again, ahead of its end. */
         readonly until: number;
-        /** When the service said it ends. */
-        readonly ends: number;
+        /** When the service said it ends; undefined when it did not say. */
+        readonly ends: number | undefined;
       }
     >();
     const machineToken = (
@@ -593,14 +597,21 @@ const credentialsOnly: Layer.Layer<
           service,
         });
         const { renew_ahead_seconds: ahead } = yield* settings.get;
-        const lasts = Option.getOrElse(tokens.expiresIn, () => 3600);
+        // A token whose end the service did not give is asked for again after an hour, an end
+        // connect keeps to itself and never hands out as the token's.
+        const lasts = Option.getOrElse(
+          tokens.expiresIn,
+          () => UNSTATED_SECONDS
+        );
         for (const kept of machines.keys()) {
           if (kept.startsWith(`${account}|`)) {
             machines.delete(kept);
           }
         }
         machines.set(name, {
-          ends: at + lasts * 1000,
+          ends: Option.isSome(tokens.expiresIn)
+            ? at + tokens.expiresIn.value * 1000
+            : undefined,
           token: tokens.accessToken,
           // Renewed ahead of time, but a token shorter than that margin is still kept a while.
           until: at + (lasts - Math.min(ahead, lasts / 2)) * 1000,
@@ -1015,7 +1026,7 @@ const credentialsOnly: Layer.Layer<
       });
 
     return Credentials.of({
-      machineEnds: (record, token) =>
+      machineHeld: (record, token) =>
         Effect.sync(() => {
           const prefix = `${tokenName(record.service, record.account)}|`;
           for (const [name, held] of machines) {
@@ -1023,10 +1034,12 @@ const credentialsOnly: Layer.Layer<
               name.startsWith(prefix) &&
               Redacted.value(held.token) === Redacted.value(token)
             ) {
-              return Option.some(held.ends);
+              return Option.some(
+                held.ends === undefined ? {} : { ends: held.ends }
+              );
             }
           }
-          return Option.none<number>();
+          return Option.none<{ readonly ends?: number }>();
         }),
       broken: (service, record, reason, detail) =>
         needsSignIn(record, service.name, reason, detail, (current) =>
