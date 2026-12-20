@@ -7,7 +7,6 @@ import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
 import { useContext, useState } from "react";
 import type { ReactNode } from "react";
-import { ServiceLogo } from "service-logos/react";
 
 import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
@@ -22,14 +21,8 @@ import { nextStep, rowOffers } from "./next-step.ts";
 import { useOneSend } from "./one-send.ts";
 import { AppSheet } from "./sheets.tsx";
 import { HereProblem, NewTab, PrivateTab } from "./sign-in-buttons.tsx";
+import { SuiteLogo } from "./suite-logo.tsx";
 import type { Action, SuiteRow } from "./suites.ts";
-
-/** The suite's logo, in settings-04's square; its name is written beside it. */
-const Logo = ({ suite }: { suite: SuiteRow }) => (
-  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
-    <ServiceLogo decorative service={suite.id} size={24} />
-  </span>
-);
 
 /** Connects the key saved before, once: inert until connect has answered. */
 const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
@@ -296,7 +289,7 @@ export const SuiteView = ({
         actions={actions}
         className="pt-4 pb-3"
         description={servicesText === suite.name ? undefined : servicesText}
-        logo={<Logo suite={suite} />}
+        logo={<SuiteLogo suite={suite} />}
         name={<h3 className="inline text-sm font-medium">{suite.name}</h3>}
         status={look.status}
         statusLabel={look.label}
@@ -319,6 +312,7 @@ export const SuiteView = ({
                   key={row.account}
                   manage={manage}
                   onStart={start}
+                  problem={problem}
                   row={row}
                   suite={suite}
                 />

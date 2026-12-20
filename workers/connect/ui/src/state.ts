@@ -1129,9 +1129,17 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
       input.replace = replace;
     }
     // The key was taken from the field when it was sent, so trying again means pasting it again.
+    // Nobody can observe link-new-key, and a key given once makes no account, so connect raises
+    // nothing CHANGES hears: the lists are read again here, which closes the sheet that sent it.
     return forSuite(
       suite,
-      call(linkNewKey, input, { timeout: WRITE_TIMEOUT }),
+      call(linkNewKey, input, { timeout: WRITE_TIMEOUT }).pipe(
+        Effect.tap(() =>
+          Effect.gen(function* readAgain() {
+            (yield* AtomRegistry).refresh(snapshot);
+          })
+        )
+      ),
       pastedWords(suite),
       key === undefined ? undefined : TRY_KEY_AGAIN
     );

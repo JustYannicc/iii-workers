@@ -57,6 +57,7 @@ export const KeyForm = ({
   onLink,
   footer,
   pending = false,
+  replacing = false,
 }: {
   suite: SuiteRow;
   controls: AppControls;
@@ -67,6 +68,8 @@ export const KeyForm = ({
   footer?: ReactNode;
   /** Whether the page has a send of this key in flight already. */
   pending?: boolean;
+  /** Whether it replaces an account's key, rather than connecting or giving one. */
+  replacing?: boolean;
 }) => {
   const [site, setSite] = useState("");
   const asked = suite.keyHere?.fields ?? [];
@@ -178,7 +181,7 @@ export const KeyForm = ({
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
         <SendButton disabled={busy || pending} type="submit">
-          {pasteWords(suite).button}
+          {pasteWords(suite, replacing).button}
         </SendButton>
       </div>
     </form>

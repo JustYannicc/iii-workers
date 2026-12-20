@@ -7,6 +7,7 @@ import { serviceOf } from "service-logos";
 import {
   declaredAccountLook,
   declaredLook,
+  declaredStanding,
   vouched,
   waitsOnPage,
 } from "./declared.ts";
@@ -98,6 +99,11 @@ export interface ReconnectPlace {
   readonly inMenu: boolean;
   /** A key's account waiting on a key kept elsewhere: Reconnect is pasting its key again. */
   readonly byKey: boolean;
+  /**
+   * A key's account whose declared copy has one name, Kept or Connected: Replace key on its row,
+   * in place of the menu's Reconnect, as the only way to change the one key read.
+   */
+  readonly replaceKey: boolean;
 }
 
 export const reconnectPlace = (
@@ -113,14 +119,48 @@ export const reconnectPlace = (
     suite.keyHere !== undefined &&
     waitsOnPage(row) &&
     !row.needsPerson;
-  return { byKey, inMenu: !wanted && canStart, onRow: wanted && canStart };
+  const replaceKey =
+    canStart &&
+    !wanted &&
+    suite.keyHere !== undefined &&
+    suite.declared?.oneCopy === true;
+  return {
+    byKey,
+    inMenu: !wanted && canStart && !replaceKey,
+    onRow: wanted && canStart,
+    replaceKey,
+  };
 };
 
-/** Whether a suite needs the person: an app to give, or an account to sign in again. */
-export const needsAttention = (suite: SuiteRow): boolean =>
-  suite.notYet === undefined &&
-  (suite.needsApp !== undefined ||
-    suite.accounts.some((row) => row.needsPerson || waitsOnPage(row)));
+/**
+ * Whether a suite needs the person: an app to give, or an account to sign in again; a declared
+ * row by where it stands (declaredStanding).
+ */
+export const needsAttention = (suite: SuiteRow): boolean => {
+  const standing = declaredStanding(suite);
+  if (standing !== undefined) {
+    return standing === "attention";
+  }
+  return (
+    suite.notYet === undefined &&
+    (suite.needsApp !== undefined ||
+      suite.accounts.some((row) => row.needsPerson || waitsOnPage(row)))
+  );
+};
+
+/** Whether a suite is done: an account works; a declared row's key Kept, Given or Connected. */
+const done = (suite: SuiteRow): boolean => {
+  const standing = declaredStanding(suite);
+  return standing === undefined ? works(suite) : standing === "done";
+};
+
+/** Whether a suite is the person's to start: nothing connected yet, and they can. */
+const available = (suite: SuiteRow): boolean => {
+  const standing = declaredStanding(suite);
+  return standing === undefined
+    ? suite.accounts.length === 0 && suite.notYet === undefined
+    : standing === "available";
+};
 
 /** The page's tabs, each with the suites under it. */
 export type Tab = "all" | "attention" | "connected" | "available";
@@ -141,12 +181,10 @@ export const suitesUnder = (
     return suites.filter(needsAttention);
   }
   if (tab === "connected") {
-    return suites.filter(works);
+    return suites.filter(done);
   }
   if (tab === "available") {
-    return suites.filter(
-      (suite) => suite.accounts.length === 0 && suite.notYet === undefined
-    );
+    return suites.filter(available);
   }
   // toSorted is stable: within a rank the suites keep suitesOf's order, by name.
   return suites.toSorted((a, b) => rank(a) - rank(b));
