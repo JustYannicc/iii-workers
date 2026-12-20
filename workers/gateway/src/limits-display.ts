@@ -2,6 +2,8 @@
 // raw and after a spent week blocks a session. Pure, and never used for recovery. Equal weights,
 // each shared allowance once: an estimate (`assumed_equal`), withheld (null) when any account it
 // counts has no figure.
+import { Order } from "effect";
+
 import { present } from "./fields.ts";
 import { allowanceOf, perAllowance } from "./limits-allowances.ts";
 import type { Figure } from "./limits-allowances.ts";
@@ -168,14 +170,14 @@ const entryOf = (
 };
 
 /** The entries of one scope: per window name, one per period and duration (never pooled across). */
-const entriesOf = (scope: Scope, now: number): DisplayWindow[] => {
+const entriesOf = (scope: Scope, now: number) => {
   const names = new Set<string>();
   for (const account of scope.accounts) {
     for (const window of scope.limitsOf(account)?.windows ?? []) {
       names.add(window.name);
     }
   }
-  const entries: DisplayWindow[] = [];
+  const entries: { name: string; window: DisplayWindow }[] = [];
   for (const name of names) {
     const groups = new Map<
       string,
@@ -204,9 +206,16 @@ const entriesOf = (scope: Scope, now: number): DisplayWindow[] => {
       groups.set(key, group);
     }
     for (const { members, meaning } of groups.values()) {
-      entries.push(
-        entryOf(scope, meaning, members, missing || scope.unresolved, now)
-      );
+      entries.push({
+        name,
+        window: entryOf(
+          scope,
+          meaning,
+          members,
+          missing || scope.unresolved,
+          now
+        ),
+      });
     }
   }
   return entries;
@@ -257,6 +266,15 @@ const scopesOf = (
   return [...accountWide, ...perModel];
 };
 
+// Break ties between equal names without depending on account order, model order or usage.
+// For otherwise identical scopes, scopesOf always emits account-wide before per-model.
+const scopeKey = (window: DisplayWindow) =>
+  JSON.stringify([
+    window.provider,
+    window.modelIds?.toSorted() ?? "",
+    window.windowDurationMins,
+  ]);
+
 /** Every display window for the models the key sees. */
 export const displayFor = (
   reading: PoolReading,
@@ -269,9 +287,20 @@ export const displayFor = (
       eligibleFor(reading, model).map((account) => account.kind)
     )
   );
-  return [...providers].flatMap((provider) =>
+  const entries = [...providers].flatMap((provider) =>
     scopesOf(reading, provider, models).flatMap((scope) =>
       entriesOf(scope, now)
     )
   );
+  const unknown = entries
+    .filter(({ window }) => window.constraint === "unknown")
+    .toSorted(
+      (a, b) =>
+        Order.String(a.name, b.name) ||
+        Order.String(scopeKey(a.window), scopeKey(b.window))
+    );
+  for (const [index, entry] of unknown.entries()) {
+    entry.window = { ...entry.window, id: `${entry.window.id}_${index + 1}` };
+  }
+  return entries.map(({ window }) => window);
 };

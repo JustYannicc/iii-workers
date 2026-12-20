@@ -345,27 +345,57 @@ test("Claude's named per-model week keeps its id and unknown windows hide their 
   );
 });
 
-test("vendor-defined names stay out of the answer and their figures stay separate", () => {
+test("unknown ids follow private names across reads and input order, and move when the set changes", () => {
   const { windows } = readLimits(
     "codex",
     {
-      "X-Codex-Additional-PrivateAccount-Primary-Used-Percent": "11",
-      "X-Codex-Additional-PrivatePlan-Primary-Used-Percent": "37",
+      "X-Codex-Additional-PrivateAccount-Primary-Used-Percent": "37",
+      "X-Codex-Additional-PrivatePlan-Primary-Used-Percent": "11",
     },
     undefined
   );
-  const pool = reading({ A: { kind: "codex", models: ["gpt"], windows } });
-  const answer = answerOf(pool, ["gpt"], NOW);
-  assert.doesNotMatch(JSON.stringify(answer), /privateaccount|privateplan/iu);
-  assert.deepEqual(
-    answer.display.windows.map(({ id, label, usedPercent }) => [
-      id,
-      label,
-      usedPercent,
-    ]),
-    [
-      ["iii_other", "Other", 11],
-      ["iii_other", "Other", 37],
-    ]
-  );
+  const read = (input: typeof windows, now: number) => {
+    const pool = reading({
+      A: { kind: "codex", models: ["gpt"], windows: input },
+    });
+    const answer = answerOf(pool, ["gpt"], now);
+    assert.doesNotMatch(JSON.stringify(answer), /privateaccount|privateplan/iu);
+    return answer.display.windows
+      .toSorted((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, label, usedPercent }) => [id, label, usedPercent]);
+  };
+  const expected = [
+    ["iii_other_1", "Other", 37],
+    ["iii_other_2", "Other", 11],
+  ];
+  assert.deepEqual(read(windows, NOW), expected);
+  assert.deepEqual(read(windows.toReversed(), NOW + 1000), expected);
+  assert.deepEqual(read(windows.slice(1), NOW + 2000), [
+    ["iii_other_1", "Other", 11],
+  ]);
+});
+
+test("one private name in different model scopes gets distinct ids in either model order", () => {
+  const pool = reading({
+    A: {
+      models: [OPUS, FABLE],
+      modelLimits: {
+        [OPUS]: [win("7d_private", 17, undefined)],
+        [FABLE]: [win("7d_private", 23, undefined)],
+      },
+    },
+  });
+  for (const models of [
+    [OPUS, FABLE],
+    [FABLE, OPUS],
+  ]) {
+    const answer = answerOf(pool, models, NOW);
+    assert.doesNotMatch(JSON.stringify(answer), /7d_private/u);
+    assert.deepEqual(
+      Object.fromEntries(
+        answer.display.windows.map(({ id, usedPercent }) => [id, usedPercent])
+      ),
+      { iii_other_1: 23, iii_other_2: 17 }
+    );
+  }
 });

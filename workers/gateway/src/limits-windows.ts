@@ -1,6 +1,6 @@
 // What a vendor's limit window is for showing it: the id a client binds, its period and what it
 // limits. Claude's 5h and 7d, and Codex's primary and secondary, whose period comes from their
-// duration. Unknown windows share a generic id and label.
+// duration. The display assigns final ids to unknown windows after grouping.
 import type { Account } from "./contracts.ts";
 import { present } from "./fields.ts";
 
@@ -75,7 +75,7 @@ export const codexKind = (
 };
 
 // CLIProxyAPI's sdk/cliproxy/auth/quota_signals.go (bdfbde680ea9) accepts vendor-defined
-// header names. Keep those names for grouping only, out of both public fields.
+// header names. Keep those names private when grouping and ordering the display.
 const unknownWindow = (window: Window): WindowMeaning => ({
   constraint: "unknown",
   id: "iii_other",
