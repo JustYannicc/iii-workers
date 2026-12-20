@@ -320,6 +320,7 @@ const makeLayer = (
       deliverTo: changed.deliver_to ?? {},
       httpAddress: "http://127.0.0.1:3111",
       httpWorker: "http",
+      mcpEndpoint: undefined,
       ownerReads: changed.owner_reads ?? [],
       signInHereLoopback: changed.sign_in_here_loopback ?? false,
       webKeepers: changed.web_keepers ?? ["web-sessions"],
