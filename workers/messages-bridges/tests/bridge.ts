@@ -149,11 +149,12 @@ export const bridge = (secret: string) => {
 
   const permissions = { maxLogins: 0 };
   const start = (flow: string): Answered => {
+    // mautrix-go v0.33.0 bridgev2/matrix/provisioninglogin.go L88, L99-100 appends the limit.
     if (permissions.maxLogins > 0 && logins.length >= permissions.maxLogins) {
       return {
         body: {
           errcode: "FI.MAU.BRIDGE.TOO_MANY_LOGINS",
-          error: "Maximum number of logins exceeded",
+          error: `Maximum number of logins exceeded (${permissions.maxLogins})`,
         },
         status: 403,
       };

@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 
-import { listAccounts, stepsCancel } from "connect/contracts";
-import { accountLook, doThis, rowLook } from "connect/testing/steps";
-import { Effect } from "effect";
+import { listAccounts, stepsCancel, stepsRename } from "connect/contracts";
+import {
+  accountLook,
+  doThis,
+  rowLook,
+  stepAccount,
+} from "connect/testing/steps";
+import { Effect, Option } from "effect";
 import { call } from "iii-effect";
 import { accountsList, chatsGet } from "messages/contracts";
 import { test } from "vitest";
 
 import { reportHealth } from "../src/health.ts";
+import { recordAtStart } from "../src/sign-in-state.ts";
 import {
   byAccount,
   club,
@@ -16,13 +22,14 @@ import {
   service,
   work,
 } from "./connections.ts";
-import { GROUP } from "./homeserver.ts";
+import { GROUP, ROOM } from "./homeserver.ts";
 
 const numbers = [personal, work, club];
 const connected = numbers
   .map(({ account, phone }) => ({
     account,
     name: phone,
+    title: account,
     reason: undefined,
     status: "connected",
   }))
@@ -56,6 +63,49 @@ test("three WhatsApp scans keep each page name with its own number and Messages 
   );
 });
 
+test("renaming work on the Connections page changes only its title and Messages still sends by id", async () => {
+  const { addThree, bridge, browser, hub, messages, rows, w } =
+    await connections();
+  await addThree();
+  const before = await messages.runPromise(call(accountsList, {}));
+  const id = `bridges:whatsapp:${work.login}`;
+  assert.ok(before.accounts.some((account) => account.id === id));
+  assert.deepEqual(
+    await browser.runPromise(
+      call(stepsRename, { account: work.account, service, title: "Work phone" })
+    ),
+    { renamed: true }
+  );
+  assert.deepEqual(
+    await rows(),
+    connected.map((row) =>
+      row.account === work.account ? { ...row, title: "Work phone" } : row
+    )
+  );
+  await Promise.all(
+    numbers.map(async ({ account, login }) => {
+      const saved = await browser.runPromise(stepAccount(service, account));
+      const kept = await bridge.runPromise(recordAtStart({ account, service }));
+      assert.equal(Option.getOrUndefined(saved)?.identity.id, login);
+      assert.equal(Option.getOrUndefined(kept)?.login, login);
+    })
+  );
+  assert.deepEqual(await messages.runPromise(call(accountsList, {})), before);
+  const chat = `bridges:${GROUP}`;
+  const { shown } = await messages.runPromise(call(chatsGet, { chat }));
+  const send = hub.approvedSend({
+    ...shown,
+    chat,
+    from: id,
+    text: "after rename",
+  });
+  await messages.runPromise(send);
+  assert.deepEqual(
+    w.hs.all().map((event) => event.room_id),
+    [GROUP]
+  );
+});
+
 test("an unscanned QR is a page step, not a saved account; a logout changes just its own row", async () => {
   const { add, bridge, browser, qr, rows, serviceRow, w } = await connections();
   await add(personal);
@@ -81,12 +131,14 @@ test("an unscanned QR is a page step, not a saved account; a logout changes just
     {
       account: personal.account,
       name: personal.phone,
+      title: personal.account,
       reason: undefined,
       status: "connected",
     },
     {
       account: work.account,
       name: work.phone,
+      title: work.account,
       status: "needs_sign_in",
       reason: "WhatsApp signed this account out. Sign in again.",
     },
@@ -107,6 +159,7 @@ test("an unscanned QR is a page step, not a saved account; a logout changes just
     {
       account: club.account,
       name: club.phone,
+      title: club.account,
       status: "needs_sign_in",
       reason: "WhatsApp signed this account out. Sign in again.",
     },
@@ -160,12 +213,21 @@ test("a duplicate scan keeps the original name and Connect shows the Linked devi
 test("an approved send uses work's room and cannot follow it to another number", async () => {
   const { addThree, hub, messages, w } = await connections();
   await addThree();
+  w.hs.setPortal(ROOM, "whatsapp", personal.login);
+  const other = await messages.runPromise(
+    call(chatsGet, { chat: `bridges:${ROOM}` })
+  );
+  assert.equal(other.chat.account, `bridges:whatsapp:${personal.login}`);
   const chat = `bridges:${GROUP}`;
   const { shown } = await messages.runPromise(call(chatsGet, { chat }));
   assert.equal(shown.from, `${work.phone} (bridges:whatsapp:${work.login})`);
   const input = { ...shown, chat, text: "sample" };
   const sent = await messages.runPromise(hub.approvedSend(input));
   assert.equal(sent.chat, chat);
+  assert.deepEqual(
+    w.hs.all().map((event) => event.room_id),
+    [GROUP]
+  );
   const changed = hub.approvedSend({ ...input, text: "another sample" });
   w.hs.setPortal(GROUP, "whatsapp", personal.login);
   const failure = await messages.runPromise(Effect.flip(changed));
@@ -173,9 +235,11 @@ test("an approved send uses work's room and cannot follow it to another number",
   assert.equal(failure.field, "from");
   assert.equal(failure.shown, `bridges:whatsapp:${work.login}`);
   assert.equal(failure.actual, `bridges:whatsapp:${personal.login}`);
-  const sends = w.hs.recorded.filter(({ path }) => path.includes("/send/"));
-  assert.equal(sends.length, 1);
-  const [only] = sends;
+  const writes = w.hs.recorded.filter(
+    ({ method, path }) => method !== "GET" && path.includes("/rooms/")
+  );
+  assert.equal(writes.length, 1);
+  const [only] = writes;
   assert.ok(only);
   assert.ok(
     only.path.startsWith(

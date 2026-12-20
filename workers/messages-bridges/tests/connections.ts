@@ -109,11 +109,12 @@ export const connections = async (split = true) => {
     const row = await serviceRow();
     return row.accounts
       .toSorted(byAccount)
-      .map(({ account, name, reason, status }) => ({
+      .map(({ account, name, reason, status, title }) => ({
         account,
         name,
         reason,
         status,
+        title,
       }));
   };
   // A service holds one sign-in at a time.
