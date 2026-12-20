@@ -8,8 +8,8 @@ import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
 import { useEffect, useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
-import { ServiceLogo } from "service-logos/react";
 
+import { ConnectionLogo } from "./connection-logo.tsx";
 import { QUIET } from "./look.ts";
 import { QrCode } from "./qr.tsx";
 import { SECRET_INPUT_CLASS } from "./secret-field.ts";
@@ -335,7 +335,7 @@ export const StepServiceRow = ({
         className="pt-4 pb-3"
         logo={
           <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
-            <ServiceLogo
+            <ConnectionLogo
               decorative
               name={row.name}
               service={row.id}

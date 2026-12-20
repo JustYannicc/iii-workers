@@ -78,6 +78,8 @@ import {
   servesSite,
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
+import { fetchRegisteredIcon } from "./site-icon-store.ts";
+import { vendorPage } from "./site-icons.ts";
 import { atSite, isSite, sampleRegion, whyNotSite } from "./sites.ts";
 import { registerSteps, whyStepsHold } from "./steps-register.ts";
 import {
@@ -517,8 +519,14 @@ const whyNotSecretAnswers = ({ api }: Service): Said | undefined =>
     ? undefined
     : say("services.secret-answers");
 
+const whyNotVendor = (service: Service) =>
+  service.vendor_site !== undefined && !vendorPage(service)
+    ? say("services.unsafe-address")
+    : undefined;
+
 /** Why one of a description's parts cannot be taken: headers, signing, devices, inputs, keys, errors. */
 const whyNotParts = (service: Service): Said | undefined =>
+  whyNotVendor(service) ??
   whyNotSecretAnswers(service) ??
   whyNotHeaders(service) ??
   whyNotHeaderLists(service) ??
@@ -747,7 +755,9 @@ export const registerServiceLive = implement(registerService, (service) =>
         return yield* serviceRejected(why);
       }
     }
-    return yield* stored(service);
+    const registered = yield* stored(service);
+    yield* fetchRegisteredIcon(service);
+    return registered;
   })
 );
 

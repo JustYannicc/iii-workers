@@ -25,9 +25,11 @@
     "aws4fetch": "1.0.20",
     "effect": "4.2.1",
     "evlog": "2.39.0",
+    "htmlparser2": "10.1.0",
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "iii-effect-ui": "workspace:*",
+    "iii-sdk": "0.28.0",
     "oauth4webapi": "3.8.9",
     "onepassword": "workspace:*"
   },

@@ -40,6 +40,11 @@ A person opens the `url`; `connect::accounts::list` then shows the account as `c
 | `check_every_hours` | `24` | How often each account is checked against its service |
 | `renew_ahead_seconds` | `120` | How long before a token runs out it is renewed |
 | `renew_again_seconds` | `10` | After a service could not be reached to renew, how long calls for that account fail at once before it is asked again |
+| `site_icon_every_days` | `7` | Days between scheduled site icon checks |
+| `site_icon_requests` | `5` | Requests per service per check, including redirects (1 to 5) |
+| `site_icon_html_bytes` | `524288` | Largest HTML page to read, in bytes |
+| `site_icon_manifest_bytes` | `65536` | Largest web app manifest to read, in bytes |
+| `site_icon_image_bytes` | `1048576` | Largest image to download, in bytes |
 | `sign_in_minutes` | `10` | How long a person has to finish a sign-in |
 
 Compose uses `default-connect` in its `default` namespace, or `<namespace>-connect` in another namespace, unless `config_name` is set. Outside Compose, the id defaults to `connect`. Change the active id in iii while the worker runs, for example `pnpm call configuration::set '{"id":"default-connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
@@ -79,6 +84,14 @@ An agent hands over a link from what it can read: the `sign_in_url` of a service
 Beside **Reconnect**, each account's menu makes it the default, renames it, sets its labels (shown beside its name) or removes it, after the page asks to be sure. **Bring in an account**, under a suite whose OAuth app the instance was given, brings in an account another product signed in (see Bringing in accounts signed in elsewhere). These are connect functions only the Accounts page may call: no other worker, agent or `iii call` reaches them. When something the page asked does not go through, it says a sentence of its own: by the id of the phrase connect's failure carries, for the phrases the page's calls can fail with, naming only the suite on its own row; by the failure's kind, for the few without a phrase; else a generic one. It never shows or keeps anything that travelled with a failure (its reason, its fields, its phrase's arguments), which can echo what the call carried. A pasted key is taken from what the page holds when it is sent, as a client secret is, so a key that did not connect is pasted again to try once more, and the page says so. While iii's console has lost its own connection to the engine, the page sends nothing it was given (a client secret, a key, an input, an import's reference) and says so at once: the console's client holds a call made then and sends it once it is back, long after the page gave up on it. What was pasted stays in place, so pressing again once the console is back is enough.
 
 Two rules keep names honest, per suite. Signing in again under an existing name must be the same person at the service, so `work` cannot quietly become someone else. And one person cannot be connected under two names: a browser still signed in to the first account would otherwise connect it again as the second. Both are refused with a sentence that says to sign out at the service first.
+
+### Site icons
+
+The Connections page uses the declared `logo` first, then the mark in `service-logos`. For a service with neither, Connect looks for a site icon in the background on registration and weekly by default (Sunday at 03:17 UTC, through `cron`). A service can give `vendor_site`, a fixed public HTTPS page. Otherwise Connect takes the origin of `connecting.key_from.url`, then `connecting.app_from.url`, then `api.base_url` without a leading `api.` label. It never fills in an account's site or sends a credential.
+
+Only `web::fetch` contacts the site. It checks each address, including redirects. Set web's `allow_loopback` to `false` so it also refuses names that resolve to loopback. Connect accepts only public HTTPS links and tries web app manifest icons, Apple touch icons, icon links and finally a PNG inside `/favicon.ico`. It skips truncated downloads and accepts only PNG, JPEG or WebP images.
+
+Run `image-resize` for icons to appear. It re-encodes each image as a PNG within 64 × 64 pixels and 32 KiB. Connect saves only that PNG and the page it belongs to, keyed by service id in the `connect.site-icons` state scope. A failed refresh leaves the last good icon for that page in place. Without one the page shows initials. Only Connect and its page can call `connect::site-icons::list`. Agents cannot read the icons through it.
 
 ## Functions
 
