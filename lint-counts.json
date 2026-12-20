@@ -256,7 +256,7 @@
     "workers/reader/tests/harness.ts": 1,
     "workers/rules/src/check.ts": 5,
     "workers/rules/src/decide.ts": 1,
-    "workers/rules/src/evaluate.ts": 2,
+    "workers/rules/src/evaluate.ts": 1,
     "workers/rules/tests/rules.test.ts": 4,
     "workers/spotify/live/fake-spotify.ts": 4,
     "workers/spotify/src/library.ts": 4,

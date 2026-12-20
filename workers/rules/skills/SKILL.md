@@ -33,3 +33,4 @@ A call the guard refuses fails with code `denied`, `held` or `rules_unavailable`
 - `rules::never-run` — the rule "Nobody may run the functions on this list, whoever asks."
 - `rules::held-account-writes` — the rule "Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead."
 - `rules::reads-go-ahead` — the rule "Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it."
+- `rules::plays-from-own-storage` — the rule "A file from one of these storage buckets may be played on these media players without a person, whoever asks; any other bucket or player is refused."

@@ -119,6 +119,28 @@ interface GuardPolicy {
   readonly rulesEntry: string;
 }
 
+/**
+ * What the guard decided for the call a handler is running: the answer and, when one rule's answer
+ * decided, that rule. A handler only runs on `continue`, so `decision` is always `continue` there.
+ * `rule` is absent when no rule decided: a default for the kind of caller, the rules switched off,
+ * a call approval-gate decided that a rule would hold, or the rules away and the function listed in
+ * `runWhenRulesAway`.
+ */
+export interface GuardDecision {
+  readonly decision: typeof Answer.Type;
+  readonly rule?: string;
+}
+
+/**
+ * The guard's verdict on the current call, for its handler: `serve` provides it around every
+ * handler, `undefined` when nothing was asked (no `guard()` provided, or the function unguarded).
+ * A handler that should run only where one rule lets it through reads it with `yield* GuardVerdict`.
+ */
+export const GuardVerdict = Context.Reference<GuardDecision | undefined>(
+  "iii-effect/GuardVerdict",
+  { defaultValue: constUndefined }
+);
+
 /** Whether, and how, the functions `serve` offers ask the rules. Absent: they do not. */
 export const Guarding = Context.Reference<GuardPolicy | undefined>(
   "iii-effect/Guarding",
@@ -240,7 +262,18 @@ const unanswered = (
     ? `${spec.id} refused: the rules are not answering (${asked.code}), and every guarded function is refused until they are back, except those listed in runWhenRulesAway.`
     : `${spec.id} refused: the rules answered something the guard cannot read (${asked.code}).`;
 
-const ask = (spec: AnySpec, policy: GuardPolicy, input: unknown) =>
+/** The verdict of a call that runs because the rules are away and it is listed: no rule decided. */
+const continuedAway: GuardDecision = { decision: "continue" };
+
+const ask = (
+  spec: AnySpec,
+  policy: GuardPolicy,
+  input: unknown
+): Effect.Effect<
+  GuardDecision,
+  Denied | Held | RulesUnavailable,
+  IIIWorker | EvlogLogger
+> =>
   Effect.gen(function* askTheRules() {
     const started = performance.now();
     const log = yield* EvlogLogger;
@@ -285,7 +318,9 @@ const ask = (spec: AnySpec, policy: GuardPolicy, input: unknown) =>
             : why,
         },
       });
-      return runs ? undefined : yield* new RulesUnavailable({ message: why });
+      return runs
+        ? continuedAway
+        : yield* new RulesUnavailable({ message: why });
     }
 
     const { decision } = asked;
@@ -298,14 +333,20 @@ const ask = (spec: AnySpec, policy: GuardPolicy, input: unknown) =>
         ...(decision.rule === undefined ? {} : { rule: decision.rule }),
       },
     });
-    return decision.decision === "continue"
-      ? undefined
-      : yield* refusal(spec, decision);
+    if (decision.decision !== "continue") {
+      return yield* refusal(spec, decision);
+    }
+    const verdict: GuardDecision =
+      decision.rule === undefined
+        ? { decision: decision.decision }
+        : { decision: decision.decision, rule: decision.rule };
+    return verdict;
   });
 
 /**
  * What runs between a call's decoding and its handler: nothing without a policy, a note on the
- * event for a function declared unguarded, the question to the rules otherwise.
+ * event for a function declared unguarded, the question to the rules otherwise. It answers the
+ * verdict the handler sees as `GuardVerdict`: `undefined` when nothing was asked.
  */
 export const admission = (
   spec: AnySpec,
@@ -313,12 +354,12 @@ export const admission = (
 ): ((
   input: unknown
 ) => Effect.Effect<
-  void,
+  GuardDecision | undefined,
   Denied | Held | RulesUnavailable,
   IIIWorker | EvlogLogger
 >) => {
   if (policy === undefined) {
-    return () => Effect.void;
+    return () => Effect.succeed(undefined);
   }
   const unguarded = spec.guarding?.unguarded;
   if (unguarded !== undefined) {
@@ -326,7 +367,7 @@ export const admission = (
       Effect.gen(function* noteUnguarded() {
         const log = yield* EvlogLogger;
         log.set({ guard: { unguarded } });
-      });
+      }).pipe(Effect.andThen(Effect.succeed(undefined)));
   }
   return (input) => ask(spec, policy, input);
 };

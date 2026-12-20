@@ -29,6 +29,7 @@ export const readsGoAhead = defineRule({
     "Which functions this rule lets through when they only read; normally every one (*). Take a function out here to have even its reads asked.",
   id: "reads-go-ahead",
   params: {},
+  title: "Reads go ahead",
   sentence:
     "Anything that only reads goes ahead, whoever asks, unless another rule refuses or holds it. Only reads means the function marks itself read-only.",
 });

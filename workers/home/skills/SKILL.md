@@ -19,6 +19,7 @@ Acting is one function, `home::actions::call`, that runs an everyday action (lig
 - `home::actions::call` fails with `Sensitive`: call `home::actions::ask` with the same input, show the person its `words`, and call `home::actions::call-sensitive` with the `quote` and those `words` unchanged; it runs only once the person allows that call in approval-gate. `NeedsPersonApproval` means no person allowed exactly that call (or the allow was used); `QuoteRefused` means the quote is used, expired or the words changed: ask again.
 - A person asks when something happened or how a value moved: `home::history` with the entities and a window.
 - Music or a spoken clip on a speaker: `home::media::players` for where, `home::media::search` for what, `home::media::play` (`announce: true` for a clip over the music); pause, volume and grouping with `home::media::control`.
+- A file in the person's own storage (a briefing) on speakers, by a schedule or by you: `home::media::play-from-storage` with `bucket`, `key` and `players`, never an address. It runs only where the rule `plays-from-own-storage` lists those players and that bucket; `NotAllowed` means it does not, and only the person can change that rule's settings.
 - The vacuum: `home::vacuums::list` (its areas, map), `home::vacuums::clean` with `areas` for rooms, `home::vacuums::command` to dock. Its map is a picture from `home::image`; call `home::image::link` with the returned key to open it.
 - A person asks to see a camera picture: call `home::image`, then `home::image::link` with its key. The link opens one picture for `pictures.minutes` minutes; anyone holding it can open it until then.
 - A washer, dryer or oven: `home::appliances::list` gives programme, phase, minutes left and when it ends.
@@ -55,6 +56,7 @@ Acting is one function, `home::actions::call`, that runs an everyday action (lig
 - `home::automations::enable` — turn an automation on or off
 - `home::media::players` — every media player, what it plays, volume and group
 - `home::media::play` — play a name, URI or address on players, or announce a clip
+- `home::media::play-from-storage` — play a stored file (bucket and key) on players the rule `plays-from-own-storage` lists
 - `home::media::control` — play, pause, skip, volume, seek, shuffle, repeat, group
 - `home::media::search` — find music or media the players can play
 - `home::media::browse` — browse a player's library a level at a time

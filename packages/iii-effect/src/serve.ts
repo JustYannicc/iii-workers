@@ -28,7 +28,8 @@ import type { FailureDetailStore } from "./failure-details.ts";
 import { failureWireModeAtStart } from "./failure-wire-mode.ts";
 import { CallFailed } from "./failures.ts";
 import { functionFacts } from "./function-facts.ts";
-import { admission, Guarding } from "./guard.ts";
+import { admission, Guarding, GuardVerdict } from "./guard.ts";
+import type { GuardDecision } from "./guard.ts";
 import { checkOwnership } from "./ownership.ts";
 import {
   checkRefusingHandler,
@@ -107,10 +108,13 @@ const withProcessFacts = (metadata: Metadata): Metadata => {
   return { ...metadata, ...facts, ...guard };
 };
 
-/** Runs after the input decoded and before the handler: may refuse the call by failing. */
+/**
+ * Runs after the input decoded and before the handler: may refuse the call by failing, and
+ * answers the verdict the handler sees as `GuardVerdict` (`undefined` when nothing was asked).
+ */
 export type Guard = (
   input: unknown
-) => Effect.Effect<void, unknown, EvlogLogger>;
+) => Effect.Effect<GuardDecision | undefined, unknown, EvlogLogger>;
 
 /** What `serve` needs of an implementation, whatever its types. */
 export interface Servable<R> {
@@ -144,8 +148,13 @@ export const implement = <I, O, E, R>(
     handler,
     run: (payload, guard) =>
       decodeInput(spec, payload).pipe(
-        Effect.tap(guard),
-        Effect.flatMap(handler),
+        // Provided on every call, `undefined` included, so a handler never sees a verdict that
+        // was not this call's.
+        Effect.flatMap((input) =>
+          Effect.flatMap(guard(input), (verdict) =>
+            Effect.provideService(handler(input), GuardVerdict, verdict)
+          )
+        ),
         Effect.flatMap((output) => encodeOutput(spec, output))
       ),
     spec,
@@ -330,11 +339,11 @@ export function serve(
       const guardOf = (servable: Servable<unknown>): Guard => {
         if (servable.spec.id === `${worker.name}::failure-detail`) {
           // Its handler checks the engine-stamped invocation and one-shot reference itself.
-          return () => Effect.void;
+          return () => Effect.succeed(undefined);
         }
         const callers = appOnlyGuard(servable.spec, self);
         if (policy === undefined) {
-          return callers;
+          return () => callers().pipe(Effect.as(undefined));
         }
         const admit = admission(servable.spec, policy);
         return (input) =>

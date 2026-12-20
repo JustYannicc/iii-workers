@@ -60,6 +60,7 @@ Any worker may call `configuration::set`, so the settings that say what needs a 
 | `appliances.*` | common keys for time left, end, programme, phase and status | How `home::appliances::list` reads an appliance's sensors |
 | `historyHours` | `24` | How far back `home::history` reads when not told |
 | `pictures` | `{ "maxBytes": 10485760, "minutes": 10 }` | The maximum accepted picture size in bytes, and link lifetime and sweep age in minutes (1–60) |
+| `media.storedLinkMinutes` | `180` | How long the signed link `home::media::play-from-storage` hands the players works, in minutes (5–1440). A player may fetch parts of the file for as long as it plays, so keep it longer than the longest file |
 | `readLimit` | `20000` | Most states, devices, areas or actions read from one backend to answer a list; past it the backend is listed under `problems` |
 | `timeoutSeconds` | `10` | How long the layer waits for a backend |
 
@@ -200,6 +201,26 @@ What needs a person runs in two steps:
 
 Put `home::actions::call-sensitive` in approval-gate's `always_ask`, so the gate holds it for a person in every mode. Stock approval-gate keeps no receipts, so on an engine running it every such call is refused (`gate_without_receipts`) and nothing that needs a person runs.
 
+### Playing a stored file without a person
+
+`home::media::play-from-storage` plays a file from the person's own iii `storage` (a `bucket` and a `key`, never an address) on media players, so a scheduled briefing or an agent can play it without a person each time. It runs only where the person said so: the guard's decision must be `continue` by the rule [`plays-from-own-storage`](https://github.com/JustYannicc/iii-workers/tree/main/workers/rules) in the `rules` worker's settings, which lists the players and the buckets. Anything else fails with `NotAllowed`, naming that rule and the setting a person changes: no guard, the rules away or off, the rule off or its lists empty, and a continue by any other rule or by a default (a schedule's calls otherwise go ahead by default; here they do not). A call the rule does not match is refused by the rule itself, with a `deny`, so a call made through the agent harness, whose holds the rules lift, cannot pass it either.
+
+```json
+{
+  "id": "rules",
+  "value": {
+    "rules": {
+      "plays-from-own-storage": {
+        "players": ["home-assistant:media_player.kitchen"],
+        "buckets": ["briefings"]
+      }
+    }
+  }
+}
+```
+
+The rule stands in for one judgement only, that an address on a player needs a person. Everything else is judged as `home::media::play` judges it, with the action `media_player.play_media`: the players must be media players, every one of them is judged by the sensitive setting and the floor, the type and the queue mode must be everyday values, and an announcement still needs a person. All of it is judged before anything runs; only then does home ask `storage::presignUrl` itself for a GET link good for `media.storedLinkMinutes` and play it on exactly those players, after setting `volume` when given. The link is never returned, and its wide event holds kinds and counts, never the key or the link. Whoever holds the link can fetch the file until it expires: the players and the home's backend hold it.
+
 ## Functions
 
 | Function | Does |
@@ -217,6 +238,7 @@ Put `home::actions::call-sensitive` in approval-gate's `always_ask`, so the gate
 | `home::scenes::list`, `home::scenes::activate` | Scenes and what each sets |
 | `home::automations::list`, `home::automations::run`, `home::automations::enable` | Automations and scripts kept in a backend; they run with their conditions unless told to skip them |
 | `home::media::players`, `home::media::play`, `home::media::control` | What plays where; play a name, URI or address, or announce a clip; transport, volume, groups |
+| `home::media::play-from-storage` | Play a file from the person's own storage (bucket and key) on players, only where the rule `plays-from-own-storage` lists those players and that bucket; else `NotAllowed` |
 | `home::media::search`, `home::media::browse` | Find what to play |
 | `home::vacuums::list`, `home::vacuums::clean`, `home::vacuums::command` | Vacuums and mowers: rooms, map, start, dock |
 | `home::appliances::list` | Programme, phase, minutes left and end time of washers, dryers, ovens |
@@ -301,6 +323,7 @@ Every cell names a function. Those in the last two columns refuse with `NotPossi
 | See an appliance's programme and time left | `home::appliances::list` |  | `home::appliances::start`: a programme the appliance was not armed for remotely |
 | Run, switch on or off scenes, automations, scripts | `home::scenes::list`, `home::scenes::activate`, `home::automations::list`, `home::automations::run`, `home::automations::enable` | `home::automations::edit`: create or edit them in the backend's own interface or MCP server |  |
 | What plays where; play, pause, volume, group | `home::media::players`, `home::media::play`, `home::media::control` |  |  |
+| Play a stored file (a briefing) on named players by itself, on a schedule or for an agent | `home::media::play-from-storage`, where the person listed the players and the bucket in the rule `plays-from-own-storage` |  |  |
 | Find music to play | `home::media::search`, `home::media::browse` |  |  |
 | Announce a clip over the music | `home::media::play` with `announce` (the backend accepted it) | `home::media::confirm`: confirmed playback needs a worker on the home network that hears the speaker |  |
 | Start, send home and map a vacuum, and its own room or zone commands | `home::vacuums::list`, `home::vacuums::clean`, `home::vacuums::command`, `home::image`, `home::image::link`; a robot's own commands through `home::actions::ask` and `home::actions::call-sensitive` |  |  |
@@ -333,6 +356,8 @@ A floor plan or a 3D model owns its geometry and takes everything live from here
 **Reads are open to agents, and they say who is where.** `home::states::list`, `home::states::get` and `home::history` answer every entity, `person.*` and `device_tracker.*` included: an agent can read who is home, where a tracked phone is, and when each came and went. They stay allowed, so an agent can tell whether anyone is home; leave this worker out of an agent's reach where that is too much.
 
 `home::image` and `home::image::link` are allowed: `home::image` puts a camera's current picture into storage, and `home::image::link` hands whoever calls it, an agent included, a link that anyone holding it can open for `pictures.minutes` minutes. What a camera sees goes where that link goes.
+
+`home::media::play-from-storage` is allowed too: it refuses on its own unless the rule `plays-from-own-storage` lists the players and the bucket, and it hands the agent no link.
 
 ## What it keeps
 

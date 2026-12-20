@@ -115,6 +115,7 @@ export const heldAccountWrites = defineRule({
       "Accounts whose reads go ahead even where reads-go-ahead is off or does not cover the function. While reads-go-ahead covers a function, every read of it goes ahead anyway, held account or not. Same naming as above; writing to these accounts is not opened by this."
     ),
   },
+  title: "Held accounts",
   sentence:
     "Sending, changing or deleting in a held account is stopped for a person, whoever asks, and so is a write that leaves the account out while any account is held. Reads of an open account go ahead.",
 });

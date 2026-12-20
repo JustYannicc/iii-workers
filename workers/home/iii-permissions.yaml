@@ -51,6 +51,8 @@ rules:
   - home::automations::enable
   - home::media::players
   - home::media::play
+  # Refuses by itself unless the rule plays-from-own-storage lists the players and the bucket.
+  - home::media::play-from-storage
   - home::media::control
   - home::media::search
   - home::media::browse

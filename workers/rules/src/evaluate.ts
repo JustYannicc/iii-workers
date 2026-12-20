@@ -15,7 +15,12 @@ import type {
   RuleCall,
   RuleContract,
 } from "./rule.ts";
-import { heldAccountWrites, neverRun, readsGoAhead } from "./rules/index.ts";
+import {
+  heldAccountWrites,
+  neverRun,
+  playsFromOwnStorage,
+  readsGoAhead,
+} from "./rules/index.ts";
 import type { RulesSettings } from "./settings.ts";
 
 export type Decision = typeof decide.output.Type;
@@ -58,6 +63,7 @@ export const RULES: readonly Bound[] = [
   bind(neverRun, (all) => all.rules["never-run"]),
   bind(heldAccountWrites, (all) => all.rules["held-account-writes"]),
   bind(readsGoAhead, (all) => all.rules["reads-go-ahead"]),
+  bind(playsFromOwnStorage, (all) => all.rules["plays-from-own-storage"]),
 ];
 
 /** The kind of caller, by the first line of `callerKinds` that matches its names. */
@@ -133,12 +139,13 @@ const combine = (
             ? {}
             : { sentence: winner.found.rule.sentence }),
         };
+  // The rule that would have refused is named in the reason, not as the rule that decided: a
+  // function that runs only on one rule's continue must not take this continue for that rule's.
   if (all.mode === "watch" && decided.decision !== "continue") {
     return {
       decision: "continue",
       evaluated,
-      reason: `watch only: would have answered ${decided.decision} (${decided.reason})`,
-      ...(decided.rule === undefined ? {} : { rule: decided.rule }),
+      reason: `watch only: would have answered ${decided.decision}${decided.rule === undefined ? "" : ` by the rule ${decided.rule}`} (${decided.reason})`,
     };
   }
   return decided;

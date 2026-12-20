@@ -13,9 +13,10 @@ export {
   decide,
   functionMatches,
   guard,
+  GuardVerdict,
   RulesNotReady,
 } from "./guard.ts";
-export type { GuardOptions } from "./guard.ts";
+export type { GuardDecision, GuardOptions } from "./guard.ts";
 export { implement, serve } from "./serve.ts";
 export type { Implementation } from "./serve.ts";
 export {

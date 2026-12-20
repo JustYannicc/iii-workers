@@ -325,6 +325,17 @@ What the guard does with the answer:
 
 A caller that is not on this package (`pnpm call`, an HTTP client through the `http` worker, the agent harness) sees the same code and message inside the failure envelope (see [Failures](#failures)). The invocation's wide event carries `guard.{decision, rule, reason, evaluated, ms}`, `guard.away` (the code) when the rules could not answer, `guard.unguarded` (the reason) for an unguarded function, and `failure: Denied`, `Held` or `RulesUnavailable`.
 
+**What the handler sees.** `serve` provides the verdict around every handler as `GuardVerdict`, a `Context.Reference`: `{ decision, rule }` with `rule` the rule whose answer decided, or `undefined` when nothing was asked (no `guard()`, or the function unguarded). A handler only runs on `continue`. `rule` is absent when no rule decided: a default for the kind of caller, the rules switched off, a call approval-gate decided that a rule would only hold, or the rules away and the function listed in `runWhenRulesAway`. A function that should run only where one rule lets it through checks it first, so that rule is the only way in:
+
+```ts
+const verdict = yield* GuardVerdict;
+if (verdict?.decision !== "continue" || verdict.rule !== "plays-from-own-storage") {
+  return yield* new NotAllowed({ … });
+}
+```
+
+It is set per call and never travels with one: a function the handler calls sees its own verdict.
+
 **What leaves for the rules.** The function id; the caller as the engine named it (`worker`, `function`, and `observer` when the call is an observer's delivery: a cron tick, a queue message, a web request); the facts; the input as the function's own schema encodes it; and the per-call metadata (the agent harness puts its session there, `{"__harness_session": "<id>"}`). Before they leave, the input and the metadata pass through `src/guard-view.ts`, and a value becomes `[REDACTED]`:
 
 - where the contract holds it as `Redacted` (encoding would otherwise give back the secret itself);

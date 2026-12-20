@@ -23,6 +23,7 @@ export {
 export {
   BackendFailed,
   Failure,
+  NotAllowed,
   NotFound,
   NotPossible,
   Refused,
@@ -52,8 +53,10 @@ export {
   browse,
   control,
   play,
+  playFromStorage,
   Player,
   players,
+  PLAYS_FROM_OWN_STORAGE,
   search,
 } from "./contracts/media.ts";
 export {

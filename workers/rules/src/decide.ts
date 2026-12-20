@@ -44,9 +44,10 @@ export const decideLive = implement(decide, (question) =>
     });
     const evaluated = yield* evaluate(ruleCall, all);
     // A call approval-gate has decided: a deny still refuses it, what would be held goes ahead,
-    // because the gate asked a person before the call was made.
+    // because the gate asked a person before the call was made. A continue stays as it is, with
+    // the rule that gave it: a function that runs only on one rule's continue reads that rule.
     const decided: Decision =
-      decidedByGate(question.caller, all) && evaluated.decision !== "deny"
+      decidedByGate(question.caller, all) && evaluated.decision === "hold"
         ? {
             decision: "continue",
             evaluated: evaluated.evaluated,
