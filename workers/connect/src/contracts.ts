@@ -883,6 +883,12 @@ export const Service = Schema.Struct({
             "The field a person recognises the account by, such as email.",
         })
       ),
+      opaque_id: Schema.optionalKey(
+        Schema.Literal(true).annotate({
+          description:
+            "For random account ids that look like keys. Only the id skips that heuristic. Its format and both fields' credential checks still apply.",
+        })
+      ),
       path: Schema.optionalKey(
         Schema.String.annotate({
           description:
