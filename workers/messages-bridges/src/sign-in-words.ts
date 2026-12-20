@@ -47,6 +47,16 @@ export const ENDS = {
     "That phone number is too short. Enter the full number with its country code.",
   internationalNumber: () =>
     "Enter your phone number in international format, including the country code.",
+  deviceLimit: (label: string) =>
+    `${label} has five linked devices already. Remove one in Linked devices and try again.`,
+  invalidQr: (label: string) =>
+    `That ${label} QR code is invalid or already used. Start again for a new one.`,
+  linkUpdate: (label: string) =>
+    `This device needs an update before ${label} can link it. Try again later.`,
+  linkLimited: (label: string) =>
+    `${label} is limiting linking attempts. Wait a few minutes and try again.`,
+  linkRejected: (label: string) =>
+    `${label} refused to link this device. Check Linked devices on your phone.`,
   chatLocked: () => "X Chat is locked. Check X Chat in X first.",
   unexpectedPin: () =>
     "X asked for an unexpected sign-in step. Start again in the browser.",

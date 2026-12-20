@@ -624,6 +624,7 @@ export const homeserver = (
     arriveAt,
     down,
     find,
+    stateOf,
     refusing,
     handle,
     held,

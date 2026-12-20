@@ -75,7 +75,11 @@ const olderConnect = implement(
 
 const CONNECTS = { none: undefined, older: olderConnect, today: todaysConnect };
 
-const run = async (which: keyof typeof CONNECTS, minutes: number) => {
+const run = async (
+  which: keyof typeof CONNECTS,
+  minutes: number,
+  environment = machine
+) => {
   const lines: string[] = [];
   const attempts: string[] = [];
   const capture = Logger.layer([
@@ -87,7 +91,7 @@ const run = async (which: keyof typeof CONNECTS, minutes: number) => {
   const served =
     connect === undefined ? serve(forgetLive) : serve(connect, forgetLive);
   const layer = served.pipe(
-    Layer.provideMerge(Layer.succeed(Machine, machine)),
+    Layer.provideMerge(Layer.succeed(Machine, environment)),
     Layer.provideMerge(settings.of(TEST_SETTINGS)),
     Layer.provideMerge(
       testLayer({
@@ -175,5 +179,27 @@ test("connect not there yet: asked again every 5 seconds, said once", async () =
     [
       "Warn: messages-bridges registration with connect of messages-bridges-whatsapp failed: connect is not answering yet (function_not_found)",
     ]
+  );
+});
+
+test("Signal registers with Connect for several accounts on this machine", async () => {
+  const { attempts } = await run("today", 1, {
+    ...machine,
+    bridges: [
+      {
+        network: "signal",
+        secret: "secret://SIGNAL",
+        url: "http://127.0.0.1:1",
+      },
+    ],
+  });
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(
+    Schema.decodeUnknownSync(StepsDescription)(JSON.parse(attempts[0] ?? "{}")),
+    {
+      auth: { accounts: "several", kept: "on_machine", type: "worker_steps" },
+      id: "messages-bridges-signal",
+      name: "Signal",
+    }
   );
 });

@@ -44,6 +44,7 @@ const resolve = defineFunction({
 const VALUES = new Map([
   ["secret://MATRIX_TOKEN", MATRIX_TOKEN],
   ["secret://WA_PROVISIONING", BRIDGE_SECRET],
+  ["secret://SIGNAL", BRIDGE_SECRET],
 ]);
 export const secrets = implement(resolve, ({ ref }) =>
   Effect.succeed({ name: ref, value: VALUES.get(ref) ?? "" })
@@ -94,8 +95,8 @@ const keepWaiting = (
 
 export const world = async (
   given: {
-    /** A second network's bridge: `refused` takes no connection, `stalled` takes it and never answers. */
-    readonly secondBridge?: boolean | "stalled";
+    /** A second bridge: true refuses connections, stalled never answers, or serve a handler. */
+    readonly secondBridge?: boolean | "stalled" | Parameters<typeof serving>[0];
     readonly raiseAttempts?: number;
     readonly hub?: "takes" | "refuses";
     /** How the homeserver's held syncs run out; its own timer when not given. */
@@ -120,15 +121,15 @@ export const world = async (
     secret: "secret://WA_PROVISIONING",
     url: await listen(serving(wa.handle)),
   };
-  // A second network's bridge, for a worker with more than one: nothing answers there, or it
-  // takes each request and never answers it.
+  const handler =
+    given.secondBridge === "stalled" ? keepWaiting : given.secondBridge;
   const second = {
     network: "signal",
     secret: "secret://SIGNAL",
     url:
-      given.secondBridge === "stalled"
-        ? await listen(serving(keepWaiting))
-        : "http://127.0.0.1:9",
+      handler === undefined || handler === false || handler === true
+        ? "http://127.0.0.1:9"
+        : await listen(serving(handler)),
   };
   const complete: MachineEnvironment = {
     bridges:
