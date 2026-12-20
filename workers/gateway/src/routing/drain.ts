@@ -68,11 +68,13 @@ export const liveHolds = (
     return yield* holdsOn(state, generation, account);
   }).pipe(
     Effect.withTracerEnabled(false),
-    // A serialization conflict stays retryable in the caller's transaction.
+    // A deadlock (from a caller outside the lock order) or serialization
+    // conflict aborts the caller's transaction, which it may retry.
     Effect.mapError((failure) =>
       failure instanceof RoutingError ||
       (SqlError.isSqlError(failure) &&
-        failure.reason._tag === "SerializationError")
+        (failure.reason._tag === "SerializationError" ||
+          failure.reason._tag === "DeadlockError"))
         ? failure
         : refusal("unavailable")
     )

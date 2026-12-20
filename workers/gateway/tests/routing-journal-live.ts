@@ -338,6 +338,23 @@ const main = Effect.scoped(
         assert.equal(reason(counted), "unavailable", level);
         assert.deepEqual((yield* router(routing.snapshot)).streams, []);
       }
+      // A search path that finds another schema's empty journal first.
+      const admin = yield* router(SqlClient.SqlClient);
+      yield* router(admin`CREATE SCHEMA IF NOT EXISTS shadow`);
+      yield* router(
+        admin`CREATE TABLE IF NOT EXISTS shadow.pool_account_audit (LIKE public.pool_account_audit INCLUDING ALL)`
+      );
+      const shadowed = on(
+        yield* Layer.build(
+          pool("router-shadow", { search_path: "shadow,public" })
+        )
+      );
+      const drained = yield* start(router, [route("one")]);
+      yield* vault(journal(drained.token, "one", null));
+      const hidden = yield* Effect.flip(
+        shadowed(drained.routing.admit(request, open))
+      );
+      assert.equal(reason(hidden), "unavailable");
       const plain = yield* start(router, [route("one")], false);
       const unmarked = yield* Effect.flip(
         vault(
@@ -349,7 +366,7 @@ const main = Effect.scoped(
       );
       assert.equal(reason(unmarked), "unavailable");
       console.log(
-        "PASS REPEATABLE READ, SERIALIZABLE and a pool without exclusions are refused"
+        "PASS REPEATABLE READ, SERIALIZABLE, a shadowing search path and a pool without exclusions are refused"
       );
     }
   })
