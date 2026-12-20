@@ -133,9 +133,33 @@ test("the personal page's own source names no team panel", () => {
   const start = page.indexOf("const PersonalPage");
   const end = page.indexOf("export const GatewayPage");
   assert.ok(start !== -1 && end > start, "the page's layout changed");
-  const personal = new Set(page.slice(start, end));
+  const personal = page.slice(start, end);
   for (const name of ["HealthPanel", "teamPanelsFor", "team/"]) {
-    assert.ok(!personal.has(name), `the personal page names ${name}`);
+    // A string, not a set: `split` counts occurrences of the whole name.
+    assert.equal(
+      personal.split(name).length,
+      1,
+      `the personal page names ${name}`
+    );
   }
   assert.match(page.slice(end), /teamPanelsFor\(page\)/u);
+});
+
+test("the Health panel's component draws only its model: two labels and no capacity slot", () => {
+  // Rendered text comes from `healthModel`, which carries no capacity figure; the component may
+  // add only these labels, so no slot can tell a viewer that a number exists.
+  const panel = readFileSync(
+    new URL("../ui/src/team/health-panel.tsx", import.meta.url),
+    "utf-8"
+  );
+  const labels = [...panel.matchAll(/<dt>(?<label>[^<]*)<\/dt>/gu)].map(
+    (match) => match.groups?.label
+  );
+  assert.deepEqual(labels, ["Accounts", "Next reset"]);
+  assert.equal(panel.split("panel.value").length - 1, 1);
+  assert.match(panel, /healthModel\(panel\.value\)/u);
+  assert.doesNotMatch(
+    panel,
+    /deficit|exhaust|exactAt|remaining|percent|\bunit\b|<progress|<meter/iu
+  );
 });
