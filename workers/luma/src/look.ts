@@ -35,13 +35,22 @@ const FEEDS_AT_ONCE = 4;
 const attempt = (look: Look, key: string) =>
   Effect.sync(() => look.looked.add(key));
 
-/** A watched calendar or Discover page, through its public feed: events added, moved, cancelled. */
+/**
+ * A watched calendar or Discover page, through its public feed: events added, moved, and gone.
+ * Gone from a calendar is cancelled; gone from a Discover page is only no longer listed there (moved,
+ * taken off the page, or pushed out by newer events), so it says event.left, never event.canceled.
+ */
 const lookAtCalendar = (look: Look, id: string) =>
   attempt(look, `calendar:${id}`).pipe(
     Effect.andThen(readPublicFeed(id)),
     Effect.map((events) => byId(within(events, {}, look.now).map(seenOfFeed))),
     Effect.flatMap((read) =>
-      compareSource(look, { account: null, id, kind: "calendar" }, read)
+      compareSource(
+        look,
+        { account: null, id, kind: "calendar" },
+        read,
+        id.startsWith("discplace-") ? { gone: "event.left" } : {}
+      )
     ),
     Effect.asVoid,
     Effect.catch(skip(look, `calendar:${id}`))

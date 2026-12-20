@@ -2,7 +2,8 @@
 // Changes as iii events. The worker looks at what it watches on a schedule (checkEveryMinutes),
 // compares it with what it saw last time, and raises luma::on-change for each difference:
 //
-// - watched calendars and Discover pages, through their public iCal feeds: events added, moved, cancelled;
+// - watched calendars and Discover pages, through their public iCal feeds: events added, moved,
+//   cancelled (a calendar), or no longer listed (event.left, a Discover page);
 // - watched events, through Luma's API with a connected key: registration opening, a place
 //   freeing, a new time or place, cancelled;
 // - the hosted calendars (hostAccounts): their events' changes, and each guest registering or

@@ -350,7 +350,8 @@ test("a Discover watch raises public calendar changes without an account", async
   );
   assert.deepEqual(
     raised.map((change) => change.kind),
-    ["event.added", "event.changed", "event.canceled"]
+    // Gone from a Discover page is only no longer listed there, never a cancellation.
+    ["event.added", "event.changed", "event.left"]
   );
   for (const change of raised) {
     assert.deepEqual(change.source, { id, kind: "calendar" });

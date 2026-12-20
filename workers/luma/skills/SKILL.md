@@ -47,7 +47,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 ## Observing events
 
-`luma::on-change` is raised once for each change a look finds. `kind` says what: `event.added`, `event.changed` (with `fields`: name, time, place, and `before`), `event.canceled`, `event.left` (gone from the person's own list: cancelled, or they cancelled or were declined), `registration.opened`, `registration.closed`, `spot.freed`, `guest.registered`, `guest.updated` (with `guest` and `guest_before`). `source.kind` says where: `calendar` (watched calendar or Discover page), `event` (watched event), `hosted`, or `mine`. Observe it to start an automation; filter on `input.kind` and `input.source.id`.
+`luma::on-change` is raised once for each change a look finds. `kind` says what: `event.added`, `event.changed` (with `fields`: name, time, place, and `before`), `event.canceled`, `event.left` (gone from the person's own list: cancelled, or they cancelled or were declined; or no longer listed on a watched Discover page, which never says why), `registration.opened`, `registration.closed`, `spot.freed`, `guest.registered`, `guest.updated` (with `guest` and `guest_before`). `source.kind` says where: `calendar` (watched calendar or Discover page), `event` (watched event), `hosted`, or `mine`. Observe it to start an automation; filter on `input.kind` and `input.source.id`.
 
 ```ts
 worker.registerFunction("myapp::on-luma-spot", async ({ input }) => {
