@@ -34,6 +34,7 @@ const status = defineFunction({
 });
 
 export interface VaultPolicy {
+  readonly consumer?: "pools" | "gateway";
   readonly expectedBackend: string;
   readonly accounts: readonly string[];
   readonly serviceAccounts?: readonly string[];
@@ -47,9 +48,11 @@ export const validPolicy = (options: VaultPolicy) => {
     serviceAccounts = [],
     inactiveAccounts = [],
     expectedBackend,
+    consumer = "gateway",
   } = options;
   const services = [...serviceAccounts, ...inactiveAccounts];
   return (
+    (consumer === "gateway" || consumer === "pools") &&
     Schema.is(Schema.String)(expectedBackend) &&
     slot.test(expectedBackend) &&
     accounts.length > 0 &&
@@ -60,17 +63,19 @@ export const validPolicy = (options: VaultPolicy) => {
   );
 };
 
-const matches = (name: string, backend: string) =>
+const matches = (name: string, policy: VaultPolicy) =>
   Effect.gen(function* checkRecord() {
+    // validPolicy has already refused any other consumer.
+    const consumer = policy.consumer ?? "gateway";
     const meta = yield* call(record, { name, store: "vault" });
     if (
       !meta ||
       meta.name !== name ||
       meta.ref !== `secret://${name}` ||
       meta.store !== "vault" ||
-      meta.backend !== backend ||
+      meta.backend !== policy.expectedBackend ||
       meta.consumers.length !== 1 ||
-      meta.consumers[0] !== "gateway"
+      meta.consumers[0] !== consumer
     ) {
       return yield* Effect.fail(denied());
     }
@@ -89,9 +94,9 @@ export const verifySlot = (policy: VaultPolicy, account: string) =>
     if (!key.ok) {
       return yield* Effect.fail(denied());
     }
-    yield* matches(`pool.${account}`, policy.expectedBackend);
+    yield* matches(`pool.${account}`, policy);
     if (policy.serviceAccounts?.includes(account) === true) {
-      yield* matches(`pool-key.${account}`, policy.expectedBackend);
+      yield* matches(`pool-key.${account}`, policy);
     }
   }).pipe(Effect.mapError(denied), Effect.withTracerEnabled(false));
 
