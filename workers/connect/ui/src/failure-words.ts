@@ -108,6 +108,10 @@ const PLAIN = new Map<string, string>([
   ["keys.not-kept", "The key could not be kept. Try again in a moment."],
   // A declared service's copy (declared-copies.ts): never the name it is kept under.
   ["declared.kept-elsewhere", "A key for this is already kept on this server."],
+  [
+    "declared.kept-unreadable",
+    "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.",
+  ],
   ["declared.not-kept", "The key could not be kept. Try again in a moment."],
   [
     "keys.store-refused",
@@ -182,6 +186,30 @@ const PLAIN = new Map<string, string>([
     "importer.not-saved",
     "The sign-in could not be saved here; the export still holds it, so bring it in again.",
   ],
+  // Renaming an account moves its sign-in (Credentials.move).
+  [
+    "credentials.not-saved-renamed",
+    "The sign-in could not be saved under the new name.",
+  ],
+  [
+    "credentials.sign-in-finishing",
+    "A sign-in of this account is still finishing; try again in a moment.",
+  ],
+  ["credentials.store-silent", "The token store did not answer."],
+  // A file given for an account's input (inputs::set).
+  ["inputs.not-base64", "The input is not a file's bytes in base64."],
+  ["inputs.too-large", "The file is larger than this input may hold."],
+  // A sign-in started in iii's browser, or an account brought in.
+  [
+    "sign-in.busy",
+    "Too many sign-ins were started and not finished. Wait a few minutes and try again.",
+  ],
+  [
+    "sign-in.not-saved",
+    "The sign-in worked but could not be saved here. Try again in a moment.",
+  ],
+  // Removing an account deletes the web sessions kept for it.
+  ["web-session-custody.store-silent", "The secret store did not answer."],
   // The MCP door's clients.
   [
     "mcp-clients.store-refused",
@@ -241,6 +269,50 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "keys.refused-401",
     (name) => `${name} refused the key (HTTP 401). Check it was copied whole.`,
+  ],
+  // A key check of a service that signs in as a client: what it refused with is not repeated.
+  ["credentials.client-refused", (name) => `${name} refused the client.`],
+  // A sign-in started in iii's browser, or an account brought in.
+  [
+    "sign-in.account-changed",
+    (name) =>
+      `${name} changed while this account was being signed in, so nothing of it was kept. Start the sign-in again.`,
+  ],
+  [
+    "sign-in.finishing",
+    (name) =>
+      `Another sign-in of this ${name} account is still finishing. Try again in a moment.`,
+  ],
+  [
+    "sign-in.not-reached",
+    (name) =>
+      `${name} could not be reached to start the sign-in. Try again in a moment.`,
+  ],
+  [
+    "sign-in.not-set-up",
+    (name) =>
+      `Nobody can sign in to ${name} here yet. Whoever runs this engine has to set up its OAuth app once; the README of connect says how.`,
+  ],
+  [
+    "sign-in.renewal-lost-kept",
+    (name) =>
+      `${name} changed while this account was being signed in again, so it was not saved. Its new sign-in could not be taken back yet; connect takes it back on its next check. Sign in again from its row.`,
+  ],
+  // The service said in the body that the key is refused (api.token_refused): no status said.
+  [
+    "keys.refused",
+    (name) => `${name} refused the key. Check it was copied whole.`,
+  ],
+  // Replace key with a key the service names another account for.
+  [
+    "keys.other-account",
+    (name) =>
+      `${name} says this key is for another account than the one it would replace. Remove this account first, then paste the key again.`,
+  ],
+  // Replace key on a declared row whose copy's name holds nothing to replace (replace-consent).
+  [
+    "declared.no-copy",
+    (name) => `${name} keeps no copy whose key could be replaced.`,
   ],
   [
     "keys.check-answered",
