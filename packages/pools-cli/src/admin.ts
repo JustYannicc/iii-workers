@@ -175,7 +175,7 @@ const receive = async (
 const signInReply = (reply: Awaited<ReturnType<typeof exchange>>) => {
   if (reply.status === 409) {
     throw new NoticeError(
-      "Sign-in blocked (HTTP 409). Refresh Models and check the account slot before starting a new sign-in."
+      "Sign-in blocked (HTTP 409). Check the account slot and the private audit log before starting a new sign-in."
     );
   }
   return success(reply);

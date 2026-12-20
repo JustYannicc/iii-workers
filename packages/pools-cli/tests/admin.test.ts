@@ -6,6 +6,7 @@ import { text } from "node:stream/consumers";
 import { expect, it } from "vitest";
 
 import { authorization } from "../src/admin.ts";
+import { browserLaunch } from "../src/browser.ts";
 import { run } from "../src/cli.ts";
 import { fixture } from "./fixture.ts";
 
@@ -64,6 +65,52 @@ const send = async (address: string, host?: string) => {
   return { status: result.statusCode, body };
 };
 const login = ["sign-in", "slot-a"];
+
+it("passes the authorization URL only through browser launcher stdin", () => {
+  const { url, state } = attempt();
+  for (const platform of ["linux", "darwin"] as const) {
+    const { file, args, options } = browserLaunch(platform, url);
+    const { input, ...rest } = options;
+    expect(input).toBe(url);
+    expect(JSON.stringify({ file, args, rest })).not.toContain(state);
+    expect(rest.stdio).toEqual(["pipe", "ignore", "ignore"]);
+    expect(rest.shell).toBeUndefined();
+  }
+});
+
+it("starts renewal from scratch and keeps both callbacks out of diagnostics", async () => {
+  const f = fixture();
+  await f.signed();
+  const first = attempt();
+  const renewal = attempt();
+  const statuses: (number | undefined)[] = [];
+  const signIn = async (pending: typeof first) => {
+    f.replies.push(
+      Response.json({ url: pending.url }),
+      Response.json({ connected: true })
+    );
+    const openBrowser = async (url: string) => {
+      expect(url).toBe(pending.url);
+      if (pending === renewal) {
+        const stale = await send(first.callback);
+        statuses.push(stale.status);
+      }
+      const reply = await send(pending.callback);
+      statuses.push(reply.status);
+    };
+    await run({ ...f.rt, openBrowser }, login);
+  };
+  await signIn(first);
+  await signIn(renewal);
+  expect(statuses).toEqual([200, 400, 200]);
+  expect(f.requests).toHaveLength(4);
+  expect(await f.requests[3]?.json()).toEqual({
+    account: "slot-a",
+    callback: renewal.callback,
+  });
+  expect(f.output).toEqual([]);
+  expect(f.notes).toEqual(["Account connected.", "Account connected."]);
+});
 
 it.each([codex, claude])(
   "binds a single callback to the starting session at $endpoint",
@@ -247,8 +294,22 @@ it.each([
   { phase: "start", status: 400, message: "HTTP 400", opens: 0, requests: 1 },
   {
     phase: "start",
+    status: 404,
+    message: "route unavailable",
+    opens: 0,
+    requests: 1,
+  },
+  {
+    phase: "complete",
+    status: 404,
+    message: "route unavailable",
+    opens: 1,
+    requests: 2,
+  },
+  {
+    phase: "start",
     status: 409,
-    message: "Refresh Models",
+    message: "Check the account slot",
     opens: 0,
     requests: 1,
   },
@@ -262,7 +323,7 @@ it.each([
   {
     phase: "complete",
     status: 409,
-    message: "Refresh Models",
+    message: "Check the account slot",
     opens: 1,
     requests: 2,
   },
@@ -313,7 +374,9 @@ it.each([
       await send(pending.callback);
     };
     const result = run({ ...f.rt, openBrowser }, login);
-    await expect(result).rejects.toThrow("account slot in Models");
+    await expect(result).rejects.toThrow(
+      "account slot with the private audit log"
+    );
     await expect(result).rejects.toThrow("private audit log before retrying");
     await expect(result).rejects.not.toThrow(pending.code);
     await expect(result).rejects.not.toThrow(f.session);

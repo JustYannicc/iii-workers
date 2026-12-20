@@ -156,6 +156,33 @@ it("checks each provider once, keeping prompts and response bodies out of diagno
   ).toBe(true);
 });
 
+it.each([
+  { status: 401, message: "member key" },
+  { status: 404, message: "route unavailable" },
+])(
+  "stops doctor after HTTP $status without trying another route or provider",
+  async ({ status, message }) => {
+    const f = fixture();
+    await f.signed();
+    f.replies.push(
+      f.issued(),
+      Response.json({
+        data: [
+          { id: "first", owned_by: "a" },
+          { id: "second", owned_by: "b" },
+        ],
+      }),
+      Response.json({ error: f.session }, { status })
+    );
+    const result = run(f.rt, ["doctor"]);
+    await expect(result).rejects.toThrow(message);
+    await expect(result).rejects.not.toThrow(f.session);
+    expect(f.requests).toHaveLength(3);
+    expect(f.notes).toEqual([]);
+    expect(f.output).toEqual([]);
+  }
+);
+
 it("preserves independent client and MCP settings through configure and undo", () => {
   const { rt, home } = fixture();
   const codex = path.join(home, ".codex");
