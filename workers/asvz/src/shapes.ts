@@ -2,6 +2,7 @@
 // The shapes callers get: a lesson, a timetable hit, an enrolment, a membership, a course
 // registration. Field names are this worker's, the same whichever ASVZ page a value came from;
 // raw.ts reads ASVZ's own answers into them.
+import { AccountLabel } from "connect/service-contract";
 import { Schema } from "effect";
 
 export const optional = <S extends Schema.Top>(
@@ -50,13 +51,9 @@ export const ApprovedLesson = {
 export const placeOf = (facilities: readonly { readonly name: string }[]) =>
   facilities.map(({ name }) => name).join(", ");
 
-export const account = Schema.optionalKey(
-  Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,62}$/u)).annotate(
-    {
-      description:
-        "The signed-in ASVZ account's name, such as personal. Left out: the only, or default, account.",
-    }
-  )
+export const account = optional(
+  AccountLabel,
+  "The ASVZ account name from Connections. Omit it only when there is a single account."
 );
 
 /** A date and time with its offset, as ASVZ gives it, such as 2026-12-15T08:00:00+01:00. */

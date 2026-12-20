@@ -4,7 +4,10 @@ import { Effect, Layer } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { json, listAccounts } from "web-sessions/contracts";
-import type { Failure as WebSessionsFailures } from "web-sessions/contracts";
+import type {
+  Failure as WebSessionsFailures,
+  RouteUnavailable,
+} from "web-sessions/contracts";
 import type { ApprovedJsonIntent } from "web-sessions/site";
 
 import { AsvzUnavailable, SessionRefused, SignInRequired } from "./failures.ts";
@@ -19,6 +22,32 @@ type JsonInput = {
 
 const refused = (account: string, reason: string) =>
   new SessionRefused({ account, reason });
+
+// Route diagnostics may include network details. Give callers the next step from the state alone.
+const routeAdvice = {
+  browser_takes_no_proxy:
+    "needs a browser that supports a proxy per tab. Check the browser worker.",
+  down: "is down or unverified. Check the route and its exit node in Tailscale settings.",
+  elsewhere: "runs elsewhere. Check the ASVZ route in web-sessions settings.",
+  exit_offline:
+    "is unavailable. Bring its exit node online or select an online one in Tailscale settings.",
+  no_tailscale:
+    "could not be checked. Check that the Tailscale worker is running.",
+  starting:
+    "is not ready. Check its status in Tailscale settings before trying again.",
+} satisfies Record<NonNullable<RouteUnavailable["state"]>, string>;
+
+const routeFix = ({ egress, state }: RouteUnavailable) => {
+  const route =
+    egress !== undefined && /^[a-z0-9][a-z0-9 _-]{0,31}$/iu.test(egress)
+      ? `Route “${egress}”`
+      : "The selected route";
+  const advice =
+    state === undefined
+      ? "is unavailable. Check the ASVZ route in web-sessions settings."
+      : routeAdvice[state];
+  return `${route} ${advice}`;
+};
 
 /** web-sessions' answer, or its failure said as whether anything reached ASVZ. */
 const answered = (
@@ -59,7 +88,7 @@ const answered = (
       NotAsAgreed: (not) => Effect.fail(refused(shown, not.message)),
       PageChanged: (changed) => Effect.fail(refused(shown, changed.message)),
       RouteUnavailable: (unavailable) =>
-        Effect.fail(refused(shown, unavailable.message)),
+        Effect.fail(refused(shown, routeFix(unavailable))),
       // The site's answer was not JSON, or web-sessions' stores did not answer: the request
       // may have reached ASVZ.
       SiteUnavailable: (unavailable) =>

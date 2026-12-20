@@ -30,7 +30,9 @@ iii call asvz::follows::add lesson_id=800001 whole_class=true
 
 ## Configuration
 
-The browser and network route belong to `web-sessions`. By default requests leave from the engine's address. The worker requires no exit node.
+The browser and network route belong to `web-sessions`. By default requests leave from the engine's address. For a required exit route, set `routes.asvz` in web-sessions to `{ "runs_on": "engine", "egress": "<route name>", "on_down": "fail" }`. This covers guests and members unless an account overrides it.
+
+If the route fails, check its exit node in Tailscale settings. Return to Connections when the route is verified. Keep existing accounts.
 
 Follow settings are in entry `default-asvz` in the default Compose namespace (`asvz` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
 
@@ -47,7 +49,7 @@ The pace is code, not a setting: one request to ASVZ at a time, at least a secon
 ASVZ signs members in on its own pages, through SWITCH edu-ID, with its app's own client. There's no OAuth app a third party can register and no address ASVZ would send a sign-in back to, so Connect's OAuth flow can't carry it. Signed-in calls go through [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) instead: the worker hands it each request (`src/session.ts`), against a description of ASVZ's member app (`src/site.ts`). The session, and the token ASVZ's app keeps, stay with web-sessions, which adds the token to each call: the worker sees neither.
 
 - **The description.** The member app is at `https://schalter.asvz.ch`, with ASVZ's identity provider (`https://idp.asvz.ch`) and SWITCH edu-ID (`https://login.eduid.ch`) as its other origins, since the app renews its token silently against their cookies. The app keeps its access token in the browser's storage and sends it as `Authorization: Bearer …`; the description says where under `apis[].auth`, and web-sessions derives it. The endpoints are exactly the signed-in calls in the table below, and none takes a header from the caller. The pages are `/tn` and a lesson's page, which change nothing by being loaded; the worker itself loads none. An account is signed in when `GET /tn-api/api/MemberPerson` succeeds.
-- **The account.** The worker registers an `asvz` service of kind `web_session` with connect (`src/service.ts`), so the person signs the account in on connect's page and finishes in iii's Browser app; connect keeps the account, web-sessions the session.
+- **The account.** The worker registers an `asvz` service of kind `web_session` with connect (`src/service.ts`), so the person starts in Connections and finishes in iii's Browser app. Give each account a distinct name. With several accounts, pass `account` to `asvz::profile::get` and other member calls. Ambiguous reads stop locally.
 - **What comes back.** web-sessions' `NeedsPerson` is `SignInRequired`, with its fix for the person. A call web-sessions turned away before sending (ASVZ unknown to it, not allowed, a selected route unavailable) is `SessionRefused`. `TooFast` is web-sessions' own pace or ASVZ's 429, and doesn't say which, so it is `AsvzUnavailable`: the request may have reached ASVZ, and an enrolment is read back. An answer that wasn't JSON, or none in time, is `AsvzUnavailable` too, and for a change it says the change may have happened: web-sessions waits for the account's turn before it sends, so a write can still go out after the worker stopped waiting.
 
 ## What a member can do in ASVZ, and how
