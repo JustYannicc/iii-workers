@@ -12,6 +12,7 @@ import {
   ServiceKept,
   ServiceRejected,
   SignInFailed,
+  StepAccountNotFound,
 } from "./contracts.ts";
 import { OAuthRejected } from "./oauth-rejected.ts";
 import { OAuthUnavailable } from "./oauth-unavailable.ts";
@@ -50,6 +51,12 @@ const kept = <F extends { readonly said?: Saying | undefined }>(
  */
 export const fromSaid = (failure: { readonly _tag: string }): Said =>
   built.get(failure) ?? say("said.generic");
+
+export const stepAccountNotFound = (
+  input: { readonly service: string; readonly account?: string },
+  available: readonly string[],
+  reason: Said
+) => kept(new StepAccountNotFound({ ...input, available, ...carried(reason) }));
 
 /** A sign-in or a link that did not go through, and why, in connect's words. */
 export const signInFailed = (kind: SignInFailed["kind"], reason: Said) =>

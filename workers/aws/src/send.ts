@@ -209,6 +209,10 @@ export const signInOf = (account: string | undefined) =>
     getAccount,
     account === undefined ? { service: "aws" } : { account, service: "aws" }
   ).pipe(
+    Effect.filterOrFail(
+      (found) => found.identity !== undefined,
+      () => unavailable("connect did not return an AWS account")
+    ),
     Effect.flatMap((found) =>
       found.status === "needs_sign_in"
         ? fromConnect.SignInRequired({
@@ -221,7 +225,10 @@ export const signInOf = (account: string | undefined) =>
           })
     ),
     Effect.catchTags({
-      AccountNotFound: fromConnect.AccountNotFound,
+      AccountNotFound: (failure) =>
+        "sign_in_url" in failure
+          ? fromConnect.AccountNotFound(failure)
+          : fromConnect.UnknownService(),
       CallFailed: fromConnect.CallFailed,
       UnknownService: fromConnect.UnknownService,
     })

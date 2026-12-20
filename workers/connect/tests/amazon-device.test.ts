@@ -615,12 +615,12 @@ test("Amazon's customer id leaves connect only through the owner's device read: 
     assert.ok(!said.includes(CUSTOMER_ID), "the customer id left connect");
     assert.ok(!said.includes(CUSTOMER_NAME), "Amazon's name left connect");
     // The name is the account's own, worked out every time, never the one stored.
-    assert.equal(answers.got.identity.name, "Amazon account");
+    assert.equal(answers.got.identity?.name, "Amazon account");
     assert.equal(answers.kit.identity.name, "Amazon account");
-    assert.equal(answers.got.identity.id, opaque);
+    assert.equal(answers.got.identity?.id, opaque);
     assert.equal(answers.kit.identity.id, opaque);
     assert.ok(
-      answers.listed.accounts.every((one) => one.identity.id === opaque)
+      answers.listed.accounts.every((one) => one.identity?.id === opaque)
     );
   }
   // What is stored is the opaque id too; the owner's device read answers the customer id from

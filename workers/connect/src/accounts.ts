@@ -709,10 +709,10 @@ export const accountsOf = Effect.fnUntraced(function* accountsOf(
  * The account calls use when they name none: the one that was chosen, else the only one there
  * is. With several accounts and none chosen there is no default, and nothing is guessed.
  */
-export const defaultFrom = (
+export const defaultFrom = <A extends { readonly account: string }>(
   chosen: Option.Option<string>,
-  records: readonly AccountRecord[]
-): Option.Option<AccountRecord> => {
+  records: readonly A[]
+): Option.Option<A> => {
   const named = chosen.pipe(
     Option.flatMap((name) =>
       Option.fromNullishOr(records.find((record) => record.account === name))
@@ -723,6 +723,14 @@ export const defaultFrom = (
     ? Option.fromNullishOr(only)
     : named;
 };
+
+/** One choice per label, even when both stores keep the same account name. */
+export const accountChoices = (
+  ordinary: readonly Pick<Account, "account">[],
+  steps: readonly Pick<Account, "account">[]
+) => [
+  ...new Map([...ordinary, ...steps].map((row) => [row.account, row])).values(),
+];
 
 export const chosenDefault = (service: string) =>
   defaults
@@ -1514,7 +1522,8 @@ export const publicAccount = Effect.fnUntraced(function* publicAccount(
 
 /** Every account, of one service or of all, as anyone may see them. */
 export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
-  service?: string
+  service?: string,
+  otherAccounts?: ReadonlyMap<string, readonly Pick<Account, "account">[]>
 ) {
   // The registry is read with them: a stored reason names services by the names registered now.
   const [base, records, chosen, registered] = yield* Effect.all(
@@ -1524,11 +1533,12 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
   const place = yield* placeHere(base);
   return records.map((record) => {
     const mine = records.filter((other) => other.service === record.service);
+    const others = otherAccounts?.get(record.service);
     const fallback = defaultFrom(
       Option.fromNullishOr(
         chosen.find((entry) => entry.service === record.service)?.account
       ),
-      mine
+      others === undefined ? mine : accountChoices(mine, others)
     );
     return shown(
       record,

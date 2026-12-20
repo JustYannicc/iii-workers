@@ -39,8 +39,18 @@ export const displayName = <A extends Row>(
   suiteAccounts: readonly A[],
   suiteName: string,
   placeholder: (row: A) => boolean
+): string =>
+  numberedName(record, suiteAccounts, suiteName, (row) =>
+    preferred(row, placeholder)
+  );
+
+export const numberedName = <A extends Row>(
+  record: A,
+  suiteAccounts: readonly A[],
+  suiteName: string,
+  nameOf: (row: A) => string | undefined
 ): string => {
-  const name = preferred(record, placeholder);
+  const name = nameOf(record);
   if (name !== undefined) {
     return name;
   }
@@ -49,7 +59,7 @@ export const displayName = <A extends Row>(
       (other.connected_at < record.connected_at ||
         (other.connected_at === record.connected_at &&
           other.account < record.account)) &&
-      preferred(other, placeholder) === undefined
+      nameOf(other) === undefined
   );
   return earlier.length === 0
     ? suiteName

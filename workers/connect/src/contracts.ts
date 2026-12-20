@@ -1892,11 +1892,10 @@ export const listServices = defineFunction({
   readOnly: true,
 });
 
-/** A sign-in the worker keeps. Connect knows its identity and state, without a grant or key. */
+/** General account reads must not disclose the login a worker keeps, such as a phone number. */
 const StepRow = Schema.Struct({
   account: Account.fields.account,
   display_name: Schema.String,
-  identity: Account.fields.identity,
   reason: Schema.optionalKey(
     Schema.Struct({ key: Schema.String, text: Schema.String })
   ),
@@ -1918,7 +1917,7 @@ export const isServiceAccount = (
 
 export const listAccounts = defineFunction({
   description:
-    "Lists accounts, including sign-ins a worker manages through its own steps. Set needs_person to true to see only accounts waiting for someone to sign in again.",
+    "Lists accounts, including sign-ins a worker manages through its own steps. Worker-driven rows omit identity because a login can be a private phone number. Set needs_person to true to see only accounts waiting for someone to sign in again.",
   id: "connect::accounts::list",
   input: Schema.Struct({
     needs_person: Schema.optionalKey(Schema.Boolean),
@@ -2969,10 +2968,31 @@ export const reportAccount = defineFunction({
   output: Account,
 });
 
+/** A worker starts sign-in on the Connections page and has no sign-in URL. */
+export class StepAccountNotFound extends Schema.TaggedError<StepAccountNotFound>()(
+  "AccountNotFound",
+  {
+    account: Schema.optionalKey(Schema.String),
+    available: Schema.Array(Schema.String),
+    reason: SaidReason,
+    said: SaidSpec,
+    service: Schema.String,
+  }
+) {
+  override get message() {
+    if (this.account !== undefined) {
+      return `No ${this.service} account is called ${this.account}. ${this.reason}`;
+    }
+    return this.available.length === 0
+      ? `No ${this.service} account is connected. ${this.reason}`
+      : `No ${this.service} account is the default, so name one: ${this.available.join(", ")}.`;
+  }
+}
+
 export const getAccount = defineFunction({
   description:
-    "Returns the named account or the default. For a worker-driven sign-in, name the account if there is more than one. Its row has the same identity, display name and state as in the list.",
-  error: Schema.Union([UnknownService, AccountNotFound]),
+    "Returns the named account or the default. Name the account when no default is set and there are several. Worker-driven rows omit identity because a login can be a private phone number.",
+  error: Schema.Union([UnknownService, AccountNotFound, StepAccountNotFound]),
   id: "connect::accounts::get",
   input: AccountRef,
   output: Schema.Union([AccountWithId, StepAccountRow]),
