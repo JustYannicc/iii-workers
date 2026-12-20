@@ -50,7 +50,6 @@ import {
   sayingOf,
 } from "./said.ts";
 import type { Said } from "./said.ts";
-import { settings } from "./settings.ts";
 import { atSite, placeOf, siteRefusal } from "./sites.ts";
 import type { Place } from "./sites.ts";
 import { readReason, StoredReason, writeReason } from "./stored-said.ts";
@@ -58,7 +57,11 @@ import { readReason, StoredReason, writeReason } from "./stored-said.ts";
 /** The address a person's browser reaches this engine's http worker at, without a trailing slash. */
 export class PublicUrl extends Context.Service<
   PublicUrl,
-  { readonly get: Effect.Effect<string> }
+  {
+    readonly get: Effect.Effect<string>;
+    /** The tailnet_url setting as given; absent counts as unset, connect's place being public_url's. */
+    readonly tailnet?: Effect.Effect<string>;
+  }
 >()("connect/PublicUrl") {}
 
 /** Tells the rest of the engine that an account changed (`connect::accounts::on-changed`). */
@@ -72,6 +75,11 @@ export type AccountsEnv = IIIWorker | PublicUrl | Announce;
 
 /** The address a person's browser reaches this engine at. */
 export const publicUrl = PublicUrl.use((url) => url.get);
+
+/** The tailnet_url setting, read where publicUrl is so no module needs the settings to judge a site. */
+export const tailnetUrl = PublicUrl.use(
+  (url) => url.tailnet ?? Effect.succeed("")
+);
 
 /**
  * An account as connect keeps it: what anyone may see, plus the OAuth client its grant belongs
@@ -1309,11 +1317,9 @@ const keyShown = (
     : { identity_unknown: true };
 };
 
-/** Where connect is, from both settings that say so (place.ts's ownPlace, which imports this file). */
-const placeHere = Effect.fnUntraced(function* placeHere(base: string) {
-  const { tailnet_url: tailnetUrl } = yield* settings.get;
-  return placeOf(base, tailnetUrl);
-});
+/** Where connect is, from public_url and tailnet_url, as place.ts's ownPlace reads them. */
+const placeHere = (base: string) =>
+  tailnetUrl.pipe(Effect.map((tailnet) => placeOf(base, tailnet)));
 
 // An address can become usable again without a new sign-in. Never mark the stored grant broken.
 const blockedSite = (
