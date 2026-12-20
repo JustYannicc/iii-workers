@@ -276,6 +276,10 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     (name) => `Choose a website listed for ${name}.`,
   ],
   [
+    "web-sign-in.choose-app",
+    () => "Choose the app account for this website on the Connections page.",
+  ],
+  [
     "web-sign-in.no-app",
     (name) =>
       `Sign in to the app account for ${name} first, then choose it for this website.`,

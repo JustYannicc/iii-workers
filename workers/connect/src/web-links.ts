@@ -156,12 +156,15 @@ export const linkFor = Effect.fnUntraced(function* linkFor(
   }
   const websites = yield* accountsOf(suiteOf(web));
   const existing = websites.find((row) => row.account === account);
+  if (existing === undefined && chosen === undefined) {
+    return yield* signInFailed("site", say("web-sign-in.choose-app"));
+  }
   if (existing !== undefined && existing.web_app?.service !== app.id) {
     return yield* mismatch();
   }
   const name =
     existing === undefined
-      ? (chosen ?? account)
+      ? chosen
       : (yield* accountsOf(suiteOf(app))).find((row) =>
           linked(existing, app.id, row)
         )?.account;

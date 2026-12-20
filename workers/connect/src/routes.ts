@@ -261,10 +261,13 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
   query: Readonly<Record<string, string>>
 ) {
   if (!pressed) {
-    const connected = (yield* accountsOf(suiteOf(service))).some(
-      (record) => record.account === account && record.status === "connected"
+    const existing = (yield* accountsOf(suiteOf(service))).find(
+      (record) => record.account === account
     );
-    return connected
+    if (existing === undefined && service.connecting?.part_of !== undefined) {
+      return pages.failedPage(base, 400, say("web-sign-in.choose-app").text);
+    }
+    return existing?.status === "connected"
       ? pages.againPage(base, suiteName(service), account, query)
       : pages.connectWebPage(base, suiteName(service), account, query);
   }
@@ -283,6 +286,9 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
     (answer) => answer.attempt
   ).pipe(Effect.result);
   if (Result.isFailure(started)) {
+    if (started.failure.kind === "site") {
+      return pages.failedPage(base, 400, fromSaid(started.failure).text);
+    }
     return pages.failedPage(
       base,
       started.failure.kind === "store" ? 503 : 502,

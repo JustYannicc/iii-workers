@@ -2848,7 +2848,7 @@ export const webCanSignInFn = defineFunction({
     default_home: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "The site opened by omitting origin, when it signs in without a provider and is absent from homes.",
+          "The site's first origin when absent from homes. Select it by omitting origin.",
       })
     ),
     homes: Schema.optionalKey(Schema.Array(Schema.String)),

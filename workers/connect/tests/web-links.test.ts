@@ -28,6 +28,7 @@ import {
   removeAccountLive,
   renameAccountLive,
 } from "../src/functions.ts";
+import { startPageLive } from "../src/routes.ts";
 import { PinnedOwners } from "../src/service-owners.ts";
 import { reconcileWebAccounts } from "../src/web-reconcile.ts";
 import { webSessionLive } from "../src/web-session-custody.ts";
@@ -36,7 +37,7 @@ import {
   webContinueLive,
   webSignInLive,
 } from "../src/web-sign-in.ts";
-import { makeWorld, open } from "./harness.ts";
+import { makeWorld, open, POSTED } from "./harness.ts";
 
 const first = "https://shop.example.com";
 const other = "https://shop.example.org";
@@ -418,5 +419,59 @@ test("a site's own default remains implicit when only another home names a provi
       }),
     false,
     true
+  );
+});
+
+test("a website link cannot pair by name and can reopen an existing pairing after an app rename", async () => {
+  await exercise(({ starts }) =>
+    Effect.gen(function* link() {
+      const press = () =>
+        startPageLive.handler({
+          ...POSTED,
+          query_params: { ...web, app_account: "work" },
+        });
+      const refused = yield* press();
+      assert.equal(refused.status_code, 400);
+      assert.match(refused.body, /choose the app account/iu);
+      const page = yield* startPageLive.handler({
+        headers: {},
+        query_params: web,
+      });
+      assert.match(page.body, /choose the app account/iu);
+      assert.ok(Option.isNone(yield* storedAccount(web)));
+      assert.deepEqual(starts, []);
+      yield* webSignInLive.handler(chosen);
+      yield* renameAccountLive.handler({ ...work, to: "office" });
+      yield* saveApp("work");
+      const reopened = yield* press();
+      assert.equal(reopened.status_code, 200);
+      assert.match(reopened.body, /Finish signing in/u);
+      assert.deepEqual(starts, [
+        { site, account: "work", origin: other },
+        { site, account: "work" },
+      ]);
+      assert.deepEqual(
+        (yield* webCanSignInLive.handler({ service: site })).apps,
+        [
+          { account: "main" },
+          { account: "office", website: "work" },
+          { account: "work" },
+        ]
+      );
+    })
+  );
+});
+
+test("a new paired website needs an explicit app choice on the console route too", async () => {
+  await exercise(({ starts }) =>
+    Effect.gen(function* noChoice() {
+      for (const input of [web, { service: site }]) {
+        const refused = yield* Effect.exit(webSignInLive.handler(input));
+        assert.ok(Exit.isFailure(refused));
+        assert.match(String(refused.cause), /choose the app account/iu);
+      }
+      assert.deepEqual(starts, []);
+      assert.ok(Option.isNone(yield* storedAccount(web)));
+    })
   );
 });
