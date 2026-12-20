@@ -57,6 +57,10 @@ const isWord = (codePoint: number | null | undefined) => {
   return EXTRA_WORD.has(char) || LETTER_MARK_NUMBER.test(char);
 };
 
+/** A high surrogate with no low one after it, or a low one with no high one before it. */
+const LONE_SURROGATE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
+
 const isLowSurrogate = (unit: number) => unit >= 0xdc_00 && unit <= 0xdf_ff;
 
 /** The code point that ends just before `at`, a surrogate pair read whole; null at the start. */
@@ -142,7 +146,7 @@ const node = (): Node => ({
 const treeOf = (rules: readonly Rule[]) => {
   const prepared = rules.flatMap((rule) => {
     const from = normalized(rule.from);
-    if (from === "" || !from.isWellFormed()) {
+    if (from === "" || LONE_SURROGATE.test(from)) {
       return [];
     }
     return [{ folded: fold(from), from, to: rule.to }];

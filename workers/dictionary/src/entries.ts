@@ -276,8 +276,10 @@ export const mergeAll = (
   }
   const added: string[] = [];
   const merged: string[] = [];
-  for (const one of seen.values()) {
-    (one.added ? added : merged).push(one.word);
+  for (const [key, one] of seen) {
+    // In the spelling the person's entry now has, where the word has one.
+    const active = list.entries[list.at.get(slot(key, "active")) ?? -1];
+    (one.added ? added : merged).push(active?.word ?? one.word);
   }
   return added.length + merged.length === 0
     ? { added, merged, record }
