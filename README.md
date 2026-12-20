@@ -47,7 +47,6 @@ Layers and tools beside iii's own workers.
 | [chat-history-chatgpt](workers/chat-history-chatgpt) | Brings your ChatGPT conversations into chat-history from ChatGPT's data export. |
 | [connect](workers/connect) | Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. |
 | [dictionary](workers/dictionary) | One list of a person's own words - spellings, the mishearings they replace and how to say them - shared by dictation, spelling checks and speech. |
-| [dropout](workers/dropout) | Dropout behind the watching layer, where every function that reads or changes something in Dropout refuses with NotOffered and names the web sessions route it needs, or with NotPossible where Dropout has no control for it. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
 | [health](workers/health) | Health and body data from every source as one set of primitives, kept in the engine and synced, with samples, daily summaries, sleep, workouts and what changed since. |
@@ -110,6 +109,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [audible](workers/audible) | A person's Audible library, listening progress, catalogue, wishlist, membership and purchases, playable copies of their books in storage, and events for new books and wishlist sales. |
 | [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
 | [aws](workers/aws) | AWS accounts through IAM Identity Center, with the account and role picker, production marks and AWS's managed MCP server, for a sign-in connected through Connect. |
+| [dropout](workers/dropout) | Read My List and Continue Watching for connected Dropout accounts through watching. |
 | [exa](workers/exa) | Exa's web search, answers with citations and page contents as functions, for any Exa key connected through connect. |
 | [firecrawl](workers/firecrawl) | Searches the web, maps and crawls whole sites, and pulls structured data out of pages, through Firecrawl, for any Firecrawl key connected through connect. |
 | [gitlab](workers/gitlab) | GitLab merge requests, pipelines and job logs, issues, repositories and search as functions, for any GitLab instance and account connected through Connect. |
