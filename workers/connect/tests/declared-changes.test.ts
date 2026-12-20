@@ -79,6 +79,11 @@ const notes: Service = {
   name: "Notes",
 };
 const notesSuite = { id: "notes", name: "Notes" };
+/** What the notes worker proposes, for a delivery the person allows: each account's key. */
+const notesDeliver = {
+  secret: "NOTES_{ACCOUNT}_DELIVERED",
+  worker: "notes-worker",
+};
 const notesExtra: Service = {
   ...notes,
   id: "notes-extra",
@@ -98,11 +103,15 @@ type Change =
   | "key-linked-on-page"
   | "key-linked-by-link-page"
   | "rotated-at-source"
+  | "key-relinked-same-name"
+  | "key-pasted-on-page"
   | "in-flight-off-page";
 type History = "keeps" | "declared-later" | "store_as-later" | "re-added";
 type Siblings = "alone" | "with-sibling";
 
 const KEY_CHANGES: ReadonlySet<Change> = new Set([
+  "key-relinked-same-name",
+  "key-pasted-on-page",
   "key-linked-on-page",
   "key-linked-by-link-page",
   "rotated-at-source",
@@ -116,6 +125,8 @@ const OFF_PAGE: ReadonlySet<Change> = new Set([
 const MARKS: ReadonlySet<Change> = new Set([
   "renew-on-page",
   "import-over",
+  "key-relinked-same-name",
+  "key-pasted-on-page",
   "key-linked-on-page",
 ]);
 
@@ -147,12 +158,18 @@ const entriesOf = (row: Row, keeps: boolean): readonly FileEntry[] => {
       description: sibling ? { ...notes, suite: notesSuite } : notes,
       owner: "notes-worker",
     };
-    const main: FileEntry = keeps
-      ? {
-          ...plain,
-          store_as: { readers: [], secret: "NOTES_{ACCOUNT}_COPY" },
-        }
-      : plain;
+    // A delivery the person allowed is declared as it was: the same name, the same reader.
+    const declaredCopy: FileEntry =
+      row.begun === "allowed"
+        ? {
+            ...plain,
+            description: { ...plain.description, deliver: notesDeliver },
+          }
+        : {
+            ...plain,
+            store_as: { readers: [], secret: "NOTES_{ACCOUNT}_COPY" },
+          };
+    const main: FileEntry = keeps ? declaredCopy : plain;
     return sibling
       ? [
           main,
@@ -325,6 +342,21 @@ const changeOf = (
         });
       })
     ),
+    // On the page, the account linked again to the key it already names.
+    "key-relinked-same-name": tried(
+      Effect.gen(function* relinkedSame() {
+        const record = yield* findAccount("notes", account);
+        yield* linkKeyLive.handler({
+          account,
+          secret: record.secret ?? "",
+          service: "notes",
+        });
+      })
+    ),
+    // On the page, a new key pasted for the person whose account it is.
+    "key-pasted-on-page": tried(
+      linkNewKeyLive.handler({ key: ROTATED_KEY, service: "notes" })
+    ),
     "key-linked-on-page": tried(
       Effect.gen(function* linkedOnPage() {
         yield* rotatedKey(made);
@@ -396,10 +428,14 @@ const expected = (row: Row) => {
   // A suite the file declares during the change refuses a start from anywhere but the page.
   const closed = row.history === "keeps" || row.history === "store_as-later";
   const happened = !(OFF_PAGE.has(row.change) && closed);
+  // A key pasted on the page names its account by whose key it is: over an account named
+  // otherwise (linked off the page as work), the same person's second account is refused.
+  const pastedOverOther =
+    row.begun === "allowed" && row.change === "key-pasted-on-page";
   const mark =
     row.begun === "page"
       ? !(OFF_PAGE.has(row.change) && happened)
-      : MARKS.has(row.change);
+      : MARKS.has(row.change) && !pastedOverOther;
   // The person's allow is kept on that one copy: handed over at a start whose file keeps it, lost
   // with a copy an entry removed takes back, and never the copy of an account renamed since.
   // Nor once the account's credential came from anywhere but the page: an allow covers the
@@ -425,10 +461,12 @@ const rows: Row[] = (["page", "allowed"] as const).flatMap((begun) =>
       "key-linked-on-page",
       "key-linked-by-link-page",
       "rotated-at-source",
+      "key-relinked-same-name",
+      "key-pasted-on-page",
       "in-flight-off-page",
     ] as const
   )
-    .filter((change) => begun === "page" || !KEY_CHANGES.has(change))
+
     .flatMap((change) =>
       (
         ["keeps", "declared-later", "store_as-later", "re-added"] as const
@@ -475,7 +513,9 @@ const duringOf = (row: Row) => {
 
 for (const row of rows) {
   test(nameOf(row), async () => {
-    const made = makeWorld({ deliver_to: { slack: ["slack"] } });
+    const made = makeWorld({
+      deliver_to: { notes: ["notes-worker"], slack: ["slack"] },
+    });
     const opened = open(made);
     onTestFinished(opened.close);
     const ok = (exit: Exit.Exit<unknown, unknown>) => {
@@ -501,10 +541,47 @@ for (const row of rows) {
               .handler(notesExtra)
               .pipe(asWorker("notes-worker"));
           }
-          const linked = yield* linkNewKeyLive
-            .handler({ key: FIRST_KEY, service: "notes" })
-            .pipe(Effect.flatMap(asAccount));
-          return linked.account;
+          if (row.begun === "page") {
+            const linked = yield* linkNewKeyLive
+              .handler({ key: FIRST_KEY, service: "notes" })
+              .pipe(Effect.flatMap(asAccount));
+            return linked.account;
+          }
+          // Linked off the page, from a key kept once before, then the delivery allowed.
+          made.secrets.set("NOTES_FIRST", FIRST_KEY);
+          yield* bindKey(
+            "NOTES_FIRST",
+            "notes",
+            undefined,
+            destinationsOf(notes)
+          );
+          const offered: Service = {
+            ...(sibling ? { ...notes, suite: notesSuite } : notes),
+            deliver: notesDeliver,
+          };
+          yield* registerServiceLive
+            .handler(offered)
+            .pipe(asWorker("notes-worker"));
+          yield* linkPageLive.handler({
+            ...POSTED,
+            query_params: {
+              account: "work",
+              secret: "secret://NOTES_FIRST",
+              service: "notes",
+            },
+          });
+          const refused = yield* confirmDelivery(
+            offered,
+            {
+              account: "work",
+              secret: "NOTES_WORK_DELIVERED",
+              suite: "notes",
+              worker: "notes-worker",
+            },
+            []
+          );
+          assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
+          return "work";
         }
         if (sibling) {
           yield* services.set(slackFiles.id, slackFiles);
@@ -649,6 +726,6 @@ for (const row of rows) {
 }
 
 test("the change table covers every combination", () => {
-  assert.equal(rows.length, (11 + 8) * 4 * 2);
+  assert.equal(rows.length, (13 + 13) * 4 * 2);
   assert.equal(new Set(rows.map(nameOf)).size, rows.length);
 });

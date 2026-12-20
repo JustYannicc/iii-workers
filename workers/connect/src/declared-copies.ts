@@ -197,8 +197,8 @@ const endAllow = Effect.fn("connect.declared.endAllow")(function* endAllow(
 });
 
 /**
- * Takes back a copy its account may not write anew that is not where its accepted entry puts it:
- * under another name, or readable by a reader the entry no longer names. Only what connect wrote
+ * Takes back a copy its account may not write anew, or not now, that is not where its accepted
+ * entry puts it: under another name, or readable by a reader the entry no longer names. Only what connect wrote
  * is deleted (takeBack); the row already asks for a sign-in on the page, which writes it where
  * the entry says. A copy still where the entry puts it stays, not renewed.
  */
@@ -232,8 +232,9 @@ const takeBackMisplaced = Effect.fn("connect.declared.takeBackMisplaced")(
 
 /**
  * Keep one connected account's copy current: its credential as it is now, renewed ahead. An
- * account waiting for a person keeps what it had until it is signed in again, and one whose
- * credential may not become the copy writes nothing.
+ * account waiting for a person keeps what it had until it is signed in again, unless its entry
+ * moved the copy or dropped a reader, and one whose credential may not become the copy writes
+ * nothing.
  */
 const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
   function* keepCurrent(
@@ -246,7 +247,10 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
       yield* takeBackMisplaced(service, handover, record);
       return;
     }
+    // Waiting for a person, it cannot write the copy where the entry now puts it: one left under
+    // another name, or readable by a reader the entry dropped, goes now, not at its sign-in.
     if (record.status !== "connected") {
+      yield* takeBackMisplaced(service, handover, record);
       return;
     }
     const token = yield* freshToken(service, record);
@@ -268,7 +272,7 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
       yield* deliveriesFor(entry.description, handover).pipe(
         Effect.flatMap((found) =>
           "handed" in found && handover !== undefined
-            ? takeOverDeliveries(id, handover, found.handed)
+            ? takeOverDeliveries(id, handover, found.handed, found.done)
             : Effect.void
         ),
         Effect.catchCause((cause) =>

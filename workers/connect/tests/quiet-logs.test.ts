@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { Deferred, Effect, Layer, Logger, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { implement, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
@@ -90,11 +91,11 @@ test("a description connect refuses is logged by connect's phrase, never the rea
 test("a call to connect that fails is logged by its tag and code, never its message", async () => {
   const lines = await registering(
     serve(implement(registerService, () => Effect.die(new Error(LEAK)))),
-    (line) => line.startsWith("connect is not answering yet")
+    (line) => line.startsWith("Registering quiet with connect failed")
   );
   assert.ok(
     lines.some((line) =>
-      line.startsWith("connect is not answering yet (CallFailed")
+      line.startsWith("Registering quiet with connect failed: CallFailed")
     ),
     lines.join("\n")
   );
@@ -156,5 +157,52 @@ test("what web::fetch failed with, or answered, is said by its kind, never its t
   assert.equal(
     said.some((line) => line.includes("127.0.0.1")),
     false
+  );
+});
+
+test("a connect that cannot answer is asked again until it does, and that is said once, not on every try", async () => {
+  const lines: string[] = [];
+  let tries = 0;
+  // Down for its first four tries, as a connect whose store does not read is.
+  const connect = serve(
+    implement(registerService, () =>
+      Effect.suspend(() => {
+        tries += 1;
+        return tries <= 4
+          ? Effect.die(new Error("connect could not read its state"))
+          : Effect.succeed({ service: service.id, sign_in_url: "" });
+      })
+    )
+  );
+  const answered = () => tries >= 5;
+  const capture = Logger.layer([
+    Logger.make(({ message }) => {
+      lines.push(String(message));
+    }),
+  ]);
+  const worker = defineService(service).registered.pipe(
+    Layer.provideMerge(connect),
+    Layer.provideMerge(testLayer({ name: "quiet" })),
+    Layer.provideMerge(TestClock.layer())
+  );
+  await Effect.runPromise(
+    Effect.gen(function* waitForIt() {
+      // Five seconds at a time, as the kit waits between tries, until connect has answered.
+      for (let step = 0; step < 20; step += 1) {
+        if (answered()) {
+          break;
+        }
+        yield* TestClock.adjust("5 seconds");
+        yield* Effect.yieldNow;
+      }
+    }).pipe(Effect.provide(worker), Effect.scoped, Effect.provide(capture))
+  );
+  assert.equal(tries, 5);
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith("Registering quiet with connect")),
+    [
+      "Registering quiet with connect failed: CallFailed, invocation_failed",
+      "Registering quiet with connect works again",
+    ]
   );
 });

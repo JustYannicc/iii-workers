@@ -3,6 +3,8 @@
 // declaration (declared-deliveries.ts).
 import { Schema } from "effect";
 
+import { credentialOf } from "./credential-parts.ts";
+import type { CredentialParts } from "./credential-parts.ts";
 import type { Handover } from "./declared-entries.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import { secretFor } from "./delivery-rules.ts";
@@ -56,10 +58,7 @@ export type Allowed = NonNullable<Copy["allowed"]>;
  * or key from anywhere changes it; a token renewed from the same grant, or a key rotated where it
  * is kept, does not.
  */
-export const grantOf = (record: {
-  readonly grant_generation?: string | undefined;
-  readonly secret?: string | undefined;
-}) => `${record.grant_generation ?? ""}|${record.secret ?? ""}`;
+export const grantOf = (record: CredentialParts) => credentialOf(record);
 
 /**
  * Whether a person's allow covers this account's copy as the declaration has it now: the same

@@ -103,7 +103,12 @@ const registerTaken = Effect.fnUntraced(function* registerTaken(taken: Taken) {
   }
   const outcome = yield* registerOne(taken);
   if (outcome.reason === undefined && taken.handover !== undefined) {
-    yield* takeOverDeliveries(taken.id, taken.handover, found.handed);
+    yield* takeOverDeliveries(
+      taken.id,
+      taken.handover,
+      found.handed,
+      found.done
+    );
   }
   return outcome;
 });

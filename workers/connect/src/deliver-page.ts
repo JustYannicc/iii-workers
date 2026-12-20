@@ -16,7 +16,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { findAccount, findService, publicUrl } from "./accounts.ts";
 import { deliverAllowPage, deliverPage } from "./contracts.ts";
-import { confirmDelivery } from "./deliver.ts";
+import { confirmDelivery, declaredHere } from "./deliver.ts";
 import { askedOf, offer, takeOffer } from "./delivery-offers.ts";
 import { checkDelivery, proposalOf } from "./delivery-rules.ts";
 import { Operator } from "./operator.ts";
@@ -84,7 +84,15 @@ export const deliverPageLive = implement(
       const proposal = Option.isNone(found)
         ? Option.none()
         : yield* proposalOf(found.value, query.account);
-      if (Option.isNone(found) || Option.isNone(proposal)) {
+      // Nothing is offered that the Allow would refuse: the same test as its confirm.
+      const declared = Option.isNone(found)
+        ? Option.none()
+        : yield* declaredHere(found.value);
+      if (
+        Option.isNone(found) ||
+        Option.isNone(proposal) ||
+        Option.isSome(declared)
+      ) {
         return pages.failedPage(
           base,
           404,

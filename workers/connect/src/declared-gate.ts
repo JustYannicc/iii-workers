@@ -2,6 +2,7 @@
 // writing its copy, a paste over a key kept elsewhere, and the consent that says replace for one
 // copy's name.
 import { Context, Effect, Option } from "effect";
+import { sayOnChange } from "iii-effect";
 
 import { accountFor, services, suiteOf } from "./accounts.ts";
 import type { DeclaredEntry, Service } from "./contracts.ts";
@@ -82,6 +83,12 @@ export const closedSuite = Effect.fn("connect.declared.closedSuite")(
     ]).pipe(
       Effect.map(Option.some),
       Effect.catchCause(() => Effect.succeed(Option.none()))
+    );
+    // Said once while it lasts, and once when it reads again: a registration retried every few
+    // seconds meanwhile does not say it each time.
+    yield* sayOnChange(
+      "Reading which suites a declaration closes",
+      Option.isNone(read) ? "unreadable" : undefined
     );
     if (Option.isNone(read)) {
       return { by: null } satisfies Closed;

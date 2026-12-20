@@ -49,6 +49,7 @@ import type {
   SignedInService,
   SignInRequired,
 } from "./contracts.ts";
+import { credentialParts } from "./credential-parts.ts";
 import {
   fromSaid,
   oauthRejected,
@@ -467,7 +468,9 @@ const credentialsOnly: Layer.Layer<
           say("credentials.key-refused", { service: serviceName })
         );
       }
-      const name = keyName(record.secret);
+      // What the credential is made from, read where grantOf reads it (credential-parts.ts).
+      const parts = credentialParts(record);
+      const name = keyName(parts.secret);
       if (name === undefined) {
         return yield* fail(say("credentials.no-key"));
       }
@@ -489,14 +492,14 @@ const credentialsOnly: Layer.Layer<
         );
       }
       if (service.auth.type === "client_credentials") {
-        if (record.user === undefined) {
+        if (parts.user === undefined) {
           return yield* fail(say("credentials.no-client-id"));
         }
         const machine: MachineService = { ...service, auth: service.auth };
         return yield* machineToken(
           machine,
           record,
-          record.user,
+          parts.user,
           value.value,
           rejected
         ).pipe(
@@ -516,9 +519,9 @@ const credentialsOnly: Layer.Layer<
       }
       // Basic auth sends the key with the account's user; the two are put together here.
       if (service.auth.type === "api_key" && service.auth.in === "basic") {
-        return record.user === undefined
+        return parts.user === undefined
           ? yield* fail(say("credentials.no-user"))
-          : Redacted.make(`${record.user}:${Redacted.value(value.value)}`);
+          : Redacted.make(`${parts.user}:${Redacted.value(value.value)}`);
       }
       return value.value;
     });
