@@ -114,3 +114,19 @@ test("a field is read from what the answer holds itself, never from what every o
   });
   assert.equal(statusOf(own, { errors: [{}] }, 200), 200);
 });
+
+test("Withings' refusal, a status in a 200's JSON, is the token refused on its own answer; what a caller fetched that is not the API's JSON never is", () => {
+  // As workers/withings describes it: a number compared as its digits.
+  const withings = service({
+    token_refused: {
+      field: "status",
+      values: ["100", "101", "102", "200", "401"],
+    },
+  });
+  const refusal = { error: "invalid_token", status: 401 };
+  assert.equal(statusOf(withings, refusal, 200), 401);
+  assert.equal(statusOf(withings, { body: {}, status: 0 }, 200), 200);
+  assert.equal(statusOf(withings, refusal, 200, "content"), 200);
+  // Connect's own check reads it whatever the caller fetched.
+  assert.equal(statusOf(withings, refusal, 200, "identity-check"), 401);
+});
