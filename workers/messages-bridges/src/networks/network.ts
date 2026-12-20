@@ -4,6 +4,7 @@
 // lasts, what its own app does that this backend does not carry, and its ghosts' names. Everything
 // else (the sign-in steps, chats, messages, events) is bridgev2's and the same for every network.
 
+import type { BridgeLogin } from "../bridges.ts";
 import { DEFAULT_LOGIN } from "../sign-in-words.ts";
 
 /** The operations a network's own app may do that this backend answers with NotSupported. */
@@ -94,10 +95,10 @@ export interface NetworkModule {
    */
   readonly relinked?: string;
   /**
-   * The person's own name for a login, from the bridge's (its `RemoteName`), as connect shows it
-   * beside the account: X's bridge gives the handle without its @. The bridge's name unless said.
+   * What Connect and Messages show for a login. The bridge may give only the id at first,
+   * then a name in the profile once the network has connected.
    */
-  readonly nameOf?: (bridgeName: string) => string;
+  readonly nameOf?: (login: BridgeLogin) => string | undefined;
 }
 
 /** Where a network signs in in a browser, as web-sessions keeps its site. */
@@ -148,7 +149,7 @@ export interface Network {
   readonly browserSignIn: BrowserSignIn | undefined;
   readonly loginNoun: string;
   readonly relinked: string;
-  readonly nameOf: (bridgeName: string) => string;
+  readonly nameOf: NonNullable<NetworkModule["nameOf"]>;
 }
 
 /** Refuses no field. */
@@ -157,7 +158,7 @@ const refuseNone = (_field: AskedByBridge): string | undefined => undefined;
 /** How a network's module speaks of its logins to the person, or the defaults. */
 const wordsFor = (module: NetworkModule | undefined) => ({
   loginNoun: module?.loginNoun ?? DEFAULT_LOGIN.loginNoun,
-  nameOf: module?.nameOf ?? ((bridgeName: string) => bridgeName),
+  nameOf: module?.nameOf ?? ((login: BridgeLogin) => login.name),
   relinked: module?.relinked ?? DEFAULT_LOGIN.relinked,
 });
 

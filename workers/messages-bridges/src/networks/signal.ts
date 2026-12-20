@@ -1,7 +1,13 @@
 // mautrix-signal v0.2612.0, pkg/connector/login.go:40-52,73-113,210-218.
 // The bridge rotates the QR and ends the twentieth wait. It never asks for input.
-import { ENDS } from "../sign-in-words.ts";
+import { Schema } from "effect";
+
+import { ENDS, SIGNAL_RELINKED } from "../sign-in-words.ts";
 import type { NetworkModule } from "./network.ts";
+
+const isUuid: (value: string) => boolean = Schema.is(
+  Schema.String.check(Schema.isGUID())
+);
 
 export const signal: NetworkModule = {
   flow: (flows, asked) =>
@@ -11,6 +17,16 @@ export const signal: NetworkModule = {
   label: "Signal",
   lasts: { first: 45, next: 45 },
   network: "signal",
+  // login.go:231-236 and handlesignal.go:977-984. Without a phone, RemoteName can be
+  // the ACI both before and after profile sync. Keep it only as the login id.
+  nameOf: ({ id, name, profile }) =>
+    [name, profile?.phone, profile?.name]
+      .map((value) => value?.trim())
+      .find(
+        (value) =>
+          value !== undefined && value !== "" && value !== id && !isUuid(value)
+      ) ?? "Signal account",
+  relinked: SIGNAL_RELINKED,
   refuseField: () => ENDS.unexpected("Signal"),
   refusals: new Map([
     ["FI.MAU.SIGNAL.DEVICE_LIMIT_REACHED", ENDS.deviceLimit],

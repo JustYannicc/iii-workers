@@ -3,6 +3,8 @@
 // which of the person's accounts sends it (its own number or handle beside its id, else its id),
 // who receives it, every word it would send, quoted, and every file by name, type and size. Built
 // from the call's arguments alone: nothing is looked up, and nothing changes.
+import { createHash } from "node:crypto";
+
 import { implementDescription } from "person-approval";
 
 import {
@@ -59,6 +61,14 @@ type In<S extends { readonly input: { readonly Type: unknown } }> =
 /** Words as they would be sent: quoted, a line break shown as `\n`. */
 const quoted = (text: string) => JSON.stringify(text);
 
+// Show a stable reference for UUIDs in sender fields so equally named accounts remain
+// distinguishable. The approval and dispatch checks still use the full, unmodified id.
+const senderLabel = (value: string) =>
+  value.replaceAll(
+    /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu,
+    (uuid) => `#${createHash("sha256").update(uuid).digest("hex").slice(0, 12)}`
+  );
+
 /**
  * A chat as the call names it: its id, its title, its network, which of the person's accounts it
  * is written from, and who receives what is written.
@@ -70,7 +80,7 @@ const chatOf = (input: {
   readonly recipients?: string;
   readonly to: string;
 }) =>
-  `chat ${input.chat} (${input.to}, ${input.network}, from ${input.from}${input.recipients === undefined ? "" : `, seen by ${input.recipients}`})`;
+  `chat ${input.chat} (${input.to}, ${input.network}, from ${senderLabel(input.from)}${input.recipients === undefined ? "" : `, seen by ${input.recipients}`})`;
 const inChatOf = (input: Parameters<typeof chatOf>[0]) => `in ${chatOf(input)}`;
 
 const asAccountOf = (input: {
@@ -80,7 +90,7 @@ const asAccountOf = (input: {
 }) => {
   // The account's own number or handle as the call names it beside its id, which is the account's.
   const { name } = fromParts(input.from);
-  return `as account ${input.account}${name === undefined ? "" : ` (${name})`} on ${input.network}`;
+  return `as account ${senderLabel(input.account)}${name === undefined ? "" : ` (${senderLabel(name)})`} on ${input.network}`;
 };
 
 const named = (person: { readonly id: string; readonly name: string }) =>

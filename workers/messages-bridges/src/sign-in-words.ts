@@ -17,6 +17,10 @@ export const WHATSAPP_LOGIN = {
     "It now runs on the device you just linked. In WhatsApp on your phone, open Linked devices and remove the older of the two entries for this server.",
 };
 
+// bridgev2/userlogin.go:234-245 disconnects the client but leaves its linked device.
+export const SIGNAL_RELINKED =
+  "It now uses the device you just linked. In Signal on your phone, open Linked devices and remove the older entry for this server to free a slot.";
+
 /** Some chats do not identify which account sends into them. */
 export const secondAccount = ({ label, loginNoun }: Network) =>
   `This server is not set up for a second ${label} ${loginNoun} yet.`;
@@ -52,7 +56,7 @@ export const ENDS = {
   invalidQr: (label: string) =>
     `That ${label} QR code is invalid or already used. Start again for a new one.`,
   linkUpdate: (label: string) =>
-    `This device needs an update before ${label} can link it. Try again later.`,
+    `This server needs an update to link ${label}. Ask whoever runs it to update it.`,
   linkLimited: (label: string) =>
     `${label} is limiting linking attempts. Wait a few minutes and try again.`,
   linkRejected: (label: string) =>
