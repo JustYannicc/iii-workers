@@ -19,7 +19,6 @@ const ownBuffer = (bytes: Uint8Array) => {
   return copy;
 };
 
-/** Makes each missing folder above `path`, top down. */
 const TRASH = ".trash";
 
 /** Puts a copy of `bytes` in Obsidian's trash folder, named for the file and the moment. */
@@ -34,6 +33,7 @@ const keepCopy = async (app: App, path: string, bytes: Uint8Array) => {
   );
 };
 
+/** Makes each missing folder above `path`, top down. */
 const ensureFolder = async (
   app: App,
   path: string,
@@ -115,9 +115,14 @@ export const obsidianVault = (app: App): LocalVault => {
         return applied;
       }
       // Bytes Obsidian cannot compare against what is open: a copy of the file as it was checked
-      // goes to Obsidian's trash folder, then the file is replaced in place, so a failed write
-      // leaves it as it was and the copy keeps what was there.
+      // goes to Obsidian's trash folder, the file is checked again, and only then replaced in
+      // place. A change saved in the instant between that check and the replace is the one thing
+      // that can be lost, and the copy still holds the version before it.
       await keepCopy(app, path, current);
+      const again = await read(path);
+      if (again === undefined || (await blobId(again)) !== expected) {
+        return false;
+      }
       await app.vault.modifyBinary(file, ownBuffer(bytes));
       return true;
     },

@@ -10,6 +10,9 @@ import type { Remote } from "./types.ts";
 type Answer<K extends keyof Remote> = Awaited<ReturnType<Remote[K]>>;
 
 export interface Engine {
+  /** The address and device id this connection was opened with: a sync through it keeps them. */
+  readonly url: string;
+  readonly device: string;
   readonly remote: Remote;
   /** Stops the connection. */
   readonly close: () => Promise<void>;
@@ -40,6 +43,7 @@ export const connectEngine = (options: {
     close: async () => {
       await sdk.shutdown();
     },
+    device: options.device,
     remote: {
       changes: async (input) =>
         await sdk.call<typeof input, Answer<"changes">>({
@@ -72,5 +76,6 @@ export const connectEngine = (options: {
           payload: input,
         }),
     },
+    url: options.url,
   };
 };

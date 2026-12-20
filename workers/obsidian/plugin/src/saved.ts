@@ -18,6 +18,7 @@ const State = Schema.Struct({
   ),
   head: Schema.NullOr(Schema.String),
   recheck: Schema.Array(Schema.String),
+  refused: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
   pending: Schema.NullOr(
     Schema.Struct({
       base: Schema.NullOr(Schema.String),
