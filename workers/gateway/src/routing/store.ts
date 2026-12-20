@@ -6,7 +6,7 @@ import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
 import { RoutingError, refusal } from "./types.ts";
-import type { RouterOptions } from "./types.ts";
+import type { RouterOptions, Slot } from "./types.ts";
 
 const Target = { provider: Schema.String, model: Schema.String };
 const Account = { provider: Schema.String, account: Schema.String };
@@ -91,6 +91,46 @@ export const prune = (state: State, now: number, maxAgeMs: number): State => ({
     c.metered ? c.resetAt > now : c.settledAt >= now - maxAgeMs
   ),
 });
+
+/** Live holds on one slot, only from state this generation owns. A
+ * replacement must recover the previous owner's holds before counting. */
+export const holdsOn = (state: State, generation: number, slot: Slot) =>
+  state.generation === generation
+    ? state.active.filter(
+        (hold) =>
+          hold.provider === slot.provider && hold.account === slot.account
+      ).length
+    : refusal("unavailable");
+
+/**
+ * Count the live holds on one slot from inside the caller's transaction, and
+ * take the pool row lock for it. This is the one sanctioned way for another
+ * writer to lock route state: call it first after the lease check, then write
+ * your own row. The lock holds to commit whatever the count, so an admission
+ * either committed before (and is counted) or waits and then sees your row.
+ * Keep the order lease, route state, your table, and do no network call
+ * under it.
+ */
+export const liveHolds = (
+  { pool, generation }: Pick<RouterOptions, "pool" | "generation">,
+  slot: Slot
+) =>
+  guarded(
+    Effect.gen(function* countHolds() {
+      const sql = yield* SqlClient.SqlClient;
+      if (Option.isNone(yield* Effect.serviceOption(sql.transactionService))) {
+        return yield* refusal("unavailable");
+      }
+      const [row] = yield* sql<{
+        body: string;
+      }>`SELECT body FROM gateway_route_state WHERE pool = ${pool} FOR UPDATE`;
+      if (!row) {
+        return yield* refusal("unavailable");
+      }
+      const counted = holdsOn(yield* decode(row.body), generation, slot);
+      return counted instanceof RoutingError ? yield* counted : counted;
+    })
+  );
 
 export const makeStore = (options: RouterOptions) => {
   const { check, pool, generation, admissionCheck, grantExclusions } = options;
