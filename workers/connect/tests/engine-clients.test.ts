@@ -3,11 +3,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-import { Effect, Exit } from "effect";
-import { call, CurrentInvocation } from "iii-effect";
+import { Effect, Exit, Layer, Option, Schema } from "effect";
+import type { WideEvent } from "evlog";
+import { call, CurrentInvocation, serve } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
+import { engineClientsList } from "../src/contracts.ts";
 import {
   engineBearerName,
   engineClientsCreateLive,
@@ -148,7 +150,7 @@ test("leaves out records that are not the engine's, broken, scoped without suppo
         id: "twin-1",
         label: "Twin",
       });
-      // The same digest on the MCP door's side: valid on both doors is refused on both.
+      // The same digest held by an MCP door client: the engine record is left out here.
       yield* keep("connect.mcp-clients", "twin-2", {
         digest: shared,
         id: "twin-2",
@@ -212,4 +214,91 @@ test("a client taken back is gone at once, and the MCP door's clients keep readi
   assert.deepEqual(door.clients, [
     { digest: old, id: "laptop", label: "Laptop" },
   ]);
+});
+
+test("a served list counts a record that no longer decodes as broken, and its digest as held", async () => {
+  const events: WideEvent[] = [];
+  const made = makeWorld({
+    caller: { worker: "client-auth" },
+    onEvent: (event) => {
+      events.push(event);
+    },
+  });
+  const live = serve(engineClientsListLive).pipe(
+    Layer.provideMerge(made.layer)
+  );
+  const shared = digestOf("7".repeat(64));
+  const good = digestOf("6".repeat(64));
+  const exit = await Effect.runPromiseExit(
+    Effect.gen(function* served() {
+      const scope = "connect.engine-clients";
+      const base = { doors: ["engine"], label: "Client" };
+      yield* keep(scope, "good", {
+        ...base,
+        digest: good,
+        functions: ["secrets::lend::ask"],
+        id: "good",
+      });
+      yield* keep(scope, "empty", {
+        ...base,
+        digest: digestOf("5".repeat(64)),
+        functions: [],
+        id: "empty",
+      });
+      // No functions at all: the record does not decode, yet its digest is still held.
+      yield* keep(scope, "missing", { ...base, digest: shared, id: "missing" });
+      yield* keep(scope, "twin", {
+        ...base,
+        digest: shared,
+        functions: ["secrets::lend::ask"],
+        id: "twin",
+      });
+      return yield* call(engineClientsList, { supports_functions: true });
+    }).pipe(Effect.provide(live))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.clients.map(({ id }) => id),
+    ["good"]
+  );
+  const servedBy = Schema.decodeUnknownOption(
+    Schema.Struct({ iii: Schema.Struct({ function: Schema.String }) })
+  );
+  const listed = events.find((event) =>
+    Option.exists(
+      servedBy(event),
+      ({ iii }) => iii.function === "connect::engine-clients::list"
+    )
+  );
+  assert.deepEqual(listed?.connect, {
+    engine_clients: { answered: 1, left_out: { broken: 2, shared_digest: 1 } },
+  });
+  const text = JSON.stringify(events);
+  for (const digest of [good, shared]) {
+    assert.ok(!text.includes(digest), "a digest on a wide event");
+  }
+  assert.ok(
+    !text.includes("secrets::lend::ask"),
+    "a function list on a wide event"
+  );
+});
+
+test("a record that no longer decodes can still be taken back, with its bearer", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* undecodable() {
+      yield* keep("connect.engine-clients", "old", {
+        digest: digestOf("4".repeat(64)),
+        id: "old",
+        label: "Old",
+      });
+      const revoked = yield* engineClientsRevokeLive.handler({ id: "old" });
+      const again = yield* engineClientsRevokeLive.handler({ id: "old" });
+      return { again, revoked };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.revoked.revoked, true);
+  assert.equal(exit.value.again.revoked, false);
+  assert.equal(made.secrets.has(engineBearerName("old")), false);
 });
