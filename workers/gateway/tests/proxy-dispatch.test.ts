@@ -196,6 +196,7 @@ const exercise = (operation: VaultOperation, fault: Fault, ttlMs = 30_000) =>
       ttlMs,
       audit,
       check: Effect.suspend(() => (owned ? Effect.void : new Lost())),
+      holds: () => Effect.suspend(() => (owned ? Effect.void : new Lost())),
       socket: `${dir}/vault`,
       key,
       accounts: [target],

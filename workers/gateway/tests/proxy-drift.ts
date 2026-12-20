@@ -102,6 +102,7 @@ export const proveDrift = (audit: AccountAudit, socket: string) =>
       socket,
       expectedBackend: "fixture",
       check: Effect.void,
+      holds: () => Effect.void,
       readiness: async (_signal, ticket) => {
         const peer = new AbortController();
         pending = send(socket, key, ticket, peer.signal);

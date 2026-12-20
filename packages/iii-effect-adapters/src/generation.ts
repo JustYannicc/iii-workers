@@ -102,6 +102,27 @@ export const check = (token: Generation) =>
     token.generation === current.generation ? Effect.void : lost
   );
 
+/**
+ * Refuse unless this generation holds the lease for at least `ms` more on
+ * the database's clock. For an act outside the database that must finish
+ * before a successor could take over, such as a call with a timeout.
+ */
+export const heldFor = (token: Generation, ms: number) =>
+  Effect.gen(function* readRemaining() {
+    if (!Number.isSafeInteger(ms) || ms < 0) {
+      return yield* lost;
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<Row>`
+      SELECT generation::text FROM pool_leases
+      WHERE pool = ${token.pool} AND owner = ${token.owner}
+        AND generation = ${token.generation}::bigint
+        AND expires_at > clock_timestamp() + ${ms}::bigint * interval '1 millisecond'`;
+    if (rows.length !== 1) {
+      return yield* lost;
+    }
+  });
+
 /** A short database-only transaction. Never retry an external act in here. */
 export const fenced = <A, E, R>(
   token: Generation,
