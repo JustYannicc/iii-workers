@@ -99,7 +99,7 @@ func (a *slot) authorize(ctx context.Context) (credential, error) {
 		return credential{}, unavailable
 	}
 	defer a.gate.leave()
-	version, c, err := a.current(ctx)
+	version, c, err := a.current(ctx, false)
 	if err != nil || version != a.reading.version || !a.reading.usable() {
 		return credential{}, unavailable
 	}

@@ -26,6 +26,12 @@ func (s socket) DialContext(ctx context.Context, _, _ string) (net.Conn, error) 
 func (s socket) client() *http.Client {
 	return &http.Client{Transport: &http.Transport{DialContext: s.DialContext, DisableKeepAlives: true}, Timeout: 15 * time.Second, CheckRedirect: noRedirect}
 }
+
+// Vault writes that may wait for the gateway to drain an account are bounded by
+// their context instead of the ordinary fifteen seconds.
+func (s socket) patientClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{DialContext: s.DialContext, DisableKeepAlives: true}, CheckRedirect: noRedirect}
+}
 func noRedirect(*http.Request, []*http.Request) error { return unavailable }
 
 func providerTransport(s socket, roots *x509.CertPool) (http.RoundTripper, error) {

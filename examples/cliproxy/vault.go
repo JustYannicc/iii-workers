@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -20,6 +21,8 @@ type vault struct {
 	client *http.Client
 	key    string
 	cipher cipher.AEAD
+	// Only refresh claims use it, under the rotation deadline.
+	patient *http.Client
 }
 
 func newVault(s socket, key string, master []byte) (*vault, error) {
@@ -31,23 +34,71 @@ func newVault(s socket, key string, master []byte) (*vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &vault{s.client(), key, aead}, nil
+	return &vault{client: s.client(), key: key, cipher: aead, patient: s.patientClient()}, nil
 }
 
 type credential struct {
 	Access, Refresh, Subject, Organization string
 	Expires                                time.Time
+	// When this credential was committed. Older records lack it.
+	Issued time.Time
 }
+
+// Requests never refresh: a request holds its account, and the gateway drains
+// an account before it changes the record. A probe (inventory or capability
+// read) refreshes once
+// the remaining lifetime is at most the lead, or half the credential's
+// lifetime when that is shorter, so a busy slot gets several drain attempts
+// before it expires. The lead is a default: it should exceed the gateway's
+// drain bound plus its longest turn, and provider lifetimes vary.
+//
+// A rotation runs detached from the probe that found it due, so a claim
+// waiting on the gateway's drain is never abandoned midway by a probe's
+// shorter budget (see rotation.go). After a refused drain the slot waits
+// before claiming again.
+const (
+	refreshLead  = 2 * time.Hour
+	expiryFloor  = time.Minute
+	claimBackoff = 5 * time.Minute
+)
+
+func refreshDue(c credential, now time.Time) bool {
+	lead := refreshLead
+	if !c.Issued.IsZero() && c.Expires.After(c.Issued) {
+		lead = min(lead, c.Expires.Sub(c.Issued)/2)
+	}
+	return c.Expires.Sub(now) <= max(lead, expiryFloor)
+}
+
+// The gateway gave up draining the account before the change. Nothing was
+// written and the old record is unchanged.
+var notRotated = errors.New("not rotated")
+
+const drainRefusal = `{"status":"not_rotated","reason":"drain_timeout"}`
 
 // Only the caller knows whether a sealed replacement is an administrator
 // action or automatic rotation. Never derive that distinction from its bytes.
 type mutation string
 
+// A refresh is two writes. The claim drains the account first; the commit
+// follows only its own claim and is not drained. Both are sent as the refresh
+// operation with their step, and no refresh goes without one.
 const (
-	signIn  mutation = "account.sign_in"
-	enroll  mutation = "account.enroll"
-	refresh mutation = "refresh"
+	signIn        mutation = "account.sign_in"
+	enroll        mutation = "account.enroll"
+	refreshClaim  mutation = "refresh claim"
+	refreshCommit mutation = "refresh commit"
 )
+
+func (m mutation) wire() (operation, step string) {
+	switch m {
+	case refreshClaim:
+		return "refresh", "claim"
+	case refreshCommit:
+		return "refresh", "commit"
+	}
+	return string(m), ""
+}
 
 func (v *vault) request(ctx context.Context, account, expected, value string) (string, error) {
 	return v.exchange(ctx, account, expected, value, "", "")
@@ -68,13 +119,24 @@ func (v *vault) exchange(ctx context.Context, account, expected, value string, o
 		req.Header.Set("X-Pool-Probe", ticket)
 	}
 	if operation != "" {
-		req.Header.Set("X-Pool-Operation", string(operation))
+		name, step := operation.wire()
+		req.Header.Set("X-Pool-Operation", name)
+		if step != "" {
+			req.Header.Set("X-Pool-Step", step)
+		}
 	}
-	res, err := v.client.Do(req)
+	res, err := v.clientFor(operation).Do(req)
 	if err != nil {
 		return "", unavailable
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusConflict && operation == refreshClaim {
+		data, err := io.ReadAll(io.LimitReader(res.Body, int64(len(drainRefusal))+1))
+		if err == nil && string(data) == drainRefusal {
+			return "", notRotated
+		}
+		return "", unavailable
+	}
 	if res.StatusCode != 200 {
 		return "", unavailable
 	}
@@ -83,6 +145,15 @@ func (v *vault) exchange(ctx context.Context, account, expected, value string, o
 		return "", unavailable
 	}
 	return string(data), nil
+}
+
+// Only a refresh claim may wait on the gateway's drain beyond the ordinary
+// fifteen seconds; its context bounds it instead.
+func (v *vault) clientFor(operation mutation) *http.Client {
+	if operation == refreshClaim && v.patient != nil {
+		return v.patient
+	}
+	return v.client
 }
 
 func (a *slot) read(ctx context.Context) (string, credential, error) {
@@ -121,6 +192,9 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	rand.Read(nonce)
 	value := base64.RawURLEncoding.EncodeToString(a.vault.cipher.Seal(nonce, nonce, plain, a.binding()))
 	result, err := a.vault.exchange(ctx, a.Account, expected, value, operation, "")
+	if errors.Is(err, notRotated) {
+		return "", notRotated
+	}
 	if err != nil || result != "swapped" {
 		return "", unavailable
 	}
@@ -128,7 +202,9 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	return value, nil
 }
 
-func (a *slot) current(ctx context.Context) (string, credential, error) {
+// current reads the slot's credential. Only a probe passes rotate;
+// a request refuses a credential within the floor instead of refreshing it.
+func (a *slot) current(ctx context.Context, rotate bool) (string, credential, error) {
 	if a.meter != nil {
 		return a.serviceKey(ctx)
 	}
@@ -139,24 +215,45 @@ func (a *slot) current(ctx context.Context) (string, credential, error) {
 	if err != nil || c.Access == "" || c.Refresh == "" {
 		return "", credential{}, unavailable
 	}
-	if time.Until(c.Expires) > time.Minute {
+	usable := func() bool { return time.Until(c.Expires) > expiryFloor }
+	if !rotate || !refreshDue(c, time.Now()) || time.Now().Before(a.claimAfter) || !a.rotations.begin() {
+		if !usable() {
+			return "", credential{}, unavailable
+		}
 		return raw, c, nil
 	}
+	defer a.rotations.done()
+	detached := context.WithoutCancel(ctx)
+	claimCtx, cancelClaim := a.rotations.claimContext(detached)
+	defer cancelClaim()
 	a.gate.rotating()
-	claim, err := a.swap(ctx, raw, credential{Subject: c.Subject, Organization: c.Organization}, refresh)
+	claim, err := a.swap(claimCtx, raw, credential{Subject: c.Subject, Organization: c.Organization}, refreshClaim)
+	if errors.Is(err, notRotated) {
+		// Nothing was written. Readers may enter again, and the old credential
+		// serves while it is above the floor.
+		a.gate.unchanged()
+		a.claimAfter = time.Now().Add(min(claimBackoff, time.Until(c.Expires)/4))
+		if usable() {
+			return raw, c, nil
+		}
+		return "", credential{}, unavailable
+	}
 	if err != nil {
 		return "", credential{}, unavailable
 	}
+	ctx, cancel := context.WithTimeout(detached, finishDeadline)
+	defer cancel()
 	fresh, err := a.refresh(ctx, c)
 	if err != nil {
 		return "", credential{}, unavailable
 	}
-	version, err := a.commit(ctx, claim, c, fresh, refresh)
+	version, err := a.commit(ctx, claim, c, fresh, refreshCommit)
 	return version, fresh, err
 }
 
 func (a *slot) commit(ctx context.Context, raw string, old, c credential, operation mutation) (string, error) {
-	if c.Access == "" || c.Refresh == "" || time.Until(c.Expires) <= time.Minute || c.Subject == "" ||
+	c.Issued = time.Now()
+	if c.Access == "" || c.Refresh == "" || time.Until(c.Expires) <= expiryFloor || c.Subject == "" ||
 		(old.Subject != "" && c.Subject != old.Subject) || (old.Organization != "" && c.Organization != old.Organization) {
 		return "", unavailable
 	}

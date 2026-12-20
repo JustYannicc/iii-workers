@@ -43,6 +43,9 @@ type slot struct {
 	vault     *vault
 	transport http.RoundTripper
 	reading   reading
+	// No refresh claim before this time, after the gateway refused a drain.
+	claimAfter time.Time
+	rotations  *rotations
 }
 type window struct {
 	TimeZone   string `json:"timeZone,omitempty"`
@@ -85,7 +88,7 @@ func (a *slot) probe(ctx context.Context) reading {
 	if a.Inactive || !a.supported() {
 		return reading{Windows: []window{}}
 	}
-	version, c, err := a.current(ctx)
+	version, c, err := a.current(ctx, true)
 	if err != nil {
 		a.reading = reading{empty: version == "empty", Windows: []window{}}
 		return a.reading
@@ -247,15 +250,26 @@ func (a *slot) windows(data []byte, now int64) []window {
 	return result
 }
 
+// A slot still probing after this, such as one rotating its grant, reads as
+// not connected for this inventory, and so do its shared-bucket peers' quota;
+// its rotation goes on without the caller. A variable so tests can shorten it.
+var inventoryBudget = 20 * time.Second
+
 // Accounts sharing a grant must present one identical conservative snapshot.
 func (p *pool) inventory(ctx context.Context) []route {
-	return p.collectInventory(ctx, (*slot).probe, nil)
+	return p.inventoryWithin(ctx, inventoryBudget)
+}
+
+func (p *pool) inventoryWithin(ctx context.Context, budget time.Duration) []route {
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	return p.collectInventory(ctx, (*slot).probe, ctx.Done())
 }
 
 type observeSlot func(*slot, context.Context) reading
 
-// A full inventory waits for every probe. A capability snapshot can stop
-// early, but must still include the unfinished slots in shared quota checks.
+// An inventory or capability snapshot stops at its budget, but must still
+// include the unfinished slots in shared quota checks.
 func (p *pool) collectInventory(ctx context.Context, probe observeSlot, stop <-chan struct{}) []route {
 	results := make(chan route, len(p.slots))
 	for _, a := range p.slots {

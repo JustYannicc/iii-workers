@@ -26,9 +26,10 @@ import (
 )
 
 type pool struct {
-	key   string
-	slots map[string]*slot
-	order []string
+	key       string
+	slots     map[string]*slot
+	order     []string
+	rotations *rotations
 }
 
 var slug = regexp.MustCompile("^[a-z][a-z0-9-]{0,47}$")
@@ -64,7 +65,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 	if len(accounts) == 0 {
 		return nil, refuse("POOL_ACCOUNTS_FILE lists no slots")
 	}
-	p := &pool{key: key, slots: map[string]*slot{}}
+	p := &pool{key: key, slots: map[string]*slot{}, rotations: &rotations{}}
 	buckets := map[string]bool{}
 	for i, a := range accounts {
 		switch {
@@ -117,7 +118,7 @@ func configure(data []byte, key string, v *vault, transport http.RoundTripper) (
 				}
 			}
 		}
-		p.slots[a.Account] = &slot{meter: meter, account: a, transport: transport, vault: v}
+		p.slots[a.Account] = &slot{meter: meter, account: a, transport: transport, vault: v, rotations: p.rotations}
 		p.order = append(p.order, a.Account)
 	}
 	return p, nil
@@ -269,13 +270,26 @@ func run() error {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
+	// Once stopping, start no claim, let go of claims still waiting on the
+	// gateway's drain, and give rotations past their claim time to commit,
+	// all within one stop budget.
+	settle := func(by context.Context, err error) error {
+		if !p.rotations.wait(by) && err == nil {
+			err = unavailable
+		}
+		return err
+	}
 	select {
 	case err := <-done:
-		return err
+		p.rotations.stopClaims()
+		by, cancel := context.WithTimeout(context.Background(), stopBudget)
+		defer cancel()
+		return settle(by, err)
 	case <-ctx.Done():
-		drain, stop := context.WithTimeout(context.Background(), 90*time.Second)
-		defer stop()
-		return srv.Shutdown(drain)
+		p.rotations.stopClaims()
+		by, cancel := context.WithTimeout(context.Background(), stopBudget)
+		defer cancel()
+		return settle(by, srv.Shutdown(by))
 	}
 }
 func main() {
