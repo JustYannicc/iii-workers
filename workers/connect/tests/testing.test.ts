@@ -1,8 +1,15 @@
 // The stand-in service workers test against holds them to what connect would do.
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Schema } from "effect";
-import { call, defineFunction, implement, serve, testLayer } from "iii-effect";
+import { Cause, Effect, Layer, Option, Schema } from "effect";
+import {
+  call,
+  CallFailed,
+  defineFunction,
+  implement,
+  serve,
+  testLayer,
+} from "iii-effect";
 import { test } from "vitest";
 
 import { request, SignInRequired } from "../src/contracts.ts";
@@ -632,3 +639,81 @@ test.each([
     assert.equal(result.success.status, expected);
   }
 );
+
+// A service whose files are read in parts: a request may carry `range`, and `content-range`
+// comes back with the part.
+const files = defineService({
+  api: {
+    base_url: "https://api.files.example.com",
+    pass_headers: ["content-range"],
+    send_headers: ["range"],
+  },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  id: "files",
+  name: "Files",
+});
+const part = defineFunction({
+  description: "Reads part of a file.",
+  error: files.Failure,
+  id: "files::part",
+  input: Schema.Struct({ header: Schema.String }),
+  output: Schema.Struct({
+    base64: Schema.String,
+    headers: Schema.Record(Schema.String, Schema.String),
+  }),
+});
+const parts = serve(
+  implement(part, ({ header }) =>
+    files
+      .download({
+        headers: { [header]: "bytes=4-7" },
+        method: "GET",
+        path: "/v1/files/f1",
+      })
+      .pipe(Effect.map(({ base64, headers }) => ({ base64, headers })))
+  )
+);
+
+test("a download sends the headers it names and hands back the part's content-range", async () => {
+  const { run, sent } = withConnect(
+    parts,
+    {
+      body: Buffer.from("4567").toString("base64"),
+      content_type: "application/octet-stream",
+      headers: {
+        "Content-Range": "bytes 4-7/10",
+        "Set-Cookie": "session=abc",
+      },
+      status: 206,
+    },
+    { service: files.service }
+  );
+  const result = await run(call(part, { header: "range" }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    base64: Buffer.from("4567").toString("base64"),
+    headers: { "content-range": "bytes 4-7/10" },
+  });
+  assert.deepEqual(sent[0]?.headers, { range: "bytes=4-7" });
+});
+
+test("a header the description does not declare is refused, a fault in the worker", async () => {
+  const { run } = withConnect(
+    parts,
+    { body: "", status: 200 },
+    { service: files.service }
+  );
+  const result = await run(
+    call(part, { header: "if-none-match" }).pipe(Effect.exit)
+  );
+  // connect refuses the name and the kit treats that as a fault: the handler dies, so the
+  // caller sees the invocation fail rather than the service refusing.
+  assert.ok(result._tag === "Success" && result.success._tag === "Failure");
+  const failure = Cause.findErrorOption(result.success.cause);
+  assert.ok(
+    Option.isSome(failure) &&
+      failure.value instanceof CallFailed &&
+      failure.value.code === "invocation_failed",
+    JSON.stringify(failure)
+  );
+});

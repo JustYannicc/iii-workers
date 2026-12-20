@@ -140,6 +140,12 @@ export interface ServiceCall {
   /** The Accept header, for an API that picks what to send by it. JSON unless given. */
   readonly accept?: string | undefined;
   /**
+   * Protocol headers the request carries, such as `range` for part of a file: only names the
+   * description's api.send_headers declares. Connect refuses any other, which is a fault in the
+   * worker. Never a credential.
+   */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+  /**
    * For a service whose api declares discovered origins: the id of the item (a server) to send
    * to, at one of its own addresses with its own token, which connect keeps.
    */
@@ -155,6 +161,12 @@ export interface ServiceCall {
 export interface Download {
   readonly base64: string;
   readonly content_type: string | null;
+  /**
+   * The headers connect passes back, as `sendWithHeaders` gives them: link, location, retry-after,
+   * the rate limits, and those the description's api.pass_headers names (`content-range` for a
+   * part of a file).
+   */
+  readonly headers: Readonly<Record<string, string>>;
 }
 
 const SECONDS = /^\d{1,9}$/u;
@@ -198,11 +210,16 @@ export const defineService = (service: Service) => {
       input.target === undefined ? sent : { ...sent, target: input.target };
     const aimed =
       input.site === undefined ? targeted : { ...targeted, site: input.site };
+    // Protocol headers only when the request names some; connect holds them to api.send_headers.
+    const headed =
+      input.headers === undefined
+        ? aimed
+        : { ...aimed, headers: input.headers };
     // A plain path goes as it always has, with no params key at all.
     const payload =
       input.params === undefined
-        ? aimed
-        : { ...aimed, params: queryOf(input.params) };
+        ? headed
+        : { ...headed, params: queryOf(input.params) };
     // A path the description names in api.secret_answers goes through the door no observer sees,
     // judged on the template as written; connect judges the path filled in, and refuses where the
     // two disagree.
@@ -275,7 +292,10 @@ export const defineService = (service: Service) => {
       }))
     );
 
-  /** Fetch a file or an image as it is. Larger than connect's most_answer_megabytes: `AnswerTooLarge`. */
+  /**
+   * Fetch a file or an image as it is, or part of one with a declared `range` header. Larger than
+   * connect's most_answer_megabytes: `AnswerTooLarge`.
+   */
   const download = (input: ServiceCall) =>
     exchange(input, "base64").pipe(
       Effect.flatMap((response) =>
@@ -283,6 +303,7 @@ export const defineService = (service: Service) => {
           ? Effect.succeed<Download>({
               base64: response.body,
               content_type: response.content_type ?? null,
+              headers: response.headers ?? {},
             })
           : Effect.fail(unexpectedAnswer(service.name, say("kit.not-a-file")))
       )

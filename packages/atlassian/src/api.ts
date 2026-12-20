@@ -242,7 +242,9 @@ export const apiFunctions = <F, R>(options: {
           return yield* refuseWith(late);
         }
         if (operation.file && at.download !== undefined) {
-          return yield* at.download(request);
+          // The file as the operation answers it: its bytes and type, not the answer's headers.
+          const { base64, content_type } = yield* at.download(request);
+          return { base64, content_type };
         }
         const answer = yield* at.send(request);
         return answersNothing(operation) ? null : (answer ?? null);
