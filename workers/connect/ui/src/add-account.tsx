@@ -11,7 +11,7 @@ import { useContext, useId, useState } from "react";
 
 import { keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
-import { pasteKey, pasteWords } from "./declared.ts";
+import { pasteKey, pasteWords, waitsOnPage } from "./declared.ts";
 import { ReadinessContext, goesHere } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import type { KeyInput } from "./key-form.tsx";
@@ -183,7 +183,7 @@ export const KeyAdder = ({
 }) => {
   // The number of accounts when the sheet was opened (and when a key given once was given): it
   // closes once one more is connected, or the key was given again.
-  const mark = `${suite.accounts.length}:${suite.declared?.givenAt ?? ""}:${suite.accounts.filter((row) => row.keptElsewhere === true).length}`;
+  const mark = `${suite.accounts.length}:${suite.declared?.givenAt ?? ""}:${suite.accounts.filter(waitsOnPage).length}`;
   const [openAt, setOpenAt] = useState<string | null>(null);
   // Once the count moved (this key connected, or another tab changed the suite), the sheet is done
   // and stays shut until it is opened again.

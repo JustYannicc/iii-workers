@@ -1,30 +1,55 @@
 // The deliveries a person allowed for an id before it was declared: handed to the declaration
-// when they already are its copy, or standing in the entry's way, never deleted.
+// when they already are its copy, or standing in the entry's way, never deleted. A delivery whose
+// account is gone, or was made again since the person allowed it, is neither: its allow died with
+// the account, and deliverAll takes it back.
 import { Effect, Option } from "effect";
 
-import { copies, nameFor, sameReaders } from "./declared-copy-records.ts";
+import { accountFor, modifyAccount, suiteOf } from "./accounts.ts";
+import type { Service } from "./contracts.ts";
+import { copies, nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
-import { deliveries } from "./deliver.ts";
+import { allowAlive, deliveries } from "./deliver.ts";
 import type { AllowedDelivery } from "./deliver.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { holdsOurs } from "./delivery-secrets.ts";
 
 /**
+ * Whether what a person allowed covers everything the declared copy grants: the account the copy
+ * is for, the very name, and no reader the person did not allow.
+ */
+const covers = Effect.fn("connect.declared.covers")(function* covers(
+  service: Service,
+  handover: Handover,
+  delivery: AllowedDelivery
+) {
+  const forAccount =
+    perAccountCopy(handover) ||
+    (yield* accountFor(suiteOf(service), handover.account)) ===
+      delivery.account;
+  return (
+    forAccount &&
+    delivery.secret === nameFor(handover, delivery.account) &&
+    handover.readers.every((reader) => reader === delivery.worker)
+  );
+});
+
+/**
  * What the deliveries a person allowed before an entry was declared come to: those of its own id
- * that are already its copy (the same name, the same reader, and still what connect wrote) are
- * handed over, and anything else refuses the entry, never deleting a thing: a delivery of its id
- * kept elsewhere or for someone else (delivery_elsewhere), or another service's delivery under a
- * name its copy could be (name_delivered).
+ * that are already its copy (the account, the name and the readers all within what the person
+ * allowed, and still what connect wrote) are handed over, and anything else refuses the entry,
+ * never deleting a thing: a delivery of its id kept elsewhere or for someone else
+ * (delivery_elsewhere), or another service's delivery under a name its copy could be
+ * (name_delivered). One whose allow died with its account is passed over.
  */
 export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
-  function* deliveriesFor(id: string, handover: Handover | undefined) {
+  function* deliveriesFor(service: Service, handover: Handover | undefined) {
     const handed: AllowedDelivery[] = [];
     const pattern =
       handover === undefined ? undefined : patternOf(handover.secret);
     for (const delivery of yield* deliveries.list) {
-      if (delivery.service !== id) {
+      if (delivery.service !== service.id) {
         if (
           pattern !== undefined &&
           overlap(pattern, patternOf(delivery.secret))
@@ -33,10 +58,12 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
         }
         continue;
       }
+      if (!(yield* allowAlive(delivery))) {
+        continue;
+      }
       const same =
         handover !== undefined &&
-        delivery.secret === nameFor(handover, delivery.account) &&
-        sameReaders([delivery.worker], handover.readers) &&
+        (yield* covers(service, handover, delivery)) &&
         Option.isSome(yield* holdsOurs(delivery));
       if (!same) {
         return { reason: "delivery_elsewhere" as const };
@@ -47,6 +74,23 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
   }
 );
 
+/**
+ * Marks the account a delivery was allowed for as begun on connect's page: the person's Allow there
+ * stands for it. Only while it is still the account the Allow page saw (its account_id); one
+ * allowed before connect recorded that is not marked, and needs one sign-in on the page.
+ */
+const markAllowed = (delivery: AllowedDelivery) =>
+  delivery.account_id === undefined
+    ? Effect.void
+    : modifyAccount(
+        { account: delivery.account, service: delivery.suite },
+        (stored) =>
+          stored.account_id === delivery.account_id &&
+          stored.begun_on_page !== true
+            ? Option.some({ ...stored, begun_on_page: true as const })
+            : Option.none()
+      ).pipe(Effect.asVoid);
+
 /** The deliveries handed over: each becomes the entry's copy as it stands, and nothing is written. */
 export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
   function* takeOverDeliveries(
@@ -56,11 +100,14 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
   ) {
     for (const delivery of handed) {
       const key = deliveryKey(id, delivery.account, perAccountCopy(handover));
+      yield* markAllowed(delivery);
+      // Its readers as the secret grants them now, the allowed worker's: a declaration that names
+      // fewer has it written again with only those at the next check.
       yield* copies.set(key, {
         account: delivery.account,
         at: delivery.confirmed_at,
         key,
-        readers: [...handover.readers],
+        readers: [delivery.worker],
         secret: delivery.secret,
         service: id,
         written: delivery.written,

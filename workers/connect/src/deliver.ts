@@ -54,6 +54,12 @@ const Allowed = Schema.Struct({
   key: Schema.String,
   service: Schema.String,
   written: Schema.String,
+  /**
+   * The id of the account the person allowed it for (account_id), as it was on the Allow page: an
+   * account removed and made again under the same name is not the one allowed. Missing on a
+   * delivery allowed before connect recorded it.
+   */
+  account_id: Schema.optionalKey(Schema.String),
 });
 export type AllowedDelivery = typeof Allowed.Type;
 
@@ -119,7 +125,7 @@ const dropSecret = Effect.fn("connect.dropSecret")(function* dropSecret(
 });
 
 /** Delete the secret connect made, and forget the delivery. */
-const takeBack = Effect.fn("connect.takeBack")(function* takeBack(
+export const takeBack = Effect.fn("connect.takeBack")(function* takeBack(
   allowed: AllowedDelivery
 ) {
   yield* dropSecret(allowed);
@@ -227,14 +233,19 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
     }
     // The new record first: a failure after it leaves an old secret to delete, never a new one
     // nobody keeps.
-    yield* deliveries.set(key, {
+    const allowed = {
       ...shown,
       bindings: checked.bindings,
       confirmed_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
       key,
       service: service.id,
       written: yield* fingerprintOf(token),
-    });
+    };
+    const accountId = found.value.account_id;
+    yield* deliveries.set(
+      key,
+      accountId === undefined ? allowed : { ...allowed, account_id: accountId }
+    );
     if (Option.isSome(already) && already.value.secret !== shown.secret) {
       yield* dropSecret(already.value);
     }
@@ -352,16 +363,44 @@ export const takeBackService = Effect.fn("connect.takeBackService")(
   }
 );
 
+/**
+ * Whether the account a delivery was allowed for is still there and still that account: the same
+ * account_id the Allow page saw. One allowed before connect recorded it counts as there while an
+ * account of its name is.
+ */
+export const allowAlive = Effect.fn("connect.allowAlive")(function* allowAlive(
+  allowed: AllowedDelivery
+) {
+  const stored = yield* storedAccount({
+    account: allowed.account,
+    service: allowed.suite,
+  });
+  if (Option.isNone(stored)) {
+    return false;
+  }
+  return (
+    allowed.account_id === undefined ||
+    stored.value.account_id === allowed.account_id
+  );
+});
+
 /** Keep every allowed delivery current, or take it back. Runs with connect's scheduled check. */
 export const deliverAll = Effect.fn("connect.deliverAll")(
   function* deliverAll() {
     // A delivery of a declared id is the declaration's to hand over (declared-copies.ts), never
-    // this check's to take back: nothing of it is deleted here.
+    // this check's to keep current: only one whose account is gone, or made again since the
+    // person allowed it, is taken back here, since an allow dies with its account.
     const listed = yield* deliveries.list;
     const allowed: AllowedDelivery[] = [];
     for (const each of listed) {
       if ((yield* acceptedFor(each.service)) === undefined) {
         allowed.push(each);
+      } else if (!(yield* allowAlive(each))) {
+        yield* takeBack(each).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(`could not take back ${each.service}`, cause)
+          )
+        );
       }
     }
     if (allowed.length === 0) {

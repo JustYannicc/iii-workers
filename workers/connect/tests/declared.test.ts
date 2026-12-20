@@ -76,8 +76,8 @@ const exitNode: Service = {
   api: { base_url: base },
   auth: { in: "header", name: "x-api-key", type: "api_key" },
   connecting: { key_from: { url: "https://login.example.com/keys" } },
-  id: "home-exit-node",
-  name: "Home exit node",
+  id: "network-join",
+  name: "Network join",
 };
 
 /** Slack's shape: an OAuth sign-in with an app whoever runs the engine gives, delivered per account. */
@@ -117,6 +117,7 @@ const declarationsOf = (...entries: readonly unknown[]): Declarations => ({
   file: "read",
   loopback: true,
   outcomes: new Map(),
+  suiteRefused: new Map(),
   workerRefused: new Set(),
 });
 
@@ -699,7 +700,7 @@ test("a key given once keeps no account and is never checked: only its copy, and
       yield* registerDeclared;
       const answer = yield* linkNewKeyLive.handler({
         key: "tskey-once",
-        service: "home-exit-node",
+        service: "network-join",
       });
       return { answer, listed: yield* listServicesLive.handler({}) };
     }).pipe(within)
@@ -716,13 +717,13 @@ test("a key given once keeps no account and is never checked: only its copy, and
   );
   assert.equal(provider.apiCalls.length, calls);
   assert.deepEqual(made.records("connect.accounts"), []);
-  const row = rowOf(listed, [], "home-exit-node");
+  const row = rowOf(listed, [], "network-join");
   assert.equal(row.declared?.givenAt, answer.given_at);
   const day = new Date(answer.given_at).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "long",
   });
-  assert.deepEqual(declaredLines(row), [`Given to Home exit node on ${day}.`]);
+  assert.deepEqual(declaredLines(row), [`Given to Network join on ${day}.`]);
   assert.deepEqual(suiteLook(row), { label: "Given", status: "disconnected" });
 });
 
@@ -1078,6 +1079,15 @@ test("one sign-in's replace is its own: another, started beside it or after it, 
   );
 });
 
+/** A new attempt for work, as connect's page asks for one: its id. */
+const attemptNow = Effect.gen(function* attemptNow() {
+  const { url: started } = yield* signInLive.handler({
+    account: "work",
+    service: "slack",
+  });
+  return new URL(started).searchParams.get("attempt") ?? "";
+});
+
 test("a declared sign-in begins only from the page: a bare start is refused whatever it says, and an attempt's link works once", async () => {
   provider.person = { email: "kai@example.com", id: "u-kai" };
   const { made, ready, run, within } = keptElsewhereWorld();
@@ -1116,20 +1126,25 @@ test("a declared sign-in begins only from the page: a bare start is refused what
         headers: {},
         query_params: { attempt, go: "1", replace: "1" },
       });
-      // A new attempt, its box ticked: this sign-in replaces it.
-      const fresh = new URL(
-        (yield* signInLive.handler({ account: "work", service: "slack" })).url
-      ).searchParams.get("attempt");
-      const ticked = yield* startPageLive.handler({
+      // A new attempt whose link says replace, as a GET: no form posted it, so it replaces nothing.
+      const linked = yield* startPageLive.handler({
         headers: {},
-        query_params: { attempt: fresh ?? "", go: "1", replace: "1" },
+        query_params: { attempt: yield* attemptNow, go: "1", replace: "1" },
+      });
+      yield* signIns.finish(provider.consent(linked.headers?.location ?? ""));
+      const afterLink = made.secrets.get("SLACK_WORK_USER_TOKEN");
+      // A new attempt, its page's form posted with the box ticked: this sign-in replaces it.
+      const ticked = yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { attempt: yield* attemptNow, go: "1", replace: "1" },
       });
       yield* signIns.finish(provider.consent(ticked.headers?.location ?? ""));
-      return { asked, forged, link, reused, untouched, url };
+      return { afterLink, asked, forged, link, reused, untouched, url };
     }).pipe(within)
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { asked, forged, link, reused, untouched, url } = exit.value;
+  const { afterLink, asked, forged, link, reused, untouched, url } = exit.value;
+  assert.equal(afterLink, "someone-elses-token");
   for (const refused of [link, forged]) {
     assert.equal(refused.status_code, 403);
     assert.match(

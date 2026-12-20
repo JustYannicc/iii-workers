@@ -4,7 +4,12 @@
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 import { serviceOf } from "service-logos";
 
-import { declaredAccountLook, declaredLook, vouched } from "./declared.ts";
+import {
+  declaredAccountLook,
+  declaredLook,
+  vouched,
+  waitsOnPage,
+} from "./declared.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
 
 /** Quiet text under a row: what it needs next, where a thing comes from. */
@@ -54,7 +59,7 @@ export const accountLook = (suite: SuiteRow, row: AccountRow): Look =>
 /** Whether an account of the suite works now, as connect can vouch for it. */
 /** An account that works and whose credential is in use: not one whose copy waits on another key. */
 const inUse = (row: AccountRow): boolean =>
-  !row.needsPerson && row.keptElsewhere !== true;
+  !row.needsPerson && !waitsOnPage(row);
 
 const works = (suite: SuiteRow): boolean =>
   vouched(suite) && suite.accounts.some(inUse);
@@ -100,11 +105,11 @@ export const reconnectPlace = (
   row: AccountRow
 ): ReconnectPlace => {
   const canStart = suite.cannotStart === undefined;
-  const wanted = row.needsPerson || row.keptElsewhere === true;
+  const wanted = row.needsPerson || waitsOnPage(row);
   const byKey =
     canStart &&
     suite.keyHere !== undefined &&
-    row.keptElsewhere === true &&
+    waitsOnPage(row) &&
     !row.needsPerson;
   return { byKey, inMenu: !wanted && canStart, onRow: wanted && canStart };
 };
@@ -113,9 +118,7 @@ export const reconnectPlace = (
 export const needsAttention = (suite: SuiteRow): boolean =>
   suite.notYet === undefined &&
   (suite.needsApp !== undefined ||
-    suite.accounts.some(
-      (row) => row.needsPerson || row.keptElsewhere === true
-    ));
+    suite.accounts.some((row) => row.needsPerson || waitsOnPage(row)));
 
 /** The page's tabs, each with the suites under it. */
 export type Tab = "all" | "attention" | "connected" | "available";

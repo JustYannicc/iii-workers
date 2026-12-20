@@ -93,6 +93,11 @@ export interface AccountRow {
    * so nothing uses its credential yet. Signing it in again, saying replace, writes it.
    */
   readonly keptElsewhere?: true;
+  /**
+   * For a declared service: this account's sign-in or key did not begin on connect's page here, so
+   * nothing uses its credential until it is signed in again from this page.
+   */
+  readonly signInAgain?: true;
 }
 
 /** One secret of the person's a service's requests may carry, for one account. */
@@ -523,11 +528,15 @@ export const suitesOf = (
       if (first.declared !== undefined) {
         row.declared = declaredRowOf(first.declared);
         const waiting = new Set(first.declared.kept_elsewhere_accounts);
-        row.accounts = row.accounts.map((account) =>
-          waiting.has(account.account)
+        const again = new Set(first.declared.sign_in_again_accounts);
+        row.accounts = row.accounts.map((account) => {
+          if (again.has(account.account)) {
+            return { ...account, signInAgain: true as const };
+          }
+          return waiting.has(account.account)
             ? { ...account, keptElsewhere: true as const }
-            : account
-        );
+            : account;
+        });
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
       const why = cannotStart.get(id);

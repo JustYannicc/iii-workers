@@ -96,13 +96,13 @@ const STATES: readonly (readonly [string, SuiteRow])[] = [
   ["kept elsewhere", row({ ...KEY, keptElsewhere: true })],
   [
     "one_time, not given",
-    { ...row({ ...KEY, kind: "one_time" }), name: "Home exit node" },
+    { ...row({ ...KEY, kind: "one_time" }), name: "Network join" },
   ],
   [
     "one_time, given",
     {
       ...row({ ...KEY, givenAt: GIVEN_AT, kind: "one_time" }),
-      name: "Home exit node",
+      name: "Network join",
     },
   ],
 ];
@@ -130,7 +130,7 @@ test("no word a declared row says names a worker or where a key is kept, in any 
     REPLACE_IT,
     wordsFor(failedWith("declared.kept-elsewhere")),
     wordsFor(failedWith("declared.not-kept")),
-    wordsFor(failedWith("declared.paste-it"), "Home exit node"),
+    wordsFor(failedWith("declared.paste-it"), "Network join"),
   ];
   for (const words of said) {
     assert.doesNotMatch(words, INTERNAL, words);
@@ -186,22 +186,22 @@ test("a copy nothing in iii reads is never Connected: Kept with what it sees, or
 test("a key given once says Given to whom and on which day, and its sheet gives rather than connects", () => {
   const given = {
     ...row({ ...KEY, givenAt: GIVEN_AT, kind: "one_time" }),
-    name: "Home exit node",
+    name: "Network join",
   };
   assert.deepEqual(suiteLook(given), {
     label: "Given",
     status: "disconnected",
   });
   assert.deepEqual(declaredLines(given), [
-    "Given to Home exit node on 19 December.",
+    "Given to Network join on 19 December.",
   ]);
   assert.deepEqual(pasteWords(given), {
     button: "Give a new key",
-    title: "Give Home exit node its key",
+    title: "Give Network join its key",
   });
   const notYet = { ...given, declared: { ...KEY, kind: "one_time" as const } };
   assert.deepEqual(declaredLines(notYet), [
-    "Not given yet. Paste the key to give it to Home exit node.",
+    "Not given yet. Paste the key to give it to Network join.",
   ]);
   assert.equal(pasteWords(notYet).button, "Give the key");
 });
@@ -299,13 +299,13 @@ const pasteOn = async (
 test("the page sends replace only when the person said it, and says what a paste did: given, kept, or connected", async () => {
   const exitNode = {
     ...row({ ...KEY, kind: "one_time" }),
-    id: "home-exit-node",
-    name: "Home exit node",
+    id: "network-join",
+    name: "Network join",
   };
   const [given, kept, connected] = await Promise.all([
     pasteOn(
       exitNode,
-      () => ({ given_at: GIVEN_AT, service: "home-exit-node" }),
+      () => ({ given_at: GIVEN_AT, service: "network-join" }),
       true
     ),
     pasteOn(row({ ...KEY, readers: "none" }), () => ACCOUNT_ANSWER, false),
@@ -314,10 +314,10 @@ test("the page sends replace only when the person said it, and says what a paste
   assert.deepEqual(given.calls, [
     {
       functionId: "connect::accounts::link-new-key",
-      payload: { key: "k-pasted", replace: CONSENT, service: "home-exit-node" },
+      payload: { key: "k-pasted", replace: CONSENT, service: "network-join" },
     },
   ]);
-  assert.equal(given.said, "Given to Home exit node.");
+  assert.equal(given.said, "Given to Network join.");
   assert.deepEqual(kept.calls, [
     {
       functionId: "connect::accounts::link-new-key",

@@ -3,14 +3,15 @@
 // copy's name.
 import { Context, Effect, Option } from "effect";
 
-import { accountFor, suiteOf } from "./accounts.ts";
+import { accountFor, services, suiteOf } from "./accounts.ts";
 import type { DeclaredEntry, Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { keptElsewhere } from "./declared-copies.ts";
-import { nameFor } from "./declared-copy-records.ts";
+import { copies, nameFor } from "./declared-copy-records.ts";
 import {
-  acceptedEntries,
   acceptedFor,
+  Declared,
+  declaredOwners,
   perAccountCopy,
 } from "./declared-entries.ts";
 import { deliveryKey } from "./delivery-rules.ts";
@@ -56,23 +57,63 @@ export const mayPaste = Effect.fn("connect.declared.mayPaste")(
   }
 );
 
+/** Who closed a suite: a declared id, or null when what connect keeps could not be read. */
+export interface Closed {
+  readonly by: string | null;
+}
+
 /**
- * Whether a suite holds a declared service that keeps a copy: then every sign-in or key of the
- * suite begins only from connect's own page (declared-attempts.ts), never from a link or a form
- * alone, whichever of its services it names, turns on or already has on.
+ * Whether a suite is closed, and by which declaration: an entry the file names in it, taken,
+ * refused or not registered yet; an id a declaration took before, as connect remembers it; or a
+ * service connect keeps a declared copy of. A closed suite takes no worker's service, and every
+ * sign-in or key of it begins only on connect's page, whichever of its services it names, turns
+ * on or already has on. Nothing here waits on connect's own registration of the file, and a read
+ * that fails closes the suite.
  */
-export const suiteKeepsCopy = Effect.fn("connect.declared.suiteKeepsCopy")(
-  function* suiteKeepsCopy(suite: string) {
-    return (yield* acceptedEntries()).some(
-      ({ entry, handover }) =>
-        handover !== undefined && suiteOf(entry.description) === suite
+export const closedSuite = Effect.fn("connect.declared.closedSuite")(
+  function* closedSuite(suite: string) {
+    const { entries } = yield* Declared;
+    // Whatever stops the read, a failure or a defect, closes the suite: nothing is said to be open
+    // that connect could not look at.
+    const read = yield* Effect.all([
+      services.list,
+      declaredOwners.list,
+      copies.list,
+    ]).pipe(
+      Effect.map(Option.some),
+      Effect.catchCause(() => Effect.succeed(Option.none()))
     );
+    if (Option.isNone(read)) {
+      return { by: null } satisfies Closed;
+    }
+    const [known, owners, kept] = read.value;
+    const suiteOfId = (id: string) => {
+      const service = known.find((each) => each.id === id);
+      return service === undefined ? id : suiteOf(service);
+    };
+    for (const judged of entries) {
+      if (judged.entry !== undefined) {
+        if (suiteOf(judged.entry.description) === suite) {
+          return { by: judged.entry.description.id } satisfies Closed;
+        }
+      } else if (judged.id !== null && suiteOfId(judged.id) === suite) {
+        return { by: judged.id } satisfies Closed;
+      }
+    }
+    const remembered = [
+      ...owners.map(({ service }) => service),
+      ...kept.map(({ service }) => service),
+    ];
+    const by = remembered.find((id) => suiteOfId(id) === suite);
+    return by === undefined ? undefined : ({ by } satisfies Closed);
   }
 );
 
-/** Whether a start for this service may begin only on connect's page: its suite keeps a copy. */
+/** Whether a start for this service may begin only on connect's page: its suite is closed. */
 export const startsOnPageOnly = (service: Service) =>
-  suiteKeepsCopy(suiteOf(service));
+  closedSuite(suiteOf(service)).pipe(
+    Effect.map((closed) => closed !== undefined)
+  );
 
 /**
  * Whether the sign-in being begun now was begun on connect's page: by a live attempt's id or by

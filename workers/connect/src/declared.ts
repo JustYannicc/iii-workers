@@ -20,7 +20,7 @@ import {
 } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { syncDeclared } from "./declared-copies.ts";
-import { copies } from "./declared-copy-records.ts";
+import { copies, leftOf } from "./declared-copy-records.ts";
 import { deliveriesFor, takeOverDeliveries } from "./declared-deliveries.ts";
 import { Declared, declaredOwners, Declaring } from "./declared-entries.ts";
 import type { Judged, Outcome, Taken } from "./declared-entries.ts";
@@ -97,7 +97,7 @@ const registerTaken = Effect.fnUntraced(function* registerTaken(taken: Taken) {
   if (others.length > 0) {
     return { reason: "suite_shared" } satisfies Outcome;
   }
-  const found = yield* deliveriesFor(taken.id, taken.handover);
+  const found = yield* deliveriesFor(taken.entry.description, taken.handover);
   if ("reason" in found) {
     return { reason: found.reason } satisfies Outcome;
   }
@@ -176,8 +176,9 @@ export const declaredStatusLive = implement(declaredStatus, () =>
     // Copies left under a name a declaration moved away from, by service: a count, never a name.
     const leftovers = new Map<string, number>();
     for (const copy of yield* copies.list) {
-      if (copy.left !== undefined) {
-        leftovers.set(copy.service, (leftovers.get(copy.service) ?? 0) + 1);
+      const left = leftOf(copy).length;
+      if (left > 0) {
+        leftovers.set(copy.service, (leftovers.get(copy.service) ?? 0) + left);
       }
     }
     const services = declarations.entries.map((judged) => {
@@ -199,6 +200,13 @@ export const declaredStatusLive = implement(declaredStatus, () =>
       if (judged.id !== null && declarations.workerRefused.has(judged.id)) {
         line.worker_refused = true;
       }
+      const refusedInto =
+        judged.id === null
+          ? undefined
+          : declarations.suiteRefused.get(judged.id);
+      if (refusedInto !== undefined) {
+        line.suite_refused = [...refusedInto].toSorted();
+      }
       const left = judged.id === null ? undefined : leftovers.get(judged.id);
       if (left !== undefined) {
         line.leftover_copies = left;
@@ -209,7 +217,7 @@ export const declaredStatusLive = implement(declaredStatus, () =>
     const held: Line[] = [];
     if (declarations.file !== "read") {
       for (const each of yield* declaredOwners.list) {
-        held.push({
+        const line: Line = {
           id: each.service,
           outcome: "refused",
           owner: each.worker,
@@ -218,7 +226,12 @@ export const declaredStatusLive = implement(declaredStatus, () =>
             listed
           ),
           reason: "file_unreadable",
-        });
+        };
+        const refusedInto = declarations.suiteRefused.get(each.service);
+        if (refusedInto !== undefined) {
+          line.suite_refused = [...refusedInto].toSorted();
+        }
+        held.push(line);
       }
     }
     log.set({

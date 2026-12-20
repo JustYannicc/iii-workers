@@ -781,6 +781,7 @@ test("a sign-in in iii's browser carries the person's replace for a declared cop
         file: "read",
         loopback: true,
         outcomes: new Map(),
+        suiteRefused: new Map(),
         workerRefused: new Set(),
       })
     )
