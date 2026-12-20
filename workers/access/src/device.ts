@@ -1,8 +1,9 @@
 import { Schema } from "effect";
-import { createRemoteJWKSet, jwtVerify, customFetch, errors } from "jose";
+import { errors } from "jose";
 
 import { DeniedError, requireValue } from "./error.ts";
 import { secret } from "./keys.ts";
+import { Token, endpoint, idTokens, post } from "./oidc.ts";
 import type { Policy } from "./trust.ts";
 
 interface Pending {
@@ -24,70 +25,11 @@ const Grant = Schema.Struct({
   expires_in: Seconds,
   interval: Schema.optionalKey(Seconds),
 });
-const Token = Schema.Struct({ id_token: Schema.NonEmptyString });
-const OAuthError = Schema.Struct({
-  error: Schema.Literals([
-    "authorization_pending",
-    "slow_down",
-    "expired_token",
-    "access_denied",
-  ]),
-});
-
-const endpoint = (value: string) => {
-  const url = new URL(value);
-  if (url.protocol !== "https:" || url.hash || url.username || url.password) {
-    throw new DeniedError(503);
-  }
-  return url;
-};
-const post = async (url: URL, fields: Record<string, string>) => {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: "POST",
-      body: new URLSearchParams(fields),
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(2000),
-    });
-  } catch {
-    throw new DeniedError(400, "slow_down");
-  }
-  if (response.status >= 500 || response.status === 429) {
-    throw new DeniedError(400, "slow_down");
-  }
-  const body: unknown = await response.json();
-  if (response.status === 400 && Schema.is(OAuthError)(body)) {
-    throw new DeniedError(400, body.error);
-  }
-  if (response.status !== 200) {
-    throw new DeniedError(502);
-  }
-  return body;
-};
-
 export const devices = (policy: Policy) => {
   const device = endpoint(policy.deviceEndpoint);
   const token = endpoint(policy.tokenEndpoint);
-  const keys = createRemoteJWKSet(endpoint(policy.jwksUri), {
-    timeoutDuration: 2000,
-    [customFetch]: async (url, options) => {
-      let response: Response;
-      try {
-        response = await fetch(url, options);
-      } catch {
-        throw new DeniedError(400, "slow_down");
-      }
-      if (response.status === 429 || response.status >= 500) {
-        throw new DeniedError(400, "slow_down");
-      }
-      return response;
-    },
-    cacheMaxAge: 60_000,
-  });
+  const verifyIdToken = idTokens(policy);
   const verification = endpoint(policy.verificationOrigin).origin;
-  endpoint(policy.issuer);
   const pending = new Map<string, Pending>();
 
   const start = async (revision: number) => {
@@ -150,27 +92,12 @@ export const devices = (policy: Policy) => {
     // A device grant can be redeemed once. On a temporary key service outage,
     // retry verification of that same token without a second redemption.
     grant.idToken ??= await redeem(grant);
-    const { payload } = await jwtVerify(grant.idToken, keys, {
-      algorithms: ["RS256", "ES256"],
-      issuer: policy.issuer,
-      audience: policy.clientId,
-      requiredClaims: ["sub", "exp", "iat", "nonce", "acr", "auth_time"],
-      maxTokenAge: 300,
-    });
-    if (
-      !Schema.is(Schema.NonEmptyString)(payload.sub) ||
-      payload.nonce !== grant.nonce ||
-      payload.acr !== policy.acr ||
-      !Schema.is(Schema.Int)(payload.auth_time) ||
-      payload.auth_time * 1000 > Date.now() ||
-      payload.auth_time * 1000 < Date.now() - 300_000 ||
-      (payload.azp !== undefined && payload.azp !== policy.clientId) ||
-      (Array.isArray(payload.aud) && payload.aud.length !== 1) ||
-      Date.now() >= grant.expires
-    ) {
-      throw new DeniedError(400);
-    }
-    return { subject: payload.sub, revision: grant.revision };
+    const subject = await verifyIdToken(
+      grant.idToken,
+      grant.nonce,
+      grant.expires
+    );
+    return { subject, revision: grant.revision };
   };
 
   const poll = async (handle: string) => {

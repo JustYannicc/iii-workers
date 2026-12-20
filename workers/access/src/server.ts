@@ -8,6 +8,7 @@ import { SqlClient } from "effect/sql";
 import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 
+import { AdminComplete, AdminStart, adminSignIn } from "./admin-sign-in.ts";
 import { validKey } from "./client.ts";
 import { devices } from "./device.ts";
 import { scim } from "./directory.ts";
@@ -35,6 +36,7 @@ type Listener = (req: IncomingMessage) => Promise<Reply>;
 const Bearer = /^Bearer (?<key>[a-zA-Z0-9_-]{43})$/iu;
 const Input = Schema.Record(Schema.String, Schema.Json);
 const nowrite = { status: 404 };
+const strict = { onExcessProperty: "error" } as const;
 
 const authorization = (req: IncomingMessage) => {
   if (req.headersDistinct.authorization?.length !== 1) {
@@ -162,6 +164,7 @@ const privateApi =
   (
     transact: Transact,
     flow: ReturnType<typeof devices>,
+    admin: ReturnType<typeof adminSignIn>,
     probe: Listener
   ): Listener =>
   async (req) => {
@@ -195,6 +198,30 @@ const privateApi =
       }
       const { subject, revision } = await flow.poll(input.deviceCode);
       return ok(await transact((tx) => login(tx, subject, revision)));
+    }
+    if (
+      !admin.configured &&
+      (path === "/access/v1/admin/start" ||
+        path === "/access/v1/admin/complete")
+    ) {
+      return nowrite;
+    }
+    if (path === "/access/v1/admin/start") {
+      const request = Schema.decodeUnknownOption(AdminStart, strict)(input);
+      if (request._tag === "None") {
+        throw new DeniedError(400, "invalid_request");
+      }
+      admin.admit(request.value);
+      const revision = await transact((tx) => tx.state.revision);
+      return ok(admin.start(request.value, revision));
+    }
+    if (path === "/access/v1/admin/complete") {
+      const request = Schema.decodeUnknownOption(AdminComplete, strict)(input);
+      if (request._tag === "None") {
+        throw new DeniedError(400, "invalid_request");
+      }
+      const { subject, revision } = await admin.complete(request.value);
+      return ok(await transact((tx) => login(tx, subject, revision, "admin")));
     }
     const key = authorization(req);
     return ok(await transact((tx) => authorized(tx, path, input, key)));
@@ -310,7 +337,12 @@ export const listeners = (
       );
     yield* store.initialize;
     const flow = devices(settings.policy);
-    const api = yield* listen(port, false, privateApi(transact, flow, probe));
+    const admin = adminSignIn(settings.policy);
+    const api = yield* listen(
+      port,
+      false,
+      privateApi(transact, flow, admin, probe)
+    );
     const directory = yield* listen(
       scimPort,
       true,

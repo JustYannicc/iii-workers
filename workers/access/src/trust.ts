@@ -10,6 +10,8 @@ export const PolicySchema = Schema.Struct({
   clientId: Schema.NonEmptyString,
   deviceEndpoint: Schema.NonEmptyString,
   tokenEndpoint: Schema.NonEmptyString,
+  // Administrator sign-in. Without it no session is ever an administrator.
+  authorizationEndpoint: Schema.optionalKey(Schema.NonEmptyString),
   jwksUri: Schema.NonEmptyString,
   verificationOrigin: Schema.NonEmptyString,
   acr: Schema.NonEmptyString,
