@@ -149,8 +149,21 @@ export const status = defineFunction({
   description:
     "Whether the worker can keep secrets in 1Password: a service account token is set, a vault is configured, and that vault is reachable with the token. Never a value or an item's title.",
   id: "onepassword::status",
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    fresh: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Look the vault up again now, past the answers kept for a few minutes: one 1Password request, at most once every 30 seconds; a fresh call within that gets the last fresh answer. Defaults to false.",
+      })
+    ),
+  }),
   output: Schema.Struct({
+    checked_at: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "With fresh, and a token there: when 1Password was asked, as an ISO 8601 instant, at most 30 seconds ago.",
+      })
+    ),
     reachable: Schema.Boolean.annotate({
       description: "The vault was found with the token, just now.",
     }),

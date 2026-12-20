@@ -11,7 +11,7 @@ import { PROBLEMS, Refused, refusedBy } from "./refusals.ts";
 import type { Problem } from "./refusals.ts";
 import { settings } from "./settings.ts";
 import { OnePassword } from "./store.ts";
-import type { Vault } from "./store.ts";
+import type { ItemStore, Vault } from "./store.ts";
 
 type Reason = typeof StatusReason.Type;
 
@@ -53,8 +53,11 @@ const vaultFound = new WeakMap<
   { readonly at: number; readonly name: string; readonly vault: Vault }
 >();
 
-/** The vault the `vault` setting names: by id, else by its one exact name. */
-export const vaultNamed = (wanted: string) =>
+/**
+ * The vault the `vault` setting names: by id, else by its one exact name. `fresh` looks it up
+ * again even when it was found within VAULT_REMEMBERED_MS.
+ */
+export const vaultNamed = (wanted: string, fresh = false) =>
   Effect.gen(function* resolveVault() {
     const name = wanted.trim();
     if (name === "") {
@@ -63,6 +66,7 @@ export const vaultNamed = (wanted: string) =>
     const store = yield* OnePassword;
     const known = vaultFound.get(store);
     if (
+      !fresh &&
       known !== undefined &&
       known.name === name &&
       Date.now() - known.at < VAULT_REMEMBERED_MS
@@ -268,45 +272,92 @@ const isStatusReason = (problem: Problem): problem is Problem & Reason =>
  * a new token or another vault is asked about at once.
  */
 export const STATUS_CACHE_MS = 15_000;
-const recentStatus = new WeakMap<
-  object,
-  { readonly at: number; readonly key: string; readonly reason: Reason }
->();
+const recentStatus = new WeakMap<object, Kept>();
 
-export const statusLive = implement(status, () =>
+/**
+ * How often `fresh: true` really asks 1Password: at most once in this window per process. Anyone,
+ * an agent too, may call status, and each fresh look is a request against the service account's
+ * hourly and daily limits, so a caller asking fresh in a loop gets the last fresh answer, never
+ * older than this, with the time it was looked up, instead of spending the limits.
+ */
+export const FRESH_AT_MOST_EVERY_MS = 30_000;
+const lastFresh = new WeakMap<object, Kept>();
+
+/** A status answer kept: when it was looked up, for which token and setting, and its reason. */
+interface Kept {
+  readonly at: number;
+  readonly key: string;
+  readonly reason: Reason;
+}
+
+/** What `kept` holds for `store`, while it is for `key` and younger than `within`. */
+const keptFor = (
+  kept: WeakMap<object, Kept>,
+  store: ItemStore,
+  key: string,
+  within: number
+) => {
+  const found = kept.get(store);
+  return found !== undefined &&
+    found.key === key &&
+    Date.now() - found.at < within
+    ? found
+    : undefined;
+};
+
+/** The vault's answer now, as a status reason. `again` looks it up past the remembered vault. */
+const vaultReason = (wanted: string, again: boolean) =>
+  vaultNamed(wanted, again).pipe(
+    Effect.as<Reason>("ok"),
+    Effect.catchTag("Refused", ({ problem }) =>
+      Effect.succeed<Reason>(isStatusReason(problem) ? problem : "unreachable")
+    )
+  );
+
+export const statusLive = implement(status, (input) =>
   Effect.gen(function* check() {
     const log = yield* EvlogLogger;
     const store = yield* OnePassword;
     const { vault: wanted } = yield* settings.get;
-    const vault = wanted.trim() !== "";
     const tokenState = store.token();
+    const token = tokenState === "present";
     const key = `${tokenState}|${store.tokenTag()}|${wanted.trim()}`;
-    const cached = recentStatus.get(store);
-    const fresh =
-      cached !== undefined &&
-      cached.key === key &&
-      Date.now() - cached.at < STATUS_CACHE_MS
-        ? cached.reason
-        : undefined;
-    const reason: Reason =
-      tokenState === "present"
-        ? (fresh ??
-          (yield* vaultNamed(wanted).pipe(
-            Effect.as("ok" as const),
-            Effect.catchTag("Refused", ({ problem }) =>
-              Effect.succeed(isStatusReason(problem) ? problem : "unreachable")
-            )
-          )))
-        : tokenState;
-    if (tokenState === "present" && fresh === undefined) {
-      recentStatus.set(store, { at: Date.now(), key, reason });
+    const fresh = input.fresh === true && token;
+    // A fresh call within the window gets the last fresh look; a plain one the kept status.
+    const remembered = fresh
+      ? keptFor(lastFresh, store, key, FRESH_AT_MOST_EVERY_MS)
+      : keptFor(recentStatus, store, key, STATUS_CACHE_MS);
+    // Asks 1Password now, past the kept status and the remembered vault.
+    const again = fresh && remembered === undefined;
+    const looked = Date.now();
+    const reason: Reason = token
+      ? (remembered?.reason ?? (yield* vaultReason(wanted, again)))
+      : tokenState;
+    if (token && remembered === undefined) {
+      const at = Date.now();
+      recentStatus.set(store, { at, key, reason });
+      if (again) {
+        lastFresh.set(store, { at: looked, key, reason });
+      }
     }
-    log.set({ vault: { cached: fresh !== undefined, reason } });
-    return {
+    // A look again that 1Password turned down forgets the vault it had found, as a refused
+    // backend call does, so the next put does not reach for it with that access.
+    if (again && reason === "auth_failed") {
+      vaultFound.delete(store);
+    }
+    const seen = { cached: remembered !== undefined, reason };
+    log.set({ vault: fresh ? { ...seen, asked_again: again } : seen });
+    const said = {
       reachable: reason === "ok",
       reason,
-      token: tokenState === "present",
-      vault,
+      token,
+      vault: wanted.trim() !== "",
     };
+    return fresh
+      ? {
+          ...said,
+          checked_at: new Date(remembered?.at ?? looked).toISOString(),
+        }
+      : said;
   })
 );
