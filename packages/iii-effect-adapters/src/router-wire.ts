@@ -18,7 +18,7 @@ export const TRANSCRIBE_TIMEOUT = Duration.seconds(310);
 export const EMBED_TIMEOUT = Duration.seconds(35);
 
 /** The write end of an engine pipe: travels as its ref when sent on unread. */
-const IIIOutputStream = Schema.declare(
+export const IIIOutputStream = Schema.declare(
   (input: unknown): input is OutputStream => input instanceof OutputStream,
   {
     description:

@@ -736,6 +736,24 @@ export const describe = Effect.gen(function* () {
 - Calls wait just past the router's own budgets: 310 s for a transcription, 35 s for an embedding batch.
 - Proven only in tests, against a stand-in router. The engine the workers run on has no embedding or speech-to-text model behind its router (`router::embed` reaches a provider whose upstream answers 404; `router::models::list` with `modality: "stt"` is empty), so neither has run with a real model.
 
+### Streaming transcription sessions
+
+`iii-effect-adapters/transcription-session` runs a single utterance in one invocation. It exports schemas and a handler helper. It registers no functions and leaves the stock file transcription path unchanged.
+
+- Pass `SessionInput` with two caller-created pipes. Send JSON messages with `send` to the writer for `audio`, and read `Update` messages from the reader for `writer_ref` **while the call runs**. Set the call timeout above the session budget. The SDK closes the streams when the handler returns.
+- Choose `language` (`en` or `de`), `sample_rate` (16000 or 24000), `format` (`pcm16` or `opus`) and optionally a `cleanup` profile id. Send `{kind:"audio",seq,audio_base64}` starting at zero, increasing by one. Each packet is up to 200 ms of mono little-endian PCM16 or one raw Opus packet (up to 1,275 bytes, requires a session decoder). Finish with `{kind:"stop",seq}` at the next number and close the input. Missing stop, trailing data, bad sequence or an aborted stream fails the call.
+- `transcribeSession(input, session)` opens a scoped recognizer. Its optional live pass reports tentative text or stable text through an absolute exclusive sample offset. Stable text includes its own spaces. Only the remaining PCM reaches the final pass. With no live pass the whole utterance must fit in the tail.
+- Updates carry `{kind,segment,text}`. Replace a segment on `partial`, commit it on `final`, then replace the whole transcript on `closed`. Only accept a completed utterance after the call succeeds. Its result is just `{samples,segments}`.
+- Limits are 15 seconds waiting for input, 15,000 audio packets, 300 seconds of audio, 30 seconds of uncommitted audio including the incoming packet, 100,000 UTF-16 code units of text and a six-minute call budget. Overflow fails without dropping audio. Interruption requests cancellation. The host owns releasing provider resources.
+
+`iii-effect-adapters/nemo-transcription` builds the [NeMo-Speech.cpp 0.3.1](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/v0.3.1/docs/api.md) live session update and a multipart WAV upload for the tail. Supply only active dictionary phrases ranked for the session language, up to 50 phrases and 600 characters including separators. These helpers do no network I/O or model installation.
+
+`iii-effect-adapters/transcription-profile` resolves an exact profile id against the host's map. Supply the shared dictionary lookup as `replace`. It runs on the combined transcript before optional polishing. Only the profile can select a model, prompt and allowed context fields (selection, clipboard or screen, up to 16,384 UTF-16 code units each). A missing model service, typed failure, timeout or unusable answer leaves the dictionary result intact. An unknown profile or failed lookup fails the call. The source of the returned text does not measure model usage.
+
+The host must disable trace payloads at every hop, keep text and audio out of events and logs, and authorize model use and context before dispatch. Stock router calls can retain payloads in traces. This adapter supplies no history or retry.
+
+Run `pnpm --filter iii-effect-adapters live live/transcription-session.ts` on a scratch engine. On iii and SDK 0.28.0 two workers exchanged synthetic PCM and updates, with a partial before the second packet. The recognizer is a stand-in. Real recognition, Opus decoding and model clean-up are unverified.
+
 ### FrontDoor
 
 For what iii's router cannot carry (a forced tool call, a provider-only option), a provider package (`@effect/ai-openai-compat`, `@effect/ai-anthropic`, …) may speak to the engine's own model front door, with the worker's own client key; a worker never holds a vendor's key. Where the front door is and which secret holds the key belong to the machine, so both come from the worker's environment, as `ANKI_PYTHON` does for `anki`: `III_FRONT_DOOR_URL` and `III_FRONT_DOOR_KEY` (`secret://NAME`). Never put either in a setting: anyone who can call `configuration::set` could send the key elsewhere.

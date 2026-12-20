@@ -16,6 +16,7 @@
     "./lock": "./src/lock.ts",
     "./media-models": "./src/media-models.ts",
     "./metrics": "./src/metrics.ts",
+    "./nemo-transcription": "./src/nemo-transcription.ts",
     "./pool-egress": "./src/pool-egress.ts",
     "./pool-runtime": "./src/pool-runtime.ts",
     "./private-sql": "./src/private-sql.ts",
@@ -28,7 +29,9 @@
     "./testing/database": "./tests/support/database.ts",
     "./testing/schedule": "./tests/support/schedule.ts",
     "./tool-gate": "./src/tool-gate.ts",
-    "./tools": "./src/tools.ts"
+    "./tools": "./src/tools.ts",
+    "./transcription-profile": "./src/transcription-profile.ts",
+    "./transcription-session": "./src/transcription-session.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
