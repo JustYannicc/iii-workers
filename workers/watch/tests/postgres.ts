@@ -40,6 +40,7 @@ import { startupGeneration } from "../src/runtime.ts";
 import { settings } from "../src/settings.ts";
 import { verifyCutoff } from "./postgres-cutoff.ts";
 import { verifyRecovery } from "./postgres-grants.ts";
+import { verifyInventoryHead } from "./postgres-inventory-head.ts";
 import { verifyReadiness } from "./postgres-readiness.ts";
 
 const port = Number(process.env.WATCH_TEST_PORT);
@@ -613,3 +614,10 @@ await Effect.runPromise(
 await Effect.runPromise(verifyReadiness.pipe(Effect.provide(db)));
 
 await Effect.runPromise(verifyCutoff.pipe(Effect.provide(db)));
+
+await Effect.runPromise(
+  verifyInventoryHead(db).pipe(
+    Effect.provideService(EvlogLogger, createLogger()),
+    Effect.provide(db)
+  )
+);
