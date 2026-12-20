@@ -1,0 +1,25 @@
+# Agent permissions for the dictionary worker. First match wins.
+#
+# list and lookup only read. add from an agent only suggests (it is applied once the person
+# approves it), and used only counts, so agents may call both. approve, remove and import change
+# what is applied to everything the person dictates: they are the person's, on the console page
+# or iii's command line, and are denied to agents here.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # The event: observed, never called; only dictionary raises it.
+  - "!dictionary::on-change"
+  # The person's: what is applied to their dictation changes only by their hand.
+  - "!dictionary::approve"
+  - "!dictionary::remove"
+  - "!dictionary::import"
+  - dictionary::list
+  - dictionary::lookup
+  # Suggests: applied only once the person approves it.
+  - dictionary::add
+  - dictionary::used
+  # Hands iii's console the worker's page; it holds nothing private.
+  - dictionary::ui-content

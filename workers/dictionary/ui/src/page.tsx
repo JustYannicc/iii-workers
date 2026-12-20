@@ -1,0 +1,293 @@
+// The page: add a word with what it is heard as, approve or reject what devices and agents
+// suggested, and remove words. The console draws the frame (PageShell, its header with split and
+// close); inside it, Dashboard Blocks from console-blocks, drawn inside `Blocks`. State is the
+// atoms in state.ts, wired straight into each control.
+import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
+import type { PageRenderProps } from "@iii-dev/console-ui";
+import { BlockMessage } from "console-blocks/blocks/block-state";
+import { FormSection } from "console-blocks/blocks/forms";
+import { Tag } from "console-blocks/blocks/tag";
+import { Blocks } from "console-blocks/react";
+import { Button } from "console-blocks/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "console-blocks/ui/card";
+import { Field, FieldDescription, FieldLabel } from "console-blocks/ui/field";
+import { Input } from "console-blocks/ui/input";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { failureOf } from "iii-effect-ui";
+import { PageScroll, useAtom, useAtomValue } from "iii-effect-ui/react";
+import { BookA, CircleAlert } from "lucide-react";
+import { useEffect } from "react";
+
+import type { Entry } from "../../src/contracts.ts";
+import {
+  addWord,
+  approveWord,
+  entries,
+  heardAs,
+  phrases,
+  removeWord,
+  word,
+} from "./state.ts";
+
+/** What a failed call says, for the person. */
+const Failed = ({
+  result,
+  title,
+}: {
+  readonly result: AsyncResult.AsyncResult<unknown, Error>;
+  readonly title: string;
+}) =>
+  AsyncResult.isFailure(result) ? (
+    <BlockMessage
+      description={failureOf(result)?.message ?? "Something failed."}
+      icon={<CircleAlert />}
+      title={title}
+      tone="error"
+    />
+  ) : null;
+
+/** The add form: the word, and what a recogniser hears instead. */
+const AddWord = () => {
+  const [typed, setTyped] = useAtom(word);
+  const [heard, setHeard] = useAtom(heardAs);
+  const [added, addIt] = useAtom(addWord);
+  // The fields empty once the word is in, and keep what was typed when it was refused.
+  useEffect(() => {
+    if (AsyncResult.isSuccess(added) && !added.waiting) {
+      setTyped("");
+      setHeard("");
+    }
+  }, [added, setHeard, setTyped]);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Add a word</CardTitle>
+        <CardDescription>
+          Words you add here are yours at once: dictation replaces what it hears
+          with them, and speech says them as you say.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (typed.trim() === "") {
+              return;
+            }
+            addIt({ replaces: phrases(heard), word: typed.trim() });
+          }}
+        >
+          <FormSection description="As it is spelled." title="Word">
+            <Field>
+              <FieldLabel className="sr-only" htmlFor="dictionary-word">
+                Word
+              </FieldLabel>
+              <Input
+                autoComplete="off"
+                disabled={added.waiting}
+                id="dictionary-word"
+                onChange={(event) => {
+                  setTyped(event.target.value);
+                }}
+                value={typed}
+              />
+            </Field>
+          </FormSection>
+          <FormSection
+            description="What dictation hears instead."
+            title="Heard as"
+          >
+            <Field>
+              <FieldLabel className="sr-only" htmlFor="dictionary-heard">
+                Heard as
+              </FieldLabel>
+              <Input
+                autoComplete="off"
+                disabled={added.waiting}
+                id="dictionary-heard"
+                onChange={(event) => {
+                  setHeard(event.target.value);
+                }}
+                value={heard}
+              />
+              <FieldDescription>Separate phrases with commas.</FieldDescription>
+            </Field>
+          </FormSection>
+          <div className="flex justify-end">
+            <Button
+              disabled={added.waiting || typed.trim() === ""}
+              type="submit"
+            >
+              Add
+            </Button>
+          </div>
+          <Failed result={added} title="Not added" />
+        </form>
+      </CardContent>
+    </Card>
+  );
+};
+
+/**
+ * An entry's languages in words. A suggestion that names none keeps the word's on approve; an
+ * empty list, and an active entry without any, is every language.
+ */
+const languagesText = (entry: Entry) => {
+  if (entry.languages === undefined) {
+    return entry.status === "suggested"
+      ? "keeps the word's languages"
+      : "every language";
+  }
+  return entry.languages.length === 0
+    ? "every language"
+    : entry.languages.join(", ");
+};
+
+/** One entry: its word, what it replaces, and the buttons for it. */
+const Row = ({ entry }: { readonly entry: Entry }) => {
+  const [approving, approveIt] = useAtom(approveWord);
+  const [removing, removeIt] = useAtom(removeWord);
+  // One answer at a time: a second click before the first answers would find nothing to act on.
+  const busy = approving.waiting || removing.waiting;
+  const suggested = entry.status === "suggested";
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-b-0">
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="font-medium break-words">{entry.word}</span>
+        <span className="text-muted-foreground text-sm break-words">
+          {entry.replaces.length === 0
+            ? "Replaces nothing"
+            : `Replaces ${entry.replaces.join(", ")}`}
+          {entry.say?.respell === undefined
+            ? ""
+            : ` · Said ${entry.say.respell}`}
+          {entry.say?.ipa === undefined ? "" : ` · /${entry.say.ipa}/`}
+          {` · ${languagesText(entry)}`}
+        </span>
+      </div>
+      <div className="flex items-center gap-2">
+        {suggested ? (
+          <Tag>{entry.source}</Tag>
+        ) : (
+          <Tag>
+            {entry.uses === 1 ? "Used once" : `Used ${entry.uses} times`}
+          </Tag>
+        )}
+        {suggested ? (
+          <Button
+            disabled={busy}
+            onClick={() => {
+              approveIt({ word: entry.word });
+            }}
+            size="sm"
+          >
+            Approve
+          </Button>
+        ) : null}
+        <Button
+          disabled={busy}
+          onClick={() => {
+            removeIt({ status: entry.status, word: entry.word });
+          }}
+          size="sm"
+          variant="outline"
+        >
+          {suggested ? "Reject" : "Remove"}
+        </Button>
+      </div>
+    </li>
+  );
+};
+
+/** A list of entries under a title, or a line saying there are none. */
+const Section = ({
+  description,
+  empty,
+  rows,
+  title,
+}: {
+  readonly description: string;
+  readonly empty: string;
+  readonly rows: readonly Entry[];
+  readonly title: string;
+}) => (
+  <Card>
+    <CardHeader>
+      <CardTitle>{title}</CardTitle>
+      <CardDescription>{description}</CardDescription>
+    </CardHeader>
+    <CardContent>
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground text-sm">{empty}</p>
+      ) : (
+        <ul className="flex flex-col">
+          {rows.map((entry) => (
+            <Row entry={entry} key={`${entry.status}:${entry.word}`} />
+          ))}
+        </ul>
+      )}
+    </CardContent>
+  </Card>
+);
+
+/** The list, split into suggestions and words, as dictionary::list gives it. */
+const Lists = () => {
+  const result = useAtomValue(entries);
+  const [approved] = useAtom(approveWord);
+  const [removed] = useAtom(removeWord);
+  if (AsyncResult.isFailure(result)) {
+    return <Failed result={result} title="The dictionary could not be read" />;
+  }
+  if (!AsyncResult.isSuccess(result)) {
+    return (
+      <p className="text-muted-foreground text-sm">Reading the dictionary…</p>
+    );
+  }
+  const all = result.value.entries;
+  return (
+    <>
+      <Failed result={approved} title="Not approved" />
+      <Failed result={removed} title="Not removed" />
+      <Section
+        description="Learned by your devices and agents. Approve them to have them applied."
+        empty="Nothing waits for you."
+        rows={all.filter((entry) => entry.status === "suggested")}
+        title="Suggestions"
+      />
+      <Section
+        description={`Version ${result.value.version}. Dictation, spelling checks and speech use these.`}
+        empty="No words yet."
+        rows={all.filter((entry) => entry.status === "active")}
+        title="Your words"
+      />
+    </>
+  );
+};
+
+export const Page = ({ onRequestClose }: PageRenderProps) => (
+  <PageShell>
+    <PageHeader
+      description="Your words, for dictation, spelling and speech"
+      icon={<BookA size={16} />}
+      onClose={onRequestClose}
+      title="Dictionary"
+    />
+    <PageMain>
+      <PageScroll>
+        <Blocks>
+          <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
+            <AddWord />
+            <Lists />
+          </div>
+        </Blocks>
+      </PageScroll>
+    </PageMain>
+  </PageShell>
+);
