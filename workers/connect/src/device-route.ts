@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
+import { followStart } from "./attempts.ts";
 import { portalOf } from "./aws-portal.ts";
 import type { CenterService } from "./contracts.ts";
 import { DeviceSignIns } from "./device-sign-in.ts";
@@ -107,37 +108,41 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
         : "AWS";
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* DeviceSignIns)
-    .begin(
+  return yield* followStart(
+    (yield* DeviceSignIns).begin(
       service,
       account,
       site,
       filled(query.region),
       namedIn(query, account),
       renew
+    ),
+    query,
+    service.id,
+    account,
+    (id) => id
+  ).pipe(
+    Effect.map((id) => {
+      const url = new URL(
+        signInUrl(base, service.id, account, undefined, named, renew)
+      );
+      url.searchParams.set("device", id);
+      return pages.redirect(url.href);
+    }),
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        log.set({ connect: { refused: error.kind } });
+        // A portal or region that needs another go is typed again on connect's form: a link
+        // carries no field for it.
+        const href =
+          error.kind === "site"
+            ? signInUrl(base, service.id)
+            : signInUrl(base, service.id, account, site, named, renew);
+        return pages.failedPage(base, 502, error.reason, {
+          href,
+          label: "Try again",
+        });
+      })
     )
-    .pipe(
-      Effect.map((id) => {
-        const url = new URL(
-          signInUrl(base, service.id, account, undefined, named, renew)
-        );
-        url.searchParams.set("device", id);
-        return pages.redirect(url.href);
-      }),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.set({ connect: { refused: error.kind } });
-          // A portal or region that needs another go is typed again on connect's form: a link
-          // carries no field for it.
-          const href =
-            error.kind === "site"
-              ? signInUrl(base, service.id)
-              : signInUrl(base, service.id, account, site, named, renew);
-          return pages.failedPage(base, 502, error.reason, {
-            href,
-            label: "Try again",
-          });
-        })
-      )
-    );
+  );
 });

@@ -35,6 +35,7 @@ import {
   SESSION_HEADER,
   signInHereLive,
 } from "../src/sign-in-here.ts";
+import { expectEnded, expectWaiting } from "./attempt-checks.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { WorldOptions } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -222,6 +223,7 @@ test("the consent page opens in iii's browser, allowed back to connect's path on
   assert.ok(answer.outcome === "opened");
   assert.deepEqual(Object.keys(answer).toSorted(), [
     "account",
+    "attempt",
     "expires_at",
     "outcome",
     "tab",
@@ -644,12 +646,26 @@ const endsWith = async (
   const exit = await run(
     Effect.gen(function* ends() {
       yield* services.set(tasks.id, tasks);
-      yield* signInHereLive.handler({ account: "work", service: tasks.id });
+      const started = yield* signInHereLive.handler({
+        account: "work",
+        service: tasks.id,
+      });
+      assert.equal(started.outcome, "opened");
+      yield* expectWaiting(started.attempt, tasks.id);
       const [asked] = seen.started;
       assert.ok(asked !== undefined);
-      const page = yield* cameBack(
-        change(provider.consent(asked.url)),
-        "tab-1"
+      const back = change(provider.consent(asked.url));
+      assert.notEqual(started.attempt, back.state);
+      const page = yield* cameBack(back, "tab-1");
+      const account = yield* work;
+      const failure =
+        back.error === "access_denied"
+          ? "sign-in.declined"
+          : "sign-in.not-completed";
+      yield* expectEnded(
+        started.attempt,
+        tasks.id,
+        account === undefined ? { key: failure } : { account: "work" }
       );
       yield* waitFor(
         "the sign-in's tab to close",
@@ -658,7 +674,7 @@ const endsWith = async (
           within: "5 seconds",
         }
       );
-      return { account: yield* work, page };
+      return { account, page };
     }).pipe(Effect.provide(browserAs(seen)))
   );
   await close();

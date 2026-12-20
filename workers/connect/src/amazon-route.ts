@@ -7,6 +7,7 @@ import { EvlogLogger } from "iii-effect";
 import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
 import { AmazonSignIns, codeLink } from "./amazon-sign-in.ts";
 import type { AmazonState } from "./amazon-sign-in.ts";
+import { followStart } from "./attempts.ts";
 import { amazonDomain } from "./contracts.ts";
 import type { AmazonService } from "./contracts.ts";
 import * as pages from "./pages.ts";
@@ -92,24 +93,28 @@ export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
     const where = new URL(codeLink(amazonDomain(service))).origin;
     return pages.confirmPage(base, service.name, where, query);
   }
-  return yield* (yield* AmazonSignIns)
-    .begin(service, account, named, renew)
-    .pipe(
-      Effect.map((id) => {
-        const url = new URL(
-          signInUrl(base, service.id, account, undefined, named, renew)
-        );
-        url.searchParams.set("amazon", id);
-        return pages.redirect(url.href);
-      }),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.set({ connect: { refused: error.kind } });
-          return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account, undefined, named, renew),
-            label: "Try again",
-          });
-        })
-      )
-    );
+  return yield* followStart(
+    (yield* AmazonSignIns).begin(service, account, named, renew),
+    query,
+    service.id,
+    account,
+    (id) => id
+  ).pipe(
+    Effect.map((id) => {
+      const url = new URL(
+        signInUrl(base, service.id, account, undefined, named, renew)
+      );
+      url.searchParams.set("amazon", id);
+      return pages.redirect(url.href);
+    }),
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        log.set({ connect: { refused: error.kind } });
+        return pages.failedPage(base, 502, error.reason, {
+          href: signInUrl(base, service.id, account, undefined, named, renew),
+          label: "Try again",
+        });
+      })
+    )
+  );
 });

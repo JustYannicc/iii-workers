@@ -19,6 +19,8 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion } from "./addresses.ts";
+import { Attempts } from "./attempts.ts";
+import type { Progress } from "./attempts.ts";
 import { regionOfHost, startUrlOf } from "./aws-portal.ts";
 import { isCenter } from "./contracts.ts";
 import type { CenterService, Service, SignInFailed } from "./contracts.ts";
@@ -57,6 +59,7 @@ export type DeviceState =
   | { readonly _tag: "Failed"; readonly name: string; readonly reason: string };
 
 interface Attempt {
+  readonly progress: Progress;
   readonly expiresAt: number;
   /** A renewal: it saves only while the account is still there with this service on (save). */
   readonly renew: boolean;
@@ -96,7 +99,12 @@ const refused = signInFailed;
 export const deviceSignInsLive: Layer.Layer<
   DeviceSignIns,
   never,
-  Credentials | IdentityCenter | Roles | AccountsEnv | CurrentSettings
+  | Attempts
+  | Credentials
+  | IdentityCenter
+  | Roles
+  | AccountsEnv
+  | CurrentSettings
 > = Layer.effect(
   DeviceSignIns,
   Effect.gen(function* deviceSignIns() {
@@ -107,6 +115,7 @@ export const deviceSignInsLive: Layer.Layer<
     // The polls outlive the request that started them, so they run with the worker's own services.
     const env: ContextType.Context<AccountsEnv | CurrentSettings> =
       yield* Effect.context<AccountsEnv | CurrentSettings>();
+    const states = yield* Attempts;
     const attempts = new Map<string, Attempt>();
 
     const tidy = (at: number) => {
@@ -270,16 +279,19 @@ export const deviceSignInsLive: Layer.Layer<
         Effect.timeout(`${device.expiresInSeconds} seconds`),
         Effect.matchEffect({
           onFailure: (failure) =>
-            Effect.sync(() => {
+            Effect.gen(function* failed() {
+              const reason = reasonOf(service, failure);
               attempt.state = {
                 _tag: "Failed",
                 name: service.name,
-                reason: reasonOf(service, failure).text,
+                reason: reason.text,
               };
+              yield* attempt.progress.failed(reason);
             }),
           onSuccess: (record) =>
-            Effect.sync(() => {
+            Effect.gen(function* done() {
               attempt.state = { _tag: "Done", name: service.name, record };
+              yield* attempt.progress.done(record.account);
             }),
         })
       );
@@ -350,11 +362,13 @@ export const deviceSignInsLive: Layer.Layer<
         const id = crypto.randomUUID();
         // The account it starts on: a consent for it never signs in another made since.
         const startedOn = yield* accountStartedOn(suiteOf(given), account);
+        // The code page stays available until the original deadline. The result has its own lifetime.
+        const expiresAt =
+          at + Math.max(minutes * 60, device.expiresInSeconds) * 1000;
         const attempt: Attempt = {
+          expiresAt,
+          progress: yield* states.start(given.id, expiresAt, id),
           startedOn,
-          // Kept a while past AWS's limit, so a finished one can still be shown.
-          expiresAt:
-            at + Math.max(minutes * 60, device.expiresInSeconds) * 1000,
           renew,
           state: {
             _tag: "Waiting",

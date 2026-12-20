@@ -442,6 +442,7 @@ export const signInHereLive = implement(signInHereFn, (input) =>
     log.set({ connect: { here: "opened", private: input.private === true } });
     return {
       account,
+      attempt: started.attempt,
       expires_at: new Date(started.expiresAt).toISOString(),
       outcome: "opened" as const,
       tab,

@@ -10,6 +10,7 @@ import { onTestFinished, test } from "vitest";
 
 import { stepsCancel, stepsStep } from "../src/contracts.ts";
 import type { StepShown } from "../src/contracts.ts";
+import { expectEnded, expectWaiting } from "./attempt-checks.ts";
 import {
   CODE,
   IDENTITY,
@@ -240,6 +241,7 @@ test("a browser step names a tab iii's browser has open; a tab it does not have 
   steps.worker.mode = "browser";
   const shown = await step(steps, { page: PAGE });
   assert.deepEqual(shown, {
+    attempt: "attempt" in shown ? shown.attempt : undefined,
     account: "main",
     browser: { tab: "tab-sign-in" },
     sign_in_id: signInIdOf(shown),
@@ -340,3 +342,32 @@ test("an answer overtaken by a later step moves nothing: another way picked whil
   });
   assert.ok("show" in code && code.show === "code", JSON.stringify(code));
 });
+
+for (const stopped of [true, false]) {
+  test(`the page sees a worker's sign-in ${stopped ? "refused" : "complete"} without the worker's words`, async () => {
+    const steps = opened();
+    const first = await step(steps, { page: PAGE });
+    assert.ok("sign_in_id" in first && first.attempt !== undefined);
+    const { attempt } = first;
+    assert.notEqual(attempt, first.sign_in_id);
+    const before = await steps.run(expectWaiting(attempt, SERVICE));
+    assert.ok(Exit.isSuccess(before), String(before));
+    if (stopped) {
+      steps.worker.restart();
+    } else {
+      steps.worker.confirmed = true;
+    }
+    await step(steps, { page: PAGE, sign_in_id: first.sign_in_id });
+    const after = await steps.run(
+      expectEnded(
+        attempt,
+        SERVICE,
+        stopped ? { key: "steps.refused" } : { account: "main" }
+      )
+    );
+    assert.ok(Exit.isSuccess(after), String(after));
+    if (after.value.state === "failed") {
+      assert.ok(after.value.reason.text.includes("did not finish"));
+    }
+  });
+}

@@ -43,6 +43,8 @@ import {
   whoIs,
   withClientId,
 } from "./api.ts";
+import { Attempts } from "./attempts.ts";
+import type { Progress } from "./attempts.ts";
 import { AnswerTooLarge, isPin } from "./contracts.ts";
 import type { PinService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -125,6 +127,7 @@ const lostSince = (
 };
 
 interface Attempt {
+  readonly progress: Progress;
   readonly expiresAt: number;
   /** A renewal: what is saved keeps to what the account has on (save). */
   readonly renew: boolean;
@@ -239,7 +242,7 @@ const exchange = Effect.fnUntraced(function* exchange(
 export const pinSignInsLive: Layer.Layer<
   PinSignIns,
   never,
-  Credentials | HttpClient.HttpClient | AccountsEnv | CurrentSettings
+  Attempts | Credentials | HttpClient.HttpClient | AccountsEnv | CurrentSettings
 > = Layer.effect(
   PinSignIns,
   Effect.gen(function* pinSignIns() {
@@ -249,6 +252,7 @@ export const pinSignInsLive: Layer.Layer<
     // The polls outlive the request that started them, so they run with the worker's own services.
     const env: ContextType.Context<AccountsEnv | CurrentSettings> =
       yield* Effect.context<AccountsEnv | CurrentSettings>();
+    const states = yield* Attempts;
     const attempts = new Map<string, Attempt>();
 
     const tidy = (moment: number) => {
@@ -481,27 +485,26 @@ export const pinSignInsLive: Layer.Layer<
         Effect.timeout(`${seconds} seconds`),
         Effect.matchEffect({
           onFailure: (failure) =>
-            Effect.sync(() => {
+            Effect.gen(function* failed() {
+              const reason =
+                failure._tag === "SignInFailed"
+                  ? fromSaid(failure)
+                  : say("pin-sign-in.expired", { suite: suiteNameOf(service) });
               attempt.state = {
                 _tag: "Failed",
                 name: suiteName(service),
-                reason:
-                  // A SignInFailed here is one this sign-in raised, in connect's words.
-                  (failure._tag === "SignInFailed"
-                    ? fromSaid(failure)
-                    : say("pin-sign-in.expired", {
-                        suite: suiteNameOf(service),
-                      })
-                  ).text,
+                reason: reason.text,
               };
+              yield* attempt.progress.failed(reason);
             }),
           onSuccess: (record) =>
-            Effect.sync(() => {
+            Effect.gen(function* done() {
               attempt.state = {
                 _tag: "Done",
                 name: suiteName(service),
                 record,
               };
+              yield* attempt.progress.done(record.account);
             }),
         })
       );
@@ -591,10 +594,12 @@ export const pinSignInsLive: Layer.Layer<
         back.searchParams.set("pin", attemptId);
         // The account it starts on: a consent for it never signs in another made since.
         const startedOn = yield* accountStartedOn(suiteOf(given), account);
+        // The code page stays available until the original deadline. The result has its own lifetime.
+        const expiresAt = moment + Math.max(minutes * 60, seconds) * 1000;
         const attempt: Attempt = {
+          expiresAt,
+          progress: yield* states.start(given.id, expiresAt, attemptId),
           startedOn,
-          // Kept a while past the code's time, so a finished one can still be shown.
-          expiresAt: moment + Math.max(minutes * 60, seconds) * 1000,
           renew,
           key,
           state: {

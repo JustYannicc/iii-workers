@@ -1771,13 +1771,47 @@ export const listAccounts = defineFunction({
   readOnly: true,
 });
 
+const AttemptId = Schema.String.annotate({
+  description:
+    "The id to read with connect::accounts::attempt while the sign-in lasts.",
+});
+
+export const accountAttempt = defineFunction({
+  callers: "app",
+  description:
+    "Where one sign-in stands, for the Connections page. A failure gives connect's phrase key and sentence. An unknown or expired id has an empty service.",
+  id: "connect::accounts::attempt",
+  input: Schema.Struct({ attempt: AttemptId }),
+  internal: true,
+  observable: false,
+  readOnly: true,
+  output: Schema.Union([
+    Schema.Struct({ service: ServiceId, state: Schema.Literal("waiting") }),
+    Schema.Struct({
+      account: AccountLabel,
+      service: ServiceId,
+      state: Schema.Literal("done"),
+    }),
+    Schema.Struct({
+      reason: Schema.Struct({ key: Schema.String, text: SaidReason }),
+      service: ServiceId,
+      state: Schema.Literal("failed"),
+    }),
+    Schema.Struct({
+      service: Schema.Literal(""),
+      state: Schema.Literal("gone"),
+    }),
+  ]),
+  visibility: ["app"],
+});
+
 export const signIn = defineFunction({
   description:
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::sign-in",
-  // Makes a link, and for a suite that keeps a declared copy, when connect's page asks, keeps a
-  // sign-in attempt in memory for that link: the person's own, reaching nobody. Service workers
+  // Makes a link and keeps its progress in memory. Only a declared suite needs the id as
+  // proof that the page began the sign-in. Service workers
   // call it (aws); agents are denied it, since a link it makes may name a site of the caller's
   // choosing.
   callers: "any",
@@ -1805,6 +1839,7 @@ export const signIn = defineFunction({
   }),
   output: Schema.Struct({
     account: AccountLabel,
+    attempt: AttemptId,
     service: ServiceId,
     url: Schema.String,
   }),
@@ -2724,6 +2759,7 @@ export const webSignInFn = defineFunction({
   onBehalf: "nobody_else",
   output: Schema.Struct({
     account: AccountLabel,
+    attempt: AttemptId,
     expires_at: Schema.optionalKey(
       Schema.String.annotate({
         description:
@@ -2851,6 +2887,7 @@ export const signInHereFn = defineFunction({
   output: Schema.Union([
     Schema.Struct({
       account: AccountLabel,
+      attempt: AttemptId,
       expires_at: Schema.String.annotate({
         description:
           "When the sign-in runs out (ISO 8601): the tab closes then and the sign-in is forgotten. A connect that restarts forgets it at once.",
@@ -3285,6 +3322,7 @@ export const StepShown = Schema.Union([
     expires_at: ExpiresAt,
     instead: Schema.optionalKey(Instead),
     show: Schema.Literal("qr"),
+    attempt: Schema.optionalKey(AttemptId),
     sign_in_id: SignInId,
   }),
   Schema.Struct({
@@ -3293,6 +3331,7 @@ export const StepShown = Schema.Union([
     expires_at: ExpiresAt,
     instead: Schema.optionalKey(Instead),
     show: Schema.Literal("code"),
+    attempt: Schema.optionalKey(AttemptId),
     sign_in_id: SignInId,
   }),
   Schema.Struct({
@@ -3301,11 +3340,13 @@ export const StepShown = Schema.Union([
       Schema.isMinLength(1),
       Schema.isMaxLength(MOST_ASKED)
     ),
+    attempt: Schema.optionalKey(AttemptId),
     sign_in_id: SignInId,
   }),
   Schema.Struct({
     account: AccountLabel,
     browser: Schema.Struct({ tab: TabId }),
+    attempt: Schema.optionalKey(AttemptId),
     sign_in_id: SignInId,
   }),
   Schema.Struct({

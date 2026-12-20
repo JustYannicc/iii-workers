@@ -193,6 +193,7 @@ test("a web sign-in keeps the account waiting and answers the Browser app's tab,
   await close();
   assert.ok(Exit.isSuccess(exit));
   assert.deepEqual(exit.value.started, {
+    attempt: exit.value.started.attempt,
     account: "work",
     expires_at: "2026-12-18T10:10:00Z",
     state: "signing_in",

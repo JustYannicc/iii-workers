@@ -296,6 +296,7 @@ export const standIn = (
         : Effect.succeed({
             account: input.account ?? "work",
             service: "aws",
+            attempt: "example-attempt",
             url: "http://127.0.0.1:3111/connect/start?service=aws",
           })
     ),

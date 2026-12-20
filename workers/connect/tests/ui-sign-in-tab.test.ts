@@ -47,6 +47,7 @@ const api = (url: string, seen: SignInInput[] = []): SignInLinks => ({
     seen.push(input);
     return await Promise.resolve({
       account: input.account ?? "main",
+      attempt: "example-attempt",
       service: input.service,
       url,
     });

@@ -21,6 +21,7 @@ import { Announce, PublicUrl } from "./accounts.ts";
 import { amazonSignInsLive } from "./amazon-sign-in.ts";
 import { amazonStandIn } from "./amazon-sites.ts";
 import { amazonLayer } from "./amazon.ts";
+import { accountAttemptLive, attemptsLive } from "./attempts.ts";
 import { authGetTokenLive } from "./auth-token.ts";
 import { recover, recoverKeys } from "./check.ts";
 import { listConnectionsLive } from "./connections-list.ts";
@@ -217,6 +218,7 @@ const announce = Layer.effect(
 );
 
 const functions = serve(
+  accountAttemptLive,
   registerServiceLive,
   listSiteIconsLive,
   siteIconsChangedLive,
@@ -436,6 +438,7 @@ const services = amazonSignInsLive.pipe(
       stepSignInsLayer,
       tailscaleConfigurationLayer,
       declaredAttemptsLive,
+      attemptsLive,
       refusalsLive,
       // CONNECT_DESCRIPTIONS_FILE, read once, now.
       Layer.succeed(Declared, loadDeclarations(process.env))

@@ -7,7 +7,8 @@ import { Context, Effect, Exit, Layer, Option, Schema } from "effect";
 import type { Types } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 
-import { accountFor, findService, suiteOf } from "./accounts.ts";
+import { accountFor, accountIdOf, findService, suiteOf } from "./accounts.ts";
+import { Attempts } from "./attempts.ts";
 import {
   tailscaleConfigurationId,
   webCanSignIn,
@@ -44,6 +45,7 @@ const siteOf = (service: Service) =>
 
 /** What web-sessions started, without its words: the state, and the tab to finish in. */
 export interface WebStarted {
+  readonly attempt: string;
   readonly state: "connected" | "signing_in";
   readonly tab?: string;
   readonly expires_at?: string;
@@ -77,6 +79,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
         say("web-sign-in.not-kept", { suite, why: made.why })
       );
     }
+    const accountId = yield* accountIdOf(made.kept.value);
     const request = again ? { account, site, again } : { account, site };
     const started = yield* call(webSignIn, request).pipe(Effect.option);
     if (Option.isNone(started)) {
@@ -91,7 +94,16 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     const { expires_at: expiresAt, state, tab } = started.value;
     const log = yield* EvlogLogger;
     log.set({ connect: { web: { state } } });
-    const answer: Types.Mutable<WebStarted> = { state };
+    const progress = yield* (yield* Attempts).web(
+      service.id,
+      site,
+      accountId,
+      expiresAt
+    );
+    if (state === "connected") {
+      yield* progress.done(account);
+    }
+    const answer: Types.Mutable<WebStarted> = { attempt: progress.id, state };
     if (tab !== undefined) {
       answer.tab = tab;
     }

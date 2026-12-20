@@ -58,6 +58,7 @@ import {
   setUp,
   signIn,
 } from "./amazon-world.ts";
+import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { POSTED } from "./harness.ts";
 import type { World } from "./harness.ts";
 
@@ -907,3 +908,36 @@ test("an Amazon account from before ids is given its id when a renewal of it beg
   assert.ok(Option.isSome(exit.value));
   assert.ok(exit.value.value.account_id !== undefined);
 });
+
+for (const duplicate of [false, true]) {
+  test(`the Amazon registration reports ${duplicate ? "a duplicate account" : "success"} to the original link`, async () => {
+    const { run, service, stand } = await setUp();
+    stand.pending = 0;
+    const result = await run(
+      Effect.gen(function* registrationStatus() {
+        yield* registerServiceLive.handler(service).pipe(as(OWNER));
+        if (duplicate) {
+          yield* signIn(service, "first");
+        }
+        const { attempt, page } = yield* posted({
+          service: service.id,
+          account: "us",
+        });
+        yield* expectWaiting(attempt, service.id);
+        const amazon = new URL(page.headers?.location ?? "").searchParams.get(
+          "amazon"
+        );
+        assert.ok(amazon !== null);
+        yield* settled(amazon);
+        yield* expectEnded(
+          attempt,
+          service.id,
+          duplicate
+            ? { key: "amazon-sign-in.already-connected" }
+            : { account: "us" }
+        );
+      })
+    );
+    assert.ok(Exit.isSuccess(result), String(result));
+  });
+}

@@ -51,6 +51,7 @@ import { declaredAccountLine, declaredLines } from "../ui/src/declared.ts";
 import { accountLook, reconnectPlace, suiteLook } from "../ui/src/look.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
+import { expectEnded, expectWaiting } from "./attempt-checks.ts";
 import { asAccount, connect, makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -1908,11 +1909,12 @@ test("a declared sign-in begins only from the page: a bare start is refused what
         query_params: { account: "work", replace: "1", service: "slack" },
       });
       // The page's own start: a link that carries an attempt's id alone.
-      const { url } = yield* signInLive.handler({
+      const { url, attempt } = yield* signInLive.handler({
         account: "work",
         service: "slack",
       });
-      const attempt = new URL(url).searchParams.get("attempt") ?? "";
+      assert.equal(new URL(url).searchParams.get("attempt"), attempt);
+      yield* expectWaiting(attempt, "slack");
       const asked = yield* startPageLive.handler({
         headers: {},
         query_params: { attempt },
@@ -1924,6 +1926,7 @@ test("a declared sign-in begins only from the page: a bare start is refused what
       });
       const signIns = yield* SignIns;
       yield* signIns.finish(provider.consent(plain.headers?.location ?? ""));
+      yield* expectEnded(attempt, "slack", { account: "work" });
       const untouched = made.secrets.get("SLACK_WORK_USER_TOKEN");
       // The same id again starts nothing.
       const reused = yield* startPageLive.handler({
