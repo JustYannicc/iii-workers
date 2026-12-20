@@ -28,6 +28,7 @@ import {
 } from "./steps-records.ts";
 import type { StepAccount, StepService } from "./steps-records.ts";
 import { StepSignIns } from "./steps-sign-ins.ts";
+import { plain } from "./steps-words.ts";
 import { cancelAtWorker, ownerOf } from "./steps.ts";
 import { workerSteps } from "./worker-steps.ts";
 
@@ -35,6 +36,10 @@ import { workerSteps } from "./worker-steps.ts";
 type Listed =
   (typeof stepsList.output.Type)["services"][number]["accounts"][number];
 type ListedAccount = { -readonly [K in keyof Listed]: Listed[K] };
+
+/** A service as the page lists it, its unavailable reason added when it has one. */
+type ListedService = (typeof stepsList.output.Type)["services"][number];
+type ListedRow = { -readonly [K in keyof ListedService]: ListedService[K] };
 
 /** Whether a worker serves its steps, as the page is told: an engine that did not say is unknown. */
 type Reach = "running" | "not_running" | "unknown";
@@ -77,6 +82,34 @@ const listedOf = (
   return shown;
 };
 
+/** How long the page's list waits for a worker to say whether a sign-in can start. */
+const AVAILABLE_TIMEOUT = "3 seconds";
+
+/**
+ * Why a sign-in of a running worker's service cannot start now, when its worker says so: its own
+ * words when plain, else connect's. A worker that serves no answer, does not answer in time or
+ * fails is taken as available: only its explicit no hides the row's start.
+ */
+const unavailableOf = (service: StepService) =>
+  call(
+    workerSteps(service.worker).available,
+    { service: service.id },
+    { timeout: AVAILABLE_TIMEOUT }
+  ).pipe(
+    Effect.map((answer) =>
+      answer.available
+        ? Option.none<string>()
+        : Option.some(
+            plain(answer.why, service)
+              ? answer.why
+              : saidOf("steps.unavailable", service).text
+          )
+    ),
+    // Swallowed on purpose: no answer is no refusal, and the row stays as it was.
+    Effect.orElseSucceed(Option.none<string>),
+    Effect.map(Option.getOrUndefined)
+  );
+
 /** The reach of a worker that serves (true), does not (false), or the engine did not say. */
 const reachOf = (serves: boolean | undefined): Reach => {
   if (serves === undefined) {
@@ -94,8 +127,16 @@ export const stepsListLive = implement(stepsList, () =>
     const signIns = yield* StepSignIns;
     const rows = yield* Effect.all(
       known.map((service) =>
-        signIns.get(service.id).pipe(
-          Effect.map((held) => {
+        Effect.all(
+          [
+            signIns.get(service.id),
+            serving(service.worker) === true
+              ? unavailableOf(service)
+              : Effect.succeed(undefined),
+          ],
+          { concurrency: 2 }
+        ).pipe(
+          Effect.map(([held, unavailable]) => {
             const own = accounts.filter(
               (record) => record.service === service.id
             );
@@ -108,19 +149,23 @@ export const stepsListLive = implement(stepsList, () =>
             // Its name and its accounts' reasons are said by its registered name.
             saidOf("steps.connected", service);
             const reach = reachOf(serves);
-            return [
-              {
-                accounts: own.map((record) => listedOf(record, reach, service)),
-                accounts_kept: service.accounts ?? "several",
-                id: service.id,
-                name: service.name,
-                reach,
-                worker: service.worker,
-              },
-            ];
+            const row: ListedRow = {
+              accounts: own.map((record) => listedOf(record, reach, service)),
+              accounts_kept: service.accounts ?? "several",
+              id: service.id,
+              name: service.name,
+              reach,
+              worker: service.worker,
+            };
+            if (unavailable !== undefined) {
+              row.unavailable = unavailable;
+            }
+            return [row];
           })
         )
-      )
+      ),
+      // Each running worker is asked at once, so the list waits at most one timeout.
+      { concurrency: "unbounded" }
     );
     return { services: rows.flat() };
   })

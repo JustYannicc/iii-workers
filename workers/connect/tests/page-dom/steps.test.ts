@@ -482,3 +482,32 @@ test("a network that keeps one account offers no other while one is there; one t
   const empty = draw({ ...ROW, accounts_kept: "one" }, IDLE);
   empty.press("Connect Chat");
 });
+
+test("a row its worker says cannot start offers no start and says why before anything is pressed", () => {
+  const why = "Chat's browser sign-in isn't available on this machine.";
+  const empty = draw({ ...ROW, unavailable: why }, IDLE);
+  assert.ok(empty.text.includes(why), empty.text);
+  assert.equal(
+    [...empty.container.querySelectorAll("button")].some((each) =>
+      /Connect Chat|Add another/u.test(each.textContent ?? "")
+    ),
+    false
+  );
+  const kept = draw(
+    {
+      ...ROW,
+      accounts: [
+        { account: "main", name: "+41 79 000 00 01", status: "needs_sign_in" },
+      ],
+      unavailable: why,
+    },
+    IDLE
+  );
+  assert.ok(kept.text.includes(why), kept.text);
+  assert.equal(
+    [...kept.container.querySelectorAll("button")].some((each) =>
+      /Reconnect|Sign in again|Add another/u.test(each.textContent ?? "")
+    ),
+    false
+  );
+});

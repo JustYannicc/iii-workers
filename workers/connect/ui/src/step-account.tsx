@@ -16,6 +16,7 @@ import {
   accountCalled,
   accountLook,
   runs,
+  startable,
   stepAccountTitle,
   tidyTitle,
   whyNotStepName,
@@ -175,7 +176,7 @@ export const AccountLine = ({
   const called = accountCalled(account, row.name);
   const { title, who } = stepAccountTitle(account, row.name);
   // A live login is never replaced: a connected account is removed, then signed in.
-  const mayStart = running && account.status !== "connected";
+  const mayStart = startable(row) && account.status !== "connected";
   return (
     <li className="flex flex-col gap-2 p-3">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">

@@ -23,6 +23,8 @@ export const stepsPhrases = {
   "steps.not-answering":
     "{{service}} did not answer, so nothing changed. Try again.",
   "steps.refused": "{{service}} did not finish the sign-in. Start again.",
+  "steps.unavailable":
+    "{{service}} can't be signed in on this machine right now.",
   "steps.tab-gone":
     "The sign-in page did not open in iii's browser. Start again.",
   "steps.forget-not-answering":
