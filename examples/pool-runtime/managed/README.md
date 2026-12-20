@@ -10,7 +10,7 @@ Personal installations omit this file entirely. Keep the existing Gateway image,
 
 Pin both application images by digest. The worker image must start the worker itself. Keep the Gateway image identical in both modes and bundle [unix-peer](../../../packages/unix-peer) inside each artifact. Both images need an immutable `/usr/bin/python3` with the standard library, a trusted Node runtime and root-controlled parent directories. Neither process may modify them. Use separate PID namespaces and the same UID mapping across containers.
 
-Review the merged declarations before launch. With `POOLS_IMAGE` set to the worker image reference, from this directory run
+Review the merged declarations before launch. Set `POOLS_IMAGE` to the worker image reference and `POOLS_DSN_FILE` to an absolute host file path. The file holds the managed writer’s PostgreSQL connection string. Make it readable only by the mapped worker UID, outside every shared tree. From this directory run
 
 ```sh
 set -o pipefail
@@ -28,7 +28,7 @@ The check rejects conflicting declarations such as additional groups. It checks 
 
 The Docker local volume driver mounts a fresh tmpfs at `/run/managed` owned by 10002:10004 with mode 0710. Gateway can traverse the directory and connect to a known socket. It cannot list, write, rename or unlink entries. Neither proxy volume carries the socket. No worker receives supplementary groups. A stale socket must stop startup. Retire the whole project and its task-local volume after all clients and workers have stopped.
 
-Keep lease ownership, database grants, private inputs and state mounts out of Gateway, including through iii settings and process environment. A shared network namespace still permits loopback traffic. The database must require authentication even on loopback, with no usable credential or trusted local rule for Gateway. This check covers only the Gateway-to-worker socket. It does not establish trust in another worker, a service on a TCP port or a database generation.
+Only `pools` receives the writer file, mounted read-only at `/private/pools.dsn` and selected by `POOL_DATABASE_URL_FILE`. Gateway must have no database settings. Workers with separate database roles may use that setting for their own files. The team-only assembler and task in the parent directory expose a private configuration directory to the engine and its Gateway child. Do not use them to launch a managed Gateway. Keep lease ownership, database grants, private inputs and state mounts out of Gateway, including through iii settings and process environment. A shared network namespace still permits loopback traffic. The database must require authentication even on loopback, with no usable credential or trusted local rule for Gateway. This check covers only the Gateway-to-worker socket. It does not establish trust in another worker, a service on a TCP port or a database generation.
 
 ## Use the connected socket
 
@@ -48,7 +48,7 @@ Use a disposable Linux x64 or ARM64 Docker host with Docker Compose, a local cop
 python3 -IBS tests/check.py
 ```
 
-The fixture uses a real isolated iii engine, synthetic workers and one loopback HTTP endpoint. It publishes no ports and pulls no images. It checks both profiles with the same bundle, owner-file absence, refusal of unrelated identities, a stale socket and a replacement that receives no application bytes. Only the isolated replacement fixture gets SETUID to bind and listen under different UIDs. The test never starts the actual application workers or a database. The timing samples are local observations, not a throughput guarantee.
+The fixture uses a real isolated iii engine, synthetic workers and one loopback HTTP endpoint. It publishes no ports and pulls no images. It checks both profiles with the same bundle, owner-file absence, a synthetic writer file readable only in the managed worker container, refusal of unrelated identities, a stale socket and a replacement that receives no application bytes. Only the isolated replacement fixture gets SETUID to bind and listen under different UIDs. The test never starts the actual application workers or a database. The timing samples are local observations, not a throughput guarantee.
 
 The test kills the managed stub after binding but before worker registration. It verifies that teardown removes the project and its socket volume, then restarts under the same project name and requires an empty socket directory before binding. It also interrupts the replacement fixture immediately after container creation and checks cleanup before reusing the name.
 
