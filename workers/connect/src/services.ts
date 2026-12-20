@@ -1,6 +1,6 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Predicate, Redacted, Schema } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -123,21 +123,46 @@ const FORBIDDEN_HEADERS = new Set([
 const badHeader = (name: string) =>
   !HEADER.test(name) || FORBIDDEN_HEADERS.has(name.toLowerCase());
 
+const validConfirmation = (address: string | undefined) => {
+  if (address === undefined) {
+    return true;
+  }
+  if (!URL.canParse(address) || !address.startsWith("https://")) {
+    return false;
+  }
+  const url = new URL(address);
+  return url.username === "" && url.password === "" && url.hash === "";
+};
+
+const validIssuers = (
+  issuer: NonNullable<Service["identity"]>["issuer"],
+  sited: boolean
+) => {
+  if (Predicate.isString(issuer)) {
+    return issuer.trim() !== "" && !issuer.includes("{site}");
+  }
+  return (
+    !sited &&
+    issuer !== undefined &&
+    issuer.length > 0 &&
+    issuer.every((value) => value.trim() !== "" && !value.includes("{site}"))
+  );
+};
+
 const whyNotIdToken = (
-  auth: Service["auth"],
+  { auth, site }: Service,
   identity: NonNullable<Service["identity"]>
 ): Said | undefined => {
   if (auth.type !== "oauth2" || !auth.scopes.includes("openid")) {
     return say("services.id-token-openid");
   }
-  const issuers = [identity.issuer].flat();
   if (
     identity.path !== undefined ||
     identity.url !== undefined ||
     !identity.id.trim() ||
     (identity.name ?? "").trim() === "" ||
-    issuers.length === 0 ||
-    issuers.some((issuer) => (issuer ?? "").trim() === "") ||
+    !validIssuers(identity.issuer, site !== undefined) ||
+    !validConfirmation(identity.confirm_url) ||
     auth.token_path !== undefined ||
     !auth.issuer.startsWith("https://") ||
     (auth.token_endpoint !== undefined &&
@@ -149,14 +174,15 @@ const whyNotIdToken = (
 };
 
 /** Why a service's way of saying who is signed in cannot be taken, if it cannot. */
-const whyNotIdentity = ({ auth, identity }: Service): Said | undefined => {
+const whyNotIdentity = (service: Service): Said | undefined => {
+  const { identity } = service;
   if (identity === undefined) {
     return undefined;
   }
   if (identity.from === "id_token") {
-    return whyNotIdToken(auth, identity);
+    return whyNotIdToken(service, identity);
   }
-  if (identity.issuer !== undefined) {
+  if (identity.issuer !== undefined || identity.confirm_url !== undefined) {
     return say("services.id-token-description");
   }
   if ((identity.path === undefined) === (identity.url === undefined)) {

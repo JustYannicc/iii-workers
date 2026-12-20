@@ -843,6 +843,12 @@ export const Service = Schema.Struct({
   id: ServiceId,
   identity: Schema.optionalKey(
     Schema.Struct({
+      confirm_url: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "For ID token sign-in only, an HTTPS address to GET with the same access token after an API 401. Only HTTP 401 confirms refusal.",
+        })
+      ),
       from: Schema.optionalKey(
         Schema.Literal("id_token").annotate({
           description:
@@ -852,7 +858,7 @@ export const Service = Schema.Struct({
       issuer: Schema.optionalKey(
         Schema.Union([Schema.String, Schema.Array(Schema.String)]).annotate({
           description:
-            "For id_token, the exact iss value or list of allowed values.",
+            "For id_token, the exact iss value, with {site} for a regional issuer, or a list for a service without sites.",
         })
       ),
       id: Schema.String.annotate({

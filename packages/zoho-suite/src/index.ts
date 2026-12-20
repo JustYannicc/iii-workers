@@ -22,7 +22,13 @@ export const DATA_CENTRES = [
 ] as const;
 
 // https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
-const IDENTITY_SCOPES = ["openid", "email"];
+const IDENTITY_SCOPES = [
+  "openid",
+  "email",
+  // Only to confirm an API 401 at /oauth/user/info with the same token.
+  // https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html
+  "AaaServer.profile.READ",
+];
 
 const SITE = {
   example: "zoho.eu",
@@ -76,9 +82,10 @@ export const zoho = (product: {
   },
   id: product.id,
   identity: {
+    confirm_url: "https://accounts.{site}/oauth/user/info",
     from: "id_token",
     id: "sub",
-    issuer: DATA_CENTRES.map((centre) => `accounts.${centre}`),
+    issuer: "accounts.{site}",
     name: "email",
   },
   name: product.name,

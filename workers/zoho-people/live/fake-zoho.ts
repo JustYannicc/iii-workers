@@ -298,7 +298,7 @@ const server = createServer(
       const method = request.method ?? "GET";
       let reply: Answer | undefined = REFUSED;
       if (host.startsWith("accounts.")) {
-        reply = zoho.route(method, url, body);
+        reply = zoho.route(method, url, body, authorization);
       } else if (zoho.scopesOf(authorization) !== undefined) {
         reply = people(method, url);
       }

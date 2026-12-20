@@ -30,8 +30,8 @@ const refused = (error: string): Answer => ({ body: { error }, status: 200 });
 const token = () => `1000.${randomBytes(16).toString("hex")}`;
 
 // https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
-// The US example's claims, with a synthetic signature for the direct token response.
-const idToken = (client: Client, person: Person) => {
+// The regional issuer and example claims, with a synthetic signature for the direct token response.
+const idToken = (client: Client, person: Person, domain: string) => {
   const issued = Math.floor(Date.now() / 1000);
   const claims = {
     name: person.first,
@@ -41,7 +41,7 @@ const idToken = (client: Client, person: Person) => {
     email_verified: true,
     exp: issued + 3600,
     iat: issued,
-    iss: "accounts.zoho.com",
+    iss: `accounts.${domain}`,
     sub: person.subject,
   };
   const header = Buffer.from(
@@ -77,7 +77,7 @@ export const accounts = (options: {
       token_type: "Bearer",
     };
     if (withRefresh && scopes.includes("openid") && scopes.includes("email")) {
-      answer.id_token = idToken(client, person);
+      answer.id_token = idToken(client, person, domain);
     }
     if (withRefresh) {
       const refreshToken = token();
@@ -144,7 +144,22 @@ export const accounts = (options: {
       access.clear();
       refresh.clear();
     },
-    route: (method: string, url: URL, body: string): Answer | undefined => {
+    route: (
+      method: string,
+      url: URL,
+      body: string,
+      authorization?: string
+    ): Answer | undefined => {
+      if (method === "GET" && url.pathname === "/oauth/user/info") {
+        const scopes = scopesOf(authorization);
+        if (scopes === undefined) {
+          return { body: {}, status: 401 };
+        }
+        return {
+          body: {},
+          status: scopes.includes("AaaServer.profile.READ") ? 200 : 403,
+        };
+      }
       if (method === "GET" && url.pathname === "/oauth/v2/auth") {
         return consent(url);
       }

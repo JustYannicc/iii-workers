@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import { signsInAt } from "../../connect/src/accounts.ts";
 import { grantOf } from "../../connect/src/grant.ts";
+import { tokenIdentity } from "../../connect/src/id-token.ts";
 import { bindClientSecret } from "../../connect/src/key-bindings-store.ts";
 import {
   OAuth,
@@ -122,6 +123,12 @@ test("Zoho identifies the account by subject and renews without repeating the ID
   assert.equal(tokens.length, 1);
   assert.match(tokens[0] ?? "", /^[^.]+=\.[^.]*\/[^.]*=\.\+\/8=$/u);
   assert.deepEqual(first.identity, { id: person.subject, name: person.email });
+  const europe = atSite(service.service, "zoho.eu");
+  assert.ok(europe.identity);
+  assert.equal(
+    tokenIdentity(europe.identity, tokens[0] ?? "", clientId, 0, first),
+    undefined
+  );
   assert.equal(renewed.identity, undefined);
   assert.ok(Option.isNone(renewed.refreshToken));
   const initial = grantOf(first, clientId, 0, auth.scopes);

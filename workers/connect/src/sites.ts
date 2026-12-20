@@ -1,7 +1,7 @@
 // Services whose address is each account's own: a Zendesk subdomain, a self-hosted GitLab. The
 // description writes {site} where the address differs; an account fills it in when it is
 // connected and keeps it, and everything connect sends for that account goes there.
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, isRegion, safeAddress } from "./addresses.ts";
@@ -14,11 +14,16 @@ import { hasHostLabels, insideHost, isLabel } from "./site-rules.ts";
 const PLACE = "{site}";
 const REGION_PLACE = "{region}";
 
+/** The only additional address an account's access token can go to. */
+export const identityAddress = ({ identity }: Service) =>
+  identity?.from === "id_token" ? identity.confirm_url : identity?.url;
+
 /** Every address in a description that may hold {site}. */
 export const addressesOf = (service: Service): string[] =>
   [
     service.api.base_url,
     service.identity?.url,
+    service.identity?.confirm_url,
     ...(service.auth.type === "oauth2"
       ? [
           service.auth.issuer,
@@ -346,6 +351,12 @@ export const atSite = <S extends Service>(
           identity: {
             ...identity,
             ...fillOptional("url", identity.url, site),
+            ...fillOptional("confirm_url", identity.confirm_url, site),
+            ...fillOptional(
+              "issuer",
+              Predicate.isString(identity.issuer) ? identity.issuer : undefined,
+              site
+            ),
           },
         }),
   };

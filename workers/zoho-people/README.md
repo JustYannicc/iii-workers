@@ -44,12 +44,13 @@ Open **Connections → Zoho → Zoho People** and sign in at the account’s dat
 
 [Zoho People’s OAuth guide](https://www.zoho.com/people/api/oauth-steps.html) describes offline access and consent. Access tokens last one hour. [Refresh tokens](https://www.zoho.com/people/api/oauth-tokenvalidity.html) have no fixed expiry and can be revoked. Zoho [keeps up to 20 per user per client](https://www.zoho.com/accounts/protocol/oauth/token-limits.html) and invalidates the oldest when another is issued.
 
-The suite requests two identity scopes and four [Zoho People scopes](https://www.zoho.com/people/api/scopes.html).
+The suite requests two identity scopes, one profile scope and four [Zoho People scopes](https://www.zoho.com/people/api/scopes.html).
 
 | Scope | For |
 | --- | --- |
 | `openid` | An ID token with the account’s stable subject |
 | `email` | The email address used for employee lookups |
+| `AaaServer.profile.READ` | Confirm an API 401 at the regional Accounts server before renewing or asking for sign-in |
 | `ZOHOPEOPLE.attendance.ALL` | Attendance, entries, check-in and out, regularization |
 | `ZOHOPEOPLE.timetracker.ALL` | Time logs, timers, jobs, projects, clients, timesheets |
 | `ZOHOPEOPLE.leave.ALL` | Leave requests, balances, holidays |
@@ -154,7 +155,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 
 ## Proving it without a Zoho account
 
-`live/` has a fake Zoho data centre: the accounts server (sign-in, tokens, who is signed in) and the part of the People API the proof uses, over HTTPS with made-up ids. The fake returns an ID token with the example US issuer. It cannot confirm the claims returned by a real account. On the scratch engine with `cron` added:
+`live/` has a fake Zoho data centre: the accounts server (sign-in, tokens, who is signed in) and the part of the People API the proof uses, over HTTPS with made-up ids. The fake returns an ID token with its own Accounts host as issuer. It cannot confirm the claims returned by a real account. On the scratch engine with `cron` added:
 
 ```sh
 pnpm engine --with cron     # state, secrets, storage, http and configuration come with it
