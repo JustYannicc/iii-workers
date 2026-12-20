@@ -13,8 +13,8 @@ import { workersList } from "../src/callees.ts";
 import type { Service } from "../src/contracts.ts";
 import { Declared, loadDeclarations } from "../src/declared-entries.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
-import { homePageLive } from "../src/routes.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld, open } from "./harness.ts";
 
 const join: Service = {
@@ -81,11 +81,7 @@ const engine = () => {
           yield* setup;
           const status = yield* declaredStatusLive.handler({});
           const list = yield* listServicesLive.handler({});
-          const page = yield* homePageLive.handler({
-            headers: {},
-            query_params: {},
-          });
-          return { list, page, status };
+          return { list, status };
         }).pipe(
           Effect.provideService(Declared, declarations),
           Effect.provide(workers ? running : Layer.empty)
@@ -110,13 +106,14 @@ test("a running worker's name cannot revive a retired one-time prompt, even afte
   const released = await start({ services: [] });
   assert.deepEqual(released.status, { file: "read", services: [] });
   assert.equal(released.list.services[0]?.id, join.id);
-  assert.match(released.page.body, /Network join/u);
+  const [row] = suitesOf(released.list.services, []);
+  assert.equal(row?.keyHere?.keyFrom?.url, join.connecting?.key_from?.url);
 
   for (const result of [await start(retired), await start(retired)]) {
     assert.deepEqual(result.status, { file: "read", services: [] });
     assert.deepEqual(result.list.services, []);
     assert.equal(result.list.unserved, undefined);
-    assert.doesNotMatch(result.page.body, /Network join/u);
+    assert.deepEqual(suitesOf(result.list.services, []), []);
   }
   assert.deepEqual(made.records("connect.services"), stored);
   assert.equal(made.writes, 0);
