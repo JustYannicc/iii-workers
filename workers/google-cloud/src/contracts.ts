@@ -116,7 +116,7 @@ export const createProject = defineFunction({
   onBehalf: "nobody_else",
   id: "google-cloud::projects::create",
   description:
-    "Starts creating the person's own project, in no organization or folder, with a globally unique, permanent ID. Returns the operation to poll. A project inside an organization or folder is one others there see: create it in the Google Cloud console.",
+    "Starts creating a project with a globally unique, permanent ID, naming no organization or folder. Google may still place it under the organization of the account's domain: the finished operation's response says its parent. Returns the operation to poll. To create one inside a chosen organization or folder, use the Google Cloud console.",
   error: Failure,
   input: Schema.Struct({
     account,

@@ -12,7 +12,7 @@ Cloud calls use one Google account in Connect. Supply `account` to choose it or 
 
 - Search visible projects, then use `projects::get` for the latest state. Continue either list with `next_page_token` as `page_token` until null.
 - Check one API with `services::get` before enabling it; enable one to twenty distinct APIs in `services` on a known project.
-- Create only the person's own project. A project inside an organization or folder is created in the console.
+- Creation names no organization or folder, but Google may place a Workspace account's project under its domain's organization. Report `response.parent` from the finished operation. A project inside a chosen organization or folder is created in the console.
 - Poll either write with its `api` and `name` on the same account. Wait for `done` and check `error.code` before reporting success. Polling enablement needs the account's enablement service on. Check current state before retrying a write whose answer was lost.
 - For `AccountNotFound` or `SignInRequired`, give the person the returned sign-in link.
 

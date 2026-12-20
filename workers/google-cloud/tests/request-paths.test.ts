@@ -149,6 +149,25 @@ test("one service's state is read by its name on the project number", async () =
   assert.equal(sent[0]?.service, "google-cloud-services");
 });
 
+test("a service's state by project ID resolves the number first, and only when Resource Manager names that ID", async () => {
+  const { run, sent } = withConnect(
+    served,
+    (request) => ({
+      body: request.service === projects.id ? project : enabled,
+      status: 200,
+    }),
+    { service: services.service }
+  );
+  const result = await run(
+    call(getService, { project_id, service: "serviceusage.googleapis.com" })
+  );
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(sent.map(wentTo), [
+    "GET /v3/projects/tokyo-rain-123",
+    "GET /v1/projects/415104041262/services/serviceusage.googleapis.com",
+  ]);
+});
+
 test("empty pages without repeated fields are valid", async () => {
   const one = await standIn(projects, {}).run(call(listProjects, {}));
   const two = await standIn(services, {}).run(
