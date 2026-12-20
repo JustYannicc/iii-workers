@@ -923,8 +923,7 @@ export const listServicesLive = implement(listServices, () =>
     // The workers a row may name: none for a declared service.
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
-    const listed = {
-      ...(unserved.length === 0 ? {} : { unserved }),
+    const offeredRows = {
       services: known
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((service) => ({
@@ -952,6 +951,8 @@ export const listServicesLive = implement(listServices, () =>
           takes: takesOf(service),
         })),
     };
+    const listed =
+      unserved.length === 0 ? offeredRows : { ...offeredRows, unserved };
     return Option.isSome(off) ? { ...listed, warning: off.value } : listed;
   })
 );
