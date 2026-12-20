@@ -7,7 +7,7 @@ import { bucketTime, quarter } from "./contracts.ts";
 import type { Interval } from "./queries.ts";
 
 const hour = 4 * quarter;
-type Row = Interval & { readonly bucket: number };
+export type Row = Interval & { readonly bucket: number };
 
 // Check the storage key against the seal. Never choose between duplicate rows.
 const index = (rows: readonly Row[]) => {
