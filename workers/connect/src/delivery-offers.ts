@@ -29,7 +29,9 @@ const OfferSchema = Schema.Struct({
    * account_id and who it was signed in as. An answer for an account made again, or signed in as
    * someone else since, allows nothing.
    */
-  on_allow: Schema.optionalKey(Review),
+  on_allow: Schema.optionalKey(
+    Schema.Struct({ ...Review.fields, scopes: Schema.String })
+  ),
 });
 export type Offer = typeof OfferSchema.Type;
 

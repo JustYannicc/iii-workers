@@ -38,6 +38,7 @@ import { keep, letGo } from "./declared-leftovers.ts";
 import { freshToken } from "./deliver.ts";
 import { deliveryKey, nameTaken } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
+import { scopeStamp, scopesForReview } from "./review-scopes.ts";
 import { accountOf, secretRef, TokenStore } from "./token-store.ts";
 
 /** Delete the copy connect wrote, if it still holds what connect wrote, and forget it. */
@@ -244,7 +245,8 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
     service: Service,
     handover: Handover,
     record: AccountRecord,
-    review: Reviewed
+    review: Reviewed,
+    shownScopes?: string
   ) {
     const token = yield* freshToken(service, record);
     const current = (yield* accountsFor(service, handover)).find(
@@ -258,6 +260,13 @@ export const writeReviewed = Effect.fn("connect.declared.writeReviewed")(
       grantOf(current) !== grantOf(record)
     ) {
       return "changed";
+    }
+    // Fetching the token can renew it. The answer must still cover the permissions now granted.
+    if (shownScopes !== undefined) {
+      const scopes = yield* scopesForReview(service, current);
+      if (Option.isNone(scopes) || scopeStamp(scopes.value) !== shownScopes) {
+        return "changed";
+      }
     }
     return yield* put(service, handover, record.account, token, false, review);
   }
