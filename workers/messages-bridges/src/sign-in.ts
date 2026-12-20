@@ -223,8 +223,12 @@ const directRefusal = (
   failure: Extract<Failed, { _tag: "Refused" }>,
   submitted: Step | undefined
 ) => {
-  const { label } = networkOf(network);
+  const { label, refusals } = networkOf(network);
   const { errcode: code } = failure;
+  const adviceForCode = code === undefined ? undefined : refusals?.get(code);
+  if (adviceForCode !== undefined) {
+    return adviceForCode(label);
+  }
   if (network === "whatsapp") {
     const advice = pairingRefusal(failure.status, code, submitted);
     if (advice !== undefined) {

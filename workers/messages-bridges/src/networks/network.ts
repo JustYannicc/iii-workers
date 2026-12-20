@@ -37,6 +37,8 @@ export interface NetworkModule {
   readonly network: string;
   /** The row's name on connect's page, as people know the network: "WhatsApp". */
   readonly label: string;
+  /** Advice for the network's own provisioning errors, keyed by errcode. */
+  readonly refusals?: ReadonlyMap<string, (label: string) => string>;
   /**
    * Which of the bridge's login flows a sign-in uses: `code` when the person asked for a code to
    * type rather than a QR code. None: the network signs in no such way.
@@ -60,7 +62,7 @@ export interface NetworkModule {
   readonly lasts?: {
     readonly first: number;
     readonly next: number;
-    readonly code: number;
+    readonly code?: number;
   };
   /** What the network's own app does among the operations this backend does not carry. */
   readonly has?: ReadonlySet<Operation>;
@@ -136,6 +138,7 @@ export interface Network {
   readonly label: string;
   /** Whether a module describes it; only those get a row on connect's page. */
   readonly described: boolean;
+  readonly refusals: NetworkModule["refusals"];
   readonly flow: NetworkModule["flow"];
   readonly fields: NonNullable<NetworkModule["fields"]>;
   readonly lasts: NonNullable<NetworkModule["lasts"]>;
@@ -167,6 +170,7 @@ export const resolved = (
   module: NetworkModule | undefined
 ): Network => ({
   described: module !== undefined,
+  refusals: module?.refusals,
   fields: module?.fields ?? {},
   flow: module?.flow ?? ((flows, asked) => (asked.code ? undefined : flows[0])),
   ghost: module?.ghost ?? ((login) => `${network}_${login}`),

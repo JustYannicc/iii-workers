@@ -112,7 +112,7 @@ const display = (
       sign.offersCode === true ? { ...qr, instead: CODE_INSTEAD } : qr;
     return { answer: sign.shown };
   }
-  if (kind === "code" && data !== "") {
+  if (kind === "code" && data !== "" && network.lasts.code !== undefined) {
     sign.shown = {
       code: data,
       expires_at: expiry(network.lasts.code),

@@ -17,6 +17,12 @@ const SECONDS = 45;
 export const Login = Schema.Struct({
   id: Schema.String,
   name: Schema.optionalKey(Schema.String),
+  profile: Schema.optionalKey(
+    Schema.Struct({
+      name: Schema.optionalKey(Schema.String),
+      phone: Schema.optionalKey(Schema.String),
+    })
+  ),
   state: Schema.optionalKey(
     Schema.Struct({
       reason: Schema.optionalKey(Schema.String),
@@ -154,10 +160,19 @@ export const askBridge = <A, I>(
     return yield* askWith(bridge, where, user, request, schema);
   });
 
+// Some bridges use the login id as the name until a profile is available.
+// mautrix-go v0.34.0 bridgev2/matrix/provisioning.go:373-420 and status/bridgestate.go:88-96.
+const namedLogin = (login: BridgeLogin): BridgeLogin => {
+  const name = [login.name, login.profile?.phone, login.profile?.name].find(
+    (value) => value !== undefined && value !== "" && value !== login.id
+  );
+  return name === undefined ? login : { ...login, name };
+};
+
 /** The bridge's logins for the worker's user, with each one's state. */
 export const loginsOf = (bridge: Bridge) =>
   askBridge(bridge, { method: "GET", path: "/whoami" }, Whoami).pipe(
-    Effect.map(({ logins }) => logins ?? [])
+    Effect.map(({ logins }) => (logins ?? []).map(namedLogin))
   );
 
 /** The ways the bridge signs a login in, waiting `seconds` at most for its answer. */
