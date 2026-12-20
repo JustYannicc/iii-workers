@@ -49,7 +49,7 @@ export const unconfirmed = (route: Route) => {
 const badRequest = (route: Route, code: string | undefined) => {
   if (route === "set" && code === "model_unavailable") {
     return new NoticeError(
-      "Model unavailable. Check the provider and model in pools admin models."
+      "Model unavailable. Check the provider and model in pools admin models --url <same-origin>."
     );
   }
   if (route === "complete" && code === "expired_token") {
