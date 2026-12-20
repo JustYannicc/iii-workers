@@ -1,5 +1,6 @@
 version: 1
 rules:
+  - "!capture::on-config-change"
   - "!capture::put"
   - "!capture::recent"
   - "!capture::get"

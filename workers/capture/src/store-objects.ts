@@ -9,6 +9,14 @@ import { Duration, Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
+import {
+  SAMPLE_LIMIT,
+  SAMPLE_HEAD,
+  SAMPLE_TAIL,
+  joinSample,
+  prefix,
+  suffix,
+} from "./sample.ts";
 import type { ObjectRef } from "./store-record.ts";
 
 const SIGNED_SECONDS = 900;
@@ -148,6 +156,125 @@ export const getObject = (
         throw new TransferFailed({ reason: "mismatch" });
       }
       return bytes;
+    });
+  });
+
+/**
+ * Read and verify a text object's bounded UTF-8 sample without buffering the whole object.
+ * The byte count and SHA-256 still cover every byte in storage.
+ */
+export const getSample = (
+  bucket: string,
+  ref: ObjectRef
+): Effect.Effect<string, CallFailed | TransferFailed, IIIWorker> =>
+  Effect.gen(function* sample() {
+    if (!Number.isSafeInteger(ref.bytes) || ref.bytes < 0) {
+      return yield* Effect.fail(new TransferFailed({ reason: "mismatch" }));
+    }
+    const url = yield* sign({
+      bucket,
+      expires_in_seconds: SIGNED_SECONDS,
+      key: ref.key,
+      method: "GET",
+    });
+    return yield* transfer(async (signal) => {
+      const answer = await fetch(url, { signal });
+      if (!answer.ok) {
+        await answer.body?.cancel();
+        throw new TransferFailed({
+          reason: answer.status === 404 ? "not_found" : "failed",
+          status: answer.status,
+        });
+      }
+      const declaredHeader = answer.headers.get("content-length");
+      if (declaredHeader !== null) {
+        const declared = Number(declaredHeader);
+        if (!Number.isSafeInteger(declared) || declared !== ref.bytes) {
+          await answer.body?.cancel();
+          throw new TransferFailed({ reason: "mismatch" });
+        }
+      }
+      if (answer.body === null) {
+        throw new TransferFailed({ reason: "mismatch" });
+      }
+
+      const digest = createHash("sha256");
+      const decoder = new TextDecoder("utf-8", {
+        fatal: true,
+        ignoreBOM: true,
+      });
+      let bytesRead = 0;
+      let full = "";
+      let head = "";
+      let tail = "";
+      let truncated = false;
+
+      const add = (text: string) => {
+        if (text.length === 0) {
+          return;
+        }
+        if (truncated) {
+          tail = suffix(tail + text, SAMPLE_TAIL);
+          return;
+        }
+        const complete = full + text;
+        if (complete.length <= SAMPLE_LIMIT) {
+          full = complete;
+          return;
+        }
+        truncated = true;
+        head = prefix(complete, SAMPLE_HEAD);
+        tail = suffix(complete, SAMPLE_TAIL);
+        full = "";
+      };
+
+      const { body } = answer;
+      try {
+        for await (const value of body) {
+          const unknownValue: unknown = value;
+          const chunk = Schema.decodeUnknownSync(Schema.Uint8Array)(
+            unknownValue
+          );
+          digest.update(chunk);
+          bytesRead += chunk.byteLength;
+          if (bytesRead > ref.bytes) {
+            throw new TransferFailed({ reason: "mismatch" });
+          }
+          // A stream source may hand us a large chunk. Decode bounded slices so the sample
+          // path never creates a second full-size string while it checks the object's hash.
+          const sliceBytes = 64 * 1024;
+          for (
+            let offset = 0;
+            offset < chunk.byteLength;
+            offset += sliceBytes
+          ) {
+            const view = chunk.subarray(
+              offset,
+              Math.min(chunk.byteLength, offset + sliceBytes)
+            );
+            try {
+              add(decoder.decode(view, { stream: true }));
+            } catch {
+              throw new TransferFailed({ reason: "mismatch" });
+            }
+          }
+        }
+        try {
+          add(decoder.decode());
+        } catch {
+          throw new TransferFailed({ reason: "mismatch" });
+        }
+      } catch (error) {
+        if (error instanceof TransferFailed) {
+          throw error;
+        }
+        throw new TransferFailed({ reason: "failed" });
+      }
+
+      if (bytesRead !== ref.bytes || digest.digest("hex") !== ref.sha256) {
+        throw new TransferFailed({ reason: "mismatch" });
+      }
+      return truncated ? joinSample(head, tail) : full;
     });
   });
 

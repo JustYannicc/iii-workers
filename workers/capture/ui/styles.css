@@ -1,5 +1,186 @@
-/* The page's own rules, after console-blocks' sheet; none yet: the blocks' class names lay it
-   out. A rule here sits under the console's scope for this worker, [data-iii-ui="capture"], and
-   takes colours, type and spacing from the console's tokens; one that should win over a block's
-   utility sits within the kit's Blocks as the kit's own do:
-   [data-iii-ui="capture"] [data-console-blocks] .mine. */
+[data-iii-ui="capture"] .capture-history-content {
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 16px;
+}
+
+[data-iii-ui="capture"] .capture-history-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-iii-ui="capture"] .capture-history-row {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 5px;
+  width: 100%;
+  height: 116px;
+  padding: 11px 13px 9px;
+  overflow: hidden;
+  border: 1px solid var(--color-card-edge);
+  border-radius: 6px;
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+[data-iii-ui="capture"] .capture-history-row:hover {
+  border-color: var(--color-control-edge);
+  background: var(--color-surface-hover);
+}
+
+[data-iii-ui="capture"] .capture-history-row:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+[data-iii-ui="capture"] .capture-history-row-heading,
+[data-iii-ui="capture"] .capture-history-row-footer {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+[data-iii-ui="capture"] .capture-history-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-iii-ui="capture"] .capture-history-kind {
+  flex: 0 0 auto;
+  color: var(--color-muted-foreground);
+}
+
+[data-iii-ui="capture"] .capture-history-preview {
+  display: -webkit-box;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+[data-iii-ui="capture"] .capture-history-row-footer {
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+[data-iii-ui="capture"] .capture-history-row-footer > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-iii-ui="capture"] .capture-history-open {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+[data-iii-ui="capture"] .capture-history-error,
+[data-iii-ui="capture"] .capture-detail-message {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  color: var(--color-muted-foreground);
+}
+
+[data-iii-ui="capture"] .capture-history-loading {
+  margin: 0;
+  color: var(--color-muted-foreground);
+}
+
+[data-iii-ui="capture"] .capture-detail {
+  display: grid;
+  gap: 18px;
+}
+
+[data-iii-ui="capture"] .capture-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-card-edge);
+}
+
+[data-iii-ui="capture"] .capture-detail-header h2,
+[data-iii-ui="capture"] .capture-detail-section h3,
+[data-iii-ui="capture"] .capture-detail-message h2 {
+  margin: 0;
+  color: var(--color-ink);
+}
+
+[data-iii-ui="capture"] .capture-detail-header h2 {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+}
+
+[data-iii-ui="capture"] .capture-detail-header p,
+[data-iii-ui="capture"] .capture-detail-message p {
+  margin: 4px 0 0;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+}
+
+[data-iii-ui="capture"] .capture-detail-audio {
+  flex: 0 0 auto;
+  color: var(--color-muted-foreground);
+}
+
+[data-iii-ui="capture"] .capture-detail-section {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+[data-iii-ui="capture"] .capture-detail-section h3 {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+[data-iii-ui="capture"] .capture-detail-text {
+  width: 100%;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+[data-iii-ui="capture"] .capture-detail-transcription-state {
+  margin: 0;
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+}
+
+[data-iii-ui="capture"] .capture-detail-message h2 {
+  font-size: 17px;
+}

@@ -5,13 +5,21 @@ import { onTestFinished, test } from "vitest";
 
 import type { Item } from "../src/contracts.ts";
 import {
+  rememberTranscript,
+  titleOne,
+  transcriptFor,
+} from "../src/enrichment.ts";
+import { settings } from "../src/settings.ts";
+import {
   audioBytes,
+  detail,
   MAX_WAV_BYTES,
   read,
   recent,
   save,
   StoreError,
 } from "../src/store.ts";
+import { fillTitles } from "../src/title-worker.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
 const ID = "0b9e3c64-6a4f-4c8e-9a51-1f1f3f2d7c10";
@@ -26,10 +34,10 @@ const textItem = (overrides: Partial<Item> = {}): Item => ({
   ...overrides,
 });
 
-const world = async () => {
+const world = async (title?: string) => {
   const storage = await storageServer();
   onTestFinished(storage.close);
-  const made = storeWorld(storage.base, storage.objects);
+  const made = storeWorld(storage.base, storage.objects, title);
   const run = async <A, E>(
     effect: Effect.Effect<A, E, Effect.Services<ReturnType<typeof save>>>
   ) => await Effect.runPromise(Effect.exit(Effect.provide(effect, made.layer)));
@@ -61,7 +69,9 @@ test("a capture is kept durably, read back whole, and its text never crosses the
   });
   assert.deepEqual(valueOf(await run(read(ID))), item);
   assert.deepEqual(valueOf(await run(audioBytes(ID))), audio);
-  assert.deepEqual(valueOf(await run(recent())), [item]);
+  assert.deepEqual(valueOf(await run(recent())), [
+    { ...item, title: item.text, truncated: false },
+  ]);
 
   assert.deepEqual([...claims], ["capture.items"]);
   const swaps = sent.filter(
@@ -197,5 +207,89 @@ test("recent answers the 100 newest, newest first", async () => {
   valueOf(await run(Effect.all(items.map((item) => save(item, undefined)))));
   const answered = valueOf(await run(recent()));
   assert.equal(answered.length, 100);
-  assert.deepEqual(answered, items.toReversed().slice(0, 100));
+  assert.deepEqual(
+    answered,
+    items
+      .toReversed()
+      .slice(0, 100)
+      .map((item) => ({ ...item, title: item.text, truncated: false }))
+  );
+});
+
+const enabled = fillTitles.pipe(
+  Effect.provide(settings.of({ titleModel: "test" }))
+);
+test("one bounded model request titles a note without changing the original", async () => {
+  const title = "Motorcycle trip packing list";
+  const { run, sent } = await world(title);
+  const item = textItem({
+    text: `Tire ${"x".repeat(20_000)} OMIT ${"z".repeat(20_000)} packing`,
+  });
+  valueOf(await run(save(item, undefined)));
+  valueOf(
+    await run(fillTitles.pipe(Effect.provide(settings.of({ titleModel: "" }))))
+  );
+  const turns = () =>
+    sent.filter((entry) => entry.functionId === "router::complete");
+  assert.equal(turns().length, 0);
+  valueOf(await run(enabled));
+  valueOf(await run(enabled));
+  assert.equal(turns().length, 1);
+  const request = JSON.stringify(turns());
+  assert.ok(request.includes("Tire") && request.includes("packing"));
+  assert.ok(!request.includes("OMIT"));
+  assert.deepEqual(valueOf(await run(detail(ID))), { ...item, title });
+  assert.deepEqual(valueOf(await run(save(item, undefined))), {
+    created: false,
+    id: ID,
+  });
+  const [preview] = valueOf(await run(recent()));
+  assert.equal(preview?.title, title);
+  assert.equal(preview?.truncated, true);
+  assert.ok(JSON.stringify(preview).length < 500);
+});
+
+test("a transcript supersedes a stale title job and keeps the original WAV and caption", async () => {
+  const title = "New bike rack dimensions";
+  const { run, sent, records } = await world(title);
+  const item = textItem({ audio: "wav", text: "Measurements" });
+  const audio = wav(7);
+  valueOf(await run(save(item, audio)));
+  const before = records.get(ID);
+  assert.ok(before);
+  const speech = "Fit a bike rack below the shelf";
+  assert.equal(valueOf(await run(rememberTranscript(ID, speech))), speech);
+  valueOf(await run(titleOne(before, () => Effect.succeed("Old caption"))));
+  assert.equal(records.get(ID)?.title, undefined);
+  valueOf(await run(enabled));
+  assert.equal(valueOf(await run(transcriptFor(ID))), speech);
+  assert.deepEqual(valueOf(await run(detail(ID))), {
+    ...item,
+    title,
+    transcript: speech,
+  });
+  assert.deepEqual(valueOf(await run(audioBytes(ID))), audio);
+  assert.deepEqual(valueOf(await run(save(item, audio))), {
+    id: ID,
+    created: false,
+  });
+  const calls = sent.filter((entry) => entry.functionId === "router::complete");
+  assert.equal(calls.length, 1);
+  assert.ok(JSON.stringify(calls).includes(speech));
+});
+
+test("a missing preview cannot hide the rest of history", async () => {
+  const { run, storage } = await world();
+  valueOf(await run(save(textItem(), undefined)));
+  storage.objects.clear();
+  const good = textItem({
+    id: "d8544bef-fbb5-470e-ac63-9cbbd0427e9c",
+    text: "Works",
+    createdAt: 1,
+  });
+  valueOf(await run(save(good, undefined)));
+  const [bad, other] = valueOf(await run(recent()));
+  assert.equal(bad?.truncated, true);
+  assert.equal(other?.text, good.text);
+  assert.equal(reasonOf(await run(detail(ID))), "unavailable");
 });

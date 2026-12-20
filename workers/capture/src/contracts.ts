@@ -10,6 +10,20 @@ export const ItemSchema = Schema.Struct({
 });
 export type Item = typeof ItemSchema.Type;
 
+export const PreviewSchema = Schema.Struct({
+  ...ItemSchema.fields,
+  title: Schema.String,
+  truncated: Schema.Boolean,
+});
+export type Preview = typeof PreviewSchema.Type;
+
+export const DetailSchema = Schema.Struct({
+  ...ItemSchema.fields,
+  title: Schema.optionalKey(Schema.String),
+  transcript: Schema.optionalKey(Schema.String),
+});
+export type Detail = typeof DetailSchema.Type;
+
 export class CaptureError extends Schema.TaggedError<CaptureError>()(
   "CaptureError",
   {
@@ -47,17 +61,18 @@ export const get = defineFunction({
   error: CaptureError,
   id: "capture::get",
   input: Reference,
-  output: ItemSchema,
+  output: DetailSchema,
   readOnly: true,
 });
 
 export const list = defineFunction({
   callers: "app",
-  description: "Read up to 100 recent captures, newest first.",
+  description:
+    "Read up to 100 recent previews, newest first. Open a capture by id for the full text.",
   error: CaptureError,
   id: "capture::recent",
   input: Schema.Struct({}),
-  output: Schema.Array(ItemSchema),
+  output: Schema.Array(PreviewSchema),
   readOnly: true,
 });
 

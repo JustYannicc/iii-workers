@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 
-import { Effect, Layer, Predicate, Scope, Exit } from "effect";
+import { Effect, Layer, Predicate, Scope, Exit, Schema } from "effect";
 import { test } from "vitest";
 
+import { PreviewSchema } from "../src/contracts.ts";
 import { makeListener } from "../src/listener.ts";
 import { validAudio } from "../src/validation.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
@@ -62,7 +63,15 @@ test("only the configured account can save an original, retry it and read histor
     const changed = await put("replacement");
     assert.equal(changed.status, 409);
     const page = await fetch(history, { headers });
-    assert.deepEqual(await page.json(), [note]);
+    const summary = { ...note, title: note.text, truncated: false };
+    assert.deepEqual(await page.json(), [summary]);
+    const denied = await fetch(url);
+    assert.equal(denied.status, 403);
+    const missing = await fetch(
+      `${base}/items/d8544bef-fbb5-470e-ac63-9cbbd0427e9c`,
+      { headers }
+    );
+    assert.equal(missing.status, 404);
 
     const long = {
       ...note,
@@ -77,7 +86,19 @@ test("only the configured account can save an original, retry it and read histor
     });
     assert.equal(large.status, 201);
     const saved = await fetch(history, { headers });
-    assert.deepEqual(await saved.json(), [long, note]);
+    const body = await saved.text();
+    assert.ok(Buffer.byteLength(body) < 2000);
+    const [preview, previous] = Schema.decodeUnknownSync(
+      Schema.Array(PreviewSchema)
+    )(JSON.parse(body));
+    assert.ok(preview);
+    assert.deepEqual(previous, summary);
+    assert.equal(preview.id, long.id);
+    assert.equal(preview.truncated, true);
+    assert.equal(preview.text, long.text.slice(0, 280));
+    const full = await fetch(`${base}/items/${long.id}`, { headers });
+    assert.equal(full.status, 200);
+    assert.deepEqual(await full.json(), { ...long, title: preview.title });
   } finally {
     server.close();
     server.closeAllConnections();

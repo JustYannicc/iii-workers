@@ -9,8 +9,9 @@ import type { IIIWorker } from "iii-effect";
 
 import { CaptureError } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
+import { sendDetail } from "./detail-response.ts";
 import { accept } from "./handlers.ts";
-import { audioBytes, recent } from "./store.ts";
+import { audioBytes, detail, recent } from "./store.ts";
 import { maxAudio, validId, validItem } from "./validation.ts";
 
 const refusal = (reason: "invalid" | "too_large") =>
@@ -131,6 +132,11 @@ const route = (req: IncomingMessage, res: ServerResponse) =>
     const id = match?.groups?.id;
     const suffix = match?.groups?.suffix;
     if (id !== undefined && validId(id)) {
+      if (req.method === "GET" && suffix === undefined) {
+        const item = yield* detail(id);
+        yield* sendDetail(res, item);
+        return;
+      }
       if (req.method === "GET" && suffix === "/audio") {
         reply(res, 200, yield* audioBytes(id));
         return;

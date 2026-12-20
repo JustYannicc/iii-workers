@@ -1,8 +1,9 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
 // Stand-ins for what the store touches: iii's state worker with a private namespace (the
 // accessors answer `function_not_found` until the claim, as on the engine) and iii's storage
 // worker, whose signed addresses point at a server on loopback that keeps objects in memory.
-import { once } from "node:events";
-import { createServer } from "node:http";
+import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Layer, Schema } from "effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
@@ -81,7 +82,11 @@ const notFound = (functionId: string) =>
   );
 
 /** A test worker named `capture` whose state and storage calls these stand-ins answer. */
-export const storeWorld = (base: string, objects: Map<string, Buffer>) => {
+export const storeWorld = (
+  base: string,
+  objects: Map<string, Buffer>,
+  title?: string
+) => {
   const claims = new Set<string>();
   const records = new Map<string, CaptureRecord>();
   const sent: Sent[] = [];
@@ -100,11 +105,11 @@ export const storeWorld = (base: string, objects: Map<string, Buffer>) => {
     ),
     implement(privateList, () => Effect.sync(() => [...records.values()])),
     // Without `expected`, as the store sends it: written only when the key is absent.
-    implement(privateSwap, ({ key, value }) =>
+    implement(privateSwap, ({ key, value, expected }) =>
       Effect.sync(() => {
         const current = records.get(key);
-        if (current !== undefined) {
-          return { current, swapped: false };
+        if (!isDeepStrictEqual(current, expected)) {
+          return { current: current ?? null, swapped: false };
         }
         records.set(key, value);
         return { durable: true, swapped: true };
@@ -125,6 +130,33 @@ export const storeWorld = (base: string, objects: Map<string, Buffer>) => {
       testLayer({
         intercept: ({ functionId, payload }, proceed) => {
           sent.push({ functionId, payload });
+          if (title !== undefined && functionId === "router::route") {
+            return Effect.succeed({ candidates: ["p"], provider: "p" });
+          }
+          if (title !== undefined && functionId === "router::models::get") {
+            return Effect.succeed({
+              model: {
+                id: "test",
+                provider: "p",
+                supports_structured_output: true,
+              },
+            });
+          }
+          if (title !== undefined && functionId === "router::complete") {
+            return Effect.succeed({
+              message: {
+                content: [{ type: "text", text: JSON.stringify({ title }) }],
+                model: "test",
+                provider: "p",
+                role: "assistant",
+                stop_reason: "end",
+                timestamp: 0,
+                usage: { cache_read: 0, cost_usd: 0, input: 10, output: 5 },
+              },
+              model: "test",
+              provider: "p",
+            });
+          }
           return functionId.startsWith(PRIVATE) && claims.size === 0
             ? notFound(functionId)
             : proceed;

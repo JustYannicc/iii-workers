@@ -9,19 +9,19 @@ Preserve the original thought before transcription or further processing.
 
 ## When to Use
 
-Use the status call to check the protocol. Observe saves to wake a downstream intake. The person can see recent originals in the Capture console page.
+Use the status call to check the protocol. Observe saves to wake a downstream intake. The person can open recent previews to read originals in the Capture console page.
 
 ## Boundaries
 
-The original and the transcript belong to the person. Only the worker and its console page can use the content functions. An agent cannot retrieve a recording or submit text on the person's behalf. A save does not authorize transcription or forwarding to another service. A missing speech worker leaves the original intact.
+The original and the transcript belong to the person. Only the worker and its console page can use the content functions. An agent cannot retrieve a recording or submit text on the person's behalf. Only an enabled title model receives excerpts through the router. Saving never starts transcription. A missing speech worker leaves the original intact.
 
 ## Functions
 
 - `capture::status` returns protocol information without reading any captures.
 - `capture::put` keeps an original once per id and rejects changed retries.
-- `capture::get` reads one original by id.
-- `capture::recent` lists recent originals, newest first.
-- `capture::transcribe` asks the configured speech worker to transcribe a short recording.
+- `capture::get` reads one original by id with its title and any saved transcript.
+- `capture::recent` lists bounded previews, newest first. Never treat preview text as the original.
+- `capture::transcribe` returns a saved transcript or asks the configured speech worker to transcribe a short recording.
 - `capture::on-saved` announces the saved id. Observe it, never call it.
 
 ## Observing events

@@ -7,7 +7,15 @@
 import { Context, Effect, Option, Schema } from "effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
-import type { Item } from "./contracts.ts";
+import type { Detail, Item, Preview } from "./contracts.ts";
+import {
+  displayTitle,
+  previewOf,
+  putDerived,
+  readText,
+  readTitle,
+} from "./history.ts";
+import { sampleText, SAMPLE_LIMIT } from "./sample.ts";
 import { getObject, putObject, refOf, removeObject } from "./store-objects.ts";
 import type { TransferFailed } from "./store-objects.ts";
 import { keysOf, sameRecord } from "./store-record.ts";
@@ -101,7 +109,12 @@ export const save = (
     if (mine.wav !== null && audio !== undefined) {
       yield* putObject(bucket, "wav", mine.wav, audio);
     }
-    const written = yield* createRef(item.id, mine);
+    const sample =
+      item.text.length > SAMPLE_LIMIT
+        ? yield* putDerived(bucket, item.id, "sample", sampleText(item.text))
+        : undefined;
+    const indexed = sample ? { ...mine, sample } : mine;
+    const written = yield* createRef(item.id, indexed);
     if (written.swapped) {
       return { created: true, id: item.id };
     }
@@ -118,7 +131,7 @@ export const save = (
         onSome: keysOf,
       })
     );
-    const orphans = keysOf(mine).filter((key) => !theirs.has(key));
+    const orphans = keysOf(indexed).filter((key) => !theirs.has(key));
     yield* Effect.forEach(
       orphans,
       (key) =>
@@ -137,7 +150,9 @@ const itemOf = (bucket: string, found: CaptureRecord) =>
     const text =
       found.text === null
         ? ""
-        : new TextDecoder().decode(yield* getObject(bucket, found.text));
+        : new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+            yield* getObject(bucket, found.text)
+          );
     const item: Item = {
       audio: found.audio,
       createdAt: found.createdAt,
@@ -170,12 +185,34 @@ export const audioBytes = (
     return yield* getObject(yield* StoreBucket, found.value.wav);
   }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
 
+export const detail = (
+  id: string
+): Effect.Effect<Detail, StoreError, IIIWorker> =>
+  Effect.gen(function* readDetail() {
+    const found = yield* recordAt(id);
+    if (Option.isNone(found)) {
+      return yield* missing;
+    }
+    const bucket = yield* StoreBucket;
+    const item = yield* itemOf(bucket, found.value);
+    const title = yield* readTitle(bucket, found.value);
+    const transcript =
+      found.value.transcript === undefined
+        ? ""
+        : yield* readText(bucket, found.value.transcript);
+    const original = {
+      ...item,
+      title: title || displayTitle(item.text || transcript, item.audio),
+    };
+    return transcript ? { ...original, transcript } : original;
+  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
+
 const newestFirst = (a: CaptureRecord, b: CaptureRecord) =>
   b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 
 /** Up to 100 kept captures, newest first (by `createdAt`, then id). */
 export const recent = (): Effect.Effect<
-  readonly Item[],
+  readonly Preview[],
   StoreError,
   IIIWorker
 > =>
@@ -183,7 +220,7 @@ export const recent = (): Effect.Effect<
     const stored = yield* listRefs;
     const newest = stored.toSorted(newestFirst).slice(0, RECENT_LIMIT);
     const bucket = yield* StoreBucket;
-    return yield* Effect.forEach(newest, (found) => itemOf(bucket, found), {
+    return yield* Effect.forEach(newest, (found) => previewOf(bucket, found), {
       concurrency: RECENT_READS,
     });
-  }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
+  }).pipe(Effect.catchTag("CallFailed", fromCall));
