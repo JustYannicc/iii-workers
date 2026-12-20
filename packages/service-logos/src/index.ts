@@ -1,5 +1,4 @@
-// The logo of each service a worker of ours offers, by its service id: Simple Icons' mark where it
-// has one we may carry, a monogram where it does not, and a monogram for an id it does not know.
+// A service's bundled mark or, for ids without a mark, its monogram.
 import { ICONS } from "./icons.ts";
 import type { Icon } from "./icons.ts";
 import { SERVICES } from "./services.ts";

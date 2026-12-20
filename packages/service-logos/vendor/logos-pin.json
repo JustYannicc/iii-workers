@@ -1,0 +1,18 @@
+{
+  "repository": "gilbarbara/logos",
+  "commit": "875d71c5a8e4aa90a33f8b3ea15b8945de9cc183",
+  "files": {
+    "exa-icon.svg": {
+      "blob": "c5f31056de8bad1055b72c57d6d6e124beb14465",
+      "license": "CC0-1.0",
+      "slug": "exa",
+      "title": "Exa"
+    },
+    "firecrawl-icon.svg": {
+      "blob": "5f12710839418fe90e8e6b2a88ccae125636c423",
+      "license": "CC0-1.0",
+      "slug": "firecrawl",
+      "title": "Firecrawl"
+    }
+  }
+}
