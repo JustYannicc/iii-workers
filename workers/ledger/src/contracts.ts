@@ -72,6 +72,9 @@ export type Delivery = typeof DeliverySchema.Type;
 const SealSchema = Schema.Struct({
   bucket: Bucket,
   poolSafe: Schema.Boolean,
+  // Only the last quarter of a local day can certify the pool for that day.
+  // Older seals omit this field and cannot certify a day.
+  poolDaySafe: Schema.optionalKey(Schema.Boolean),
   teams: Schema.Array(Label),
   segments: Schema.optionalKey(Schema.Boolean),
   cells: Schema.optionalKey(

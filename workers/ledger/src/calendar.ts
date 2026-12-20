@@ -5,21 +5,32 @@ export interface Range {
   readonly to: number;
 }
 
-export const calendars = (now: number, days: number, zone: string) => {
+export const reportZone = () => process.env.LEDGER_ZONE ?? "UTC";
+
+const boundaries = (now: number, zone: string) => {
   const end = DateTime.startOf(
     DateTime.makeZonedUnsafe(now, { timeZone: zone }),
     "day"
   );
   // A skipped midnight can put today's start at 01:00. Resolve each
   // date's own start instead of carrying that hour into earlier days.
-  const boundary = (before: number) =>
+  return (before: number) =>
     DateTime.toEpochMillis(
       DateTime.startOf(DateTime.subtract(end, { days: before }), "day")
     );
+};
+
+export const calendars = (now: number, days: number, zone: string) => {
+  const boundary = boundaries(now, zone);
   return Array.from({ length: days * 2 }, (_, i) => {
     const before = days * 2 - i;
     return { from: boundary(before), to: boundary(before - 1) };
   });
+};
+
+export const reportDay = (now: number) => {
+  const boundary = boundaries(now, reportZone());
+  return { from: boundary(0), to: boundary(-1) };
 };
 
 export interface Enrollment {

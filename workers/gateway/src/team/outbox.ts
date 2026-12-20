@@ -194,6 +194,7 @@ export const openOutbox = (generation: Generation) =>
           return false;
         }
         const candidate = history.candidate();
+        let sealed = false;
         if (candidate && bucket >= now - retention) {
           // Compare identities as well as counts. A stray attempt cannot
           // substitute for a missing admission. Recheck under Ledger's locks.
@@ -209,11 +210,12 @@ export const openOutbox = (generation: Generation) =>
             if ((yield* matches)[0]?.ok !== true) {
               return yield* invalid;
             }
+            sealed = true;
           }
         }
         yield* sql.afterCommit(
           Effect.sync(() => {
-            history.advance();
+            history.advance(sealed);
           })
         );
         return true;
