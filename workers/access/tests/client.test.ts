@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { inspect } from "node:util";
 
-import { Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { expect, it } from "vitest";
 
 import {
@@ -12,13 +12,14 @@ import {
   isAccessForbidden,
   isAccessRateLimited,
 } from "../src/client.ts";
+import { accessProvider } from "../src/gateway-provider.ts";
 import { secret } from "../src/keys.ts";
 import { respondReady } from "../src/testing.ts";
 
 const token = { pool: "test", owner: secret(), generation: 1 };
 const endpoint = async (
   status: number,
-  body: string,
+  body: string | (() => string),
   type = "application/json"
 ) => {
   let requests = 0;
@@ -30,7 +31,7 @@ const endpoint = async (
     requests += 1;
     req.resume();
     res.writeHead(status, { "content-type": type });
-    res.end(body);
+    res.end(Schema.is(Schema.String)(body) ? body : body());
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -40,6 +41,7 @@ const endpoint = async (
   }
   return {
     client: boundAccessClient(address.port, token),
+    provider: accessProvider(address.port, token),
     requests: () => requests,
     close: () => {
       server.close();
@@ -332,5 +334,71 @@ it("keeps rejected evidence private and never repeats a malformed claim", async 
     expect(service.requests()).toBe(1);
   } finally {
     service.close();
+  }
+});
+
+it.each([
+  [401, "access_denied", { _tag: "Denied" }],
+  [403, "access_denied", { _tag: "Denied" }],
+  [429, "rate_limited", { _tag: "RateLimited", retryAfterSeconds: 60 }],
+  [503, "unavailable", { _tag: "Unavailable" }],
+  [200, "invalid_reply", { _tag: "Unavailable" }],
+] as const)(
+  "returns a closed gateway verdict for %i without retry",
+  async (status, error, expected) => {
+    const listener = await endpoint(status, JSON.stringify({ error }));
+    try {
+      const credential = { value: Redacted.make(secret()) };
+      const result = await Effect.runPromise(
+        listener.provider.verdict(credential, AbortSignal.timeout(5000))
+      );
+      expect(result).toStrictEqual(expected);
+      expect(listener.requests()).toBe(1);
+    } finally {
+      listener.close();
+    }
+  }
+);
+
+it("limits an association to its team and a private binding for rechecks", async () => {
+  const record = { ...principal, caller: secret(), credential: secret() };
+  const listener = await endpoint(200, () => JSON.stringify(record));
+  const key = secret();
+  const credential = { value: Redacted.make(key) };
+  const check = async (signal = AbortSignal.timeout(5000)) =>
+    await Effect.runPromise(listener.provider.verdict(credential, signal));
+  try {
+    expect(await check(AbortSignal.abort())).toStrictEqual({
+      _tag: "Unavailable",
+    });
+    expect(listener.requests()).toBe(0);
+    const first = await check();
+    const second = await check();
+    if (first._tag !== "Team" || second._tag !== "Team") {
+      throw new Error("Expected team assignment");
+    }
+    expect(Object.keys(first).toSorted()).toEqual(["_tag", "binding", "team"]);
+    expect(first.team).toBe(record.team);
+    const binding = Redacted.value(first.binding);
+    expect(binding === Redacted.value(second.binding)).toBe(true);
+    const printed = JSON.stringify(first) + inspect(first);
+    for (const value of [record.caller, record.credential, key, binding]) {
+      expect(printed.includes(value)).toBe(false);
+    }
+    const changed = async () => {
+      const next = await check();
+      expect(
+        next._tag === "Team" && Redacted.value(next.binding) !== binding
+      ).toBe(true);
+    };
+    const original = record.caller;
+    record.caller = secret();
+    await changed();
+    record.caller = original;
+    record.credential = secret();
+    await changed();
+    expect(listener.requests()).toBe(4);
+  } finally {
+    listener.close();
   }
 });

@@ -31,11 +31,13 @@ import {
   AccessVerificationError,
 } from "../src/client.ts";
 import type { AccessPath } from "../src/client.ts";
+import { accessProviderForOwner } from "../src/gateway-provider.ts";
 import { digest, manage, secret } from "../src/keys.ts";
 import { enrollment } from "../src/queries.ts";
 import { store } from "../src/store.ts";
 import { issuer } from "../src/testing.ts";
 import { SettingsSchema } from "../src/trust.ts";
+import { field, provisioning } from "./provisioning.ts";
 import { toolsClaims } from "./tools.ts";
 
 const port = Number(process.env.ACCESS_TEST_PORT);
@@ -89,7 +91,10 @@ writeFileSync(
     scimDigest: digest(scim),
     policy: {
       ...idp.oidc,
-      teams: [{ group: "staff", team: "team" }],
+      teams: [
+        { group: "staff", team: "team" },
+        { group: "support", team: "service" },
+      ],
       admins: ["staff"],
       toolsOnly: [],
       entitlements: [
@@ -205,11 +210,14 @@ const stop = async () => {
     await once(child, "exit");
   }
 };
-const field = (value: Schema.JsonObject | undefined, key: string) => {
-  assert.ok(Schema.is(Schema.Record(Schema.String, Schema.Json))(value));
-  const result = value[key];
-  assert.ok(Schema.is(Schema.String)(result));
-  return result;
+const beginLogin = async (identity: string) => {
+  const start = await exchange("/access/v1/device/start", {});
+  assert.equal(start.status, 200);
+  const deviceCode = field(start.value, "deviceCode");
+  idp.approve(field(start.value, "userCode"), identity);
+  assert.ok(Schema.is(Schema.Struct({ interval: Schema.Int }))(start.value));
+  await delay(start.value.interval * 1000);
+  return deviceCode;
 };
 try {
   await ready();
@@ -221,6 +229,16 @@ try {
     false
   );
   assert.equal(await accessClient(scimPort).ready(token), false);
+  const provider = await Effect.runPromise(
+    accessProviderForOwner(apiPort, pool, owner).pipe(
+      Effect.provide(pg),
+      privateSql
+    )
+  );
+  const associate = async (value: string) =>
+    await Effect.runPromise(
+      provider.verdict({ value: Redacted.make(value) }, signal())
+    );
   const base = "/scim/v2";
   const schema = "urn:ietf:params:scim:schemas:core:2.0:";
   const user = {
@@ -241,12 +259,7 @@ try {
     members: [{ value: id }],
   });
   assert.equal(group.status, 201);
-  const start = await exchange("/access/v1/device/start", {});
-  assert.equal(start.status, 200);
-  const deviceCode = field(start.value, "deviceCode");
-  idp.approve(field(start.value, "userCode"), subject);
-  assert.ok(Schema.is(Schema.Struct({ interval: Schema.Int }))(start.value));
-  await delay(start.value.interval * 1000);
+  const deviceCode = await beginLogin(subject);
   const poll = async () =>
     await exchange("/access/v1/device/poll", { deviceCode });
   const attempts = await Promise.all([poll(), poll()]);
@@ -380,6 +393,7 @@ try {
   await assert.rejects(client.consumeTools(removed), isAccessDenied);
   await stop();
   assert.equal(await health.ready(token), false);
+  assert.deepEqual(await associate(key), { _tag: "Unavailable" });
   await assert.rejects(client.verify(key), {
     name: "AccessVerificationError",
     reason: "unavailable",
@@ -513,10 +527,10 @@ try {
   const check = Effect.gen(function* inspect() {
     const sql = yield* SqlClient.SqlClient;
     const counts = yield* enrollment({ from: 0, to: Date.now() + 1 });
-    assert.deepEqual(
-      counts.intervals.map((x) => x.enrolled),
-      [0, 1, 0]
-    );
+    const history = (team: string) =>
+      counts.intervals.filter((x) => x.team === team).map((x) => x.enrolled);
+    assert.deepEqual(history("team"), [0, 1, 0]);
+    assert.deepEqual(history("service"), [0]);
     const records = yield* sql`SELECT actor, action, target FROM access_audit`;
     const revocations = records.filter((row) => row.action === "revoke");
     assert.equal(revocations.length, 3);
@@ -568,9 +582,22 @@ try {
     ]) {
       assert.ok(!data.includes(value) && !Buffer.concat(logs).includes(value));
     }
-    yield* release(token);
   });
   await Effect.runPromise(check.pipe(Effect.provide(pg), privateSql));
+  await provisioning({
+    associate,
+    client,
+    idp,
+    staff: field(group.value, "id"),
+    provision: async (resource, body, method) =>
+      await request(`${base}/${resource}`, body, scim, method),
+    signIn: async (identity) =>
+      await exchange("/access/v1/device/poll", {
+        deviceCode: await beginLogin(identity),
+      }),
+    exchange,
+  });
+  await Effect.runPromise(release(token).pipe(Effect.provide(pg), privateSql));
   await assert.rejects(
     client.verify(next),
     (failure: Error) =>
@@ -594,6 +621,7 @@ try {
   assert.equal(await health.ready(token), false);
   const replacement = boundAccessClient(apiPort, nextToken);
   assert.ok(await replacement.ready());
+  assert.deepEqual(await associate(next), { _tag: "Unavailable" });
   assert.equal(await client.ready(), false);
   await Promise.all(
     [
@@ -617,7 +645,7 @@ try {
   await assert.rejects(replacement.verify(next), isAccessDenied);
   await Effect.runPromise(release(nextToken).pipe(Effect.provide(pg)));
   console.log(
-    "Private login, concurrent limits, restart, revocation, enrollment, audit and lease loss passed."
+    "Private login, SCIM team transfer, concurrent limits, restart, revocation, enrollment, audit and lease loss passed."
   );
 } finally {
   await stop();

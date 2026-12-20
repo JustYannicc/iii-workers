@@ -7,6 +7,7 @@
   "exports": {
     "./contracts": "./src/contracts.ts",
     "./client": "./src/client.ts",
+    "./gateway-provider": "./src/gateway-provider.ts",
     "./queries": "./src/queries.ts",
     "./testing": "./src/testing.ts"
   },

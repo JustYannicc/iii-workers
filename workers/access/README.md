@@ -72,7 +72,17 @@ Use the pair only for private continuity checks. It grants no permissions. Missi
 
 The separate listener supports SCIM 2.0 core `/scim/v2/Users` and `/scim/v2/Groups` with bearer authentication. Use POST, GET, PUT, PATCH and DELETE. Supply the core schema, immutable `externalId` and either `userName` and boolean `active`, or `displayName` and optional `members` containing user `value` IDs. A user's external ID must equal the issuer's subject exactly. Group names and user names never grant access. Use equality filters on IDs or names, `startIndex` and `count` (up to 200). Patch supports core name, active and member operations, including filtered member removal. Nested groups, profile extensions, bulk, sorting and arbitrary filters are outside this profile.
 
-Zero or conflicting teams deny inference. Membership changes, deletion and deactivation permanently revoke existing credentials in the same transaction. Re-enabling a user requires a new login.
+Device sign-in proves who the person is. Provisioning determines their groups. To assign a team, map a group's `externalId` in `policy.teams` and push the User's Access `id` as the member's `value`. A transfer can briefly leave the person in both groups or neither. Access permits inference only for an active user with exactly one distinct mapped team. Multiple groups mapped to that same team count once.
+
+A committed group membership change takes effect without a restart, even when the group mappings stay the same. The change, deletion or deactivation permanently revokes that person's sessions and keys in the same transaction. After transfer or reactivation, sign in again and issue a new key. Changing the mappings themselves requires a policy restart.
+
+For requests authenticated by Access, take the team from the result of `verify` at dispatch. It checks the local directory without contacting the identity provider. Keep that team with the turn so a later transfer cannot move past usage. Never infer membership from a header, display name or key hash. Keep caller and credential identifiers out of team usage, including hashes. A refused or unavailable check must stop the request without falling back to personal access.
+
+## Gateway association
+
+For a gateway that authenticates inference with Access, create `accessProvider(port, token)` from `access/gateway-provider` once per active writer generation. If only the pool and owner ID are available, run `accessProviderForOwner(port, pool, owner)` with the private writer to look up that generation. Wrap driver acquisition and cleanup too with `.pipe(Effect.provide(driver), privateSql)` from `iii-effect-adapters/private-sql`. Replace the provider on writer replacement. A failed lookup means unavailable. Leave personal installations without a provider unchanged.
+
+Call `verdict({ value: Redacted.make(key) }, signal)` on the verified request path. Only `Team` supplies a team and a redacted binding. Compare the team and unwrapped binding on recheck, then discard the binding. Never log or persist it. Each check verifies the key again and counts against the static key limit when applicable. Handle `Denied`, `RateLimited` and `Unavailable` as refusals. This provider never classifies a credential as personal. Select the provider in trusted server configuration, never by the shape of a key.
 
 ## Storage and reporting
 
