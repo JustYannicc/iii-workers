@@ -22,6 +22,10 @@ export const Device = Schema.String.check(
 });
 
 const Landing = Schema.Struct({
+  commit: Commit.annotate({
+    description:
+      "The operation's own commit: exactly the device's edits on its base. A device takes it as the revision its pushed files are at, since a merge may have changed them further",
+  }),
   conflict: Schema.NullOr(
     Schema.Struct({
       conflict: Schema.String,

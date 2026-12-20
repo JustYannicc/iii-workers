@@ -3,7 +3,7 @@
 // holds, so an edit typed during a sync is never overwritten; other files through the adapter.
 import type { App, TFile } from "obsidian";
 
-import { blobId } from "./bytes.ts";
+import { asText, blobId } from "./bytes.ts";
 import type { LocalVault } from "./types.ts";
 
 const hidden = (path: string) =>
@@ -58,12 +58,19 @@ export const obsidianVault = (app: App): LocalVault => {
         .map((file) => file.path)
         .filter((path) => !hidden(path)),
     read,
-    trash: async (path) => {
+    trash: async (path, expected) => {
       const file = fileAt(path);
-      if (file !== null) {
-        // Obsidian's own trash (.trash), never a delete: the person can always get it back.
-        await app.vault.trash(file, false);
+      const current = await read(path);
+      if (
+        file === null ||
+        current === undefined ||
+        (await blobId(current)) !== expected
+      ) {
+        return false;
       }
+      // Obsidian's own trash (.trash), never a delete: the person can always get it back.
+      await app.vault.trash(file, false);
+      return true;
     },
     write: async (path, bytes, expected) => {
       const file = fileAt(path);
@@ -79,20 +86,24 @@ export const obsidianVault = (app: App): LocalVault => {
       if (current === undefined || (await blobId(current)) !== expected) {
         return false;
       }
-      if (isText(file)) {
-        const text = new TextDecoder().decode(bytes);
+      const before = asText(current);
+      const after = asText(bytes);
+      if (isText(file) && before !== null && after !== null) {
         let applied = false;
         await app.vault.process(file, (data) => {
           // The editor's text moved on since the check: leave it, it is pushed next.
-          if (data !== new TextDecoder().decode(current)) {
+          if (data !== before) {
             return data;
           }
           applied = true;
-          return text;
+          return after;
         });
         return applied;
       }
-      await app.vault.modifyBinary(file, ownBuffer(bytes));
+      // Bytes Obsidian cannot compare against what is open: the file as it is goes to Obsidian's
+      // trash first, so an edit made in the moment since the check can always be got back.
+      await app.vault.trash(file, false);
+      await app.vault.createBinary(path, ownBuffer(bytes));
       return true;
     },
   };

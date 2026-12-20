@@ -1,11 +1,19 @@
 // One sync of a device with the vault on the engine. The files on the device are the queue: a file
 // whose blob differs from its baseline was edited here and is pushed on the revision it was edited
 // on; a file that still matches its baseline takes whatever the vault has. Nothing is ever deleted
-// here (a file the vault deleted goes to Obsidian's trash), and a write only happens while the file
-// is still what the device last saw, so an edit made during a sync survives it.
+// here (a file the vault deleted goes to Obsidian's trash, only while it is what the device last
+// saw), a write only happens while the file is still what the device last saw, and a change the
+// device could not take yet is remembered until it can.
 import { asText, blobId, toBase64 } from "./bytes.ts";
 import { inOrder, withKey } from "./steps.ts";
-import { allPages, chunks, download, presentAt, settle } from "./transfer.ts";
+import {
+  MAX_PUSH_FILE,
+  allPages,
+  chunks,
+  download,
+  presentAt,
+  settle,
+} from "./transfer.ts";
 import { emptyState } from "./types.ts";
 import type {
   LocalVault,
@@ -25,7 +33,7 @@ export interface SyncOptions {
   readonly remote: Remote;
   readonly vault: LocalVault;
   readonly store: StateStore;
-  /** Files above this many bytes stay on the device. */
+  /** Files above this many bytes stay on the device; never more than one push can carry. */
   readonly maxFileBytes: number;
   /** A fresh operation id; random in the plugin. */
   readonly operation: () => string;
@@ -39,30 +47,28 @@ export interface SyncReport {
   readonly skipped: readonly string[];
 }
 
-interface Edit {
+/** A file changed here, found by a scan: its bytes are read again only when its push is sent. */
+interface Changed {
   readonly path: string;
-  readonly bytes: Uint8Array | null;
+  readonly size: number;
 }
 
 const blobOf = async (bytes: Uint8Array | undefined) =>
   bytes === undefined ? undefined : await blobId(bytes);
 
-const toWire = (edit: Edit) => {
-  if (edit.bytes === null) {
-    return { content: null, path: edit.path };
+const toWire = (path: string, bytes: Uint8Array | null) => {
+  if (bytes === null) {
+    return { content: null, path };
   }
-  const text = asText(edit.bytes);
+  const text = asText(bytes);
   return text === null
-    ? {
-        content: toBase64(edit.bytes),
-        encoding: "base64" as const,
-        path: edit.path,
-      }
-    : { content: text, path: edit.path };
+    ? { content: toBase64(bytes), encoding: "base64" as const, path }
+    : { content: text, path };
 };
 
 export const createSync = (options: SyncOptions) => {
-  const { device, maxFileBytes, remote, store, vault } = options;
+  const { device, remote, store, vault } = options;
+  const maxFileBytes = Math.min(options.maxFileBytes, MAX_PUSH_FILE);
   let state: SyncState = emptyState;
   const save = async (next: SyncState) => {
     state = next;
@@ -71,6 +77,7 @@ export const createSync = (options: SyncOptions) => {
   const agree = async (path: string, blob: string | null, revision: string) => {
     await save({
       ...state,
+      behind: withKey(state.behind, path, undefined),
       files: withKey(
         state.files,
         path,
@@ -79,67 +86,92 @@ export const createSync = (options: SyncOptions) => {
     });
   };
 
-  /** Takes the vault's version of a path the device has not changed. False when the device has. */
+  /**
+   * Takes the vault's version of a path the device has not changed. False when the device has, or
+   * changed it while the download ran: then the vault's version waits in `behind`.
+   */
   const take = async (path: string, blob: string | null, revision: string) => {
     const localBlob = await blobOf(await vault.read(path));
     if (localBlob === (blob ?? undefined)) {
       await agree(path, blob, revision);
       return true;
     }
-    if (localBlob !== state.files[path]?.blob) {
-      return false;
-    }
-    if (blob === null) {
-      await vault.trash(path);
-    } else if (
-      !(await vault.write(
-        path,
-        await download(remote, path, revision),
-        localBlob
-      ))
-    ) {
+    const unchangedHere = localBlob === state.files[path]?.blob;
+    const taken =
+      unchangedHere &&
+      (blob === null
+        ? localBlob === undefined || (await vault.trash(path, localBlob))
+        : await vault.write(
+            path,
+            await download(remote, path, revision),
+            localBlob
+          ));
+    if (!taken) {
+      await save({
+        ...state,
+        behind: withKey(state.behind, path, { at: revision, blob }),
+      });
       return false;
     }
     await agree(path, blob, revision);
     return true;
   };
 
-  /** Brings every unchanged file to the vault's current revision; how many it took. */
+  /** Brings every unchanged file to the vault's current revision, and retries what waited. */
   const pullAll = async () => {
     const pages = await allPages(remote, device.id, state.head);
     if (pages.head === null) {
       return 0;
     }
     const { head } = pages;
-    const taken = await inOrder(
+    const pulled = new Set(pages.changes.map(({ path }) => path));
+    const waiting = Object.entries(state.behind).filter(
+      ([path]) => !pulled.has(path)
+    );
+    const fresh = await inOrder(
       pages.changes,
       async (change) =>
         state.frozen[change.path] === undefined &&
         (await take(change.path, change.blob, head))
     );
+    const retried = await inOrder(
+      waiting,
+      async ([path, change]) =>
+        state.frozen[path] === undefined &&
+        (await take(path, change.blob, change.at))
+    );
     await save({ ...state, head });
-    return taken.filter(Boolean).length;
+    return [...fresh, ...retried].filter(Boolean).length;
   };
 
-  /** One push, recorded as pending before it is sent and settled as soon as it answers. */
-  const pushGroup = async (base: string | null, edits: readonly Edit[]) => {
-    const sent = Object.fromEntries(
-      await inOrder(
-        edits,
-        async (edit) =>
-          [edit.path, (await blobOf(edit.bytes ?? undefined)) ?? null] as const
-      )
-    );
-    const pending: Pending = { base, operation: options.operation(), sent };
+  /** Sends one push and settles its answer. Recorded as pending before it is sent. */
+  const send = async (
+    pending: Pending,
+    bytes: ReadonlyMap<string, Uint8Array | null>
+  ) => {
     await save({ ...state, pending });
     const landing = await remote.push({
-      base,
+      base: pending.base,
       device: device.id,
-      edits: edits.map(toWire),
+      edits: Object.keys(pending.sent).map((path) =>
+        toWire(path, bytes.get(path) ?? null)
+      ),
       operation: pending.operation,
     });
     await save(settle(state, pending, landing));
     return landing;
+  };
+
+  /** One push of files changed here, read now, so what is sent and recorded is what is on disk. */
+  const pushGroup = async (base: string | null, files: readonly Changed[]) => {
+    const bytes = new Map<string, Uint8Array | null>();
+    const sent: Record<string, string | null> = {};
+    await inOrder(files, async ({ path }) => {
+      const now = (await vault.read(path)) ?? null;
+      bytes.set(path, now);
+      sent[path] = now === null ? null : await blobId(now);
+    });
+    return await send({ base, operation: options.operation(), sent }, bytes);
   };
 
   /** What changed here, grouped by the revision each change was made on, and what is too large. */
@@ -147,34 +179,37 @@ export const createSync = (options: SyncOptions) => {
     const paths = [
       ...new Set([...vault.list(), ...Object.keys(state.files)]),
     ].toSorted();
-    const groups = new Map<string | null, Edit[]>();
+    const groups = new Map<string | null, Changed[]>();
     const skipped: string[] = [];
     await inOrder(paths, async (path) => {
       if (state.frozen[path] !== undefined) {
         return;
       }
-      const bytes = (await vault.read(path)) ?? null;
-      if (bytes !== null && bytes.length > maxFileBytes) {
+      const bytes = await vault.read(path);
+      if (bytes !== undefined && bytes.length > maxFileBytes) {
         skipped.push(path);
         return;
       }
       const baseline = state.files[path];
-      if ((await blobOf(bytes ?? undefined)) === baseline?.blob) {
+      if ((await blobOf(bytes)) === baseline?.blob) {
         return;
       }
-      // A file new here is a change to the vault's first revision (null), so a note the vault also
-      // has meets it as a conflict, never an overwrite.
+      // A file new here is a change to an empty start (null), so a note the vault also has meets
+      // it as a conflict, never an overwrite.
       const base = baseline?.at ?? null;
-      groups.set(base, [...(groups.get(base) ?? []), { bytes, path }]);
+      groups.set(base, [
+        ...(groups.get(base) ?? []),
+        { path, size: bytes?.length ?? 0 },
+      ]);
     });
     return { groups, skipped };
   };
 
-  /** Pushes every file changed here, one operation per revision and size-bounded part. */
+  /** Pushes every file changed here, one operation per revision and per part one call can carry. */
   const pushAll = async () => {
     const { groups, skipped } = await changedHere();
-    const parts = [...groups].flatMap(([base, edits]) =>
-      chunks(edits).map((chunk) => ({ base, chunk }))
+    const parts = [...groups].flatMap(([base, files]) =>
+      chunks(files).map((chunk) => ({ base, chunk }))
     );
     const landings = await inOrder(parts, async ({ base, chunk }) => ({
       count: chunk.length,
@@ -192,21 +227,41 @@ export const createSync = (options: SyncOptions) => {
     return { conflicts, pushed, skipped };
   };
 
-  /** An answer lost on a past run: settled from the vault's record, or dropped if it never arrived. */
+  /**
+   * A push whose answer was lost. Settled from the vault's record; when the vault does not know it
+   * as landed or conflicted, sent again under the same id if the files are still what was sent,
+   * so a push recorded but never landed lands once. Otherwise the files are simply changed here.
+   */
   const recover = async () => {
     const { pending } = state;
     if (pending === null) {
       return;
     }
     const { landing } = await remote.status({ operation: pending.operation });
-    await save(
-      landing === null
-        ? { ...state, pending: null }
-        : settle(state, pending, landing)
+    if (landing !== null) {
+      await save(settle(state, pending, landing));
+      return;
+    }
+    const bytes = new Map<string, Uint8Array | null>();
+    const still = await inOrder(
+      Object.entries(pending.sent),
+      async ([path, blob]) => {
+        const now = (await vault.read(path)) ?? null;
+        bytes.set(path, now);
+        return (now === null ? null : await blobId(now)) === blob;
+      }
     );
+    await (still.every(Boolean)
+      ? send(pending, bytes)
+      : save({ ...state, pending: null }));
   };
 
-  /** Frozen paths whose conflict a person resolved: the vault's resolution replaces the device's. */
+  /**
+   * Frozen paths whose conflict a person resolved. A file still as it was sent takes the
+   * resolution (the device's version is in the vault's history, a parent of the resolution); a
+   * file edited here since is agreed to be at the sent commit, so the edit is pushed on top of the
+   * resolution, never replaced by it.
+   */
   const thaw = async () => {
     const frozen = Object.entries(state.frozen);
     if (frozen.length === 0) {
@@ -223,19 +278,37 @@ export const createSync = (options: SyncOptions) => {
       return;
     }
     await inOrder(
-      frozen.filter(([, conflict]) => !waiting.has(conflict)),
-      async ([path]) => {
-        // The device's version is kept in the vault's history with the conflict; take the vault's.
+      frozen.filter(([, entry]) => !waiting.has(entry.conflict)),
+      async ([path, entry]) => {
         const localBlob = await blobOf(await vault.read(path));
-        if (await presentAt(remote, device.id, path, head)) {
-          const bytes = await download(remote, path, head);
-          if (!(await vault.write(path, bytes, localBlob))) {
+        if (localBlob === (entry.blob ?? undefined)) {
+          const present = await presentAt(remote, device.id, path, head);
+          const bytes = present
+            ? await download(remote, path, head)
+            : undefined;
+          const replaced =
+            bytes === undefined
+              ? localBlob === undefined || (await vault.trash(path, localBlob))
+              : await vault.write(path, bytes, localBlob);
+          if (!replaced) {
             return;
           }
-          await agree(path, await blobId(bytes), head);
+          await agree(
+            path,
+            bytes === undefined ? null : await blobId(bytes),
+            head
+          );
         } else {
-          await vault.trash(path);
-          await agree(path, null, head);
+          await save({
+            ...state,
+            files: withKey(
+              state.files,
+              path,
+              entry.blob === null
+                ? undefined
+                : { at: entry.commit, blob: entry.blob }
+            ),
+          });
         }
         await save({
           ...state,
@@ -247,7 +320,7 @@ export const createSync = (options: SyncOptions) => {
 
   /** One whole sync: recover, thaw, pull, push, then pull what the push merged. */
   const run = async (): Promise<SyncReport> => {
-    state = await store.load();
+    state = { ...emptyState, ...(await store.load()) };
     await remote.hello({ device: device.id, name: device.name });
     await recover();
     await thaw();

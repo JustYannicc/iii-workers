@@ -13,6 +13,7 @@ import { test } from "vitest";
 import manifest from "../package.json" with { type: "json" };
 import { blobId, utf8 } from "../plugin/src/bytes.ts";
 import { createSync } from "../plugin/src/sync.ts";
+import { MAX_PUSH_FILE } from "../plugin/src/transfer.ts";
 import { emptyState } from "../plugin/src/types.ts";
 import type { LocalVault, Remote, SyncState } from "../plugin/src/types.ts";
 import {
@@ -90,26 +91,43 @@ const remoteOf = (root: string, calls: string[] = []): Remote => {
 };
 
 /** A device's vault in memory, with Obsidian's trash beside it. */
+/**
+ * A device's vault in memory, with Obsidian's trash beside it. `edits` run just before the next
+ * write or trash, standing for the person typing while a download runs.
+ */
 const memoryVault = (files: Record<string, string> = {}) => {
   const disk = new Map<string, Uint8Array>(
     Object.entries(files).map(([path, text]) => [path, utf8(text)])
   );
   const trash = new Map<string, Uint8Array>();
+  const edits: (() => void)[] = [];
+  const typing = () => {
+    for (const edit of edits.splice(0)) {
+      edit();
+    }
+  };
+  const matches = async (path: string, expected: string | undefined) => {
+    const current = disk.get(path);
+    return (
+      (current === undefined ? undefined : await blobId(current)) === expected
+    );
+  };
   const vault: LocalVault = {
     list: () => [...disk.keys()],
     read: async (path) => await Promise.resolve(disk.get(path)),
-    trash: async (path) => {
+    trash: async (path, expected) => {
+      typing();
       const bytes = disk.get(path);
-      if (bytes !== undefined) {
-        trash.set(path, bytes);
-        disk.delete(path);
+      if (bytes === undefined || !(await matches(path, expected))) {
+        return false;
       }
-      await Promise.resolve();
+      trash.set(path, bytes);
+      disk.delete(path);
+      return true;
     },
     write: async (path, bytes, expected) => {
-      const current = disk.get(path);
-      const now = current === undefined ? undefined : await blobId(current);
-      if (now !== expected) {
+      typing();
+      if (!(await matches(path, expected))) {
         return false;
       }
       disk.set(path, bytes);
@@ -120,7 +138,7 @@ const memoryVault = (files: Record<string, string> = {}) => {
     const bytes = disk.get(path);
     return bytes === undefined ? undefined : new TextDecoder().decode(bytes);
   };
-  return { disk, text, trash, vault };
+  return { disk, edits, text, trash, vault };
 };
 
 /** Where a device keeps its state between runs; shared to stand for the same device restarting. */
@@ -315,4 +333,203 @@ test("a note new on two devices with different text meets as a conflict, never a
     await readFile(nodePath.join(root, "Shared.md"), "utf-8"),
     "from the engine\n"
   );
+});
+
+// What a fresh read of the first version found, each held here.
+
+const twoSynced = async (files: Record<string, string>) => {
+  const root = await serverVault();
+  const laptop = memoryVault(files);
+  const laptopSync = device(root, "laptop", laptop.vault);
+  await laptopSync.run();
+  const phone = memoryVault();
+  const phoneSync = device(root, "phone", phone.vault);
+  await phoneSync.run();
+  return { laptop, laptopSync, phone, phoneSync, root };
+};
+
+const onDisk = async (root: string, path: string) =>
+  await readFile(nodePath.join(root, path), "utf-8");
+
+test("typing after a merged push keeps the other device's change: the push's own commit is the base", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "a\nb\nc\nd\ne\nf\ng\n",
+  });
+  phone.disk.set("Note.md", utf8("A\nb\nc\nd\ne\nf\ng\n"));
+  await phoneSync.run();
+  laptop.disk.set("Note.md", utf8("a\nb\nc\nd\ne\nf\nG\n"));
+  // The person types in the moment between the laptop's push and the merged text arriving.
+  laptop.edits.push(() => {
+    laptop.disk.set("Note.md", utf8("a\nb\nc\nD\ne\nf\nG\n"));
+  });
+  await laptopSync.run();
+  await laptopSync.run();
+  await laptopSync.run();
+  assert.equal(await onDisk(root, "Note.md"), "A\nb\nc\nD\ne\nf\nG\n");
+  assert.equal(laptop.text("Note.md"), "A\nb\nc\nD\ne\nf\nG\n");
+});
+
+test("an edit made while a note waits as a conflict is pushed on top of the resolution, never replaced", async () => {
+  const lines = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": lines,
+  });
+  laptop.disk.set("Note.md", utf8(lines.replace("one", "one from the laptop")));
+  phone.disk.set("Note.md", utf8(lines.replace("one", "one from the phone")));
+  await laptopSync.run();
+  const clash = await phoneSync.run();
+  phone.disk.set(
+    "Note.md",
+    utf8(
+      lines
+        .replace("one", "one from the phone")
+        .replace("seven", "seven, added while waiting")
+    )
+  );
+  await onEngine(
+    root,
+    call(resolve, {
+      choices: [{ keep: "vault", path: "Note.md" }],
+      conflict: clash.conflicts[0] ?? "",
+    })
+  );
+  await phoneSync.run();
+  const merged = lines
+    .replace("one", "one from the laptop")
+    .replace("seven", "seven, added while waiting");
+  assert.equal(await onDisk(root, "Note.md"), merged);
+  await phoneSync.run();
+  assert.equal(phone.text("Note.md"), merged);
+});
+
+test("a note deleted elsewhere but edited here is kept here, never trashed", async () => {
+  const { laptop, laptopSync, phone, phoneSync } = await twoSynced({
+    "Old.md": "old\n",
+  });
+  laptop.disk.delete("Old.md");
+  await laptopSync.run();
+  phone.disk.set("Old.md", utf8("old, still wanted\n"));
+  await phoneSync.run();
+  assert.equal(phone.text("Old.md"), "old, still wanted\n");
+  assert.equal(phone.trash.size, 0);
+});
+
+test("a change passed over for an edit that was then undone still arrives", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "first\n",
+  });
+  laptop.disk.set("Note.md", utf8("second\n"));
+  await laptopSync.run();
+  // The phone's file changes while the download runs, then the person undoes it before the push.
+  phone.edits.push(() => {
+    phone.disk.set("Note.md", utf8("typed\n"));
+  });
+  const realList = phone.vault.list;
+  let listed = 0;
+  const undoing = {
+    ...phone.vault,
+    list: () => {
+      listed += 1;
+      if (listed === 1) {
+        phone.disk.set("Note.md", utf8("first\n"));
+      }
+      return realList();
+    },
+  };
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  await device(root, "phone", undoing, remoteOf(root), store).run();
+  assert.equal(phone.text("Note.md"), "first\n");
+  await device(root, "phone", phone.vault, remoteOf(root), store).run();
+  assert.equal(phone.text("Note.md"), "second\n");
+});
+
+test("text travels byte for byte: a byte order mark is kept, and a note that is not UTF-8 goes as bytes", async () => {
+  const root = await serverVault();
+  const laptop = memoryVault();
+  const marked = utf8("\uFEFF# Marked\n");
+  const broken = Uint8Array.from([0x23, 0x20, 0xff, 0xfe, 0x0a]);
+  laptop.disk.set("Marked.md", marked);
+  laptop.disk.set("Broken.md", broken);
+  await device(root, "laptop", laptop.vault).run();
+  const phone = memoryVault();
+  await device(root, "phone", phone.vault).run();
+  assert.deepEqual(phone.disk.get("Marked.md"), marked);
+  assert.deepEqual(phone.disk.get("Broken.md"), broken);
+  assert.deepEqual(
+    new Uint8Array(await readFile(nodePath.join(root, "Marked.md"))),
+    marked
+  );
+});
+
+test("a file too large for one push stays on the device and is named, and the rest still syncs", async () => {
+  const root = await serverVault();
+  const laptop = memoryVault({ "Small.md": "small\n" });
+  laptop.disk.set("Huge.bin", new Uint8Array(MAX_PUSH_FILE + 1));
+  const report = await createSync({
+    device: { id: "laptop", name: "laptop" },
+    maxFileBytes: 1_000_000_000,
+    operation: () => `laptop-${randomUUID()}`,
+    remote: remoteOf(root),
+    store: memoryStore(),
+    vault: laptop.vault,
+  }).run();
+  assert.deepEqual(report.skipped, ["Huge.bin"]);
+  assert.equal(await onDisk(root, "Small.md"), "small\n");
+});
+
+test("a push recorded but never answered is sent again under the same id, and lands once", async () => {
+  const root = await serverVault();
+  const laptop = memoryVault({ "Home.md": "home\n" });
+  const store = memoryStore();
+  const real = remoteOf(root);
+  await device(root, "laptop", laptop.vault, real, store).run();
+  laptop.disk.set("Home.md", utf8("home, edited\n"));
+  const sent: string[] = [];
+  const failing: Remote = {
+    ...real,
+    push: async (input) => {
+      sent.push(input.operation);
+      // The connection drops before the call leaves the device.
+      await Promise.resolve();
+      throw new Error("never reached the engine");
+    },
+  };
+  await assert.rejects(
+    device(root, "laptop", laptop.vault, failing, store).run()
+  );
+  const retried: Remote = {
+    ...real,
+    push: async (input) => {
+      sent.push(input.operation);
+      return await real.push(input);
+    },
+  };
+  const report = await device(
+    root,
+    "laptop",
+    laptop.vault,
+    retried,
+    store
+  ).run();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0], sent[1]);
+  assert.equal(report.pushed, 0);
+  assert.equal(await onDisk(root, "Home.md"), "home, edited\n");
+});
+
+test("a conflict on a path the vault spells differently still holds the device's file", async () => {
+  const root = await serverVault();
+  await device(
+    root,
+    "laptop",
+    memoryVault({ "Note.md": "the vault's\n" }).vault
+  ).run();
+  const phone = memoryVault({ "note.md": "the phone's\n" });
+  const phoneSync = device(root, "phone", phone.vault);
+  const report = await phoneSync.run();
+  assert.equal(report.conflicts.length, 1);
+  assert.deepEqual(Object.keys(phoneSync.state().frozen), ["note.md"]);
+  const again = await phoneSync.run();
+  assert.equal(again.conflicts.length, 0);
 });

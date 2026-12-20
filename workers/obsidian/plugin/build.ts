@@ -1,14 +1,18 @@
 // Builds the Obsidian plugin into dist/ (main.js beside manifest.json), as one CommonJS bundle for
 // a browser: Obsidian's mobile app has no Node, so neither may the plugin. Then proves it: the
 // bundle is run with a browser's globals and a `require` that knows only "obsidian" and refuses
-// every other module, and its text may name no Node built-in.
+// every other module, and its text may name no Node built-in; and the plugin's sync core, bundled
+// the same way, runs a whole sync in that context against an in-memory vault, its pushed bytes
+// and blob ids checked against Node's own SHA-1 from outside.
 //   pnpm build:plugin
+import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 
 import { build } from "esbuild";
+import type { BuildResult } from "esbuild";
 
 const here = import.meta.dirname;
 const out = path.join(here, "dist");
@@ -88,6 +92,89 @@ vm.runInNewContext(bundle, {
 if (refused.length > 0 || module.exports.default === undefined) {
   throw new Error("the plugin bundle does not load in a context without Node");
 }
+// A whole sync inside the same context: blob ids (Web Crypto), base64 (btoa), text detection
+// (TextDecoder) and the core's own steps, with nothing of Node's to lean on.
+const SELF_CHECK = `
+import { createSync } from "./src/sync.ts";
+import { emptyState } from "./src/types.ts";
+globalThis.selfCheck = async () => {
+  const pushed = [];
+  const disk = new Map([
+    ["Note.md", new TextEncoder().encode("\\uFEFFa note\\n")],
+    ["photo.png", new Uint8Array([0, 1, 2, 255])],
+  ]);
+  const head = "0".repeat(40);
+  const remote = {
+    changes: async () => ({ changes: [], head, next: null }),
+    conflicts: async () => ({ conflicts: [] }),
+    hello: async () => ({ head: null }),
+    push: async (input) => {
+      pushed.push(input);
+      return { commit: "1".repeat(40), conflict: null, head: "2".repeat(40), status: "landed" };
+    },
+    read: async () => { throw new Error("nothing to read"); },
+    status: async () => ({ landing: null }),
+  };
+  const vault = {
+    list: () => [...disk.keys()],
+    read: async (path) => disk.get(path),
+    trash: async () => false,
+    write: async () => false,
+  };
+  let saved = emptyState;
+  const report = await createSync({
+    device: { id: "check", name: "check" },
+    maxFileBytes: 1000000,
+    operation: () => "check-operation",
+    remote,
+    store: { load: async () => saved, save: async (state) => { saved = state; } },
+    vault,
+  }).run();
+  return JSON.stringify({ edits: pushed.flatMap((push) => push.edits), files: saved.files, pushed: report.pushed });
+};
+`;
+const checked: BuildResult = await build({
+  bundle: true,
+  format: "iife",
+  logLevel: "warning",
+  platform: "browser",
+  stdin: { contents: SELF_CHECK, loader: "ts", resolveDir: here },
+  target: "es2022",
+  write: false,
+});
+const checkBundle = checked.outputFiles?.[0]?.text ?? "";
+/** The check's context: a browser's globals, and the function the check bundle leaves there. */
+interface CheckContext {
+  selfCheck?: () => Promise<string>;
+}
+const context: CheckContext & typeof web = { ...web };
+vm.runInNewContext(checkBundle, context);
+const gitBlob = (bytes: Uint8Array) =>
+  createHash("sha1")
+    .update(`blob ${bytes.length}\0`)
+    .update(bytes)
+    .digest("hex");
+const note = new TextEncoder().encode("\uFEFFa note\n");
+const expected = JSON.stringify({
+  edits: [
+    { content: "\uFEFFa note\n", path: "Note.md" },
+    { content: "AAEC/w==", encoding: "base64", path: "photo.png" },
+  ],
+  files: {
+    "Note.md": { at: "1".repeat(40), blob: gitBlob(note) },
+    "photo.png": {
+      at: "1".repeat(40),
+      blob: gitBlob(Uint8Array.from([0, 1, 2, 255])),
+    },
+  },
+  pushed: 2,
+});
+const answer = context.selfCheck === undefined ? "" : await context.selfCheck();
+if (answer !== expected) {
+  throw new Error(
+    `the sync core did not sync in a context without Node: ${answer}`
+  );
+}
 console.log(
-  `built ${path.relative(process.cwd(), out)}/main.js (${bundle.length} bytes), no Node modules`
+  `built ${path.relative(process.cwd(), out)}/main.js (${bundle.length} bytes): no Node modules, and a sync runs without Node`
 );

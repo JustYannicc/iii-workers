@@ -43,8 +43,11 @@ export interface LocalVault {
     bytes: Uint8Array,
     expected: string | undefined
   ) => Promise<boolean>;
-  /** Moves the file to Obsidian's trash instead of deleting it. */
-  readonly trash: (path: string) => Promise<void>;
+  /**
+   * Moves the file to Obsidian's trash instead of deleting it, only if its bytes still hash to
+   * `expected`. False when it changed meanwhile (or is already gone).
+   */
+  readonly trash: (path: string, expected: string) => Promise<boolean>;
 }
 
 /** What the device knows of a file: the blob it last agreed with the vault on, and at which revision. */
@@ -61,16 +64,34 @@ export interface Pending {
   readonly sent: Readonly<Record<string, string | null>>;
 }
 
+/** A path whose push conflicted: what was sent, as which commit, waiting as which conflict. */
+export interface Frozen {
+  readonly conflict: string;
+  /** The blob the device sent, null for a delete. */
+  readonly blob: string | null;
+  /** The operation's own commit, which the resolution keeps as a parent. */
+  readonly commit: string;
+}
+
+/** A change the vault has that the device could not take yet, because the file changed here. */
+export interface Behind {
+  readonly blob: string | null;
+  readonly at: string;
+}
+
 export interface SyncState {
   /** The vault's revision the device last pulled to; null before its first sync. */
   readonly head: string | null;
   readonly files: Readonly<Record<string, Baseline>>;
   readonly pending: Pending | null;
-  /** Paths whose push conflicted, by conflict id: kept as they are here until it is resolved. */
-  readonly frozen: Readonly<Record<string, string>>;
+  /** Paths whose push conflicted: kept as they are here until a person resolves the conflict. */
+  readonly frozen: Readonly<Record<string, Frozen>>;
+  /** The vault's changes passed over for an edit here, tried again on every pull. */
+  readonly behind: Readonly<Record<string, Behind>>;
 }
 
 export const emptyState: SyncState = {
+  behind: {},
   files: {},
   frozen: {},
   head: null,

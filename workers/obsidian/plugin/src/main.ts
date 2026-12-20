@@ -7,9 +7,11 @@ import { Notice, Platform, Plugin } from "obsidian";
 import { connectEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
 import { decodeSaved, savedOrFresh } from "./saved.ts";
+import type { SavedData } from "./saved.ts";
 import { SyncSettings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { createSync } from "./sync.ts";
+import { emptyState } from "./types.ts";
 import type { SyncState } from "./types.ts";
 import { obsidianVault } from "./vault.ts";
 
@@ -23,10 +25,14 @@ const tell = (text: string, ms?: number) =>
 export default class VaultSync extends Plugin {
   settings: Settings = {
     device: `${Platform.isMobile ? "phone" : "laptop"}-${crypto.randomUUID().slice(0, 8)}`,
-    maxFileBytes: 52_428_800,
+    // One push carries a file whole, as base64 inside one message: 8 MiB stays well inside it.
+    maxFileBytes: 8_388_608,
     name: Platform.isMobile ? "Phone" : "Laptop",
     url: "",
   };
+  /** What data.json holds, kept here: every change goes through `persist`, one write at a time. */
+  private saved: SavedData = { settings: {}, states: {} };
+  private writing: Promise<SavedData> = Promise.resolve(this.saved);
   private engine: Engine | undefined;
   private status: HTMLElement | undefined;
   private timer: number | undefined;
@@ -34,9 +40,9 @@ export default class VaultSync extends Plugin {
   private again = false;
 
   override async onload() {
-    const saved = savedOrFresh(decodeSaved(await this.loadData()));
-    this.settings = { ...this.settings, ...saved.settings };
-    await this.saveData({ settings: this.settings, state: saved.state });
+    this.saved = savedOrFresh(decodeSaved(await this.loadData()));
+    this.settings = { ...this.settings, ...this.saved.settings };
+    await this.persist({ settings: this.settings });
     this.status = this.addStatusBarItem();
     this.addSettingTab(
       new SyncSettings(this.app, this, {
@@ -82,12 +88,22 @@ export default class VaultSync extends Plugin {
 
   private async update(change: Partial<Settings>) {
     this.settings = { ...this.settings, ...change };
-    const saved = savedOrFresh(decodeSaved(await this.loadData()));
-    await this.saveData({ settings: this.settings, state: saved.state });
+    await this.persist({ settings: this.settings });
     if (change.url !== undefined || change.device !== undefined) {
       await this.engine?.close();
       this.connect();
     }
+  }
+
+  /** Saves a change to data.json after every write before it, so no write undoes another. */
+  private async persist(change: Partial<SavedData>) {
+    this.saved = { ...this.saved, ...change };
+    const snapshot = this.saved;
+    this.writing = this.writing.then(async () => {
+      await this.saveData(snapshot);
+      return snapshot;
+    });
+    await this.writing;
   }
 
   private show(text: string) {
@@ -140,6 +156,7 @@ export default class VaultSync extends Plugin {
       return;
     }
     this.show("syncing");
+    const { url } = this.settings;
     const sync = createSync({
       device: { id: this.settings.device, name: this.settings.name },
       maxFileBytes: this.settings.maxFileBytes,
@@ -147,9 +164,11 @@ export default class VaultSync extends Plugin {
       remote: engine.remote,
       store: {
         load: async () =>
-          savedOrFresh(decodeSaved(await this.loadData())).state,
+          await Promise.resolve(this.saved.states[url] ?? emptyState),
         save: async (state: SyncState) => {
-          await this.saveData({ settings: this.settings, state });
+          await this.persist({
+            states: { ...this.saved.states, [url]: state },
+          });
         },
       },
       vault: obsidianVault(this.app),
