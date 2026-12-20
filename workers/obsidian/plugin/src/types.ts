@@ -73,12 +73,6 @@ export interface Frozen {
   readonly commit: string;
 }
 
-/** A change the vault has that the device could not take yet, because the file changed here. */
-export interface Behind {
-  readonly blob: string | null;
-  readonly at: string;
-}
-
 export interface SyncState {
   /** The vault's revision the device last pulled to; null before its first sync. */
   readonly head: string | null;
@@ -86,16 +80,20 @@ export interface SyncState {
   readonly pending: Pending | null;
   /** Paths whose push conflicted: kept as they are here until a person resolves the conflict. */
   readonly frozen: Readonly<Record<string, Frozen>>;
-  /** The vault's changes passed over for an edit here, tried again on every pull. */
-  readonly behind: Readonly<Record<string, Behind>>;
+  /**
+   * Paths to compare with the vault's own tree on the next pull, whatever its changes say: those
+   * passed over for an edit here, and those just pushed (a merge may have changed them, or not
+   * changed the vault at all). Holds no blob of the vault's, so nothing in it can go stale.
+   */
+  readonly recheck: readonly string[];
 }
 
 export const emptyState: SyncState = {
-  behind: {},
   files: {},
   frozen: {},
   head: null,
   pending: null,
+  recheck: [],
 };
 
 /** Where the state lives between runs (the plugin's data.json). */

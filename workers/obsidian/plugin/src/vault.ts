@@ -20,6 +20,20 @@ const ownBuffer = (bytes: Uint8Array) => {
 };
 
 /** Makes each missing folder above `path`, top down. */
+const TRASH = ".trash";
+
+/** Puts a copy of `bytes` in Obsidian's trash folder, named for the file and the moment. */
+const keepCopy = async (app: App, path: string, bytes: Uint8Array) => {
+  if (!(await app.vault.adapter.exists(TRASH))) {
+    await app.vault.adapter.mkdir(TRASH);
+  }
+  const stamp = new Date().toISOString().replaceAll(":", "-");
+  await app.vault.adapter.writeBinary(
+    `${TRASH}/${path.replaceAll("/", " - ")} (replaced ${stamp})`,
+    ownBuffer(bytes)
+  );
+};
+
 const ensureFolder = async (
   app: App,
   path: string,
@@ -100,10 +114,11 @@ export const obsidianVault = (app: App): LocalVault => {
         });
         return applied;
       }
-      // Bytes Obsidian cannot compare against what is open: the file as it is goes to Obsidian's
-      // trash first, so an edit made in the moment since the check can always be got back.
-      await app.vault.trash(file, false);
-      await app.vault.createBinary(path, ownBuffer(bytes));
+      // Bytes Obsidian cannot compare against what is open: a copy of the file as it was checked
+      // goes to Obsidian's trash folder, then the file is replaced in place, so a failed write
+      // leaves it as it was and the copy keeps what was there.
+      await keepCopy(app, path, current);
+      await app.vault.modifyBinary(file, ownBuffer(bytes));
       return true;
     },
   };
