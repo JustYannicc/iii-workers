@@ -18,7 +18,8 @@ const record = Schema.Struct({
   // When the look that raised it saw the change (Change.seen_at), for telling a redelivered
   // update from a later genuine one.
   seen: Schema.optionalKey(Schema.Finite),
-  status: Schema.Literals(["intent", "sent", "capped"]),
+  source: Schema.optionalKey(Schema.String),
+  status: Schema.Literals(["intent", "sent", "capped", "released"]),
 });
 type Receipt = typeof record.Type;
 const history = Schema.Array(record);
@@ -127,23 +128,35 @@ const sameEvent = (a: Key, b: Key) =>
     ? a.event === b.event
     : a.link !== null && a.link === b.link;
 
-/**
- * Why an update is not news: it repeats what was last told (a capped one was never told), or it
- * was seen no later than an update already recorded for this event, from either feed, so it is a
- * redelivery or a late copy of an older move. A move back seen later is news.
- */
-const toldAlready = (related: History, revision: string, seen: number) => {
-  const updates = related.filter((row) => row.revision !== "added");
-  const told = updates.filter((row) => row.status !== "capped");
-  const last = told.at(-1);
+const dropped = (row: Receipt) =>
+  row.status === "capped" || row.status === "released";
+
+// Every retained look counts, even if it never spent a slot. An addition can share an
+// update's look. Among updates, cal- sorts before discplace-, then by id within each kind.
+// An old receipt without a source keeps the previous rule on ties.
+const stale = (row: Receipt, seen: number, source: string) => {
+  if (row.seen === undefined) {
+    return false;
+  }
+  if (row.seen !== seen || row.revision === "added") {
+    return seen < row.seen;
+  }
+  return row.source === undefined || row.source <= source;
+};
+
+const toldAlready = (
+  related: History,
+  revision: string,
+  seen: number,
+  source: string
+) => {
+  const last = related.findLast(
+    (row) => row.revision !== "added" && !dropped(row)
+  );
   if (last?.revision === revision) {
     return last.status === "intent" ? "ambiguous" : "duplicate";
   }
-  const newest = Math.max(
-    Number.NEGATIVE_INFINITY,
-    ...updates.map((row) => row.seen ?? Number.NEGATIVE_INFINITY)
-  );
-  return Number.isFinite(seen) && seen <= newest ? "stale" : undefined;
+  return related.some((row) => stale(row, seen, source)) ? "stale" : undefined;
 };
 
 /** The history with room for one more: when full, less its oldest dropped receipt, or none. */
@@ -151,7 +164,7 @@ const roomIn = (rows: History) => {
   if (rows.length < MAX_RECORDS) {
     return rows;
   }
-  const evicted = rows.findIndex((row) => row.status === "capped");
+  const evicted = rows.findIndex(dropped);
   return evicted === -1 ? undefined : rows.toSpliced(evicted, 1);
 };
 
@@ -169,46 +182,57 @@ export const reserve = (change: Change, limit: number) => {
   const key = identity(change);
   const expires = Date.parse(change.event.start_at) + 7 * DAY;
   const seen = Date.parse(change.seen_at);
+  if (!Number.isFinite(seen) && key.revision !== "added") {
+    return Effect.succeed("stale" as const);
+  }
   return edit<Reservation>((rows, now) => {
     if (!Number.isFinite(expires) || expires <= now) {
       return { rows, result: "expired" };
     }
     const related = rows.filter((row) => sameEvent(row, key));
-    // An addition is told once. An update is new unless it repeats what was told last, or is a
-    // redelivery of a change no later than one already told with the same values; so a move back
-    // to an earlier time or place is told again.
     if (key.revision === "added") {
-      const prior = related.find((row) => row.revision === "added");
+      const prior = related.find(
+        (row) => row.revision === "added" && row.status !== "released"
+      );
       if (prior !== undefined) {
         return {
           rows,
           result: prior.status === "intent" ? "ambiguous" : "duplicate",
         };
       }
+      if (related.some((row) => row.seen !== undefined && seen < row.seen)) {
+        return { rows, result: "stale" };
+      }
     } else {
-      const repeated = toldAlready(related, key.revision, seen);
+      const repeated = toldAlready(
+        related,
+        key.revision,
+        seen,
+        change.source.id
+      );
       if (repeated !== undefined) {
         return { rows, result: repeated };
       }
+      if (
+        !related.some(
+          (row) => row.revision === "added" && row.status === "sent"
+        )
+      ) {
+        return { rows, result: "unannounced" };
+      }
     }
-    if (
-      key.revision !== "added" &&
-      !related.some((row) => row.revision === "added" && row.status === "sent")
-    ) {
-      return { rows, result: "unannounced" };
-    }
-    // When full, the oldest dropped receipt makes room: it only keeps a capped event from
-    // alerting again, while a sent one keeps the person from being told twice.
     const room = roomIn(rows);
     if (room === undefined) {
       return { rows, result: "full" };
     }
     const count = room.filter((row) => row.at !== null).length;
     const capped = count >= limit;
+    const observed =
+      key.revision === "added" ? key : { ...key, source: change.source.id };
     const kept: Receipt = {
-      ...key,
+      ...observed,
       at: capped ? null : now,
-      // A dropped receipt is kept a day, not until the event: a busy page cannot fill the store.
+      // A capped receipt is kept a day, not until the event: a busy page cannot fill the store.
       expires: capped ? now + DAY : Math.max(expires, now + DAY),
       status: capped ? "capped" : "intent",
     };
@@ -239,11 +263,13 @@ export const finish = (receipt: Receipt, sent: boolean) =>
     );
     return {
       result: target !== undefined,
-      rows: rows.flatMap((row) => {
+      rows: rows.map((row) => {
         if (row !== target) {
-          return [row];
+          return row;
         }
-        return sent ? [{ ...row, status: "sent" as const }] : [];
+        return sent
+          ? { ...row, status: "sent" as const }
+          : { ...row, status: "released" as const, at: null };
       }),
     };
   });

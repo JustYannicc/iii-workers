@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
+import { identity } from "../src/alert-event.ts";
 import { sweepAlerts } from "../src/alert-state.ts";
 import { alert } from "../src/contracts.ts";
 import type { Change } from "../src/contracts.ts";
@@ -48,7 +49,7 @@ test("turning off during the durable reservation prevents the send", async () =>
   };
   await run(deliver(added()));
   assert.deepEqual(notices, []);
-  assert.deepEqual(history(), []);
+  assert.deepEqual(history(), [{ status: "released", at: null }]);
 });
 
 test("Unicode words and whole phrases match within a single public field", async () => {
@@ -300,7 +301,7 @@ test.each(["nowhere", "not_found"] as const)(
     mode.refuse = refusal;
     await run(deliver(added()));
     assert.deepEqual(notices, []);
-    assert.deepEqual(history(), []);
+    assert.deepEqual(history(), [{ status: "released", at: null }]);
     const said = JSON.stringify(events);
     assert.match(said, /"outcome":"undelivered"/u);
     assert.match(
@@ -312,9 +313,37 @@ test.each(["nowhere", "not_found"] as const)(
     assert.doesNotMatch(said, /no own chat|not installed/u);
     mode.refuse = undefined;
     await run(deliver(added()));
+    await run(deliver(added()));
     assert.equal(notices.length, 1, "neither the slot nor the key was spent");
   }
 );
+
+test("a refusal cannot release an intent from another look at the same reservation time", async () => {
+  const { mode, run, seed, history, events } = worker();
+  mode.refuse = "nowhere";
+  mode.afterSwap = () => {
+    mode.afterSwap = (): void => undefined;
+    seed([
+      { ...identity(added()), status: "intent", at: 0, seen: 1, expires: 9e12 },
+    ]);
+  };
+  await run(deliver(added()));
+  assert.deepEqual(history(), [{ status: "intent", at: 0 }]);
+  assert.match(JSON.stringify(events), /"outcome":"undelivered_unrecorded"/u);
+});
+
+test("a refusal with an unconfirmed release reports undelivered_unrecorded", async () => {
+  const { mode, run, events } = worker();
+  mode.refuse = "nowhere";
+  let swaps = 0;
+  mode.afterSwap = () => {
+    swaps += 1;
+    mode.durable = swaps === 1;
+  };
+  await run(deliver(added()));
+  assert.equal(swaps, 2);
+  assert.match(JSON.stringify(events), /"outcome":"undelivered_unrecorded"/u);
+});
 
 test("a lost reply says what failed and keeps its intent", async () => {
   const { mode, run, history, events } = worker();
@@ -350,7 +379,7 @@ test("a move back to an earlier time is told again, a redelivered older move is 
   assert.match(notices[3]?.body ?? "", /1970-01-04/u);
 });
 
-const receipt = (status: "sent" | "capped", n: number) => ({
+const receipt = (status: "sent" | "capped" | "released", n: number) => ({
   event: `seeded-${n}`,
   link: null,
   revision: "added",
@@ -359,13 +388,23 @@ const receipt = (status: "sent" | "capped", n: number) => ({
   status,
 });
 
-test("a full history makes room by dropping a capped receipt, never a sent one", async () => {
-  const capped = worker();
-  capped.seed(Array.from({ length: 4096 }, (_, n) => receipt("capped", n)));
-  await capped.run(deliver(added()));
-  assert.equal(capped.notices.length, 1);
-  assert.equal(capped.history().length, 4096);
+test.each(["capped", "released"] as const)(
+  "a full history makes room by dropping a %s receipt",
+  async (status) => {
+    const { seed, run, notices, history } = worker();
+    seed(
+      Array.from({ length: 4096 }, (_, n) =>
+        receipt(n === 1 ? status : "sent", n)
+      )
+    );
+    await run(deliver(added()));
+    assert.equal(notices.length, 1);
+    assert.equal(history().length, 4096);
+    assert.ok(history().every((row) => row.status === "sent"));
+  }
+);
 
+test("a full history never drops a sent receipt", async () => {
   const sent = worker();
   sent.seed(Array.from({ length: 4096 }, (_, n) => receipt("sent", n)));
   await sent.run(deliver(added()));
