@@ -4,6 +4,7 @@ import { Id } from "connect/service";
 // scopes, which this worker does not hold; until a route through google-drive is built, each
 // fails with NotOffered naming it. Each function takes the inputs it will keep.
 import { Schema } from "effect";
+import { Base64 } from "google-drive/contracts";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
 
@@ -139,11 +140,7 @@ export const importSpreadsheet = defineFunction({
   id: "google-sheets::spreadsheets::import",
   input: Schema.Struct({
     account,
-    base64: Schema.String.check(
-      Schema.isPattern(
-        /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u
-      )
-    ).annotate({
+    base64: Base64.annotate({
       description:
         "The file, standard base64 with its padding, on one line: no line breaks, no data: prefix.",
     }),

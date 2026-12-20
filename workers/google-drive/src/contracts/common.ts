@@ -54,9 +54,21 @@ export const RFC3339 = Schema.String.annotate({
   description: "An RFC 3339 time, such as 2026-12-24T17:00:00Z.",
 });
 
+const BASE64_CHARACTERS = /^[A-Za-z0-9+/]*={0,2}$/u;
+
+/**
+ * Whether text is standard base64: whole groups of four characters, padding only at the end. A
+ * length check and one character class, linear in the text: a pattern of repeated groups ran out
+ * of stack on a few megabytes, failing every download past that.
+ */
+export const isBase64 = (text: string) =>
+  text.length % 4 === 0 && BASE64_CHARACTERS.test(text);
+
 /** Bytes as base64: groups of four, padded. */
 export const Base64 = Schema.String.check(
-  Schema.isPattern(
-    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u
+  Schema.makeFilter(
+    (text: string) => isBase64(text) || "is not standard base64",
+    // What request_format and response_format show: the characters; the length is checked here.
+    { toJsonSchema: () => ({ pattern: BASE64_CHARACTERS.source }) }
   )
 ).annotate({ description: "Bytes, base64-encoded." });

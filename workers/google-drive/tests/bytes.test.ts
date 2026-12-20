@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
+import { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
+  Base64,
   downloadFile,
   downloadRevision,
+  isBase64,
   NotDownloadable,
   NotOffered,
   restoreRevision,
@@ -244,4 +247,45 @@ test("an upload refuses what would break it before anything is sent", async () =
     assert.equal(result._tag, "Failure", JSON.stringify(input));
   }
   assert.equal(sent.length, 0);
+});
+
+test("a file of several megabytes downloads, its base64 checked without running out of stack", async () => {
+  const big = Buffer.alloc(6 * 1024 * 1024, 5).toString("base64");
+  const { run } = withConnect(
+    served,
+    drive(
+      { ...DOC, mimeType: "video/mp4", name: "clip.mp4" },
+      big,
+      "video/mp4"
+    ),
+    { service: service.service }
+  );
+  const got = await run(call(downloadFile, { id: ID }));
+  assert.ok(got._tag === "Success", JSON.stringify(got).slice(0, 300));
+  assert.equal(got.success.size, 6 * 1024 * 1024);
+});
+
+test("base64 is whole groups of four with padding only at the end", () => {
+  for (const good of ["", "QUJD", "QUI=", "QQ==", "aGVsbG8gd29ybGQ="]) {
+    assert.equal(isBase64(good), true, good);
+  }
+  for (const bad of [
+    "abc",
+    "ab=c",
+    "====",
+    "a===",
+    "abcd==",
+    "QUJD\n",
+    "QU-D",
+  ]) {
+    assert.equal(isBase64(bad), false, bad);
+  }
+});
+
+test("what agents read of base64 keeps its pattern and its description", () => {
+  assert.deepEqual(Schema.toJsonSchemaDocument(Base64).schema, {
+    description: "Bytes, base64-encoded.",
+    pattern: "^[A-Za-z0-9+/]*={0,2}$",
+    type: "string",
+  });
 });
