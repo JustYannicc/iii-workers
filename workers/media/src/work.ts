@@ -181,7 +181,7 @@ const opened = (given: URL, strict = false) =>
     yield* stage("starting the media tools");
     const session = yield* step(
       "media tools",
-      tools.session(allowPrivate),
+      tools.session({ allowPrivate }),
       () => "container started"
     );
     yield* stage("asking the site about it", 15);
@@ -405,7 +405,7 @@ export const fileTranscriptWork = (
     // A stored file is copied in: nothing in this job has a site to reach.
     const session = yield* step(
       "media tools",
-      tools.session(false),
+      tools.session("nothing"),
       () => "container started"
     );
     const seconds = Math.max(120, Math.ceil(stored.size / 10_000_000));

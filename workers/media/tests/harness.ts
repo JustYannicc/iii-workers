@@ -11,6 +11,7 @@ import type { IIIWorker } from "iii-effect";
 import type { TestContext } from "vitest";
 
 import type { JobEvent } from "../src/contracts.ts";
+import type { Ran } from "../src/execute.ts";
 import {
   captionsLive,
   detailsLive,
@@ -26,7 +27,7 @@ import type { MediaSettings } from "../src/settings.ts";
 import { statusLive } from "../src/status.ts";
 import { Storage } from "../src/storage.ts";
 import { Tools } from "../src/tools.ts";
-import type { Ran, Session } from "../src/tools.ts";
+import type { Reach, Session } from "../src/tools.ts";
 import { Trouble } from "../src/trouble.ts";
 
 export const ran = (stdout = "", ok = true, says = ""): Ran => ({
@@ -111,8 +112,8 @@ export const HELD = [
 
 /** A world to work in. `calls` records what reached each stand-in. */
 export const makeWorld = async (test: TestContext, world: World = {}) => {
-  /** What each session's guard was told: may this job reach private addresses. */
-  const guards: boolean[] = [];
+  /** What each session may reach: through a guard allowing private addresses or not, or nothing (null). */
+  const guards: (boolean | null)[] = [];
   const calls = {
     announced: [] as JobEvent[],
     copies: [] as string[],
@@ -162,10 +163,11 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
   });
   const tools = Layer.succeed(Tools, {
     check: Effect.succeed(world.tools ?? { note: "stand-in", ready: true }),
-    session: (allowPrivate: boolean) =>
+    swept: Effect.void,
+    session: (reach: Reach) =>
       Effect.sync(() => {
         calls.sessions += 1;
-        calls.guards.push(allowPrivate);
+        calls.guards.push(reach === "nothing" ? null : reach.allowPrivate);
         const run = (program: string, args: readonly string[]) =>
           Effect.suspend(() => {
             calls.programs.push(`${program} ${args.join(" ")}`);

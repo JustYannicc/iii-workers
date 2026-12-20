@@ -260,7 +260,7 @@ export const transcriptLive = implement(transcript, (input) =>
         : null;
     if (loose !== null) {
       return yield* new MediaFailed({
-        message: `A strict transcript starts no job here: ${loose}, so the media tools could reach this host or its private networks. Hold the container to the internet in MEDIA_CONTAINER_ARGS (README, Network).`,
+        message: `A strict transcript starts no job here: ${loose}, so the media guard could reach this host or its private networks. Hold the guard's container to the internet in MEDIA_CONTAINER_ARGS (README, Network).`,
         reason: "unavailable",
         steps: [],
         subject:

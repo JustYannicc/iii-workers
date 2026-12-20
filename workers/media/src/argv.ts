@@ -35,6 +35,13 @@ const PROXY_ENV = [
   "NO_PROXY=",
 ].flatMap((assignment) => ["--env", assignment]);
 
+/**
+ * How long each step of a job's start may take, in seconds: each `run`, and each copy, start or
+ * wait of the guard and of the forwarder. The guard's container outlives the tools' by what these
+ * add up to and a minute and a half more (guardRunArgv).
+ */
+export const START_SECONDS = { run: 120, step: 30 } as const;
+
 /** What starts a job's two containers. */
 export interface RunPlan {
   /** The tools' container; the guard's is `<name>-guard`. */
@@ -73,15 +80,27 @@ const common = (name: string, role: string, seconds: number) => [
   String(seconds),
 ];
 
+// The tools' container ends by itself this long after the job's time, counted from its own start.
+const TOOLS_GRACE = 60;
+// The tools' container starts at most this long after the guard's: the guard's `run`, then its
+// copy, start and wait.
+const TOOLS_START_LATEST = START_SECONDS.run + 3 * START_SECONDS.step;
+/** How long after the tools' container the guard's ends by itself, at the least. */
+export const GUARD_OUTLIVES = 90;
+
 /**
  * The guard's container: Node and the proxy alone, small limits, the network MEDIA_CONTAINER_ARGS
  * gives, and an anonymous volume for its socket, which `--rm` and `rm --volumes` remove with it. It
- * outlives the tools' container, so the volume is free when it goes: the tools' starts at most 210
- * seconds after it (each step of the start has its own limit) and ends 60 seconds after the job's
- * time, so the guard's, at 360, ends at least a minute and a half after.
+ * outlives the tools' container, so the volume is free when it goes: the tools' starts at most
+ * TOOLS_START_LATEST after it and ends TOOLS_GRACE after the job's time counted from its own
+ * start, and the guard's ends GUARD_OUTLIVES after that.
  */
 export const guardRunArgv = (plan: RunPlan): string[] => [
-  ...common(guardName(plan.name), "guard", plan.seconds + 360),
+  ...common(
+    guardName(plan.name),
+    "guard",
+    plan.seconds + TOOLS_GRACE + TOOLS_START_LATEST + GUARD_OUTLIVES
+  ),
   "--memory",
   "256m",
   "--pids-limit",
@@ -94,12 +113,14 @@ export const guardRunArgv = (plan: RunPlan): string[] => [
   "infinity",
 ];
 
-/** The tools' container: no network, its own guard's volume, the job's limits. */
-export const runArgv = (plan: RunPlan): string[] => [
-  ...common(plan.name, "job", plan.seconds + 60),
+/**
+ * The tools' container: no network, the job's limits, and its own guard's volume, unless the job
+ * needs no guard (a stored file, copied in: nothing in it has a site to reach).
+ */
+export const runArgv = (plan: RunPlan, guarded = true): string[] => [
+  ...common(plan.name, "job", plan.seconds + TOOLS_GRACE),
   "--network=none",
-  "--volumes-from",
-  guardName(plan.name),
+  ...(guarded ? ["--volumes-from", guardName(plan.name)] : []),
   "--memory",
   `${plan.memoryGb}g`,
   "--cpus",
@@ -111,10 +132,14 @@ export const runArgv = (plan: RunPlan): string[] => [
   "infinity",
 ];
 
-/** Removes a container, and with it the anonymous volume it made. Nothing there does nothing. */
+/**
+ * Removes a container, and with it the anonymous volume it made. One that is not there is no
+ * failure (`--ignore`), so a removal that fails says something is left.
+ */
 export const removeArgv = (name: string) => [
   "rm",
   "--force",
+  "--ignore",
   "--volumes",
   "--time",
   "0",
@@ -184,3 +209,17 @@ export const forwardArgv = (name: string) => ({
   ],
   wait: waitFor(name, FORWARD_READY),
 });
+
+/**
+ * Whether the way out still answers, asked after a tool fails: any HTTP answer from the guard
+ * through the forwarder, within a few seconds (container/guard/probe.ts).
+ */
+export const probeArgv = (name: string) => [
+  "exec",
+  name,
+  "timeout",
+  "--signal=KILL",
+  "10",
+  "node",
+  `${INSIDE_GUARD}/probe.ts`,
+];
