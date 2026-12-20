@@ -90,6 +90,24 @@ test("a token or shared secret given as a value, not secret://NAME, is refused w
   );
 });
 
+test("a secret's name web-sessions would refuse as a hand-over's bearer is refused here: a digit first, or longer than 128", () => {
+  // web-sessions takes a letter or `_` first, then up to 127 more (src/hand-over.ts, `secretValue`).
+  for (const secret of ["secret://1BRIDGE", `secret://B${"x".repeat(128)}`]) {
+    const found = problems({
+      ...good,
+      MESSAGES_BRIDGES_NETWORKS: `twitter|http://127.0.0.1:29327|${secret}`,
+    });
+    assert.equal(found.length, 1, secret);
+  }
+  assert.deepEqual(
+    problems({
+      ...good,
+      MESSAGES_BRIDGES_NETWORKS: `twitter|http://127.0.0.1:29327|secret://_B${"x".repeat(126)}`,
+    }),
+    []
+  );
+});
+
 test("nothing set, an entry malformed, a network twice: each said", () => {
   assert.equal(problems({}).length, 4);
   assert.match(

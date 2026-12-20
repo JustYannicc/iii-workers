@@ -12,6 +12,7 @@ import type { Step } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import type { AskKind, Network } from "./networks/network.ts";
 import type { KeptLogin } from "./sign-in-state.ts";
+import { ENDS } from "./sign-in-words.ts";
 
 export type Answer = typeof StepAnswer.Type;
 export type Failed = BackendUnavailable | Refused;
@@ -46,7 +47,7 @@ export interface SignIn {
   offersCode?: boolean;
   waiting: Fiber.Fiber<Step, Failed> | undefined;
   /** The browser sign-in web-sessions holds for the bridge's cookies step, by its id, while it waits. */
-  handOver?: { readonly id: string } | undefined;
+  handOver?: { readonly id: string; readonly signIn: string } | undefined;
 }
 
 /** What a step comes to: something connect draws, or the end of the sign-in, and why. */
@@ -119,7 +120,7 @@ const display = (
     return { answer: sign.shown };
   }
   return {
-    end: `${network.label} wants the person to confirm in a way this page cannot show; sign in again with a QR code or a code.`,
+    end: ENDS.confirmUnseen(network.label),
   };
 };
 
@@ -137,7 +138,7 @@ const input = (
   const fields = next.user_input?.fields ?? [];
   if (fields.length === 0 || fields.length > MOST_ASKED) {
     return {
-      end: `${network.label} asks for more than this page can ask at once.`,
+      end: ENDS.asksTooMuch(network.label),
     };
   }
   for (const field of fields) {
@@ -186,7 +187,7 @@ export const shownFor = (
     return input(id, sign, next, network);
   }
   return {
-    end: `${network.label} signs in with a browser here, which this page does not carry.`,
+    end: ENDS.browserNotCarried(network.label),
   };
 };
 

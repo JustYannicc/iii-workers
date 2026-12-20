@@ -5,7 +5,10 @@
 // step, with the bridge's shared secret as the bearer. Neither this worker nor connect ever holds
 // a cookie or the secret: the worker passes the secret's reference, never its value. What the
 // bridge went on to is read again from the bridge by the submitted step's transaction id
-// (bridges.ts), since web-sessions hands back only the next step's type and ids.
+// (bridges.ts), since web-sessions hands back only the next step's type and top-level ids: the
+// login a complete step finished is nested in it (`complete.user_login_id`), and never reaches us
+// through web-sessions. Each hand-over is kept in iii's state by its sign-in
+// (sign-in-hand-overs.ts), so a worker that restarts lets go of the ones it left.
 import { Effect, Option, Schedule } from "effect";
 import { call } from "iii-effect";
 import {
@@ -15,13 +18,17 @@ import {
 } from "web-sessions/contracts";
 
 import type { CookieField, Step } from "./bridges.ts";
-import { stepPath } from "./bridges.ts";
+import { stepAfter, stepPath } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
+import { Machine, provisioning } from "./machine.ts";
 import type { Network } from "./networks/network.ts";
+import { note } from "./shared.ts";
+import { forgetHandOver, keepHandOver } from "./sign-in-hand-overs.ts";
 import type { SignIn } from "./sign-in-show.ts";
+import { ENDS, refusedWith } from "./sign-in-words.ts";
 
-/** How long letting go of a hand-over waits for cookies already on their way to the bridge. */
-const LET_GO_SECONDS = 5;
+/** How long letting go waits for what is already on its way: cookies to the bridge, a wait there. */
+export const LET_GO_SECONDS = 5;
 
 type Start = typeof handOverStart.input.Type;
 type Status = typeof handOverStatus.output.Type;
@@ -33,7 +40,9 @@ type Taken = Start["fields"][number];
 const TAKEN = "cookie";
 
 /** What the bridge's cookies step comes to: the hand-over to start, or why it cannot be one. */
-export type Plan = { readonly start: Start } | { readonly end: string };
+export type Plan =
+  | { readonly start: Start }
+  | { readonly end: string; readonly field?: string };
 
 /** One field the bridge asks for, as web-sessions takes it from the tab; none when it cannot. */
 const takenFrom = (field: typeof CookieField.Type): Taken | undefined => {
@@ -51,33 +60,26 @@ const takenFrom = (field: typeof CookieField.Type): Taken | undefined => {
       };
 };
 
-/** What of a cookies step a hand-over cannot do, in the network's name; none when it can. */
-const cannot = (step: Step, network: Network): string | undefined => {
-  const { label } = network;
+/** What of a cookies step a hand-over cannot do, as the words that end the sign-in; none when it can. */
+const cannot = (step: Step): keyof typeof ENDS | undefined => {
   const asks = step.cookies;
   if (asks === undefined) {
-    return `${label} named no page to sign in on; start again.`;
+    return "noPage";
   }
-  const notCarried: readonly [boolean, string][] = [
-    [asks.extract_js !== undefined, "a script run on its sign-in page"],
-    [asks.hidden === true, "a sign-in page nobody sees"],
-    [
-      asks.wait_for_url_pattern !== undefined,
-      "the browser to wait for an address of its own pattern",
-    ],
-    [asks.user_agent !== undefined, "a browser that names itself its own way"],
+  const notCarried: readonly [boolean, keyof typeof ENDS][] = [
+    [asks.extract_js !== undefined, "asksScript"],
+    [asks.hidden === true, "asksHidden"],
+    [asks.wait_for_url_pattern !== undefined, "asksPattern"],
+    [asks.user_agent !== undefined, "asksAgent"],
   ];
-  const found = notCarried.find(([asked]) => asked);
-  return found === undefined
-    ? undefined
-    : `${label} asks for ${found[1]}, which this sign-in cannot do yet.`;
+  return notCarried.find(([asked]) => asked)?.[1];
 };
 
 /**
  * The hand-over a cookies step comes to: X's sign-in page on its own site, the cookies the bridge
- * names (a field it needs that comes from somewhere other than a cookie ends the sign-in, naming
- * which; one it can do without is left out), and the bridge's own submit of that step, with the
- * query every submit of this worker's takes. Pure.
+ * names (a field it needs that comes from somewhere other than a cookie ends the sign-in, its id
+ * kept for the wide event; one it can do without is left out), and the bridge's own submit of that
+ * step, with the query every submit of this worker's takes. Pure.
  */
 export const planFor = (
   step: Step,
@@ -86,38 +88,31 @@ export const planFor = (
   user: string
 ): Plan => {
   const site = network.browserSignIn;
-  const why = cannot(step, network);
-  if (site === undefined || why !== undefined || step.cookies === undefined) {
-    return {
-      end:
-        why ??
-        `${network.label} signs in with a browser here, which this page does not carry.`,
-    };
-  }
   const { label } = network;
+  const why = cannot(step);
+  if (why !== undefined) {
+    return { end: ENDS[why](label) };
+  }
+  if (site === undefined || step.cookies === undefined) {
+    return { end: ENDS.browserNotCarried(label) };
+  }
   const fields: Taken[] = [];
   for (const field of step.cookies.fields ?? []) {
     const taken = takenFrom(field);
     if (taken !== undefined) {
       fields.push(taken);
     } else if (field.required === true) {
-      return {
-        end: `${label} needs something from the browser this sign-in cannot take yet (${field.id}); start again later.`,
-      };
+      return { end: ENDS.needsMore(label), field: field.id };
     }
   }
   const page = URL.canParse(step.cookies.url)
     ? new URL(step.cookies.url)
     : undefined;
   if (page === undefined || !site.origins.includes(page.origin)) {
-    return {
-      end: `${label} asks to sign in on a page off its own site, which this sign-in does not open.`,
-    };
+    return { end: ENDS.offSite(label) };
   }
   if (fields.length === 0) {
-    return {
-      end: `${label} named nothing to take from the browser; start again.`,
-    };
+    return { end: ENDS.nothingToTake(label) };
   }
   const at = new URL(bridge.url);
   const under = at.pathname.replace(/\/+$/u, "");
@@ -139,92 +134,198 @@ export const planFor = (
   };
 };
 
-/** Why web-sessions did not open the tab, in the network's name. */
-const notOpened =
-  (label: string) =>
-  ({ _tag }: { readonly _tag: string }) =>
-    // The person reads plain words; the failure's kind goes to the wide event for whoever looks.
-    Effect.logWarning(`the browser sign-in did not open: ${_tag}`).pipe(
-      Effect.as({
-        end:
-          _tag === "SiteUnavailable" || _tag === "CallFailed"
-            ? `${label}'s sign-in page could not be opened in iii's browser just now; try again.`
-            : `${label}'s browser sign-in is not set up on this machine yet.`,
-      } as const)
-    );
+/**
+ * What web-sessions refuses at the start because this machine is not set up for it, and stays so
+ * until someone sets it up: its SiteUnavailable for the bridge's secret it cannot read or that is
+ * empty (workers/web-sessions/src/hand-over.ts, `secretValue` and `startHandOver`). Its other
+ * SiteUnavailable is a tab or page iii's browser did not open, which may open next time.
+ */
+const SET_UP_REASON = /\bbridge credential\b/u;
 
-/** Starts the hand-over; its tab, or why it did not open. Its id is kept with the sign-in. */
-export const startHandOver = (sign: SignIn, start: Start, label: string) =>
-  call(handOverStart, start).pipe(
-    Effect.map(({ id, tab }) => {
-      sign.handOver = { id };
-      return { tab } as const;
-    }),
-    Effect.catch(notOpened(label))
+/** The words a tab that did not open ends the sign-in with, its failure's kind on the wide event. */
+const notOpened = (network: Network, failure: string, soon: boolean) =>
+  note({
+    hand_over: "not_opened",
+    hand_over_failure: failure,
+    hand_over_passing: soon,
+  }).pipe(
+    Effect.as({
+      end: soon ? ENDS.tabNotNow(network.label) : ENDS.notSetUp(network.label),
+    } as const)
   );
 
-/** How the hand-over is, as web-sessions keeps it; none when web-sessions did not answer. */
-export const handOverNow = (id: string) =>
-  call(handOverStatus, { id }).pipe(Effect.option);
+/**
+ * Starts the hand-over and keeps it by its sign-in; its tab, or why it did not open: "just now; try
+ * again" for what may pass, "not set up on this machine yet" for what waits for whoever runs it
+ * (a site web-sessions does not know or refuses this worker, a bridge it may not send to, a secret
+ * it cannot read). The failure's kind goes on the wide event.
+ */
+export const startHandOver = (
+  signIn: string,
+  sign: SignIn,
+  start: Start,
+  network: Network
+) =>
+  call(handOverStart, start).pipe(
+    Effect.tap(({ id }) =>
+      Effect.gen(function* keeping() {
+        sign.handOver = { id, signIn };
+        if (sign.step !== undefined) {
+          yield* keepHandOver(signIn, network.network, id, sign.step);
+        }
+      })
+    ),
+    Effect.map(({ tab }) => ({ tab }) as const),
+    Effect.catchTags({
+      // web-sessions not answering, or the person's route down for now: may pass on its own.
+      CallFailed: () => notOpened(network, "CallFailed", true),
+      RouteUnavailable: () => notOpened(network, "RouteUnavailable", true),
+      SiteUnavailable: ({ reason }) =>
+        notOpened(network, "SiteUnavailable", !SET_UP_REASON.test(reason)),
+    }),
+    // Anything else waits for whoever runs this machine: an unknown site, one refused this worker.
+    Effect.catch(({ _tag }) => notOpened(network, _tag, false))
+  );
 
-/** Why a hand-over that did not reach the bridge ended the sign-in, in the network's name. */
+/** Lets go of the sign-in's hand-over in memory and in iii's state, once it is over. */
+export const handOverOver = (sign: SignIn) =>
+  Effect.suspend(() => {
+    const held = sign.handOver;
+    sign.handOver = undefined;
+    return held === undefined ? Effect.void : forgetHandOver(held.signIn);
+  });
+
+/**
+ * How the hand-over is, as web-sessions keeps it: its status; gone, when web-sessions no longer
+ * holds it (it restarted, or let it go), which it answers as NotAllowed since only a hand-over's
+ * starter may read it; or unanswered, when web-sessions did not answer.
+ */
+export const handOverNow = (id: string) =>
+  call(handOverStatus, { id }).pipe(
+    Effect.map((status) => ({ status }) as const),
+    // Swallowed on purpose: gone is an answer, and its sign-in ends saying so.
+    Effect.catchTag("NotAllowed", () =>
+      Effect.succeed({ gone: true } as const)
+    ),
+    // Swallowed on purpose: unanswered is an answer, which its caller says (StepUnavailable, a warning).
+    Effect.catch(() => Effect.succeed({ unanswered: true } as const))
+  );
+
+/**
+ * What web-sessions says when its tab could not be read any more, which is how a tab the person
+ * closed, or a browser that stopped, ends (workers/web-sessions/src/hand-over.ts, `runHandOver`).
+ */
+const TAB_GONE = "the hand-over could not be completed";
+/** What it says when the tab was off the done page, or lacked a cookie, as the cookies were read. */
+const TAB_LEFT =
+  /^(?:the tab left the site's sign-in page|missing or ambiguous cookie fields)/u;
+/** What it says when the bridge did not answer the cookies. */
+const UNREACHED = "the bridge could not be reached";
+
+/**
+ * Why a hand-over that did not go on ended the sign-in, in the network's name: ran out of time,
+ * stopped, the tab closed or left before the network finished, the network not reached, or what
+ * the network answered by its HTTP status (sign-in-words.ts). web-sessions passes on only an error
+ * code without dots, so mautrix-twitter's own (FI.MAU.TWITTER.BAD_COOKIES) reach this worker as
+ * their status alone; the status and any code go on the wide event, never in the words.
+ */
 export const endedAs = (label: string, status: Status) => {
   if (status.state === "expired") {
-    // The tab never reached the network's signed-in page in time: what it showed last is not known.
-    return `The ${label} sign-in in the browser wasn't seen to finish; start again.`;
+    return ENDS.tabUnseen(label);
   }
   if (status.state === "cancelled") {
-    return `The ${label} sign-in in the browser was stopped; start again.`;
+    return ENDS.tabStopped(label);
   }
-  return `${label} did not take the sign-in from the browser${status.errcode === undefined ? "" : ` (${status.errcode})`}; start again.`;
+  if (status.status !== undefined) {
+    return refusedWith(label, status.status);
+  }
+  if (status.reason === TAB_GONE) {
+    return ENDS.tabClosed(label);
+  }
+  if (status.reason === UNREACHED) {
+    return ENDS.unreachable(label);
+  }
+  return status.reason !== undefined && TAB_LEFT.test(status.reason)
+    ? ENDS.tabLeft(label)
+    : refusedWith(label, undefined);
 };
 
-/** The login a submitted hand-over finished at the bridge, when web-sessions names one. */
-const finishedLogin = (status: Status) =>
-  status.state === "submitted" &&
-  status.next?.type === "complete" &&
-  status.next.user_login_id !== undefined
-    ? status.next.user_login_id
-    : undefined;
+/**
+ * The login a hand-over finished at the bridge: none unless the bridge went on to its complete
+ * step, whose login web-sessions does not pass on, so it is read again from the bridge by the
+ * cookies step's transaction id (bridges.ts, `stepAfter`). A bridge that does not answer leaves it
+ * to the sweep, which finds it.
+ */
+export const loginFinished = (bridge: Bridge, cookies: Step, status: Status) =>
+  Effect.gen(function* finishedLogin() {
+    if (status.state !== "submitted" || status.next?.type !== "complete") {
+      return;
+    }
+    if (status.next.user_login_id !== undefined) {
+      return status.next.user_login_id;
+    }
+    const { txn_id } = cookies;
+    if (txn_id === undefined) {
+      return;
+    }
+    const { user } = yield* Machine;
+    const where = yield* provisioning(bridge);
+    const after = yield* stepAfter(
+      bridge,
+      { user, where },
+      { ...cookies, txn_id }
+    );
+    return after.complete?.user_login_id;
+  }).pipe(
+    Effect.map(Option.fromUndefinedOr),
+    // Swallowed on purpose: a login not read here is found by the sweep, which lists it.
+    Effect.orElseSucceed(() => Option.none<string>())
+  );
 
 /**
  * Lets go of the sign-in's hand-over, if it has one: cancelled, which closes its tab, unless its
  * cookies are already on their way, which is waited for up to LET_GO_SECONDS. A login the bridge
- * finished with them is then held by the sign-in, so letting go ends it by its id. web-sessions not
- * answering is said; a login it finished meanwhile is found by the sweep.
+ * finished with them is then held by the sign-in, so letting go ends it by its id. A hand-over
+ * web-sessions no longer holds is over. One web-sessions did not answer for stays kept in iii's
+ * state, so the sweep lets go of it again; a login it finished meanwhile is found by the sweep.
  */
 export const letGoOfHandOver = (sign: SignIn) =>
   Effect.gen(function* lettingGo() {
-    const { handOver } = sign;
+    const { bridge, handOver, step } = sign;
     if (handOver === undefined) {
       return;
     }
     sign.handOver = undefined;
     const cancelled = yield* call(handOverCancel, { id: handOver.id }).pipe(
       Effect.map((answer) => answer.cancelled),
+      // Swallowed on purpose: a hand-over web-sessions no longer holds is over, as a cancelled one is.
+      Effect.catchTag("NotAllowed", () => Effect.succeed(true)),
       // Swallowed on purpose: a cancel web-sessions did not take is read again just below.
       Effect.orElseSucceed(() => false)
     );
     if (cancelled) {
+      yield* forgetHandOver(handOver.signIn);
       return;
     }
-    const settled = yield* call(handOverStatus, { id: handOver.id }).pipe(
+    const settled = yield* handOverNow(handOver.id).pipe(
       Effect.repeat({
         schedule: Schedule.spaced("250 millis"),
-        until: (status) => status.state !== "waiting",
+        until: (now) => !("status" in now) || now.status.state !== "waiting",
       }),
-      Effect.timeoutOption(`${LET_GO_SECONDS} seconds`),
-      // Swallowed on purpose: said just below, and a login it finished is found by the sweep.
-      Effect.orElseSucceed(() => Option.none<Status>())
+      Effect.timeoutOption(`${LET_GO_SECONDS} seconds`)
     );
-    if (Option.isNone(settled)) {
+    if (Option.isNone(settled) || "unanswered" in settled.value) {
       yield* Effect.logWarning(
-        "A browser sign-in let go of could not be read at web-sessions; a login it finished is found by the sweep"
+        "A browser sign-in let go of could not be read at web-sessions; the sweep lets go of it again, and finds a login it finished"
       );
       return;
     }
-    const login = finishedLogin(settled.value);
-    if (login !== undefined) {
-      sign.made.add(login);
+    yield* forgetHandOver(handOver.signIn);
+    if ("gone" in settled.value || bridge === undefined || step === undefined) {
+      return;
+    }
+    const login = yield* loginFinished(bridge, step, settled.value.status);
+    if (Option.isSome(login)) {
+      sign.made.add(login.value);
     }
   });

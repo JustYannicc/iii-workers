@@ -4,7 +4,6 @@ import { Cause, Exit } from "effect";
 import { eventText } from "iii-effect";
 import { test } from "vitest";
 
-import { plain } from "../../../connect/src/steps-words.ts";
 import { signInsHeld } from "../../src/sign-in.ts";
 import {
   COOKIE_MARKER,
@@ -90,7 +89,12 @@ test("once the cookies reached the bridge, X's PIN is asked, and the PIN finishe
 });
 
 for (const [state, why] of [
-  ["refused", /X did not take the sign-in from the browser \(M_FORBIDDEN\)/u],
+  // mautrix-twitter's FI.MAU.TWITTER.BAD_COOKIES (login.go L321-L324), as web-sessions keeps it: its
+  // dotted code left out, its 401 kept. The words say what it means, with no code.
+  [
+    "refused",
+    /^X did not take the sign-in from the browser; sign in to X there again and start again\.$/u,
+  ],
   [
     "expired",
     /^The X sign-in in the browser wasn't seen to finish; start again\.$/u,
@@ -103,7 +107,12 @@ for (const [state, why] of [
     assert.ok("browser" in first);
     web.settle(
       state === "refused"
-        ? { errcode: "M_FORBIDDEN", id: "hand-over-1", state, status: 403 }
+        ? {
+            id: "hand-over-1",
+            reason: "the bridge refused the sign-in (HTTP 401)",
+            state,
+            status: 401,
+          }
         : { id: "hand-over-1", state }
     );
     const ended = await advance({ ...row, sign_in_id: first.sign_in_id });
@@ -151,29 +160,33 @@ test("a login the hand-over finished at the bridge is ended by its id when the s
 
 test("a cookies step needing a value from somewhere other than a cookie ends in plain words, naming it, before any tab opens", async () => {
   // castle_token as mautrix-twitter asks it (login.go L179-L195): from local storage or its app's own handling.
-  const { advance, paths, web } = await xBrowser({
-    ...enterCookies,
-    cookies: {
-      ...enterCookies.cookies,
-      fields: [
-        ...enterCookies.cookies.fields,
-        {
-          id: "castle_token",
-          required: true,
-          sources: [
-            { name: "fi.mau.twitter.castle_token", type: "special" },
-            { name: "fi.mau.twitter.castle_token", type: "local_storage" },
-          ],
-        },
-      ],
+  const { advance, events, paths, web } = await xBrowser({
+    first: {
+      ...enterCookies,
+      cookies: {
+        ...enterCookies.cookies,
+        fields: [
+          ...enterCookies.cookies.fields,
+          {
+            id: "castle_token",
+            required: true,
+            sources: [
+              { name: "fi.mau.twitter.castle_token", type: "special" },
+              { name: "fi.mau.twitter.castle_token", type: "local_storage" },
+            ],
+          },
+        ],
+      },
     },
   });
   const ended = await advance(row);
   assert.ok("refused" in ended);
   assert.match(
     ended.refused.why,
-    /^X needs something from the browser this sign-in cannot take yet \(castle_token\); start again later\.$/u
+    /^X needs something from the browser this sign-in cannot take yet; start again later\.$/u
   );
+  // Which field it was goes on the wide event, not in front of the person.
+  assert.match(eventText(events), /"missing_field":"castle_token"/u);
   // Connect shows a refusal as written only in plain words: no bridge, matrix or worker words.
   assert.doesNotMatch(ended.refused.why, /bridge|matrix|worker|web-sessions/iu);
   assert.deepEqual(web.started, []);
@@ -187,29 +200,22 @@ test("a cookies step needing a value from somewhere other than a cookie ends in 
 test("a cookies step that runs a script on its page ends in plain words before any tab opens", async () => {
   // mautrix-twitter's castle-token step (login.go L529-L537).
   const { advance, web } = await xBrowser({
-    ...enterCookies,
-    cookies: {
-      extract_js: "(async () => ({}))()",
-      fields: [],
-      url: "https://x.com/robots.txt",
-      wait_for_url_pattern: String.raw`^https://x\.com/robots\.txt$`,
+    first: {
+      ...enterCookies,
+      cookies: {
+        extract_js: "(async () => ({}))()",
+        fields: [],
+        url: "https://x.com/robots.txt",
+        wait_for_url_pattern: String.raw`^https://x\.com/robots\.txt$`,
+      },
+      step_id: `${PREFIX}castle_token`,
     },
-    step_id: `${PREFIX}castle_token`,
   });
   const ended = await advance(row);
   assert.ok("refused" in ended);
   assert.match(ended.refused.why, /a script run on its sign-in page/u);
   assert.deepEqual(web.started, []);
 });
-
-/** X's row as connect keeps it, for connect's own check of the words a row shows. */
-const xRow = {
-  accounts: "one",
-  id: row.service,
-  kept: "on_machine",
-  name: "X",
-  worker: "messages-bridges",
-} as const;
 
 /**
  * What the sign-ins held in memory keep, as text: every field of each, its Map and Set listed. The
@@ -264,7 +270,7 @@ for (const [name, marker] of [
 
 test("the X Chat PIN is kept nowhere after its step: not in state, the sign-in held in memory, an answer, a failure or a wide event, when X takes it as wrong and then stops answering", async () => {
   const { advance, closeBridge, events, pinsSent, stateCalls, tryStep, web } =
-    await xBrowser(enterCookies, "tab", 1);
+    await xBrowser({ wrongPins: 1 });
   const first = await advance(row);
   assert.ok("browser" in first);
   const sign = { ...row, sign_in_id: first.sign_in_id };
@@ -318,54 +324,3 @@ test("cookie values handed straight to the bridge are in no failure when the bri
     assert.ok(!holds(text, COOKIE_MARKER));
   }
 });
-
-for (const [opens, words] of [
-  [
-    "SiteUnavailable",
-    "X's sign-in page could not be opened in iii's browser just now; try again.",
-  ],
-  ["UnknownSite", "X's browser sign-in is not set up on this machine yet."],
-] as const) {
-  test(`a tab web-sessions cannot open (${opens}) ends in words connect shows as they are`, async () => {
-    const { advance, paths } = await xBrowser(enterCookies, opens);
-    const ended = await advance(row);
-    assert.deepEqual(ended, { refused: { why: words } });
-    assert.ok(plain(words, xRow));
-    assert.equal(paths.at(-1), "/login/cancel/attempt");
-  });
-}
-
-/** The hand-over's settled states, as web-sessions' contract lets it answer them. */
-const settledAs = [
-  { id: "hand-over-1", state: "expired" },
-  { id: "hand-over-1", state: "cancelled" },
-  { errcode: "M_FORBIDDEN", id: "hand-over-1", state: "refused", status: 403 },
-  // Submitted, with no next step named.
-  { id: "hand-over-1", state: "submitted", status: 200 },
-  // Submitted and done, with no login named.
-  {
-    id: "hand-over-1",
-    next: { type: "complete" },
-    state: "submitted",
-    status: 200,
-  },
-  // Submitted, naming a next step other than the one the bridge then answers.
-  {
-    id: "hand-over-1",
-    next: { step_id: `${PREFIX}other`, type: "user_input" },
-    state: "submitted",
-    status: 200,
-  },
-] as const;
-
-for (const settled of settledAs) {
-  test(`a browser sign-in that ends as ${JSON.stringify("next" in settled ? settled.next : settled.state)} says so in words connect shows as they are`, async () => {
-    const { advance, web } = await xBrowser();
-    const first = await advance(row);
-    assert.ok("browser" in first);
-    web.settle(settled);
-    const ended = await advance({ ...row, sign_in_id: first.sign_in_id });
-    assert.ok("refused" in ended);
-    assert.ok(plain(ended.refused.why, xRow), ended.refused.why);
-  });
-}

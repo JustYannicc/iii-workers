@@ -5,15 +5,21 @@
 //   v0.31.0's provisioning answers them (bridgev2/matrix/provisioninglogin.go: `RespSubmitLogin`,
 //   a `txn_id` on every step at L527, a step asked again by the submitted step's `txn_id` answering
 //   the step after at L372-L376);
+// - the bridge's refusal of the cookies is mautrix-twitter's FI.MAU.TWITTER.BAD_COOKIES (login.go
+//   L321-L324, 401) as bridgev2 answers a RespError ({ errcode, error });
 // - web-sessions' answers are its hand-over contracts' (workers/web-sessions/src/hand-over-contracts.ts),
-//   and its submit is what workers/web-sessions/src/hand-over.ts does at done: the named cookies as
-//   a JSON object, the bearer resolved from `auth`, to `to`, and only the answer's top-level `type`,
-//   `step_id` and `user_login_id` kept as `next`.
+//   and its submit is what workers/web-sessions/src/hand-over.ts does at done (`receiveBridgeAnswer`):
+//   the named cookies as a JSON object, the bearer resolved from `auth`, to `to`; a refusal kept as
+//   its status, with its errcode only when it matches `^[A-Z][A-Z0-9_]{0,63}$` (so no dotted
+//   mautrix code); an answer decoded with web-sessions' own `NextStep`, which keeps only the top
+//   level's `type`, `step_id` and `user_login_id`. A gone hand-over (web-sessions restarted) answers
+//   NotAllowed, as `ownerOnly` does for a record it no longer holds; a closed tab ends refused with
+//   the reason `runHandOver` gives a tab it can no longer read, and no status.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { Effect, Layer, Predicate, Schema } from "effect";
+import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import type { WideEvent } from "evlog";
 import {
   call,
@@ -28,10 +34,12 @@ import {
   handOverCancel,
   handOverStart,
   handOverStatus,
+  NotAllowed,
   SiteUnavailable,
   UnknownSite,
 } from "web-sessions/contracts";
 
+import { NextStep } from "../../../web-sessions/src/hand-over-contracts.ts";
 import { cancel, step } from "../../src/contracts.ts";
 import { Machine } from "../../src/machine.ts";
 import { settings } from "../../src/settings.ts";
@@ -117,11 +125,19 @@ const resolve = defineFunction({
 });
 
 const Body = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
-const Next = Schema.Struct({
-  step_id: Schema.optionalKey(Schema.String),
-  type: Schema.String,
-  user_login_id: Schema.optionalKey(Schema.String),
+const ErrorAnswer = Schema.Struct({
+  errcode: Schema.String,
+  error: Schema.String,
 });
+/** The error codes web-sessions passes on (hand-over.ts, `receiveBridgeAnswer`). */
+const PASSED_ON = /^[A-Z][A-Z0-9_]{0,63}$/u;
+
+/** mautrix-twitter's refusal of cookies X did not take (login.go L321-L324), answered with 401. */
+const badCookies = {
+  errcode: "FI.MAU.TWITTER.BAD_COOKIES",
+  error:
+    "X rejected those cookies. Please log in again and export a fresh set.",
+};
 
 type Status = typeof handOverStatus.output.Type;
 
@@ -131,6 +147,8 @@ interface CookiesStep {
   readonly cookies: {
     readonly extract_js?: string;
     readonly fields: readonly unknown[];
+    readonly hidden?: boolean;
+    readonly user_agent?: string;
     readonly url: string;
     readonly wait_for_url_pattern?: string;
   };
@@ -141,17 +159,41 @@ interface CookiesStep {
   readonly type: string;
 }
 
+/** What web-sessions answers for a hand-over it no longer holds (hand-over.ts, `ownerOnly`). */
+const notHeld = () =>
+  new NotAllowed({
+    reason: "only the worker that started this hand-over may use it",
+    site: "messages-bridges-twitter",
+  });
+
 const COOKIE_VALUES = new Map<string, string>(Object.entries(COOKIES));
 
-/** How web-sessions answers the hand-over's start: the tab, or the failure it opened none with. */
-export type Opens = "tab" | "SiteUnavailable" | "UnknownSite";
+/**
+ * How web-sessions answers the hand-over's start: the tab, or the failure it opened none with,
+ * a SiteUnavailable with the reason web-sessions gives it (hand-over.ts).
+ */
+export type Opens =
+  | "tab"
+  | "UnknownSite"
+  | "NotAllowed"
+  | { readonly SiteUnavailable: string };
 
-export const xBrowser = async (
-  first: CookiesStep = enterCookies,
-  opens: Opens = "tab",
+export interface XBrowser {
+  /** The bridge's first step: mautrix-twitter's cookies step, or one a test changed. */
+  readonly first?: CookiesStep;
+  readonly opens?: Opens;
   /** How many PINs the bridge answers as wrong before it takes one. */
-  wrongPins = 0
-) => {
+  readonly wrongPins?: number;
+  /** What the bridge answers the cookies with: X's PIN step, done, or a refusal of the cookies. */
+  readonly afterCookies?: "pin" | "complete" | "bad_cookies";
+}
+
+export const xBrowser = async ({
+  first = enterCookies,
+  opens = "tab",
+  wrongPins = 0,
+  afterCookies = "pin",
+}: XBrowser = {}) => {
   const paths: string[] = [];
   /** What reached the bridge's cookies submit, in order. */
   const cookiesSent: Record<string, string>[] = [];
@@ -181,11 +223,15 @@ export const xBrowser = async (
       path === `/login/step/attempt/${PREFIX}enter_cookies/cookies` &&
       txn === enterCookies.txn_id
     ) {
+      // Asked again by the same txn_id, the bridge answers what it went on to, once more.
       if (!pinAsked) {
         cookiesSent.push(body);
         pinAsked = true;
       }
-      return pinStep;
+      if (afterCookies === "bad_cookies") {
+        return badCookies;
+      }
+      return afterCookies === "complete" ? completeStep : pinStep;
     }
     if (path === `/login/step/attempt/${PREFIX}juicebox_pin/user_input`) {
       pinsSent.push(body);
@@ -223,7 +269,11 @@ export const xBrowser = async (
       const reply = allowed
         ? answer(path, url.searchParams.get("txn_id"), body)
         : null;
-      response.writeHead(reply === null ? 403 : 200, {
+      let code = reply === null ? 403 : 200;
+      if (reply === badCookies) {
+        code = 401;
+      }
+      response.writeHead(code, {
         "content-type": "application/json",
       });
       response.end(
@@ -247,6 +297,7 @@ export const xBrowser = async (
   const statusRead: string[] = [];
   const cancelled: string[] = [];
   let status: Status = { id: "hand-over-1", state: "waiting" };
+  let gone = false;
   const web = {
     cancelled,
     /** Settles the hand-over without reaching the bridge, as web-sessions does. */
@@ -278,35 +329,68 @@ export const xBrowser = async (
         },
         method: "POST",
       });
-      const next = Schema.decodeUnknownSync(Next)(await sent.json());
+      const answered: unknown = await sent.json();
+      const refusal = Schema.decodeUnknownOption(ErrorAnswer)(answered);
+      if (Option.isSome(refusal)) {
+        const kept = PASSED_ON.test(refusal.value.errcode);
+        const refused = {
+          id: status.id,
+          reason: `the bridge refused the sign-in (HTTP ${sent.status})`,
+          state: "refused",
+          status: sent.status,
+        } as const;
+        status = kept
+          ? { ...refused, errcode: refusal.value.errcode }
+          : refused;
+        return;
+      }
+      const next = Schema.decodeUnknownSync(NextStep)(answered);
       status = { id: status.id, next, state: "submitted", status: sent.status };
     },
     statusRead,
+    /** web-sessions no longer holds the hand-over: it restarted, or let it go. */
+    vanish: () => {
+      gone = true;
+    },
   };
   const standIns = [
     implement(handOverStart, (input) =>
       Effect.gen(function* starting() {
         started.push(input);
-        if (opens === "SiteUnavailable") {
+        if (
+          opens !== "tab" &&
+          opens !== "UnknownSite" &&
+          opens !== "NotAllowed"
+        ) {
           return yield* new SiteUnavailable({
-            reason: "the private tab could not be opened",
+            reason: opens.SiteUnavailable,
             site: input.site,
           });
         }
         if (opens === "UnknownSite") {
           return yield* new UnknownSite({ site: input.site });
         }
+        if (opens === "NotAllowed") {
+          return yield* new NotAllowed({
+            reason:
+              "the operator has not listed this origin for messages-bridges in WEB_SESSIONS_HAND_OVER",
+            site: input.site,
+          });
+        }
         return { id: status.id, tab: "tab-1" };
       })
     ),
     implement(handOverStatus, ({ id }) =>
-      Effect.sync(() => {
+      Effect.gen(function* reading() {
         statusRead.push(id);
-        return status;
+        return gone ? yield* notHeld() : status;
       })
     ),
     implement(handOverCancel, ({ id }) =>
-      Effect.sync(() => {
+      Effect.gen(function* cancelling() {
+        if (gone) {
+          return yield* notHeld();
+        }
         cancelled.push(id);
         const waiting = status.state === "waiting";
         if (waiting) {
@@ -344,7 +428,7 @@ export const xBrowser = async (
       })
     )
   ).pipe(
-    Layer.provide(
+    Layer.provideMerge(
       Layer.succeed(Machine, {
         bridges: [
           { network: "twitter", secret: "secret://BRIDGE", url: bridgeUrl },
@@ -354,7 +438,7 @@ export const xBrowser = async (
         user: USER,
       })
     ),
-    Layer.provide(
+    Layer.provideMerge(
       settings.of({
         events: false,
         foundSeconds: 1,
@@ -383,6 +467,10 @@ export const xBrowser = async (
   );
   const advance = async (input: typeof step.input.Type) =>
     await Effect.runPromise(call(step, input).pipe(Effect.provide(worker)));
+  /** Runs an effect of the worker's on the same stand-ins and state, as the worker would. */
+  const run = async <A, E>(
+    effect: Effect.Effect<A, E, Layer.Success<typeof worker>>
+  ) => await Effect.runPromise(effect.pipe(Effect.provide(worker)));
   /** A step that may fail: its exit, failure included, as the caller receives it. */
   const tryStep = async (input: typeof step.input.Type) =>
     await Effect.runPromise(
@@ -402,6 +490,7 @@ export const xBrowser = async (
     events,
     paths,
     pinsSent,
+    run,
     stateCalls,
     stop,
     tryStep,
