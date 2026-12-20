@@ -91,8 +91,10 @@ export interface StandInOptions {
 const esc = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 
+// Every page carries LinkedIn's nav as its pages now ship it: CSS modules, whose class names are
+// hashes that change with each build, so no class says the member is signed in.
 const page = (body: string, canonical = "") =>
-  `<!doctype html><html><head><meta charset="utf-8">${canonical === "" ? "" : `<link rel="canonical" href="${canonical}">`}<meta name="csrf-token" content="${CSRF}"></head><body><nav><a class="global-nav__me" href="/in/me/">Me</a></nav>${body}</body></html>`;
+  `<!doctype html><html><head><meta charset="utf-8">${canonical === "" ? "" : `<link rel="canonical" href="${canonical}">`}<meta name="csrf-token" content="${CSRF}"></head><body><nav class="_7f3a9c1e"><a class="_b2e4d6f8" href="/in/me/">Me</a></nav>${body}</body></html>`;
 
 /** A field of an edit form, with LinkedIn's generated id. */
 const id = (form: string, name: string) =>

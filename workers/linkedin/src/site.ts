@@ -58,7 +58,10 @@ export const describeLinkedIn = (pace_ms: number): Site => ({
     submit: 'button[type="submit"]',
     username: "#username",
   },
-  signed_in: { css: ".global-nav__me", path: "/feed/" },
+  // Signed in when the feed answers: LinkedIn sends a visitor from /feed/ to its sign-in page with
+  // a redirect. Its pages are CSS modules now, whose class names are hashes that change with each
+  // build, and its nav is drawn after the page loads, so no element is a lasting sign.
+  signed_in: { endpoint: "/feed/" },
   trouble: {
     // Arkose's puzzle, which LinkedIn shows on sign-in and on its security checks.
     captcha: ['iframe[src*="arkoselabs"]', "#captcha-internal"],
