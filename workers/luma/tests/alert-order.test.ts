@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
+import { identity } from "../src/alert-event.ts";
 import type { Change } from "../src/contracts.ts";
 import {
   added,
@@ -142,4 +143,28 @@ test("an unreadable update look cannot send or even prune the history", async ()
   assert.match(JSON.stringify(events), /"outcome":"stale"/u);
   assert.equal(notices.length, 1);
   assert.ok(!calls.includes("luma::state::compare-and-set"));
+});
+
+test("an update stored before sources were kept still wins a tie in its look", async () => {
+  const { run, seed, notices, events } = worker(updates);
+  const announced = added();
+  seed([
+    {
+      ...identity(announced),
+      expires: 9e12,
+      at: null,
+      seen: 0,
+      status: "sent",
+    },
+    {
+      ...identity(move("Room A", 1, club)),
+      expires: 9e12,
+      at: null,
+      seen: 3_600_000,
+      status: "capped",
+    },
+  ]);
+  await run(deliver(move("Room B", 1, city)));
+  assert.deepEqual(notices, []);
+  assert.match(JSON.stringify(events), /"outcome":"stale"/u);
 });
