@@ -1,0 +1,127 @@
+# Capture device protocol and storage
+
+The listener accepts one original per id. A retry checks the index without rereading the stored objects. Keep the pending capture until a PUT returns 201 or 200 with the matching id. Retry the same capture after a lost response. A 409 means a different original already has the id.
+
+The tests use a loopback listener with in-memory state and storage. `tests/wire-client.ts` reads raw HTTP/1.1 responses. The fixtures compare status lines, header order and bodies byte for byte, replacing only the Date value.
+
+## The listener
+
+- Off unless `CAPTURE_ALLOWED_LOGIN` is set to something other than blanks. With it, `CAPTURE_PORT` must be a TCP port (1 to 65535), or the worker does not start. It listens on `127.0.0.1:<CAPTURE_PORT>` only.
+- Node’s HTTP/1.1 server allows up to 64 KiB of request headers and ten minutes to receive the request. See the server limits test in `wire.test.ts`.
+- The listener checks identity (`403`), then preparation capacity (`503`), then the route.
+
+## Identity
+
+- The request must carry exactly one `Tailscale-User-Login` header whose value, trimmed and in any case, equals `CAPTURE_ALLOWED_LOGIN`. A missing, duplicate or mismatched header returns `403` on every path. See the identity test in `wire.test.ts`.
+
+## Routes
+
+The request target must match exactly, including any query string. Other paths and methods return `404`. The `{id}` segment must match the lowercase UUID pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`. See the route tests in `wire.test.ts`.
+
+| Method | Path | Answers |
+| --- | --- | --- |
+| `GET` | `/v1/recent` | `200`, a JSON array of up to 100 items, newest `createdAt` first, the same `createdAt` by `id` ascending |
+| `GET` | `/v1/previews` | `200`, up to 100 previews in the same order as recent |
+| `GET` | `/v1/items/{id}` | `200`, the full original item with its title and any separate transcript |
+| `PUT` | `/v1/items/{id}` | `201` when kept now, `200` for an identical retry. The body is `{"id":"<id>"}` |
+| `GET` | `/v1/items/{id}/audio` | `200`, the recording exactly as it was sent, `audio/wav` |
+
+## Request headers read
+
+- `Tailscale-User-Login`: who is asking (above).
+- `Content-Type`: its media type, before any `;`, trimmed and in any case: `application/json` for a text capture, `audio/wav` for a recording.
+- `Content-Length`: required for a `PUT`, a whole number above 0. A body sent chunked, without it, is `400`.
+- `X-Flint-Item`: a recording's metadata. A text capture must not carry it.
+
+These are the only headers the worker reads directly. Node handles HTTP framing and connection headers.
+
+## Request shapes
+
+An item is a JSON object with exactly these five fields: `id` (the lowercase UUID of the path), `createdAt` (whole Unix milliseconds, 1 to 8640000000000000), `source` (`android`, `ride`, `mac`, `windows` or `clip`), `text` (a string with no application length limit) and `audio` (`""` for text, `"wav"` for a recording). The text must not be blank unless `audio` is `"wav"`.
+
+- **A text capture**: `Content-Type: application/json`, no metadata header, and the item as the body in strict UTF-8, with `audio: ""`. Test: `wire.test.ts`, "text: …".
+- **A recording**: `Content-Type: audio/wav`, the item with `audio: "wav"` as padded standard base64 of its UTF-8 JSON in `X-Flint-Item` (the value must be exactly what re-encoding the decoded bytes gives; two copies of the header arrive joined by `, ` and fail that), and the WAV as the body. The WAV is 16-bit PCM: `RIFF`/`WAVE` whose RIFF size is the body's length less 8, at least 46 bytes, at most 1024 chunks, each padded to an even length and ending exactly at the end; one `fmt ` chunk (format 1, one or two channels, 8000 to 192000 Hz, 16 bits, block align of two bytes per channel, byte rate of rate times block align) before one `data` chunk that is not empty and holds whole frames. Other chunks are allowed and kept. See the recording cases in `wire-audio.test.ts`.
+- Invalid metadata, a mismatched item id or kind, and unsupported media types return `400`. Node uses `Content-Length` to delimit the request body.
+
+## Status codes
+
+| Code | When |
+| --- | --- |
+| `200` | any successful `GET`, or a `PUT` whose item, text and recording equal what is kept under its id |
+| `201` | a `PUT` that kept a new capture |
+| `400` | a request that breaks the shapes above |
+| `403` | identity |
+| `404` | no such route; no capture with that id; `…/audio` of a capture without a recording |
+| `409` | a `PUT` of an id already kept with any other field, text or recording, including losing a race for it |
+| `413` | a `Content-Length` above the limit for its kind |
+| `503` | no preparation slot or download capacity, a required state or storage operation failed, a digest or length differed, response preparation failed, or an unexpected error occurred before headers were sent |
+
+If the client ends an upload early, Node can answer directly with `HTTP/1.1 400 Bad Request`, `Connection: close` and no body. See the cut-short upload in `wire-audio.test.ts` and the busy and unavailable cases in `wire.test.ts`.
+
+## Response headers and bodies
+
+For HTTP/1.1 requests with default connection handling, the listener sends the following headers in order, followed by Node’s `Date` header.
+
+```
+cache-control: no-store
+content-length: <bytes>
+content-type: application/json | audio/wav
+x-content-type-options: nosniff
+```
+
+- A success (`200`, `201`) is followed by Node's `Connection: keep-alive` and `Keep-Alive: timeout=5`, and the connection serves the next request.
+- When the worker refuses a request, it sends `connection: close` first, writes `{}` and closes the connection. Node’s own HTTP errors, including an early end of the body (`400`), a request timeout (`408`) and oversized headers (`431`), have no body.
+- The legacy list returns only `audio`, `createdAt`, `id`, `source`, `text`, in that order. Text is always the original.
+- Detail adds `transcript` when present, then `title`. A transcript never replaces the original.
+- Previews use the same five fields with shortened text, followed by `title` and `truncated`. The text comes from the note or, when absent, the transcript. It holds up to 280 UTF-16 code units cut at a grapheme boundary. The title falls back to the first line or a label until a generated title is available.
+
+See the exact responses in `wire-fixtures.ts` and the keep-alive test in `wire.test.ts`.
+
+## Limits
+
+| What | Limit | Over it |
+| --- | --- | --- |
+| a text capture's JSON body | Node’s `buffer.constants.MAX_STRING_LENGTH` in bytes, subject to available memory | `413` for a larger declared length |
+| a recording's body | 256 MiB (268435456 bytes) | `413` |
+| a recording's metadata | 32 KiB (32768 bytes) decoded | `400` |
+| request headers | 64 KiB | Node's `431` |
+| one request | 10 minutes | Node's `408` |
+| concurrent preparations | one upload, one preview list, one audio read and two slots shared by history and detail | `503` |
+| `GET /v1/recent` and `GET /v1/previews` | 100 items | the oldest are left out |
+
+Preparation slots are released before sending. WAV and encoded history or detail downloads over 256 KiB also reserve their full length until transfer and cleanup finish. Defaults allow six such downloads and 512 MiB combined. Exceeding either returns 503. History and detail over 2 MiB need temporary disk space for the entire response. Each GET has a ten-minute lifetime by default. Responses close after 30 seconds without draining. A failure after headers closes the connection.
+
+See [Configuration](README.md#configuration) for the settings. `wire.test.ts` covers large text and simultaneous requests. `wire-audio.test.ts` checks an oversized recording. `wire-large.test.ts` checks the exact 256 MiB recording limit and both sides of the metadata boundary. `downloads.test.ts`, `stalled-reader.test.ts` and `stream-response.test.ts` cover download limits and cleanup.
+
+## How captures are kept
+
+- **The index** is in iii's state worker, in a private namespace the worker claims with `state::claim-namespace` (`functions_prefix: "capture"`, `scopes: ["capture.items"]`) and reaches through `capture::state::get`, `capture::state::list` and `capture::state::compare-and-set`. Each capture is one record under its id in the scope `capture.items`. The first compare-and-set uses `durable: true` without `expected`. Here is a short capture with automatic titles off.
+
+  ```json
+  {
+    "audio": "wav",
+    "createdAt": 1700000000000,
+    "id": "<id>",
+    "source": "mac",
+    "text": {
+      "bytes": 9,
+      "key": "captures/<sha256(id)>/text-<sha256(text)>",
+      "sha256": "<sha256(text)>"
+    },
+    "titleEnabledAtSave": false,
+    "version": 1,
+    "wav": {
+      "bytes": 1644,
+      "key": "captures/<sha256(id)>/wav-<sha256(wav)>",
+      "sha256": "<sha256(wav)>"
+    }
+  }
+  ```
+
+  `text` is `null` when the text is empty and `wav` is `null` for a text capture. Hashes are SHA-256 in lowercase hex, of the id's UTF-8, the text's UTF-8 and the WAV's bytes.
+
+- Older records can omit `titleEnabledAtSave`. Subsequent compare-and-set writes can add a sample, title, transcript and title retry or lease metadata. These fields do not change the original or affect retry equality. Derived objects use the same text key format with the hash of `<id>/sample`, `<id>/title` or `<id>/transcript` in place of the hash of the id.
+- **The contents** are objects in iii's storage worker, in the bucket `CAPTURE_BUCKET` names (`files` when unset), at the keys the record names: the text as `text/plain; charset=utf-8`, the WAV as `audio/wav`, with text encoded from the decoded JSON string and WAV bytes unchanged. The worker transfers them through addresses signed by `storage::presignUrl`. A read checks the length and SHA-256 against the record.
+- The worker writes the contents before creating the record. A writer that loses the race for an id tries to remove only its own objects the winner does not use.
+
+`layout.test.ts` builds this layout from the description above, reads it back through the listener (recent, audio, identical retries answer `200`, changed ones `409`), and checks the full records and objects for new short captures. `store.test.ts` covers the durable write and hash checks.
