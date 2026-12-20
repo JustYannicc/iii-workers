@@ -35,6 +35,7 @@ import type { AccountStatus, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid } from "./failures.ts";
 import { PENDING_SETTLES_AFTER_MS } from "./grant.ts";
+import { withNamedPlaceholder } from "./identity-repair.ts";
 import { markIfOrphaned } from "./keep-renewal.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import {
@@ -131,7 +132,8 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     return "unreachable";
   }
   yield* updateAccount(record, (current) => ({
-    ...Struct.omit(current, ["last_error"]),
+    // A placeholder identity still named as a link once started is named as the account now.
+    ...Struct.omit(withNamedPlaceholder(current), ["last_error"]),
     checked_at: at,
   }));
   return "connected";

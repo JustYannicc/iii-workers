@@ -320,19 +320,27 @@ const askedName = (
       )
     : accountFor(suite, account);
 
-/** An account named for whom the key is; a key nobody can name keeps the service's own name. */
+/**
+ * An account named for whom the key is. A key nobody can name is named for what it connects: the
+ * suite when it turns on more than one of its services (never one member, such as a suite's
+ * geocoding service), else the service.
+ */
 const namedFor = (
   identity: { readonly id: string; readonly name: string },
   secret: string,
   service: Service,
+  turnsOn: number,
   others: readonly AccountRecord[]
-) =>
-  labelFrom(
-    identity.id === unnamedId(secret) || identity.id === secret
-      ? service.name
-      : identity.name,
-    others.map((record) => record.account)
+) => {
+  const taken = others.map((record) => record.account);
+  if (identity.id !== unnamedId(secret) && identity.id !== secret) {
+    return labelFrom(identity.name, taken);
+  }
+  return labelFrom(
+    turnsOn > 1 ? (service.suite?.name ?? service.name) : service.name,
+    taken
   );
+};
 
 /** The same rules as a sign-in: an account keeps its person, and a person has one account. */
 const refuseConflict = (
@@ -385,7 +393,13 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
   for (let attempt = 0; attempt < PLACE_ATTEMPTS; attempt += 1) {
     const current = yield* accountsOf(suite);
     const label = byIdentity
-      ? namedFor(trial.identity, secret, given, current)
+      ? namedFor(
+          trial.identity,
+          secret,
+          given,
+          Object.keys(onOf(trial)).length,
+          current
+        )
       : trial.account;
     yield* refuseConflict(
       personConflict(current, label, trial.identity.id, site),
