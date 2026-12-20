@@ -16,6 +16,7 @@ import {
 import type { IIIWorker } from "iii-effect";
 import { afterAll, test } from "vitest";
 import { listAccounts, register, signIn } from "web-sessions/contracts";
+import { signInResultsLayer } from "web-sessions/testing";
 
 // oxlint-disable-next-line import/no-relative-packages -- the kit's own functions, run here as on an engine
 import {
@@ -110,6 +111,7 @@ const signedInByPerson = async (submits: boolean, origin = site.origin) => {
                   browser.layer,
                   memorySessions(),
                   paceWith(0),
+                  signInResultsLayer,
                   kitSettings.of(kitDefaults),
                   // As shipped: Connect manages accounts.
                   Layer.succeed(Operator)({
