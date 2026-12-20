@@ -428,15 +428,32 @@ test("a name that is not a name never becomes part of the address", async () => 
   assert.deepEqual(sent, []);
 });
 
-test("the description is one connect takes: a self-registered sign-in that asks only to read", () => {
+test("PlanetScale declares dynamic registration, issuer discovery and six read scopes", () => {
   const decoded = Schema.decodeUnknownSync(Service)(planetscale.service);
   assert.equal(decoded.auth.type, "oauth2");
-  assert.ok(
-    decoded.auth.type === "oauth2" && decoded.auth.client.type === "dynamic"
-  );
-  const scopes = decoded.auth.type === "oauth2" ? decoded.auth.scopes : [];
-  assert.ok(
-    scopes.every((scope) => /(?:^|:)read_/u.test(scope)),
-    scopes.join(" ")
-  );
+  assert.equal(decoded.auth.client.type, "dynamic");
+  assert.equal(decoded.auth.issuer, "https://api.planetscale.com");
+  assert.equal(decoded.auth.authorization_endpoint, undefined);
+  assert.equal(decoded.auth.token_endpoint, undefined);
+  assert.deepEqual(decoded.auth.scopes, [
+    "read_user",
+    "read_organizations",
+    "read_organization",
+    "read_databases",
+    "organization:read_branches",
+    "organization:read_backups",
+  ]);
+});
+
+test("Connect accepts the optional app instructions with every requested scope", () => {
+  const service = Schema.decodeUnknownSync(Service)(planetscale.service);
+  withConnect(functions, { body: {}, status: 200 }, { service });
+  assert.equal(service.auth.type, "oauth2");
+  const app = service.connecting?.app_from;
+  assert.equal(app?.url, "https://planetscale.com/docs/api/reference/oauth");
+  assert.ok(app.how !== undefined);
+  assert.ok(app.how.includes("OAuth applications"));
+  for (const scope of service.auth.scopes) {
+    assert.ok(app.how.includes(scope), scope);
+  }
 });

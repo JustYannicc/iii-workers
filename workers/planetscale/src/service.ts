@@ -2,6 +2,16 @@
 // "Connect PlanetScale". The functions in this worker only ever name the service and an account.
 import { defineService } from "connect/service";
 
+// Connect requires all of these reads. Keep password management and branch writes optional.
+const scopes = [
+  "read_user",
+  "read_organizations",
+  "read_organization",
+  "read_databases",
+  "organization:read_branches",
+  "organization:read_backups",
+] as const;
+
 export const planetscale = defineService({
   api: {
     base_url: "https://api.planetscale.com",
@@ -10,31 +20,20 @@ export const planetscale = defineService({
     withhold: ["password", "plain_text", "connection_strings", "database_url"],
   },
   auth: {
-    // PlanetScale lets an app register itself (RFC 7591), so nobody has to create an OAuth app.
-    // A self-registered app is granted PlanetScale's own default set, which holds every read below
-    // and password management, but not writing or deleting branches. An app the operator gives
-    // connect (`connect::clients::set`) is used instead when there is one.
+    // Connect prefers a configured operator app. Otherwise it requests a public client.
     client: { type: "dynamic" },
     issuer: "https://api.planetscale.com",
     // Treated as replaced at every renewal, so a renewed refresh token is always kept. Access
     // tokens last 30 days, so this is about one write a month per account.
     rotating_refresh_tokens: true,
-    // Only reads, all inside the set a self-registered app is granted, so that signing in either
-    // way turns the service on. Adding one later means every connected account signs in again.
-    // What some functions need beyond these is not asked for, and those functions fail with
-    // PlanetScale's 403 on an account that lacks it: roles need a password scope (`manage_passwords`,
-    // which can also create and delete passwords, so it is not required for everything else),
-    // deploy requests `read_deploy_requests`, and the branch writes `organization:write_branches`
-    // and `organization:delete_branches`, which only an operator's app can grant.
-    scopes: [
-      "read_user",
-      "read_organizations",
-      "read_organization",
-      "read_databases",
-      "organization:read_branches",
-      "organization:read_backups",
-    ],
+    scopes,
     type: "oauth2",
+  },
+  connecting: {
+    app_from: {
+      how: `Optional. In organization Settings → OAuth applications, create an app. Use Connect's callback on the app's domain. Allow ${scopes.join(", ")}.`,
+      url: "https://planetscale.com/docs/api/reference/oauth",
+    },
   },
   id: "planetscale",
   identity: { id: "id", name: "email", path: "/v1/user" },
