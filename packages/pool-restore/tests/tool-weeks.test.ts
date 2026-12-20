@@ -116,14 +116,15 @@ test("unpublished weeks may be absent and every released report must match", () 
   }
 });
 
-test("the 181 days start at the next UTC Monday regardless of interval retention", () => {
+test("expiry changes the hold reason only after 181 days from the next UTC Monday", () => {
   const boundary = end + 181 * day;
   assert.deepEqual(check(weeks(later), boundary), {
     status: "hold",
     reasons: ["week_missing"],
   });
   assert.deepEqual(check(weeks(later), boundary + 1), {
-    status: "evidence_matches",
+    status: "hold",
+    reasons: ["expired_missing"],
   });
   assert.equal(
     check(weeks({ ...row, digest: "b".repeat(64) }, later), boundary + 1)
