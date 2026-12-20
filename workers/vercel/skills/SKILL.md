@@ -6,11 +6,9 @@ description: >-
 
 # vercel
 
-This worker turns Vercel's API into functions that only read. Each one acts as one Vercel access token that a person linked through `connect` by naming where it is kept in the secret store; the worker itself holds no token. A person can link several tokens and give each a name, such as `personal` and `work`. Every function takes that name as `account`, and uses the default account when it is left out.
+This worker only reads. It needs `connect` on the same engine and a Vercel account linked through **Connections** in iii's console. Connect adds the token to each request. Every function takes the account name as `account` and uses the default account when omitted.
 
-One token can reach several teams. Which team a question is about is the `team` argument of each call, by id (`team_…`) or slug, as `vercel::teams::list` gives them. Left out, Vercel uses the token's own scope: the team a team-scoped token was made for, or the default team of a full-account token (`defaultTeamId` from `vercel::user::get`).
-
-It needs `connect` running on the same engine and at least one linked Vercel token.
+One account can reach several teams. For projects, deployments and environment variables, pass `team` by id (`team_…`) or slug from `vercel::teams::list`. Without it, Vercel uses the token's team or, for a full-account token, the default team (`defaultTeamId` from `vercel::user::get`).
 
 ## When to Use
 
@@ -18,15 +16,16 @@ It needs `connect` running on the same engine and at least one linked Vercel tok
 - A deployment failed and the person wants to know why: `vercel::deployments::get` for its error, then `vercel::deployments::events` for the end of its build log.
 - A person asks which environment variables a project has, or in which environments one is set: `vercel::env::list`.
 - A person names a team you do not know: `vercel::teams::list`, then pass its slug or id as `team`.
-- A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can link a working token.
-- A function fails with `ServiceRefused` and HTTP 403 naming a scope: the project belongs to another team. Pass that team as `team`.
+- On `AccountNotFound`, check the requested `account` against `available`. Ask which account to use if unclear. If the intended account is missing, direct the person to **Connections** → **Vercel**.
+- On `SignInRequired`, direct the person to **Reconnect** on that account's row in **Connections**. Keep the requested account.
+- On `ServiceRefused`, use `status` and Connect's `reason`. Connect omits Vercel's message. A 403 alone tells you neither which team owns a resource nor whether the token expired. Check the intended team and the account's access.
 
 ## Boundaries
 
 - It never returns an environment variable's value, nor a project's deploy hook addresses. Nothing here can read them.
 - It does not deploy, redeploy, promote, roll back, cancel, or change projects, domains or variables.
 - It reads a finished build log. It does not follow a running build or read runtime (request) logs.
-- It cannot link a token. A person does that on the Accounts page in iii's console (`connect::accounts::link` answers that page alone). Never ask anyone to paste a token into a chat.
+- Only the person links a token. In **Connections**, they select **Vercel**, paste the token into the key field and press **Connect Vercel**. Keep tokens out of chat and commands.
 - Lists come in pages: pass `next_cursor` back as `cursor` until it is null.
 
 ## Functions
