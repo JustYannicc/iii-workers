@@ -60,6 +60,7 @@ Layers and tools beside iii's own workers.
 | [onepassword](workers/onepassword) | Keeps the values of iii's secrets worker as 1Password items, as its vault backend. |
 | [package-updates](workers/package-updates) | Explains pending registry and engine updates from a deployment's update report. |
 | [photos](workers/photos) | One photo library for every caller, whatever library is behind it. |
+| [provider-sherpa](workers/provider-sherpa) | Local text-to-speech on sherpa-onnx (Supertonic, Piper, Kokoro, Kitten) behind the model router. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
 | [swiss-open-data](workers/swiss-open-data) | Switzerland's public data as functions, from open-data catalogues and public transport in real time to weather warnings, addresses, holidays and waste collection. |
