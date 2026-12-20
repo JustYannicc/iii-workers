@@ -1,5 +1,6 @@
 // reader::read: find or start the read for a link, wait as long as the caller allows, and answer
 // with the part of the text that was asked for, or with what the reader is doing.
+import { waitFor, working } from "container-job/jobs";
 import { Deferred, Duration, Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { withoutToolWords } from "media/warnings";
@@ -10,7 +11,6 @@ import { parseLink, readingId, route, subjectOf } from "./link.ts";
 import { slice } from "./reading.ts";
 import type { Kept } from "./reading.ts";
 import { Readings } from "./readings.ts";
-import type { Running } from "./readings.ts";
 import { onLogs } from "./redact.ts";
 import { readingSession } from "./session.ts";
 import { settings } from "./settings.ts";
@@ -69,24 +69,6 @@ const done = (
   return { ...answer, redirect_chain: reading.redirects };
 };
 
-const working = (running: Running, link: string): Working => {
-  const { progress } = running;
-  return {
-    elapsed_seconds: Math.round((Date.now() - running.startedAt) / 100) / 10,
-    expected_seconds:
-      progress.expectedEnd === null
-        ? null
-        : Math.max(1, Math.round((progress.expectedEnd - Date.now()) / 1000)),
-    hint: "Still reading. Call reader::read again now with the same link: it waits for this same read and returns the text when it is there. Do not pass fresh.",
-    id: running.id,
-    kind: progress.kind,
-    link,
-    stage: progress.stage,
-    status: "working",
-    steps: [...progress.steps],
-  };
-};
-
 /** The fields of an answer that go on the invocation's wide event. */
 const summary = (answer: Done) => ({
   cached: answer.cached,
@@ -141,7 +123,7 @@ export const readLive = implement(read, (input) =>
         log.set({ reader: summary(answer) });
         return answer;
       }
-      ({ running: found, started } = yield* readings.start({
+      ({ job: found, started } = yield* readings.start({
         id,
         keep: (finished) =>
           keepHours(finished.reading.kind, current) > 0
@@ -163,7 +145,10 @@ export const readLive = implement(read, (input) =>
       });
       yield* readingSession.add(id, { reader: { calls: 1 } });
     }
-    const waited = yield* Deferred.await(running.result).pipe(
+    const waited = yield* waitFor(
+      running,
+      input.wait_seconds ?? current.waitSeconds
+    ).pipe(
       Effect.mapError(
         ({ message, reason, steps }) =>
           new ReadFailed({
@@ -184,13 +169,15 @@ export const readLive = implement(read, (input) =>
             },
           });
         })
-      ),
-      Effect.timeoutOption(
-        Duration.seconds(input.wait_seconds ?? current.waitSeconds)
       )
     );
     if (Option.isNone(waited)) {
-      const answer = working(running, input.link);
+      const answer: Working = {
+        ...working(running),
+        kind: running.progress.kind,
+        link: input.link,
+        hint: "Still reading. Call reader::read again now with the same link: it waits for this same read and returns the text when it is there. Do not pass fresh.",
+      };
       log.set({
         reader: {
           kind: answer.kind,

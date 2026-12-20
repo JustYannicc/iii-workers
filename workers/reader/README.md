@@ -241,6 +241,8 @@ pnpm --filter reader test
 
 ## Files
 
+Reads use the job registry from [container-job](https://github.com/JustYannicc/iii-workers/tree/main/packages/container-job). The reader keeps the reading session and calls `media::transcript` for video and audio. It starts no containers.
+
 | File | For |
 | --- | --- |
 | `src/contracts.ts` | The functions' contracts, which callers import |

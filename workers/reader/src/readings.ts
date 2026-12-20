@@ -2,23 +2,15 @@
 // a caller that stops waiting leaves it running, and the next call for the same link finds it.
 // Each read is one wide event of its own (`reader.read`), in the trace of the call that started
 // it, with every step it took; its session (`reading`, see session.ts) is closed with how it ended.
-//
-// This lives in the process's memory: a restart loses the reads under way, and the next call for
-// such a link starts over.
-import {
-  Context,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-} from "effect";
-import { set, withLogger } from "evlog/effect";
+import { makeJobs, newProgress } from "container-job/jobs";
+import type { Job as RecordOf } from "container-job/jobs";
+import { Context, Duration, Effect, Layer } from "effect";
+import type { Option } from "effect";
+import { set } from "evlog/effect";
 
 import type { Kind, Reason, Step } from "./contracts.ts";
-import { newProgress, Progress } from "./progress.ts";
-import type { ProgressState } from "./progress.ts";
+import { Progress } from "./progress.ts";
+import type { ReadingProgress } from "./progress.ts";
 import type { Kept, Reading } from "./reading.ts";
 import { onLogs } from "./redact.ts";
 import { readingSession } from "./session.ts";
@@ -31,15 +23,7 @@ export interface Failure {
   readonly steps: readonly Step[];
 }
 
-export interface Running {
-  readonly id: string;
-  readonly startedAt: number;
-  /** When it ended, in epoch milliseconds; null while it runs. */
-  endedAt: number | null;
-  failed: boolean;
-  readonly progress: ProgressState;
-  readonly result: Deferred.Deferred<Kept, Failure>;
-}
+export type Running = RecordOf<Kept, Failure, ReadingProgress>;
 
 export interface StartOptions<R> {
   readonly id: string;
@@ -66,7 +50,7 @@ const PASSING = new Set<Reason>(["timeout", "failed", "unavailable"]);
 
 /** A read, and whether this call is the one that started it. */
 export interface Started {
-  readonly running: Running;
+  readonly job: Running;
   readonly started: boolean;
 }
 
@@ -97,9 +81,8 @@ export class Readings extends Context.Service<
 export const readingsLive = Layer.effect(
   Readings,
   Effect.gen(function* makeReadings() {
-    const scope = yield* Effect.scope;
+    const registry = yield* makeJobs<Kept, Failure, ReadingProgress>();
     const sessions = yield* Effect.context<ReadingSessions>();
-    const known = new Map<string, Running>();
     /** End the read's session with how the read ended. */
     const closeSession = (
       id: string,
@@ -112,165 +95,94 @@ export const readingsLive = Layer.effect(
         .close(id, { reader: ended })
         .pipe(Effect.provide(sessions));
 
-    const run = <R>(options: StartOptions<R>, running: Running) => {
-      const { progress } = running;
-      const work = options.work.pipe(
-        Effect.timeoutOrElse({
-          duration: options.limit,
-          orElse: () =>
-            Effect.fail(
-              new Trouble({
-                message: `It was not read within ${Duration.format(options.limit)} (${progress.stage}).`,
-                reason: "timeout",
-              })
-            ),
-        }),
-        Effect.provideService(Progress, progress)
-      );
-      return Effect.gen(function* runRead() {
-        const exit = yield* Effect.exit(work);
-        running.endedAt = Date.now();
-        const fields = {
-          id: options.id,
-          kind: progress.kind,
-          link: onLogs(options.link),
-          seconds: (running.endedAt - running.startedAt) / 1000,
-          steps: progress.steps,
-          way: options.way,
-        };
-        if (Exit.isSuccess(exit)) {
-          const kept: Kept = {
-            link: options.link,
-            readAt: new Date().toISOString(),
-            reading: exit.value,
-            steps: [...progress.steps],
-          };
-          if (kept.reading.complete) {
-            yield* options.keep(kept);
-          }
-          const ended = {
-            chars: kept.reading.text.length,
-            complete: kept.reading.complete,
-            seconds: fields.seconds,
-          };
-          yield* set({
-            outcome: "success",
-            reader: {
-              ...fields,
+    const start = <R>(options: StartOptions<R>) => {
+      const progress: ReadingProgress = {
+        ...newProgress(),
+        kind: options.kind,
+      };
+      const fields = (seconds: number) => ({
+        id: options.id,
+        kind: progress.kind,
+        link: onLogs(options.link),
+        seconds,
+        steps: progress.steps,
+        way: options.way,
+      });
+      return registry.start<Reading, Trouble, R>({
+        event: "reader.read",
+        id: options.id,
+        limit: options.limit,
+        progress,
+        work: Effect.provideService(options.work, Progress, progress),
+        timeout: () =>
+          new Trouble({
+            message: `It was not read within ${Duration.format(options.limit)} (${progress.stage}).`,
+            reason: "timeout",
+          }),
+        complete: (reading, seconds) =>
+          Effect.gen(function* done() {
+            const kept: Kept = {
+              link: options.link,
+              readAt: new Date().toISOString(),
+              reading,
+              steps: [...progress.steps],
+            };
+            if (kept.reading.complete) {
+              yield* options.keep(kept);
+            }
+            const ended = {
+              chars: kept.reading.text.length,
+              complete: kept.reading.complete,
+              seconds,
+            };
+            yield* set({
+              outcome: "success",
+              reader: {
+                ...fields(seconds),
+                ...ended,
+                url: onLogs(kept.reading.url),
+                warnings: kept.reading.warnings.length,
+              },
+            });
+            yield* closeSession(options.id, {
               ...ended,
-              url: onLogs(kept.reading.url),
-              warnings: kept.reading.warnings.length,
-            },
-          });
-          yield* closeSession(options.id, {
-            ...ended,
-            kind: kept.reading.kind,
-            outcome: "success",
-          });
-          yield* Deferred.succeed(running.result, kept);
-          return LINGER;
-        }
-        const trouble = Option.getOrUndefined(Exit.findErrorOption(exit));
-        const failure: Failure = {
+              kind: kept.reading.kind,
+              outcome: "success",
+            });
+
+            return kept;
+          }),
+        failure: (trouble, stopped) => ({
           message:
             trouble?.message ??
-            (Exit.hasInterrupts(exit)
+            (stopped
               ? STOPPED
               : "The reader failed in a way it does not know."),
           reason: trouble?.reason ?? "failed",
           steps: [...progress.steps],
-        };
-        yield* set({
-          outcome: "failure",
-          reader: {
-            ...fields,
-            message: failure.message,
-            reason: failure.reason,
-          },
-        });
-        if (trouble === undefined && !Exit.hasInterrupts(exit)) {
-          yield* Effect.logError(exit.cause);
-        }
-        yield* closeSession(options.id, {
-          kind: progress.kind,
-          outcome: "failure",
-          reason: failure.reason,
-          seconds: fields.seconds,
-        });
-        running.failed = true;
-        yield* Deferred.fail(running.result, failure);
-        return PASSING.has(failure.reason) ? LINGER_PASSING : LINGER;
-      }).pipe(
-        // An event of its own: the caller's may be long sent by the time the read ends.
-        withLogger("reader.read"),
-        // The read did not get to say how it ended: the worker is stopping, or this code failed.
-        // Nobody waits forever, and the session is closed here: left open, the calls of a retry
-        // after the restart would be counted into it.
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit) || Deferred.isDoneUnsafe(running.result)
-            ? Effect.void
-            : closeSession(options.id, {
-                kind: progress.kind,
-                outcome: Exit.hasInterrupts(exit) ? "stopped" : "failure",
-                seconds: (Date.now() - running.startedAt) / 1000,
-              }).pipe(
-                Effect.andThen(
-                  Deferred.fail(running.result, {
-                    message: Exit.hasInterrupts(exit)
-                      ? STOPPED
-                      : "The reader failed in a way it does not know.",
-                    reason: "failed",
-                    steps: [...progress.steps],
-                  })
-                )
-              )
-        ),
-        Effect.flatMap(Effect.sleep),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (known.get(options.id) === running) {
-              known.delete(options.id);
-            }
-          })
-        )
-      );
-    };
-
-    return {
-      find: (id) => Effect.sync(() => Option.fromNullishOr(known.get(id))),
-      forget: (id, olderThan, failedOlderThan) =>
-        Effect.sync(() => {
-          const running = known.get(id);
-          if (running === undefined || running.endedAt === null) {
-            return;
-          }
-          const age = Date.now() - running.endedAt;
-          const after = running.failed ? failedOlderThan : olderThan;
-          if (age >= Duration.toMillis(after)) {
-            known.delete(id);
-          }
         }),
-      // Nothing yields between looking the id up and taking it, so two callers cannot both start.
-      start: <R>(options: StartOptions<R>) =>
-        Effect.suspend((): Effect.Effect<Started, never, R> => {
-          const existing = known.get(options.id);
-          if (existing !== undefined) {
-            return Effect.succeed({ running: existing, started: false });
-          }
-          const running: Running = {
-            endedAt: null,
-            failed: false,
-            id: options.id,
-            progress: newProgress(options.kind),
-            result: Deferred.makeUnsafe<Kept, Failure>(),
-            startedAt: Date.now(),
-          };
-          known.set(options.id, running);
-          // The fork takes the caller's services with it, and nothing else of the caller's.
-          return Effect.forkIn(run(options, running), scope).pipe(
-            Effect.as({ running, started: true })
-          );
-        }),
+        failed: (failure, seconds, stopped) =>
+          Effect.gen(function* failed() {
+            yield* set({
+              outcome: "failure",
+              reader: {
+                ...fields(seconds),
+                message: failure.message,
+                reason: failure.reason,
+              },
+            });
+            const ended = { kind: progress.kind, seconds };
+            yield* closeSession(
+              options.id,
+              stopped
+                ? { ...ended, outcome: "stopped" }
+                : { ...ended, outcome: "failure", reason: failure.reason }
+            );
+          }),
+        retain: (failure) =>
+          failure && PASSING.has(failure.reason) ? LINGER_PASSING : LINGER,
+      });
     };
+    return { find: registry.find, forget: registry.forget, start };
   })
 );

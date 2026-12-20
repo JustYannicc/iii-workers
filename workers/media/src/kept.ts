@@ -8,13 +8,13 @@ import {
   readdir,
   readFile,
   rename,
-  rm,
   stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
 
+import { clearScratch } from "container-job/podman";
 import {
   Context,
   Duration,
@@ -105,14 +105,7 @@ export const storeLive = Layer.effect(
     const fileOf = (shelf: Shelf, id: string) =>
       path.join(folderOf(shelf), `${id}.json`);
 
-    // Files on their way into or out of a container belong to a job; a job that a crash or a
-    // kill ended left its folder behind, and no job runs yet.
-    yield* Effect.promise(async () => {
-      await rm(path.resolve(host.dataDir, "passing"), {
-        force: true,
-        recursive: true,
-      });
-    });
+    yield* clearScratch(host.dataDir);
 
     // A file's age is read from the disk, so the sweep opens no file. A failure is said once
     // when it starts or changes and once when it is over (sayOnChange).

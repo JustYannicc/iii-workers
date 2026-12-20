@@ -237,6 +237,8 @@ pnpm --filter media test
 
 ## Source
 
+Job tracking and Podman sessions use [container-job](https://github.com/JustYannicc/iii-workers/tree/main/packages/container-job). The worker supplies the media commands, chooses what to keep and raises `media::on-job`.
+
 | File | For |
 | --- | --- |
 | `src/contracts.ts` | The functions' contracts, which callers import |
