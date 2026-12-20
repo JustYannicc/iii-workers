@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, serve, testLayer } from "iii-effect";
+import { CallFailed, call, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { read } from "../src/contracts.ts";
@@ -55,6 +55,7 @@ interface Scenario {
   readonly config?: typeof settings.schema.Type | "loading";
   readonly name?: string;
   readonly reply?: unknown;
+  readonly fail?: string;
 }
 
 const run = async (scenario: Scenario) => {
@@ -79,6 +80,18 @@ const run = async (scenario: Scenario) => {
             return proceed;
           }
           calls.push(functionId);
+          if (functionId === scenario.fail) {
+            if (functionId === invokeId) {
+              invocations.push(payload);
+            }
+            return Effect.fail(
+              new CallFailed({
+                code: "TIMEOUT",
+                functionId,
+                message: "no answer",
+              })
+            );
+          }
           switch (functionId) {
             case listId: {
               assert.deepEqual(payload, {});
@@ -181,14 +194,6 @@ for (const [why, current] of Object.entries({
 })) {
   test(why, refuse({ current }, "NotSignedIn", throughBinding));
 }
-test(
-  "binding error",
-  refuse(
-    { current: { error: { code: "NOT_OWNER" } } },
-    "Unavailable",
-    throughBinding
-  )
-);
 for (const [why, current] of Object.entries({
   "wrong binding server": { ...live, server: "other" },
   "changed fingerprint": { ...live, fingerprint: "new" },
@@ -212,15 +217,50 @@ test(
   )
 );
 for (const [why, current] of Object.entries({
-  "malformed generation": { ...live, generation: "original" },
+  "another generation format": { ...live, generation: "next" },
   "uppercase generation": { ...live, generation: original.toUpperCase() },
-  "an identity the client does not report": { ...live, identity },
 })) {
   test(
     `client reports ${why}`,
-    refuse({ current }, "Unavailable", throughBinding)
+    refuse({ current }, "AccountChanged", throughBinding)
   );
 }
+test(
+  "client reports an identity it does not support",
+  refuse({ current: { ...live, identity } }, "Unavailable", throughBinding)
+);
+for (const [code, failure] of Object.entries({
+  NOT_OWNER: "NotOwner",
+  UNAVAILABLE: "Unavailable",
+  INVALID_ENTRY: "InvalidEntry",
+  BINDING_MISMATCH: "AccountChanged",
+  TOOL_REFUSED: "ToolRefused",
+  MANUAL_CONFLICT: "Unavailable",
+  FINGERPRINT_MISMATCH: "AccountChanged",
+})) {
+  test(
+    `binding refuses ${code}`,
+    refuse({ current: { error: { code } } }, failure, throughBinding)
+  );
+}
+for (const [fail, expected] of [
+  [listId, throughGrant],
+  [bindingId, throughBinding],
+  [infoId, throughInfo],
+  [invokeId, throughInvoke],
+] as const) {
+  test(`${fail} not answering`, refuse({ fail }, "Unavailable", expected));
+}
+test(
+  "unreadable tool metadata",
+  refuse({ registered: { function_id: "x" } }, "Unavailable", throughInfo)
+);
+test("reads whoami by default", async () => {
+  const { calls, result } = await run({ name: "whoami" });
+  assert.deepEqual(calls, throughInvoke);
+  assert.ok(result._tag === "Success");
+});
+
 test(
   "grant with a malformed generation",
   refuse(

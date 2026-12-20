@@ -19,6 +19,16 @@ import { allowedTool, settings } from "./settings.ts";
 
 const unavailable = () => new Unavailable();
 
+const refusals = {
+  NOT_OWNER: NotOwner,
+  INVALID_ENTRY: InvalidEntry,
+  TOOL_REFUSED: ToolRefused,
+  BINDING_MISMATCH: AccountChanged,
+  FINGERPRINT_MISMATCH: AccountChanged,
+  MANUAL_CONFLICT: Unavailable,
+  UNAVAILABLE: Unavailable,
+};
+
 const authorize = (server: string, tool: string) =>
   Effect.gen(function* authorizeRead() {
     const { grants } = yield* call(listGrants, {}).pipe(
@@ -33,7 +43,8 @@ const authorize = (server: string, tool: string) =>
       Effect.mapError(unavailable)
     );
     if ("error" in live) {
-      return yield* new Unavailable();
+      const Refusal = refusals[live.error.code];
+      return yield* new Refusal();
     }
     if (
       !live.signed_in ||
@@ -73,16 +84,6 @@ const authorize = (server: string, tool: string) =>
       identity: null,
     };
   });
-
-const refusals = {
-  NOT_OWNER: NotOwner,
-  INVALID_ENTRY: InvalidEntry,
-  TOOL_REFUSED: ToolRefused,
-  BINDING_MISMATCH: AccountChanged,
-  FINGERPRINT_MISMATCH: AccountChanged,
-  MANUAL_CONFLICT: Unavailable,
-  UNAVAILABLE: Unavailable,
-};
 
 const dispatch = (input: typeof read.input.Type) =>
   Effect.gen(function* dispatchRead() {

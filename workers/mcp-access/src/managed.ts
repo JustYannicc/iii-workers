@@ -1,8 +1,7 @@
 import { Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 
-import { Generation } from "./connect-grants.ts";
-import { read } from "./contracts.ts";
+import { read, Unavailable } from "./contracts.ts";
 
 const Failure = Schema.Struct({
   error: Schema.Struct({
@@ -29,7 +28,7 @@ export const binding = defineFunction({
       fingerprint: Schema.String,
       signed_in: Schema.Boolean,
       // Absent or null while signed out.
-      generation: Schema.optionalKey(Schema.NullOr(Generation)),
+      generation: Schema.optionalKey(Schema.NullOr(Schema.String)),
       // mcp-client reports no account identity yet.
       identity: Schema.Null,
     }),
@@ -46,7 +45,7 @@ export const invoke = defineFunction({
     // mcp-client checks the sign-in by fingerprint and generation only.
     expect: Schema.Struct({
       fingerprint: Schema.String,
-      generation: Generation,
+      generation: Schema.String,
       identity: Schema.Null,
     }),
   }),
@@ -73,7 +72,10 @@ const functionInfo = defineFunction({
         server: Schema.String,
         tool: Schema.String,
         views: Schema.optionalKey(Schema.Boolean),
-        annotations: Schema.Struct({ readOnlyHint: Schema.Boolean }),
+        // A tool without the hint, or with anything but true, is no read.
+        annotations: Schema.optionalKey(
+          Schema.Struct({ readOnlyHint: Schema.optionalKey(Schema.Unknown) })
+        ),
       }),
     }),
   }),
@@ -90,12 +92,12 @@ export const markedRead = (server: string, tool: string) => {
         info.worker_name === "mcp-client" &&
         mcp.server === server &&
         mcp.tool === tool &&
-        mcp.annotations.readOnlyHint &&
+        mcp.annotations?.readOnlyHint === true &&
         mcp.views !== true &&
         internal !== true &&
         (ui?.visibility === undefined || ui.visibility.includes("model"))
       );
     }),
-    Effect.orElseSucceed(() => false)
+    Effect.mapError(() => new Unavailable())
   );
 };
