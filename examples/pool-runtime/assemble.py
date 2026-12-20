@@ -230,7 +230,7 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
 
 
 def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False,
-          ledger_zone=None, ledger_interval_days=None, onepassword_vault=None):
+          ledger_zone=None, ledger_interval_days=None, onepassword_vault=None, offline_stock=None):
     releases = json.loads((HERE.parents[1] / "scripts/iii-release.json").read_bytes())
     arch = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine(), platform.machine())
     system = platform.system().lower()
@@ -250,6 +250,10 @@ def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledg
         copy(HERE / "Base.Dockerfile", context / "Base.Dockerfile")
         home = pool / "home"
         home.mkdir()
+        if offline_stock is not None:
+            from offline_stock import seed
+
+            seed(home, pool / "project", offline_stock, system, arch)
         env = {"HOME": str(home), "PATH": os.defpath, "III_TELEMETRY_ENABLED": "false"}
         subprocess.run(
             [binary, "--no-update-check", "compose", "build", "--frozen"],
@@ -275,11 +279,14 @@ def main(argv=None):
                         help="Keep Ledger summaries and rates for 30 to 366 days. Omit for 181.")
     parser.add_argument("--onepassword-vault", metavar="LABEL",
                         help="Embed a public vault label and the fixed bootstrap file path for onepassword only.")
+    parser.add_argument("--offline-stock", nargs=2, type=Path, metavar=("ARCHIVES", "RECEIPTS"),
+                        help="Seed frozen Linux ARM64 packages from explicit archives and original receipts. "
+                             "Disable networking on the build host.")
     args = parser.parse_args(argv)
     assemble(args.workers, args.tailscale, args.iii, args.output.absolute(), args.tailscale_sha256, args.secrets_backend,
              ledger_catalog=args.ledger_catalog, watch_alias=args.watch_alias,
              ledger_zone=args.ledger_zone, ledger_interval_days=args.ledger_interval_days,
-             onepassword_vault=args.onepassword_vault)
+             onepassword_vault=args.onepassword_vault, offline_stock=args.offline_stock)
 
 
 if __name__ == "__main__":
