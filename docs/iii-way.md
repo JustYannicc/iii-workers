@@ -416,7 +416,7 @@ Their checks run only in their repository, so every rule stays in `pnpm check:wo
 | Manifest: no keys iii does not know | iii enforces it | sandbox-libkrun refuses an unknown key when a worker starts from a local path, not in CI |
 | `package.json` version is `MAJOR.MINOR.PATCH` | ours only | iii's CI fails a version lower than the base branch's |
 | Every function: a description and typed request and response schemas | iii enforces it | `collect_worker_interface.py --assert-typed-schemas` |
-| Every function id under `<worker>::`, kebab-case, outside a stock worker's namespace | ours only | iii's ids follow it mostly; nothing checks |
+| Every function id under `<worker>::`, kebab-case, outside a stock worker's namespace (a `provider-<id>` worker also serves `provider::<id>::` under llm-router's own names) | ours only | iii's ids follow it mostly; nothing checks |
 | `iii-permissions.yaml`: `version: 1`, rules naming only the worker's functions | iii's convention | not checked |
 | `iii-permissions.yaml` denies `on-config-change` and event functions | iii's convention | the configuration SOP; not checked |
 | `skills/SKILL.md`: front matter `name` and `description`, `# <worker>`, the sections in order, no JSON block, under 120 lines | iii's convention | `DOCUMENTATION_GUIDELINES.md`; warned by #2178 |

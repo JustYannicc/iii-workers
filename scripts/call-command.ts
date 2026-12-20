@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 
 import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
 import type { AnySpec } from "../packages/iii-effect/src/contract.ts";
+import { ownerOf } from "./stock-workers.ts";
 import { namedContracts } from "./worker-contracts.ts";
 
 export const SHOW_PAYLOAD_FLAG = "--show-payload";
@@ -54,9 +55,9 @@ export const nodePayloadFileSystem: PayloadFileSystem = {
 const contractFor = async (
   functionId: string
 ): Promise<AnySpec | undefined> => {
-  const [worker] = functionId.split("::");
-  const file = credentialContractFile(worker ?? "");
-  if (!/^[a-z0-9-]+$/u.test(worker ?? "") || !existsSync(file)) {
+  const worker = ownerOf(functionId);
+  const file = credentialContractFile(worker);
+  if (!/^[a-z0-9-]+$/u.test(worker) || !existsSync(file)) {
     return undefined;
   }
   try {
@@ -148,8 +149,7 @@ export const protectsResult = async (functionId: string): Promise<boolean> => {
   if (ENGINE_READS_SHOWN.has(functionId)) {
     return false;
   }
-  const [worker] = functionId.split("::");
-  if (hasSecretAnswersService(worker ?? "")) {
+  if (hasSecretAnswersService(ownerOf(functionId))) {
     return true;
   }
   const spec = await contractFor(functionId);

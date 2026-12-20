@@ -7,6 +7,7 @@
 // on-behalf-files.ts reads the files and git.
 import type { OnBehalf } from "../packages/iii-effect/src/contract.ts";
 import { SAYS_IT_ACTS } from "./on-behalf.ts";
+import { ownerOf } from "./stock-workers.ts";
 
 /**
  * The writes from before every write had to say whom it acts for, per worker: those that reach
@@ -35,8 +36,8 @@ export const sendsOrSpendsCount = (baseline: Baseline): number =>
 /** The folder of per-worker files: scripts/on-behalf/<worker>.json. */
 export const ON_BEHALF_DIR = "scripts/on-behalf";
 
-/** The worker a function id belongs to: what comes before its first `::`. */
-export const workerOf = (id: string): string => id.split("::")[0] ?? id;
+/** The worker a function id belongs to (`ownerOf` in stock-workers.ts). */
+export const workerOf = (id: string): string => ownerOf(id);
 
 /** The file that lists `id`'s worker's unmarked writes and exits. */
 export const fileOf = (id: string): string =>

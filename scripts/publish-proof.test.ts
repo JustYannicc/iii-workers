@@ -114,7 +114,7 @@ test("each missing or malformed field is named", () => {
 test("the call is one of the worker's own contracts", () => {
   assert.match(
     problemsOf({ ...proof, call: "connect::status" }).join("\n"),
-    /events:: function/u
+    /events's own functions/u
   );
   assert.match(
     problemsOf({ ...proof, call: "events::gone" }).join("\n"),

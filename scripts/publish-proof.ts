@@ -114,7 +114,7 @@ export const optOf = (
   }
   if (call === undefined || !isOwnId(worker, call)) {
     problems.push(
-      `"call" must be the id of the ${worker}:: function the proving call went through`
+      `"call" must be the id of one of ${worker}'s own functions the proving call went through`
     );
   } else if (!contractIds.includes(call)) {
     problems.push(

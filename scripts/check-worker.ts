@@ -92,7 +92,7 @@ import { secretAnswerProblems, secretDoorProblems } from "./secret-answers.ts";
 import pendingSettings from "./settings-pending.json" with { type: "json" };
 import { settingsProblems } from "./settings-problems.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
-import { isOwnId, ownPrefixes } from "./stock-workers.ts";
+import { isOwnId, ownerOf, ownPrefixes } from "./stock-workers.ts";
 import {
   goneUnits,
   packageProblems,
@@ -479,7 +479,7 @@ const workerSources = (dir: string) =>
 const functionNamed = async (
   id: string
 ): Promise<{ readonly fn: ActsFor; readonly source: string } | undefined> => {
-  const dir = path.join(root, "workers", id.split("::")[0] ?? "");
+  const dir = path.join(root, "workers", ownerOf(id));
   if (!existsSync(path.join(dir, "src/contracts.ts"))) {
     return undefined;
   }

@@ -120,6 +120,12 @@ export const ownPrefixes = (name: string): string[] => {
   return routed === undefined ? [name] : [name, routed];
 };
 
+/** The worker a function id belongs to: `provider::<id>::…` is `provider-<id>`'s, any other its first segment's. */
+export const ownerOf = (id: string): string => {
+  const [first = "", second = ""] = id.split("::");
+  return first === "provider" && second !== "" ? `provider-${second}` : first;
+};
+
 /** Whether `id` is under one of the worker's own prefixes. */
 export const isOwnId = (name: string, id: string): boolean =>
   ownPrefixes(name).some((prefix) => id.startsWith(`${prefix}::`));
