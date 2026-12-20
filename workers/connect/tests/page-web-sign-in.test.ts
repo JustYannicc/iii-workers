@@ -399,7 +399,7 @@ test("a route that is not up names the site and its exit node, and says the exit
       { route: "home", route_state: "down", why: "unknown_site" },
       "ASVZ"
     ),
-    "This site's worker is not running on this machine, so its sign-in is not set up here."
+    "Signing in to this site isn't set up on this machine yet."
   );
   // Without a state, the sentence for the code alone.
   assert.equal(
