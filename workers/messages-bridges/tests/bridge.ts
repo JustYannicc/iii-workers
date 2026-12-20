@@ -265,6 +265,40 @@ export const bridge = (secret: string) => {
     ],
   });
 
+  /**
+   * The provisioning API's whoami as bridgev2 answers it (mautrix-go v0.33.0
+   * bridgev2/matrix/provisioning.go L314-375, its `network` bridgev2/networkinterface.go L188-201): every login of the asking user, `user.logins`
+   * (bridgev2/user.go L173-177), which is the same set a room with no receiver sends from
+   * (bridgev2/portal.go L695-702). Each login carries its state twice, the deprecated top-level
+   * `state_event` beside the whole `state` (status/bridgestate.go L118-138, its remote fields
+   * cleared), its `name` (the login's RemoteName) and `profile`.
+   */
+  const whoami = (): Json => ({
+    bridge_bot: "@whatsappbot:chats.example.org",
+    command_prefix: "!wa",
+    homeserver: "chats.example.org",
+    login_flows: [
+      { description: "Scan a QR code", id: "qr", name: "QR" },
+      { description: "Pair with a code", id: "phone", name: "Pairing code" },
+    ],
+    logins: logins.map((each) => ({
+      id: each.id,
+      name: each.name,
+      profile: { phone: each.name },
+      state: { ...each.state, timestamp: 1_765_000_000, ttl: 3600 },
+      state_event: each.state.state_event,
+      state_ts: 1_765_000_000,
+    })),
+    network: {
+      beeper_bridge_type: "whatsapp",
+      default_port: 29_318,
+      displayname: "WhatsApp",
+      network_icon: "mxc://maunium.net/NeXNQarUbrlYBiPCpprYsRqr",
+      network_id: "whatsapp",
+      network_url: "https://whatsapp.com",
+    },
+  });
+
   const routes: readonly (readonly [string, RegExp, Route])[] = [
     [
       "GET",
@@ -272,7 +306,7 @@ export const bridge = (secret: string) => {
       () =>
         whoamiFails.now
           ? { body: { errcode: "M_UNKNOWN", error: "not now" }, status: 503 }
-          : ok({ logins }),
+          : ok(whoami()),
     ],
     ["GET", /^\/login\/flows$/u, () => flows],
     [

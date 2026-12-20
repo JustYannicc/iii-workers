@@ -7,9 +7,12 @@
 // it. A sign-in that ends without done (refused by the bridge, a step connect cannot draw, a field
 // the network's module refuses) stops its login at the bridge first and is forgotten: a later step
 // of it answers that it ended, and reaches the bridge no more. A network keeps as many accounts as
-// connect names, each its own login. A live login is never replaced: a name whose login is live is
-// refused before any login starts, and a login another name already keeps is refused at done and
-// left as it is, never logged out, since it is the same login.
+// connect names, each its own login, except while some of its chats name no account: a second login
+// is then refused, at the first step and again at done (receivers.ts). A live login is never
+// replaced: a name whose login is live is refused before any login starts, and a login another
+// name already keeps is refused at done and left as it is, never logged out, since it is the same
+// login (whose session the bridge has by then replaced with the new sign-in's, which the refusal
+// says).
 //
 // A network that signs in in a browser (X) has its cookies step handed over at web-sessions
 // (sign-in-browser.ts): connect's page opens the tab in iii's Browser panel and asks again until
@@ -52,6 +55,7 @@ import {
   remember,
   settleOwn,
   signInFor,
+  underLock,
 } from "./sign-in-registry.ts";
 import { answersFor, refused, shownFor } from "./sign-in-show.ts";
 import type { Answer, Failed, SignIn } from "./sign-in-show.ts";
@@ -59,6 +63,7 @@ import {
   forgetAccount,
   liveLoginOf,
   recordAtStart,
+  sharesRooms,
 } from "./sign-in-state.ts";
 import { ENDS } from "./sign-in-words.ts";
 
@@ -70,14 +75,24 @@ const ENDED = ENDS.ended();
 /** What the bridge answers a login that timed out or was stopped. */
 const GONE = 410;
 /** Why a sign-in does not start, or a finished one is not kept, in the network's name. */
-const NOT_KEPT: Record<"changed" | "live", (network: Network) => string> = {
+const NOT_KEPT: Record<
+  "changed" | "live" | "not_split",
+  (network: Network) => string
+> = {
   changed: ({ label }) => ENDS.changed(label),
   live: ({ label }) => ENDS.live(label),
+  // Some chats here name no account, which the network would send from whichever it finds first
+  // (receivers.ts): read by the person on connect's page, so no word of how it is built.
+  not_split: ({ label, loginNoun }) =>
+    `This server is not set up for a second ${label} ${loginNoun} yet.`,
 };
 
-/** A login another account keeps, refused at done: which account, by the name the person gave it. */
-const sameLogin = ({ label, loginNoun }: Network, holder: string) =>
-  `That ${label} ${loginNoun} is already connected here as ${holder}.`;
+/**
+ * A login another account keeps, refused at done: which account, by the name the person gave it,
+ * and what became of it, since the bridge already took the new sign-in in place of the old one.
+ */
+const sameLogin = ({ label, loginNoun, relinked }: Network, holder: string) =>
+  `That ${label} ${loginNoun} is already connected here as ${holder}. ${relinked}`;
 
 /**
  * Ends a sign-in without done: its login stops at the bridge first, then it is forgotten, so no
@@ -496,6 +511,15 @@ const started = (
       yield* note({ not_kept: "live" });
       return refused(NOT_KEPT.live(network));
     }
+    // A second login while some chats name none: the bridge could send from it into them.
+    const mine = Option.match(atStart, {
+      onNone: () => [],
+      onSome: (kept) => [kept.login],
+    });
+    if (yield* sharesRooms(bridge, mine)) {
+      yield* note({ not_kept: "not_split" });
+      return refused(NOT_KEPT.not_split(network));
+    }
     const sign: SignIn = {
       account: row.account,
       atStart,
@@ -573,7 +597,12 @@ export const forgetLive = implement(forget, (input) =>
     // Whatever the logout answers, what connect was told of the account starts afresh.
     const { bridges } = yield* Machine;
     const bridge = bridgeForRow(bridges, input.service);
-    const forgotten = yield* forgetAccount(input).pipe(
+    // Under the bridge's lock, as every keep: two names forgotten at once each see the other's
+    // record go, so the second to run ends a login the first left to it.
+    const dropping = forgetAccount(input);
+    const forgotten = yield* (
+      bridge === undefined ? dropping : underLock(bridge, dropping)
+    ).pipe(
       Effect.ensuring(
         bridge === undefined
           ? Effect.void

@@ -99,9 +99,10 @@ export const LookCode = Schema.Literals([
   "full",
   "cut_short",
   "accounts_unread",
+  "logins_unread",
 ]).annotate({
   description:
-    "state_unavailable: iii's state could not be read, so nothing was taken or raised; record_unreadable: the record is not one this worker wrote, so a new one starts from now and nothing that waited in it is raised; record_failed: a write of the record failed, so the look ended there and the next one carries on from the record as stored; record_conflict: another copy wrote the record first, so the look ended without raising more; homeserver_unavailable: the homeserver did not answer the sync, so nothing new was taken and what waited was raised; not_raised: the engine did not take an event, which stays waiting with its try given back; gave_up: events tried raiseAttempts times without the engine taking them are raised no more; full: mostWaiting events already wait, so the sync token stays where it is until there is room; cut_short: a room had more new messages than one sync answers (100), and the homeserver left the older ones out; accounts_unread: which accounts are kept here could not be read, so nothing new was taken and the sync token stays where it is (a found login's messages are never taken).",
+    "state_unavailable: iii's state could not be read, so nothing was taken or raised; record_unreadable: the record is not one this worker wrote, so a new one starts from now and nothing that waited in it is raised; record_failed: a write of the record failed, so the look ended there and the next one carries on from the record as stored; record_conflict: another copy wrote the record first, so the look ended without raising more; homeserver_unavailable: the homeserver did not answer the sync, so nothing new was taken and what waited was raised; not_raised: the engine did not take an event, which stays waiting with its try given back; gave_up: events tried raiseAttempts times without the engine taking them are raised no more; full: mostWaiting events already wait, so the sync token stays where it is until there is room; cut_short: a room had more new messages than one sync answers (100), and the homeserver left the older ones out; accounts_unread: which accounts are kept here could not be read, so nothing new was taken and the sync token stays where it is (a found login's messages are never taken); logins_unread: a room naming no receiver had new messages and its bridge did not say which logins it holds, so nothing new was taken and the sync token stays where it is.",
 });
 
 /** One look for new messages; the worker calls it itself, one after another. */
@@ -192,6 +193,29 @@ export const accountCheck = defineFunction({
     }).annotate({
       description:
         "Logins at the bridges that no account keeps and no sign-in in this worker's memory holds: found, never ended by this worker. Apart from ok, which says only whether the homeserver accepts the token.",
+    }),
+    shared_rooms: Schema.Struct({
+      networks: Schema.Array(
+        Schema.Struct({
+          logins: Schema.Int.annotate({
+            description: "How many logins the network's bridge lists.",
+          }),
+          network: Schema.String.annotate({
+            description: "The network whose bridge holds them.",
+          }),
+          rooms: Schema.Int.annotate({
+            description:
+              "How many of its portal rooms name no receiver (fi.mau.receiver in their m.bridge state).",
+          }),
+        })
+      ),
+      unchecked: Schema.Array(Schema.String).annotate({
+        description:
+          "Networks whose bridge, or the homeserver, did not answer, so they were not looked at.",
+      }),
+    }).annotate({
+      description:
+        "Networks whose bridge lists more than one login while some of their portal rooms name no receiver: the bridge sends into such a room from whichever of those logins it finds first, so none of them is any account's chat, and a further sign-in is refused, until the bridge splits portals per login. Apart from ok. Counts only.",
     }),
   }),
   readOnly: true,

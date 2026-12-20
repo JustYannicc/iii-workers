@@ -62,10 +62,11 @@ export const WriteFailure = Schema.Union([Failure, NeedsPersonApproval]);
 
 /**
  * Which of the person's accounts a write is sent from, as the approval names it: the account's own
- * number or handle as its backend gives it in messages::accounts::list, else the account's id.
+ * number or handle as its backend gives it in messages::accounts::list, with the account's id
+ * beside it, else the id alone. The id is what is checked; a name beside it must be the account's.
  */
 const From = said(
-  "Which of the person's accounts sends it, exactly as messages::chats::get gives it in shown.from: the account's own number or handle as messages::accounts::list names it, else the account's id. Checked before anything is sent."
+  "Which of the person's accounts sends it: in a chat exactly as messages::chats::get gives it in shown.from; as an account, that account's number or handle from messages::accounts::list (self) with its id in brackets, `+15550199 (beeper:acc)`, or the id alone. The id must be the sending account's, and a name beside it that account's own; checked before anything is sent. Not who sent a message: search's from filters by that, and forward's from_chat is the chat the message is in."
 );
 
 /**

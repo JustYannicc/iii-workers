@@ -67,7 +67,8 @@ interface Asked {
 
 /**
  * A portal's bridge info. With split portals, bridgev2 names the login holding the room in
- * `channel["fi.mau.receiver"]` (mautrix-go v0.31.0: event/state.go L253, bridgev2/portal.go L4442).
+ * `channel["fi.mau.receiver"]`, left out when the portal has none (mautrix-go v0.33.0: event/state.go L253,
+ * bridgev2/portal.go L4638-4650; v0.31.0: event/state.go L253, bridgev2/portal.go L4442).
  */
 const bridgeInfo = (
   room: string,
@@ -210,7 +211,12 @@ export const homeserver = (
   token: string,
   options: {
     /** How a held sync's timeout runs out. */
-    readonly timer?: Timer;
+    readonly timer?: Timer | undefined;
+    /**
+     * The login the stand-in's own rooms name as their receiver, as a bridge with split portals
+     * writes them; without it they name none.
+     */
+    readonly receiver?: string | undefined;
   } = {}
 ) => {
   const timer = options.timer ?? onTheClock;
@@ -241,7 +247,7 @@ export const homeserver = (
     return event;
   };
   for (const [room, direct, others, name] of PEOPLE) {
-    add(room, bridgeInfo(room, direct), state);
+    add(room, bridgeInfo(room, direct, options.receiver), state);
     for (const [who, shown] of [
       [USER, "iii"],
       [BOT, "WhatsApp bridge bot"],

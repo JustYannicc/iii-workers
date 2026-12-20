@@ -85,15 +85,14 @@ const bridge = async (first = passcode("Passcode")) => {
     ["/login/start/cookies", first],
     ["/login/cancel/attempt", {}],
     [`/login/step/attempt/${prefix}juicebox_pin/user_input`, complete],
-    [
-      "/whoami",
-      {
-        logins: [
-          { id: login, name: "example", state: { state_event: "CONNECTED" } },
-        ],
-      },
-    ],
   ]);
+  // The bridge lists the login once the sign-in completed it, and none before.
+  let completed = false;
+  const whoami = () => ({
+    logins: completed
+      ? [{ id: login, name: "example", state: { state_event: "CONNECTED" } }]
+      : [],
+  });
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const path = url.pathname.replace(/^\/_matrix\/provision\/v3/u, "");
@@ -112,7 +111,11 @@ const bridge = async (first = passcode("Passcode")) => {
       const allowed =
         request.headers.authorization === `Bearer ${secret}` &&
         url.searchParams.get("user_id") === user;
-      const reply = allowed ? routes.get(path) : undefined;
+      if (allowed && routes.get(path) === complete) {
+        completed = true;
+      }
+      const answer = path === "/whoami" ? whoami() : routes.get(path);
+      const reply = allowed ? answer : undefined;
       response.writeHead(reply === undefined ? 403 : 200, {
         "content-type": "application/json",
       });
@@ -208,9 +211,13 @@ test("after browser sign-in only the masked X Chat PIN goes to the pending login
   assert.ok("refused" in (await advance(answer)));
   assert.deepEqual(supplied, [true]);
   assert.deepEqual(paths, [
+    // Whether another login is at the bridge: none, so a second account's check goes no further.
+    "/whoami",
     "/login/flows",
     "/login/start/cookies",
     `/login/step/attempt/${prefix}juicebox_pin/user_input`,
+    // The same, asked again under the lock as the login is kept; then the login's name.
+    "/whoami",
     "/whoami",
   ]);
   const logged = eventText(events);
@@ -241,6 +248,7 @@ test("cancelling the PIN stops the sign-in and a stale answer cannot reopen it",
   });
   assert.ok("refused" in stale);
   assert.deepEqual(paths, [
+    "/whoami",
     "/login/flows",
     "/login/start/cookies",
     "/login/cancel/attempt",

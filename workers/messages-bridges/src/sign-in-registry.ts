@@ -1,8 +1,8 @@
 // A login a sign-in started and then abandoned (cancelled, a code asked for in place of the QR,
 // nobody finishing it in time, a keep that fails or is refused) is ended by its id in the same
 // flow that abandons it: the id the completed step or the background wait holds, in memory. A
-// sign-in stays in memory, as ending, until that flow has settled. Every such logout attempt and
-// every keep runs under its bridge's lock, and a logout goes ahead only while no other sign-in is
+// sign-in stays in memory, as ending, until that flow has settled. Every such logout attempt,
+// every keep and every forget runs under its bridge's lock, and a logout goes ahead only while no other sign-in is
 // at that bridge at all and no name keeps the login, read again at that moment. A logout the
 // bridge does not answer is tried again a few times; a login not logged out is left and found
 // (sweep.ts), never silently gone.
@@ -63,9 +63,9 @@ export const signInsHeld = (): readonly SignIn[] => inMemory();
 const atBridge = (bridge: Bridge | undefined, other: Bridge) =>
   bridge?.network === other.network && bridge.url === other.url;
 
-/** One lock per bridge: every in-flow logout attempt and every keep there runs under it. */
+/** One lock per bridge: logout, keep and forget there runs under it. */
 const locks = new Map<string, Semaphore.Semaphore>();
-const underLock = <A, E, R>(bridge: Bridge, effect: Effect.Effect<A, E, R>) =>
+export const underLock = <A, E, R>(bridge: Bridge, effect: Effect.Effect<A, E, R>) =>
   Effect.suspend(() => {
     const key = `${bridge.network} ${bridge.url}`;
     const lock = locks.get(key) ?? Semaphore.makeUnsafe(1);

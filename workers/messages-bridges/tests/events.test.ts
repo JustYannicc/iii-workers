@@ -283,8 +283,8 @@ test("the stand-in homeserver holds a sync since a token until something arrives
   assert.equal(w.hs.held(), 0);
 });
 
-test("a kept login's new message is raised while its bridge's provisioning API is down: the look asks no bridge", async () => {
-  const w = await signedIn();
+test("a kept login's new message in a room naming it as receiver is raised while its bridge's provisioning API is down: the look asks no bridge", async () => {
+  const w = await signedIn({ receiver: LOGIN });
   const first = await look(w);
   assert.equal(first.first, true);
   w.wa.whoamiFails.now = true;
@@ -300,4 +300,27 @@ test("a kept login's new message is raised while its bridge's provisioning API i
     [hello.event_id]
   );
   assert.deepEqual(w.wa.recorded.slice(asked), []);
+});
+
+test("a room naming no receiver while its bridge does not answer: nothing is taken and the token stays, then it is raised once the bridge answers", async () => {
+  const w = await signedIn();
+  await look(w);
+  w.wa.whoamiFails.now = true;
+  const hello = w.hs.arrive(ROOM, ALICE, {
+    body: "a private hello",
+    msgtype: "m.text",
+  });
+  const held = await look(w);
+  assert.deepEqual(
+    [held.new, held.raised, held.codes],
+    [0, 0, ["logins_unread"]]
+  );
+  assert.equal(w.handed.length, 0);
+  w.wa.whoamiFails.now = false;
+  const looked = await look(w);
+  assert.deepEqual([looked.new, looked.raised, looked.codes], [1, 1, []]);
+  assert.deepEqual(
+    w.handed.map((each) => each.message_id),
+    [hello.event_id]
+  );
 });

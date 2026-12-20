@@ -14,7 +14,8 @@ import { Machine } from "./machine.ts";
 import type { Joined, RoomEvent } from "./matrix.ts";
 import { networkOf } from "./networks/index.ts";
 
-const BRIDGE_INFO = new Set(["m.bridge", "uk.half-shot.bridge"]);
+/** The state events a portal's bridge info comes in: bridgev2's, and older bridges'. */
+export const BRIDGE_INFO = new Set(["m.bridge", "uk.half-shot.bridge"]);
 /** How many participants a chat lists; participant_count says how many in all. */
 const MOST_LISTED = 10;
 
@@ -133,21 +134,27 @@ export type PortalInfo = NonNullable<ReturnType<typeof portalInfo>>;
 
 /**
  * The account holding a portal: its receiver (`fi.mau.receiver`, which every portal names when the
- * bridge splits portals per login), else the network's only kept login. A portal that names no
- * receiver while the network keeps several logins is no account's: it could be any of them, so it
- * is none rather than a guess, and is neither listed nor raised.
+ * bridge splits portals per login), else the one login the bridge itself lists for the network
+ * (`atBridge`, its `/whoami`), kept here or not. bridgev2 sends into a room with no receiver from
+ * the first logged-in login of the user in that room, picked from that same list (mautrix-go
+ * v0.33.0 bridgev2/portal.go L672-702, user.go L173-177; v0.31.0 portal.go L653-683): while the
+ * bridge lists more than one, or did not say, any of them could send, so the room is no account's
+ * rather than a guess, and is neither listed nor raised. What iii's state keeps is never counted:
+ * a login the bridge holds that no name keeps (a scan not yet done, a logout that failed) could be
+ * the one that sends.
  */
 export const accountOfPortal = (
   info: PortalInfo,
-  logins: ReadonlyMap<string, readonly BridgeLogin[]>
+  atBridge: ReadonlyMap<string, readonly BridgeLogin[]>
 ) => {
   if (info.receiver !== undefined) {
     return accountId(info.network, info.receiver);
   }
-  const [only, ...more] = logins.get(info.network) ?? [];
-  return only === undefined || more.length > 0
-    ? undefined
-    : accountId(info.network, only.id);
+  const listed = atBridge.get(info.network);
+  const [only] = listed ?? [];
+  return listed?.length === 1 && only !== undefined
+    ? accountId(info.network, only.id)
+    : undefined;
 };
 
 const Member = Schema.Struct({

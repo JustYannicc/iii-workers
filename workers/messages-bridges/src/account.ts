@@ -3,7 +3,9 @@
 // It answers the account the token belongs to and whether it is the one the environment names. A
 // failure names only its kind: never the token, a header, the address or the homeserver's words.
 // Apart from that, and never changing ok, it lists the logins found at the bridges that no account
-// keeps and no sign-in in this worker's memory holds (sweep.ts), with who each is; its wide event counts them.
+// keeps and no sign-in in this worker's memory holds (sweep.ts), with who each is, and counts the
+// rooms that name no receiver on a network whose bridge lists several logins (receivers.ts); its
+// wide event carries counts only.
 // Since those name people, only the command line may ask: the handler admits the caller the engine
 // names `iii-cli:call` (`iii call`, and `pnpm call`, which runs it) and refuses every other worker
 // before it reads anything.
@@ -14,6 +16,7 @@ import { BackendUnavailable, Refused } from "messages/backend";
 import { accountCheck } from "./contracts.ts";
 import { askJson, BACKEND } from "./http.ts";
 import { homeserver, Machine, notSetUp } from "./machine.ts";
+import { sharedRooms } from "./receivers.ts";
 import { note } from "./shared.ts";
 import { heldInMemory } from "./sign-in-registry.ts";
 import { foundLogins } from "./sweep.ts";
@@ -105,13 +108,18 @@ export const accountCheckLive = implement(accountCheck, () =>
     // Apart from whether the token is accepted: the logins found that no account keeps, each bridge
     // asked for at most foundSeconds, by count alone on the wide event, since each names a person.
     const found = yield* foundLogins(heldInMemory);
-    yield* note({ found: found.count });
+    // Rooms bridgev2 sends into from whichever login it finds, on a network with several: counts.
+    const shared = yield* sharedRooms;
+    yield* note({
+      found: found.count,
+      shared_rooms: shared.networks.reduce((sum, each) => sum + each.rooms, 0),
+    });
     if (said === undefined) {
       yield* note({ check: "token refused" });
-      return { found, ok: false, user_id: null };
+      return { found, ok: false, shared_rooms: shared, user_id: null };
     }
     const ok = said.value.user_id === user;
     yield* note({ check: ok ? "accepted" : "another account" });
-    return { found, ok, user_id: said.value.user_id };
+    return { found, ok, shared_rooms: shared, user_id: said.value.user_id };
   })
 );

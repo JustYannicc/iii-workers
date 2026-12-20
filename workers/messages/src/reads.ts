@@ -21,7 +21,7 @@ import { namedNow } from "./own-chat.ts";
 import { isOwn, OwnChats } from "./own.ts";
 import { recipientsOf } from "./recipients.ts";
 import { newestFirst, note, pageAcross, plan, via, viaChat } from "./route.ts";
-import { identityOf } from "./shown.ts";
+import { fromOf } from "./shown.ts";
 import { recordAccounts, recordChats } from "./store.ts";
 
 /**
@@ -152,12 +152,17 @@ export const searchLive = implement(c.search, (input) =>
 export const chatsGetLive = implement(c.chatsGet, (input) =>
   Effect.gen(function* reading() {
     const { answer, backend } = yield* viaChat(input, (b) => b.chat);
-    // Which of the person's accounts a write here is sent from, as its approval names it.
-    const { accounts } = yield* ask(backend, (b) => b.accounts, {});
+    // Which of the person's accounts a write here is sent from, as its approval names it: its
+    // number or handle beside the hub's id. The accounts list only adds the name, so when it does
+    // not answer the chat is still read, its account named by its id alone, which a write takes.
+    const accounts = yield* ask(backend, (b) => b.accounts, {}).pipe(
+      Effect.map((listed) => listed.accounts),
+      Effect.orElseSucceed(() => [])
+    );
     return {
       chat: tag(backend).chat(answer.chat),
       shown: {
-        from: identityOf(
+        from: fromOf(
           accounts.find((each) => each.id === answer.chat.account),
           tag(backend).id(answer.chat.account)
         ),

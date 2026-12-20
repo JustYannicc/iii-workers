@@ -282,7 +282,7 @@ test("a network that finishes on cookies alone gets its account without replayin
   await web.submit();
   const done = await advance({ ...row, sign_in_id: first.sign_in_id });
   assert.ok(connected());
-  assert.deepEqual(done, { done: { id: LOGIN, name: "example" } });
+  assert.deepEqual(done, { done: { id: LOGIN, name: "@example" } });
   const step = `/login/step/attempt/${PREFIX}enter_cookies/cookies`;
   assert.deepEqual(
     paths.filter((each) => each === step),

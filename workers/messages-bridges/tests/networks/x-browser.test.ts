@@ -44,7 +44,7 @@ test("X's cookies step opens X's own sign-in page in iii's browser, handing over
       },
     },
   ]);
-  assert.deepEqual(paths, ["/login/flows", "/login/start/cookies"]);
+  assert.deepEqual(paths, ["/whoami", "/login/flows", "/login/start/cookies"]);
 });
 
 test("while the person signs in on X, the step answers the same tab again", async () => {
@@ -75,11 +75,15 @@ test("once the cookies reached the bridge, X's PIN is asked, and the PIN finishe
   // The cookies went once; the step after them was read again by the cookies step's txn_id.
   assert.deepEqual(cookiesSent, [COOKIES]);
   assert.deepEqual(paths, [
+    // Whether another login is at the bridge: none, so a second account's check goes no further.
+    "/whoami",
     "/login/flows",
     "/login/start/cookies",
     STEP,
     STEP,
     `/login/step/attempt/${PREFIX}juicebox_pin/user_input`,
+    // The same, asked again under the lock as the login is kept; then the login's name.
+    "/whoami",
     "/whoami",
   ]);
   const logged = eventText(events);
@@ -133,6 +137,7 @@ test("cancelling a browser sign-in cancels its hand-over and stops the login at 
   assert.deepEqual(await stop(first.sign_in_id), { cancelled: true });
   assert.deepEqual(web.cancelled, ["hand-over-1"]);
   assert.deepEqual(paths, [
+    "/whoami",
     "/login/flows",
     "/login/start/cookies",
     "/login/cancel/attempt",
@@ -184,6 +189,7 @@ test("a cookies step needing a value from somewhere other than a cookie ends in 
   assert.doesNotMatch(ended.refused.why, /bridge|matrix|worker|web-sessions/iu);
   assert.deepEqual(web.started, []);
   assert.deepEqual(paths, [
+    "/whoami",
     "/login/flows",
     "/login/start/cookies",
     "/login/cancel/attempt",
@@ -249,7 +255,7 @@ for (const [name, marker] of [
     answers.push(await advance(sign));
     assert.ok(!holds(heldText(), marker));
     answers.push(await advance({ ...sign, input: { pin: PIN } }));
-    assert.deepEqual(answers.at(-1), { done: { id: LOGIN, name: "example" } });
+    assert.deepEqual(answers.at(-1), { done: { id: LOGIN, name: "@example" } });
     // It went where it belongs, and only there.
     assert.ok(holds(JSON.stringify([cookiesSent, pinsSent]), marker));
     // What the worker handed web-sessions names the cookies and the secret's reference alone.

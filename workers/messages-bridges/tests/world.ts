@@ -17,7 +17,7 @@ import {
   serve,
   testLayer,
 } from "iii-effect";
-import { stateGet, stateSet, stateSwap } from "iii-effect/state";
+import { stateGet, stateSet, stateSwap, stateTake } from "iii-effect/state";
 import { deliver, NotRaised } from "messages/backend";
 import type { BackendEvent } from "messages/backend";
 import { onTestFinished } from "vitest";
@@ -106,12 +106,14 @@ export const world = async (
     readonly unset?: string;
     /** The token the homeserver takes, when not the one iii's secrets hand the worker. */
     readonly accepts?: string;
+    /** The login the homeserver's own rooms name as their receiver: a bridge with split portals. */
+    readonly receiver?: string;
   } = {}
 ) => {
-  const hs = homeserver(
-    given.accepts ?? MATRIX_TOKEN,
-    given.timer === undefined ? {} : { timer: given.timer }
-  );
+  const hs = homeserver(given.accepts ?? MATRIX_TOKEN, {
+    receiver: given.receiver,
+    timer: given.timer,
+  });
   const wa = bridge(BRIDGE_SECRET);
   const whatsapp = {
     network: "whatsapp",
@@ -144,6 +146,8 @@ export const world = async (
   const stateDown = new Set<string>();
   /** While `on`, each compare-and-set waits until the test lets it go (`letSwapsGo`). */
   const holdSwaps = { on: false };
+  /** While `on`, each take (a name forgotten) waits the same way, among `heldSwaps`. */
+  const holdTakes = { on: false };
   const heldSwaps: (() => void)[] = [];
   const letSwapsGo = () => {
     for (const release of heldSwaps.splice(0)) {
@@ -233,7 +237,8 @@ export const world = async (
         testLayer({
           caller: { worker: caller },
           intercept: (sent, proceed) =>
-            holdSwaps.on && sent.functionId === stateSwap.id
+            (holdSwaps.on && sent.functionId === stateSwap.id) ||
+            (holdTakes.on && sent.functionId === stateTake.id)
               ? Effect.promise(async () => {
                   const { promise, resolve: release } =
                     Promise.withResolvers<undefined>();
@@ -296,6 +301,7 @@ export const world = async (
     machine,
     heldSwaps,
     holdSwaps,
+    holdTakes,
     letSwapsGo,
     run,
     state,

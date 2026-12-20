@@ -299,7 +299,9 @@ export const SearchInput = Schema.Struct({
   chat: optional(chat),
   cursor,
   from: optional(
-    said("me, others, or a person's id: only messages they sent.")
+    said(
+      "me, others, or a person's id: only messages they sent. Not the sending account a write names as from."
+    )
   ),
   limit: limit(100, 20),
   media: optional(

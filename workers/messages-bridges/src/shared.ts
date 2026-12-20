@@ -130,12 +130,26 @@ export const keptLoginsByNetwork = keptSince.pipe(
   })
 );
 
-/** What reads need of the bridges' logins: the kept logins of each network, by network. */
+/**
+ * What a portal is judged by: the kept logins of each network (`kept`), and every login each
+ * bridge itself lists (`atBridge`), which alone decides a room that names no receiver. A network
+ * whose bridge did not answer is in neither.
+ */
+export interface Logins {
+  readonly kept: ReadonlyMap<string, readonly BridgeLogin[]>;
+  readonly atBridge: ReadonlyMap<string, readonly BridgeLogin[]>;
+}
+
+/** What reads need of the bridges' logins: the kept ones and the bridges' own lists, by network. */
 export const loginsByNetwork = everyKeptLogin.pipe(
-  Effect.map(
-    ({ answered }) =>
-      new Map(answered.map(({ bridge, logins }) => [bridge.network, logins]))
-  )
+  Effect.map(({ all, answered }): Logins => ({
+    atBridge: new Map(
+      all.map(({ bridge, logins }) => [bridge.network, logins])
+    ),
+    kept: new Map(
+      answered.map(({ bridge, logins }) => [bridge.network, logins])
+    ),
+  }))
 );
 
 export interface Portal {
@@ -147,6 +161,21 @@ export interface Portal {
   readonly bot: (id: string) => boolean;
 }
 
+/**
+ * Whether an account id is a login an account here keeps: a portal of a found login is none of
+ * the hub's.
+ */
+export const isKept = (
+  kept: ReadonlyMap<string, readonly BridgeLogin[]>,
+  account: string
+) => {
+  const parts = accountParts(account);
+  return (
+    parts !== undefined &&
+    kept.get(parts.network)?.some((login) => login.id === parts.login) === true
+  );
+};
+
 /** The bridge bot of a network, which every portal of it holds. */
 export const botOf = (network: string) => (id: string) =>
   id.startsWith(`@${network}bot:`);
@@ -155,21 +184,15 @@ export const botOf = (network: string) => (id: string) =>
 export const portalOf = (
   id: string,
   joined: Joined,
-  logins: ReadonlyMap<string, readonly BridgeLogin[]>,
+  logins: Logins,
   user: string
 ): Portal | undefined => {
   const info = portalInfo(joined.state?.events ?? []);
   if (info === undefined) {
     return undefined;
   }
-  const account = accountOfPortal(info, logins);
-  // Only a portal of a login an account here keeps is the hub's: one of a found login is none.
-  const kept =
-    account !== undefined &&
-    logins
-      .get(info.network)
-      ?.some((login) => accountId(info.network, login.id) === account);
-  if (kept !== true || account === undefined) {
+  const account = accountOfPortal(info, logins.atBridge);
+  if (account === undefined || !isKept(logins.kept, account)) {
     return undefined;
   }
   return {
@@ -183,13 +206,10 @@ export const portalOf = (
 };
 
 /**
- * One room as a portal, judged against `logins` (the kept logins by network); a room the account
+ * One room as a portal, judged against `logins`; a room the account
  * is not in, no bridge's, or a portal of a login no account keeps, is `Refused`.
  */
-export const onePortalWith = (
-  id: string,
-  logins: ReadonlyMap<string, readonly BridgeLogin[]>
-) =>
+export const onePortalWith = (id: string, logins: Logins) =>
   Effect.gen(function* finding() {
     const { user } = yield* Machine;
     const rooms = yield* snapshot([id]);
@@ -217,12 +237,8 @@ export const onePortal = (id: string) =>
 export const keptAccount = (account: string) =>
   Effect.gen(function* keptOnly() {
     const parts = accountParts(account);
-    const logins = yield* loginsByNetwork;
-    if (
-      parts === undefined ||
-      logins.get(parts.network)?.some((login) => login.id === parts.login) !==
-        true
-    ) {
+    const { kept } = yield* loginsByNetwork;
+    if (parts === undefined || !isKept(kept, account)) {
       return yield* new Refused({
         backend: BACKEND,
         reason: "that is not an account this backend gave out",

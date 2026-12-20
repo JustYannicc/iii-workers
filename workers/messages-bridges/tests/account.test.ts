@@ -38,11 +38,16 @@ test("a token the homeserver takes for the configured account is ok", async () =
   assert.deepEqual(result._tag === "Success" && result.success, {
     found: { count: 0, logins: [], unchecked: [] },
     ok: true,
+    shared_rooms: { networks: [], unchecked: [] },
     user_id: USER,
   });
+  // whoami, then one sync of each room's bridge info for the rooms that name no receiver.
   assert.deepEqual(
     w.hs.recorded.map((each) => [each.method, each.path]),
-    [["GET", "/_matrix/client/v3/account/whoami"]]
+    [
+      ["GET", "/_matrix/client/v3/account/whoami"],
+      ["GET", "/_matrix/client/v3/sync"],
+    ]
   );
   tokenStaysIn(w, result);
 });
@@ -55,6 +60,7 @@ test("a token of another account is not ok, and names that account", async () =>
   assert.deepEqual(result._tag === "Success" && result.success, {
     found: { count: 0, logins: [], unchecked: [] },
     ok: false,
+    shared_rooms: { networks: [], unchecked: [] },
     user_id: other,
   });
   tokenStaysIn(w, result);
@@ -66,9 +72,42 @@ test("a token the homeserver refuses is null and not ok", async () => {
   assert.deepEqual(result._tag === "Success" && result.success, {
     found: { count: 0, logins: [], unchecked: [] },
     ok: false,
+    // The homeserver refuses the token, so which rooms name no receiver could not be read.
+    shared_rooms: { networks: [], unchecked: ["whatsapp"] },
     user_id: null,
   });
   tokenStaysIn(w, result);
+});
+
+test("rooms that name no receiver while a network's bridge lists several logins are counted, apart from ok, and never named", async () => {
+  const w = await world();
+  w.wa.logins.push(
+    { id: LOGIN, name: PHONE, state: { state_event: "CONNECTED" } },
+    {
+      id: "41790000077",
+      name: "+41 79 000 00 77",
+      state: { state_event: "CONNECTED" },
+    }
+  );
+  await w.keep("personal", LOGIN);
+  const result = await check(w);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  // The stand-in's two rooms (a direct chat and a group) name no receiver.
+  assert.deepEqual(result.success.shared_rooms, {
+    networks: [{ logins: 2, network: "whatsapp", rooms: 2 }],
+    unchecked: [],
+  });
+  assert.equal(result.success.ok, true);
+  // One login alone, or rooms that each name theirs: nothing to report.
+  const split = await world({ receiver: LOGIN });
+  split.wa.logins.push(...w.wa.logins);
+  const fine = await check(split);
+  assert.ok(fine._tag === "Success", JSON.stringify(fine));
+  assert.deepEqual(fine.success.shared_rooms, { networks: [], unchecked: [] });
+  const text = eventText(w.events);
+  for (const kept of [LOGIN, PHONE, "41790000077"]) {
+    assert.ok(!text.includes(kept), `${kept} reached a wide event`);
+  }
 });
 
 test("a homeserver that does not answer is BackendUnavailable, naming only that", async () => {

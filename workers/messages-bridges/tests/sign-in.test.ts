@@ -503,6 +503,14 @@ const signIn = async (
   });
 };
 
+/**
+ * What became of the account whose number was linked again: by done, the bridge has already put
+ * the new device's session in that login's place (bridgev2/userlogin.go L195-262, whatsapp
+ * login.go L406-424), and the device linked before stays in the phone's list.
+ */
+const RELINKED =
+  "It now runs on the device you just linked. In WhatsApp on your phone, open Linked devices and remove the older of the two entries for this server.";
+
 const ACCOUNTS = "messages-bridges-accounts";
 
 const Kept = Schema.Struct({ login: Schema.String, network: Schema.String });
@@ -526,7 +534,7 @@ const SECOND = { login: "41790000077", phone: "+41 79 000 00 77" };
 const THIRD = { login: "41790000088", phone: "+41 79 000 00 88" };
 
 test("a network keeps several accounts side by side, each its own login, named in done by its own number", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
   assert.deepEqual(await signIn(w, "work"), {
     done: { id: LOGIN, name: PHONE },
   });
@@ -549,7 +557,7 @@ test("a network keeps several accounts side by side, each its own login, named i
 });
 
 test("removing one of a network's accounts ends its login alone; the others stay kept and signed in", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
   await signIn(w, "work");
   await signIn(w, "home", SECOND.login, SECOND.phone);
   await signIn(w, "spare", THIRD.login, THIRD.phone);
@@ -572,12 +580,12 @@ test("removing one of a network's accounts ends its login alone; the others stay
 });
 
 test("a number another account already keeps, signed in under a second name, is refused naming that account, and never logged out", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
   await signIn(w, "work");
   const before = await keptAccounts(w);
   assert.deepEqual(await signIn(w, "home"), {
     refused: {
-      why: "That WhatsApp number is already connected here as work.",
+      why: `That WhatsApp number is already connected here as work. ${RELINKED}`,
     },
   });
   // The same login: it stays as it is, kept by its first name and signed in at the bridge.
@@ -883,7 +891,7 @@ const claimedBy = async (w: World, account: string) => {
 };
 
 test("two names finishing a sign-in of the same number at once: the first is kept, the second refused in plain words, and the login is not logged out", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
   const main = await waitingAtBridge(w, "main");
   w.wa.scan(main.process);
   const other = await waitingAtBridge(w, "other");
@@ -894,7 +902,7 @@ test("two names finishing a sign-in of the same number at once: the first is kep
   });
   assert.deepEqual(await stepOf(w, "other", other.id), {
     refused: {
-      why: "That WhatsApp number is already connected here as main.",
+      why: `That WhatsApp number is already connected here as main. ${RELINKED}`,
     },
   });
   assert.deepEqual(await keptAccounts(w), {
@@ -952,7 +960,7 @@ test("a scan with no step after it is ended by its id once the sign-in is past i
 });
 
 test("the same phone signing in again: a cancel while the second sign-in is held at its keep leaves the login alone, and the second keeps it", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
   const first = await waitingAtBridge(w, "main");
   w.wa.scan(first.process);
   const second = await waitingAtBridge(w, "main");
@@ -984,7 +992,7 @@ test("the same phone signing in again: a cancel while the second sign-in is held
 });
 
 test("a cancelled sign-in whose logout the bridge does not answer leaves the login to a second sign-in of the same phone before it tries again", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
   const first = await waitingAtBridge(w, "main");
   w.wa.scan(first.process);
   // The first sign-in's logout reaches the bridge and is held there, then answered 503.

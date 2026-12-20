@@ -15,7 +15,7 @@ This worker sits behind `messages`: it answers `messages::*` calls for the netwo
 
 ## Boundaries
 
-- Each account is signed in on connect's page by the person (a QR code or a pairing code; for X, X's own sign-in page in a tab of iii's Browser panel, then their X Chat PIN); an agent cannot sign one in or out. A network may have several accounts (two WhatsApp numbers), each its own `bridges:<network>:<login>` account of `messages::*`, named on connect's page by its number or handle.
+- Each account is signed in on connect's page by the person (a QR code or a pairing code; for X, X's own sign-in page in a tab of iii's Browser panel, then their X Chat PIN); an agent cannot sign one in or out. A network may have several accounts (two WhatsApp numbers), each its own `bridges:<network>:<login>` account of `messages::*`, named on connect's page by its number or handle. A second account is refused while some of the network's chats name no account, and such a chat is none of `messages::*`'s while the bridge holds more than one login.
 - A login one of this worker's sign-ins started and abandoned is ended by its id in that same flow, while no other sign-in is at that bridge; any other login at a bridge that no account keeps is reported (`found` on the account check), never ended. One messages-bridges runs per engine.
 - Only accounts signed in through connect are offered: a login at a bridge that no account keeps is no account of `messages::*`, and nothing of it can be read or sent through it.
 - A `BackendUnavailable` failure means a bridge or the server behind it is not answering on this machine; tell the person.

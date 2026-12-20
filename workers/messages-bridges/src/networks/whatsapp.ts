@@ -39,5 +39,10 @@ export const whatsapp: NetworkModule = {
   lasts: { code: 180, first: 60, next: 20 },
   // The bridge names a login by its number, `+<number>` (login.go L409).
   loginNoun: "number",
+  // The number is known only once the phone has linked the new device (login.go L406-424): the
+  // bridge then holds the new device's session for that login, and the device linked before stays
+  // in the phone's list, no longer used.
+  relinked:
+    "It now runs on the device you just linked. In WhatsApp on your phone, open Linked devices and remove the older of the two entries for this server.",
   network: "whatsapp",
 };
