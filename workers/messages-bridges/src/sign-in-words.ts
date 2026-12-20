@@ -3,6 +3,31 @@
 // Matrix), no worker's name, and no machine code (an HTTP status, an error code, a field's id),
 // which go on the wide event instead. Each takes the network's name as the person knows it.
 
+import type { Network } from "./networks/network.ts";
+
+export const DEFAULT_LOGIN = {
+  loginNoun: "account",
+  relinked:
+    "It goes on with the sign-in you just made, in place of the one before.",
+};
+
+export const WHATSAPP_LOGIN = {
+  loginNoun: "number",
+  relinked:
+    "It now runs on the device you just linked. In WhatsApp on your phone, open Linked devices and remove the older of the two entries for this server.",
+};
+
+/** Some chats do not identify which account sends into them. */
+export const secondAccount = ({ label, loginNoun }: Network) =>
+  `This server is not set up for a second ${label} ${loginNoun} yet.`;
+
+/** The bridge has already replaced the session of the account that keeps this login. */
+export const sameLogin = (
+  { label, loginNoun, relinked }: Network,
+  holder: string
+) =>
+  `That ${label} ${loginNoun} is already connected here as ${holder}. ${relinked}`;
+
 /** How a sign-in ends, by what happened. */
 export const ENDS = {
   // A row this worker cannot sign in, or a sign-in it no longer holds.
@@ -31,6 +56,9 @@ export const ENDS = {
   upgrade: () =>
     "X Chat sign-in needs an update on this machine. Ask whoever runs it to update it.",
   // The account itself (sign-in.ts).
+  history: (label: string) =>
+    `These ${label} chats belong to a different account. Sign in with the original account.`,
+  loginEnded: (label: string) => `The ${label} sign-in has ended. Start again.`,
   changed: (label: string) =>
     `this ${label} account was signed in another way while this sign-in went on; start again.`,
   live: (label: string) =>

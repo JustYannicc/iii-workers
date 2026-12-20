@@ -194,7 +194,9 @@ test("a room naming no receiver is no account's while the bridge holds a second 
   assert.equal(chat._tag, "Failure");
   const { chats } = await ok(w, call(c.chats, {}));
   assert.ok(!chats.some((each) => each.id === GROUP || each.id === ROOM));
-  const sent = await w.run(call(c.send, { chat: GROUP, text: "hi" }));
+  const sent = await w.run(
+    call(c.send, { account: `whatsapp:${LOGIN}`, chat: GROUP, text: "hi" })
+  );
   assert.equal(sent._tag, "Failure");
   assert.ok(!w.hs.recorded.some((each) => each.path.includes("/send/")));
   await ok(w, call(c.look, {}));

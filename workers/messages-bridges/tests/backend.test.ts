@@ -189,7 +189,12 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
   const first = w.hs.arrive(ROOM, ALICE, { body: "hello", msgtype: "m.text" });
   const sent = await ok(
     w,
-    call(c.send, { chat: ROOM, reply_to: first.event_id, text: "hi" })
+    call(c.send, {
+      account: `whatsapp:${LOGIN}`,
+      chat: ROOM,
+      reply_to: first.event_id,
+      text: "hi",
+    })
   );
   assert.equal(sent.chat, ROOM);
   assert.deepEqual(w.hs.find(sent.message)?.content, {
@@ -200,6 +205,7 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
   const file = await ok(
     w,
     call(c.send, {
+      account: `whatsapp:${LOGIN}`,
       attachment: {
         base64: Buffer.from("pdf!").toString("base64"),
         file_name: "plan.pdf",
@@ -217,7 +223,12 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
 
   await ok(
     w,
-    call(c.edit, { chat: ROOM, message: sent.message, text: "hi there" })
+    call(c.edit, {
+      account: `whatsapp:${LOGIN}`,
+      chat: ROOM,
+      message: sent.message,
+      text: "hi there",
+    })
   );
   const edit = w.hs.all().at(-1);
   assert.deepEqual(edit?.content["m.relates_to"], {
@@ -231,13 +242,19 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
 
   await ok(
     w,
-    call(c.react, { chat: ROOM, message: first.event_id, reaction: "❤️" })
+    call(c.react, {
+      account: `whatsapp:${LOGIN}`,
+      chat: ROOM,
+      message: first.event_id,
+      reaction: "❤️",
+    })
   );
   const reaction = w.hs.all().at(-1);
   assert.equal(reaction?.type, "m.reaction");
   await ok(
     w,
     call(c.react, {
+      account: `whatsapp:${LOGIN}`,
       chat: ROOM,
       message: first.event_id,
       reaction: "❤️",
@@ -246,17 +263,29 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
   );
   assert.ok(reaction?.unsigned?.redacted_because !== undefined);
 
-  await ok(w, call(c.remove, { chat: ROOM, message: sent.message }));
+  await ok(
+    w,
+    call(c.remove, {
+      account: `whatsapp:${LOGIN}`,
+      chat: ROOM,
+      message: sent.message,
+    })
+  );
   assert.ok(w.hs.find(sent.message)?.unsigned?.redacted_because !== undefined);
   const onlyMine = await w.run(
-    call(c.remove, { chat: ROOM, for_everyone: false, message: first.event_id })
+    call(c.remove, {
+      account: `whatsapp:${LOGIN}`,
+      chat: ROOM,
+      for_everyone: false,
+      message: first.event_id,
+    })
   );
   assert.ok(
     onlyMine._tag === "Failure" && onlyMine.failure._tag === "NotSupported"
   );
   assert.equal(onlyMine.failure.route, "another_route");
 
-  await ok(w, call(c.markRead, { chat: ROOM }));
+  await ok(w, call(c.markRead, { account: `whatsapp:${LOGIN}`, chat: ROOM }));
   const marked = w.hs.recorded.filter((each) =>
     each.path.endsWith("/read_markers")
   );
@@ -270,7 +299,9 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
 
 test("what this backend does not carry answers NotSupported for the chat's network", async () => {
   const w = await signedIn();
-  const typing = await w.run(call(c.typing, { chat: ROOM, typing: true }));
+  const typing = await w.run(
+    call(c.typing, { account: `whatsapp:${LOGIN}`, chat: ROOM, typing: true })
+  );
   assert.ok(
     typing._tag === "Failure" && typing.failure._tag === "NotSupported"
   );
@@ -321,10 +352,10 @@ test("every function refuses a caller that is not the hub, before reaching the h
     { readonly _tag: string },
     IIIWorker
   >[] = [
-    call(c.send, { chat: ROOM, text: "hi" }),
+    call(c.send, { account: `whatsapp:${LOGIN}`, chat: ROOM, text: "hi" }),
     call(c.list, { chat: ROOM }),
     call(c.accounts, {}),
-    call(c.typing, { chat: ROOM, typing: true }),
+    call(c.typing, { account: `whatsapp:${LOGIN}`, chat: ROOM, typing: true }),
   ];
   const results = await Promise.all(
     ["harness", "connect"].flatMap((caller) =>

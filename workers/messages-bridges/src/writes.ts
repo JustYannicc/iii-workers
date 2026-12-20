@@ -22,6 +22,7 @@ import {
 } from "./matrix.ts";
 import { note, onePortal, refuse } from "./shared.ts";
 import type { In } from "./shared.ts";
+import { writeAs } from "./write-account.ts";
 
 const DONE = { done: true as const };
 
@@ -54,37 +55,44 @@ const sendMessage = (input: In<typeof send>) =>
           reason: "a message needs text or a file",
         });
       }
-      return yield* sendEvent(input.chat, "m.room.message", {
-        body: input.text,
-        msgtype: "m.text",
-        ...reply,
-      });
+      return yield* writeAs(
+        input,
+        sendEvent(input.chat, "m.room.message", {
+          body: input.text,
+          msgtype: "m.text",
+          ...reply,
+        })
+      );
     }
     const data = Buffer.from(file.base64, "base64");
-    const url = yield* upload({
-      data,
-      name: file.file_name,
-      type: file.mime_type,
-    });
-    return yield* sendEvent(input.chat, "m.room.message", {
-      // A caption is the body beside the file's own name (Matrix 1.10).
-      body: input.text ?? file.file_name,
-      filename: file.file_name,
-      info: { mimetype: file.mime_type, size: data.byteLength },
-      msgtype: msgtypeOf(file.mime_type),
-      url,
-      ...reply,
-    });
+    const url = yield* writeAs(
+      input,
+      upload({
+        data,
+        name: file.file_name,
+        type: file.mime_type,
+      })
+    );
+    return yield* writeAs(
+      input,
+      sendEvent(input.chat, "m.room.message", {
+        // A caption is the body beside the file's own name (Matrix 1.10).
+        body: input.text ?? file.file_name,
+        filename: file.file_name,
+        info: { mimetype: file.mime_type, size: data.byteLength },
+        msgtype: msgtypeOf(file.mime_type),
+        url,
+        ...reply,
+      })
+    );
   });
 
 export const sendLive = implement(send, (input) =>
   Effect.gen(function* sendingFromHub() {
     yield* fromHub("bridges");
-    const portal = yield* onePortal(input.chat);
     const message = yield* sendMessage(input);
     yield* note({
       file: input.attachment !== undefined,
-      network: portal.info.network,
     });
     return { chat: input.chat, message };
   })
@@ -93,14 +101,15 @@ export const sendLive = implement(send, (input) =>
 export const editLive = implement(edit, (input) =>
   Effect.gen(function* editing() {
     yield* fromHub("bridges");
-    const portal = yield* onePortal(input.chat);
-    yield* sendEvent(input.chat, "m.room.message", {
-      body: `* ${input.text}`,
-      "m.new_content": { body: input.text, msgtype: "m.text" },
-      "m.relates_to": { event_id: input.message, rel_type: "m.replace" },
-      msgtype: "m.text",
-    });
-    yield* note({ network: portal.info.network });
+    yield* writeAs(
+      input,
+      sendEvent(input.chat, "m.room.message", {
+        body: `* ${input.text}`,
+        "m.new_content": { body: input.text, msgtype: "m.text" },
+        "m.relates_to": { event_id: input.message, rel_type: "m.replace" },
+        msgtype: "m.text",
+      })
+    );
     return DONE;
   })
 );
@@ -108,8 +117,8 @@ export const editLive = implement(edit, (input) =>
 export const deleteLive = implement(remove, (input) =>
   Effect.gen(function* deleting() {
     yield* fromHub("bridges");
-    const portal = yield* onePortal(input.chat);
     if (input.for_everyone === false) {
+      const portal = yield* onePortal(input.chat);
       return yield* refuse(
         "delete",
         "another_route",
@@ -117,8 +126,7 @@ export const deleteLive = implement(remove, (input) =>
         portal.info.network
       );
     }
-    yield* redact(input.chat, input.message);
-    yield* note({ network: portal.info.network });
+    yield* writeAs(input, redact(input.chat, input.message));
     return DONE;
   })
 );
@@ -126,28 +134,36 @@ export const deleteLive = implement(remove, (input) =>
 export const reactLive = implement(react, (input) =>
   Effect.gen(function* reacting() {
     yield* fromHub("bridges");
-    const portal = yield* onePortal(input.chat);
     if (input.remove === true) {
       // Taking a reaction away is redacting the account's own reaction event with that key.
       const { user } = yield* Machine;
-      const found = yield* reactionsTo(input.chat, input.message);
+      const found = yield* writeAs(
+        input,
+        reactionsTo(input.chat, input.message)
+      );
       const own = found.chunk.filter(
         (each) => each.sender === user && relation(each).key === input.reaction
       );
-      yield* Effect.forEach(own, (each) => redact(input.chat, each.event_id), {
-        discard: true,
-      });
-      yield* note({ network: portal.info.network, removed: own.length });
+      yield* Effect.forEach(
+        own,
+        (each) => writeAs(input, redact(input.chat, each.event_id)),
+        {
+          discard: true,
+        }
+      );
+      yield* note({ removed: own.length });
       return DONE;
     }
-    yield* sendEvent(input.chat, "m.reaction", {
-      "m.relates_to": {
-        event_id: input.message,
-        key: input.reaction,
-        rel_type: "m.annotation",
-      },
-    });
-    yield* note({ network: portal.info.network });
+    yield* writeAs(
+      input,
+      sendEvent(input.chat, "m.reaction", {
+        "m.relates_to": {
+          event_id: input.message,
+          key: input.reaction,
+          rel_type: "m.annotation",
+        },
+      })
+    );
     return DONE;
   })
 );
@@ -155,16 +171,16 @@ export const reactLive = implement(react, (input) =>
 export const markReadLive = implement(markRead, (input) =>
   Effect.gen(function* marking() {
     yield* fromHub("bridges");
-    const portal = yield* onePortal(input.chat);
     const upTo =
       input.message ??
-      (yield* messages(input.chat, { dir: "b", from: undefined, limit: 1 }))
-        .chunk[0]?.event_id;
+      (yield* writeAs(
+        input,
+        messages(input.chat, { dir: "b", from: undefined, limit: 1 })
+      )).chunk[0]?.event_id;
     if (upTo === undefined) {
       return DONE;
     }
-    yield* readUpTo(input.chat, upTo);
-    yield* note({ network: portal.info.network });
+    yield* writeAs(input, readUpTo(input.chat, upTo));
     return DONE;
   })
 );

@@ -1,13 +1,10 @@
 // What the worker keeps in iii's state to pass every new message on at least once, and how a look
 // changes it. Pure: events.ts syncs and raises, raising.ts writes.
 //
-// The homeserver's sync token says where the worker got to: everything before it has been taken.
-// A look takes what the sync since that token answers, as far as there is room among those
-// waiting; when it took everything, the token moves to the sync's next one, and otherwise stays, so
-// the next look reads the same again and takes the rest (what it already took is known by its
-// event_id, in `waiting` or `seen`). What was taken waits, with the number of raises that may have
-// landed, until the hub answers that the engine took it. Every write counts one more in `seq`, so
-// the record only grows: a copy that read it before another copy's write never matches it again.
+// The main token moves with a successful sync. Networks with a partial batch retain their
+// earlier tokens in held. A retry skips event ids already waiting or seen. Each attempt
+// that may have landed counts until the hub acknowledges the event. The increasing seq
+// prevents a stale look from replacing a newer record, even when its contents match.
 import { Schema } from "effect";
 
 /** How many given-up event ids the record keeps, newest last. */
@@ -37,6 +34,12 @@ const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 /** What the worker records, one key in its own state scope. */
 export const Followed = Schema.Struct({
   given_up: Schema.Array(Schema.String),
+  // Earlier sync positions for networks that could not take their whole batch.
+  held: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ network: Schema.String, since: Schema.String })
+    )
+  ),
   seen: Schema.Array(Schema.String),
   seq: Seq,
   since: Schema.String,
@@ -78,18 +81,16 @@ export const newsOf = (record: FollowedRecord, read: readonly Found[]) => {
   return [...news.values()];
 };
 
-/**
- * The record after a sync: `taken` waits; the token moves to `next` only when everything new was
- * taken, else it stays for the next look to read the same again.
- */
+/** Advance the main token and store the exceptions together with what was taken. */
 export const accept = (
   record: FollowedRecord,
   taken: readonly Found[],
-  next: string,
-  everything: boolean
+  since: string,
+  held: NonNullable<FollowedRecord["held"]>
 ): FollowedRecord => ({
   ...record,
-  since: everything ? next : record.since,
+  held,
+  since,
   waiting: [
     ...record.waiting,
     ...taken.map((each) => ({ ...each, attempts: 0 })),

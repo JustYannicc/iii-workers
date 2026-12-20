@@ -5,6 +5,7 @@
     "An operation the network cannot do still answers, with the NotSupported failure. A failure is returned as the error message, a JSON envelope: {\"iii-effect\": 1, \"origin\": \"<the function's id>\", \"failure\": <one of failure_format>}. Any other error message reaches the caller as a plain failure.",
     "New, edited and deleted messages are handed to the hub one at a time, in the order they happened, by calling messages::backends::deliver through the engine with {\"event\": {...}}: ids only, never the text, and an event_id made from the change alone (for a new message its chat and id, for an edit something that only grows, such as the edit's time). The hub takes the backend from the engine's name for the calling worker, messages-{backend}, and refuses any other caller.",
     "An answer means the engine took messages::on-message. A failure with landed \"no\" never reached anyone: hand it over again at the next look without counting the attempt. Any other failure may have landed: count it, and after a number of attempts the backend's README names, give the event up and report it as gave_up. Keep what was handed over, and each event's attempts, in iii's state, so a restart neither loses nor repeats it; events are delivered at least once, never exactly once.",
+    "Every chat write carries the native account id checked by the hub. Check the chat still belongs to that account at each write, including after a file upload. Refuse if it changed or cannot be confirmed.",
     "Other people's messages are private: a backend keeps message text and names out of its logs and traces.",
     "A backend answers only the messages hub: it refuses a call whose calling worker, as the engine names it, is not the hub, since every rule a write passes is the hub's.",
     "A write others see (every function that is not read_only, but chats::arrange and chats::mark-unread) is a send in the person's name, approved at its hub function, the same operation under messages::: the hub asks the person for exactly that call and spends the approval before it calls the backend, so the backend asks nobody again; approved_by names that hub function, and is null on every other function. The hub's messages::notes::send calls the backend's send too, without an approval, to the person's own chat, which the hub checks holds nobody but the account at that send. What keeps it safe is that nobody but the hub reaches it: it refuses every other caller before anything else, as above, and is not offered to agents."
@@ -433,10 +434,15 @@
           },
           "video": {
             "type": "boolean"
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -514,10 +520,15 @@
               "additionalProperties": true
             },
             "description": "Admins to make plain members again."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -563,10 +574,15 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -985,10 +1001,15 @@
           "chat": {
             "type": "string",
             "description": "The chat, as chats::list gave it."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -1386,10 +1407,15 @@
           "message": {
             "type": "string",
             "description": "Read up to this message; the newest unless given."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -1423,10 +1449,15 @@
           "chat": {
             "type": "string",
             "description": "The chat, as chats::list gave it."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -1502,10 +1533,15 @@
               ],
               "additionalProperties": true
             }
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -1633,10 +1669,15 @@
           "title": {
             "type": "string",
             "description": "A group's name."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -1678,11 +1719,16 @@
           "message": {
             "type": "string",
             "description": "The message, as messages::list gave it, within the chat."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
           "chat",
-          "message"
+          "message",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -1724,12 +1770,17 @@
           "text": {
             "type": "string",
             "description": "The new text; messages with attachments cannot be edited."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
           "chat",
           "message",
-          "text"
+          "text",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -1771,12 +1822,17 @@
           "message": {
             "type": "string",
             "description": "The message, within from_chat."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
           "chat",
           "from_chat",
-          "message"
+          "message",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -2289,12 +2345,17 @@
           "name": {
             "type": "string",
             "description": "The place's name, shown with it."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
           "chat",
           "latitude",
-          "longitude"
+          "longitude",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -2468,12 +2529,17 @@
           },
           "pinned": {
             "type": "boolean"
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
           "chat",
           "message",
-          "pinned"
+          "pinned",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -2517,12 +2583,17 @@
           },
           "question": {
             "type": "string"
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
           "chat",
           "choices",
-          "question"
+          "question",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -2630,12 +2701,17 @@
           "remove": {
             "type": "boolean",
             "description": "true takes the owner's reaction away."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
           "chat",
           "message",
-          "reaction"
+          "reaction",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -2673,10 +2749,15 @@
           "message": {
             "type": "string",
             "description": "The message to report, within the chat; without it the chat itself, which in a direct chat is the other person."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -3004,10 +3085,15 @@
           },
           "text": {
             "type": "string"
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
-          "chat"
+          "chat",
+          "account"
         ],
         "additionalProperties": true
       },
@@ -3110,11 +3196,16 @@
           "typing": {
             "type": "boolean",
             "description": "Whether the others see the owner typing."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, as accounts::list gave it."
           }
         },
         "required": [
           "chat",
-          "typing"
+          "typing",
+          "account"
         ],
         "additionalProperties": true
       },

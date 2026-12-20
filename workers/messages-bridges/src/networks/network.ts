@@ -4,6 +4,8 @@
 // lasts, what its own app does that this backend does not carry, and its ghosts' names. Everything
 // else (the sign-in steps, chats, messages, events) is bridgev2's and the same for every network.
 
+import { DEFAULT_LOGIN } from "../sign-in-words.ts";
+
 /** The operations a network's own app may do that this backend answers with NotSupported. */
 export const OPERATIONS = [
   "admins",
@@ -151,11 +153,9 @@ const refuseNone = (_field: AskedByBridge): string | undefined => undefined;
 
 /** How a network's module speaks of its logins to the person, or the defaults. */
 const wordsFor = (module: NetworkModule | undefined) => ({
-  loginNoun: module?.loginNoun ?? "account",
+  loginNoun: module?.loginNoun ?? DEFAULT_LOGIN.loginNoun,
   nameOf: module?.nameOf ?? ((bridgeName: string) => bridgeName),
-  relinked:
-    module?.relinked ??
-    "It goes on with the sign-in you just made, in place of the one before.",
+  relinked: module?.relinked ?? DEFAULT_LOGIN.relinked,
 });
 
 /**

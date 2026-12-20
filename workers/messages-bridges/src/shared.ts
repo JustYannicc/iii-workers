@@ -20,6 +20,7 @@ import {
 } from "./portals.ts";
 import type { PortalInfo } from "./portals.ts";
 import { keptLogins, keptSince } from "./sign-in-state.ts";
+import { matchesOwner } from "./unbound.ts";
 
 /** Counts, networks and flags only: message text, names and numbers never go on a wide event. */
 type Noted = Readonly<
@@ -95,6 +96,7 @@ export const everyKeptLogin = Effect.gen(function* keptOnly() {
     )
   );
   return {
+    kept,
     all: every.answered,
     answered: every.answered.map(({ bridge, logins }) => ({
       bridge,
@@ -126,13 +128,13 @@ export const keptLoginsByNetwork = keptSince.pipe(
       ]);
       since.set(accountId(network, login), at);
     }
-    return { byNetwork, since };
+    return { byNetwork, since, keys: new Set(kept.keys()) };
   })
 );
 
 /**
- * What a portal is judged by: the kept logins of each network (`kept`), and every login each
- * bridge itself lists (`atBridge`), which alone decides a room that names no receiver. A network
+ * What a portal is judged by: the kept logins listed at the bridge (`kept`) and the only
+ * login eligible for an unbound room, if any (`atBridge`). A network
  * whose bridge did not answer is in neither.
  */
 export interface Logins {
@@ -140,17 +142,59 @@ export interface Logins {
   readonly atBridge: ReadonlyMap<string, readonly BridgeLogin[]>;
 }
 
-/** What reads need of the bridges' logins: the kept ones and the bridges' own lists, by network. */
-export const loginsByNetwork = everyKeptLogin.pipe(
-  Effect.map(({ all, answered }): Logins => ({
-    atBridge: new Map(
-      all.map(({ bridge, logins }) => [bridge.network, logins])
-    ),
+/** Only the sole kept login may use an unbound room, even if the bridge stopped listing the others. */
+export const eligibleOwner = (
+  network: string,
+  login: string,
+  kept: ReadonlySet<string>
+) =>
+  Effect.gen(function* eligible() {
+    const wanted = `${network}/${login}`;
+    if (
+      !kept.has(wanted) ||
+      [...kept].some((key) => key.startsWith(`${network}/`) && key !== wanted)
+    ) {
+      return false;
+    }
+    return yield* matchesOwner(network, login);
+  });
+
+/** Reads and the look also require exactly one login at the bridge. */
+export const fallbackLogins = (
+  network: string,
+  logins: readonly BridgeLogin[],
+  kept: ReadonlySet<string>
+) =>
+  Effect.gen(function* eligible() {
+    const [only] = logins;
+    if (only === undefined || logins.length !== 1) {
+      return [];
+    }
+    return (yield* eligibleOwner(network, only.id, kept)) ? logins : [];
+  });
+
+export const loginsByNetwork = Effect.gen(function* reading() {
+  const { all, answered, kept } = yield* everyKeptLogin;
+  const atBridge = new Map<string, readonly BridgeLogin[]>();
+  for (const { bridge, logins } of all) {
+    const eligible = yield* fallbackLogins(bridge.network, logins, kept).pipe(
+      Effect.mapError(
+        () =>
+          new BackendUnavailable({
+            backend: BACKEND,
+            reason: "The account for these chats could not be checked.",
+          })
+      )
+    );
+    atBridge.set(bridge.network, eligible);
+  }
+  return {
+    atBridge,
     kept: new Map(
       answered.map(({ bridge, logins }) => [bridge.network, logins])
     ),
-  }))
-);
+  } satisfies Logins;
+});
 
 export interface Portal {
   readonly id: string;

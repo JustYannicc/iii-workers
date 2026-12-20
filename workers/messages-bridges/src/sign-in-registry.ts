@@ -49,10 +49,6 @@ const ending = new Map<string, SignIn>();
 /** Logins whose keep is in progress (`<network>/<login>`), with the sign-in keeping each. */
 const keeping = new Map<string, SignIn>();
 
-export const remember = (id: string, sign: SignIn) => {
-  signIns.set(id, sign);
-};
-
 export const signInFor = (id: string) => signIns.get(id);
 
 const inMemory = () => [...signIns.values(), ...ending.values()];
@@ -63,15 +59,25 @@ export const signInsHeld = (): readonly SignIn[] => inMemory();
 const atBridge = (bridge: Bridge | undefined, other: Bridge) =>
   bridge?.network === other.network && bridge.url === other.url;
 
-/** One lock per bridge: logout, keep and forget there runs under it. */
-const locks = new Map<string, Semaphore.Semaphore>();
-export const underLock = <A, E, R>(bridge: Bridge, effect: Effect.Effect<A, E, R>) =>
-  Effect.suspend(() => {
-    const key = `${bridge.network} ${bridge.url}`;
-    const lock = locks.get(key) ?? Semaphore.makeUnsafe(1);
-    locks.set(key, lock);
-    return lock.withPermits(1)(effect);
-  });
+const bridgeLock = () => {
+  const locks = new Map<string, Semaphore.Semaphore>();
+  return <A, E, R>(bridge: Bridge, effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const key = `${bridge.network} ${bridge.url}`;
+      const lock = locks.get(key) ?? Semaphore.makeUnsafe(1);
+      locks.set(key, lock);
+      return lock.withPermits(1)(effect);
+    });
+};
+
+/** Logout, keep, forget and dispatch exclude one another. A new scan can still
+ * register during a slow logout, so the next logout attempt sees it. */
+export const underLock = bridgeLock();
+const beforeScan = bridgeLock();
+export const dispatch = <A, E, R>(
+  bridge: Bridge,
+  write: Effect.Effect<A, E, R>
+) => underLock(bridge, beforeScan(bridge, write));
 
 /**
  * Whether any sign-in other than `sign` is at the bridge: running, ending, keeping, or with a
@@ -79,6 +85,18 @@ export const underLock = <A, E, R>(bridge: Bridge, effect: Effect.Effect<A, E, R
  */
 const othersAt = (sign: SignIn, bridge: Bridge) =>
   inMemory().some((other) => other !== sign && atBridge(other.bridge, bridge));
+
+/** A scan may change the login list before its keep reaches the lock. */
+export const signingIn = (bridge: Bridge) =>
+  inMemory().some((sign) => atBridge(sign.bridge, bridge));
+
+export const remember = (id: string, sign: SignIn, bridge: Bridge) =>
+  beforeScan(
+    bridge,
+    Effect.sync(() => {
+      signIns.set(id, sign);
+    })
+  );
 
 /** What the sign-ins in memory hold, for what the sweep lists as found. */
 export const heldInMemory: InMemory = {

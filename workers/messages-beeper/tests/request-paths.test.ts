@@ -105,28 +105,28 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   ],
   [
     "updating a chat",
-    call(c.update, { chat: CHAT, title: "Q3 plan/draft" }),
-    [`PATCH ${AT_CHAT}`],
+    call(c.update, { account: "whatsapp", chat: CHAT, title: "Q3 plan/draft" }),
+    [`GET ${AT_CHAT}?maxParticipantCount=1`, `PATCH ${AT_CHAT}`],
   ],
   [
     "arranging a chat",
-    call(c.arrange, { chat: CHAT, pinned: true }),
-    [`PATCH ${AT_CHAT}`],
+    call(c.arrange, { account: "whatsapp", chat: CHAT, pinned: true }),
+    [`GET ${AT_CHAT}?maxParticipantCount=1`, `PATCH ${AT_CHAT}`],
   ],
   [
     "marking a chat read",
-    call(c.markRead, { chat: CHAT }),
-    [`POST ${AT_CHAT}/read`],
+    call(c.markRead, { account: "whatsapp", chat: CHAT }),
+    [`GET ${AT_CHAT}?maxParticipantCount=1`, `POST ${AT_CHAT}/read`],
   ],
   [
     "marking a chat read up to a message",
-    call(c.markRead, { chat: CHAT, message: MESSAGE }),
-    [`POST ${AT_CHAT}/read`],
+    call(c.markRead, { account: "whatsapp", chat: CHAT, message: MESSAGE }),
+    [`GET ${AT_CHAT}?maxParticipantCount=1`, `POST ${AT_CHAT}/read`],
   ],
   [
     "marking a chat unread",
-    call(c.markUnread, { chat: CHAT }),
-    [`POST ${AT_CHAT}/unread`],
+    call(c.markUnread, { account: "whatsapp", chat: CHAT }),
+    [`GET ${AT_CHAT}?maxParticipantCount=1`, `POST ${AT_CHAT}/unread`],
   ],
   [
     "searching an account's people",
@@ -170,22 +170,32 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   ],
   [
     "sending a message",
-    call(c.send, { chat: CHAT, text: "Q3 plan/draft" }),
-    [`POST ${AT_CHAT}/messages`],
+    call(c.send, { account: "whatsapp", chat: CHAT, text: "Q3 plan/draft" }),
+    [`GET ${AT_CHAT}?maxParticipantCount=1`, `POST ${AT_CHAT}/messages`],
   ],
   [
     "sending a reply, after reading what the chat allows",
-    call(c.send, { chat: CHAT, reply_to: MESSAGE, text: "yes" }),
+    call(c.send, {
+      account: "whatsapp",
+      chat: CHAT,
+      reply_to: MESSAGE,
+      text: "yes",
+    }),
     [`GET ${AT_CHAT}?maxParticipantCount=1`, `POST ${AT_CHAT}/messages`],
   ],
   [
     "editing a message",
-    call(c.edit, { chat: CHAT, message: MESSAGE, text: "Q3 plan/draft" }),
+    call(c.edit, {
+      account: "whatsapp",
+      chat: CHAT,
+      message: MESSAGE,
+      text: "Q3 plan/draft",
+    }),
     [`GET ${AT_CHAT}?maxParticipantCount=1`, `PUT ${AT_MESSAGE}`],
   ],
   [
     "deleting a message",
-    call(c.remove, { chat: CHAT, message: MESSAGE }),
+    call(c.remove, { account: "whatsapp", chat: CHAT, message: MESSAGE }),
     [
       `GET ${AT_CHAT}?maxParticipantCount=1`,
       `DELETE ${AT_MESSAGE}?forEveryone=true`,
@@ -193,12 +203,18 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   ],
   [
     "reacting to a message",
-    call(c.react, { chat: CHAT, message: MESSAGE, reaction: "👍" }),
+    call(c.react, {
+      account: "whatsapp",
+      chat: CHAT,
+      message: MESSAGE,
+      reaction: "👍",
+    }),
     [`GET ${AT_CHAT}?maxParticipantCount=1`, `POST ${AT_MESSAGE}/reactions`],
   ],
   [
     "taking a reaction away",
     call(c.react, {
+      account: "whatsapp",
       chat: CHAT,
       message: MESSAGE,
       reaction: "👍",
@@ -219,17 +235,18 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   ],
   [
     "refusing admins for the chat's network",
-    call(c.admins, { chat: CHAT }),
+    call(c.admins, { account: "whatsapp", chat: CHAT }),
     [`GET ${AT_CHAT}?maxParticipantCount=1`],
   ],
   [
     "refusing a call for the chat's network",
-    call(c.call, { chat: CHAT }),
+    call(c.call, { account: "whatsapp", chat: CHAT }),
     [`GET ${AT_CHAT}?maxParticipantCount=1`],
   ],
   [
     "refusing a forward for the chat's network",
     call(c.forward, {
+      account: "whatsapp",
       chat: CHAT,
       from_chat: "!other:beeper.com",
       message: MESSAGE,
@@ -238,17 +255,28 @@ const cases: readonly (readonly [string, Call, readonly string[]])[] = [
   ],
   [
     "refusing a location for the chat's network",
-    call(c.location, { chat: CHAT, latitude: 1, longitude: 2 }),
+    call(c.location, {
+      account: "whatsapp",
+      chat: CHAT,
+      latitude: 1,
+      longitude: 2,
+    }),
     [`GET ${AT_CHAT}?maxParticipantCount=1`],
   ],
   [
     "refusing a pin for the chat's network",
-    call(c.pin, { chat: CHAT, message: MESSAGE, pinned: true }),
+    call(c.pin, {
+      account: "whatsapp",
+      chat: CHAT,
+      message: MESSAGE,
+      pinned: true,
+    }),
     [`GET ${AT_CHAT}?maxParticipantCount=1`],
   ],
   [
     "refusing a poll for the chat's network",
     call(c.poll, {
+      account: "whatsapp",
       chat: CHAT,
       choices: ["a", "b"],
       question: "Q3 plan/draft?",

@@ -634,7 +634,7 @@ test("signing in again under a name whose login is live is refused before any lo
 });
 
 test("a name whose login needs the person signs in again as another login: the old one is ended at done, and forget then ends the new one", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
   await signIn(w, "main");
   const [old] = w.wa.logins;
   assert.ok(old !== undefined);
@@ -1028,7 +1028,7 @@ test("a cancelled sign-in whose logout the bridge does not answer leaves the log
 });
 
 test("a dead login replaced at done while another sign-in is at the bridge is left, found, and the keep goes on", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
   await signIn(w, "main");
   const [old] = w.wa.logins;
   assert.ok(old !== undefined);

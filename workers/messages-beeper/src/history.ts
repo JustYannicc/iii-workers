@@ -10,7 +10,6 @@ import { fromHub } from "messages/hub-only";
 import type { Capabilities } from "./beeper.ts";
 import {
   attachmentRef,
-  BeeperChat,
   BeeperMessage,
   cursors,
   message,
@@ -36,6 +35,7 @@ import {
   note,
 } from "./shared.ts";
 import type { In } from "./shared.ts";
+import { writeChat } from "./write-chat.ts";
 
 export const listLive = implement(list, (input) =>
   Effect.gen(function* listing() {
@@ -109,19 +109,12 @@ export const getLive = implement(get, (input) =>
  * not edit, for one), before Beeper is asked. A capability the bridge does not declare is tried.
  */
 const allows = (
-  chatId: string,
+  input: { readonly chat: string; readonly account: string },
   what: keyof typeof Capabilities.Type,
   operation: string
 ) =>
   Effect.gen(function* checking() {
-    const found = yield* json(
-      {
-        method: "GET",
-        ...chatPath(chatId),
-        query: { maxParticipantCount: 1 },
-      },
-      BeeperChat
-    );
+    const found = yield* writeChat(input);
     const level = found.capabilities?.[what];
     return level !== undefined && level <= 0
       ? yield* refuse(
@@ -142,9 +135,9 @@ const sendMessage = (input: In<typeof send>) =>
         reason: "give text, an attachment, or both",
       });
     }
-    if (input.reply_to !== undefined) {
-      yield* allows(input.chat, "reply", "send");
-    }
+    yield* input.reply_to === undefined
+      ? writeChat(input)
+      : allows(input, "reply", "send");
     // A file goes up first; the message then names what Beeper stored.
     const upload =
       input.attachment === undefined
@@ -169,6 +162,9 @@ const sendMessage = (input: In<typeof send>) =>
         backend: BACKEND,
         reason: upload.error ?? "Beeper Desktop did not take the file",
       });
+    }
+    if (upload !== undefined) {
+      yield* writeChat(input);
     }
     const sent = yield* json(
       {
@@ -207,7 +203,7 @@ export const sendLive = implement(send, (input) =>
 /** Edits a message, unguarded: only after `fromHub`, where the chat's network allows it. */
 const editMessage = (input: In<typeof edit>) =>
   Effect.gen(function* editing() {
-    yield* allows(input.chat, "edit", "edit");
+    yield* allows(input, "edit", "edit");
     return yield* done({
       body: { text: input.text },
       method: "PUT",
@@ -225,7 +221,7 @@ export const editLive = implement(edit, (input) =>
 /** Deletes a message, unguarded: only after `fromHub`: for everyone unless told otherwise. */
 const deleteMessage = (input: In<typeof remove>) =>
   Effect.gen(function* deleting() {
-    yield* allows(input.chat, "delete", "delete");
+    yield* allows(input, "delete", "delete");
     return yield* done({
       method: "DELETE",
       ...messagePath(input.chat, input.message),
@@ -243,7 +239,7 @@ export const deleteLive = implement(remove, (input) =>
 /** Reacts to a message, or takes the reaction away by its key, unguarded: only after `fromHub`. */
 const reactToMessage = (input: In<typeof react>) =>
   Effect.gen(function* reacting() {
-    yield* allows(input.chat, "reaction", "react");
+    yield* allows(input, "reaction", "react");
     return yield* input.remove === true
       ? done({
           method: "DELETE",
