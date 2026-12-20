@@ -17,12 +17,12 @@ export const InstalledView = ({ installed }: { installed: Installed }) => (
   <Card>
     <CardHeader>
       <CardTitle>
-        <h2>Every installed worker</h2>
+        <h2>Everything installed</h2>
       </CardTitle>
       <CardDescription>
         {installed.nothing === 1
-          ? "1 installed worker needs nothing to be connected."
-          : `${installed.nothing} installed workers need nothing to be connected.`}
+          ? "1 thing installed needs nothing to be connected."
+          : `${installed.nothing} things installed need nothing to be connected.`}
       </CardDescription>
     </CardHeader>
     {installed.needing.length > 0 && (

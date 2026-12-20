@@ -94,7 +94,7 @@ export const StepRowView = ({
         const asking = async () => {
           const sure = await confirm({
             confirmLabel: "Remove",
-            description: `${row.name} signs ${who} out on this machine, and your workers stop using it.`,
+            description: `${row.name} signs ${who} out on this machine, and iii stops using it.`,
             title: `Remove ${who}?`,
             tone: "danger",
           });

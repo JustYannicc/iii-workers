@@ -39,7 +39,10 @@ export const McpClientsView = () => {
         <CardTitle>
           <h2>Coding agents</h2>
         </CardTitle>
-        <CardDescription>Let your coding agents use iii.</CardDescription>
+        <CardDescription>
+          Each agent you add here, such as Claude Code or Codex on a laptop, can
+          use iii on this server.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {clients.length > 0 && (
@@ -85,7 +88,8 @@ export const McpClientsView = () => {
         {/* Where the key is kept, never its name: showing it once is connect's to add. */}
         {AsyncResult.isSuccess(made) && (
           <output className="text-muted-foreground text-sm">
-            Its key is kept in your secret store.
+            Its key is kept here for this agent, and this page can&rsquo;t hand
+            it over yet. Ask whoever runs this server to give it to the agent.
           </output>
         )}
       </CardContent>

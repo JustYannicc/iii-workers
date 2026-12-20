@@ -233,7 +233,7 @@ export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
       : `Couldn't check ${row.name} just now.`;
   }
   return row.accounts.length === 0
-    ? `No account connected yet. Connect ${row.name} so your workers can use it.`
+    ? `No account connected yet. Connect ${row.name} so iii can use it.`
     : undefined;
 };
 

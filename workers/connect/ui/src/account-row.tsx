@@ -39,7 +39,7 @@ const Inputs = ({
   const forget = async (input: InputRow) => {
     const sure = await confirm({
       confirmLabel: "Forget",
-      description: `Connect deletes what you gave for ${row.who}. Requests that need it are refused until you give it again.`,
+      description: `What you gave for ${row.who} is deleted. Requests that need it are refused until you give it again.`,
       title: `Forget ${input.label}?`,
       tone: "danger",
     });
@@ -83,7 +83,7 @@ const Inputs = ({
             </div>
             {input.once && (
               <p className={QUIET}>
-                Used once: connect forgets it after the first request that
+                Used once: it&rsquo;s forgotten after the first request that
                 carries it goes through.
               </p>
             )}
@@ -251,7 +251,7 @@ export const AccountItem = ({
         )}
         {suite.readBy !== undefined && (
           <p className={QUIET}>
-            Its key is read by its own worker, and by no other.
+            Its key is read only by the part of this server it belongs to.
           </p>
         )}
         {declaredAccountLine(suite, row) !== undefined && (
