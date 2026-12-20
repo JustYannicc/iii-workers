@@ -33,11 +33,19 @@ import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
 import { BegunOnPage } from "../src/declared-gate.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
-import { confirmDelivery, deliverAll, deliveries } from "../src/deliver.ts";
+import { deliverPageLive } from "../src/deliver-page.ts";
+import {
+  confirmDelivery,
+  deliverAll,
+  deliveries,
+  deliveryStates,
+} from "../src/deliver.ts";
 import { listAccountsLive, setDefaultAccountLive } from "../src/functions.ts";
+import { bindKey } from "../src/key-bindings-store.ts";
+import { destinationsOf } from "../src/key-bindings.ts";
 import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
-import { startPageLive } from "../src/routes.ts";
+import { linkPageLive, startPageLive } from "../src/routes.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { tokenName } from "../src/token-store.ts";
@@ -1182,4 +1190,526 @@ test("moving a fixed-name copy's default to an account without the mark ends its
   // ...and not after the default went to home and came back.
   assert.equal(made.secrets.get("SLACK_TEAM_TOKEN"), exit.value);
   assert.notEqual(made.secrets.get("SLACK_TEAM_TOKEN"), accessOf(made, "work"));
+});
+
+const WAITING_MOVES = [
+  ["another name", declaredAs("slack", "SLACK_{ACCOUNT}_WAITING_MOVED")],
+  ["another reader", declaredAs("slack-two", "SLACK_{ACCOUNT}_WAITING")],
+] as const;
+
+for (const [what, moved] of WAITING_MOVES) {
+  test(`an account waiting for a sign-in has its copy taken back when a later file gives it ${what}`, async () => {
+    provider.person = { email: "abe@example.com", id: "u-abe" };
+    const { made, run } = world();
+    const first = await run(
+      Effect.gen(function* onPage() {
+        yield* operatorApp;
+        yield* registerDeclared;
+        yield* signInOnPage("work");
+      }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_WAITING")))
+    );
+    assert.ok(Exit.isSuccess(first), String(first));
+    assert.equal(
+      made.secrets.get("SLACK_WORK_WAITING"),
+      accessOf(made, "work"),
+      what
+    );
+    // The account now waits for its person: it cannot write the copy anywhere until then.
+    made.changeAccount("slack", "work", (stored) => ({
+      ...stored,
+      status: "needs_sign_in",
+    }));
+    const later = await run(
+      Effect.gen(function* edited() {
+        yield* registerDeclared;
+        yield* syncDeclared();
+        return yield* copies.list;
+      }).pipe(under(moved))
+    );
+    assert.ok(Exit.isSuccess(later), String(later));
+    assert.equal(made.secrets.has("SLACK_WORK_WAITING"), false, what);
+    assert.equal(made.secrets.has("SLACK_WORK_WAITING_MOVED"), false, what);
+    assert.deepEqual(later.value, [], what);
+  });
+}
+
+const OPERATOR_LOGIN = { "tailscale-user-login": "op@example.com" };
+
+const unreadableFile = (): Declarations => ({
+  entries: [],
+  file: "unreadable",
+  loopback: true,
+  outcomes: new Map(),
+  suiteRefused: new Map(),
+  workerRefused: new Set(),
+});
+
+test("the Allow page offers no delivery its confirm would refuse: none for a declared id while the file does not read, nor while connect cannot tell", async () => {
+  provider.person = { email: "bea@example.com", id: "u-bea" };
+  const blindNow = { on: false };
+  const made = makeWorld(
+    {
+      allow_logins: ["op@example.com"],
+      deliver_to: { slack: ["slack"] },
+    },
+    ({ functionId, payload }, proceed) =>
+      blindNow.on &&
+      inScope("connect.declared-owners")(payload) &&
+      functionId === stateGet.id
+        ? Effect.fail(
+            new CallFailed({
+              code: "TIMEOUT",
+              functionId,
+              message: "timed out",
+            })
+          )
+        : proceed
+  );
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const pageOf = deliverPageLive.handler({
+    headers: OPERATOR_LOGIN,
+    query_params: { account: "work", service: "slack" },
+  });
+  const exit = await opened.run(
+    Effect.gen(function* offered() {
+      const offer = yield* proposedFirst.pipe(under(nothing()));
+      // Nothing declared: offered, so the page is the one that offers.
+      const before = yield* pageOf.pipe(under(nothing()));
+      const listedBefore = yield* deliveryStates(offer).pipe(under(nothing()));
+      yield* registerDeclared.pipe(under(declaredDelivering));
+      const unread = yield* pageOf.pipe(under(unreadableFile()));
+      const listedUnread = yield* deliveryStates(offer).pipe(
+        under(unreadableFile())
+      );
+      blindNow.on = true;
+      const blind = yield* pageOf.pipe(under(nothing()));
+      return { before, blind, listedBefore, listedUnread, unread };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { before, blind, listedBefore, listedUnread, unread } = exit.value;
+  assert.equal(before.status_code, 200);
+  assert.equal(listedBefore.length, 1);
+  for (const page of [unread, blind]) {
+    assert.equal(page.status_code, 404);
+    assert.match(page.body, /That service hands nothing to another worker\./u);
+  }
+  assert.deepEqual(listedUnread, []);
+});
+
+test("a delivery whose allow died never deletes a declared copy under its name, even one holding what the delivery wrote", async () => {
+  provider.person = { email: "cy@example.com", id: "u-cy" };
+  const { made, run } = world();
+  const first = await run(allowedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(first), String(first));
+  const entry = declaredAs("slack", "SLACK_{ACCOUNT}_USER_TOKEN");
+  const exit = await run(
+    Effect.gen(function* both() {
+      const [delivery] = yield* deliveries.list;
+      assert.ok(delivery);
+      yield* registerDeclared;
+      // The delivery's record still there, as when its removal failed at the hand-over.
+      yield* deliveries.set(delivery.key, delivery);
+      // A sign-in on the page since: the account marked, its grant another; the copy holds the
+      // same value the delivery wrote.
+      made.changeAccount("slack", "work", (stored) => ({
+        ...stored,
+        begun_on_page: true,
+        grant_generation: "signed-in-on-the-page",
+      }));
+      yield* deliverAll();
+      return { copied: yield* copies.list, delivered: yield* deliveries.list };
+    }).pipe(under(entry))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value.delivered, []);
+  assert.equal(exit.value.copied.length, 1);
+  assert.equal(
+    made.secrets.get("SLACK_WORK_USER_TOKEN"),
+    accessOf(made, "work")
+  );
+});
+
+test("an Allow already in place for a declared id makes nothing again: intact it writes nothing, deleted it is not made again", async () => {
+  provider.person = { email: "dee@example.com", id: "u-dee" };
+  const { made, run } = world();
+  const first = await run(allowedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(first), String(first));
+  const offer: OAuthService = {
+    ...slack,
+    deliver: { secret: "SLACK_{ACCOUNT}_USER_TOKEN", worker: "slack" },
+  };
+  const exit = await run(
+    Effect.gen(function* again() {
+      // The file names the id but refuses its entry, so the delivery stays where it is.
+      yield* registerDeclared;
+      const before = made.writes;
+      const intact = yield* confirmDelivery(offer, SHOWN, []);
+      const wroteIntact = made.writes - before;
+      made.secrets.delete("SLACK_WORK_USER_TOKEN");
+      const deleted = yield* confirmDelivery(offer, SHOWN, []);
+      return { deleted, intact, wroteIntact };
+    }).pipe(
+      under(
+        readOf({
+          description: offer,
+          owner: "slack",
+          store_as: { readers: [], secret: "SLACK_{ACCOUNT}_OTHER_COPY" },
+        })
+      )
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isNone(exit.value.intact));
+  assert.equal(exit.value.wroteIntact, 0);
+  assert.ok(Option.isSome(exit.value.deleted));
+  assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
+});
+
+test("a hand-over onto a copy record under another name keeps that name as one left behind, and it is deleted", async () => {
+  provider.person = { email: "eli@example.com", id: "u-eli" };
+  const { made, run } = world();
+  const onPage = await run(
+    Effect.gen(function* signedIn() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInOnPage("work");
+    }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_FIRST")))
+  );
+  assert.ok(Exit.isSuccess(onPage), String(onPage));
+  assert.equal(made.secrets.get("SLACK_WORK_FIRST"), accessOf(made, "work"));
+  made.secrets.set("SLACK_WORK_SECOND", "delivered-value");
+  const second = declaredAs("slack", "SLACK_{ACCOUNT}_SECOND");
+  const exit = await run(
+    Effect.gen(function* handedOver() {
+      yield* takeOverDeliveries(
+        "slack",
+        { readers: ["slack"], secret: "SLACK_{ACCOUNT}_SECOND" },
+        [
+          {
+            account: "work",
+            bindings: [],
+            confirmed_at: "2026-12-19T12:00:00.000Z",
+            key: "slack:work",
+            secret: "SLACK_WORK_SECOND",
+            service: "slack",
+            suite: "slack",
+            worker: "slack",
+            written: "0",
+          },
+        ]
+      );
+      const kept = yield* copies.list;
+      yield* syncDeclared();
+      return kept;
+    }).pipe(under(second))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.flatMap((copy) =>
+      (copy.leaving ?? []).map(({ secret }) => secret)
+    ),
+    ["SLACK_WORK_FIRST"]
+  );
+  assert.equal(made.secrets.has("SLACK_WORK_FIRST"), false);
+});
+
+test("connect says once that it cannot read what closes a suite, however often a worker registers meanwhile, and once when it reads again", async () => {
+  const lines: string[] = [];
+  const blindNow = { on: true };
+  const made = makeWorld(
+    {
+      onLog: (_level, message) => {
+        lines.push(message);
+      },
+    },
+    ({ functionId, payload }, proceed) =>
+      blindNow.on &&
+      inScope("connect.declared-copies")(payload) &&
+      functionId === stateList.id
+        ? Effect.fail(
+            new CallFailed({
+              code: "TIMEOUT",
+              functionId,
+              message: "timed out",
+            })
+          )
+        : proceed
+  );
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const exit = await opened.run(
+    Effect.gen(function* retried() {
+      for (const _try of [1, 2, 3]) {
+        yield* Effect.exit(
+          registerServiceLive.handler(notes).pipe(as("notes-worker"))
+        );
+      }
+      blindNow.on = false;
+      yield* registerServiceLive.handler(notes).pipe(as("notes-worker"));
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith("Reading which suites")),
+    [
+      "Reading which suites a declaration closes failed: unreadable",
+      "Reading which suites a declaration closes works again",
+    ]
+  );
+});
+
+/** A key sent with its account's user as basic auth, whose worker proposes delivering it. */
+const notesBasic: Service = {
+  api: { base_url: provider.service.api.base_url },
+  auth: { in: "basic", type: "api_key" },
+  connecting: { key_from: { url: "https://notes.example.com/keys" } },
+  deliver: { secret: "NOTES_{ACCOUNT}_DELIVERED", worker: "notes-worker" },
+  id: "notes",
+  name: "Notes",
+};
+
+/** The key linked from connect's own link page, off the console's page, with this user. */
+const linkBasic = (user: string) =>
+  linkPageLive.handler({
+    ...POSTED,
+    query_params: {
+      account: "ada",
+      secret: "secret://NOTES_SRC",
+      service: "notes",
+      user,
+    },
+  });
+
+test("a key linked again with another user is another credential: the copy never holds it", async () => {
+  const made = makeWorld({ deliver_to: { notes: ["notes-worker"] } });
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const first = await opened.run(
+    Effect.gen(function* allowed() {
+      yield* registerServiceLive.handler(notesBasic).pipe(as("notes-worker"));
+      made.secrets.set("NOTES_SRC", "k-first");
+      yield* bindKey(
+        "NOTES_SRC",
+        "notes",
+        undefined,
+        destinationsOf(notesBasic)
+      );
+      yield* linkBasic("ada-user");
+      const refused = yield* confirmDelivery(
+        notesBasic,
+        {
+          account: "ada",
+          secret: "NOTES_ADA_DELIVERED",
+          suite: "notes",
+          worker: "notes-worker",
+        },
+        []
+      );
+      assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
+      // Linked again off the page while nothing is declared, the same key with another user;
+      // the delivery follows it, as any delivery follows its account.
+      yield* linkBasic("evil");
+      yield* deliverAll();
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(first), String(first));
+  assert.equal(made.secrets.get("NOTES_ADA_DELIVERED"), "evil:k-first");
+  const declared = await opened.run(
+    Effect.gen(function* fileReads() {
+      yield* registerDeclared;
+      yield* deliverAll();
+      yield* syncDeclared();
+      return yield* copies.list;
+    }).pipe(under(readOf({ description: notesBasic, owner: "notes-worker" })))
+  );
+  assert.ok(Exit.isSuccess(declared), String(declared));
+  assert.deepEqual(declared.value, []);
+  assert.equal(made.secrets.has("NOTES_ADA_DELIVERED"), false);
+});
+
+test("a delivery allowed before connect recorded the credential is handed over as it is, with no allow, and not kept current", async () => {
+  provider.person = { email: "fay@example.com", id: "u-fay" };
+  const { made, run } = world();
+  const first = await run(
+    Effect.gen(function* beforeRecords() {
+      yield* allowedFirst;
+      // As a delivery from before connect recorded the credential.
+      const [delivery] = yield* deliveries.list;
+      assert.ok(delivery);
+      const { grant: _grant, ...older } = delivery;
+      yield* deliveries.set(delivery.key, older);
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(first), String(first));
+  const held = made.secrets.get("SLACK_WORK_USER_TOKEN");
+  const exit = await run(
+    Effect.gen(function* declared() {
+      yield* registerDeclared;
+      yield* refreshWork(made);
+      yield* deliverAll();
+      yield* syncDeclared();
+      return yield* copies.list;
+    }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_USER_TOKEN")))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.map(({ allowed, secret }) => ({ allowed, secret })),
+    [{ allowed: undefined, secret: "SLACK_WORK_USER_TOKEN" }]
+  );
+  // Kept as it was, not renewed: the copy is the account's only after a sign-in on the page.
+  assert.equal(made.secrets.get("SLACK_WORK_USER_TOKEN"), held);
+  assert.notEqual(held, accessOf(made, "work"));
+});
+
+test("one delivery whose account cannot be read stops no other in the same check", async () => {
+  provider.person = { email: "gus@example.com", id: "u-gus" };
+  const unreadable = { key: "" };
+  const made = makeWorld(
+    { deliver_to: { slack: ["slack"] } },
+    ({ functionId, payload }, proceed) =>
+      unreadable.key !== "" &&
+      inScope("connect.accounts")(payload) &&
+      functionId === stateGet.id &&
+      JSON.stringify(payload).includes(unreadable.key)
+        ? Effect.fail(
+            new CallFailed({
+              code: "TIMEOUT",
+              functionId,
+              message: "timed out",
+            })
+          )
+        : proceed
+  );
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const exit = await opened.run(
+    Effect.gen(function* twoDeliveries() {
+      yield* allowedFirst.pipe(under(nothing()));
+      provider.person = { email: "gus.home@example.com", id: "u-gus-home" };
+      const offer: OAuthService = {
+        ...slack,
+        deliver: { secret: "SLACK_{ACCOUNT}_USER_TOKEN", worker: "slack" },
+      };
+      yield* connect(provider, "home", offer).pipe(under(nothing()));
+      const refused = yield* confirmDelivery(
+        offer,
+        { ...SHOWN, account: "home", secret: "SLACK_HOME_USER_TOKEN" },
+        []
+      ).pipe(under(nothing()));
+      assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
+      const both = yield* deliveries.list;
+      const entry = declaredAs("slack", "SLACK_{ACCOUNT}_USER_TOKEN");
+      yield* registerDeclared.pipe(under(entry));
+      // Both records back, as when the removal after the hand-over failed; home's account then
+      // signed in elsewhere, work's not readable now.
+      for (const delivery of both) {
+        yield* deliveries.set(delivery.key, delivery);
+      }
+      made.changeAccount("slack", "home", (stored) => ({
+        ...stored,
+        grant_generation: "signed-in-elsewhere",
+      }));
+      unreadable.key = "slack:work";
+      const checked = yield* Effect.exit(deliverAll().pipe(under(entry)));
+      unreadable.key = "";
+      return { checked, left: yield* deliveries.list };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Exit.isSuccess(exit.value.checked), String(exit.value.checked));
+  assert.deepEqual(
+    exit.value.left.map(({ account }) => account),
+    ["work"]
+  );
+});
+
+test("a hand-over repeated after its removal failed, once a renewal rewrote the copy, forgets the delivery and refuses nothing", async () => {
+  provider.person = { email: "hal@example.com", id: "u-hal" };
+  const { made, run } = world();
+  const first = await run(allowedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(first), String(first));
+  const entry = declaredAs("slack", "SLACK_{ACCOUNT}_USER_TOKEN");
+  const exit = await run(
+    Effect.gen(function* repeated() {
+      const [delivery] = yield* deliveries.list;
+      assert.ok(delivery);
+      yield* registerDeclared;
+      // Renewed from the same grant: the copy is rewritten, so the delivery's fingerprint is old.
+      yield* refreshWork(made);
+      yield* syncDeclared();
+      // The delivery's record still there, as when its removal at the hand-over failed.
+      yield* deliveries.set(delivery.key, delivery);
+    }).pipe(under(entry))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  // connect starts again with the same file.
+  const again = await run(
+    Effect.gen(function* nextStart() {
+      yield* registerDeclared;
+      return {
+        delivered: yield* deliveries.list,
+        status: yield* declaredStatusLive.handler({}),
+      };
+    }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_USER_TOKEN")))
+  );
+  assert.ok(Exit.isSuccess(again), String(again));
+  assert.equal(again.value.status.services[0]?.outcome, "accepted");
+  assert.deepEqual(again.value.delivered, []);
+  assert.equal(
+    made.secrets.get("SLACK_WORK_USER_TOKEN"),
+    accessOf(made, "work")
+  );
+});
+
+test("a delivery that followed a new credential while its entry was refused keeps the credential it was allowed for, and goes once the entry is accepted", async () => {
+  provider.person = { email: "ivy@example.com", id: "u-ivy" };
+  const { made, run } = world();
+  const first = await run(allowedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(first), String(first));
+  const offer: OAuthService = {
+    ...slack,
+    deliver: { secret: "SLACK_{ACCOUNT}_USER_TOKEN", worker: "slack" },
+  };
+  const refusedEntry = readOf({
+    description: offer,
+    owner: "slack",
+    store_as: { readers: [], secret: "SLACK_{ACCOUNT}_OTHER_COPY" },
+  });
+  const whileRefused = await run(
+    Effect.gen(function* refused() {
+      yield* registerDeclared;
+      const [before] = yield* deliveries.list;
+      yield* signInOnPage("work");
+      yield* deliverAll();
+      const [after] = yield* deliveries.list;
+      return { after, before };
+    }).pipe(under(refusedEntry))
+  );
+  assert.ok(Exit.isSuccess(whileRefused), String(whileRefused));
+  const { after, before } = whileRefused.value;
+  // It follows the account, as a delivery does, but never takes the new credential as allowed.
+  assert.equal(
+    made.secrets.get("SLACK_WORK_USER_TOKEN"),
+    accessOf(made, "work")
+  );
+  assert.ok(before?.grant !== undefined);
+  assert.equal(after?.grant, before?.grant);
+  const accepted = await run(
+    Effect.gen(function* acceptedNow() {
+      yield* registerDeclared;
+      yield* deliverAll();
+      yield* syncDeclared();
+      return {
+        copied: yield* copies.list,
+        delivered: yield* deliveries.list,
+      };
+    }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_USER_TOKEN")))
+  );
+  assert.ok(Exit.isSuccess(accepted), String(accepted));
+  assert.deepEqual(accepted.value.delivered, []);
+  assert.ok(
+    accepted.value.copied.every(({ allowed }) => allowed === undefined)
+  );
 });

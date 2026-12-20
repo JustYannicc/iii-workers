@@ -6,7 +6,13 @@ import { Effect, Option } from "effect";
 
 import { accountFor, storedAccount, suiteOf } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { copies, grantOf, leftOf, nameFor } from "./declared-copy-records.ts";
+import {
+  copies,
+  grantOf,
+  leftOf,
+  nameFor,
+  sameName,
+} from "./declared-copy-records.ts";
 import type { Copy } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
@@ -36,6 +42,16 @@ const covers = Effect.fn("connect.declared.covers")(function* covers(
   );
 });
 
+/** Whether a delivery's copy record is already there, under the delivery's very name. */
+const copiedAlready = Effect.fn("connect.declared.copiedAlready")(
+  function* copiedAlready(delivery: AllowedDelivery, handover: Handover) {
+    const copy = yield* copies.get(
+      deliveryKey(delivery.service, delivery.account, perAccountCopy(handover))
+    );
+    return Option.isSome(copy) && sameName(copy.value.secret, delivery.secret);
+  }
+);
+
 /**
  * What the deliveries a person allowed before an entry was declared come to: those of its own id
  * that are already its copy (the account, the name and the readers all within what the person
@@ -47,6 +63,9 @@ const covers = Effect.fn("connect.declared.covers")(function* covers(
 export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
   function* deliveriesFor(service: Service, handover: Handover | undefined) {
     const handed: AllowedDelivery[] = [];
+    // Already handed over: its copy's record is under that very name (the delivery's removal
+    // failed). Only its record goes; the copy is the copy's own rules', whatever it holds now.
+    const done: AllowedDelivery[] = [];
     const pattern =
       handover === undefined ? undefined : patternOf(handover.secret);
     for (const delivery of yield* deliveries.list) {
@@ -57,6 +76,13 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
         ) {
           return { reason: "name_delivered" as const };
         }
+        continue;
+      }
+      if (
+        handover !== undefined &&
+        (yield* copiedAlready(delivery, handover))
+      ) {
+        done.push(delivery);
         continue;
       }
       if (!(yield* allowAlive(delivery))) {
@@ -71,15 +97,16 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
       }
       handed.push(delivery);
     }
-    return { handed };
+    return { done, handed };
   }
 );
 
 /**
  * What the person allowed, kept on that one copy: the account the Allow page saw (its account_id),
- * the credential it holds now, the name and the reader. Never the account's own mark, so no other
+ * the credential it held then, the name and the reader. Never the account's own mark, so no other
  * copy of the suite follows from it. None for a delivery allowed before connect recorded the
- * account_id, or whose account is no longer that one.
+ * account_id and the credential (it is handed over, kept as it is and not renewed, until a sign-in
+ * on the page), or whose account or credential is no longer that one.
  */
 const allowOf = Effect.fn("connect.declared.allowOf")(function* allowOf(
   delivery: AllowedDelivery
@@ -93,19 +120,31 @@ const allowOf = Effect.fn("connect.declared.allowOf")(function* allowOf(
   if (stored?.account_id !== delivery.account_id) {
     return;
   }
+  // Only the credential the person allowed, recorded on the Allow page: none recorded, no allow.
+  if (grantOf(stored) !== delivery.grant) {
+    return;
+  }
   return {
     account_id: delivery.account_id,
-    // The credential it holds now, which allowAlive has already held to the one the person
-    // allowed, where connect recorded that.
-    grant: grantOf(stored),
+    // The credential the person allowed, which the account still holds.
+    grant: delivery.grant,
     reader: delivery.worker,
     secret: delivery.secret,
   };
 });
 
-/** The hand-over's record over one already there: its leftovers and its allow, as they are. */
+/**
+ * The hand-over's record over one already there: its leftovers and its allow, as they are. A record
+ * kept under another name than the delivery's keeps that name too, as a name left behind, so it is
+ * deleted once it holds what connect wrote there, never forgotten.
+ */
 const keptFrom = (stored: Copy, copy: Copy): Copy => {
-  const leaving = leftOf(stored);
+  const moved = sameName(stored.secret, copy.secret)
+    ? []
+    : [{ secret: stored.secret, written: stored.written }];
+  const leaving = [...leftOf(stored), ...moved].filter(
+    (left) => !sameName(left.secret, copy.secret)
+  );
   const withLeaving: Copy = leaving.length === 0 ? copy : { ...copy, leaving };
   return stored.allowed === undefined
     ? withLeaving
@@ -117,8 +156,13 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
   function* takeOverDeliveries(
     id: string,
     handover: Handover,
-    handed: readonly AllowedDelivery[]
+    handed: readonly AllowedDelivery[],
+    done: readonly AllowedDelivery[] = []
   ) {
+    for (const delivery of done) {
+      yield* deliveries.remove(delivery.key);
+      yield* Effect.logInfo(`delivery already handed over, forgotten: ${id}`);
+    }
     for (const delivery of handed) {
       const key = deliveryKey(id, delivery.account, perAccountCopy(handover));
       const allowed = yield* allowOf(delivery);

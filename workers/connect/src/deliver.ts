@@ -25,7 +25,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { grantOf } from "./declared-copy-records.ts";
+import { copies, grantOf, sameName } from "./declared-copy-records.ts";
 import { acceptedFor, closedToWorkers } from "./declared-entries.ts";
 import {
   checkBasics,
@@ -103,14 +103,20 @@ export const deliveryStates = Effect.fn("connect.deliveryStates")(
               why: Option.some(""),
             }))
           );
+          const confirmed =
+            Option.isSome(allowed) &&
+            sameTarget(target, allowed.value) &&
+            (Option.isNone(checked.why) || checked.unreadable);
+          // Not offered where the confirm would refuse it: an id a file names or a declaration
+          // took before, or one connect cannot tell. One allowed already is still shown.
+          if (!confirmed && Option.isSome(yield* declaredHere(service))) {
+            return [];
+          }
           return [
             {
               account: target.account,
               // Still allowed while settings cannot all be read: it keeps running meanwhile.
-              confirmed:
-                Option.isSome(allowed) &&
-                sameTarget(target, allowed.value) &&
-                (Option.isNone(checked.why) || checked.unreadable),
+              confirmed,
               secret: target.secret,
               worker: target.worker,
             },
@@ -176,18 +182,18 @@ const whyNotOver = (
  * it goes whether it reads now or not. A delivery allowed already is kept current as before; an
  * Allow that is already in place and intact has answered before this is asked.
  */
-const declaredHere = Effect.fn("connect.declaredHere")(function* declaredHere(
-  service: Service
-) {
-  const declared = yield* closedToWorkers(service.id).pipe(
-    Effect.catchCause(() => Effect.succeed(true))
-  );
-  return declared
-    ? Option.some(
-        `${service.name} is kept where whoever runs this server declared it, so it is not allowed here.`
-      )
-    : Option.none<string>();
-});
+export const declaredHere = Effect.fn("connect.declaredHere")(
+  function* declaredHere(service: Service) {
+    const declared = yield* closedToWorkers(service.id).pipe(
+      Effect.catchCause(() => Effect.succeed(true))
+    );
+    return declared
+      ? Option.some(
+          `${service.name} is kept where whoever runs this server declared it, so it is not allowed here.`
+        )
+      : Option.none<string>();
+  }
+);
 
 /**
  * Allow a delivery, as a person does on the accounts page: exactly `shown`, with the settings
@@ -419,6 +425,28 @@ export const allowAlive = Effect.fn("connect.allowAlive")(function* allowAlive(
   );
 });
 
+/**
+ * Takes back a delivery of a declared id whose allow died. Its secret is deleted only when no
+ * declared copy is kept under that name: there the copy's own rules decide, and a value a
+ * sign-in on the page wrote there is never deleted by a delivery's record, even when it happens
+ * to match what the delivery wrote.
+ */
+const takeBackDead = Effect.fn("connect.takeBackDead")(function* takeBackDead(
+  allowed: AllowedDelivery
+) {
+  const copied = (yield* copies.list).some((copy) =>
+    sameName(copy.secret, allowed.secret)
+  );
+  if (!copied) {
+    yield* takeBack(allowed);
+    return;
+  }
+  yield* deliveries.remove(allowed.key);
+  yield* Effect.logInfo(
+    `delivery forgotten, its name kept by a declared copy: ${allowed.service}`
+  );
+});
+
 /** Keep every allowed delivery current, or take it back. Runs with connect's scheduled check. */
 export const deliverAll = Effect.fn("connect.deliverAll")(
   function* deliverAll() {
@@ -430,13 +458,16 @@ export const deliverAll = Effect.fn("connect.deliverAll")(
     for (const each of listed) {
       if ((yield* acceptedFor(each.service)) === undefined) {
         allowed.push(each);
-      } else if (!(yield* allowAlive(each))) {
-        yield* takeBack(each).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning(`could not take back ${each.service}`, cause)
-          )
-        );
+        continue;
       }
+      // One delivery whose account cannot be read now stops nothing else: it is looked at again
+      // at the next check, and kept meanwhile.
+      yield* allowAlive(each).pipe(
+        Effect.flatMap((alive) => (alive ? Effect.void : takeBackDead(each))),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`could not take back ${each.service}`, cause)
+        )
+      );
     }
     if (allowed.length === 0) {
       return;
