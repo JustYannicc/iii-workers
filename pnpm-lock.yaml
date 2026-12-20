@@ -2578,6 +2578,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      unix-peer:
+        specifier: workspace:*
+        version: link:../../packages/unix-peer
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

@@ -1,10 +1,13 @@
 import "iii-effect/private";
 import { runMain } from "iii-effect";
+import { requirePeerSupport, verifyPeer } from "unix-peer";
 
-import { peerOptions, refusePeer } from "./peer.ts";
-import { poolsWorker } from "./worker.ts";
+import { startPools } from "./start.ts";
 
-const options = peerOptions(process.env, process.getuid?.());
-// Peer support belongs here. Require platform support before handing
-// the worker a verifier bound to these startup options.
-runMain(poolsWorker(refusePeer, options));
+// The peer check compares the effective uid, so the worker passes its own.
+runMain(
+  startPools(process.env, process.geteuid?.(), {
+    require: requirePeerSupport,
+    verify: verifyPeer,
+  })
+);

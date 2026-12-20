@@ -16,7 +16,8 @@
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "gateway": "workspace:*",
-    "iii-effect": "workspace:*"
+    "iii-effect": "workspace:*",
+    "unix-peer": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

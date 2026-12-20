@@ -42,7 +42,7 @@ test("peer options require distinct local and remote users and valid numeric ids
   }
 });
 
-test("the packaged entry refuses peers and contains no development override", async () => {
+test("the packaged entry checks every peer and contains no development override", async () => {
   const socket = new Socket();
   try {
     assert.equal(await refusePeer(socket), false);
@@ -55,7 +55,10 @@ test("the packaged entry refuses peers and contains no development override", as
     encoding: "utf-8",
   }).filter((name) => name.endsWith(".ts"));
   const read = (name: string) => readFileSync(new URL(name, source), "utf-8");
-  assert.match(read("index.ts"), /poolsWorker\(refusePeer,\s*options\)/u);
+  const entry = read("index.ts");
+  assert.match(entry, /from "unix-peer"/u);
+  assert.match(entry, /require:\s*requirePeerSupport/u);
+  assert.match(entry, /verify:\s*verifyPeer/u);
   assert.doesNotMatch(
     files.map(read).join("\n"),
     /UNVERIFIED_PEER|Promise\.resolve\(true\)|=>\s*true\b|return true\b|dev-entry/u
