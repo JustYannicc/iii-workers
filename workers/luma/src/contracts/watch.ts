@@ -95,6 +95,17 @@ export const onChange = defineFunction({
   private: true,
 });
 
+export const alert = defineFunction({
+  description:
+    "Tell the person about matching public events delivered by the luma::on-change observer.",
+  id: "luma::alert",
+  internal: true,
+  observable: false,
+  onBehalf: "sends_to_person",
+  input: Schema.Struct({ input: Change }),
+  output: Schema.Struct({}),
+});
+
 export const Watch = Schema.Struct({
   added_at: Schema.String,
   id: Schema.String,

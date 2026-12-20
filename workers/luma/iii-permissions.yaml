@@ -1,7 +1,7 @@
 # Agent permissions for the luma worker. First match wins.
 #
-# luma::on-config-change is the settings reload hook, luma::on-change the event luma raises, and
-# luma::watch::tick the scheduled look the engine's cron calls: the engine calls them, agents may
+# luma::on-config-change reloads settings, luma::on-change is the event luma raises, luma::alert
+# observes it and luma::watch::tick runs on cron. The engine calls them, agents may
 # not. luma::watch::check looks now.
 #
 # Reading changes nothing, so an agent may read a public calendar's events, the watch list, a
@@ -25,6 +25,7 @@ version: 1
 rules:
   - "!luma::on-config-change"
   - "!luma::on-change"
+  - "!luma::alert"
   - "!luma::watch::tick"
   - luma::calendars::events
   - luma::registration::form

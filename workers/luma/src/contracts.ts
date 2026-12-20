@@ -49,6 +49,7 @@ export {
 } from "./contracts/shapes.ts";
 export {
   addWatch,
+  alert,
   Change,
   ChangeKind,
   check,
