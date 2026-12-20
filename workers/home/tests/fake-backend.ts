@@ -192,6 +192,8 @@ export interface Fake {
   readonly flat: Flat;
   /** Every act the backend ran: action, target and data. */
   readonly acted: { action: string; target: unknown; data: unknown }[];
+  /** Entities reached only by a particular action, beyond the named targets. */
+  readonly extraReach: Map<string, string[]>;
   /** Every reach it was asked. */
   readonly reached: { action: string; target: unknown }[];
   /** Every address it was asked to put a picture at. */
@@ -242,6 +244,7 @@ export const fakeBackend = (
     imageReportedMimeType: "image/png",
     imageReportedSize: 4,
     name,
+    extraReach: new Map(),
     reached: [],
     uploads: [],
   };
@@ -381,7 +384,11 @@ export const fakeBackend = (
           const direct = entitiesOf(flat, target).filter(
             (entity) => kind === "homeassistant" || kindOf(entity) === kind
           );
-          const all = new Set([...named, ...direct]);
+          const all = new Set([
+            ...named,
+            ...direct,
+            ...(fake.extraReach.get(action) ?? []),
+          ]);
           for (const entity of direct) {
             for (const member of flat.members.get(entity) ?? []) {
               all.add(member);
