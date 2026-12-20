@@ -73,7 +73,13 @@ test("each enabled service and each account input has the logo of its service", 
     const group = drawSuite(services, [account], suite);
     const [row] = group.accounts;
     assert.ok(row);
-    const page = draw(createElement(AccountServices, { row, suite: group }));
+    // Where every account has every service on, the list says nothing new and is left out.
+    const alike = draw(createElement(AccountServices, { row, suite: group }));
+    assert.equal(alike.querySelectorAll("svg").length, 0);
+    // Beside an account with fewer services, it names each of this one's.
+    const other = { ...row, account: "other", on: [] };
+    const mixed = { ...group, accounts: [...group.accounts, other] };
+    const page = draw(createElement(AccountServices, { row, suite: mixed }));
     const logos = [...page.querySelectorAll("svg")];
     assert.equal(logos.length, services.length > 1 ? services.length : 0);
     if (services.length === 1) {
@@ -124,6 +130,7 @@ test("step rows use the network service ID even when the worker is shared", () =
           forget: unexpected,
           instead: unexpected,
           openTab: unexpected,
+          rename: unexpected,
           retry: unexpected,
           start: unexpected,
         },
