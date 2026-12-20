@@ -62,6 +62,7 @@ Entry `gateway` in iii's configuration worker. A change applies to the next call
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `instances` | `[]` | The instances, the first one the default and the one the front door relays to. Each has `name`, `url`, `managementKey` (`secret://NAME`), `labels` (account index to name) and, when model traffic goes elsewhere than `url`, `trafficUrl`. |
+| `caps` | `[]` | [Daily client key caps](#daily-client-key-caps) for requests, tokens or estimated list-price cost in USD. |
 | `listen` | `127.0.0.1:8317` | Where the front door listens, `host:port`; clearing it disconnects clients that rely on this gateway |
 | `connectSeconds` | `10` | How long the front door waits for the proxy to accept a connection |
 | `streamIdleSeconds` | `120` | How long an answer may be silent before it is cut |
@@ -238,6 +239,28 @@ It listens on `listen` and relays every request to the first instance's `traffic
 - **Conversations stay on their account** through the proxy's session affinity, keyed by the caller's own session headers, which pass through unchanged: `X-Claude-Code-Session-Id`, Claude Code's `metadata.user_id`, `Session-Id` (Codex), `X-Session-ID`, `X-Session-Affinity`, `X-Client-Request-Id`, then fields of the body. A caller without a session id of its own should send `X-Session-ID` with a stable conversation id; without one the proxy falls back to hashing the conversation's content.
 - **One wide event per conversation** as well: its model turns and failures add up (turns, failures, tokens, time) and come out when it has been quiet for an hour. A caller that sends no thread id has one conversation per key and tool.
 - **Which account served a turn** is available for imported usage where Manager Plus recorded the account.
+
+### Daily client key caps
+
+Add one entry to `caps` per client key. Give it a `label`, the key's `sha256` (64 hexadecimal digits), `period` set to `"day"`, an IANA `timeZone` such as `"UTC"`, and at least one of the limits below. Compute the digest over the key alone, without a header, prefix or trailing newline. Never put the key in settings. A change applies to the next request. Unlisted keys have no tally or cap check.
+
+| Limit | What counts |
+| --- | --- |
+| `requests` | One per relayed turn, including failed requests and model lists. |
+| `tokens` | Input and output tokens. Cached input counts once. Messages reports cache reads and writes separately, while OpenAI includes cached tokens in input. |
+| `costUsd` | Estimated API list price in USD, including cache reads and writes at their listed rates or the input rate when omitted. Actual subscription charges can differ. |
+
+Limits are nonnegative. Requests and tokens are whole numbers. Zero blocks immediately. The door checks the caller before each relay and WebSocket upgrade. At or above **any** limit it answers HTTP 429 with `{"error":{"code":"cap_reached"}}` and `Retry-After` in seconds until the next local midnight. It never relays or counts that refusal. The turn that crosses a limit finishes, and parallel turns admitted before it finishes can also run past the limit.
+
+**WebSockets are checked only at upgrade.** The door relays frames unchanged. An open socket can run past the cap until it closes, when it counts as one turn. The door cannot measure tokens or cost inside that socket.
+
+The tally uses the same copy of the answer as `gateway::turn`. Imported Manager Plus attempts carry no client key and play no part. The door reads the price catalogue used by usage history on demand and caches it for a day, even without a history source. It sends no turn data to the catalogue. Missing or incomplete token counts exhaust the day's token and cost allowances. A missing model or price exhausts only the cost allowance. Ordinary model lists spend zero tokens and dollars. A requests-only cap keeps counting in all these cases.
+
+The door matches the full digest privately against the proxy's client key inputs (`Authorization`, `x-api-key`, `x-goog-api-key`, `key` and `auth_token` query parameters). Prefer a header to keep keys out of URLs. A request presenting two distinct capped keys gets HTTP 400. The gateway keeps the key and full digest out of its logs, events and traces. The existing short client label on a turn stays the same. These caps do not apply under `/v1/iii`.
+
+Each turn adds to the day it started in when it ends. The gateway keeps the current day in iii state under `gateway.caps`, using a separate identifier derived from the digest and time zone. Restarting the gateway or changing the label or limits preserves the tally. Changing the time zone selects a separate tally. Use persistent state to retain it across engine restarts.
+
+If the door cannot read or update state, it refuses new requests for the affected key with HTTP 503, `cap_unavailable` and `Retry-After: 10`. A pending marker records each admitted turn until its tally is saved. If a restart or a failed write leaves a turn unaccounted for, the key stays closed until the day resets.
 
 ### The pool's limits for a client: `GET /v1/iii/limits`
 

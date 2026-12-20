@@ -80,14 +80,17 @@ export const refreshPrices = (
     }
   });
 
-export const readPrices = (db: DatabaseSync, url: string) => {
+const readCachedPrices = (db: DatabaseSync, url: string) => {
   const row = db
     .prepare("SELECT data FROM prices WHERE catalog = ?")
     .get(catalog(url));
-  const entries = Option.match(decodeCachedText(row?.data), {
+  return Option.match(decodeCachedText(row?.data), {
     onNone: () => [],
     onSome: decodePrices,
   });
+};
+
+const pricesFrom = (entries: readonly PriceEntry[]) => {
   const models = new Map<string, Map<string, Cost>>();
   for (const [provider, model, cost] of entries) {
     const vendors = models.get(model) ?? new Map<string, Cost>();
@@ -102,4 +105,15 @@ export const readPrices = (db: DatabaseSync, url: string) => {
     return vendors?.get(provider) ?? (vendors?.size === 1 ? first : undefined);
   };
 };
-export type Prices = ReturnType<typeof readPrices>;
+export type Prices = ReturnType<typeof pricesFrom>;
+
+export const readPrices = (db: DatabaseSync, url: string) =>
+  pricesFrom(readCachedPrices(db, url));
+
+/** The front door needs list prices even without a history database or import. */
+export const modelPrices = (url: string, timeout: number) =>
+  loadPrices(url, timeout).pipe(
+    Effect.map((result) =>
+      pricesFrom(result._tag === "Some" ? result.value : [])
+    )
+  );

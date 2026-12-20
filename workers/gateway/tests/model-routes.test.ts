@@ -154,6 +154,7 @@ test("the front door relays model routes and answers 404 to the proxy's other ro
       settings.of({
         ...historyDefaults,
         ...capacityDefaults,
+        caps: [],
         balance: balanceDefaults,
         connectSeconds: 5,
         instances: [
