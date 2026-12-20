@@ -1,3 +1,4 @@
+/* oxlint-disable max-classes-per-file -- Both typed failures belong to the list contract. */
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
@@ -27,6 +28,13 @@ export class InvalidWindow extends Schema.TaggedError<InvalidWindow>()(
   override get message() {
     return `Expected from < to and at most ${this.maximumHours} hours.`;
   }
+}
+
+export class SettingsNotReady extends Schema.TaggedError<SettingsNotReady>()(
+  "SettingsNotReady",
+  {}
+) {
+  override readonly message = "Retry after the worker loads its settings.";
 }
 
 const Source = Schema.Literals([
@@ -60,6 +68,7 @@ const ItemSchema = Schema.Struct({
     "merged",
     "unknown",
   ]),
+  check_count: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   waiting_on: Schema.optionalKey(
     Schema.Literals(["person", "checks", "agent"])
   ),
@@ -93,6 +102,7 @@ const CoverageSchema = Schema.Struct({
     "snapshot_only",
     "unavailable",
     "page_limit",
+    "row_limit",
     "invalid_page",
     "session_limit",
     "not_configured",
@@ -118,5 +128,5 @@ export const list = defineFunction({
     items: Schema.Array(ItemSchema),
     coverage: Schema.Array(CoverageSchema),
   }),
-  error: InvalidWindow,
+  error: Schema.Union([InvalidWindow, SettingsNotReady]),
 });

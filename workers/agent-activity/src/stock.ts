@@ -1,6 +1,6 @@
 // Project stock responses at the call boundary. In particular, never copy a
 // session, approval, question, observer or pull request into the answer.
-import { Schema } from "effect";
+import { Schema, SchemaGetter } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { Id, Millis } from "./contracts.ts";
@@ -38,17 +38,20 @@ export const pending = defineFunction({
         turn_id: Id,
         function_call_id: Id,
         pending_at: Millis,
+        approved: Schema.optionalKey(Schema.Boolean),
       })
     ),
     next_cursor: Cursor,
   }),
 });
 
+const Answerable = Schema.Literals(["open", "expired"]);
+
 export const questions = defineFunction({
   id: "harness::ask::list",
   readOnly: true,
-  description: "Open questions in session and question order.",
-  input: Schema.Struct({ ...Page, state: Schema.Literal("open") }),
+  description: "Answerable questions in session and question order.",
+  input: Schema.Struct({ ...Page, state: Answerable }),
   output: Schema.Struct({
     entries: Schema.Array(
       Schema.Struct({
@@ -56,12 +59,32 @@ export const questions = defineFunction({
         turn_id: Id,
         question_id: Id,
         asked_at: Millis,
-        state: Schema.Literal("open"),
+        state: Answerable,
       })
     ),
     cursor: Cursor,
   }),
 });
+
+// Neither stock function accepts a row limit. Slice before decoding the
+// individual rows so an oversized response cannot force more projections.
+const rowLimit = 100;
+const bounded = <S extends Schema.Constraint>(row: S) =>
+  Schema.Unknown.pipe(
+    Schema.decodeTo(
+      Schema.Struct({ rows: Schema.Unknown, limited: Schema.Boolean }),
+      {
+        decode: SchemaGetter.transform((value) => ({
+          rows: Array.isArray(value) ? value.slice(0, rowLimit) : value,
+          limited: Array.isArray(value) && value.length > rowLimit,
+        })),
+        encode: SchemaGetter.transform(({ rows }) => rows),
+      }
+    ),
+    Schema.decodeTo(
+      Schema.Struct({ rows: Schema.Array(row), limited: Schema.Boolean })
+    )
+  );
 
 export const observers = defineFunction({
   id: "harness::observers::list",
@@ -69,7 +92,7 @@ export const observers = defineFunction({
   description: "The current observers owned by a session.",
   input: Schema.Struct({ session_id: Id }),
   output: Schema.Struct({
-    observers: Schema.Array(
+    observers: bounded(
       Schema.Struct({
         observer_id: Id,
         created_at: Millis,
@@ -124,7 +147,7 @@ export const checks = defineFunction({
   description: "Check outcomes on a pull request.",
   input: OnePull,
   output: Schema.Struct({
-    value: Schema.Array(
+    value: bounded(
       Schema.Struct({
         bucket: Schema.Literals([
           "pass",

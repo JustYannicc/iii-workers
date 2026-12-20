@@ -20,4 +20,4 @@ Use the source ids and evidence references to distinguish session outcomes, outs
 
 ## Functions
 
-- `agent-activity::list` — Supply inclusive `from` and exclusive `to` in Unix milliseconds. On `InvalidWindow`, correct the order or split the interval at the configured limit.
+- `agent-activity::list` — Supply inclusive `from` and exclusive `to` in Unix milliseconds. On `SettingsNotReady`, retry after settings load. On `InvalidWindow`, correct the order or split the interval at the configured limit.
