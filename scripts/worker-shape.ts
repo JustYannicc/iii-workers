@@ -178,10 +178,15 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
     isTagList(manifest.tags)
       ? undefined
       : "iii.worker.yaml has no tags (iii requires a non-empty list). Fix: `tags:` with a few distinct lowercase words, such as the service and what it does",
-  (manifest) =>
-    text(scriptsOf(manifest).start) === ""
-      ? "iii.worker.yaml has no scripts.start; the registry refuses it. Fix: `scripts:` / `start: node dist/index.js`"
-      : undefined,
+  (manifest) => {
+    const start = text(scriptsOf(manifest).start);
+    if (start === "") {
+      return "iii.worker.yaml has no scripts.start; the registry refuses it. Fix: `scripts:` / `start: node dist/index.js`";
+    }
+    return start === "node dist/index.js"
+      ? undefined
+      : "iii.worker.yaml scripts.start differs from the bundle preflight. Fix: use `start: node dist/index.js`";
+  },
   (manifest) =>
     "setup" in scriptsOf(manifest)
       ? "iii.worker.yaml has scripts.setup; the registry refuses it in a bundle. Fix: remove it"

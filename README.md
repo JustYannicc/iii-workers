@@ -190,7 +190,7 @@ Full results print only when the function has a resolvable workspace contract, d
 
 A worker's `dev` and `pnpm call` refuse any engine but this checkout's scratch engine; `III_ALLOW_SHARED_ENGINE=1` is for whoever applies merged code to a shared one. `pnpm engine --with <worker>` adds more of iii's stock workers.
 
-A worker on the registry installs into any engine with `iii call compose::add worker=<name>`; its README says what else it needs.
+For a published version, use `iii call compose::add worker=<name>` on a compatible engine. Registry bundles normally run in a VM and need a [supported host](https://iii.dev/docs/using-iii/compose). Check the worker’s README for required services and host access. For an unpublished worker, see [greeter’s local install](workers/greeter/README.md#install).
 
 Configuration examples assume the default Compose namespace and a container named after its worker. Use the active `III_CONFIG_NAME` for reads and writes. Compose uses `<namespace>-<container-key>` unless you set `config_name`. A standalone worker without `III_CONFIG_NAME` uses its own name.
 

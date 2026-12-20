@@ -122,6 +122,13 @@ test("a manifest in iii's shape passes", () => {
   assert.deepEqual(manifestProblems(manifest, pkg, engineRange("0.27.1")), []);
 });
 
+test("the declared bundle start must match what the dry run launches", () => {
+  const wrong = manifest.replace("node dist/index.js", "node src/index.ts");
+  assert.deepEqual(manifestProblems(wrong, pkg, engineRange("0.27.1")), [
+    "iii.worker.yaml scripts.start differs from the bundle preflight",
+  ]);
+});
+
 test("a manifest fails on what the registry refuses or iii does not know", () => {
   const broken = manifest
     .replace("  start: node dist/index.js", "  setup: make")

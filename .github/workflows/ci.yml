@@ -269,6 +269,19 @@ jobs:
             echo "::error::dry run failed:$failed"
             exit 1
           fi
+      - if: needs.affected.outputs.workers != ''
+        name: Install a packed worker through Compose and call it
+        env:
+          # The same job-owned loopback engine as the dry runs above.
+          III_ALLOW_SHARED_ENGINE: "1"
+        run: |
+          set -euo pipefail
+          bundle="$(pnpm pack-worker greeter)"
+          dir="$(mktemp -d)"
+          mkdir "$dir/greeter"
+          tar -xzf "$bundle" -C "$dir/greeter"
+          pnpm engine --with "$dir/greeter"
+          pnpm call greeter::greet '{"name":"Ada"}' | grep -F '"Hello, Ada"'
       - if: failure()
         name: Engine logs
         run: tail -n 100 .iii/engine/compose.log || true
