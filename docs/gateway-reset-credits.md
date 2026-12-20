@@ -127,12 +127,25 @@ Which models a key sees is known only by asking the proxy with that key (`GET /v
 
 Only an authoritative result for the specific redemption can turn unknown into a provider outcome. A missing, expired, filtered or still-listed credit alone leaves the outcome unknown. Expose no outcome, do not clear cooldown, do not resubmit or permit a conflicting redemption while unresolved. A separately verified fresh limits response may inform availability independently.
 
-- **No authoritative source is established, so nothing is resent.** A fixed `redeem_request_id` alone does not prove the provider answers a repeated request for the same redemption without spending again. The provider documents neither that nor a read of one redemption by its id. T3 Code's client builds the same UUIDv5 and names its purpose as deduplicating retries, but it never sends a consume twice and records no answer to a repeat, so it shows the intent, not the behaviour. If the provider's idempotency on that id is established later, from its documentation or a recorded answer to a repeated request, a revision of this contract may add a **Send again** button that resends the identical request. Until then there is none.
-- **While it is `unknown`:** the status read answers `200` with `state: "unknown"` and no `outcome` or `warning`; the account is held (one spend at a time, above); the cooldown is not cleared; nothing is sent again. Nothing moves it on by itself, and it does not expire.
-- **On the Models page** it shows with the same matching code and one button, **Close as unresolved**, which runs only when the person presses it. It sends nothing. The request ends `unresolved`, with no `outcome` and no `warning`, and the cooldown untouched. The client sees `200` with `state: "unresolved"` and should read fresh limits before it shows anything as recovered.
-- **After `unresolved`:**
-  - **The account stays held** until the gateway's own management reading, taken after the close, has that account's windows readable: a fresh, verified reading of where it stands. That reading shows in `GET /v1/iii/limits` like any other; it never turns the request into an outcome.
-  - **The credit is never offered again** through the gateway, so no second redemption of it can conflict with the lost one. At worst a credit that was not spent stays unused here.
+- **Nothing is ever resent.** The consume request is sent at most once per request, by the press, and never again: not by the gateway, not from the Models page, not by the client. A fixed `redeem_request_id` alone does not prove the provider answers a repeated request for the same redemption without spending again, and nothing establishes that it does:
+  - T3 Code's client builds the same UUIDv5 and recognises `already_redeemed`, but its test only shows that two calls send identical bodies, to a stand-in that answers `reset` both times.
+  - The provider documents neither deduplication on that id nor a read of one redemption by it.
+  - The provider's own open-source Codex client (`openai/codex`, `codex-rs/backend-client/src/client/rate_limit_resets.rs`) sends `redeem_request_id` and says nothing of what the provider does with a repeat.
+
+  So no authoritative result for a lost answer is known to exist. A provider statement of idempotency on `redeem_request_id`, if one appears, is a note for a later revision; it changes nothing here.
+
+- **While it is `unknown`:** the status read answers `200` with `state: "unknown"` and no `outcome` or `warning`; the account is held (one spend at a time, above): no other request on it proceeds and its cooldown is not cleared. Nothing moves it on by itself, and it does not expire.
+- **What the client does.** It keeps polling the status read at `Retry-After`. The only request it may repeat is the ask, `POST /v1/iii/credits/redeem` with its original `requestId` and intent, which spends nothing and returns the stored request.
+- **On the Models page** it shows with the same matching code and one button, **Close as unresolved**, which runs only when the person presses it. Closing spends nothing and frees nothing by itself: the request ends `unresolved`, with no `outcome` and no `warning`, the cooldown untouched and the account still held. The client sees `200` with `state: "unresolved"` and should read fresh limits before it shows anything as recovered.
+- **When the hold lifts.** Only on a fresh, verified reading of where the account stands. That is the first of the gateway's own management readings (the one behind `GET /v1/iii/limits`) that shows all of this:
+  - it was observed after the close, and it is within its `freshUntil`;
+  - the proxy index still holds the bound account: the provider identity read with it is the one in the binding;
+  - the account is enabled and its model list was read;
+  - each of the account's Codex windows (`primary` and `secondary`) has a used figure and, when it is spent, a reset time that has not passed.
+
+  A reading that misses any of these leaves the hold in place, and a binding that no longer holds keeps it until the person removes the account from `credits.accounts`. The reading shows in `GET /v1/iii/limits` like any other; it informs availability and never turns the request into an outcome.
+
+- **The credit is never offered again** through the gateway, so no second redemption of it can conflict with the lost one. At worst a credit that was not spent stays unused here.
 
 ## What is recorded, and what never is
 
