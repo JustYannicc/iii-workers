@@ -29,7 +29,7 @@ No settings: Spotify accounts are connected through `connect`.
 Spotify lets no app register itself, so whoever runs the engine creates one Spotify app once; after that a person connects with one click.
 
 1. At https://developer.spotify.com/dashboard, create an app with the **Web API**, and add `<public_url>/connect/callback` as a redirect URI. `connect::clients::list` shows the exact address. Spotify matches it exactly and accepts only HTTPS, or a loopback address such as `http://127.0.0.1:3111`.
-2. An app in development mode serves only the people added under **User Management**, at most five, and its owner needs Spotify Premium. Add each person who will connect.
+2. On Spotify's [Personal tier](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers), the app owner needs Spotify Premium and has access automatically. In [User Management](https://developer.spotify.com/personal/documentation/web-api/concepts/user-management), add up to five other users by full name and exact Spotify email address. This limit applies to the Spotify app. Connect keeps a separate name for each account.
 3. On the Accounts page in iii's console, under **Needs an app**, give the app's client ID and paste its secret: the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 4. The person opens `<public_url>/connect`, names the account and presses **Connect Spotify**, or follows the link `connect::accounts::sign-in` returns.
@@ -79,7 +79,7 @@ pnpm call spotify::devices::list
 | `AccountNotFound` | No Spotify account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked or has lapsed | A person signs in again at its `sign_in_url` |
 | `ServiceUnavailable` | Spotify or connect could not be reached | Try again later |
-| `ServiceRefused` | Spotify answered with an error. 404 "No active device found": nothing plays and no `device_id` was given. 403: the account has no Premium, or is not added to a development-mode app | Read its `reason` |
+| `ServiceRefused` | Spotify answered with an error. 404 "No active device found": nothing plays and no `device_id` was given. 403: playback control needs Premium, or the Personal app's owner hasn't added the user in **User Management**. Spotify can allow sign-in and still refuse API calls | Read its `reason` |
 | `UnexpectedAnswer` | Spotify answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 
 ## Permissions
