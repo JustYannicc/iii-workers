@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
+import { SignInBlockedError } from "../src/proxy/client.ts";
 import { signIn, signInJournal } from "../src/team/sign-in.ts";
 import { postgres } from "./team-postgres.ts";
 
@@ -16,7 +17,10 @@ const url = `https://auth.openai.com/oauth/authorize?${new URLSearchParams({ sta
 const callback = `${redirect}?code=opaque&state=${state}`;
 const actor = randomUUID();
 const account = "slot";
-const fixture = (mode: "ok" | "denied" | "blocked" | "changed" | "unknown") => {
+const fixture = (
+  mode: "ok" | "denied" | "blocked" | "changed" | "unknown",
+  pending?: { binding?: string }
+) => {
   let verifies = 0;
   const actions: string[] = [];
   const bindings: string[] = [];
@@ -45,11 +49,20 @@ const fixture = (mode: "ok" | "denied" | "blocked" | "changed" | "unknown") => {
       signIn: async (_slot, binding) => {
         bindings.push(binding);
         actions.push("start");
+        if (pending) {
+          if (pending.binding !== undefined && pending.binding !== binding) {
+            throw new SignInBlockedError();
+          }
+          pending.binding = binding;
+        }
         return await Promise.resolve({ url });
       },
       complete: async (_slot, binding) => {
         bindings.push(binding);
         actions.push("complete");
+        if (pending && pending.binding !== binding) {
+          throw new SignInBlockedError();
+        }
         if (mode === "unknown") {
           throw new Error("lost reply");
         }
@@ -62,10 +75,10 @@ const fixture = (mode: "ok" | "denied" | "blocked" | "changed" | "unknown") => {
     }
   );
   const expiry = Date.now() + 60_000;
-  const request = async (action: string) =>
+  const request = async (action: string, session = handle) =>
     await login({
       path: `/pool/v1/sign-in/${action}`,
-      handle,
+      handle: session,
       signal: new AbortController().signal,
       body: action === "start" ? { account } : { account, callback },
     });
@@ -151,4 +164,29 @@ test("only a confirmed invalid session asks for new credentials", async () => {
       }
     })
   );
+});
+
+test("a fresh sign-in handler cannot reuse the previous process binding", async () => {
+  const pending = {};
+  const first = fixture("ok", pending);
+  const replacement = fixture("ok", pending);
+  const session = randomUUID();
+  const other = randomUUID();
+  const begun = await first.request("start", session);
+  const retried = await first.request("start", session);
+  assert.deepEqual(retried, begun);
+  assert.equal(begun.status, 200);
+  const mismatched = await first.request("start", other);
+  const completed = await replacement.request("complete", session);
+  assert.equal(mismatched.status, 409);
+  assert.equal(completed.status, 409);
+  assert.equal(first.bindings.length, 3);
+  assert.equal(replacement.bindings.length, 1);
+  assert.equal(first.bindings[0], first.bindings[1]);
+  assert.notEqual(first.bindings[0], first.bindings[2]);
+  assert.notEqual(first.bindings[0], replacement.bindings[0]);
+  for (const binding of [...first.bindings, ...replacement.bindings]) {
+    assert.match(binding, /^[a-f0-9]{64}$/u);
+    assert.ok(!binding.includes(session) && !binding.includes(other));
+  }
 });

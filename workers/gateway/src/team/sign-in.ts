@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, generateKeySync } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Schema } from "effect";
@@ -50,7 +50,9 @@ export const signIn = (
   proxy: AccountControl,
   audit: Audit
 ) => {
-  const key = randomBytes(32);
+  // Created once when the managed runtime opens. A restart invalidates
+  // outstanding bindings without rotating the proxy transport credential.
+  const key = generateKeySync("hmac", { length: 256 });
   const bind = (session: string) =>
     createHmac("sha256", key).update(session).digest("hex");
   return async (request: PrivateRequest) => {
