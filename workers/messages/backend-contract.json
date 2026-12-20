@@ -2729,7 +2729,7 @@
           },
           "from": {
             "type": "string",
-            "description": "me, others, or a person's id: only messages they sent."
+            "description": "me, others, or a person's id: only messages they sent. Not the sending account a write names as from."
           },
           "limit": {
             "type": "integer",

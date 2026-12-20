@@ -12,12 +12,30 @@ import { isOwn, OwnChats } from "./own.ts";
 import { recipientsOf } from "./recipients.ts";
 import { note } from "./route.ts";
 
+/** An account's own number, handle or name, as its backend gives it in accounts::list (`self`). */
+const nameOf = (account: Account | undefined) =>
+  account?.self?.phone ?? account?.self?.username ?? account?.self?.name;
+
 /**
- * Which of the person's accounts it is, as the approval names it: its own number, handle or name as
- * its backend gives it in accounts::list (`self`), else the hub's id for it (`id`).
+ * Which of the person's accounts it is, as the approval names it: its own number, handle or name
+ * with the hub's id for it beside it (`+15550199 (beeper:acc)`), so two accounts of one name are
+ * told apart; the hub's id alone when the backend names it no way, or could not say.
  */
-export const identityOf = (account: Account | undefined, id: string) =>
-  account?.self?.phone ?? account?.self?.username ?? account?.self?.name ?? id;
+export const fromOf = (account: Account | undefined, id: string) => {
+  const name = nameOf(account);
+  return name === undefined || name === "" || name === id
+    ? id
+    : `${name} (${id})`;
+};
+
+/** What a call's `from` says: the account's id, and the name shown beside it, if any. */
+export const fromParts = (from: string) => {
+  const said = from.trim();
+  const at = said.lastIndexOf(" (");
+  return said.endsWith(")") && at > 0
+    ? { id: said.slice(at + 2, -1), name: said.slice(0, at) }
+    : { id: said, name: undefined };
+};
 
 const same = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -71,6 +89,35 @@ export const checkedPeople = (
     )
   ).pipe(Effect.asVoid);
 
+/**
+ * The sending account a write names (`from`), checked: its id must be exactly the hub's id for the
+ * account the write is sent from (`native`, the backend's), which is what tells two accounts of one
+ * name apart; a name shown beside it must be the one the backend gives that account. The backend's
+ * accounts are read only for that name, from `known` when the caller has them already, so a `from`
+ * of the id alone needs no accounts list.
+ */
+const checkedFrom = (
+  id: string,
+  from: string,
+  backend: string,
+  native: string,
+  known?: readonly Account[]
+) =>
+  Effect.gen(function* checking() {
+    const said = fromParts(from);
+    yield* differsExactly(id, "from", said.id, tag(backend).id(native));
+    if (said.name !== undefined) {
+      const accounts =
+        known ?? (yield* ask(backend, (b) => b.accounts, {})).accounts;
+      yield* differs(
+        id,
+        "from",
+        said.name,
+        nameOf(accounts.find((each) => each.id === native)) ?? "no name"
+      );
+    }
+  });
+
 /** The chat a write is about, after checking the title, network and recipients the call shows. */
 export const checkedChat = (input: {
   readonly chat: string;
@@ -84,17 +131,8 @@ export const checkedChat = (input: {
     const { chat } = yield* ask(backend, (b) => b.chat, { chat: native });
     yield* differs(input.chat, "network", input.network, chat.network);
     yield* differs(input.chat, "to", input.to, chat.title);
-    // Which of the person's accounts sends it, as the approval named it.
-    const { accounts } = yield* ask(backend, (b) => b.accounts, {});
-    yield* differs(
-      input.chat,
-      "from",
-      input.from,
-      identityOf(
-        accounts.find((each) => each.id === chat.account),
-        tag(backend).id(chat.account)
-      )
-    );
+    // Which of the person's accounts sends it, as the approval named it: the chat's own account.
+    yield* checkedFrom(input.chat, input.from, backend, chat.account);
     // Named by its exact id in the hub's environment, and holding nobody else as the backend
     // reports it now: both, at each write. It spares only saying who receives it, never the
     // approval, which the handler asked for before any of this.
@@ -135,12 +173,7 @@ export const checkedAccount = (input: {
       });
     }
     yield* differs(input.account, "network", input.network, found.network);
-    yield* differs(
-      input.account,
-      "from",
-      input.from,
-      identityOf(found, input.account)
-    );
+    yield* checkedFrom(input.account, input.from, backend, native, accounts);
     yield* note({ backend, network: found.network });
     return { backend, native, network: found.network };
   });

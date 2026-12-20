@@ -82,6 +82,14 @@ export interface NetworkModule {
    */
   readonly loginNoun?: string;
   /**
+   * What became of an account whose login was signed in again under another name, said after
+   * "That WhatsApp number is already connected here as work.": by then the bridge has already put
+   * the new sign-in's session in place of the old one on that same login (bridgev2's NewLogin
+   * reuses a login of the same id; mautrix-go v0.33.0 bridgev2/userlogin.go L195-262), so the
+   * account goes on with it. What the person should do about the old one, if anything.
+   */
+  readonly relinked?: string;
+  /**
    * The person's own name for a login, from the bridge's (its `RemoteName`), as connect shows it
    * beside the account: X's bridge gives the handle without its @. The bridge's name unless said.
    */
@@ -134,11 +142,21 @@ export interface Network {
   readonly refuseField: (field: AskedByBridge) => string | undefined;
   readonly browserSignIn: BrowserSignIn | undefined;
   readonly loginNoun: string;
+  readonly relinked: string;
   readonly nameOf: (bridgeName: string) => string;
 }
 
 /** Refuses no field. */
 const refuseNone = (_field: AskedByBridge): string | undefined => undefined;
+
+/** How a network's module speaks of its logins to the person, or the defaults. */
+const wordsFor = (module: NetworkModule | undefined) => ({
+  loginNoun: module?.loginNoun ?? "account",
+  nameOf: module?.nameOf ?? ((bridgeName: string) => bridgeName),
+  relinked:
+    module?.relinked ??
+    "It goes on with the sign-in you just made, in place of the one before.",
+});
 
 /**
  * A network with its module's choices, or the defaults: the bridge's first flow, nothing it lacks
@@ -157,7 +175,6 @@ export const resolved = (
   lasts: module?.lasts ?? { code: 180, first: 30, next: 30 },
   network,
   browserSignIn: module?.browserSignIn,
-  loginNoun: module?.loginNoun ?? "account",
-  nameOf: module?.nameOf ?? ((bridgeName) => bridgeName),
+  ...wordsFor(module),
   refuseField: module?.refuseField ?? refuseNone,
 });

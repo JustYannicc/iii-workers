@@ -304,11 +304,13 @@ export class NotWhatWasShown extends Schema.TaggedError<NotWhatWasShown>()(
 
 /** More writes to people than a person's pace allows; nothing was sent. */
 export class TooFast extends Schema.TaggedError<TooFast>()("TooFast", {
+  /** The account whose pace it is, as messages::accounts::list names it: each keeps its own. */
+  account: Schema.String,
   network: Schema.String,
   retry_after_seconds: Schema.Int,
 }) {
   override get message() {
-    return `that is faster than a person writes on ${this.network}: try again in ${this.retry_after_seconds} seconds, or raise the pace in the messages settings`;
+    return `that is faster than a person writes as ${this.account} on ${this.network}: try again in ${this.retry_after_seconds} seconds, or raise the pace in the messages settings`;
   }
 }
 

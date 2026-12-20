@@ -13,17 +13,31 @@ import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { call, implement, saidOnce } from "iii-effect";
 
 import type { BridgeLogin } from "./bridges.ts";
+import { loginsOf } from "./bridges.ts";
 import * as c from "./contracts.ts";
 import { isEdit } from "./history-map.ts";
 import { Machine } from "./machine.ts";
 import { MESSAGE_TYPES, sync } from "./matrix.ts";
 import type { Synced } from "./matrix.ts";
-import { accountId, networkName, selfOf } from "./portals.ts";
+import {
+  accountId,
+  accountOfPortal,
+  networkName,
+  portalInfo,
+  selfOf,
+} from "./portals.ts";
+import type { PortalInfo } from "./portals.ts";
 import { raiseInTurn, readRecord } from "./raising.ts";
 import { accept, eventIdOf, giveUp, newsOf, startingPoint } from "./record.ts";
 import type { FollowedRecord, Found } from "./record.ts";
 import { settings } from "./settings.ts";
-import { botOf, keptLoginsByNetwork, note, onePortalWith } from "./shared.ts";
+import {
+  botOf,
+  isKept,
+  keptLoginsByNetwork,
+  note,
+  snapshot,
+} from "./shared.ts";
 import { drawMissingLines } from "./sign-in-state.ts";
 
 type LookCode = typeof c.LookCode.Type;
@@ -43,42 +57,106 @@ const lookFilter = (limit: number) => ({
   },
 });
 
+/** What a look decides a room is: an account's portal, none of the hub's, or not yet known. */
+type Decided =
+  | { readonly network: string; readonly account: string }
+  | null
+  | "undecided";
+
+/** The bridge's own list of a network's logins, asked once in this look; none when it does not answer. */
+const bridgeListsOnce = () => {
+  const asked = new Map<string, Option.Option<readonly BridgeLogin[]>>();
+  return (network: string) =>
+    Effect.gen(function* asking() {
+      const had = asked.get(network);
+      if (had !== undefined) {
+        return had;
+      }
+      const { bridges } = yield* Machine;
+      const bridge = bridges.find((each) => each.network === network);
+      const { foundSeconds } = yield* settings.get;
+      // A network with no bridge here sends nothing either: none of its rooms is an account's.
+      const listed =
+        bridge === undefined
+          ? Option.some<readonly BridgeLogin[]>([])
+          : yield* loginsOf(bridge).pipe(
+              Effect.timeout(Duration.seconds(foundSeconds)),
+              Effect.option
+            );
+      asked.set(network, listed);
+      return listed;
+    });
+};
+
 /**
- * Each room's portal, asked of the homeserver once per room while the worker runs, and taken only
- * while an account here keeps its login (`logins`, the kept logins of this look): a found login's
- * room, or one whose account was removed since, is no portal of the hub's.
+ * What one look judges rooms by: the kept logins by network, from iii's state, and the bridge's
+ * own list of logins for a network (none when it did not answer), asked only for a room that names
+ * no receiver, at most once a look.
+ */
+interface LookLogins {
+  readonly kept: ReadonlyMap<string, readonly BridgeLogin[]>;
+  readonly atBridge: ReturnType<typeof bridgeListsOnce>;
+}
+
+/** The kept accounts as one string: when it changes, every room's receiver is read again. */
+const keptAs = (kept: ReadonlyMap<string, readonly BridgeLogin[]>) =>
+  [...kept]
+    .flatMap(([network, logins]) =>
+      logins.map((login) => accountId(network, login.id))
+    )
+    .toSorted()
+    .join(" ");
+
+/**
+ * Each room's bridge info, asked of the homeserver once per room while the kept accounts stay the
+ * same, and the room's account decided again on every look: its receiver when it names one, else
+ * the one login its bridge lists (portals.ts), taken only while an account here keeps it. Whenever
+ * the kept accounts change (one signed in, removed, or a name signed in as another login), every
+ * room's bridge info is read again.
  */
 const portals = () => {
-  const known = new Map<string, { network: string; account: string } | null>();
-  return (room: string, logins: ReadonlyMap<string, readonly BridgeLogin[]>) =>
+  const known = new Map<string, PortalInfo>();
+  let cachedFor = "";
+  return (room: string, logins: LookLogins) =>
     Effect.gen(function* finding() {
-      const cached = known.get(room);
-      if (cached !== undefined && cached !== null) {
-        const kept = logins
-          .get(cached.network)
-          ?.some(
-            (login) => accountId(cached.network, login.id) === cached.account
-          );
-        if (kept === true) {
-          return cached;
+      // Rooms are a homeserver's: another homeserver's (a worker set up anew) are asked afresh.
+      const { homeserver } = yield* Machine;
+      const now = `${homeserver} ${keptAs(logins.kept)}`;
+      if (now !== cachedFor) {
+        known.clear();
+        cachedFor = now;
+      }
+      let info = known.get(room);
+      if (info === undefined) {
+        const rooms = yield* snapshot([room]).pipe(Effect.option);
+        const joined = Option.getOrUndefined(rooms)?.[room];
+        info =
+          joined === undefined
+            ? undefined
+            : portalInfo(joined.state?.events ?? []);
+        // A room that is not a portal yet may become one when its bridge sets it up: ask again.
+        if (info === undefined) {
+          const none: Decided = null;
+          return none;
         }
-        // Its account is no longer kept (removed, or its name signed in as another login): the
-        // room is asked again, since a room shared by the network's logins is the new one's now.
-        known.delete(room);
+        known.set(room, info);
       }
-      const found = yield* onePortalWith(room, logins).pipe(Effect.option);
-      const portal = Option.match(found, {
-        onNone: () => null,
-        onSome: (each) => ({
-          account: each.account,
-          network: each.info.network,
-        }),
-      });
-      // A room that is not a portal yet may become one when its bridge sets it up: ask again.
-      if (portal !== null) {
-        known.set(room, portal);
+      const { network } = info;
+      // The bridge's list is asked only for a room that names no receiver.
+      const listed =
+        info.receiver === undefined
+          ? yield* logins.atBridge(network)
+          : Option.some<readonly BridgeLogin[]>([]);
+      if (Option.isNone(listed)) {
+        const unknown: Decided = "undecided";
+        return unknown;
       }
-      return portal;
+      const account = accountOfPortal(info, new Map([[network, listed.value]]));
+      const decided: Decided =
+        account !== undefined && isKept(logins.kept, account)
+          ? { account, network }
+          : null;
+      return decided;
     });
 };
 
@@ -87,12 +165,13 @@ const portals = () => {
  * many were older than the line of the account they belong to (`lineOf`, in milliseconds; none
  * for an account without one): sent before it was signed in here, such as the history its bridge
  * copies in at a sign-in. Those are not taken: they never wait and are never given up, and the
- * sync token moves past them.
+ * sync token moves past them. `undecided` when a room naming no receiver had new messages and its
+ * bridge did not say which logins it holds: the look then takes nothing, and the token stays.
  */
 const foundIn = (
   answer: Synced,
   portalOf: ReturnType<typeof portals>,
-  logins: ReadonlyMap<string, readonly BridgeLogin[]>,
+  logins: LookLogins,
   lineOf: (account: string) => number | undefined
 ) =>
   Effect.gen(function* reading() {
@@ -100,6 +179,7 @@ const foundIn = (
     const found: Found[] = [];
     let cutShort = false;
     let older = 0;
+    let undecided = false;
     for (const [room, joined] of Object.entries(answer.rooms?.join ?? {})) {
       const events = (joined.timeline?.events ?? []).filter(
         (each) => !isEdit(each) && each.unsigned?.redacted_because === undefined
@@ -109,6 +189,10 @@ const foundIn = (
       }
       cutShort ||= joined.timeline?.limited === true;
       const portal = yield* portalOf(room, logins);
+      if (portal === "undecided") {
+        undecided = true;
+        continue;
+      }
       if (portal === null) {
         continue;
       }
@@ -130,8 +214,46 @@ const foundIn = (
         }
       }
     }
-    return { cutShort, found, older };
+    return { cutShort, found, older, undecided };
   });
+
+/**
+ * What a look takes of what its sync found, with room for `room` more: the record moved on to
+ * `nextBatch`, how many it took and passed over, and why it took less. A room naming no receiver
+ * whose bridge did not say which logins it holds could be any of them (`undecided`): then nothing
+ * is taken, and the token stays until the bridge answers.
+ */
+const takeFrom = (
+  current: FollowedRecord,
+  seen: {
+    readonly cutShort: boolean;
+    readonly found: readonly Found[];
+    readonly older: number;
+    readonly undecided: boolean;
+  },
+  room: number,
+  nextBatch: string
+) => {
+  const codes: LookCode[] = [];
+  if (seen.cutShort) {
+    codes.push("cut_short");
+  }
+  if (seen.undecided) {
+    codes.push("logins_unread");
+    return { codes, next: current, older: 0, taken: 0 };
+  }
+  const news = newsOf(current, seen.found);
+  const chosen = news.slice(0, room);
+  if (chosen.length < news.length) {
+    codes.push("full");
+  }
+  return {
+    codes,
+    next: accept(current, chosen, nextBatch, chosen.length === news.length),
+    older: seen.older,
+    taken: chosen.length,
+  };
+};
 
 /**
  * Each account's line for this look, by account id: when it was kept, a stored time. An account
@@ -274,28 +396,14 @@ export const lookLive = (() => {
           const seen = yield* foundIn(
             answer.value,
             portalOf,
-            logins.value.byNetwork,
+            { atBridge: bridgeListsOnce(), kept: logins.value.byNetwork },
             // An account's line is when it was kept, a stored time (or the one drawn above, taken
             // before the sync): never when this look's answer came back.
             lineOf
           );
-          const { cutShort, found } = seen;
-          ({ older } = seen);
-          if (cutShort) {
-            codes.push("cut_short");
-          }
-          const news = newsOf(next, found);
-          const chosen = news.slice(0, room);
-          if (chosen.length < news.length) {
-            codes.push("full");
-          }
-          next = accept(
-            next,
-            chosen,
-            answer.value.next_batch,
-            chosen.length === news.length
-          );
-          taken = chosen.length;
+          const took = takeFrom(next, seen, room, answer.value.next_batch);
+          codes.push(...took.codes);
+          ({ next, older, taken } = took);
         }
       }
 

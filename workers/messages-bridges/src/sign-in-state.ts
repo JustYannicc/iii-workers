@@ -6,8 +6,10 @@
 // live is refused before it reaches the bridge; a name whose login needs the person signs in again,
 // and done replaces exactly what the name had as the sign-in started; a login another name already
 // keeps (the same phone signed in under a second name) is refused at done and left as it is, never
-// logged out; a login that cannot be kept otherwise is ended; forget ends only a login no other name
-// keeps; and a logout that gets no answer is not a sign-out, so the name stays kept for a retry.
+// logged out; a second login while some of the network's chats name no account is refused
+// (receivers.ts); a login that cannot be kept otherwise is ended; forget ends only a login no other
+// name keeps, under the bridge's lock (sign-in.ts); and a logout that gets no answer is not a
+// sign-out, so the name stays kept for a retry.
 // Records of the old per-network claim (scope `messages-bridges-networks`) may still be in iii's
 // state: nothing reads or writes that scope any more.
 import { StepUnavailable } from "connect/worker-steps";
@@ -26,6 +28,7 @@ import type { BridgeLogin } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
 import { accountId, accountOf } from "./portals.ts";
+import { wouldShareRooms } from "./receivers.ts";
 import { settings } from "./settings.ts";
 
 /**
@@ -118,6 +121,20 @@ export const liveLoginOf = (bridge: Bridge, row: Row) =>
     }
     return isLive(bridge, yield* loginsAt(bridge), kept.value.login);
   });
+
+/**
+ * Whether a login signed in now beside those `mine` names would share chats with another: the
+ * bridge lists another login while some of the network's chats name no account (receivers.ts).
+ * When the bridge or the homeserver cannot say, it fails: a sign-in that cannot tell does not go on.
+ */
+export const sharesRooms = (bridge: Bridge, mine: readonly string[]) =>
+  wouldShareRooms(bridge, mine).pipe(
+    Effect.mapError(() =>
+      unavailable(
+        "the bridge or the homeserver did not say which chats each login holds; try again"
+      )
+    )
+  );
 
 /** Every login a name here keeps, as `<network>/<login>`. */
 export const keptLogins = call(stateList, { scope: SCOPE }).pipe(
@@ -331,8 +348,8 @@ const keptByAnother = (row: Row, kept: typeof Kept.Type) =>
 /**
  * What keeping a finished login came to: kept, saying whether it replaced another login of this
  * name (ended at the bridge first); or not kept, since another name keeps that same login here
- * (`same_login`), the name's record changed since the sign-in started, or the login it would
- * replace is live again.
+ * (`same_login`), the name's record changed since the sign-in started, the login it would
+ * replace is live again, or it would share chats that name no account with another login.
  */
 export type Keeping =
   | { readonly kept: true; readonly replaced: boolean }
@@ -341,7 +358,10 @@ export type Keeping =
       readonly why: "same_login";
       readonly holder: string;
     }
-  | { readonly kept: false; readonly why: "changed" | "live" };
+  | {
+      readonly kept: false;
+      readonly why: "changed" | "live" | "not_split";
+    };
 
 /**
  * Keeps which login a name is; the caller runs it under its bridge's lock, so two names finishing
@@ -350,9 +370,12 @@ export type Keeping =
  * must still be what it was when the sign-in started (`atStart`), and the write is a compare-and-set
  * on exactly that, so a login kept meanwhile (a second sign-in of the same name finishing first) is
  * never replaced.
- * A login being replaced must still need the person. It is logged out first only while no other
- * sign-in is at the bridge (`alone`) and no other name keeps it; otherwise, or when the logout gets
- * no answer, it is left at the bridge, found, and the keep goes on.
+ * A login being replaced must still need the person. A login beside another at the bridge while
+ * some of the network's chats name no account is not kept (`not_split`, receivers.ts), asked here
+ * again since another sign-in may have been kept since this one started. A replaced login is
+ * logged out first only while no other sign-in is at the bridge (`alone`) and no other name keeps
+ * it; otherwise, or when the logout gets no answer, it is left at the bridge, found, and the keep
+ * goes on.
  */
 export const keepAccount = (
   bridge: Bridge,
@@ -379,6 +402,17 @@ export const keepAccount = (
         (each) => each.login !== kept.login || each.network !== kept.network
       )
     );
+    // Asked again here, under the lock: another sign-in may have been kept since this one started.
+    const mine = [
+      kept.login,
+      ...Option.match(now.kept, {
+        onNone: () => [],
+        onSome: (each) => [each.login],
+      }),
+    ];
+    if (yield* sharesRooms(bridge, mine)) {
+      return { kept: false, why: "not_split" } satisfies Keeping;
+    }
     if (Option.isSome(replaced)) {
       // It may have come back since the sign-in started: a live login is never replaced.
       if (isLive(bridge, yield* loginsAt(bridge), replaced.value.login)) {

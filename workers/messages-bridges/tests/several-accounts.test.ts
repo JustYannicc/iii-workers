@@ -172,8 +172,60 @@ test("each account names its own number, as the hub's approval line says which o
       .map((each) => `whatsapp:${each.login} ${each.phone}`)
       .toSorted(byText)
   );
-  // The numbers stay off the wide events.
+  // The numbers stay off the wide events: as written, and as the login's bare digits.
   for (const each of numbers) {
     assert.ok(!eventText(w.events).includes(each.phone));
+    assert.ok(!eventText(w.events).includes(each.login));
   }
+});
+
+/** A second login the bridge holds that no name keeps: scanned and not yet done, or left by a failed logout. */
+const UNKEPT = { id: "41790000001", name: "+41 79 000 00 01" };
+
+test("a room naming no receiver is no account's while the bridge holds a second login nobody keeps: not read, not written, not raised", async () => {
+  const w = await world();
+  w.wa.logins.push(
+    { id: LOGIN, name: PHONE, state: { state_event: "CONNECTED" } },
+    { ...UNKEPT, state: { state_event: "CONNECTED" } }
+  );
+  // iii's state keeps one login; the bridge could send into the group from either.
+  await w.keep("personal", LOGIN);
+  const chat = await w.run(call(c.chat, { chat: GROUP }));
+  assert.equal(chat._tag, "Failure");
+  const { chats } = await ok(w, call(c.chats, {}));
+  assert.ok(!chats.some((each) => each.id === GROUP || each.id === ROOM));
+  const sent = await w.run(call(c.send, { chat: GROUP, text: "hi" }));
+  assert.equal(sent._tag, "Failure");
+  assert.ok(!w.hs.recorded.some((each) => each.path.includes("/send/")));
+  await ok(w, call(c.look, {}));
+  w.hs.arrive(GROUP, ALICE, { body: "whose?", msgtype: "m.text" });
+  const looked = await ok(w, call(c.look, {}));
+  assert.deepEqual([looked.raised, w.handed.length], [0, 0]);
+  // The bridge's one login alone, kept: its rooms are its own again.
+  w.wa.logins.splice(1);
+  const own = await ok(w, call(c.chat, { chat: GROUP }));
+  assert.equal(own.chat.account, `whatsapp:${LOGIN}`);
+});
+
+test("the look reads a room's account again once the kept accounts change: a room it gave the only login is no account's once a second is kept", async () => {
+  const w = await world();
+  w.wa.logins.push({
+    id: LOGIN,
+    name: PHONE,
+    state: { state_event: "CONNECTED" },
+  });
+  await w.keep("personal", LOGIN);
+  await ok(w, call(c.look, {}));
+  w.hs.arrive(GROUP, ALICE, { body: "one", msgtype: "m.text" });
+  await ok(w, call(c.look, {}));
+  assert.deepEqual(
+    w.handed.map((each) => each.account),
+    [`whatsapp:${LOGIN}`]
+  );
+  w.wa.logins.push({ ...UNKEPT, state: { state_event: "CONNECTED" } });
+  await w.keep("work", UNKEPT.id);
+  w.handed.length = 0;
+  w.hs.arrive(GROUP, ALICE, { body: "two", msgtype: "m.text" });
+  const looked = await ok(w, call(c.look, {}));
+  assert.deepEqual([looked.raised, w.handed.length], [0, 0]);
 });

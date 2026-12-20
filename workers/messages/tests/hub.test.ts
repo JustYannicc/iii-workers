@@ -15,8 +15,10 @@ import {
   testLayer,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import * as RateLimiterStore from "iii-effect-adapters/rate-limiter-store";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import type { FunctionSpec } from "iii-effect/contract";
+import { stateKeys } from "iii-effect/state";
 import { engineInfo, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
 import { onTestFinished, test } from "vitest";
@@ -123,6 +125,10 @@ const chat = (id: string, last_activity: string): Chat => ({
 
 /** The stand-in account's own number, as its backend names it in accounts::list. */
 const ME = "+15550199";
+/** How a write names the stand-in account as the one it is sent from: its number, its id beside it. */
+const FROM = `${ME} (alpha:acc)`;
+/** While `now`, the stand-in backends' accounts lists fail, as a backend that cannot say. */
+const accountsDown = { now: false };
 const me = { id: "me", is_self: true, name: "Me" };
 /**
  * What the stand-in backends say a chat is. Ids that say self are the person's own; the
@@ -206,7 +212,7 @@ const backend = (name: string, failing = false) => {
     };
   return [
     implement(b.accounts, () =>
-      failing
+      failing || accountsDown.now
         ? Effect.die("down")
         : Effect.succeed({
             accounts: [
@@ -447,6 +453,8 @@ const run = async <A, E>(
     readonly buckets?: FileBuckets;
     /** The chats the hub's environment names as the person's own; four of the stand-in's unless given. */
     readonly ownChats?: readonly string[];
+    /** Counts the pace in iii's state, as the hub does, rather than in memory. */
+    readonly paceInState?: boolean;
   } = {}
 ) => {
   asked.length = 0;
@@ -529,7 +537,13 @@ const run = async <A, E>(
       )
     ),
     Layer.provide(
-      RateLimiter.layer.pipe(Layer.provide(RateLimiter.layerStoreMemory))
+      RateLimiter.layer.pipe(
+        Layer.provide(
+          options.paceInState === true
+            ? RateLimiterStore.layer({ scope: "messages.pace" })
+            : RateLimiter.layerStoreMemory
+        )
+      )
     ),
     Layer.provide(
       settings.of({
@@ -566,7 +580,7 @@ const run = async <A, E>(
 /** What a write in the stand-in's chat with Ada shows, as messages::chats::get gives it. */
 const ada = {
   chat: "alpha:room",
-  from: ME,
+  from: FROM,
   network: "WhatsApp",
   recipients: "Ada (+15550100)",
   to: "Ada",
@@ -624,7 +638,7 @@ test("sends through the chat's backend with the network's id, and keeps the text
   gate.clear();
   const input = {
     chat: "beta:!self:beeper.com",
-    from: ME,
+    from: `${ME} (beta:acc)`,
     network: "whatsapp",
     recipients: ALONE,
     text: "a private message",
@@ -803,7 +817,7 @@ test("writes to people keep a person's pace, whoever calls: the third in a minut
   const approvedSend = (text: string) => {
     const input = {
       chat: "alpha:self",
-      from: ME,
+      from: FROM,
       network: "WhatsApp",
       recipients: ALONE,
       text,
@@ -825,6 +839,8 @@ test("writes to people keep a person's pace, whoever calls: the third in a minut
   );
   assert.ok(result._tag === "Failure" && result.failure instanceof TooFast);
   assert.equal(result.failure.network, "WhatsApp");
+  // It names the account whose pace it is: each of a network's accounts keeps its own.
+  assert.equal(result.failure.account, "alpha:acc");
   assert.equal(asked.filter((each) => each.id.endsWith("::send")).length, 2);
 });
 
@@ -835,7 +851,7 @@ test("each account of a network keeps its own pace: two numbers' writes do not s
     const input = {
       chat: own,
       // The second account is in no accounts list of the stand-in: it is named by its id.
-      from: own.includes("acc2") ? "alpha:acc2" : ME,
+      from: own.includes("acc2") ? "alpha:acc2" : FROM,
       network: "WhatsApp",
       recipients: ALONE,
       text,
@@ -862,6 +878,7 @@ test("each account of a network keeps its own pace: two numbers' writes do not s
   );
   // Four went, two per account; the first account's third in the minute is TooFast.
   assert.ok(result._tag === "Failure" && result.failure instanceof TooFast);
+  assert.equal(result.failure.account, "alpha:acc");
   assert.equal(asked.filter((each) => each.id.endsWith("::send")).length, 4);
 });
 
@@ -878,7 +895,7 @@ const photo = {
 /** A chat named as the person's own, as a write shows it. */
 const named = (id: string, recipients = ALONE) => ({
   chat: id,
-  from: ME,
+  from: FROM,
   network: "WhatsApp",
   recipients,
   to: "Notes",
@@ -906,12 +923,31 @@ const wroteNothing = () =>
       each.id.endsWith("::accounts::list")
   );
 
+test("a pace's counters name no account: they are keyed on a digest of its id, which holds a bridged account's number", async () => {
+  gate.clear();
+  const input = { ...named("alpha:self"), text: "a" };
+  gate.allow(send, input, "s_1");
+  const { result } = await run(
+    Effect.gen(function* sendingThenListing() {
+      yield* call(send, input, fromSession);
+      return yield* call(stateKeys, { scope: "messages.pace" });
+    }),
+    { ...asHarness, paceInState: true }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { keys } = result.success;
+  assert.equal(keys.length, 2, JSON.stringify(keys));
+  for (const key of keys) {
+    assert.ok(!key.includes("acc"), `${key} names the account`);
+  }
+});
+
 test("a send's approval line names which of the person's accounts sends it, for one account and for two of one network", async () => {
   // A second WhatsApp number of the person's, with its own chat with Ada.
   const fromSecond = {
     ...toAda,
     chat: "alpha:room-acc2",
-    from: "+15550177",
+    from: "+15550177 (alpha:acc2)",
   };
   const { result } = await run(
     Effect.all([
@@ -923,28 +959,67 @@ test("a send's approval line names which of the person's accounts sends it, for 
   assert.deepEqual(result.success, [
     {
       summary:
-        'Send "hello", in chat alpha:room (Ada, WhatsApp, from +15550199, seen by Ada (+15550100))',
+        'Send "hello", in chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100))',
     },
     {
       summary:
-        'Send "hello", in chat alpha:room-acc2 (Ada, WhatsApp, from +15550177, seen by Ada (+15550100))',
+        'Send "hello", in chat alpha:room-acc2 (Ada, WhatsApp, from +15550177 (alpha:acc2), seen by Ada (+15550100))',
     },
   ]);
 });
 
-test("messages::chats::get names the sending account by its own number, else by its id", async () => {
+test("messages::chats::get names the sending account by its own number with its id beside it, else by its id", async () => {
   const first = await run(call(chatsGet, { chat: "alpha:room" }));
   assert.ok(first.result._tag === "Success");
-  assert.equal(first.result.success.shown.from, ME);
+  assert.equal(first.result.success.shown.from, FROM);
   // The stand-in's accounts list does not know the second account: it is named by its id.
   const second = await run(call(chatsGet, { chat: "alpha:room-acc2" }));
   assert.ok(second.result._tag === "Success");
   assert.equal(second.result.success.shown.from, "alpha:acc2");
+  // An accounts list that fails costs only the name: the chat is read, named by its id alone.
+  accountsDown.now = true;
+  onTestFinished(() => {
+    accountsDown.now = false;
+  });
+  const without = await run(call(chatsGet, { chat: "alpha:room" }));
+  assert.ok(without.result._tag === "Success", JSON.stringify(without.result));
+  assert.equal(without.result.success.shown.from, "alpha:acc");
+});
+
+// The same number shown beside another account's id (two accounts that both read +15550199),
+// another number beside this account's id, and the number alone.
+for (const from of [`${ME} (alpha:acc2)`, "+15550177 (alpha:acc)", ME]) {
+  test(`a write in a chat naming ${JSON.stringify(from)} as its sender is refused on the account's id or name, and nothing is sent`, async () => {
+    gate.clear();
+    const wrong = { ...toAda, from };
+    gate.allow(send, wrong, "s_1");
+    const refused = await run(call(send, wrong, fromSession), asHarness);
+    assert.ok(
+      refused.result._tag === "Failure" &&
+        refused.result.failure instanceof NotWhatWasShown &&
+        refused.result.failure.field === "from",
+      JSON.stringify(refused.result)
+    );
+    assert.equal(reached("::send"), 0);
+  });
+}
+
+test("a write in a chat naming its account by the id alone goes while the accounts list cannot answer", async () => {
+  accountsDown.now = true;
+  onTestFinished(() => {
+    accountsDown.now = false;
+  });
+  gate.clear();
+  const byId = { ...toAda, from: "alpha:acc" };
+  gate.allow(send, byId, "s_1");
+  const sent = await run(call(send, byId, fromSession), asHarness);
+  assert.equal(sent.result._tag, "Success", JSON.stringify(sent.result));
+  assert.equal(reached("::send"), 1);
 });
 
 test("a write that names another of the person's accounts than the chat's is refused, nothing is sent, and the number stays off the wide events", async () => {
   gate.clear();
-  const wrong = { ...toAda, from: "+15550177" };
+  const wrong = { ...toAda, from: "+15550177 (alpha:acc2)" };
   gate.allow(send, wrong, "s_1");
   const refused = await run(call(send, wrong, fromSession), asHarness);
   assert.ok(
@@ -1007,7 +1082,7 @@ test("a person a write names must still be found under that id with that name", 
   const blocking = {
     account: "alpha:acc",
     blocked: true,
-    from: ME,
+    from: FROM,
     network: "WhatsApp",
     person: { id: "ada", name: "Ada" },
   };
@@ -1055,7 +1130,7 @@ const lookalike = (
         send,
         {
           chat: chatId,
-          from: ME,
+          from: FROM,
           network: "WhatsApp",
           recipients,
           text: "x",
@@ -1317,7 +1392,7 @@ test("messages::notes::send takes no chat from its call: one given is not where 
 });
 
 test("the describe line says what a held write would do and who receives it, from its arguments alone", async () => {
-  const account = { account: "alpha:acc", from: ME, network: "WhatsApp" };
+  const account = { account: "alpha:acc", from: FROM, network: "WhatsApp" };
   const lines = await run(
     Effect.all([
       call(describeSend, { arguments: toAda }),
@@ -1367,14 +1442,14 @@ test("the describe line says what a held write would do and who receives it, fro
   );
   assert.ok(lines.result._tag === "Success", JSON.stringify(lines.result));
   const inAda =
-    "in chat alpha:room (Ada, WhatsApp, from +15550199, seen by Ada (+15550100))";
+    "in chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100))";
   assert.deepEqual(
     lines.result.success.map((each) => each.summary),
     [
       `Send "hello", ${inAda}`,
       `Send the file "a.png" (image/png, 3 bytes), captioned "look\\nhere", replying to message m1, ${inAda}`,
       `Delete message m1 ${inAda}, for everyone`,
-      'Change the chat alpha:room (Ada, WhatsApp, from +15550199, seen by Ada (+15550100)): name "Dinner", messages no longer disappear',
+      'Change the chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100)): name "Dinner", messages no longer disappear',
       `Add Grace (grace), remove nobody ${inAda}`,
       'Create the group "Dinner" with Ada (ada) as account alpha:acc (+15550199) on WhatsApp, sending "welcome"',
       'Post a story as account alpha:acc (+15550199) on WhatsApp: the file "a.png" (image/png, 2.4 MB)',
@@ -1382,7 +1457,7 @@ test("the describe line says what a held write would do and who receives it, fro
       `Share the location 47.3779, 8.5403 ("HB") ${inAda}`,
       `Make Ada (ada) admins, and nobody plain members again, ${inAda}`,
       `Report message m1 to WhatsApp's moderators, ${inAda}`,
-      "Forward message m1 of chat alpha:other to chat alpha:room (Ada, WhatsApp, from +15550199, seen by Ada (+15550100))",
+      "Forward message m1 of chat alpha:other to chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100))",
     ]
   );
   assert.deepEqual(asked, []);
@@ -1431,8 +1506,45 @@ const writeCase = <I>(
   what,
   write: call(spec, input, fromSession),
 });
-const asAda = { account: "alpha:acc", from: ME, network: "WhatsApp" };
+const asAda = { account: "alpha:acc", from: FROM, network: "WhatsApp" };
 const adaNamed = { id: "ada", name: "Ada" };
+
+// Another account's id, the number beside another account's id, and another number beside its own.
+for (const from of [
+  "alpha:acc2",
+  `${ME} (alpha:acc2)`,
+  "+15550177 (alpha:acc)",
+]) {
+  test(`a write as an account naming ${JSON.stringify(from)} as its sender is refused, and nothing is sent`, async () => {
+    gate.clear();
+    const wrong = { ...asAda, from, person: adaNamed, text: "hi" };
+    gate.allow(contracts.chatsStart, wrong, "s_1");
+    const refused = await run(
+      call(contracts.chatsStart, wrong, fromSession),
+      asHarness
+    );
+    assert.ok(
+      refused.result._tag === "Failure" &&
+        refused.result.failure instanceof NotWhatWasShown &&
+        refused.result.failure.field === "from",
+      JSON.stringify(refused.result)
+    );
+    assert.equal(reached("::start"), 0);
+  });
+}
+
+test("a write as an account naming it as its sender goes", async () => {
+  gate.clear();
+  const right = { ...asAda, person: adaNamed, text: "hi" };
+  gate.allow(contracts.chatsStart, right, "s_1");
+  const started = await run(
+    call(contracts.chatsStart, right, fromSession),
+    asHarness
+  );
+  assert.equal(started.result._tag, "Success", JSON.stringify(started.result));
+  assert.equal(reached("::start"), 1);
+});
+
 /** The same direct chat with Ada through the other backend: what a write elsewhere shows. */
 const adaOnBeta = { ...ada, chat: "beta:room" };
 const sending: readonly WriteCase[] = [
@@ -1653,7 +1765,7 @@ test("messages::chats::get gives what a write in the chat shows, who receives it
   const direct = await run(call(chatsGet, { chat: "alpha:room" }));
   assert.ok(direct.result._tag === "Success");
   assert.deepEqual(direct.result.success.shown, {
-    from: ME,
+    from: FROM,
     network: ada.network,
     recipients: ada.recipients,
     to: ada.to,

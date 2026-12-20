@@ -1,7 +1,8 @@
 // What the person deciding a held write reads in approval-gate, one line per call: what it does,
 // in which chat or as which account (ids start with their backend, the network is named too),
-// which of the person's accounts sends it (its own number or handle, else its id), who receives it, every word it would send, quoted, and every file by name, type and size. Built from
-// the call's arguments alone: nothing is looked up, and nothing changes.
+// which of the person's accounts sends it (its own number or handle beside its id, else its id),
+// who receives it, every word it would send, quoted, and every file by name, type and size. Built
+// from the call's arguments alone: nothing is looked up, and nothing changes.
 import { implementDescription } from "person-approval";
 
 import {
@@ -50,6 +51,7 @@ import type {
   storiesPost,
   typing,
 } from "./contracts.ts";
+import { fromParts } from "./shown.ts";
 
 type In<S extends { readonly input: { readonly Type: unknown } }> =
   S["input"]["Type"];
@@ -75,7 +77,11 @@ const asAccountOf = (input: {
   readonly account: string;
   readonly from: string;
   readonly network: string;
-}) => `as account ${input.account} (${input.from}) on ${input.network}`;
+}) => {
+  // The account's own number or handle as the call names it beside its id, which is the account's.
+  const { name } = fromParts(input.from);
+  return `as account ${input.account}${name === undefined ? "" : ` (${name})`} on ${input.network}`;
+};
 
 const named = (person: { readonly id: string; readonly name: string }) =>
   `${person.name} (${person.id})`;
