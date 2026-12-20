@@ -13,12 +13,14 @@ import {
   uiContentId,
 } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
+import { generatedRegistrations } from "./generated-registrations.ts";
 import { namedContracts } from "./worker-contracts.ts";
 
 export const expectedRegistrations = async (name: string, dir: string) => {
   const contracts = await namedContracts(dir);
   return [
     ...contracts.map(({ spec }) => spec.id),
+    ...generatedRegistrations(name, dir, contracts),
     connectionsId(name),
     ...(existsSync(path.join(dir, "src/settings.ts"))
       ? [configChangeId(name), settingsContentId(name), settingsStatusId(name)]

@@ -59,3 +59,42 @@ test("a failed read or a late function restarts the three stable samples", () =>
   assert.equal(check({ functions: [late, own] }).ready, false);
   assert.equal(check(both).ready, true);
 });
+
+const expectedFor = async (name: string) =>
+  await expectedRegistrations(name, path.resolve("workers", name));
+
+test("three stable samples without a changes poll or reset cannot pass", async () => {
+  const name = "sample-service";
+  const expected = await expectedFor(name);
+  const poll = "sample-service::on-item-changed::poll";
+  for (const absent of [poll, `${poll}::reset`]) {
+    const check = registrationCheck(name, expected);
+    const listing = {
+      functions: expected
+        .filter((id) => id !== absent)
+        .map((id) => ({ function_id: id, worker_name: name })),
+    };
+    check(listing);
+    check(listing);
+    assert.deepEqual(check(listing), { missing: [absent], ready: false });
+  }
+});
+
+test("only the primary event of a shared poll has poll functions", async () => {
+  const ids = await expectedFor("youtube");
+  assert.ok(ids.includes("youtube::on-upload::poll"));
+  assert.ok(!ids.includes("youtube::on-live::poll"));
+});
+
+test("generated sweeps and model settings are required, conditional maintenance is not", async () => {
+  const gmail = await expectedFor("gmail");
+  const greeter = await expectedFor("greeter");
+  const messages = await expectedFor("messages");
+  const ledger = await expectedFor("ledger");
+  const watch = await expectedFor("watch");
+  assert.ok(gmail.includes("gmail::workflow::sweep"));
+  assert.ok(greeter.includes("greeter::settings-models"));
+  assert.ok(messages.includes("messages::attachments::sweep"));
+  assert.ok(!ledger.includes("ledger::maintain"));
+  assert.ok(!watch.includes("watch::sample"));
+});
