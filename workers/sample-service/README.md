@@ -8,16 +8,24 @@ The worker holds no key. It tells connect how Sample Service is reached, and sen
 
 ## Install
 
+After `pnpm install` at the repository root, pack Connect and this worker, then start both bundles on the scratch engine.
+
 ```sh
-iii call compose::add worker=sample-service worker=connect
+connect_bundle="$(pnpm pack-worker connect)"
+service_bundle="$(pnpm pack-worker sample-service)"
+dir="$(mktemp -d)"
+mkdir "$dir/connect" "$dir/sample-service"
+tar -xzf "$connect_bundle" -C "$dir/connect"
+tar -xzf "$service_bundle" -C "$dir/sample-service"
+pnpm engine --with cron --with "$dir/connect" --with "$dir/sample-service"
 ```
 
 ## Quickstart
 
-With an account connected (below):
+Check registration without an account with `pnpm call sample-service::connections`. The sample API uses a placeholder address. After adapting it to a real service and connecting an account, list its items.
 
 ```sh
-iii call sample-service::items::list limit=5
+pnpm call sample-service::items::list '{"limit":5}'
 # { "items": [ … ] }
 ```
 

@@ -2,6 +2,7 @@
 import { parse } from "yaml";
 
 import { isOwnId } from "./stock-workers.ts";
+import { TEMPLATES } from "./templates.ts";
 import { isRecord, text } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
 
@@ -117,7 +118,7 @@ export const unknownIds = (
 
 // iii's README contract (iii-hq/workers worker-readme.md): Install, then a quickstart (named
 // Quickstart or something more specific), then Configuration; a long page may put a table of
-// contents first.
+// contents first. Install may use the registry name or pack and start a local source bundle.
 const CONTENTS = "Table of contents";
 // A link out of the worker's folder 404s on the registry page; one inside it is iii's own usage.
 const ESCAPING_LINK = /\]\((?<target>(?:\.\.\/|\/)[^)]*)\)/gu;
@@ -139,19 +140,33 @@ const pageProblems = (readme: string, name: string): string[] => {
     configuration !== "Configuration"
   ) {
     problems.push(
-      `README.md's first sections are ${headings.slice(0, 3).join(", ")}; a registry page starts with Install, a quickstart, Configuration (iii's worker-readme.md). Fix: after the title and one paragraph, put these three sections first, in this order, as workers/greeter/README.md does: ## Install (a sh block: iii call compose::add worker=${name}, plus the workers of this repository it needs), ## Quickstart or a more specific name (one to three iii call examples with their results), ## Configuration (its settings, or "No settings." and how accounts connect). Keep every other section after them`
+      `README.md's first sections are ${headings.slice(0, 3).join(", ")}; a registry page starts with Install, a quickstart, Configuration (iii's worker-readme.md). Fix: after the title and one paragraph, put these three sections first, in this order, as workers/greeter/README.md does: ## Install (a sh block that packs and starts the local bundle with its dependencies, or iii call compose::add worker=${name} for a published worker), ## Quickstart or a more specific name (one to three iii call examples with their results), ## Configuration (its settings, or "No settings." and how accounts connect). Keep every other section after them`
     );
   }
   const installs = (sections(readme).get("Install") ?? "")
     .split("\n")
-    .filter((line) => line.trim().startsWith("iii call compose::add "));
-  if (
-    !installs.some((line) =>
-      line.trim().split(/\s+/u).includes(`worker=${name}`)
-    )
-  ) {
+    .map((line) => line.trim());
+  const hasRegistryInstall =
+    !TEMPLATES.includes(name) &&
+    installs.some(
+      (line) =>
+        line.startsWith("iii call compose::add ") &&
+        line.split(/\s+/u).includes(`worker=${name}`)
+    );
+  const hasPackedSourceInstall =
+    installs.some((line) => line.includes(`$(pnpm pack-worker ${name})`)) &&
+    installs.some(
+      (line) =>
+        line.startsWith("tar -xzf ") && line.endsWith(`-C "$dir/${name}"`)
+    ) &&
+    installs.some(
+      (line) =>
+        line.startsWith("pnpm engine --with ") &&
+        line.includes(`"$dir/${name}"`)
+    );
+  if (!hasRegistryInstall && !hasPackedSourceInstall) {
     problems.push(
-      `README.md Install does not say iii call compose::add worker=${name}. Fix: that command in a sh block under ## Install, with the workers it needs as more worker= arguments`
+      `README.md Install does not add ${name}. Fix: use iii call compose::add worker=${name} for a published package, or pack it and start the bundle with pnpm engine --with`
     );
   }
   for (const match of prose(readme).matchAll(ESCAPING_LINK)) {

@@ -591,6 +591,39 @@ See [the door](https://example.org/door).
   );
 });
 
+test("a README may install its packed source bundle on the scratch engine", () => {
+  const page = `# notes
+
+Keeps notes.
+
+## Install
+
+\`\`\`sh
+bundle="$(pnpm pack-worker notes)"
+dir="$(mktemp -d)"
+mkdir "$dir/notes"
+tar -xzf "$bundle" -C "$dir/notes"
+pnpm engine --with "$dir/notes"
+\`\`\`
+
+## Quickstart
+
+Call it.
+
+## Configuration
+
+None.
+`;
+  assert.deepEqual(readmeProblems(page, "notes"), []);
+  assert.deepEqual(
+    readmeProblems(
+      page.replace("pnpm pack-worker notes", "pnpm pack-worker notes-old"),
+      "notes"
+    ),
+    ["README.md Install does not add notes"]
+  );
+});
+
 test("a README may name its quickstart, link inside its folder and show code", () => {
   const page = `# notes
 
@@ -616,10 +649,14 @@ fns[0](../x);
 
 None.
 `;
+  assert.deepEqual(
+    readmeProblems(page.replaceAll("notes", "greeter"), "greeter"),
+    ["README.md Install does not add greeter"]
+  );
   assert.deepEqual(readmeProblems(page, "notes"), []);
   assert.deepEqual(
     readmeProblems(page.replace("worker=notes ", "worker=notes-old "), "notes"),
-    ["README.md Install does not say iii call compose::add worker=notes"]
+    ["README.md Install does not add notes"]
   );
 });
 
