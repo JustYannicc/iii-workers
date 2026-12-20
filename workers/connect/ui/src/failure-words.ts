@@ -247,7 +247,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "service-owners.kept",
     (name) =>
-      `Kept ${name} because accounts use this sign-in and the server doesn't know which app provides it. Ask whoever runs the server to start that app first.`,
+      `Kept ${name}: accounts still use this sign-in and nothing on this server has claimed it yet. Start the part of the server it came with, then remove it here.`,
   ],
   ["credentials.site-not-sent-to", blockedSiteWords],
   // A declared one_time key sent without a key (declared-copies.ts).

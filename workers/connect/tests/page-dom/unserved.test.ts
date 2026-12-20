@@ -102,7 +102,7 @@ test("a kept service says why in the page's words and stays on the list", async 
   await page.click(true);
   assert.match(
     page.container.textContent,
-    /Kept Notes because accounts use this sign-in/u
+    /Kept Notes: accounts still use this sign-in and nothing on this server has claimed it yet\. Start the part of the server it came with, then remove it here\./u
   );
   assert.doesNotMatch(page.container.textContent, /not for display/u);
   assert.equal(page.container.querySelector("button")?.disabled, false);
