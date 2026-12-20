@@ -163,12 +163,15 @@ const refuse = (why: string, unreadable = false) => ({
  */
 export const checkBasics = Effect.fn("connect.checkBasics")(
   function* checkBasics(service: string, target: Target) {
-    // A key only its own worker reads goes to that worker through auth::get_token, and is handed
-    // to no other: no delivery of it is allowed, and one allowed before is taken back.
+    // Only the owner may use this credential through auth::get_token. No delivery is
+    // allowed, and one allowed before is taken back.
     const described = yield* services.get(service);
     if (Option.isSome(described) && readByOwner(described.value)) {
+      const { auth, name } = described.value;
       return Option.some(
-        `${described.value.name}'s key is read by its own worker alone, so it is handed to no other.`
+        auth.type === "client_credentials"
+          ? `Only ${name}'s own worker can use this client. Connect mints tokens for it and never hands out the client secret.`
+          : `${name}'s key is read by its own worker alone, so it is handed to no other.`
       );
     }
     // A name a declared copy could be is whoever runs the engine's.
