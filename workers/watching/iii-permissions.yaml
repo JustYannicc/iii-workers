@@ -11,6 +11,7 @@ version: 1
 rules:
   - "!watching::on-config-change"
   - "!watching::on-watch"
+  - watching::feeds::parse
   - watching::services::list
   - watching::lists::list
   - watching::list-items::list
