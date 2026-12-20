@@ -80,7 +80,7 @@ export const playerOf = (state: State): Player => {
   };
 };
 
-export const readPlayers = (only?: readonly string[]) =>
+const readPlayers = (only?: readonly string[]) =>
   (only === undefined
     ? everyState.pipe(Effect.map(({ states }) => states))
     : statesById(only)

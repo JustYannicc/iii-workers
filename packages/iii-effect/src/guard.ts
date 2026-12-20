@@ -241,15 +241,20 @@ const question = (spec: AnySpec, input: unknown, facts: GuardFacts) =>
     };
   });
 
+const hint = (spec: AnySpec) =>
+  spec.guarding?.refusalHint === undefined
+    ? ""
+    : ` ${spec.guarding.refusalHint}`;
+
 const refusal = (spec: AnySpec, decision: typeof Decision.Type) => {
   const named =
     decision.rule === undefined
       ? `: ${decision.reason}.`
       : ` by the rule ${decision.rule}: ${decision.sentence ?? ""} Here: ${decision.reason}.`;
   return decision.decision === "deny"
-    ? new Denied({ message: `${spec.id} refused${named}` })
+    ? new Denied({ message: `${spec.id} refused${named}${hint(spec)}` })
     : new Held({
-        message: `${spec.id} stopped for a person${named} The guard cannot wait for an answer, so the call is refused: an agent asking for it waits for the person in approval-gate, or the rule's settings can change.`,
+        message: `${spec.id} stopped for a person${named} The guard cannot wait for an answer, so the call is refused: an agent asking for it waits for the person in approval-gate, or the rule's settings can change.${hint(spec)}`,
       });
 };
 
@@ -320,7 +325,7 @@ const ask = (
       });
       return runs
         ? continuedAway
-        : yield* new RulesUnavailable({ message: why });
+        : yield* new RulesUnavailable({ message: why + hint(spec) });
     }
 
     const { decision } = asked;

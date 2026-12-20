@@ -135,6 +135,7 @@ export const withHomeOver = <R>(
   let failing = failRaises;
   const events: WideEvent[] = [];
   const state = memoryState();
+  const presigns: (typeof presignUrl.input.Type)[] = [];
   const raised: Change[] = [];
   const objectStore = suppliedStorage ?? new HomeTestStorage();
   const ids = providers.map((each) => each.spec.id);
@@ -151,18 +152,18 @@ export const withHomeOver = <R>(
     ),
     // iii's storage worker stand-in signs URLs and stores what the backend puts there.
     // As storage 0.2.8: a PUT is signed for one Content-Type, and refused without one.
-    implement(
-      presignUrl,
-      ({ bucket, content_type, expires_in_seconds, key, method }) =>
-        method === "PUT" && content_type === undefined
-          ? Effect.die(new Error("INVALID_PRESIGN_PARAMS"))
-          : Effect.succeed({
-              expires_at: new Date(
-                Date.now() + expires_in_seconds * 1000
-              ).toISOString(),
-              url: `https://storage.example.com/${bucket}/${key}?method=${method}${content_type === undefined ? "" : `&type=${content_type}`}`,
-            })
-    ),
+    implement(presignUrl, (request) => {
+      presigns.push(request);
+      const { bucket, content_type, expires_in_seconds, key, method } = request;
+      return method === "PUT" && content_type === undefined
+        ? Effect.die(new Error("INVALID_PRESIGN_PARAMS"))
+        : Effect.succeed({
+            expires_at: new Date(
+              Date.now() + expires_in_seconds * 1000
+            ).toISOString(),
+            url: `https://storage.example.com/${bucket}/${key}?method=${method}${content_type === undefined ? "" : `&type=${content_type}`}`,
+          });
+    }),
     implement(headObject, ({ bucket, key }) => {
       const object = objectStore.get(bucket, key);
       return object === undefined
@@ -235,7 +236,14 @@ export const withHomeOver = <R>(
         Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer())))
       )
     );
-  return { events, raised, run, runWithTestClock, storage: objectStore };
+  return {
+    events,
+    presigns,
+    raised,
+    run,
+    runWithTestClock,
+    storage: objectStore,
+  };
 };
 
 /** The layer on a test worker with providers that need nothing beyond the worker. */

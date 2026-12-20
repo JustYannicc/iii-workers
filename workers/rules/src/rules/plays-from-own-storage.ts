@@ -48,7 +48,7 @@ export const playsFromOwnStorage = defineRule({
     const { bucket, players: wanted } = found.value;
     if (!buckets.includes(bucket)) {
       return denies(
-        `the bucket ${bucket} is not in plays-from-own-storage's buckets`
+        "the bucket is missing from rules.plays-from-own-storage.buckets"
       );
     }
     if (wanted.length === 0) {
@@ -57,11 +57,11 @@ export const playsFromOwnStorage = defineRule({
     const outside = wanted.filter((player) => !players.includes(player));
     if (outside.length > 0) {
       return denies(
-        `not in plays-from-own-storage's players: ${outside.join(", ")}`
+        `${outside.length} requested player(s) are missing from rules.plays-from-own-storage.players`
       );
     }
     return continues(
-      `the bucket ${bucket} and all ${wanted.length} player(s) are listed in plays-from-own-storage`
+      `the bucket and all ${wanted.length} player(s) are listed in plays-from-own-storage`
     );
   },
   examples: [

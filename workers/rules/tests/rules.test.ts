@@ -65,7 +65,7 @@ const withSettings = (
   },
 });
 
-test("nothing personal has a default: both rules start with empty lists", () => {
+test("nothing personal has a default: the lists start empty", () => {
   assert.deepEqual(DEFAULTS.rules["never-run"].functions, []);
   assert.deepEqual(DEFAULTS.rules["held-account-writes"].heldAccounts, []);
   assert.deepEqual(DEFAULTS.rules["held-account-writes"].openAccounts, []);
@@ -568,7 +568,10 @@ test("plays-from-own-storage: a timer's listed call continues, naming the rule; 
   assert.equal(decided.decision, "continue");
   assert.equal(decided.rule, "plays-from-own-storage");
   for (const event of events) {
-    assert.equal(JSON.stringify(event).includes("secret-stored-key-zq"), false);
+    assert.doesNotMatch(
+      JSON.stringify(event),
+      /secret-stored-key-zq|briefings|media_player\.kitchen/u
+    );
   }
 });
 
@@ -581,7 +584,11 @@ test("plays-from-own-storage: the agent harness's listed call keeps the rule's c
   const other = await ask(playQuestion(harness, "documents"), playing);
   assert.equal(other.decided.decision, "deny");
   assert.equal(other.decided.rule, "plays-from-own-storage");
-  assert.equal(other.decided.reason.includes("secret-stored-key-zq"), false);
+  assert.match(other.decided.reason, /buckets/u);
+  assert.doesNotMatch(
+    JSON.stringify(other.events),
+    /secret-stored-key-zq|documents|media_player\.kitchen/u
+  );
 });
 
 test("plays-from-own-storage in the rules' watch: a deny becomes a continue that names no rule", async () => {

@@ -128,9 +128,14 @@ export const play = defineFunction({
 /** The only rule that lets home::media::play-from-storage run. */
 export const PLAYS_FROM_OWN_STORAGE = "plays-from-own-storage";
 
+// Storage takes object names. Reject absolute URLs and network paths even as keys.
+const ObjectName = Schema.NonEmptyString.check(
+  Schema.isPattern(/^(?!\s*(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/))/u)
+);
+
 export const playFromStorage = defineFunction({
   description:
-    "Plays a file from the person's own iii storage (a bucket and a key, never an address) on media players, without a person each time, but only where the rule plays-from-own-storage lists those players and that bucket. home asks storage for a signed link itself and plays it. Anything else is refused with NotAllowed.",
+    "Plays a file from the person's own iii storage (a bucket and a key, never an address) on media players, without a person each time, but only where the rule plays-from-own-storage lists those players and that bucket. home asks storage for a signed link itself and plays it. A guard refusal stops the call. Without this rule's continue the handler refuses with NotAllowed.",
   error: Schema.Union([
     NotAllowed,
     Unavailable,
@@ -139,18 +144,21 @@ export const playFromStorage = defineFunction({
     BackendFailed,
     Sensitive,
   ]),
-  guard: write,
+  guard: {
+    ...write,
+    refusalHint: `Only ${PLAYS_FROM_OWN_STORAGE} can allow this call. Check players and buckets in rules.${PLAYS_FROM_OWN_STORAGE}.`,
+  },
   id: "home::media::play-from-storage",
   input: Schema.Struct({
     announce: optional(
       Schema.Boolean,
       "Play it as an announcement over what is playing, then resume. Judged as home::media::play judges one: it needs a person."
     ),
-    bucket: Schema.NonEmptyString.annotate({
+    bucket: ObjectName.annotate({
       description: "The storage bucket the file is in.",
     }),
     enqueue: Enqueue,
-    key: Schema.NonEmptyString.annotate({
+    key: ObjectName.annotate({
       description: "The file's key in that bucket. Never an address.",
     }),
     players: Players,
@@ -167,8 +175,8 @@ export const playFromStorage = defineFunction({
     linkMinutes: Schema.Int.annotate({
       description: "How long the signed link the players were given works.",
     }),
-    players: Schema.Array(Player).annotate({
-      description: "The players afterwards.",
+    players: Players.annotate({
+      description: "The player ids the backend accepted for playback.",
     }),
   }),
 });
