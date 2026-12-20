@@ -51,6 +51,10 @@ export {
 type Dispatch = (ticket: Ticket, verified: Principal) => Hook;
 type Change = Model & { readonly enabled: boolean; readonly revision: number };
 
+// The exclusion wildcard is never a provider of its own.
+const wildcardFree = (routes: readonly Route[]) =>
+  routes.every((r) => r.provider !== anyProvider);
+
 const inventoryValid = (
   routes: readonly Route[],
   now: number,
@@ -59,6 +63,7 @@ const inventoryValid = (
   provider?: string
 ) =>
   consistentBuckets(routes) &&
+  wildcardFree(routes) &&
   routes.every(
     (r) =>
       r.billing !== "metered" ||
@@ -131,13 +136,12 @@ export const routerWithStore = (
   });
   const inactive = new Set(options.inactiveAccounts);
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
-  // The exclusion wildcard is never a provider of its own.
   const inventory = guarded(
     options.inventory.pipe(
       Effect.flatMap((routes) =>
-        routes.some((r) => r.provider === anyProvider)
-          ? Effect.fail(refusal("unavailable"))
-          : Effect.succeed(routes)
+        wildcardFree(routes)
+          ? Effect.succeed(routes)
+          : Effect.fail(refusal("unavailable"))
       )
     )
   );
@@ -496,6 +500,9 @@ export const routerWithStore = (
     snapshot: db.current.pipe(Effect.map(snapshot)),
     enabled: (routes: readonly Route[]) =>
       Effect.gen(function* enabled() {
+        if (!wildcardFree(routes)) {
+          return yield* refusal("unavailable");
+        }
         const state = yield* db.current;
         const now = yield* Clock.currentTimeMillis;
         return routes.filter(

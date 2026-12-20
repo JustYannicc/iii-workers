@@ -102,16 +102,23 @@ const initialize = (token: Generation) =>
  * the router's own options, so it reads that pool. The journal records no
  * provider, so each row excludes its account on every provider. It reads
  * inside the router's transaction, after the pool row lock, and refuses a
- * missing journal, row security on it and any isolation but READ COMMITTED,
- * any of which would hide a row. A refusal closes admission and sends; settlement goes on.
+ * missing journal, one outside the schema of the router's state, row
+ * security on it and any isolation but READ COMMITTED (PostgreSQL runs READ
+ * UNCOMMITTED as it), any of which would hide a row. A refusal closes admission and sends; settlement goes on.
  */
 export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
   Effect.gen(function* readUnresolved() {
     const sql = yield* SqlClient.SqlClient;
+    // The journal must sit beside the router's own state, so a search path
+    // cannot point the router at another schema's empty journal.
     const [journal] = yield* sql<{ level: string; ready: boolean }>`SELECT
       current_setting('transaction_isolation') AS level,
       to_regclass('pool_account_audit') IS NOT NULL
-      AND NOT row_security_active('pool_account_audit') AS ready`;
+      AND NOT row_security_active('pool_account_audit')
+      AND (SELECT relnamespace FROM pg_class
+        WHERE oid = to_regclass('pool_account_audit'))
+      = (SELECT relnamespace FROM pg_class
+        WHERE oid = to_regclass('gateway_route_state')) AS ready`;
     if (journal?.ready !== true || !snapshotPerStatement(journal.level)) {
       return yield* blocked;
     }

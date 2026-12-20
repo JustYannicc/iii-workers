@@ -205,6 +205,12 @@ test("an idle check for any provider sees a hold on one, and a route named for t
       listed.push(route("two", anyProvider));
       const refused = yield* Effect.flip(router.admit(request, open));
       assert.equal(refused.reason, "unavailable");
+      for (const read of [
+        router.enabled(listed),
+        router.verifyInventory(listed),
+      ]) {
+        assert.equal((yield* Effect.flip(read)).reason, "unavailable");
+      }
     }).pipe(Effect.provide(environment))
   );
 });
