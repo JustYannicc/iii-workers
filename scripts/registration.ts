@@ -16,13 +16,25 @@ import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { generatedRegistrations } from "./generated-registrations.ts";
 import { namedContracts } from "./worker-contracts.ts";
 
-export const expectedRegistrations = async (name: string, dir: string) => {
+export const expectedRegistrations = async (
+  name: string,
+  dir: string,
+  env: Readonly<Record<string, string | undefined>> = process.env
+) => {
+  // Watch provides settings only inside the monitoring layer that also serves its sample job.
+  const monitoring =
+    name === "watch" && env.POOL_WATCH_CONFIG_FILE !== undefined;
+  const settings =
+    name === "watch"
+      ? monitoring
+      : existsSync(path.join(dir, "src/settings.ts"));
   const contracts = await namedContracts(dir);
   return [
     ...contracts.map(({ spec }) => spec.id),
     ...generatedRegistrations(name, dir, contracts),
     connectionsId(name),
-    ...(existsSync(path.join(dir, "src/settings.ts"))
+    ...(monitoring ? ["watch::sample"] : []),
+    ...(settings
       ? [configChangeId(name), settingsContentId(name), settingsStatusId(name)]
       : []),
     ...(existsSync(path.join(dir, "ui")) ? [uiContentId(name)] : []),
