@@ -9,6 +9,10 @@
 // of it answers that it ended, and reaches the bridge no more. A live login is never replaced: a
 // second account of a network, or a name whose login is live, is refused before any login starts.
 //
+// A network that signs in in a browser (X) has its cookies step handed over at web-sessions
+// (sign-in-browser.ts): connect's page opens the tab in iii's Browser panel and asks again until
+// the tab's cookies reached the bridge; the bridge's next step (X's PIN) is then asked as any other.
+//
 // A login a sign-in started and then abandoned (cancelled, a code asked for in place of the QR,
 // nobody finishing it in time, a keep that fails or is refused) is ended by its id in the same
 // flow that abandons it: the id the completed step or the background wait holds, in memory. A
@@ -36,7 +40,13 @@ import {
 } from "effect";
 import { implement } from "iii-effect";
 
-import { flowsOf, loginsOf, startLogin, submitStep } from "./bridges.ts";
+import {
+  flowsOf,
+  loginsOf,
+  startLogin,
+  stepAfter,
+  submitStep,
+} from "./bridges.ts";
 import type { Step } from "./bridges.ts";
 import { cancel, forget, step } from "./contracts.ts";
 import type { Bridge } from "./environment.ts";
@@ -45,6 +55,14 @@ import { Machine, provisioning } from "./machine.ts";
 import { networkOf, serviceIdOf } from "./networks/index.ts";
 import { settings } from "./settings.ts";
 import { note } from "./shared.ts";
+import {
+  endedAs,
+  handOverNow,
+  letGoOfHandOver,
+  planFor,
+  startHandOver,
+} from "./sign-in-browser.ts";
+import type { HandOverNext } from "./sign-in-browser.ts";
 import { answersFor, refused, shownFor } from "./sign-in-show.ts";
 import type { Answer, Failed, SignIn } from "./sign-in-show.ts";
 import {
@@ -191,8 +209,10 @@ const abandoning = <A, E, R>(
   });
 
 /**
- * Lets go of what a sign-in has going at the bridge: its login process, then its background wait.
- * The process is stopped first, which answers a wait the bridge still holds; the wait is then
+ * Lets go of what a sign-in has going at the bridge: its browser sign-in at web-sessions, its login
+ * process, then its background wait. The browser sign-in is cancelled first, which closes its tab,
+ * or awaited when its cookies are already on their way (a login the bridge finished with them is
+ * then held, and ended by its id below). The process is stopped next, which answers a wait the bridge still holds; the wait is then
  * awaited, not cut short, so a login the bridge finished just before (scanned as the person
  * switched to a code, cancelled, or closed the page) is seen with its id. A wait the bridge does
  * not answer within LET_GO_SECONDS is interrupted. Every login the sign-in made is then ended by
@@ -202,6 +222,7 @@ const letGo = (sign: SignIn) =>
   Effect.gen(function* lettingGo() {
     const { bridge, waiting } = sign;
     sign.waiting = undefined;
+    yield* letGoOfHandOver(sign);
     const stopped = yield* Effect.result(
       bridge !== undefined && sign.step !== undefined
         ? stopProcess(bridge, sign.step.login_id)
@@ -315,12 +336,42 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
     })
   );
 
+/**
+ * A cookies step of a network that signs in in a browser: the hand-over web-sessions opens, whose
+ * tab connect's page shows; or the end of the sign-in, in plain words, when the step asks what a
+ * hand-over cannot do or the tab does not open.
+ */
+const inBrowser = (id: string, sign: SignIn, bridge: Bridge, next: Step) =>
+  Effect.gen(function* handingOver() {
+    const network = networkOf(bridge.network);
+    const { user } = yield* Machine;
+    sign.step = next;
+    sign.fields = new Map();
+    const plan = planFor(next, network, bridge, user);
+    if ("end" in plan) {
+      return yield* end(id, sign, plan.end);
+    }
+    const opened = yield* startHandOver(sign, plan.start, network.label);
+    if ("end" in opened) {
+      return yield* end(id, sign, opened.end);
+    }
+    yield* note({ hand_over: "started" });
+    sign.shown = { browser: { tab: opened.tab }, sign_in_id: id };
+    return sign.shown;
+  });
+
 /** The bridge's answer to a step: the next one drawn, done, or the end of the sign-in. */
 const answerFor = (id: string, sign: SignIn, next: Step) =>
   Effect.gen(function* answering() {
     const { bridge } = sign;
     if (bridge === undefined) {
       return yield* end(id, sign, ENDED);
+    }
+    if (
+      next.type === "cookies" &&
+      networkOf(bridge.network).browserSignIn !== undefined
+    ) {
+      return yield* inBrowser(id, sign, bridge, next);
     }
     if (next.type !== "complete") {
       const shown = shownFor(id, sign, next, networkOf(bridge.network));
@@ -439,6 +490,95 @@ const waitFor = (id: string, sign: SignIn, bridge: Bridge, current: Step) =>
       : yield* Effect.fail(failure.value);
   }).pipe(settled(id, sign));
 
+/**
+ * What the bridge went on to once the hand-over sent it the cookies: done, when web-sessions names
+ * the login it finished; else the step after, read again from the bridge by the cookies step's
+ * transaction id, since web-sessions hands back only its type and ids. The hand-over stays the
+ * sign-in's until that step is read, so a bridge that did not answer is asked again next time.
+ */
+const wentOn = (
+  id: string,
+  sign: SignIn,
+  bridge: Bridge,
+  submitted: Step,
+  next: HandOverNext | undefined
+) =>
+  Effect.gen(function* goingOn() {
+    const { label } = networkOf(bridge.network);
+    if (next?.type === "complete") {
+      sign.handOver = undefined;
+      return next.user_login_id === undefined
+        ? yield* end(
+            id,
+            sign,
+            `${label} signed in at its bridge, but which login it is was not said; it is left there and listed as found.`
+          )
+        : yield* finished(id, sign, bridge, next.user_login_id);
+    }
+    const { txn_id } = submitted;
+    if (next === undefined || txn_id === undefined) {
+      return yield* end(
+        id,
+        sign,
+        `${label}'s bridge took the sign-in from the browser but did not say what comes next; start again.`
+      );
+    }
+    const { user } = yield* Machine;
+    const where = yield* provisioning(bridge);
+    const after = yield* stepAfter(
+      bridge,
+      { user, where },
+      { ...submitted, txn_id }
+    );
+    sign.handOver = undefined;
+    if (
+      after.type !== next.type ||
+      (next.step_id !== undefined && after.step_id !== next.step_id)
+    ) {
+      return yield* end(
+        id,
+        sign,
+        `${label}'s bridge went on in a way this sign-in did not expect; start again.`
+      );
+    }
+    return yield* answerFor(id, sign, after);
+  });
+
+/**
+ * A cookies step handed over to web-sessions, asked again: the same tab while the person signs in,
+ * what the bridge went on to once the cookies reached it, or the end of the sign-in when the tab
+ * was refused, stopped or ran out of time (the login stopped at the bridge).
+ */
+const fromBrowser = (id: string, sign: SignIn, bridge: Bridge, current: Step) =>
+  Effect.gen(function* readingBrowser() {
+    const { handOver } = sign;
+    if (handOver === undefined) {
+      return yield* end(id, sign, ENDED);
+    }
+    const now = yield* handOverNow(handOver.id);
+    if (Option.isNone(now)) {
+      return yield* Effect.fail(
+        new StepUnavailable({
+          reason: "web-sessions did not answer; try again",
+        })
+      );
+    }
+    const status = now.value;
+    yield* note({ hand_over: status.state });
+    if (status.state === "waiting") {
+      return sign.shown ?? (yield* end(id, sign, ENDED));
+    }
+    if (status.state !== "submitted") {
+      sign.handOver = undefined;
+      return yield* end(
+        id,
+        sign,
+        endedAs(networkOf(bridge.network).label, status)
+      );
+    }
+    return yield* wentOn(id, sign, bridge, current, status.next);
+  }).pipe(settled(id, sign));
+
 /** Submits the answers to the fields asked; while one is missing or no choice, asks again. */
 const submit = (
   id: string,
@@ -533,8 +673,11 @@ export const stepLive = implement(step, (input) =>
       yield* letGo(sign);
       return yield* begin(id, sign, bridge, true);
     }
-    return current.type === "user_input"
-      ? yield* submit(id, sign, bridge, current, given)
+    if (current.type === "user_input") {
+      return yield* submit(id, sign, bridge, current, given);
+    }
+    return current.type === "cookies"
+      ? yield* fromBrowser(id, sign, bridge, current)
       : yield* waitFor(id, sign, bridge, current);
   })
 );

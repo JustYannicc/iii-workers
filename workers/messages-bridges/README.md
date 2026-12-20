@@ -8,11 +8,13 @@ A backend of [`messages`](https://github.com/JustYannicc/iii-workers/tree/main/w
 iii call compose::add worker=messages worker=messages-bridges worker=connect
 ```
 
+A network that signs in in a browser (X) needs [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) and iii's `browser` too: `iii call compose::add worker=web-sessions worker=browser`.
+
 The machine runs the rest, which the deployment provides:
 
 - a Matrix homeserver (such as [Tuwunel](https://github.com/matrix-construct/tuwunel)) answering on loopback, federation off, registration closed, with one account for this worker;
 - each network's mautrix bridge (bridgev2, such as [mautrix-whatsapp](https://github.com/mautrix/whatsapp)), its appservice registered with the homeserver, this worker's account its admin user, encryption off so messages reach the client-server API in plain text, and its provisioning API on loopback with a shared secret;
-- the homeserver's access token and each bridge's shared secret in iii's secrets, readable by `messages-bridges`.
+- the homeserver's access token and each bridge's shared secret in iii's secrets, readable by `messages-bridges`; the shared secret of a bridge that signs in in a browser (X) readable by `web-sessions` as well, which sends the tab's cookies to that bridge with it.
 
 ## Quickstart
 
@@ -64,10 +66,11 @@ Connect alone calls the steps (`connect/worker-steps`; any other caller is `NotC
 
 - `messages-bridges::sign-in::step { service, account }` starts the bridge's login and answers `{ show: "qr", data, expires_at, sign_in_id }`, with `instead: { label, input: { use: "code" } }` when the network signs in with a pairing code too, which connect's page offers as a button. The same call with `sign_in_id` answers what is shown now, or the next QR code once the bridge rotates it (WhatsApp: the first lasts a minute, each next one 20 seconds), and `{ done: { id, name } }` once it is scanned: the login's id and the identity the network gives it (a WhatsApp phone number), which names the account.
 - With `input: { use: "code" }`, the login is by pairing code instead: `{ ask: [{ name: "phone-number", kind: "phone" }] }`, then, with the number in `input`, `{ show: "code", code, expires_at }` to type into the phone.
+- For a network that signs in in a browser (X), the first step answers `{ browser: { tab }, sign_in_id }`, a tab of iii's browser on the network's own sign-in page, which connect's page opens in iii's Browser panel. The same call with `sign_in_id` answers it again while the person signs in there, then the bridge's next step once the tab's cookies reached the bridge (X's PIN, as `ask`).
 - A bridge that gives up, or refuses, is `{ refused: { why } }` in plain words; a bridge that does not answer is `StepUnavailable`.
 - `messages-bridges::sign-in::cancel { service, account, sign_in_id }` stops a login in progress at the bridge; `messages-bridges::sign-in::forget { service, account }` logs the account's login out at its bridge, which deletes the session. A logout the bridge refuses, or does not answer within `logoutSeconds` (10 by default), is not a sign-out: `forget` fails with `StepUnavailable` and the account stays kept, so a retry can still end it. A 404 counts as signed out already only when the bridge's own list of logins (`/whoami`) no longer shows the login: mautrix answers 404 for a route it does not know too. Until the bridge answers, the account keeps the network's row, so no other account of that network can be added.
 
-A bridgev2 field is asked as `password` (a password or a token), `code` (a two-factor code), `phone` (a phone number) or `text`; a network's module may draw one of its fields otherwise. A choice (bridgev2's `select`) is asked as text, its choices named in the label, since connect's asked fields have no kind for a choice; an answer that is none of them is asked again. A network's module may refuse a field before it is shown (`refuseField`). A login that needs a browser (cookies, a webview) is refused in plain words; a module declaring `browserSignIn: { site }` is the seam for connect's browser step and web-sessions' hand-over once they exist. Whenever a sign-in ends without done (a refusal, a step connect cannot draw, a refused field), its login is stopped at the bridge first and the sign-in is forgotten: a later step of it answers `this sign-in ended; start again` and reaches the bridge no more.
+A bridgev2 field is asked as `password` (a password or a token), `code` (a two-factor code), `phone` (a phone number) or `text`; a network's module may draw one of its fields otherwise. A choice (bridgev2's `select`) is asked as text, its choices named in the label, since connect's asked fields have no kind for a choice; an answer that is none of them is asked again. A network's module may refuse a field before it is shown (`refuseField`). A login that needs a browser (cookies, a webview) is refused in plain words, unless its network's module declares `browserSignIn`: then its cookies step is handed over at web-sessions (below, for X). Whenever a sign-in ends without done (a refusal, a step connect cannot draw, a refused field), its login is stopped at the bridge first and the sign-in is forgotten: a later step of it answers `this sign-in ended; start again` and reaches the bridge no more.
 
 What the person types goes into one request to the bridge and nowhere else: never a log, a wide event or iii's state. Once done, the worker keeps which login the account is (network and login id) in iii's state, scope `messages-bridges-accounts`, key `<service>/<account>`, so `forget` can log it out; which name holds each network is kept beside it, scope `messages-bridges-networks`, key `<service>`.
 
@@ -88,13 +91,15 @@ A QR code goes to connect as the bridge gave it, with the code flow offered besi
 
 ### X
 
-**Browser sign-in is unavailable in this version.** The X module selects the browser flow, but the worker cancels the login when the bridge asks for the browser step. Completing it requires Connect's browser step and a single-use hand-over from web-sessions to the pending bridge login.
-
 For [mautrix-twitter](https://github.com/mautrix/twitter), use the network id `twitter` in `MESSAGES_BRIDGES_NETWORKS`. The hub names its accounts `bridges:twitter:<login>`. The Connect service and browser site both use `messages-bridges-twitter` so the bridge has its own session.
 
-In the **web-sessions** worker's environment, add `"messages-bridges-twitter":"messages-bridges"` to the JSON object in `WEB_SESSIONS_SITE_OWNERS`. In `WEB_SESSIONS_HAND_OVER`, include the bridge's exact provisioning origin in the array for `messages-bridges`. The scheme, host and port must match. These settings reserve the site and limit where the hand-over can go. This worker does not yet register the site.
+In the **web-sessions** worker's environment, add `"messages-bridges-twitter":"messages-bridges"` to the JSON object in `WEB_SESSIONS_SITE_OWNERS`. In `WEB_SESSIONS_HAND_OVER`, include the bridge's exact provisioning origin in the array for `messages-bridges`. The scheme, host and port must match. These settings reserve the site and limit where the hand-over can go. The worker registers the site (`messages-bridges-twitter`, on `https://x.com`) with web-sessions as it starts, when `MESSAGES_BRIDGES_NETWORKS` names a `twitter` bridge.
 
-The intended flow opens X's own sign-in page in iii Browser. After the hand-over, the only field the X row accepts is the existing four-digit X Chat PIN, masked. Set up a new PIN in X itself. The bridge holds the session and X Chat keys, and the local homeserver stores readable message history.
+What the person sees: they press Connect on the X row. The row opens a tab in iii's Browser panel on X's own sign-in page (`https://x.com/i/flow/login`), and they sign in there, as X asks, with whatever second step X wants. Once X shows its home page (`https://x.com/home`), the tab closes and the row asks for their existing four-digit X Chat PIN, masked. The PIN goes to the bridge, and the account is connected. A person who has no X Chat PIN yet is told to set one up in X itself and sign in again.
+
+How it works: the bridge's first step for X is a cookies step (mautrix-twitter's `cookies` flow). The worker hands it to `web-sessions::hand-over::start`, with the bridge's shared secret named by its `secret://` reference, never its value; the cookies the bridge names (`ct0`, `auth_token`); X's sign-in page and home page; and the bridge's own submit of that step on its provisioning origin, with its `user_id` and the step's `txn_id`. Connect's page gets `{ browser: { tab } }` and asks for the next step until it answers something else. Each step reads `web-sessions::hand-over::status`: while it waits, the same tab again; once web-sessions has sent the cookies straight to the bridge, the step the bridge went on to (X's PIN), read again from the bridge by the cookies step's `txn_id`, since web-sessions hands back only its type and ids. A tab that was refused, stopped or ran out of time (web-sessions' `sign_in_minutes`, 15 by default) ends the sign-in in this worker's words, with the bridge's error code where web-sessions passed one on, and stops the login at the bridge. Cancelling, switching away and a sign-in nobody finished cancel the hand-over too, which closes its tab; cookies already on their way are waited for (up to 5 seconds), and a login the bridge finished with them is ended by its id. Neither this worker nor connect ever holds a cookie or the secret. A cookies step that asks what web-sessions cannot do (a script run on the page, a hidden page, a pattern to wait for, its own user agent, or a value from anywhere but a cookie, which is all web-sessions reads from a tab today) ends the sign-in in plain words naming it, before a tab opens.
+
+The bridge holds the session and X Chat keys, and the local homeserver stores readable message history.
 
 ## Checking the worker's own account
 
@@ -160,7 +165,7 @@ It follows the events rule of [`watching`](https://github.com/JustYannicc/iii-wo
 
 ## Adding a network
 
-A network's bridge serves its chats as soon as `MESSAGES_BRIDGES_NETWORKS` names it. A module `src/networks/<network>.ts`, listed in `src/networks/index.ts`, gives it a row on connect's page and its own choices: its row's name, which login flow a sign-in uses, how its asked fields are drawn, how long its codes last, what its own app does that this backend does not carry, and its ghosts' names.
+A network's bridge serves its chats as soon as `MESSAGES_BRIDGES_NETWORKS` names it. A module `src/networks/<network>.ts`, listed in `src/networks/index.ts`, gives it a row on connect's page and its own choices: its row's name, which login flow a sign-in uses, how its asked fields are drawn, how long its codes last, what its own app does that this backend does not carry, its ghosts' names, and, for a network that signs in in a browser, the site web-sessions keeps for it (`browserSignIn`: its id, origins, pages, and the page it shows signed in).
 
 ## Answering only the hub
 

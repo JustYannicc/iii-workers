@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { Refused } from "messages/backend";
 
 import type { Bridge } from "./environment.ts";
-import { BACKEND, json, part } from "./http.ts";
+import { askJson, BACKEND, part } from "./http.ts";
 import type { Request, Where } from "./http.ts";
 import { Machine, provisioning } from "./machine.ts";
 
@@ -43,9 +43,41 @@ export const InputField = Schema.Struct({
   type: Schema.String,
 });
 
-/** One step of a login, as the bridge gives it. */
+/** Where a browser finds one value a cookies step asks for: bridgev2's `LoginCookieFieldSource`. */
+const CookieSource = Schema.Struct({
+  cookie_domain: Schema.optionalKey(Schema.String),
+  name: Schema.String,
+  type: Schema.String,
+});
+
+/** One value a cookies step asks for, and where it may come from: bridgev2's `LoginCookieField`. */
+export const CookieField = Schema.Struct({
+  id: Schema.String,
+  required: Schema.optionalKey(Schema.Boolean),
+  sources: Schema.NullOr(Schema.Array(CookieSource)).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([]))
+  ),
+});
+
+/** What a cookies step asks of a browser: bridgev2's `LoginCookiesParams`. */
+export const CookiesParams = Schema.Struct({
+  extract_js: Schema.optionalKey(Schema.String),
+  fields: Schema.NullOr(Schema.Array(CookieField)).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([]))
+  ),
+  hidden: Schema.optionalKey(Schema.Boolean),
+  url: Schema.String,
+  user_agent: Schema.optionalKey(Schema.String),
+  wait_for_url_pattern: Schema.optionalKey(Schema.String),
+});
+
+/**
+ * One step of a login, as the bridge gives it.
+ * https://github.com/mautrix/go/blob/v0.31.0/bridgev2/login.go
+ */
 export const LoginStep = Schema.Struct({
   complete: Schema.optionalKey(Schema.Struct({ user_login_id: Schema.String })),
+  cookies: Schema.optionalKey(CookiesParams),
   display_and_wait: Schema.optionalKey(
     Schema.Struct({
       data: Schema.optionalKey(Schema.String),
@@ -54,6 +86,8 @@ export const LoginStep = Schema.Struct({
   ),
   login_id: Schema.String,
   step_id: Schema.String,
+  /** The step's transaction id: asking again with it answers the step after it, once more. */
+  txn_id: Schema.optionalKey(Schema.String),
   type: Schema.String,
   user_input: Schema.optionalKey(
     Schema.Struct({ fields: Schema.Array(InputField) })
@@ -96,7 +130,7 @@ const askWith = <A, I>(
   request: Asked,
   schema: Schema.Codec<A, I>
 ) =>
-  json(where, {
+  askJson(where, {
     ...request,
     path: `${BASE}${request.path}`,
     query: { ...request.query, user_id: user },
@@ -156,6 +190,34 @@ export const submitStep = (
       method: "POST",
       path: `/login/step/${part(step.login_id)}/${part(step.step_id)}/${part(step.type)}`,
       seconds,
+    },
+    LoginStep
+  );
+
+/** Where a step is submitted, under the bridge's address: the same path every submit takes. */
+export const stepPath = (step: Step) =>
+  `${BASE}/login/step/${part(step.login_id)}/${part(step.step_id)}/${part(step.type)}`;
+
+/**
+ * The step after one submitted elsewhere (a cookies step web-sessions handed over), asked again by
+ * the submitted step's transaction id: the bridge answers the step it went on to, and does not run
+ * the submitted one again.
+ * https://github.com/mautrix/go/blob/v0.31.0/bridgev2/matrix/provisioninglogin.go#L372-L376
+ */
+export const stepAfter = (
+  bridge: Bridge,
+  asking: { readonly where: Where; readonly user: string },
+  submitted: Step & { readonly txn_id: string }
+) =>
+  askWith(
+    bridge,
+    asking.where,
+    asking.user,
+    {
+      json: {},
+      method: "POST",
+      path: `/login/step/${part(submitted.login_id)}/${part(submitted.step_id)}/${part(submitted.type)}`,
+      query: { txn_id: submitted.txn_id },
     },
     LoginStep
   );

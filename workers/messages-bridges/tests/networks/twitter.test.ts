@@ -74,16 +74,7 @@ const complete = {
   complete: { user_login_id: login },
 };
 
-const browserStep = {
-  login_id: "attempt",
-  step_id: `${prefix}enter_cookies`,
-  type: "cookies",
-  cookies: { url: "https://x.com/i/flow/login" },
-};
-
-const bridge = async (
-  first: ReturnType<typeof passcode> | typeof browserStep = passcode("Passcode")
-) => {
+const bridge = async (first = passcode("Passcode")) => {
   const secret = randomUUID();
   const pin = String(randomInt(0, 1000)).padStart(4, "0");
   const user = "@owner:example.org";
@@ -263,17 +254,4 @@ test("an unexpected prompt cannot turn into a credential form", () => {
   ]) {
     assert.notEqual(x.refuseField(field), undefined);
   }
-});
-
-test("without a browser hand-over the login ends without a session form", async () => {
-  const { advance, paths, supplied } = await bridge(browserStep);
-  const response = await advance(row);
-  assert.ok("refused" in response);
-  assert.match(response.refused.why, /browser/u);
-  assert.deepEqual(paths, [
-    "/login/flows",
-    "/login/start/cookies",
-    "/login/cancel/attempt",
-  ]);
-  assert.deepEqual(supplied, []);
 });

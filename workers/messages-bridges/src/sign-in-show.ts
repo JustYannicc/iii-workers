@@ -1,7 +1,8 @@
 // What one of the bridge's login steps is as connect draws it: a QR code or a code to type, with
 // when it stops working; up to four fields to ask; or the end of the sign-in, in plain words, for
-// a step connect cannot draw (a browser's cookies, a webview, an emoji to compare) or a field the
-// network's module refuses. Pure: the sign-in remembers what is shown and asked, and sign-in.ts
+// a step connect cannot draw (a webview, an emoji to compare, a browser's cookies for a network
+// that does not sign in in iii's browser) or a field the network's module refuses. A network that
+// does sign in there hands its cookies step over in sign-in-browser.ts. Pure: the sign-in remembers what is shown and asked, and sign-in.ts
 // talks to the bridge.
 import type { StepAnswer } from "connect/worker-steps";
 import type { Fiber, Option } from "effect";
@@ -44,6 +45,8 @@ export interface SignIn {
   /** Whether the network signs in with a code typed on the phone too, offered beside a QR code. */
   offersCode?: boolean;
   waiting: Fiber.Fiber<Step, Failed> | undefined;
+  /** The browser sign-in web-sessions holds for the bridge's cookies step, by its id, while it waits. */
+  handOver?: { readonly id: string } | undefined;
 }
 
 /** What a step comes to: something connect draws, or the end of the sign-in, and why. */
@@ -181,13 +184,6 @@ export const shownFor = (
   }
   if (next.type === "user_input") {
     return input(id, sign, next, network);
-  }
-  if (next.type === "cookies" && network.browserSignIn !== undefined) {
-    // The seam for a browser sign-in: connect's `{ browser: { site, account } }` and
-    // web-sessions' hand-over of the cookies to the bridge, neither of which exists yet.
-    return {
-      end: `${network.label} signs in in a browser, which this page cannot hand to its bridge yet.`,
-    };
   }
   return {
     end: `${network.label} signs in with a browser here, which this page does not carry.`,

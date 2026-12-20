@@ -2014,6 +2014,9 @@ importers:
       messages:
         specifier: workspace:*
         version: link:../messages
+      web-sessions:
+        specifier: workspace:*
+        version: link:../web-sessions
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

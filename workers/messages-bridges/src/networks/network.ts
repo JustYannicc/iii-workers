@@ -63,11 +63,32 @@ export interface NetworkModule {
    */
   readonly refuseField?: (field: AskedByBridge) => string | undefined;
   /**
-   * A network whose bridge signs in with a browser's cookies (X, LinkedIn): the site web-sessions
-   * keeps it as. The seam for connect's `{ browser: { site, account } }` step answer and
-   * web-sessions' hand-over; until both exist, a cookies step ends the sign-in.
+   * A network whose bridge signs in with a browser's cookies (X): the site this worker registers
+   * with web-sessions for it, and where on it the person has signed in. A cookies step opens the
+   * bridge's sign-in page in a tab of iii's browser (web-sessions' hand-over), which hands the
+   * cookies the bridge names straight to the bridge once the tab reaches `done`.
    */
-  readonly browserSignIn?: { readonly site: string };
+  readonly browserSignIn?: BrowserSignIn;
+}
+
+/** Where a network signs in in a browser, as web-sessions keeps its site. */
+export interface BrowserSignIn {
+  /** The site's id at web-sessions, the same as connect's row: `messages-bridges-<network>`. */
+  readonly site: string;
+  /** The origins the sign-in may use; the bridge's sign-in page must be on one. */
+  readonly origins: readonly string[];
+  /**
+   * The page the network shows once the person has signed in, as web-sessions matches it (a path
+   * pattern on one of the origins): there the tab's cookies are read and sent.
+   */
+  readonly done: string;
+  /** The paths the sign-in passes through, from its sign-in page to `done`, as web-sessions lists a site's pages. */
+  readonly pages: readonly string[];
+  /**
+   * How web-sessions tells the site's page is signed in: an element on a page. Required of every
+   * site it keeps; this worker runs nothing on the site, so the hand-over never relies on it.
+   */
+  readonly signedIn: { readonly css: string; readonly path: string };
 }
 
 /** A field a bridge's login step asks, as bridgev2 describes it. */
@@ -90,7 +111,7 @@ export interface Network {
   readonly has: ReadonlySet<Operation>;
   readonly ghost: (login: string) => string;
   readonly refuseField: (field: AskedByBridge) => string | undefined;
-  readonly browserSignIn: { readonly site: string } | undefined;
+  readonly browserSignIn: BrowserSignIn | undefined;
 }
 
 /** Refuses no field. */
