@@ -1,4 +1,4 @@
-import { Deferred, Effect } from "effect";
+import { Clock, Deferred, Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 
 import {
@@ -38,6 +38,8 @@ export interface StartedPoolRuntime extends PoolRuntime {
   readonly fault: Effect.Effect<void>;
   /** A planned drain closes admission before it stops the runtime. */
   readonly isStopped: () => boolean;
+  /** Conservative local bound for synchronous output. It cannot authorize work. */
+  readonly fresh: () => boolean;
 }
 
 const reject = Effect.fail(new LeaseLost());
@@ -100,14 +102,28 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
     }
     const services = yield* Effect.context<R | SqlClient.SqlClient>();
     yield* createLeaseTable;
+    // Measure from before the database call so a delayed reply cannot
+    // extend the lease. Leave one heartbeat interval for scheduling delay.
+    const clock = yield* Clock.Clock;
+    let confirmed = clock.monotonicTimeNanosUnsafe();
     const token = yield* acquire(pool, owner, ttlMs);
+    const freshnessNanos = BigInt(ttlMs - renewMs) * 1_000_000n;
     const gate = yield* admission;
     const beat = Effect.sleep(renewMs).pipe(
-      Effect.andThen(() =>
-        gate.isStopped()
-          ? reject
-          : renew(token, ttlMs).pipe(Effect.timeout(renewMs))
-      ),
+      Effect.andThen(() => {
+        if (gate.isStopped()) {
+          return reject;
+        }
+        const started = clock.monotonicTimeNanosUnsafe();
+        return renew(token, ttlMs).pipe(
+          Effect.timeout(renewMs),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              confirmed = started;
+            })
+          )
+        );
+      }),
       Effect.forever,
       Effect.catchCause(() => gate.stop)
     );
@@ -159,6 +175,9 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       drain,
       fault: Effect.uninterruptible(gate.stop),
       isStopped: gate.isStopped,
+      fresh: () =>
+        !gate.isStopped() &&
+        clock.monotonicTimeNanosUnsafe() - confirmed < freshnessNanos,
       ready,
       stopped: gate.end,
       token,

@@ -1,0 +1,236 @@
+import { finished } from "node:stream/promises";
+
+import { PgClient } from "@effect/sql-pg";
+import { Deferred, Effect, Layer, References } from "effect";
+import type { Scope } from "effect";
+import type { SqlClient } from "effect/sql";
+import { check } from "iii-effect-adapters/generation";
+import { startRuntime } from "iii-effect-adapters/pool-runtime";
+import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
+import { privateSql } from "iii-effect-adapters/private-sql";
+
+import type { TeamConfig } from "./config.ts";
+import { authorization } from "./dispatch.ts";
+import { recover, TeamUnavailable } from "./managed-recovery.ts";
+import { serviceProbe } from "./readiness.ts";
+import type { DoorOptions } from "./transport.ts";
+import type { Unresolved } from "./unresolved.ts";
+
+export { managedExclusions, TeamUnavailable } from "./managed-recovery.ts";
+
+const unavailable = () => new TeamUnavailable();
+
+// The managed model listener serves no identity or console operations.
+export const notFound: DoorOptions["access"] = async (_req, res) => {
+  res.writeHead(404, { "cache-control": "no-store", connection: "close" });
+  res.end();
+  await finished(res, { cleanup: true });
+};
+
+export type Opener = (
+  options: DoorOptions
+) => Effect.Effect<
+  Effect.Effect<never, TeamUnavailable>,
+  TeamUnavailable,
+  Scope.Scope
+>;
+export type ManagedReason =
+  | "starting"
+  | "access_unavailable"
+  | "ledger_unavailable"
+  | "draining"
+  | "stopped";
+export interface StatusHolder {
+  probe: () => Promise<ManagedReason | undefined>;
+  draining: boolean;
+}
+export const statusHolder = (): StatusHolder => ({
+  probe: async () => await Promise.resolve("starting"),
+  draining: false,
+});
+
+type Loggers = (typeof References.CurrentLoggers)["Service"];
+export const stopOnFault = (
+  runtime: Pick<StartedPoolRuntime, "isStopped" | "fault">,
+  loggers: Loggers
+) => {
+  let claimed = false;
+  return (phase: Unresolved) =>
+    Effect.uninterruptible(
+      Effect.suspend(() => {
+        const first = !claimed && !runtime.isStopped();
+        claimed = true;
+        return runtime.fault.pipe(
+          Effect.andThen(
+            first
+              ? Effect.logError(phase).pipe(
+                  Effect.provideService(References.CurrentLogAnnotations, {}),
+                  Effect.provideService(References.CurrentLogSpans, []),
+                  Effect.provideService(References.CurrentLoggers, loggers)
+                )
+              : Effect.void
+          )
+        );
+      })
+    );
+};
+
+type Recovered = Effect.Success<ReturnType<typeof recover>>;
+
+export const admissionStatus = async (
+  status: StatusHolder,
+  runtime: Pick<StartedPoolRuntime, "isStopped">,
+  ledger: { healthy: boolean },
+  ready: () => Promise<boolean>,
+  access: () => Promise<boolean>
+): Promise<ManagedReason | undefined> => {
+  const stopped = (): ManagedReason | undefined => {
+    if (runtime.isStopped()) {
+      return "stopped";
+    }
+    if (status.draining) {
+      return "draining";
+    }
+    return ledger.healthy ? undefined : "ledger_unavailable";
+  };
+  const before = stopped();
+  if (before) {
+    return before;
+  }
+  if (!(await ready())) {
+    return stopped() ?? "starting";
+  }
+  const after = stopped();
+  if (after) {
+    return after;
+  }
+  const available = await access();
+  return stopped() ?? (available ? undefined : "access_unavailable");
+};
+
+export const runTeam = (
+  config: TeamConfig,
+  open: Opener,
+  status: StatusHolder,
+  loggers: Loggers
+) =>
+  Effect.gen(function* manageTeam() {
+    const ready = yield* Deferred.make<Recovered>();
+    const runtime = yield* startRuntime({
+      pool: config.pool,
+      owner: config.owner,
+      ttlMs: config.ttlMs,
+      renewMs: config.renewMs,
+      drainMs: config.drainMs,
+      recover: (token) =>
+        recover(config, token).pipe(
+          Effect.flatMap((state) => Deferred.succeed(ready, state)),
+          Effect.asVoid
+        ),
+      probe: () =>
+        Deferred.await(ready).pipe(Effect.flatMap((state) => state.probe)),
+    });
+    const state = yield* Deferred.await(ready);
+    const { router, proxy, outbox, token, access } = state;
+    const { restored, available } = yield* state.activate(runtime);
+    yield* Effect.forkScoped(state.tick);
+    const context = yield* Effect.context<SqlClient.SqlClient>();
+    const runPromise = Effect.runPromiseWith(context);
+    const run = async <A, E>(
+      task: Effect.Effect<A, E, SqlClient.SqlClient>,
+      signal: AbortSignal
+    ) =>
+      await runPromise(
+        runtime.run(task).pipe(
+          privateSql,
+          Effect.catchCause(() => Effect.fail(unavailable()))
+        ),
+        { signal }
+      );
+    const strictReady = available.pipe(
+      Effect.provide(context),
+      privateSql,
+      Effect.orElseSucceed(() => false)
+    );
+    const canServe = async () =>
+      (await runPromise(
+        runtime.ready.pipe(
+          Effect.flatMap((ok) => (ok ? strictReady : Effect.succeed(false))),
+          privateSql
+        )
+      )) && !runtime.isStopped();
+    const failed = yield* open({
+      access: notFound,
+      console: notFound,
+      authorize: authorization({
+        fault: stopOnFault(runtime, loggers),
+        stopped: runtime.isStopped,
+        fresh: runtime.fresh,
+        access,
+        proxy,
+        router,
+        run,
+        outbox,
+        check: check(token),
+        restored: strictReady,
+        reserve: config.reserve,
+      }),
+      health: async (probe) => probe === "/livez" || (await canServe()),
+      totalMs: config.totalMs,
+    });
+    // This runs outside the iii invocation, with the private client and
+    // tracing disabled. The caller gets only the fixed status reason.
+    status.probe = async () =>
+      await admissionStatus(
+        status,
+        runtime,
+        state.ledger,
+        async () =>
+          await runPromise(
+            runtime.ready.pipe(
+              Effect.flatMap((ok) => (ok ? restored : Effect.succeed(false))),
+              privateSql
+            )
+          ),
+        async () =>
+          await runPromise(
+            serviceProbe(Effect.succeed(true), access, runtime.isStopped).pipe(
+              privateSql
+            )
+          )
+      );
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        status.draining = true;
+      }).pipe(Effect.andThen(runtime.drain))
+    );
+    return yield* Effect.raceFirst(
+      failed,
+      runtime.stopped.pipe(Effect.andThen(Effect.fail(unavailable())))
+    );
+  });
+
+export const managedLayer = <C extends TeamConfig>(
+  read: (env: NodeJS.ProcessEnv) => C,
+  opener: (config: C) => Opener,
+  status: StatusHolder
+) =>
+  Layer.effectDiscard(
+    Effect.gen(function* managed() {
+      const loggers = yield* References.CurrentLoggers;
+      return yield* Effect.try({
+        try: () => read(process.env),
+        catch: unavailable,
+      }).pipe(
+        Effect.flatMap((config) =>
+          Effect.scoped(runTeam(config, opener(config), status, loggers)).pipe(
+            Effect.provide(
+              PgClient.layer({ url: config.database, connectTimeout: 5000 })
+            )
+          )
+        ),
+        privateSql,
+        Effect.catchCause(() => Effect.fail(unavailable()))
+      );
+    })
+  );

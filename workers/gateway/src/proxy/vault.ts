@@ -8,9 +8,10 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server } from "node:http";
 import pathsNode from "node:path";
 
-import { Clock, Effect, Redacted, Schema } from "effect";
+import { Clock, Effect, identity, Redacted, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import type { AccountAudit, VaultOperation } from "./account-audit.ts";
@@ -51,7 +52,7 @@ const checkBudgetNanos = (ttlMs: number) =>
 export const swapLeaseMs = (ttlMs: number) =>
   swapTimeout(ttlMs) + swapMarginMs(ttlMs);
 
-interface Options extends VaultPolicy {
+interface VaultOptions extends VaultPolicy {
   readonly audit: AccountAudit;
   readonly ttlMs: number;
   readonly readiness: (signal: AbortSignal, ticket: string) => Promise<boolean>;
@@ -70,6 +71,12 @@ interface Options extends VaultPolicy {
    */
   readonly holds: (forMs: number) => Effect.Effect<void, unknown>;
 }
+
+type Options = VaultOptions &
+  (
+    | { readonly consumer: "pools"; readonly run: PoolRuntime["run"] }
+    | { readonly consumer?: "gateway" }
+  );
 
 // The socket's bearer key authenticates callers. The claim digest, which
 // the journal stores, is keyed with a separate key derived from it.
@@ -311,7 +318,7 @@ const respond = (
       expected,
       value,
     });
-  });
+  }).pipe(options.consumer === "pools" ? options.run : identity);
 
 // Retiring a service slot invalidates only its encrypted activation, never
 // the granted key. Verify the inventory before touching any record. An

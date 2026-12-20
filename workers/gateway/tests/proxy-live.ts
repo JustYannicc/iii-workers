@@ -92,6 +92,7 @@ const program = Effect.gen(function* checkBridge() {
   const vault = yield* serveVault({
     ttlMs: 60_000,
     consumer: worker,
+    run: (operation) => operation,
     expectedBackend,
     readiness: async (_signal, ticket) =>
       (await ask("", "", key, "", ticket)) === "empty" &&
@@ -147,6 +148,7 @@ const program = Effect.gen(function* checkBridge() {
     serveVault({
       ttlMs: 60_000,
       consumer: worker,
+      run: (operation) => operation,
       expectedBackend,
       readiness: async (_signal, ticket) =>
         (await ask("", "", key, "", ticket)) === "empty" &&
