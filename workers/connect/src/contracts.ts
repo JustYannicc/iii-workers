@@ -714,7 +714,7 @@ export const Service = Schema.Struct({
         values: Schema.Array(Schema.String),
       }).annotate({
         description:
-          "For an API that says in the body that it refused the token: the answer's field (a dotted path, an array's items by their index) and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked in a 200, or Cloudflare's errors.0.message with Invalid access token in a 403. Each value is compared with the field exactly, a code or a message as the service writes it; a number counts as its digits. Connect treats such an answer, a 2xx or a 4xx, as a 401: the key's check then says the service refused the key, and nothing is kept.",
+          "For an API that says in the body that it refused the token: the answer's field (a dotted path, an array's items by their index) and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked in a 200, or Cloudflare's errors.0.message with Invalid access token in a 403. Each value is compared with the field exactly, a code or a message as the service writes it; a number counts as its digits. Connect treats such a 2xx as a 401 on every answer, and such a 4xx only in its own identity check (when a key is linked or signed in, and at the scheduled check), never on a request a caller makes: the key's check then says the service refused the key, and nothing is kept.",
       })
     ),
     inputs: Schema.optionalKey(
@@ -1240,9 +1240,9 @@ export const DeclaredEntry = Schema.Struct({
     })
   ),
   logo: Schema.optionalKey(
-    Schema.String.annotate({
+    Schema.Unknown.annotate({
       description:
-        "Whose logo its row wears, by a service id the page has a mark for, such as cloudflare or tailscale; without it, the row's own id. One the page has no mark for is left out, never refused, and the row shows its initials.",
+        "Whose logo its row wears: a key service-logos knows exactly, such as cloudflare or tailscale; without it, the row's own id. Anything else, a key it does not know or a value that is not text, is left out, never refused, and the row shows its initials.",
     })
   ),
 });

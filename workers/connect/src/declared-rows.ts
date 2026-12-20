@@ -1,7 +1,7 @@
 // How a declared service reads, for the page and the status: whether the worker it belongs to
 // runs now, and where its copy stands (kept elsewhere, or when a key given once was given). It
 // never names a worker or a secret.
-import { Effect, Option } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import { call } from "iii-effect";
 import { SERVICES } from "service-logos/services";
 
@@ -166,7 +166,7 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const kind = entry.kind ?? "key";
     // A logo the page has a mark for, else none: the row shows its initials.
     const logo =
-      entry.logo !== undefined && Object.hasOwn(SERVICES, entry.logo)
+      Predicate.isString(entry.logo) && Object.hasOwn(SERVICES, entry.logo)
         ? { logo: entry.logo }
         : {};
     if (handover === undefined) {

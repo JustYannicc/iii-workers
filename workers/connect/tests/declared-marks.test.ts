@@ -1334,6 +1334,38 @@ test("a delivery whose allow died never deletes a declared copy under its name, 
   );
 });
 
+test("a delivery record under a name that differs from the copy's only in case is not taken for a hand-over: it is never forgotten", async () => {
+  provider.person = { email: "eli@example.com", id: "u-eli" };
+  const { made, run } = world();
+  const first = await run(allowedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(first), String(first));
+  const entry = declaredAs("slack", "SLACK_{ACCOUNT}_USER_TOKEN");
+  const exit = await run(
+    Effect.gen(function* caseApart() {
+      const [delivery] = yield* deliveries.list;
+      assert.ok(delivery);
+      yield* registerDeclared;
+      // A delivery of the same account under another spelling of the name: the stock secrets
+      // worker keys by exact name, so its secret is another secret than the copy's.
+      const other = { ...delivery, secret: "Slack_Work_User_Token" };
+      made.secrets.set(other.secret, "kept-by-the-delivery");
+      yield* deliveries.set(other.key, other);
+      // The next check: the hand-over is looked at again.
+      yield* syncDeclared();
+      return yield* deliveries.list;
+    }).pipe(under(entry))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.map(({ secret }) => secret),
+    ["Slack_Work_User_Token"]
+  );
+  assert.equal(
+    made.secrets.get("Slack_Work_User_Token"),
+    "kept-by-the-delivery"
+  );
+});
+
 test("an Allow already in place for a declared id makes nothing again: intact it writes nothing, deleted it is not made again", async () => {
   provider.person = { email: "dee@example.com", id: "u-dee" };
   const { made, run } = world();

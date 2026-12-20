@@ -388,6 +388,15 @@ export const startProvider = async (): Promise<Provider> => {
       response.end(FILE);
     },
     // What a delete answers that worked: no body at all.
+    // An endpoint that answers every key, a valid one included, as Cloudflare answers a token that
+    // is no token: a caller may ask a path whose 4xx body says so.
+    "/api/says-no-token": (_request, response) => {
+      response
+        .writeHead(CLOUDFLARE.zones_made_up_token.status, {
+          "content-type": "application/json",
+        })
+        .end(CLOUDFLARE.zones_made_up_token.body);
+    },
     "/api/gone": (_request, response) => {
       response.writeHead(204).end();
     },

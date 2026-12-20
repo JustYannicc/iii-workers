@@ -44,8 +44,9 @@ const covers = Effect.fn("connect.declared.covers")(function* covers(
 
 /**
  * Whether this delivery was handed over already (its removal failed): its copy record is there for
- * the same account, under the delivery's very name, and written at or after the person's Allow. A
- * record for another account, or one older than the Allow, is no hand-over of this delivery.
+ * the same account, under the delivery's very name, compared exactly as the secrets worker keys a
+ * name, and written at or after the person's Allow. A record for another account, under another
+ * spelling of the name, or older than the Allow, is no hand-over of this delivery.
  */
 const copiedAlready = Effect.fn("connect.declared.copiedAlready")(
   function* copiedAlready(delivery: AllowedDelivery, handover: Handover) {
@@ -55,7 +56,7 @@ const copiedAlready = Effect.fn("connect.declared.copiedAlready")(
     return (
       Option.isSome(copy) &&
       copy.value.account === delivery.account &&
-      sameName(copy.value.secret, delivery.secret) &&
+      copy.value.secret === delivery.secret &&
       copy.value.at >= delivery.confirmed_at
     );
   }

@@ -55,7 +55,7 @@ import {
 import { operatorClients } from "./oauth.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
-import { isKeptKeyName, keptKeyName } from "./secret-names.ts";
+import { keptKeyName } from "./secret-names.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
@@ -504,12 +504,20 @@ export const link = (
       { ...trial, checked_at: at, identity },
       { byIdentity, existing, given, secret: input.secret, site, suite }
     );
-    // From now on the key goes only to these services, at this site and these origins.
+    // From now on the key goes only to these services, at this site and these origins. A key this
+    // call kept from a paste, or one connect kept before, keeps the mark that it is connect's.
+    const keptByConnect =
+      options.fresh === keptAs ||
+      Option.exists(
+        yield* bindings.get(keptAs),
+        (bound) => bound.kept === true
+      );
     yield* bindKey(
       keptAs,
       given.id,
       site,
-      [service, ...together].flatMap(destinationsOf)
+      [service, ...together].flatMap(destinationsOf),
+      keptByConnect
     );
     if (placed.first) {
       yield* setDefault(suite, placed.record.account);
@@ -595,9 +603,10 @@ const extrasOf = (input: typeof linkNewKey.input.Type): LinkExtras => {
 
 /**
  * After Replace key: the key the account held before, deleted from the store, but only one connect
- * kept for the page (its kept-key name for this suite, bound as this service's key) that no
- * account holds any more. Anything else under that name stays. A delete that fails is said and
- * left: the account already holds the new key.
+ * kept itself from a paste (its binding says so: `kept`, for this service's key, not reserved)
+ * that no account holds any more. A key a person keeps, whatever its name looks like, and a key
+ * bound before the mark existed, stay. A delete that fails is said and left: the account already
+ * holds the new key.
  */
 const dropReplaced = (
   service: Service,
@@ -606,17 +615,14 @@ const dropReplaced = (
 ) =>
   Effect.gen(function* dropReplacedKey() {
     const old = before === undefined ? undefined : keyName(before);
-    if (
-      old === undefined ||
-      before === kept ||
-      !isKeptKeyName(suiteOf(service), old)
-    ) {
+    if (old === undefined || before === kept) {
       return;
     }
     const binding = yield* bindings.get(old);
     const ours = Option.exists(
       binding,
       (bound) =>
+        bound.kept === true &&
         bound.service === service.id &&
         bound.purpose === undefined &&
         bound.pending !== true
@@ -645,16 +651,20 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
     // is there: link refuses it once the account is gone (stillThere), on both paths below, and
     // connect's identity check holds it to that account's person (placeAccount).
     const replacing = extras.account !== undefined;
+    // The key Replace key replaces, as the account held it before; dropped once the account holds
+    // the new one (dropReplaced), on both paths below.
+    const before = replacing
+      ? (yield* accountsOf(suiteOf(service))).find(
+          (record) => record.account === extras.account
+        )?.secret
+      : undefined;
     // A key saved on the page before, and never connected: connected now as it is.
     if (input.key === undefined) {
+      const saved = `secret://${savedKeyName(service.id)}`;
       return yield* link(
-        {
-          ...extras,
-          secret: `secret://${savedKeyName(service.id)}`,
-          service: service.id,
-        },
+        { ...extras, secret: saved, service: service.id },
         { nameByIdentity: true, onPage: true, replacing }
-      );
+      ).pipe(Effect.tap(() => dropReplaced(service, before, saved)));
     }
     const name = keptKeyName(suiteOf(service));
     // The name is reserved first: no other call uses it until this one binds or releases it.
@@ -674,13 +684,6 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
     // A key that does not connect is taken out of the store again; the person pastes it again.
     // One an account holds by now stays, whatever failed after the account was saved.
     const secret = `secret://${name}`;
-    // The key Replace key replaces, as the account held it before.
-    const before =
-      extras.account === undefined
-        ? undefined
-        : (yield* accountsOf(suiteOf(service))).find(
-            (record) => record.account === extras.account
-          )?.secret;
     return yield* link(
       { ...extras, secret, service: service.id },
       { fresh: name, nameByIdentity: true, onPage: true, replacing }

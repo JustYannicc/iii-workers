@@ -10,6 +10,11 @@ import { statusOf } from "../src/api.ts";
 import type { Service } from "../src/contracts.ts";
 import CLOUDFLARE from "./fixtures/cloudflare-answers.json" with { type: "json" };
 
+/** As connect's own identity check judges an answer. */
+const checkStatusOf = (
+  ...[service, body, status]: Parameters<typeof statusOf>
+) => statusOf(service, body, status, "identity-check");
+
 const service = (api: Partial<Service["api"]>): Service => ({
   api: { base_url: "https://api.example.com", ...api },
   auth: {
@@ -29,9 +34,9 @@ const cloudflare = service({
   },
 });
 
-/** An answer as Cloudflare gave it, judged as connect judges it. */
+/** An answer as Cloudflare gave it, judged as connect's identity check judges it. */
 const judged = (answer: { readonly status: number; readonly body: string }) =>
-  statusOf(cloudflare, JSON.parse(answer.body), answer.status);
+  checkStatusOf(cloudflare, JSON.parse(answer.body), answer.status);
 
 test("Cloudflare's answers to made-up tokens are refusals of the token; its 9109 for a token without permission, a missing header and the verify endpoint's 401 are not turned into one", () => {
   assert.equal(judged(CLOUDFLARE.zones_made_up_token), 401);
@@ -49,14 +54,18 @@ test("Cloudflare's answers to made-up tokens are refusals of the token; its 9109
     "Invalid access",
   ]) {
     assert.equal(
-      statusOf(cloudflare, { errors: [{ code: 9109, message }] }, 403),
+      checkStatusOf(cloudflare, { errors: [{ code: 9109, message }] }, 403),
       403,
       message
     );
   }
   // A 5xx is never the token's fault.
   assert.equal(
-    statusOf(cloudflare, JSON.parse(CLOUDFLARE.zones_made_up_token.body), 503),
+    checkStatusOf(
+      cloudflare,
+      JSON.parse(CLOUDFLARE.zones_made_up_token.body),
+      503
+    ),
     503
   );
 });
@@ -75,9 +84,33 @@ test("failed turns only a 2xx into a 400, and token_refused leaves an answer wit
     statusOf(slack, { error: "channel_not_found", ok: false }, 404),
     404
   );
-  assert.equal(statusOf(slack, { error: "invalid_auth", ok: false }, 403), 401);
+  // A 4xx saying so is the token refused in the identity check only; a request's stays its 4xx.
+  assert.equal(statusOf(slack, { error: "invalid_auth", ok: false }, 403), 403);
+  assert.equal(
+    checkStatusOf(slack, { error: "invalid_auth", ok: false }, 403),
+    401
+  );
   assert.equal(
     statusOf(service({}), JSON.parse(CLOUDFLARE.zones_made_up_token.body), 403),
     403
   );
+});
+
+test("a request's 4xx stays that 4xx whatever its body says; only the identity check reads the body as the token refused", () => {
+  const body: unknown = JSON.parse(CLOUDFLARE.zones_made_up_token.body);
+  assert.equal(statusOf(cloudflare, body, 403), 403);
+  assert.equal(checkStatusOf(cloudflare, body, 403), 401);
+  assert.equal(checkStatusOf(cloudflare, body, 503), 503);
+});
+
+test("a field is read from what the answer holds itself, never from what every object or array inherits", () => {
+  const inherited = service({
+    token_refused: { field: "errors.constructor.name", values: ["Array"] },
+  });
+  assert.equal(checkStatusOf(inherited, { errors: [] }, 403), 403);
+  assert.equal(statusOf(inherited, { errors: [] }, 200), 200);
+  const own = service({
+    token_refused: { field: "errors.0.message", values: ["toString"] },
+  });
+  assert.equal(statusOf(own, { errors: [{}] }, 200), 200);
 });
