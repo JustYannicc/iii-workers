@@ -516,13 +516,10 @@ const signInWithOf = (service: Service): { readonly sign_in_with?: string } =>
 const keyOf = (service: Service, owner: string | undefined) => {
   const { auth } = service;
   const shown: KeyShown = {};
-  if (auth.type !== "api_key") {
-    return shown;
-  }
-  if (auth.fields !== undefined) {
+  if (auth.type === "api_key" && auth.fields !== undefined) {
     shown.fields = auth.fields;
   }
-  if (auth.read_by === "owner" && owner !== undefined) {
+  if (readByOwner(service) && owner !== undefined) {
     shown.read_by_owner = owner;
   }
   return shown;
@@ -805,18 +802,17 @@ export const registerServiceLive = implement(registerService, (service) =>
         say("services.site-worker-only", { service: nameOf(service) })
       );
     }
-    // A key its own worker reads leaves connect: only for a service whoever runs the engine
-    // listed, whatever the description says.
+    // A key its own worker reads leaves connect, and so does a client's minted token: only for a
+    // service whoever runs the engine listed, whatever the description says.
     if (
-      auth.type === "api_key" &&
-      auth.read_by === "owner" &&
+      readByOwner(service) &&
       !(yield* Operator).ownerReads.includes(service.id)
     ) {
       return yield* serviceRejected(
         say("services.owner-reads-listed", { service: nameOf(service) })
       );
     }
-    if (auth.type === "api_key" && auth.read_by === "owner") {
+    if (readByOwner(service)) {
       const why = yield* whyNotOwnerRead(service);
       if (why !== undefined) {
         return yield* serviceRejected(why);

@@ -249,6 +249,12 @@ const ClientCredentials = Schema.Struct({
     })
   ),
   scope_separator: Schema.optionalKey(Schema.String),
+  read_by: Schema.optionalKey(
+    Schema.Literal("owner").annotate({
+      description:
+        "The service's own worker gets the client's access tokens itself, through auth::get_token, as connect mints them: never the client's id or secret. Taken only for a service whoever runs the engine lists in CONNECT_OWNER_READS; the Accounts page says so on the account.",
+    })
+  ),
   scopes: Schema.optionalKey(
     Schema.Array(Schema.String).annotate({
       description:
@@ -1003,9 +1009,14 @@ export type AmazonService = Service & {
 };
 export const isAmazon = (service: Service): service is AmazonService =>
   service.auth.type === "amazon_device";
-/** Whether a service's key is its own worker's alone to use (auth.read_by: owner). */
+/**
+ * Whether a service's credential is its own worker's alone to use (auth.read_by: owner): a key it
+ * reads itself, or a client whose minted tokens only it gets.
+ */
 export const readByOwner = (service: Pick<Service, "auth">): boolean =>
-  service.auth.type === "api_key" && service.auth.read_by === "owner";
+  (service.auth.type === "api_key" ||
+    service.auth.type === "client_credentials") &&
+  service.auth.read_by === "owner";
 /** Where an Amazon device registers and renews: api.<domain>, amazon.com unless given. */
 export const amazonDomain = (service: AmazonService): string =>
   service.auth.domain ?? "amazon.com";
@@ -1577,7 +1588,7 @@ export const listServices = defineFunction({
         read_by_owner: Schema.optionalKey(
           Schema.String.annotate({
             description:
-              "For a key its service's own worker reads itself: that worker, which the Accounts page names on the account.",
+              "For a key its service's own worker reads itself, or a client whose tokens only that worker gets: that worker, which the Accounts page names on the account.",
           })
         ),
         name: Schema.String,

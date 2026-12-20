@@ -120,6 +120,14 @@ export interface CredentialsShape {
     AccountsEnv | CurrentSettings
   >;
   /**
+   * When a client's own token (client_credentials) ends, in Unix milliseconds: the one `token`
+   * handed out for this account, while connect still holds it in memory. None for any other.
+   */
+  readonly machineEnds: (
+    record: Pick<AccountRecord, "account" | "service">,
+    token: Redacted.Redacted
+  ) => Effect.Effect<Option.Option<number>>;
+  /**
    * A token from the stored sign-in for a record that is not, or not yet, the stored one: an
    * account that waits for a person, or one about to be made. Nothing is written about the
    * account, whatever the outcome.
@@ -545,7 +553,13 @@ const credentialsOnly: Layer.Layer<
     // Tokens of clients that get their own, in memory only: a restart asks for a new one.
     const machines = new Map<
       string,
-      { readonly token: Redacted.Redacted; readonly until: number }
+      {
+        readonly token: Redacted.Redacted;
+        /** When it is asked for again, ahead of its end. */
+        readonly until: number;
+        /** When the service said it ends. */
+        readonly ends: number;
+      }
     >();
     const machineToken = (
       service: MachineService,
@@ -586,6 +600,7 @@ const credentialsOnly: Layer.Layer<
           }
         }
         machines.set(name, {
+          ends: at + lasts * 1000,
           token: tokens.accessToken,
           // Renewed ahead of time, but a token shorter than that margin is still kept a while.
           until: at + (lasts - Math.min(ahead, lasts / 2)) * 1000,
@@ -1000,6 +1015,19 @@ const credentialsOnly: Layer.Layer<
       });
 
     return Credentials.of({
+      machineEnds: (record, token) =>
+        Effect.sync(() => {
+          const prefix = `${tokenName(record.service, record.account)}|`;
+          for (const [name, held] of machines) {
+            if (
+              name.startsWith(prefix) &&
+              Redacted.value(held.token) === Redacted.value(token)
+            ) {
+              return Option.some(held.ends);
+            }
+          }
+          return Option.none<number>();
+        }),
       broken: (service, record, reason, detail) =>
         needsSignIn(record, service.name, reason, detail, (current) =>
           sameKey(current, record)
