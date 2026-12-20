@@ -11,14 +11,14 @@ import { WatchUnavailable } from "./failure.ts";
 import { aggregateHistory } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { openIncidents } from "./incidents.ts";
+import { monitorReadings } from "./monitor-readings.ts";
 import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { readPolicy } from "./policy.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
 import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
 import { makeReplay } from "./replay.ts";
 import { ProjectInput } from "./report.ts";
-import type { Status } from "./report.ts";
-import { forecast } from "./runway.ts";
+import type { InventoryInput } from "./scheduled-inventory.ts";
 
 const quarter = 900_000;
 const day = 86_400_000;
@@ -33,49 +33,19 @@ const snapshot = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     );
   });
 
-export const latest = Effect.gen(function* inspectCapacity() {
-  const now = yield* Clock.currentTimeMillis;
-  // Extra quota samples can inform replay but cannot advance the monitor.
-  const samples = yield* readings(now - 3_720_000, now);
-  const scheduled = samples.filter((sample) => sample.regular === true);
-  const history =
-    scheduled.length > 0
-      ? scheduled
-      : samples.filter((sample) => sample.regular === undefined);
-  const incidents = yield* openIncidents;
-  const providers = new Set(
-    history.at(-1)?.routes.map((route) => route.provider)
-  );
-  const state: Status = {
-    asOf: history.at(-1)?.at ?? null,
-    incidents,
-    providers: [...providers].map((provider) => {
-      const {
-        deficit,
-        exhaustionAt,
-        healthy,
-        nextResetAt,
-        paid,
-        state: health,
-        unit,
-      } = forecast(provider, history, now);
-      return {
-        deficit,
-        exhaustionAt,
-        healthy,
-        nextResetAt,
-        paid,
-        provider,
-        state: health,
-        unit,
-      };
-    }),
-  };
-  // Missing evidence confirms neither a disconnect nor a recovery.
-  const routes =
-    history.at(-1)?.routes.filter((route) => route.unavailable !== true) ?? [];
-  return { status: state, routes };
-});
+export const latestForMonitor = (expected?: InventoryInput) =>
+  Effect.gen(function* inspectCapacity() {
+    const now = yield* Clock.currentTimeMillis;
+    const samples = yield* readings(now - 3_720_000, now);
+    const incidents = yield* openIncidents;
+    const through =
+      expected && "declarations" in expected
+        ? yield* Clock.currentTimeMillis
+        : now;
+    return monitorReadings(samples, now, expected, incidents, through);
+  });
+
+export const latest = latestForMonitor();
 
 // Admission probes can depend on restricted balances and task replacement.
 // Reading the operational history is not part of a status request.

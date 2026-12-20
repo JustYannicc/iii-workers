@@ -1,0 +1,137 @@
+import type { RecordedMinute } from "./contracts.ts";
+import { coversMetered } from "./metered-coverage.ts";
+import { observedInTime } from "./readings.ts";
+import type { Status } from "./report.ts";
+import { forecast } from "./runway.ts";
+import { inventoryAt } from "./scheduled-inventory.ts";
+import type {
+  MonitorInventory,
+  InventoryInput,
+} from "./scheduled-inventory.ts";
+
+// Keys declare which providers require independent evidence. A missing
+// declaration for a required provider is represented by a null value.
+export type { MonitorInventory } from "./scheduled-inventory.ts";
+
+const recoveryEvidence = (
+  current: typeof RecordedMinute.Type | undefined,
+  expected?: MonitorInventory
+): { readonly current?: typeof RecordedMinute.Type } =>
+  current && expected && expected.size > 0 ? { current } : {};
+
+// A fresh regular capture can clear a readings alarm before the burn
+// history is complete. A counter may age out or reset during the check.
+export const unverifiedReadings = (
+  current: typeof RecordedMinute.Type | undefined,
+  input: InventoryInput | undefined,
+  now: number
+) => {
+  const expected = inventoryAt(input, current ? [current] : [], now);
+  const missing = new Set<string>();
+  for (const [provider, declaration] of expected ?? []) {
+    if (
+      current?.regular !== true ||
+      !coversMetered(provider, [current], declaration) ||
+      current.routes.some(
+        (route) =>
+          route.provider === provider &&
+          !observedInTime(route, current.at, now, 120_000)
+      )
+    ) {
+      missing.add(provider);
+    }
+  }
+  return missing;
+};
+
+// A gap shorter than two minutes can still skip a scheduled capture.
+// Check each UTC minute of the burn interval through the latest regular
+// capture. Multiple readings in one minute cannot replace a missing one.
+const regularHour = (rows: readonly (typeof RecordedMinute.Type)[]) => {
+  const end = rows.at(-1);
+  if (!end) {
+    return false;
+  }
+  const minute = 60_000;
+  const last = Math.floor(end.at / minute);
+  const observed = new Set(rows.map((row) => Math.floor(row.at / minute)));
+  for (let age = 0; age <= 60; age += 1) {
+    if (!observed.has(last - age)) {
+      return false;
+    }
+  }
+  return true;
+};
+
+export const monitorReadings = (
+  samples: readonly (typeof RecordedMinute.Type)[],
+  now: number,
+  input?: InventoryInput,
+  incidents: Status["incidents"] = [],
+  checkedAt = now
+) => {
+  const scheduled = samples.filter((sample) => sample.regular === true);
+  const expected = inventoryAt(input, scheduled, checkedAt);
+  const complete = expected !== undefined && regularHour(scheduled);
+  const history =
+    scheduled.length > 0
+      ? scheduled
+      : samples.filter((sample) => sample.regular === undefined);
+  const providers = new Set(
+    history.at(-1)?.routes.map((route) => route.provider)
+  );
+  const state: Status = {
+    asOf: history.at(-1)?.at ?? null,
+    incidents,
+    providers: [...providers].map((provider) => {
+      // Legacy samples have no positive cadence evidence. Keep the old
+      // fallback only for providers outside the declared scope.
+      const declaration = complete ? (expected?.get(provider) ?? null) : null;
+      const row =
+        expected?.has(provider) === true
+          ? forecast(provider, scheduled, checkedAt, declaration)
+          : forecast(provider, history, now);
+      const {
+        deficit,
+        exhaustionAt,
+        healthy,
+        nextResetAt,
+        paid,
+        state: health,
+        unit,
+      } = row;
+      return {
+        deficit,
+        exhaustionAt,
+        healthy,
+        nextResetAt,
+        paid,
+        provider,
+        state: health,
+        unit,
+      };
+    }),
+  };
+  // Missing evidence confirms neither a disconnect nor a recovery.
+  const routes =
+    history.at(-1)?.routes.filter((route) => route.unavailable !== true) ?? [];
+  return {
+    status: state,
+    routes,
+    ...recoveryEvidence(scheduled.at(-1), expected),
+  };
+};
+
+// An absent provider is not an observed provider. Keep it out of incident
+// evaluation, but do not announce a healthy pool without its forecast.
+export const inventoryKnown = (status: Status, expected?: MonitorInventory) => {
+  if (!expected) {
+    return true;
+  }
+  const known = new Set(
+    status.providers
+      .filter((row) => row.state === "healthy" || row.state === "low")
+      .map((row) => row.provider)
+  );
+  return [...expected.keys()].every((provider) => known.has(provider));
+};
