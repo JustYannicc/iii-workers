@@ -19,6 +19,7 @@ import { engineInfo, GateStandIn } from "person-approval/testing";
 import type { Mode } from "person-approval/testing";
 import { afterAll, test } from "vitest";
 import { CONTRACT, register, run, signIn } from "web-sessions/contracts";
+import { signInResultsLayer } from "web-sessions/testing";
 
 // oxlint-disable-next-line import/no-relative-packages -- the kit's own functions, run here as on an engine
 import { signInLive } from "../../web-sessions/src/account-functions.ts";
@@ -126,6 +127,7 @@ const engine = (
           sessions,
           // Below web-sessions' floor of one second, to keep the tests quick; the worker never is.
           paceWith(0),
+          signInResultsLayer,
           kitSettings.of(kitDefaults),
           // As shipped: Connect manages accounts, and no site is pinned to another worker.
           Layer.succeed(Operator)({

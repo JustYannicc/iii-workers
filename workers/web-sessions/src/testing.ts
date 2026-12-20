@@ -47,6 +47,7 @@ import type { Pages, SiteRequest } from "./testing/scripted-site.ts";
 import { fakeSecrets } from "./testing/secrets.ts";
 import { forgetTokens } from "./tokens.ts";
 
+export { signInResultsLayer } from "./sign-in-results.ts";
 export type { Answer, Pages, SiteRequest } from "./testing/scripted-site.ts";
 export type { LivePage } from "./testing/fake-browser.ts";
 
