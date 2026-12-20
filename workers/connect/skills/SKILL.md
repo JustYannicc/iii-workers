@@ -42,6 +42,8 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::accounts::check` — ask the service whether one account still works; renews on the way.
 - `connect::accounts::check-all` — not for agents (connect's own schedule): the same for every account that is due.
 - `connect::accounts::report` — not for agents (refuses every caller but the service's own worker): that worker says whether one of its accounts works, for a key only it can test.
+- `connect::accounts::device-start` — only the registering worker can start an IAM Identity Center sign-in on its page
+- `connect::accounts::device-state` — only the registering worker can follow its service's device sign-in
 - `connect::accounts::device` — not for agents (refuses every caller but the service's own worker): the device an Amazon sign-in registered as (customer id, device type, serial), which an Audible download's voucher is sealed for. Never a token or key.
 - `connect::accounts::set-default` — only the Accounts page may call it: choose the account calls use when they name none. It is the first one connected until this is called.
 - `connect::accounts::rename` — only the Accounts page may call it: give an account another name; calls have to use the new one.

@@ -50,6 +50,7 @@ export type DeviceState =
       readonly _tag: "Waiting";
       readonly name: string;
       readonly code: string;
+      readonly expiresAt: number;
       readonly link: string;
     }
   | {
@@ -61,7 +62,9 @@ export type DeviceState =
 
 interface Attempt {
   readonly progress: Progress;
-  readonly expiresAt: number;
+  readonly service: string;
+  readonly codeExpiresAt: number;
+  readonly forgetAt: number;
   /** A renewal: it saves only while the account is still there with this service on (save). */
   readonly renew: boolean;
   /** The account id of the account under the name when it started, if one was. */
@@ -87,7 +90,10 @@ export interface DeviceSignInsCalls {
     renew?: boolean
   ) => Effect.Effect<string, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Where a sign-in is, or none when it is unknown or long finished. */
-  readonly state: (id: string) => Effect.Effect<DeviceState | undefined>;
+  readonly state: (
+    id: string,
+    service?: string
+  ) => Effect.Effect<DeviceState | undefined>;
 }
 
 export class DeviceSignIns extends Context.Service<
@@ -121,7 +127,7 @@ export const deviceSignInsLive: Layer.Layer<
 
     const tidy = (at: number) => {
       for (const [id, attempt] of attempts) {
-        if (attempt.expiresAt <= at) {
+        if (attempt.forgetAt <= at) {
           attempts.delete(id);
         }
       }
@@ -364,17 +370,21 @@ export const deviceSignInsLive: Layer.Layer<
         const id = crypto.randomUUID();
         // The account it starts on: a consent for it never signs in another made since.
         const startedOn = yield* accountStartedOn(suiteOf(given), account);
-        // The code page stays available until the original deadline. The result has its own lifetime.
-        const expiresAt =
-          at + Math.max(minutes * 60, device.expiresInSeconds) * 1000;
+        const codeExpiresAt =
+          (yield* Clock.currentTimeMillis) + device.expiresInSeconds * 1000;
+        // Keep the result available after the code expires.
+        const forgetAt = Math.max(at + minutes * 60_000, codeExpiresAt);
         const attempt: Attempt = {
-          expiresAt,
-          progress: yield* states.start(given.id, expiresAt, id),
+          forgetAt,
+          progress: yield* states.start(given.id, forgetAt, id),
+          service: given.id,
+          codeExpiresAt,
           startedOn,
           renew,
           state: {
             _tag: "Waiting",
             code: device.userCode,
+            expiresAt: codeExpiresAt,
             link: device.link,
             name: given.name,
           },
@@ -386,11 +396,16 @@ export const deviceSignInsLive: Layer.Layer<
         );
         return id;
       }),
-      state: (id) =>
+      state: (id, service) =>
         Clock.currentTimeMillis.pipe(
           Effect.map((at) => {
             tidy(at);
-            return attempts.get(id)?.state;
+            const attempt = attempts.get(id);
+            // The original page keeps finished answers a little longer than the code.
+            const over =
+              service !== undefined &&
+              (attempt?.service !== service || attempt.codeExpiresAt <= at);
+            return over ? undefined : attempt?.state;
           })
         ),
     });

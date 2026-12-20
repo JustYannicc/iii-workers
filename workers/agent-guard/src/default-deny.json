@@ -208,6 +208,14 @@
     "why": "The device an Amazon sign-in registered as: with an Audible download's voucher it opens that book, so it is credential material, for the service's own worker alone."
   },
   {
+    "glob": "connect::accounts::device-start",
+    "why": "Only the service's worker starts a person's device sign-in and shows the verification code."
+  },
+  {
+    "glob": "connect::accounts::device-state",
+    "why": "Only the service's worker follows the person's device sign-in."
+  },
+  {
     "glob": "connect::accounts::remove",
     "why": "The device an Amazon sign-in registered as: with an Audible download's voucher it opens that book, so it is credential material, for the service's own worker alone."
   },

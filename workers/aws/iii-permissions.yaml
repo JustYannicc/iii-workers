@@ -21,6 +21,9 @@ rules:
   - "!aws::on-config-change"
   - "!aws::on-accounts-changed"
   - "!aws::ui-content"
+  # The person starts and follows the sign-in on the AWS page.
+  - "!aws::sign-in::start"
+  - "!aws::sign-in::state"
   - aws::accounts::list
   - aws::accounts::refresh
   - aws::accounts::check

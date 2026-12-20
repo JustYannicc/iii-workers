@@ -4,6 +4,9 @@
 // Streamable HTTP transport). No engine, no connect, no AWS, no credential anywhere.
 import {
   AccountNotFound,
+  deviceStart,
+  deviceState,
+  SignInFailed,
   getAccount,
   ServiceUnavailable,
   signIn as connectSignIn,
@@ -232,7 +235,12 @@ const mcp = (fake: Fake, sent: Sent): Reply => {
 
 export const standIn = (
   setup: Partial<Fake> = {},
-  options: { readonly worker?: string; readonly gate?: boolean } = {}
+  options: {
+    readonly worker?: string;
+    readonly gate?: boolean;
+    readonly caller?: string;
+    readonly missingDevice?: boolean;
+  } = {}
 ) => {
   const fake: Fake = {
     accounts: [
@@ -261,7 +269,39 @@ export const standIn = (
     ...setup,
   };
   const sent: Sent[] = [];
+  const devices: (
+    | typeof deviceStart.input.Type
+    | typeof deviceState.input.Type
+  )[] = [];
   const connect = serve(
+    implement(deviceStart, (input) =>
+      Effect.gen(function* start() {
+        devices.push(input);
+        if (fake.unknown) {
+          return yield* new UnknownService({
+            known: [],
+            service: input.service,
+          });
+        }
+        if (fake.unavailableAt === "start") {
+          return yield* new SignInFailed({
+            kind: "site",
+            reason: fake.unavailableReason,
+          });
+        }
+        return {
+          account: input.account ?? "main",
+          attempt: "example-attempt",
+          code: "WXYZ-1234",
+          expires_at: "2030-01-01T00:00:00.000Z",
+          link: "https://example.awsapps.com/?user_code=WXYZ-1234",
+        };
+      })
+    ),
+    implement(deviceState, (input) => {
+      devices.push(input);
+      return Effect.succeed({ account: "work", state: "connected" as const });
+    }),
     implement(request, (input) =>
       Effect.gen(function* answering() {
         sent.push(input);
@@ -346,6 +386,18 @@ export const standIn = (
     proceed: Effect.Effect<unknown, CallFailed>
   ): Effect.Effect<unknown, CallFailed> => {
     const { functionId, payload } = made;
+    if (
+      options.missingDevice === true &&
+      (functionId === deviceStart.id || functionId === deviceState.id)
+    ) {
+      return Effect.fail(
+        new CallFailed({
+          code: "function_not_found",
+          functionId,
+          message: "no such function",
+        })
+      );
+    }
     if (functionId === onAccountsChanged.id) {
       if (fake.raiseFails > 0) {
         fake.raiseFails -= 1;
@@ -381,13 +433,19 @@ export const standIn = (
     options.gate === false
       ? Layer.mergeAll(worker, connect)
       : Layer.mergeAll(worker, connect, serve(gate.consume));
+  const engine = { intercept, name: options.worker ?? "harness", state };
   const layer = served.pipe(
     Layer.provideMerge(
-      testLayer({ intercept, name: options.worker ?? "harness", state })
+      testLayer(
+        options.caller === undefined
+          ? engine
+          : { ...engine, caller: { worker: options.caller } }
+      )
     )
   );
   return {
     fake,
+    devices,
     /** A person allows a held call in approval-gate: `allow(args, functionId, session?)`. */
     allow: allowIn(gate),
     /** approval-gate with receipts, standing in. */

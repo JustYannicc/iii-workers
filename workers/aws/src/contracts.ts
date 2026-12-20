@@ -1,5 +1,5 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// What the worker offers: ids, typed input and output, typed failures. Every function takes
+// What the worker offers: ids, typed input and output, typed failures. Account operations take
 // `account`, the name of a connected AWS sign-in (an IAM Identity Center access portal); the AWS
 // account and role a call acts in are `aws_account` / `aws_account_id` and `role`.
 import * as Schema from "effect/Schema";
@@ -10,6 +10,8 @@ import { NotPossible } from "./refusals.ts";
 import {
   AwsAccount,
   AwsAccountId,
+  ConnectNotReady,
+  ServiceUnavailable,
   CredentialInArguments,
   Failure,
   McpError,
@@ -185,6 +187,57 @@ export const signIn = defineFunction({
     ),
   }),
   output: Schema.Struct({ account: Schema.String, url: Schema.String }),
+});
+
+export const portalSite = {
+  example: "example.awsapps.com",
+  kind: "host",
+  // Connect takes the start URL as pasted (https://d-…awsapps.com/start, or a regional portal
+  // whose address names its region) and keeps the portal by its host.
+  name: "SSO Start URL from Access keys in the AWS access portal",
+  region:
+    "SSO Region from IAM Identity Center credentials (empty when the start URL names it)",
+} as const;
+
+const deviceErrors = Schema.Union([ConnectNotReady, ServiceUnavailable]);
+
+export const startSignIn = defineFunction({
+  callers: "app",
+  description:
+    "Start IAM Identity Center sign-in from the AWS console page and show AWS's code.",
+  error: deviceErrors,
+  id: "aws::sign-in::start",
+  input: Schema.Struct({
+    account: Schema.optionalKey(Schema.String),
+    region: Schema.optionalKey(Schema.String),
+    start_url: Schema.String,
+  }),
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    account: Schema.String,
+    attempt: Schema.String,
+    code: Schema.String,
+    expires_at: Schema.String,
+    link: Schema.String,
+  }),
+  visibility: ["app"],
+});
+
+export const signInState = defineFunction({
+  callers: "app",
+  description: "Follow a sign-in started on the AWS console page.",
+  error: deviceErrors,
+  id: "aws::sign-in::state",
+  input: Schema.Struct({ attempt: Schema.String }),
+  observable: false,
+  output: Schema.Struct({
+    account: Schema.optionalKey(Schema.String),
+    reason: Schema.optionalKey(Schema.String),
+    state: Schema.Literals(["waiting", "connected", "failed", "over"]),
+  }),
+  readOnly: true,
+  visibility: ["app"],
 });
 
 const RoleChange = Schema.Struct({

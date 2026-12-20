@@ -1,41 +1,48 @@
-// The "AWS" page: the accounts and roles a sign-in may use, the default, the production marks and
-// a check that a role works. Components are iii's own; state is the atoms in state.ts.
+// The AWS page in iii's console. The device flow lives in state.ts and its form in sign-in.tsx.
+import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
+import type { PageRenderProps } from "@iii-dev/console-ui";
 import {
-  Badge,
-  Button,
-  EmptyState,
-  LiveRegion,
-  PageHeader,
-  PageMain,
-  PageShell,
+  BlockStateProvider,
+  BlockStateRows,
+} from "console-blocks/blocks/block-state";
+import { Blocks } from "console-blocks/react";
+import { blockState } from "console-blocks/state";
+import { Badge } from "console-blocks/ui/badge";
+import { Button } from "console-blocks/ui/button";
+import {
   Select,
-  Skeleton,
-  StatusPanel,
-  Switch,
-} from "@iii-dev/console-ui";
-import type { LiveAnnouncement, PageRenderProps } from "@iii-dev/console-ui";
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "console-blocks/ui/select";
+import { Switch } from "console-blocks/ui/switch";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
-import { Cloud, KeyRound } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { failureOf } from "iii-effect-ui";
+import {
+  PageScroll,
+  useAtom,
+  useAtomRefresh,
+  useAtomValue,
+} from "iii-effect-ui/react";
+import { Cloud } from "lucide-react";
+import { useId, useState } from "react";
 
+import { AccountNotFound } from "../../src/contracts.ts";
 import type { Accounts, AwsAccount, checkAccess } from "../../src/contracts.ts";
+import { SignInCard } from "./sign-in.tsx";
 import {
   accounts,
   checkRole,
   markProduction,
   refreshNow,
   saveDefault,
+  signInNeeded,
+  requiresPerson,
 } from "./state.ts";
 
 type CheckResult = typeof checkAccess.output.Type;
-
-const messageOf = (failure: Error) => failure.message;
-
-/** A failure in words, or nothing while there is none. */
-const failureOf = <A, E extends Error>(result: AsyncResult.AsyncResult<A, E>) =>
-  Option.getOrUndefined(Option.map(AsyncResult.error(result), messageOf));
 
 /** The writes a person starts on the page, and what a screen reader hears when one goes through. */
 type Write = "default" | "production" | "refresh";
@@ -58,8 +65,11 @@ const CheckLine = ({
     return null;
   }
   const failed = failureOf(checked);
+  if (requiresPerson(failed)) {
+    return null;
+  }
   if (failed !== undefined) {
-    return <output className="aws-ui-check">{failed}</output>;
+    return <output className="aws-ui-check">{failed.message}</output>;
   }
   const answered = AsyncResult.value(checked);
   if (Option.isNone(answered)) {
@@ -112,23 +122,35 @@ const AccountRow = ({
       <div className="aws-ui-name">
         <strong>{account.account_name}</strong>
         <small>{account.account_id}</small>
-        {account.production && <Badge variant="warn">Production</Badge>}
+        {account.production && <Badge variant="destructive">Production</Badge>}
       </div>
       <div className="aws-ui-controls">
         {account.roles.length > 1 ? (
           <Select
-            onChange={setPicked}
-            options={account.roles.map((name) => ({
-              label: name,
-              value: name,
-            }))}
             value={role}
-          />
+            onValueChange={(value) => {
+              setPicked(value ?? undefined);
+            }}
+          >
+            <SelectTrigger
+              aria-label={`Role in ${account.account_name}`}
+              size="sm"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {account.roles.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : (
           <span className="aws-ui-role">{role ?? "No role assigned"}</span>
         )}
         {saved !== undefined && saved === role ? (
-          <Badge variant="ok">Default</Badge>
+          <Badge variant="secondary">Default</Badge>
         ) : (
           <Button
             disabled={busy || role === undefined}
@@ -161,11 +183,11 @@ const AccountRow = ({
             checked={account.production}
             disabled={busy}
             id={markId}
-            onChange={(event) => {
+            onCheckedChange={(checkedNow) => {
               started("production");
               mark({
                 aws_account_id: account.account_id,
-                production: event.target.checked,
+                production: checkedNow,
               });
             }}
           />
@@ -204,11 +226,10 @@ const Listing = ({
   if (data.accounts.length === 0) {
     return (
       <>
-        <EmptyState
-          description="AWS lists no accounts for this sign-in. Ask whoever runs your access portal to assign you one, then refresh."
-          icon={KeyRound}
-          title="No AWS accounts"
-        />
+        <p>
+          AWS lists no accounts for this sign-in. Ask your portal administrator
+          to assign one, then refresh.
+        </p>
         {refreshButton}
       </>
     );
@@ -264,31 +285,26 @@ const Listing = ({
   );
 };
 
-/** What a screen reader hears when the last write settles: done politely, a failure at once. */
-const useAnnouncement = (
-  last: Write | undefined,
-  result: AsyncResult.AsyncResult<unknown, Error> | undefined
-) => {
-  const [said, setSaid] = useState<LiveAnnouncement | null>(null);
-  const seq = useRef(0);
-  const settled =
-    result === undefined || result.waiting ? undefined : result._tag;
-  useEffect(() => {
-    if (last === undefined || result === undefined || settled === undefined) {
-      return;
-    }
-    const failed = failureOf(result);
-    if (settled === "Initial") {
-      return;
-    }
-    seq.current += 1;
-    setSaid({
-      seq: seq.current,
-      text: failed ?? DONE[last],
-      urgency: failed === undefined ? "polite" : "assertive",
-    });
-  }, [last, result, settled]);
-  return said;
+const WriteStatus = ({
+  last,
+  writes,
+}: {
+  readonly last: Write | undefined;
+  readonly writes: Record<Write, AsyncResult.AsyncResult<unknown, Error>>;
+}) => {
+  const result = last === undefined ? undefined : writes[last];
+  if (last === undefined || result === undefined || result.waiting) {
+    return null;
+  }
+  const failed = failureOf(result);
+  if (failed !== undefined && !requiresPerson(failed)) {
+    return <p role="alert">{failed.message}</p>;
+  }
+  return (
+    <output className="sr-only">
+      {AsyncResult.isSuccess(result) && DONE[last]}
+    </output>
+  );
 };
 
 export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
@@ -301,37 +317,46 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
   };
   const [last, setLast] = useState<Write | undefined>(undefined);
   const busy = Object.values(writes).some((each) => each.waiting);
-  const lastResult = last === undefined ? undefined : writes[last];
-  const failed =
-    lastResult === undefined || lastResult.waiting
-      ? undefined
-      : failureOf(lastResult);
-  const said = useAnnouncement(last, lastResult);
   const listed = AsyncResult.value(result);
+  const data = Option.getOrUndefined(listed);
+  const issue = useAtomValue(signInNeeded) ?? failureOf(result);
+  const needsSignIn = requiresPerson(issue);
+  const firstAccount =
+    issue instanceof AccountNotFound && issue.available.length === 0;
+  const { status, errorMessage } = blockState(
+    result,
+    () => issue?.message ?? "Couldn't read your AWS accounts."
+  );
   return (
     <PageShell className="aws-ui-shell">
       <PageHeader
         description={Option.match(listed, {
           onNone: () => "Accounts and roles",
-          onSome: (data) => `Sign-in ${data.sign_in}`,
+          onSome: (shown) => `Sign-in ${shown.sign_in}`,
         })}
         icon={<Cloud />}
         onClose={onRequestClose}
         title="AWS"
       />
-      <PageMain className="aws-ui-main">
-        <div className="aws-ui-content">
-          {failed !== undefined && (
-            <StatusPanel
-              detail={failed}
-              headline="That didn't go through."
-              variant="warn"
-            />
-          )}
-          {AsyncResult.isFailure(result) && (
-            <StatusPanel
-              action={
+      <PageMain>
+        <PageScroll label="AWS">
+          <Blocks>
+            <div className="aws-ui-content">
+              <WriteStatus last={last} writes={writes} />
+              {(needsSignIn || data?.accounts.length === 0) && (
+                <SignInCard
+                  account={needsSignIn ? issue.account : undefined}
+                  first={firstAccount}
+                />
+              )}
+              {!needsSignIn && (
+                <BlockStateProvider state={status} errorMessage={errorMessage}>
+                  <BlockStateRows rows={2} />
+                </BlockStateProvider>
+              )}
+              {AsyncResult.isFailure(result) && !needsSignIn && (
                 <Button
+                  className="self-start"
                   disabled={result.waiting}
                   onClick={readAgain}
                   size="sm"
@@ -339,28 +364,18 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
                 >
                   {result.waiting ? "Trying…" : "Try again"}
                 </Button>
-              }
-              detail={failureOf(result) ?? "No answer."}
-              headline={
-                Option.isSome(listed)
-                  ? "Couldn't read your AWS accounts again; this is the last list."
-                  : "Couldn't read your AWS accounts. Connect AWS on connect's page if it isn't connected yet."
-              }
-              variant="alert"
-            />
-          )}
-          {Option.isSome(listed) && (
-            <Listing busy={busy} data={listed.value} started={setLast} />
-          )}
-          {Option.isNone(listed) && !AsyncResult.isFailure(result) && (
-            <div aria-busy="true" className="aws-ui-loading">
-              <Skeleton className="aws-ui-skeleton" />
-              <Skeleton className="aws-ui-skeleton" />
+              )}
+              {data !== undefined && !needsSignIn && (
+                <Listing
+                  busy={busy || result.waiting}
+                  data={data}
+                  started={setLast}
+                />
+              )}
             </div>
-          )}
-        </div>
+          </Blocks>
+        </PageScroll>
       </PageMain>
-      <LiveRegion announcement={said} />
     </PageShell>
   );
 };

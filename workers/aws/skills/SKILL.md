@@ -6,7 +6,7 @@ description: >-
 
 # aws
 
-This worker turns a person's AWS access portal into functions. A person connects a sign-in once, through `connect`, which keeps it; the worker holds no credential, and every request is signed by connect as the role a call chooses. Every function takes `account`, the name of that sign-in (such as `work`); the AWS account a call acts in is `aws_account` (a twelve-digit id or a name), and `role` is a role assigned there.
+This worker turns a person's AWS access portal into functions. A person connects a sign-in once, through `connect`, which keeps it; the worker holds no credential, and every request is signed by connect as the role a call chooses. Account operations take `account`, the name of that sign-in (such as `work`); the AWS account a call acts in is `aws_account` (a twelve-digit id or a name), and `role` is a role assigned there.
 
 ## When to Use
 
@@ -45,6 +45,8 @@ This worker turns a person's AWS access portal into functions. A person connects
 - `aws::objects::upload` — refuses: a presigned link would leave connect
 - `aws::on-accounts-changed` — event: accounts or roles assigned or taken away; observe it
 - `aws::sign-in` — the link a person opens to sign in; method oauth refuses, saying why
+- `aws::sign-in::start` — console page only, shows the person AWS's code and verification link
+- `aws::sign-in::state` — console page only, follows the sign-in until it finishes or expires
 - `aws::console::open` — refuses: a console link is a session
 - `aws::credentials::get` — refuses: access keys are credentials
 - `aws::mfa::register` — refuses: MFA is the person's own sign-in

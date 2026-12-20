@@ -8,6 +8,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Schema } from "effect";
 
+import type { Service } from "../src/contracts.ts";
+
+export const DEVICE_CODE = "stand-in-device-code-0123456789";
 export const KEYS = {
   accessKeyId: "ASIASTANDINKEY000001",
   secretAccessKey: "stand-in-secret-access-key-0123456789abcdef",
@@ -241,7 +244,7 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     } else if (url.pathname === "/device_authorization") {
       stand.startUrls.push(given.startUrl ?? "");
       json(response, 200, {
-        deviceCode: "stand-in-device-code-0123456789",
+        deviceCode: DEVICE_CODE,
         expiresIn: 600,
         interval: 0,
         userCode: stand.userCode,
@@ -291,3 +294,29 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
   };
   return stand;
 };
+
+/** The description the aws worker registers, at the stand-in. */
+export const describeAws = (stand: AwsStandIn): Service => ({
+  api: {
+    base_url: stand.portal,
+    pass_headers: ["mcp-session-id"],
+    send_headers: ["mcp-session-id", "mcp-protocol-version"],
+    signed: [
+      {
+        base_url: stand.url,
+        name: "mcp",
+        region: "us-east-1",
+        service: "aws-mcp",
+      },
+    ],
+  },
+  auth: { scopes: ["sso:account:access"], type: "aws_identity_center" },
+  id: "aws",
+  name: "AWS",
+  site: {
+    example: "example.awsapps.com",
+    kind: "host",
+    name: "AWS access portal URL",
+    region: "Identity Center region",
+  },
+});
