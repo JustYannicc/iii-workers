@@ -1,7 +1,6 @@
 // A normal sync covers every network. A network that could not take its batch
-// has its own older cursor in the same compare-and-set record. Read that cursor
-// after the normal sync, so recovery covers at least as far as the new cursor.
-import { Duration, Effect, Option } from "effect";
+// has its own older cursor and retry time in the same compare-and-set record.
+import { Clock, Duration, Effect, Option } from "effect";
 
 import { loginsOf } from "./bridges.ts";
 import type { LookCode } from "./contracts.ts";
@@ -32,31 +31,36 @@ export const lookFilter = (limit: number) => ({
   },
 });
 
-const poll = (since: string, seconds: number) =>
+export const poll = (since: string, seconds: number) =>
   sync({ filter: lookFilter(100), seconds, since });
 
 const joined = (answer: Synced) => Object.entries(answer.rooms?.join ?? {});
 
 /** Read fresh room state once per look, including on retries. A failed snapshot
  * must never be treated as evidence that the rooms are unrelated. */
-const batches = (current: FollowedRecord, seconds: number) =>
+const batches = (
+  current: FollowedRecord,
+  main: Synced | undefined,
+  retry: boolean
+) =>
   Effect.gen(function* collecting() {
+    const now = yield* Clock.currentTimeMillis;
     const held = new Map(
       current.held?.map((each) => [each.network, each.since])
     );
-    const main = yield* poll(
-      current.since,
-      current.waiting.length > 0 || held.size > 0 ? 0 : seconds
+    const due = (current.held ?? []).filter(
+      (each) => retry && (each.retry_at ?? 0) <= now
     );
-    const answers = new Map([[current.since, main]]);
-    const failed = new Set<string>();
-    for (const since of new Set(held.values())) {
+    const deferred = (current.held ?? []).filter((each) => !due.includes(each));
+    const answers = new Map<string, Synced>();
+    if (main !== undefined) {
+      answers.set(current.since, main);
+    }
+    for (const since of new Set(due.map((each) => each.since))) {
       if (!answers.has(since)) {
-        const retry = yield* poll(since, 0).pipe(Effect.option);
-        if (Option.isSome(retry)) {
-          answers.set(since, retry.value);
-        } else {
-          failed.add(since);
+        const answer = yield* poll(since, 0).pipe(Effect.option);
+        if (Option.isSome(answer)) {
+          answers.set(since, answer.value);
         }
       }
     }
@@ -66,27 +70,39 @@ const batches = (current: FollowedRecord, seconds: number) =>
       )
     );
     const rooms = ids.size === 0 ? {} : yield* snapshot([...ids]);
-    const retries =
-      current.held?.filter((each) => failed.has(each.since)) ?? [];
+    const retries = due.filter((each) => !answers.has(each.since));
     return {
-      ...groupRooms(current.since, held, answers, rooms),
-      next: main.next_batch,
+      ...groupRooms(
+        main === undefined ? undefined : current.since,
+        held,
+        answers,
+        rooms,
+        deferred
+      ),
+      next: main?.next_batch ?? current.since,
+      deferred,
       retries,
+      answers,
     };
   });
 
 const groupRooms = (
-  latest: string,
+  latest: string | undefined,
   held: ReadonlyMap<string, string>,
   answers: ReadonlyMap<string, Synced>,
-  rooms: Readonly<Record<string, Joined>>
+  rooms: Readonly<Record<string, Joined>>,
+  deferred: NonNullable<FollowedRecord["held"]>
 ) => {
   const byNetwork = new Map<string, { since: string; rooms: Room[] }>();
   const limited = new Set<string>();
   for (const [since, answer] of answers) {
     for (const [id, room] of joined(answer)) {
       const info = portalInfo(rooms[id]?.state?.events ?? []);
-      if (info === undefined || (held.get(info.network) ?? latest) !== since) {
+      if (
+        info === undefined ||
+        deferred.some((each) => each.network === info.network) ||
+        (held.get(info.network) ?? latest) !== since
+      ) {
         continue;
       }
       if (room.timeline?.limited === true) {
@@ -188,13 +204,20 @@ const identify = (
 export const takeBatch = (
   current: FollowedRecord,
   room: number,
-  seconds: number,
+  main: Synced | undefined,
+  retry: boolean,
   lineOf: (id: string) => number | undefined
 ) =>
   Effect.gen(function* taking() {
     const codes = new Set<typeof LookCode.Type>();
-    const unchanged = { next: current, older: 0, taken: 0 };
-    const read = yield* batches(current, seconds).pipe(Effect.option);
+    const unchanged = {
+      next: current,
+      older: 0,
+      taken: 0,
+      retryAt: undefined,
+      answers: new Map<string, Synced>(),
+    };
+    const read = yield* batches(current, main, retry).pipe(Effect.option);
     if (Option.isNone(read)) {
       codes.add("homeserver_unavailable");
       return { ...unchanged, codes };
@@ -244,9 +267,16 @@ export const takeBatch = (
       }
       chosen.push(...news.slice(0, space));
     }
+    const { retrySeconds } = yield* settings.get;
+    const retryAt = (yield* Clock.currentTimeMillis) + retrySeconds * 1000;
     return {
       codes,
-      next: accept(current, chosen, next, held),
+      retryAt,
+      answers: read.value.answers,
+      next: accept(current, chosen, next, [
+        ...read.value.deferred,
+        ...held.map((each) => ({ ...each, retry_at: retryAt })),
+      ]),
       older,
       taken: chosen.length,
     };

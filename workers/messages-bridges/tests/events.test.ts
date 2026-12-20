@@ -9,7 +9,7 @@ import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
-import { test, vi } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import * as c from "../src/contracts.ts";
 import { events } from "../src/events.ts";
@@ -317,6 +317,10 @@ test("a room naming no receiver while its bridge does not answer: nothing is tak
   );
   assert.equal(w.handed.length, 0);
   w.wa.whoamiFails.now = false;
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(Date.now() + 15_000);
   const looked = await look(w);
   assert.deepEqual([looked.new, looked.raised, looked.codes], [1, 1, []]);
   assert.deepEqual(

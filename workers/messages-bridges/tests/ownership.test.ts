@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 
 import { call, eventText } from "iii-effect";
-import { test, vi } from "vitest";
+import { stateList } from "iii-effect/state";
+import { onTestFinished, test, vi } from "vitest";
 
 import * as c from "../src/contracts.ts";
 import { LOGIN } from "./bridge.ts";
@@ -90,6 +91,10 @@ test("an outage on one network leaves the other free to deliver all 101 events",
     [oldest, ...more].map((each) => each.event_id)
   );
   w.wa.whoamiFails.now = false;
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(Date.now() + 15_000);
   const recovered = await look(w);
   assert.equal(recovered.raised, 1);
   assert.equal(w.handed.at(-1)?.message_id, held.event_id);
@@ -132,6 +137,10 @@ for (const ids of [[LOGIN, OTHER], [], [OTHER]]) {
     assert.equal(held.raised, 0);
     assert.ok(held.codes.includes("logins_unread"));
     w.wa.logins.splice(0, ids.length, live());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(Date.now() + 15_000);
     await look(w);
     assert.deepEqual(
       w.handed.map((each) => each.message_id),
@@ -206,6 +215,10 @@ test("a full queue retries the rest without repeating the first event", async ()
   const two = w.hs.arrive(GROUP, ALICE, sample);
   const full = await look(w);
   assert.ok(full.codes.includes("full"));
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(Date.now() + 15_000);
   const rest = await look(w);
   assert.equal(rest.raised, 1);
   assert.deepEqual(
@@ -247,4 +260,23 @@ test("a receiver change during an upload stops the message before dispatch", asy
   assert.equal(w.hs.media.size, 1);
   assert.equal(sent._tag, "Failure");
   assert.ok(!w.hs.recorded.some((request) => request.path.includes("/send/")));
+});
+
+test("an unreadable kept list after polling leaves the token in place", async () => {
+  const w = await first(LOGIN);
+  w.hs.longPoll.on = true;
+  const reading = look(w);
+  await vi.waitFor(() => {
+    assert.equal(w.hs.held(), 1);
+  });
+  w.stateDown.add(stateList.id);
+  const arrived = w.hs.arrive(GROUP, ALICE, sample);
+  const failed = await reading;
+  assert.deepEqual(failed.codes, ["accounts_unread"]);
+  assert.equal(failed.raised, 0);
+  w.stateDown.clear();
+  w.hs.longPoll.on = false;
+  const recovered = await look(w);
+  assert.equal(recovered.raised, 1);
+  assert.equal(w.handed.at(-1)?.message_id, arrived.event_id);
 });

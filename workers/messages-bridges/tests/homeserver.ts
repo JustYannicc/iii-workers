@@ -212,6 +212,11 @@ interface Refusing {
   with?: Refusal;
 }
 
+interface Outage {
+  now: boolean;
+  since?: string | undefined;
+}
+
 export const homeserver = (
   token: string,
   options: {
@@ -530,7 +535,7 @@ export const homeserver = (
   };
 
   /** While `now` is true, the homeserver answers every request 503, as one that is down. */
-  const down = { now: false };
+  const down: Outage = { now: false };
   /** When set, every request is refused with this status and body (a server's own words). */
   const refusing: Refusing = {};
 
@@ -556,7 +561,7 @@ export const homeserver = (
       response.destroy();
       return;
     }
-    if (down.now) {
+    if (down.now || (down.since !== undefined && query.since === down.since)) {
       send(response, 503, { errcode: "M_UNKNOWN", error: "Not now" });
       return;
     }
