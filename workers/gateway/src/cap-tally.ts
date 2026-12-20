@@ -31,7 +31,6 @@ export const emptyTally: Breakdown = {
     unknown_limits: 0,
     unknown_price: 0,
     usage_unreadable: 0,
-    socket_without_usage: 0,
   },
 };
 

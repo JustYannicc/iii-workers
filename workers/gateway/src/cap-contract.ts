@@ -3,7 +3,6 @@ import { defineFunction } from "iii-effect/contract";
 
 export const EstimateReason = Schema.Literals([
   "usage_unreadable",
-  "socket_without_usage",
   "unknown_price",
   "unknown_model",
   "unknown_limits",
@@ -19,7 +18,6 @@ const spent = {
 
 export const Reasons = Schema.Struct({
   usage_unreadable: count,
-  socket_without_usage: count,
   unknown_price: count,
   unknown_model: count,
   unknown_limits: count,

@@ -111,11 +111,9 @@ const estimated = (
 // CLIProxyAPI may return an error after an upstream execution, even after publishing
 // usage. Only routes that cannot run a generation are free solely by their shape.
 const free = (facts: TurnFacts) =>
-  facts.websocket
-    ? facts.status !== undefined && facts.status >= 400
-    : facts.path === "/v1/messages/count_tokens" ||
-      (facts.method === "GET" &&
-        /^\/v1(?:beta)?\/models(?:\/[^/]+)?$/u.test(facts.path));
+  facts.path === "/v1/messages/count_tokens" ||
+  (facts.method === "GET" &&
+    /^\/v1(?:beta)?\/models(?:\/[^/]+)?$/u.test(facts.path));
 
 const gemini = /^\/v1beta\/models\/(?<model>[^/:]+):/u;
 
@@ -124,36 +122,21 @@ const estimateBound = (
   bound: UsageBound,
   entry: ModelQuote
 ) => {
-  const reason = facts.websocket ? "socket_without_usage" : "usage_unreadable";
   if (entry === undefined) {
-    return estimated(
-      facts,
-      facts.websocket ? reason : "unknown_model",
-      null,
-      null,
-      null
-    );
+    return estimated(facts, "unknown_model", null, null, null);
   }
-  if (
-    entry.limit === undefined ||
-    (!facts.websocket && bound.candidates === undefined)
-  ) {
+  if (entry.limit === undefined || bound.candidates === undefined) {
     return estimated(facts, "unknown_limits", null, null, null);
   }
-  const { context, output: ceiling } = entry.limit;
-  const input = facts.websocket
-    ? Math.max(context, bound.input ?? 0)
-    : (bound.input ?? context);
-  const output = facts.websocket
-    ? Math.max(ceiling, bound.output ?? 0)
-    : ceiling * (bound.candidates ?? 1);
+  const input = bound.input ?? entry.limit.context;
+  const output = entry.limit.output * bound.candidates;
   if (!Number.isSafeInteger(input + output)) {
     return estimated(facts, "unknown_limits", null, null, null);
   }
   const costUsd = priceOf(entry.costs, input, output);
   return estimated(
     facts,
-    costUsd === null ? "unknown_price" : reason,
+    costUsd === null ? "unknown_price" : "usage_unreadable",
     input,
     output,
     costUsd

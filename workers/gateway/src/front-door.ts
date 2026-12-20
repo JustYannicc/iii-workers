@@ -268,9 +268,9 @@ export const frontDoorWith = (
               return;
             }
             const live = target;
-            capped.relay(req, socket, (done, wire) => {
+            capped.relay(req, socket, (done) => {
               arrived(live.instance);
-              relayUpgrade(req, socket, head, live, done, wire);
+              relayUpgrade(req, socket, head, live, done);
             });
           });
           next.maxConnections = limits.maxConnections;
