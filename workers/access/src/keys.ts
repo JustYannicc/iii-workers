@@ -16,7 +16,9 @@ interface Credential {
   id: string;
   owner: string;
   parent: string | null;
-  kind: Kind | "session";
+  // An "admin" session comes only from administrator sign-in. It lasts 15
+  // minutes, issues no keys and is the only kind that can be an administrator.
+  kind: Kind | "session" | "admin";
   digest: string;
   issued: number;
   expiresAt: number;
@@ -131,17 +133,28 @@ const mint = (
   tx.audit.push({ action: `issue.${kind}`, actor: owner, target: id });
   return { key, expiresAt, credential: id };
 };
-export const login = (tx: Transaction, subject: string, revision: number) => {
+export const login = (
+  tx: Transaction,
+  subject: string,
+  revision: number,
+  kind: "session" | "admin" = "session"
+) => {
   const user = requireValue(
     tx.state.users.find((item) => item.externalId === subject),
     400,
     "access_denied"
   );
-  const { team, toolsOnly } = membership(tx.state, user, tx.policy);
+  const { team, toolsOnly, groups } = membership(tx.state, user, tx.policy);
   if ((team === undefined && !toolsOnly) || revision !== tx.state.revision) {
     throw new DeniedError(400);
   }
-  const { key, expiresAt } = mint(tx, user.id, "session");
+  if (
+    kind === "admin" &&
+    (team === undefined || !tx.policy.admins.some((group) => groups.has(group)))
+  ) {
+    throw new DeniedError(400, "access_denied");
+  }
+  const { key, expiresAt } = mint(tx, user.id, kind);
   return { session: key, expiresAt };
 };
 
@@ -199,14 +212,21 @@ export const directoryEvidence = (
   return { directoryRevision: revision, directoryHistory: current.nonce };
 };
 
+const purposeOf = {
+  short: "verify",
+  static: "verify",
+  tools: "tools",
+  session: "session",
+  admin: "session",
+} as const satisfies Record<Credential["kind"], string>;
+
 export const verify = (
   tx: Transaction,
   bearer: string,
   purpose: "session" | "tools" | "verify"
 ): Principal => {
   const { team, groups, key } = authenticate(tx, bearer);
-  const expected =
-    key.kind === "short" || key.kind === "static" ? "verify" : key.kind;
+  const expected = purposeOf[key.kind];
   if (purpose !== expected || (team === undefined && purpose !== "tools")) {
     throw new DeniedError();
   }
@@ -215,6 +235,7 @@ export const verify = (
   }
   const admin =
     purpose === "session" &&
+    key.kind === "admin" &&
     tx.now < key.issued + short &&
     tx.policy.admins.some((group) => groups.has(group));
   const principal = {
@@ -302,7 +323,7 @@ export const logout = (tx: Transaction, bearer: string) => {
   if (!key) {
     return { revoked: true };
   }
-  if (key.kind !== "session") {
+  if (key.kind !== "session" && key.kind !== "admin") {
     throw new DeniedError();
   }
   return revoke(tx, key.owner, key.id, "logout");
@@ -318,7 +339,10 @@ export const manage = (
     throw new DeniedError(403);
   }
   const active = tx.state.credentials.filter(
-    (entry) => entry.kind !== "session" && entry.expiresAt > tx.now
+    (entry) =>
+      entry.kind !== "session" &&
+      entry.kind !== "admin" &&
+      entry.expiresAt > tx.now
   );
   if (target !== undefined) {
     const key = requireValue(

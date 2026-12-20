@@ -59,7 +59,7 @@ const stored = Schema.Struct({
         owner: Schema.String,
         digest: Schema.String,
         parent: Schema.NullOr(Schema.String),
-        kind: Schema.Literals(["tools", "short", "session", "static"]),
+        kind: Schema.Literals(["tools", "short", "session", "static", "admin"]),
         issued: Schema.Int,
         expiresAt: Schema.Int,
       })

@@ -1,5 +1,6 @@
-// Disposable HTTPS device issuer for integration tests. Trust caFile only in the test process.
+// Disposable HTTPS issuer for integration tests. Trust caFile only in the test process.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -50,6 +51,12 @@ interface Grant {
   nonce: string;
   claims?: JWTPayload;
 }
+interface CodeGrant {
+  nonce: string;
+  challenge: string;
+  redirect: string;
+  claims: JWTPayload;
+}
 export const issuer = async () => {
   const folder = mkdtempSync(path.join(tmpdir(), "device-test-"));
   const caFile = path.join(folder, "ca.pem");
@@ -86,6 +93,7 @@ export const issuer = async () => {
   const jwk = await exportJWK(pair.publicKey);
   const alternate = await generateKeyPair("ES256");
   const grants = new Map<string, Grant>();
+  const codes = new Map<string, CodeGrant>();
   const clientId = "device-test";
   const acr = "mfa";
   const server = createServer({
@@ -158,6 +166,33 @@ export const issuer = async () => {
       );
       return;
     }
+    if (fields.get("grant_type") === "authorization_code") {
+      // Checks PKCE and the redirect the way an issuer does, then spends the code.
+      const entry = codes.get(fields.get("code") ?? "");
+      codes.delete(fields.get("code") ?? "");
+      const verifier = fields.get("code_verifier") ?? "";
+      if (
+        !entry ||
+        fields.get("client_id") !== clientId ||
+        fields.get("redirect_uri") !== entry.redirect ||
+        createHash("sha256").update(verifier).digest("base64url") !==
+          entry.challenge
+      ) {
+        res.writeHead(400);
+        res.end(JSON.stringify({ error: "invalid_grant" }));
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          id_token: await issue({
+            userCode: "",
+            nonce: entry.nonce,
+            claims: entry.claims,
+          }),
+        })
+      );
+      return;
+    }
     const code = fields.get("device_code") ?? "";
     const grant = grants.get(code);
     if (!grant?.claims) {
@@ -179,6 +214,7 @@ export const issuer = async () => {
       clientId,
       acr,
       deviceEndpoint: `${origin}/device`,
+      authorizationEndpoint: `${origin}/authorize`,
       tokenEndpoint: `${origin}/token`,
       jwksUri: `${origin}/keys`,
       verificationOrigin: origin,
@@ -189,6 +225,19 @@ export const issuer = async () => {
       unavailable = value;
     },
     otherJwksUri: `${origin}/other`,
+    // Stands in for the person approving in a browser: returns the code the
+    // issuer would send to the loopback redirect named in the URL.
+    authorize: (url: string, subject: string, claims: JWTPayload = {}) => {
+      const params = new URL(url).searchParams;
+      const code = secret();
+      codes.set(code, {
+        nonce: params.get("nonce") ?? "",
+        challenge: params.get("code_challenge") ?? "",
+        redirect: params.get("redirect_uri") ?? "",
+        claims: { sub: subject, ...claims },
+      });
+      return { code, state: params.get("state") ?? "" };
+    },
     approve: (userCode: string, subject: string, claims: JWTPayload = {}) => {
       const grant = [...grants.values()].find(
         (entry) => entry.userCode === userCode

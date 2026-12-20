@@ -79,21 +79,29 @@ it("rechecks membership, role, scopes, session age and expiry independently", ()
     admin: false,
     entitlements: [scope],
   });
+  // A device session is never an administrator, even for an admin group.
   expect(verify(tx, session, "session")).toMatchObject({
+    admin: false,
+    entitlements: [],
+  });
+  const { session: admin } = login(tx, "subject", 1, "admin");
+  expect(verify(tx, admin, "session")).toMatchObject({
     admin: true,
     entitlements: [scope],
   });
   expect(() => verify(tx, session, "verify")).toThrow(DeniedError);
+  expect(() => verify(tx, admin, "verify")).toThrow(DeniedError);
   expect(() => manage(tx, key, principal.credential)).toThrow(DeniedError);
   tx.now = scope.expiresAt;
   expect(verify(tx, key, "verify").entitlements).toEqual([]);
-  expect(verify(tx, session, "session")).toMatchObject({
+  expect(verify(tx, admin, "session")).toMatchObject({
     admin: true,
     entitlements: [],
   });
   tx.now = expiresAt;
   expect(() => verify(tx, key, "verify")).toThrow(DeniedError);
-  expect(() => manage(tx, session)).toThrow(DeniedError);
+  expect(() => manage(tx, admin)).toThrow(DeniedError);
+  expect(JSON.stringify(tx)).not.toContain(admin);
   expect(JSON.stringify(tx)).not.toContain(session);
   expect(JSON.stringify(tx)).not.toContain(key);
 });
@@ -103,7 +111,8 @@ it("limits restricted model administration to fresh administrators with a matchi
   const grant = { ...scope, expiresAt: tx.now + 3_600_000 };
   tx.policy = { ...tx.policy, entitlements: [grant] };
   const { session } = login(tx, "subject", 1);
-  const inspect = () => verify(tx, session, "session");
+  const { session: admin } = login(tx, "subject", 1, "admin");
+  const inspect = () => verify(tx, admin, "session");
   const tools = issue(tx, session, "tools", false);
   expect(verify(tx, tools.key, "tools").entitlements).toEqual([]);
   expect(inspect()).toMatchObject({ admin: true, entitlements: [grant] });
@@ -116,8 +125,10 @@ it("limits restricted model administration to fresh administrators with a matchi
   };
   expect(inspect()).toMatchObject({ admin: true, entitlements: [] });
   tx.policy = { ...tx.policy, entitlements: [grant] };
+  // An administrator session ends with its 15-minute window.
   tx.now += 900_000;
-  expect(inspect()).toMatchObject({ admin: false, entitlements: [] });
+  expect(inspect).toThrow(DeniedError);
+  expect(verify(tx, session, "session")).toMatchObject({ admin: false });
 });
 
 it("rotation and logout revoke descendants without resetting the owner's static rate limit", () => {
@@ -177,7 +188,8 @@ it("consumes only the selected tools grant and refuses reuse, expiry and revocat
   expect(() => verify(tx, first.key, "tools")).toThrow(DeniedError);
   expect(verify(tx, later.key, "tools").caller).toBe(principal.caller);
   const revoked = issue(tx, session, "tools", false);
-  manage(tx, session, verify(tx, revoked.key, "tools").credential);
+  const { session: admin } = login(tx, "subject", 1, "admin");
+  manage(tx, admin, verify(tx, revoked.key, "tools").credential);
   expect(() => consumeTools(tx, revoked.key)).toThrow(DeniedError);
   tx.now = later.expiresAt;
   expect(() => consumeTools(tx, later.key)).toThrow(DeniedError);
@@ -368,11 +380,15 @@ it("returns a key reference only on request and revokes the matching key among p
   });
   expect(second).toMatchObject({ credential: b.credential });
   expect(a.credential).not.toBe(b.credential);
-  expect(manage(tx, session, a.credential)).toEqual({ revoked: true });
+  const { session: admin } = login(tx, "subject", 1, "admin");
+  expect(manage(tx, admin, a.credential)).toEqual({ revoked: true });
   expect(() => verify(tx, first.key, "verify")).toThrow(DeniedError);
   expect(verify(tx, second.key, "verify")).toEqual(b);
   expect(() =>
-    manage(tx, session, verify(tx, session, "session").credential)
+    manage(tx, admin, verify(tx, session, "session").credential)
+  ).toThrow(DeniedError);
+  expect(() =>
+    manage(tx, admin, verify(tx, admin, "session").credential)
   ).toThrow(DeniedError);
   const rotated = issue(tx, session, "short", true, true);
   expect(rotated).toMatchObject({
@@ -388,19 +404,22 @@ it("returns a key reference only on request and revokes the matching key among p
 it("requires a current administrator for every list and revoke, without recording rejected changes", () => {
   const tx = fixture();
   const { session } = login(tx, "subject", 1);
+  const { session: admin } = login(tx, "subject", 1, "admin");
   const { key } = issue(tx, session, "static", false);
   const { credential } = verify(tx, key, "verify");
   const before = structuredClone(tx.audit);
-  const forbidden = () => {
-    expect(() => manage(tx, session)).toThrow(DeniedError);
-    expect(() => manage(tx, session, credential)).toThrow(DeniedError);
+  const forbidden = (bearer: string) => {
+    expect(() => manage(tx, bearer)).toThrow(DeniedError);
+    expect(() => manage(tx, bearer, credential)).toThrow(DeniedError);
   };
+  // A fresh device session of an administrator is refused like anyone else's.
+  forbidden(session);
   const { policy } = tx;
   tx.policy = { ...policy, admins: [] };
-  forbidden();
+  forbidden(admin);
   tx.policy = policy;
   tx.now += 900_000;
-  forbidden();
+  forbidden(admin);
   expect(tx.audit).toEqual(before);
   expect(verify(tx, key, "verify").credential).toBe(credential);
   logout(tx, session);
