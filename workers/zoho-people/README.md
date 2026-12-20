@@ -36,19 +36,21 @@ Entry `default-zoho-people` in the default Compose namespace (`zoho-people` when
 | `page_wait_seconds` | `20` | How long a page of the web app may take to open, and then to finish loading |
 | `sign_in_minutes` | `10` | How long `pages::sign-in` waits for the person |
 
-### Existing connections
+### Connecting Zoho People
 
-Connections marks Zoho People as unavailable for new sign-ins. [Zoho’s profile request](https://www.zoho.com/accounts/protocol/oauth/use-access-token.html) needs a check against the returned account ID and email fields before Connect can identify the person reliably. Registering another app will not resolve this.
+**New sign-ins are unavailable in Connections under Zoho → Zoho People.** Existing connections use `connect::request`. Connect holds the token and sends requests to the account’s People site.
 
-The worker holds no token. It describes Zoho People to connect as a product of the [Zoho suite](https://github.com/JustYannicc/iii-workers/tree/main/packages/zoho-suite), and sends every request through `connect::request`, which adds the account's token. One Zoho sign-in serves Zoho People and any other Zoho product a person turns on later.
+The worker needs a stable Zoho account ID and the signed-in person’s email to find the employee record. Zoho documents [`GET /oauth/user/info`](https://www.zoho.com/accounts/protocol/oauth/use-access-token.html) without a response example or required scope. The existing mapping expects top-level `ZUID` and `Email`. [Employee search](https://www.zoho.com/people/api/forms-api/search-record.html) can return several people, each with `ZUID` and `EmailID`. Selecting the first could connect the wrong person. Zoho documents [`sub` and `email` in an OpenID Connect ID token](https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html), while Connect reads identity from a GET response.
 
-A Zoho account lives in one data centre: `zoho.com`, `zoho.eu`, `zoho.in`, `zoho.com.au`, `zoho.jp`, `zohocloud.ca`, `zoho.sa`, `zoho.com.cn`, `zoho.uk`, `zoho.ae` or `zoho.sg`. Its sign-in (`accounts.<data centre>`) and Zoho People (`people.<data centre>`) are both there, so the data centre is the account's **site** in connect: the person gives it when connecting, and the account keeps it.
+**OAuth setup.** Registering an app alone cannot enable sign-in. The [Zoho suite](https://github.com/JustYannicc/iii-workers/tree/main/packages/zoho-suite) uses a [Server-based Application](https://www.zoho.com/accounts/protocol/oauth-setup.html) in the [Zoho API Console](https://api-console.zoho.com/). The operator registers Connect’s exact redirect URI and supplies the client ID and secret in Connect for the account’s [data centre](https://help.zoho.com/portal/en/kb/accounts/manage-your-zoho-account/articles/data-center-for-zoho-account). Use the domain after `accounts.` as the site. For example, `zoho.eu` selects `accounts.zoho.eu` and `people.zoho.eu`.
 
-An existing Zoho People connection uses these permissions.
+[Zoho People’s OAuth guide](https://www.zoho.com/people/api/oauth-steps.html) describes offline access and consent. Access tokens last one hour. [Refresh tokens](https://www.zoho.com/people/api/oauth-tokenvalidity.html) have no fixed expiry and can be revoked. Zoho [keeps up to 20 per user per client](https://www.zoho.com/accounts/protocol/oauth/token-limits.html) and invalidates the oldest when another is issued.
+
+The suite requests the profile scope in [Zoho’s authorization example](https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html) and four [Zoho People scopes](https://www.zoho.com/people/api/scopes.html).
 
 | Scope | For |
 | --- | --- |
-| `AaaServer.profile.READ` | Who signed in: the account's name and email |
+| `AaaServer.profile.Read` | Profile read access for identifying the account. The exact fields still need confirmation |
 | `ZOHOPEOPLE.attendance.ALL` | Attendance, entries, check-in and out, regularization |
 | `ZOHOPEOPLE.timetracker.ALL` | Time logs, timers, jobs, projects, clients, timesheets |
 | `ZOHOPEOPLE.leave.ALL` | Leave requests, balances, holidays |
@@ -153,7 +155,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 
 ## Proving it without a Zoho account
 
-`live/` has a fake Zoho data centre: the accounts server (sign-in, tokens, who is signed in) and the part of the People API the proof uses, over HTTPS, in the shapes Zoho documents, with made-up ids. On this worktree's scratch engine, with `cron` added:
+`live/` has a fake Zoho data centre: the accounts server (sign-in, tokens, who is signed in) and the part of the People API the proof uses, over HTTPS with made-up ids. The fake profile follows the existing mapping and cannot confirm Zoho’s response. On the scratch engine with `cron` added:
 
 ```sh
 pnpm engine --with cron     # state, secrets, storage, http and configuration come with it
