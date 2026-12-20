@@ -2,7 +2,6 @@
 // Each call goes through the worker's own contract (src/contracts.ts), typed failures included,
 // and waits up to two minutes: the first listing reads every account's roles, and a check makes
 // several requests to AWS's MCP server.
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -12,6 +11,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 
 import {
   AccountNotFound,
+  ServiceUnavailable,
   SignInRequired,
   checkAccess,
   listAccounts,
@@ -95,7 +95,18 @@ export const shownAccounts = Atom.make((get) => {
   return result.value;
 });
 
+// A listing can change while Connect is waiting for AWS. The submitted form owns
+// the code until that attempt finishes, including while the start call is in flight.
+type Form =
+  | { readonly kind: "new" }
+  | { readonly kind: "renew"; readonly account: string };
+const activeForm = Atom.make<Form | undefined>(undefined);
+
 export const signInPrompt = Atom.make((get) => {
+  const active = get(activeForm);
+  if (active !== undefined) {
+    return active;
+  }
   const issue = failureOf(get(accounts)) ?? get(signInNeeded);
   if (issue instanceof SignInRequired) {
     return { kind: "renew", account: issue.account } as const;
@@ -127,51 +138,77 @@ export const checkRole = Atom.family((_accountId: string) =>
   timedAction(checkAccess)
 );
 
-export const startUrl = Atom.make("");
-export const region = Atom.make("");
-export const signInName = Atom.make<string | undefined>(undefined);
+// A renewal and a new sign-in never share typed values, even when both names are main.
+const formKey = Atom.make((get) => {
+  const prompt = get(signInPrompt);
+  return prompt?.kind === "renew" ? `renew:${prompt.account}` : prompt?.kind;
+});
+
+const formField = <A>(initial: A) =>
+  Atom.writable<A, A>(
+    (get) => {
+      get(formKey);
+      return initial;
+    },
+    (ctx, value) => {
+      ctx.setSelf(value);
+    }
+  );
+
+export const startUrl = formField<string>("");
+export const region = formField<string>("");
+export const signInName = formField<string | undefined>(undefined);
 export const challenge = Atom.make<typeof startSignIn.output.Type | undefined>(
   undefined
 );
 
-const POLL_MS = 3000;
+// Connect owns expiry. Limit how long a page can poll an unresponsive or stuck service
+// without comparing the browser's clock with the server's.
+const follow = (attempt: string) =>
+  Effect.gen(function* polling() {
+    for (;;) {
+      const result = yield* call(signInState, { attempt });
+      if (result.state !== "waiting") {
+        return result;
+      }
+      yield* Effect.sleep("3 seconds");
+    }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "30 minutes",
+      orElse: () =>
+        Effect.fail(
+          new ServiceUnavailable({
+            service: "aws",
+            reason:
+              "The page stopped checking after 30 minutes. Check the sign-in again.",
+          })
+        ),
+    })
+  );
 
 /** A click starts once. Only the state read repeats, for as long as the page shows the code. */
 export const connectAws = consoleRuntime.fn<typeof startSignIn.input.Type>()(
   (input, get) =>
     Effect.gen(function* connecting() {
-      const started = yield* call(startSignIn, input, { timeout: TIMEOUT });
-      const { attempt } = started;
-      const expires = Date.parse(started.expires_at);
-      get.set(challenge, started);
+      get.set(
+        activeForm,
+        input.again === true && input.account !== undefined
+          ? { kind: "renew", account: input.account }
+          : { kind: "new" }
+      );
       try {
-        for (;;) {
-          const remaining = expires - (yield* Clock.currentTimeMillis);
-          if (remaining <= 0) {
-            get.set(challenge, undefined);
-          }
-          const result = yield* call(signInState, { attempt });
-          if (result.state === "connected") {
-            get.set(selected, { account: result.account ?? started.account });
-            get.set(signInNeeded, undefined);
-            get.set(startUrl, "");
-            get.set(region, "");
-            get.set(signInName, undefined);
-            return result;
-          }
-          if (result.state !== "waiting") {
-            return result;
-          }
-          if (remaining <= 0) {
-            return {
-              state: "over",
-              reason: "This code has expired. Start again.",
-            } as const;
-          }
-          yield* Effect.sleep(Math.min(POLL_MS, remaining));
+        const started = yield* call(startSignIn, input, { timeout: TIMEOUT });
+        get.set(challenge, started);
+        const result = yield* follow(started.attempt);
+        if (result.state === "connected") {
+          get.set(selected, { account: result.account ?? started.account });
+          get.set(signInNeeded, undefined);
         }
+        return result;
       } finally {
         get.set(challenge, undefined);
+        get.set(activeForm, undefined);
       }
     })
 );

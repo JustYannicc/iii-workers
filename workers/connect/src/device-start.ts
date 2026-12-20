@@ -44,15 +44,18 @@ export const deviceStartLive = implement(deviceStart, (input) =>
     const suite = suiteOf(service);
     const records = yield* accountsOf(suite);
     const suggested = freeName(records.map((record) => record.account));
-    const account = tidyName(input.account ?? suggested);
-    if (!isLabel(account)) {
+    const renew = input.again === true;
+    // A saved label is already exact. Tidying it again can drop a trailing dash.
+    const account = renew
+      ? input.account
+      : tidyName(input.account ?? suggested);
+    if (account === undefined || !isLabel(account)) {
       return yield* signInFailed(
         "not_set_up",
         say("device-sign-in.invalid-name")
       );
     }
     const existing = records.find((record) => record.account === account);
-    const renew = input.again === true;
     if (renew && renewalWidens(existing, [service.id])) {
       return yield* signInFailed(
         "not_set_up",
