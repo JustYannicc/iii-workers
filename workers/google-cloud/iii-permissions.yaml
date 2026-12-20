@@ -1,0 +1,7 @@
+# Project data, callback addresses and both writes require approval.
+# oauth-clients::setup calls connect::clients::list and mcp-client::servers::list
+# as a worker. Only the callback addresses are used.
+version: 1
+
+rules:
+  - "!google-cloud::on-config-change"
