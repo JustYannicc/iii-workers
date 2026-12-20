@@ -910,7 +910,25 @@ test("a description nobody owns in a suite with accounts is kept, so its id neve
   );
 });
 
-test("the list gives the service's reason sign-in must wait, even before app setup", async () => {
+test("a malformed public address leaves services registered and listed without a usable link", async () => {
+  const { close, run } = open(makeWorld({ public_address: "missing scheme" }));
+  const exit = await run(
+    Effect.gen(function* registered() {
+      const result = yield* registerServiceLive
+        .handler(chat)
+        .pipe(asWorker("chat"));
+      const listed = yield* listServicesLive.handler({});
+      return { listed, result };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.result.sign_in_url, "");
+  assert.equal(exit.value.listed.services[0]?.id, chat.id);
+  assert.equal(exit.value.listed.services[0]?.sign_in_url, "");
+});
+
+test("the list and its link give the reason sign-in must wait, even before app setup", async () => {
   const { close, run } = open(makeWorld());
   const reason =
     "We need to confirm which fields identify the account before you can sign in.";
@@ -923,7 +941,15 @@ test("the list gives the service's reason sign-in must wait, even before app set
     Effect.gen(function* pages() {
       yield* registerServiceLive.handler(waiting).pipe(asWorker("chat"));
       const listed = yield* listServicesLive.handler({});
-      return { listed };
+      const [entry] = listed.services;
+      assert.ok(entry);
+      const page = yield* startPageLive.handler({
+        headers: {},
+        query_params: Object.fromEntries(
+          new URL(entry.sign_in_url).searchParams
+        ),
+      });
+      return { listed, page };
     })
   );
   await close();
@@ -931,4 +957,7 @@ test("the list gives the service's reason sign-in must wait, even before app set
   const [suite] = suitesOf(exit.value.listed.services, []);
   assert.ok(suite);
   assert.equal(nextStep(suite), reason);
+  assert.ok(exit.value.page.body.includes(reason));
+  assert.doesNotMatch(exit.value.page.body, /<form/u);
+  assert.equal(exit.value.page.headers.location, undefined);
 });

@@ -33,11 +33,7 @@ Four settings, for the events (entry `default-simplelogin` in the default Compos
 | `event_attempts` | `5` | Tries a change may have (its raise timed out, or it was raised and its record not saved) before it is passed over, said as `gave_up` with its `event_id` on the poll's wide event; a raise the engine refused does not count (1 to 100) |
 | `due_limit` | `1000` | Changes of one event that may wait to be raised before its look is held: the cursor stays and each look says `due_full` until they go out (1 to 100,000) |
 
-SimpleLogin accounts are connected through `connect`. Make an API key on SimpleLogin's **API Keys** page, put it in the engine's secret store and allow `connect` to read it. Then open the Connections page in iii's console, give the account a name and the key's place, such as `secret://SIMPLELOGIN_KEY`, and press **Link SimpleLogin key**. Connect checks the key against `/api/user_info` and names the account by its email address. The key itself is never typed on the page or into a chat.
-
-An agent can link one the same way:
-
-On the Connections page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+Create a key on SimpleLogin's **API Keys** page. Open **Connections** in iii's console. Select **SimpleLogin**, paste the API key in the key field and press **Connect SimpleLogin**. Connect checks the key against `/api/user_info` and uses the email address to identify the account. Keep the API key out of chat and commands.
 
 The worker talks to `app.simplelogin.io`. A self-hosted SimpleLogin would need its address as a connect site; that is not built.
 

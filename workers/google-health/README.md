@@ -49,7 +49,7 @@ Google allows 300 requests a minute per person by default, and 2.5 a second (150
 
 ### Connecting
 
-Google Health is several services of the Google suite in connect. `google-health` reads the everyday data and is ticked by default; every other one is opt-in, left unticked until a person turns it on by itself. Connect turns a service on only when all its scopes were granted, so an account is read without ever granting a write, an ECG or a cycle. Scopes below are under `https://www.googleapis.com/auth/googlehealth.`:
+Google Health is several services of the Google suite in connect. `google-health` reads the everyday data and each additional service is opt-in. Turn on only the ones the account needs. Connect turns a service on only when all its scopes were granted, so an account is read without ever granting a write, an ECG or a cycle. Scopes below are under `https://www.googleapis.com/auth/googlehealth.`:
 
 | Service (shown as) | Scopes | Functions |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ Whoever runs the engine uses the suite's one Google OAuth app ([connect's README
 
 Most Google Health scopes are restricted ([Google Health API, "App verification"](https://developers.google.com/health/app-verification)). Google says an app it has not verified shows a warning at consent, which a person passes through **Advanced**, and "will be limited to 100 new users until it is verified" ([Google Cloud Help, "Unverified apps"](https://support.google.com/cloud/answer/7454865)). How that cap counts the people of one suite app that also serves Gmail, Drive and the rest is not established here; whoever runs the engine reads Google's page and decides whether to have the app verified.
 
-Then a person opens the Connections page in iii's console. A Google account already connected for Gmail, Drive or the rest turns Google Health on with one click, and agrees at Google to the health scopes only; a new one ticks Google Health under **Google** and presses **Connect Google**. Each opt-in service is ticked the same way, separately. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"google-health"}`, or the opt-in service's id, such as `{"service":"google-health-heart-rhythm"}`.
+Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. Choose **Turn on Google Health** if it is off, then approve the health scopes at Google. Turn on each additional service separately.
 
 A Google account that has never set up Google Health (or the Fitbit app on it) has no health data: every function fails with `HealthNotSetUp` and the link where the person sets it up.
 

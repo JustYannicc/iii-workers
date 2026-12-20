@@ -41,7 +41,7 @@ One Atlassian account can reach several sites. Every Confluence address is `http
 
 ## Connect an account
 
-The Atlassian OAuth app is the suite's, set up once as [Jira's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/jira/README.md#connect-an-account) describes. For Confluence, add the **Confluence API** to that app with the scopes [below](#scopes). Then a person ticks Confluence under **Atlassian** on the Connections page in iii's console, or presses **Turn on Confluence** on an account that has Jira. An account connected before this version asked for fewer scopes: Confluence shows as needing to be turned on again, and the link does it.
+The Atlassian OAuth app is the suite's, set up once as [Jira's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/jira/README.md#connect-an-account) describes. For Confluence, add the **Confluence API** to that app with the scopes [below](#scopes). Open **Connections** in iii's console. For a new account, choose **Connect Atlassian** and sign in. If Confluence is off, choose **Turn on Confluence** beside the account and approve access at Atlassian. Older accounts may need to grant the additional permissions here too.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"confluence","account":"work"}'   # the link to open
