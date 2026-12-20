@@ -116,6 +116,9 @@ const keeping = new Map<string, SignIn>();
 
 const inMemory = () => [...signIns.values(), ...ending.values()];
 
+/** The sign-ins held in memory now, in progress or ending: for a test to read what each keeps. */
+export const signInsHeld = (): readonly SignIn[] => inMemory();
+
 const atBridge = (bridge: Bridge | undefined, other: Bridge) =>
   bridge?.network === other.network && bridge.url === other.url;
 
@@ -511,7 +514,7 @@ const wentOn = (
         ? yield* end(
             id,
             sign,
-            `${label} signed in at its bridge, but which login it is was not said; it is left there and listed as found.`
+            `${label} signed in, but which account it was could not be told; start again.`
           )
         : yield* finished(id, sign, bridge, next.user_login_id);
     }
@@ -520,7 +523,7 @@ const wentOn = (
       return yield* end(
         id,
         sign,
-        `${label}'s bridge took the sign-in from the browser but did not say what comes next; start again.`
+        `${label} took the sign-in from the browser but did not say what comes next; start again.`
       );
     }
     const { user } = yield* Machine;
@@ -538,7 +541,7 @@ const wentOn = (
       return yield* end(
         id,
         sign,
-        `${label}'s bridge went on in a way this sign-in did not expect; start again.`
+        `${label} went on in a way this sign-in did not expect; start again.`
       );
     }
     return yield* answerFor(id, sign, after);
