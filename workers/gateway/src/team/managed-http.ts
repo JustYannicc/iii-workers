@@ -1,6 +1,7 @@
 import type { ServerResponse } from "node:http";
 
 import type { AccessExchange, Principal } from "access/client";
+import { handoverRoute } from "managed-contract/routes";
 
 import type { PrivateRequest, Reply } from "../pool-http.ts";
 import { recordOutcome } from "./admin-audit.ts";
@@ -61,21 +62,24 @@ export const managedRoutes = (
   record: RecordAdmin
 ): Pick<DoorOptions, "console" | "access"> => {
   const admin: DoorOptions["console"] = async (req, res) => {
-    const path = req.url;
+    const route = handoverRoute(req.url);
+    if (
+      req.method !== "POST" ||
+      route?.bearer !== "admin" ||
+      !route.path.startsWith("/pool/v1/")
+    ) {
+      respond(res, refused(404, "not_found"), 16_384);
+      return;
+    }
+    const { path, maxBodyBytes } = route;
     const readingStatus = path === "/pool/v1/sign-in/status";
     const policy = path === "/pool/v1/models/policy";
     const modelRoute = policy || path === "/pool/v1/models/set-enabled";
     const send = (reply: AdminReply) => {
-      respond(res, reply, policy ? 65_536 : 16_384);
+      respond(res, reply, route.maxReplyBytes);
     };
-    if (
-      req.method !== "POST" ||
-      (!modelRoute &&
-        !readingStatus &&
-        path !== "/pool/v1/sign-in/start" &&
-        path !== "/pool/v1/sign-in/complete")
-    ) {
-      send(refused(404, "not_found"));
+    if (Number(req.headers["content-length"]) > maxBodyBytes) {
+      send(refused(413, "request_too_large"));
       return;
     }
     const handle = managedBearer(req, true);
@@ -89,7 +93,7 @@ export const managedRoutes = (
     });
     const signal = AbortSignal.any([
       closed.signal,
-      AbortSignal.timeout(modelRoute || readingStatus ? 15_000 : 30_000),
+      AbortSignal.timeout(route.deadlineMs),
     ]);
     try {
       const principal = await verifiedSession(access, handle, signal);
@@ -97,7 +101,7 @@ export const managedRoutes = (
         send(principal);
         return;
       }
-      const parsed = await readJson(req, 4096, signal);
+      const parsed = await readJson(req, maxBodyBytes, signal);
       const body = "status" in parsed ? null : parsed.value;
       const handler = modelRoute ? models : login;
       let answer = await dispatchAdmin(

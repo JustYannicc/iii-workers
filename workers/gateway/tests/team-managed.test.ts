@@ -16,6 +16,7 @@ import {
   createLeaseTable,
   check,
 } from "iii-effect-adapters/generation";
+import { handoverRoutes } from "managed-contract/routes";
 import { onTestFinished, test } from "vitest";
 
 import { makeRouter } from "../src/routing/router.ts";
@@ -234,7 +235,12 @@ test("the status is the closed shape: ready, a reason, or starting when the prob
   });
 });
 
-const post = async (path: string, url: string, key?: string) => {
+const post = async (
+  path: string,
+  url: string,
+  key?: string,
+  declaredLength?: number
+) => {
   const { promise, resolve, reject } = Promise.withResolvers<{
     status: number;
     body: string;
@@ -243,6 +249,7 @@ const post = async (path: string, url: string, key?: string) => {
     {
       socketPath: path,
       path: url,
+      agent: false,
       method: "POST",
       headers: { "content-type": "application/json" },
     },
@@ -263,7 +270,13 @@ const post = async (path: string, url: string, key?: string) => {
     req.setHeader("authorization", `Bearer ${key}`);
   }
   req.on("error", reject);
-  req.end(JSON.stringify({ model: "fixture" }));
+  if (declaredLength === undefined) {
+    req.end(JSON.stringify({ model: "fixture" }));
+  } else {
+    // A rejected length must get a reply without waiting for a body.
+    req.setHeader("content-length", declaredLength);
+    req.end();
+  }
   return await promise;
 };
 
@@ -427,5 +440,21 @@ test("the managed socket closes even a 404 and never runs a pipelined request", 
   const response = Buffer.concat(chunks).toString();
   assert.match(response, /^HTTP\/1\.1 404/u);
   assert.match(response, /\r\nconnection: close\r\n/iu);
+  assert.deepEqual(reached, []);
+});
+
+test("the worker enforces the body cap of every handover route before dispatch", async () => {
+  const path = pathsNode.join(directory(), "worker.sock");
+  const { options, reached } = recorder();
+  await open(path, accepting, options);
+  await Promise.all(
+    handoverRoutes.map(async (row) => {
+      const session = row.bearer === "none" ? undefined : "s".repeat(43);
+      const tooBig = await post(path, row.path, session, row.maxBodyBytes + 1);
+      assert.equal(tooBig.status, 413, row.path);
+      const other = await post(path, `${row.path}?`, session);
+      assert.equal(other.status, 404, row.path);
+    })
+  );
   assert.deepEqual(reached, []);
 });

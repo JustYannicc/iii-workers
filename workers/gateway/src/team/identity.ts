@@ -5,6 +5,7 @@ import { finished } from "node:stream/promises";
 import { isAccessOutcomeUnknown } from "access/client";
 import type { AccessExchange } from "access/client";
 import * as Schema from "effect/Schema";
+import { handoverRoute } from "managed-contract/routes";
 
 import { verificationFailure } from "./verification.ts";
 
@@ -263,8 +264,12 @@ const clientClosed = (res: ServerResponse) =>
 
 // The listener and a delayed access callback must share the same deadline.
 // Keep the stopped entry for late callbacks, only as long as the request lives.
-const startUpload = (req: IncomingMessage, res: ServerResponse) => {
-  const until = performance.now() + UPSTREAM_TIMEOUT_MS;
+const startUpload = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  deadlineMs = UPSTREAM_TIMEOUT_MS
+) => {
+  const until = performance.now() + deadlineMs;
   const controller = new AbortController();
   const { signal } = controller;
   const stop = () => {
@@ -280,7 +285,7 @@ const startUpload = (req: IncomingMessage, res: ServerResponse) => {
       sendJson(res, 503, { error: "unavailable" });
     }
   };
-  const timer = setTimeout(expire, UPSTREAM_TIMEOUT_MS);
+  const timer = setTimeout(expire, deadlineMs);
   req.once("aborted", stop);
   res.once("close", stop);
   res.once("finish", stop);
@@ -535,10 +540,6 @@ export const managedBearer = (req: IncomingMessage, required: boolean) => {
     ?.session;
 };
 
-const managedSignIn = Schema.is(
-  Schema.Literals(["/access/v1/admin/start", "/access/v1/admin/complete"])
-);
-
 // A managed request is sent only through the exchange bound to the
 // worker's lease. Never fall back to a loopback address after a lost reply.
 export const boundAccessRoute = async (
@@ -548,42 +549,57 @@ export const boundAccessRoute = async (
   acceptTools?: ToolAcceptor
 ) => {
   res.setHeader("connection", "close");
-  const path = req.url;
-  // Key administration stays closed until the bound key relay is available.
+  const route = handoverRoute(req.url);
   if (
     req.method !== "POST" ||
-    (!isAccessPath(path) && !managedSignIn(path) && path !== TOOLS_PATH)
+    !route ||
+    !route.path.startsWith("/access/v1/")
   ) {
     sendJson(res, 404, { error: "not_found" });
     return;
   }
-  const session = managedBearer(
-    req,
-    !path.startsWith("/access/v1/device/") && !managedSignIn(path)
-  );
+  if (Number(req.headers["content-length"]) > route.maxBodyBytes) {
+    sendJson(res, 413, { error: "request_too_large" });
+    return;
+  }
+  // Key administration stays closed until the bound key relay is available.
+  if (route.bearer === "admin") {
+    sendJson(res, 404, { error: "not_found" });
+    return;
+  }
+  const session = managedBearer(req, route.bearer !== "none");
   if (session === undefined) {
     sendJson(res, 400, { error: "invalid_request" });
     return;
   }
-  if (path === TOOLS_PATH) {
-    await managedTools(req, res, acceptTools);
+  if (route.bearer === "tools") {
+    await handleTools(
+      req,
+      res,
+      acceptTools,
+      startUpload(req, res, route.deadlineMs)
+    );
     return;
   }
   const closed = new AbortController();
   res.once("close", () => {
     closed.abort();
   });
-  const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(10_000)]);
-  const parsed = await readJson(req, MAX_ACCESS_REQUEST_BYTES, signal);
+  const signal = AbortSignal.any([
+    closed.signal,
+    AbortSignal.timeout(route.deadlineMs),
+  ]);
+  const parsed = await readJson(req, route.maxBodyBytes, signal);
   if ("status" in parsed) {
     sendJson(res, parsed.status, { error: "invalid_request" });
     return;
   }
   await sendExchange(
     res,
+    route.maxReplyBytes,
     async () =>
       await exchange(
-        path,
+        route.path,
         parsed.body,
         session === "" ? undefined : session,
         signal
@@ -593,6 +609,7 @@ export const boundAccessRoute = async (
 
 const sendExchange = async (
   res: ServerResponse,
+  maxReplyBytes: number,
   send: () => Promise<Response>
 ) => {
   let answered = false;
@@ -607,7 +624,7 @@ const sendExchange = async (
       res.end();
       return;
     }
-    const body = await responseBody(response, MAX_RESPONSE_BYTES);
+    const body = await responseBody(response, maxReplyBytes);
     if (
       body === null ||
       response.status === 500 ||
@@ -637,21 +654,4 @@ const sendExchange = async (
       sendJson(res, 503, { error: "managed_unavailable" });
     }
   }
-};
-
-const managedTools = async (
-  req: IncomingMessage,
-  res: ServerResponse,
-  acceptTools: ToolAcceptor | undefined
-) => {
-  const upload = toolUpload(req, res);
-  if (!upload || !upload.active()) {
-    return;
-  }
-  if (Number(req.headers["content-length"]) > MAX_TOOLS_REQUEST_BYTES) {
-    upload.stop();
-    sendJson(res, 413, { error: "request_too_large" });
-    return;
-  }
-  await handleTools(req, res, acceptTools, upload);
 };
