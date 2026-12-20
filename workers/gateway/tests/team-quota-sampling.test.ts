@@ -4,7 +4,11 @@ import type { Route } from "pool-routing";
 import { test } from "vitest";
 
 import type { Capability } from "../src/proxy/client.ts";
-import { completeInventory } from "../src/team/quota-sampling.ts";
+import {
+  capabilitiesCurrent,
+  capabilityAgeMs,
+  completeInventory,
+} from "../src/team/quota-sampling.ts";
 import type { ExpectedQuotaSlot } from "../src/team/quota-sampling.ts";
 
 const model = {
@@ -132,4 +136,13 @@ test("a missing capability cannot hide an unexpected router omission", () => {
       [route]
     )
   );
+});
+
+test("capabilities read two minutes before the stored time are no longer current", () => {
+  const readAt = 1_000_000;
+  assert.equal(capabilityAgeMs, 120_000);
+  assert.ok(capabilitiesCurrent(readAt, readAt));
+  assert.ok(capabilitiesCurrent(readAt, readAt + capabilityAgeMs - 1));
+  assert.ok(!capabilitiesCurrent(readAt, readAt + capabilityAgeMs));
+  assert.ok(!capabilitiesCurrent(readAt, readAt - 1));
 });

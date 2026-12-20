@@ -119,21 +119,34 @@ const observation = (route: Route, capabilities: readonly Capability[]) => {
   return "unavailable";
 };
 
+/** `capabilitiesAt` is when the caller read `capabilities`. A disconnected or
+ * unreadable slot is dated then, not when a delayed write reaches the table.
+ * The caller bounds how old it may be, through `validAt`. */
 export const capture = (
   routes: readonly Route[],
   snapshot: Snapshot,
   capabilities: readonly Capability[],
   cadence?: Cadence,
-  validAt?: (at: number) => boolean
+  validAt?: (at: number) => boolean,
+  capabilitiesAt?: number
 ) =>
   Effect.gen(function* recordMinute() {
     const names = yield* aliases;
     const at = yield* Clock.currentTimeMillis;
     // An alias lookup can outlast the evidence. Decide at the timestamp
     // being stored, before either kind of reading reaches the database.
-    if (validAt !== undefined && !validAt(at)) {
+    if (
+      (validAt !== undefined && !validAt(at)) ||
+      (capabilitiesAt !== undefined &&
+        !(
+          Number.isSafeInteger(capabilitiesAt) &&
+          capabilitiesAt >= 0 &&
+          capabilitiesAt <= at
+        ))
+    ) {
       return yield* insertUnavailable(names, at, cadence);
     }
+    const stateAt = capabilitiesAt ?? at;
     if (
       routes.some(
         (route) =>
@@ -159,7 +172,7 @@ export const capture = (
           ...route,
           connected: false,
           healthy: false,
-          observedAt: at,
+          observedAt: stateAt,
           windows: [],
           unavailable: state === "unavailable",
         },

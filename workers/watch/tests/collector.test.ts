@@ -569,3 +569,79 @@ test("quota evidence is checked against the stored timestamp before the single i
     ).pipe(Effect.provide(live))
   );
 });
+
+test("a disconnected or unreadable slot keeps the time its capabilities were read", async () => {
+  const db = databaseInMemory();
+  const live = sqlClient().pipe(
+    Layer.provide(
+      db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+    )
+  );
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* datedStates() {
+        yield* initialize;
+        const clock = yield* TestClock.make();
+        const timed = Effect.provideService(Clock.Clock, clock);
+        const at = 1_800_000_000_000;
+        const readAt = at - 30_000;
+        const route: Route = {
+          account: "one",
+          aliases: [],
+          billing: "quota",
+          connected: true,
+          healthy: true,
+          maxStreams: 1,
+          model: "base",
+          observedAt: readAt - 5000,
+          provider: "alpha",
+          restriction: null,
+          windows: [],
+        };
+        const routes = ["one", "two", "three"].map((account) => ({
+          ...route,
+          account,
+        }));
+        const rows = [
+          { provider: "alpha", account: "one", status: "connected" },
+          { provider: "alpha", account: "two", status: "disconnected" },
+          { provider: "alpha", account: "three", status: "unavailable" },
+        ];
+        const empty = { charges: [], streams: [] };
+        yield* clock.setTime(at);
+        yield* capture(routes, empty, rows, "regular", undefined, readAt).pipe(
+          timed
+        );
+        const [stored] = yield* readings(at, at);
+        assert.equal(stored?.at, at);
+        const stamps = stored?.routes.map((r) =>
+          [r.connected, r.unavailable === true, r.observedAt].join(",")
+        );
+        assert.deepEqual(
+          stamps?.toSorted((x, y) => x.localeCompare(y)),
+          [
+            `false,false,${readAt}`,
+            `false,true,${readAt}`,
+            `true,false,${readAt - 5000}`,
+          ]
+        );
+        // A read time after the stored time, or one that is not a whole
+        // non-negative number, proves nothing.
+        for (const [offset, wrong] of [
+          [1, at + 2],
+          [2, Number.NaN],
+          [3, 0.5],
+          [4, -1],
+        ] as const) {
+          yield* clock.setTime(at + offset);
+          yield* capture(routes, empty, rows, "extra", undefined, wrong).pipe(
+            timed
+          );
+          assert.deepEqual(yield* readings(at + offset, at + offset), [
+            { at: at + offset, regular: false, unavailable: true, routes: [] },
+          ]);
+        }
+      })
+    ).pipe(Effect.provide(live))
+  );
+});
