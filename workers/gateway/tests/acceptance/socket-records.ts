@@ -37,7 +37,6 @@ export const socketRecords = (privateId: string) => {
     ["four", "client-gone"],
     ["running", "3/1"],
     ["queued", "8/5"],
-    ["old", "client-gone"],
     ["after-http", "10/7"],
     ["http", "client-gone"],
     ["r-recovered", "9/6"],
@@ -45,9 +44,16 @@ export const socketRecords = (privateId: string) => {
     ["r1", "2/1"],
     ["r3", "13/2"],
     ["r2", "client-gone"],
-    ["first", "client-gone"],
     ["after", "6/3"],
     ["http-first", "client-gone"],
+    ["b", "12/3"],
+    ["a", "23/7"],
+    ["native-zero", "0/0"],
+    ["native", "7/0"],
+    ["next", "20/5"],
+    ["left", "5/2"],
+    ["right", "9/4"],
+    ["unopened", "3/1"],
     ["running", "11/2"],
     ["after-warmup", "42/2"],
     ["active", "17/4"],
@@ -57,6 +63,7 @@ export const socketRecords = (privateId: string) => {
     ["r-quota", "upstream-failed"],
   ] as const;
   const preparations = [
+    "linked",
     "resp_prewarm_1",
     "resp_prewarm_f79fdc80-01c7-4fb4-b58e-475ddf59331a",
   ];
@@ -66,6 +73,8 @@ export const socketRecords = (privateId: string) => {
     "unattributed 400",
     "unattributed 400",
     "unattributed 400",
+    "client-event 400",
+    "unattributed response.incomplete",
     "client-event 409",
     "unattributed 400",
     "unattributed 429",
@@ -87,7 +96,7 @@ export const socketRecords = (privateId: string) => {
       if (action === "gateway.socket-error") {
         const error = gateway.socketError;
         assert.ok(error);
-        return `error ${error.attribution} ${error.status}`;
+        return `error ${error.attribution} ${error.event ?? error.status}`;
       }
       const preparation = action === "gateway.preparation";
       const facts = preparation ? gateway.preparation : gateway.turn;
@@ -101,9 +110,12 @@ export const socketRecords = (privateId: string) => {
         return `handshake ${facts.status} ${facts.outcome}`;
       }
       assert.equal(facts.status, 101);
+      const explicit =
+        facts.responseKey === key("a") || facts.responseKey === key("linked");
+      const expectedAttribution = preparation ? "prewarm" : "unknown";
       assert.equal(
         facts.requestAttribution,
-        preparation ? "prewarm" : "unknown"
+        explicit ? "client-event" : expectedAttribution
       );
       const prefix = preparation ? "preparation" : "turn";
       if (facts.tokens === undefined) {

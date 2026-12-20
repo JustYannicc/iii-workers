@@ -15,6 +15,7 @@ import {
 import { sockets } from "./socket-fixture.ts";
 import {
   automaticSuccessor,
+  refusedFrame,
   rejectedBeforeWarmup,
   silentInterrupt,
   subscriptionLimit,
@@ -75,9 +76,8 @@ test("an HTTP fallback still acknowledges the first of two interrupts", async (c
   pair.client.close();
   await closed;
   assert.deepEqual(records(facts), [
-    failed("first", "client-gone"),
-    completed("after", 6, 3),
     failed("http-first", "client-gone"),
+    completed("after", 6, 3),
   ]);
   assert.deepEqual(errors, [
     { instance: "main", attribution: "unattributed", status: 400 },
@@ -145,7 +145,7 @@ test("subscription sharing sends an unattributed 429 then closes the open respon
   assert.deepEqual(records(facts), [failed("r-quota")]);
 });
 
-test("a queued response.failed has a different ID from the running response", async (ctx) => {
+test("a queued failure without usage does not open a turn or end the running response", async (ctx) => {
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(client, upstream, createMessage("first"));
@@ -165,7 +165,7 @@ test("a queued response.failed has a different ID from the running response", as
     client,
     '{"type":"response.completed","response":{"id":"r1","output":[]}}'
   );
-  assert.deepEqual(records(facts), [failed("queued-1"), completed("r1")]);
+  assert.deepEqual(records(facts), [completed("r1")]);
 });
 
 test("unnamed requests and unmatched generate:false never transfer preparation to another response", async (ctx) => {
@@ -235,38 +235,16 @@ test("close preserves partial usage per open response while normal completion us
   ]);
 });
 
-test("a refusal naming the client event of an opened response closes only that response", async (ctx) => {
+test("a client event refusal leaves the linked response open for its own usage", async (ctx) => {
   const { open, facts, errors } = await sockets(ctx);
-  const { client, upstream } = await open();
-  await relay(
-    client,
-    upstream,
-    '{"type":"response.create","event_id":"e1","input":[]}'
-  );
-  await relay(
-    upstream,
-    client,
-    '{"type":"response.created","response":{"id":"a","event_id":"e1"}}'
-  );
-  await relay(upstream, client, created("b"));
-  await relay(
-    upstream,
-    client,
-    '{"type":"error","error":{"event_id":"e1","message":"rejected"}}'
-  );
-  await relay(upstream, client, ending("b", 12, 3));
+  await refusedFrame(await open());
   assert.deepEqual(records(facts), [
-    [
-      key("a"),
-      "upstream-failed",
-      undefined,
-      undefined,
-      undefined,
-      "client-event",
-    ],
     completed("b", 12, 3),
+    [key("a"), "completed", 23, 7, "test-model", "client-event"],
   ]);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(errors, [
+    { instance: "main", attribution: "client-event", status: 400 },
+  ]);
 });
 
 test("a client create and an ID-less quota error open no response even on close", async (ctx) => {

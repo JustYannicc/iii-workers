@@ -106,6 +106,7 @@ export type TurnFacts = typeof Turn.Type;
 
 export const SocketError = Schema.Struct({
   attribution: Schema.Literals(["client-event", "unattributed"]),
+  event: Schema.optionalKey(Schema.Literal("response.incomplete")),
   instance: Schema.String,
   status: Schema.optionalKey(Schema.Int),
 });

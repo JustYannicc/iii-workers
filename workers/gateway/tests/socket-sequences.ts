@@ -63,7 +63,7 @@ export const rejectedBeforeWarmup = async ({ client, upstream }: Peers) => {
   await relay(
     client,
     upstream,
-    '{"type":"response.create","event_id":"reject","previous_response_id":"missing","input":[]}'
+    '{"type":"response.create","event_id":"  reject  ","previous_response_id":"missing","input":[]}'
   );
   await relay(client, upstream, warmup);
   await relay(
@@ -161,4 +161,74 @@ export const subscriptionLimit = async ({ client, upstream }: Peers) => {
   const closed = once(client, "close");
   upstream.close();
   await closed;
+};
+
+// A rejection names a client frame. A response that already started
+// can still complete with its own usage.
+export const refusedFrame = async ({ client, upstream }: Peers) => {
+  await relay(
+    client,
+    upstream,
+    '{"type":"response.create","event_id":"e1","input":[]}'
+  );
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.created","response":{"id":"a","event_id":"e1"}}'
+  );
+  await relay(upstream, client, created("b"));
+  await relay(
+    upstream,
+    client,
+    '{"type":"error","status":400,"error":{"event_id":"e1","message":"rejected"}}'
+  );
+  await relay(upstream, client, ending("b", 12, 3));
+  await relay(upstream, client, ending("a", 23, 7));
+};
+
+// openai_responses_websocket.go forwards generate:false in native
+// passthrough. There is no synthetic ID and no client event reference.
+export const nativeWarmups = async ({ client, upstream }: Peers) => {
+  await relay(client, upstream, warmup);
+  await relay(upstream, client, created("native-zero"));
+  await relay(upstream, client, ending("native-zero", 0, 0));
+  await relay(
+    client,
+    upstream,
+    '{"type":"response.create","model":"test-model","event_id":"warm","generate":false,"input":[]}'
+  );
+  await relay(upstream, client, created("native"));
+  await relay(upstream, client, ending("native", 7, 0));
+  await relay(client, upstream, createMessage("next", "native"));
+  await relay(upstream, client, created("next"));
+  await relay(upstream, client, ending("next", 20, 5));
+};
+
+export const markedWarmup = async ({ client, upstream }: Peers) => {
+  await relay(
+    client,
+    upstream,
+    '{"type":"response.create","event_id":"  prep  ","generate":false,"input":[]}'
+  );
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.created","response":{"id":"linked","event_id":"prep"}}'
+  );
+  await relay(upstream, client, ending("linked", 0, 0));
+};
+
+export const unmatchedEndings = async ({ client, upstream }: Peers) => {
+  await relay(upstream, client, interrupted("idle"));
+  await relay(
+    upstream,
+    client,
+    '{"type":"response.completed","response":{"id":"absent","output":[]}}'
+  );
+  await relay(upstream, client, created("left"));
+  await relay(upstream, client, created("right"));
+  await relay(upstream, client, interrupted("ambiguous"));
+  await relay(upstream, client, ending("left", 5, 2));
+  await relay(upstream, client, ending("right", 9, 4));
+  await relay(upstream, client, ending("unopened", 3, 1));
 };

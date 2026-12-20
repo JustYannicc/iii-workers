@@ -27,6 +27,7 @@ test.for([
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(client, upstream, create);
+  await relay(upstream, client, created("r-1"));
   await relay(upstream, client, event);
   client.close();
   await once(upstream, "close");
@@ -166,29 +167,11 @@ test("an HTTP fallback interrupt echoes a stale target and the next turn complet
   );
 });
 
-test("an unrelated incomplete response cannot cancel the running turn", async (ctx) => {
-  const { open, facts } = await sockets(ctx);
-  const { client, upstream } = await open();
-  await relay(client, upstream, create);
-  await relay(upstream, client, created("current"));
-  await relay(client, upstream, interrupt("unknown"));
-  await relay(upstream, client, interrupted("another"));
-  await relay(
-    upstream,
-    client,
-    rejected("response.interrupt does not target the active upstream response")
-  );
-  await relay(upstream, client, ending("current", 16, 4));
-  assert.deepEqual(
-    facts.map((fact) => fact.tokens?.input),
-    [undefined, 16]
-  );
-});
-
 test("the proxy's response.done alias settles the turn", async (ctx) => {
   const { open, facts } = await sockets(ctx);
   const { client, upstream } = await open();
   await relay(client, upstream, create);
+  await relay(upstream, client, created("resp-1"));
   await relay(
     upstream,
     client,

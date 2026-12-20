@@ -153,9 +153,13 @@ test("the front door relays on its listen address, and shutting down does not wa
       upgrades.handleUpgrade(req, socket, head, (ws) => {
         ws.once("message", () => {
           ws.send(
+            '{"type":"response.created","response":{"id":"resp_prewarm_test"}}'
+          );
+          ws.send(
             '{"type":"response.completed","response":{"id":"resp_prewarm_test","model":"example"}}'
           );
           ws.once("message", () => {
+            ws.send('{"type":"response.created","response":{"id":"example"}}');
             ws.send(
               '{"type":"response.completed","response":{"id":"example","model":"example"}}'
             );
