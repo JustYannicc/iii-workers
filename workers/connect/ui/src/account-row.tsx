@@ -114,6 +114,7 @@ const AccountActions = ({
   give: Give;
   problem: string | null;
 }) => {
+  const renewal = row.again;
   const { byKey, inMenu, onRow, replaceKey } = reconnectPlace(suite, row);
   const { title } = accountTitle(row);
   const again =
@@ -156,21 +157,21 @@ const AccountActions = ({
           title={title}
         />
       )}
-      {onRow && (
+      {onRow && renewal !== undefined && (
         <Button
           aria-label={`${again} for ${title} at ${suite.name}`}
           onClick={() => {
-            onStart(suite, row.again);
+            onStart(suite, renewal);
           }}
           size="sm"
         >
-          <NewTab action={row.again} suite={suite} />
+          <NewTab action={renewal} suite={suite} />
           {again}
         </Button>
       )}
-      {onRow && (
+      {onRow && renewal !== undefined && (
         <PrivateTab
-          action={row.again}
+          action={renewal}
           label={`${again} for ${title} at ${suite.name} in a private tab`}
           onStart={onStart}
           suite={suite}
@@ -178,7 +179,11 @@ const AccountActions = ({
       )}
       <AccountMenu
         manage={manage}
-        reconnect={inMenu ? { action: row.again, onStart } : undefined}
+        reconnect={
+          inMenu && renewal !== undefined
+            ? { action: renewal, onStart }
+            : undefined
+        }
         row={row}
         suite={suite}
       />

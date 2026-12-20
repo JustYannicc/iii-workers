@@ -168,10 +168,11 @@ test("every sign-in of a web suite's row is one the Browser panel takes; an OAut
   const web = suite("network");
   const [row] = web.accounts;
   assert.deepEqual(webSignInOf(web, web.connect), { service: "network" });
-  assert.ok(row);
+  assert.ok(row?.again);
   assert.deepEqual(webSignInOf(web, row.again), {
     account: "home",
     service: "network",
+    again: true,
   });
   assert.deepEqual(
     webSignInOf(web, {
@@ -192,11 +193,11 @@ test("a web sign-in asks connect, opens the Browser panel on its tab, opens no t
   const panels = panelsSeen();
   const web = suite("network");
   const [row] = web.accounts;
-  assert.ok(row);
+  assert.ok(row?.again);
   await click(registry, web, row.again, { browser: tabs, panels });
   assert.deepEqual(
     calledWith(console.calls, "connect::accounts::web-sign-in"),
-    [{ account: "home", service: "network" }]
+    [{ account: "home", service: "network", again: true }]
   );
   assert.deepEqual(calledWith(console.calls, "connect::accounts::sign-in"), []);
   assert.deepEqual(panels.opened, [
@@ -503,10 +504,10 @@ test("a successful sign-in clears the reopen button even when Continue finishes 
   assert.deepEqual(registry.get(waitState).waiting, []);
 });
 
-test("only Reconnect on a connected account asks to replace the session", () => {
+test("Reconnect asks to replace the enabled web session while Connect starts a new one", () => {
   const [web] = suitesOf([network], [{ ...home, status: "connected" }]);
   const row = web?.accounts[0];
-  assert.ok(web && row);
+  assert.ok(web && row?.again);
   assert.deepEqual(webSignInOf(web, row.again), {
     account: "home",
     service: "network",
@@ -523,7 +524,7 @@ test("AWS returns a link and waits while ASVZ reports a failed start on its own 
       "connect::accounts::sign-in": () => ({
         service: "aws",
         account: "main",
-        url: `${BASE}/connect/start?service=aws`,
+        url: `${BASE}/connect/start?service=aws&account=main&site=example.awsapps.com&region=us-east-1`,
       }),
       "connect::accounts::web-sign-in": () => {
         throw typedFailure("connect::accounts::web-sign-in", {
@@ -565,7 +566,10 @@ test("AWS returns a link and waits while ASVZ reports a failed start on its own 
   const [wait] = registry.get(waitState).waiting;
   assert.ok(wait?.retry);
   assert.deepEqual(wait.retry, { kind: "sign-in", input });
-  assert.equal(tabs.tabs[0]?.at, `${BASE}/connect/start?service=aws`);
+  assert.equal(
+    tabs.tabs[0]?.at,
+    `${BASE}/connect/start?service=aws&account=main&site=example.awsapps.com&region=us-east-1`
+  );
   await click(registry, aws, wait.retry, { browser: tabs });
   assert.equal(tabs.tabs.length, 2);
   assert.equal(registry.get(waitState).waiting.length, 1);

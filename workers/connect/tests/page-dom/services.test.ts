@@ -32,7 +32,7 @@ test("settings can name an installation, a step worker, an alternative or a suit
   }
 });
 
-const page = () => {
+const page = (alternative = false) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -42,9 +42,15 @@ const page = () => {
     });
     container.remove();
   });
-  const services = [
-    { ...service("example", "Example", "web"), owner: "example-worker" },
-  ];
+  const services = alternative
+    ? [
+        service("audible-app", "Audible", "sign_in"),
+        {
+          ...service("audible", "Audible website", "web"),
+          connecting: { part_of: "audible-app" },
+        },
+      ]
+    : [{ ...service("example", "Example", "web"), owner: "example-worker" }];
   return {
     container,
     show: (accounts: readonly Account[], active: boolean, id?: number) => {
@@ -57,7 +63,9 @@ const page = () => {
       act(() => {
         root.render(
           createElement(Services, {
-            active: new Set(active ? ["example"] : []),
+            active: new Set(
+              active ? [alternative ? "audible" : "example"] : []
+            ),
             services,
             panelContext:
               id === undefined ? undefined : request("example-worker", id),
@@ -68,7 +76,8 @@ const page = () => {
                 {
                   key: suite.id,
                   onClick: () => {
-                    start(suite, suite.connect);
+                    const way = suite.otherWays?.[0] ?? suite;
+                    start(way, way.connect);
                   },
                 },
                 suite.name
@@ -148,16 +157,42 @@ test("a completed reconnect leaves Needs attention and its count together", () =
   assert.equal(selected().querySelectorAll("li").length, 1);
 });
 
-test("a reused workspace pane focuses the requested row when the console enables it", async () => {
-  const { show, container } = page();
-  container.setAttribute("inert", "");
-  show([broken], false, 1);
-  const row = container.querySelector("li");
-  assert.ok(row);
-  assert.notEqual(document.activeElement, row);
-  const { promise, resolve } = Promise.withResolvers<Event>();
-  row.addEventListener("focus", resolve, { once: true });
-  container.removeAttribute("inert");
-  await promise;
-  assert.equal(document.activeElement, row);
+test.each(["inert", "aria-hidden"])(
+  "a requested row waits until the workspace loses %s",
+  async (attribute) => {
+    const { show, container } = page();
+    container.setAttribute(attribute, "true");
+    show([broken], false, 1);
+    const row = container.querySelector("li");
+    assert.ok(row);
+    assert.notEqual(document.activeElement, row);
+    const { promise, resolve } = Promise.withResolvers<Event>();
+    row.addEventListener("focus", resolve, { once: true });
+    container.removeAttribute(attribute);
+    await promise;
+    assert.equal(document.activeElement, row);
+  }
+);
+
+test("Available retains Audible while its website sign-in waits, then releases the row", () => {
+  const { show, container, select } = page(true);
+  show([], false);
+  select("Available");
+  const tab = container.querySelector('[role="tab"][aria-selected="true"]');
+  assert.ok(tab);
+  const panel = container.querySelector(
+    `[id="${tab.getAttribute("aria-controls")}"]`
+  );
+  const start = panel?.querySelector("button");
+  assert.ok(panel && start instanceof HTMLButtonElement);
+  act(() => {
+    start.click();
+  });
+  const pending = { ...broken, service: "audible", services: ["audible"] };
+  show([pending], true);
+  assert.equal(panel.textContent, "Audible");
+  assert.equal(tab.textContent, "Available1");
+  show([{ ...pending, status: "connected" }], false);
+  assert.match(panel.textContent, /Nothing available/u);
+  assert.equal(tab.textContent, "Available");
 });

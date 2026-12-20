@@ -552,3 +552,18 @@ test("WhatsApp offers another account only when its registration permits several
     );
   }
 });
+
+test("a chosen numeric step title is kept in the row and its actions", () => {
+  const { container, press } = draw(
+    {
+      ...ROW,
+      accounts: [
+        { account: "main", name: "Chat", title: "2026", status: "connected" },
+      ],
+    },
+    IDLE
+  );
+  assert.ok(container.querySelector('[aria-label="Remove 2026"]'));
+  press("Rename 2026 at Chat");
+  assert.equal(sheet().field.value, "2026");
+});

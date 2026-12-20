@@ -37,7 +37,8 @@ const slugOf = (name: string) =>
 export const accountNames = (
   account: Account & { readonly display_name?: string },
   service: string,
-  members: readonly { readonly name: string; readonly id: string }[]
+  members: readonly { readonly name: string; readonly id: string }[],
+  peers: readonly Account[]
 ) => {
   const generated = (text: string) => {
     const base = text.replace(/-\d+$/u, "");
@@ -48,15 +49,29 @@ export const accountNames = (
       )
     );
   };
-  const vendor = identityName(account);
-  const who = vendor !== undefined && !generated(vendor) ? vendor : undefined;
-  const label = readable(account.account);
-  const named = account.named === true && label !== undefined;
+  const identity = (row: Account) => {
+    const vendor = identityName(row);
+    return vendor !== undefined && !generated(vendor) ? vendor : undefined;
+  };
+  const who = identity(account);
+  const named = account.named === true;
   const display = readable(account.display_name);
-
+  // Older lists lack display_name. Number only anonymous accounts, in connection
+  // order, with the label breaking ties independently of how the page is sorted.
+  const earlier =
+    !named && who === undefined && display === undefined
+      ? peers.filter(
+          (peer) =>
+            (peer.connected_at < account.connected_at ||
+              (peer.connected_at === account.connected_at &&
+                peer.account < account.account)) &&
+            peer.named !== true &&
+            identity(peer) === undefined
+        ).length
+      : 0;
   return {
     displayName: display,
-    serviceName: service,
+    serviceName: earlier === 0 ? service : `${service} ${earlier + 1}`,
     named,
     who: account.identity.name,
     whoUnknown: who === undefined,

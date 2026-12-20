@@ -144,7 +144,7 @@ test("one that cannot open there looks as before: the new-tab mark, no private t
 test("an account's Reconnect goes there too, with a private tab; a page link never does", () => {
   const google = suite("google");
   const [account] = google.accounts;
-  assert.ok(account);
+  assert.ok(account?.again);
   const ready: Readiness = new Map([["google", { ready: true }]]);
   assert.equal(opensTab(ready, google, account.again), false);
   const { clicks, onStart } = recorder();

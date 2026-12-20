@@ -134,12 +134,10 @@ test("Turn on Gmail still asks for Gmail, as no renewal", () => {
   });
 });
 
-test("an account with nothing of the suite on signs in to the suite's first service from the row, never connect's page", () => {
+test("an account with nothing enabled offers only Turn on", () => {
   const row = googleSuite([{ account: "none", services: [] }]);
-  const again = row.accounts[0]?.again;
-  assert.equal(again?.kind, "sign-in");
-  assert.equal(again?.input.account, "none");
-  assert.equal(again?.input.again, undefined);
+  assert.equal(row.accounts[0]?.again, undefined);
+  assert.ok((row.accounts[0]?.turnOn.length ?? 0) > 0);
 });
 
 test("connecting asks connect for the link; a site's row asks for its address first; a key's row takes the key", () => {
@@ -172,7 +170,7 @@ test("no row, account or Turn on opens connect's page of every service: each is 
     const actions = [
       row.connect,
       ...row.accounts.flatMap((account) => [
-        account.again,
+        ...(account.again === undefined ? [] : [account.again]),
         ...account.turnOn.map((each) => each.action),
       ]),
     ];
@@ -220,7 +218,7 @@ test("a key's account is reconnected in its row, never on connect's page", () =>
     (each) => each.id === "notes"
   );
   // Reconnected by pasting its key in the row (byKey), never through connect's page.
-  assert.equal(notes?.accounts[0]?.again.kind, "sign-in");
+  assert.equal(notes?.accounts[0]?.again?.kind, "sign-in");
 });
 
 test("a site used through its own pages connects and reconnects like a sign-in", () => {
@@ -432,7 +430,7 @@ test("a wait for an account not named yet ends with one connecting, not a check 
 test("a click that names its account waits for that account", () => {
   const google = suite("google");
   const work = google.accounts.find((row) => row.account === "work");
-  assert.ok(work);
+  assert.ok(work?.again);
   assert.deepEqual(accountOf(work.again), { account: "work" });
   assert.deepEqual(accountOf(google.connect), {});
   assert.deepEqual(accountOf(work.turnOn[0]?.action ?? google.connect), {

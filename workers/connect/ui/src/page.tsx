@@ -30,7 +30,7 @@ import {
   useAtomValue,
 } from "iii-effect-ui/react";
 import { CircleAlert, Plug, TriangleAlert } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { appSend, inputSend, keySend } from "./actions.ts";
@@ -63,6 +63,7 @@ import {
   openingNow,
   importHere,
   installations,
+  installed,
   labelHere,
   consentHere,
   linkKeyHere,
@@ -327,6 +328,22 @@ export const AccountsPage = ({
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
   const { pane, rootRef } = usePane();
   const refresh = useAtomRefresh(shown);
+  const refreshInstalled = useAtomRefresh(installed);
+  // A change to a worker's own settings need not change Connect's keeper.
+  useEffect(() => {
+    const returned = (event: HashChangeEvent) => {
+      if (
+        new URL(event.oldURL).hash.startsWith("#/configuration") &&
+        !window.location.hash.startsWith("#/configuration")
+      ) {
+        refreshInstalled();
+      }
+    };
+    window.addEventListener("hashchange", returned);
+    return () => {
+      window.removeEventListener("hashchange", returned);
+    };
+  }, [refreshInstalled]);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
   // Why each web suite's sign-in cannot start now; until read, every row offers its sign-in.

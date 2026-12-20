@@ -1,14 +1,15 @@
 // An app with no sign-in here. Its requirements alone can't say whether a key works.
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
-import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useAtom, useAtomValue } from "iii-effect-ui/react";
 
 import { ConnectionLogo } from "./connection-logo.tsx";
 import { QUIET } from "./look.ts";
 import type { Look } from "./look.ts";
 import type { Installation } from "./page-lists.ts";
 import { installationName } from "./service-list.ts";
-import { installed } from "./state.ts";
+import { installed, checkInstalledVault } from "./state.ts";
 
 const needLine = (
   need: Installation["needs"][number],
@@ -68,12 +69,27 @@ const settingsOf = ({ needs, settings, worker }: Installation) => {
 };
 
 const CheckAvailability = () => {
-  const refresh = useAtomRefresh(installed);
-  const checking = useAtomValue(installed).waiting;
+  const [check, request] = useAtom(checkInstalledVault);
+  const listing = useAtomValue(installed);
+  const checking = listing.waiting || check.waiting;
   return (
-    <Button size="sm" variant="outline" disabled={checking} onClick={refresh}>
-      {checking ? "Checking…" : "Check now"}
-    </Button>
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={checking}
+        onClick={() => {
+          request(undefined);
+        }}
+      >
+        {checking ? "Checking…" : "Check now"}
+      </Button>
+      {!checking && AsyncResult.isSuccess(check) && !check.value && (
+        <output className={QUIET}>
+          The fresh check failed. Showing the last reported status.
+        </output>
+      )}
+    </>
   );
 };
 

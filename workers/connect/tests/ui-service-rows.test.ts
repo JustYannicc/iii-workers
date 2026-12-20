@@ -8,9 +8,14 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
 import { keeperShown, CHECK_NOW, checkKeeper } from "../ui/src/keeper.ts";
-import { accountTitle } from "../ui/src/look.ts";
+import { accountTitle, reconnectPlace } from "../ui/src/look.ts";
 import { catalogue } from "../ui/src/service-list.ts";
-import { canSignInHere, installations, installed } from "../ui/src/state.ts";
+import {
+  canSignInHere,
+  installations,
+  installed,
+  checkInstalledVault,
+} from "../ui/src/state.ts";
 import { stepRows } from "../ui/src/steps-state.ts";
 import { stepAccountTitle } from "../ui/src/steps.ts";
 import { suitesOf } from "../ui/src/suites.ts";
@@ -185,7 +190,7 @@ test("a failed keeper read retains one vault row until Check now succeeds", asyn
   assert.equal(registry.get(installations).keeper?.state, "working");
 });
 
-test("the installed vault refreshes after settings change without probing the keeper", async ({
+test("the installed vault refreshes on a secrets keeper change without an extra probe", async ({
   onTestFinished,
 }) => {
   const workers = [vault];
@@ -210,5 +215,83 @@ test("the installed vault refreshes after settings change without probing the ke
       ({ functionId }) => functionId === "connect::keeper::status"
     ).length,
     0
+  );
+});
+
+test("Reconnect never enables an available member when all enabled members are blocked", () => {
+  const blocked = {
+    ...member("a"),
+    connecting: { not_yet: "A needs a new sign-in method." },
+  };
+  const account = { ...keyAccount("group", "work"), services: ["a"] };
+  const [suite] = suitesOf([blocked, member("b")], [account]);
+  const row = suite?.accounts[0];
+  assert.ok(suite && row);
+  assert.equal(row.again, undefined);
+  assert.equal(row.note, blocked.connecting.not_yet);
+  assert.deepEqual(reconnectPlace(suite, row), {
+    onRow: false,
+    inMenu: false,
+    byKey: false,
+    replaceKey: false,
+  });
+  assert.deepEqual(
+    row.turnOn.map((item) => item.action.input),
+    [{ account: "work", service: "b" }]
+  );
+  const [mixed] = suitesOf(
+    [blocked, member("b"), member("c")],
+    [{ ...account, services: ["a", "c"] }]
+  );
+  const enabled = mixed?.accounts[0];
+  assert.ok(mixed && enabled);
+  assert.equal(reconnectPlace(mixed, enabled).inMenu, true);
+  assert.deepEqual(enabled.again?.input, {
+    account: "work",
+    service: "c",
+    again: true,
+  });
+  assert.deepEqual(
+    enabled.turnOn.map((item) => item.action.input),
+    [{ account: "work", service: "b" }]
+  );
+});
+
+test("Check now asks for a fresh keeper check before re-reading installed availability", async ({
+  onTestFinished,
+}) => {
+  const workers = [vault];
+  const reply = answers(workers);
+  const client = fakeConsole((id, payload) => {
+    if (id === "connect::keeper::status") {
+      assert.deepEqual(payload, CHECK_NOW);
+      workers[0] = { ...vault, status: { state: "working" } };
+    }
+    return reply(id, payload);
+  });
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(installations);
+  await Effect.runPromise(AtomRegistry.getResult(registry, installed));
+  registry.set(checkInstalledVault, undefined);
+  const checked = await Effect.runPromise(
+    AtomRegistry.getResult(registry, checkInstalledVault, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.equal(checked, true);
+  const refreshed = await Effect.runPromise(
+    AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
+  );
+  assert.equal(refreshed[0]?.status?.state, "working");
+  assert.deepEqual(
+    client.calls.map(({ functionId }) => functionId),
+    [
+      "connect::connections::list",
+      "connect::keeper::status",
+      "connect::connections::list",
+    ]
   );
 });

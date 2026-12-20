@@ -33,6 +33,7 @@ import {
   listClients,
   listConnections,
   keeperSettingsChanged,
+  keeperStatus,
   listSiteIcons,
   siteIconsChanged,
   mcpClientsCreate,
@@ -71,7 +72,7 @@ import {
   signInExpired,
 } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
-import { keeperShown } from "./keeper.ts";
+import { keeperShown, CHECK_NOW } from "./keeper.ts";
 import type { Installation } from "./page-lists.ts";
 import { accountsForPage, servicesForPage } from "./page-lists.ts";
 import { reportsVault } from "./service-list.ts";
@@ -173,7 +174,7 @@ export const snapshot = consoleRuntime.atom((get) => {
   );
 });
 
-/** What every installed worker needs to be connected, read when the page opens. */
+/** Re-read installed status if the keeper chosen in secrets changes. */
 const settingsChanged = consoleRuntime.atom(changes([keeperSettingsChanged]));
 export const installed = consoleRuntime.atom((get) => {
   get(settingsChanged);
@@ -182,7 +183,24 @@ export const installed = consoleRuntime.atom((get) => {
   );
 });
 
-// An app that reports its own availability needs no separate vault probe.
+// The listing reads the cached status. Ask the keeper for a fresh check first,
+// then read the listing again for the app's own message and settings.
+export const checkInstalledVault = consoleRuntime.fn<undefined>()(() =>
+  Effect.gen(function* freshVault() {
+    const registry = yield* AtomRegistry;
+    const result = yield* call(keeperStatus, CHECK_NOW, READ).pipe(
+      Effect.option
+    );
+    registry.refresh(installed);
+    return (
+      Option.isSome(result) &&
+      (result.value.keeper === "onepassword" ||
+        result.value.keeper === "server")
+    );
+  })
+);
+
+// An app that reports its own availability needs no separate vault probe on load.
 export const installations = Atom.make((get) => {
   const read = get(installed);
   const apps: readonly Installation[] = Option.getOrElse(

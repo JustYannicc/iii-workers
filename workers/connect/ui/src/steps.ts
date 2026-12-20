@@ -272,7 +272,7 @@ export const rowLine = (row: StepRow, phase: Phase): string | undefined => {
 export const accountCalled = (
   account: StepAccountRow,
   network: string
-): string => readable(account.title) ?? accountWho(account, network);
+): string => account.title ?? accountWho(account, network);
 
 /**
  * How an account is titled on its row, as a suite's accounts are (look.ts's accountTitle): the name
@@ -290,7 +290,7 @@ export const stepAccountTitle = (
   network: string
 ): StepAccountTitle => {
   const who = accountWho(account, network);
-  const title = readable(account.title);
+  const { title } = account;
   if (title === undefined) {
     return { title: who };
   }

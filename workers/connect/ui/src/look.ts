@@ -203,6 +203,7 @@ export const reconnectPlace = (
   // key pasted for it until whoever runs the server removes that key, and a sign-in, which would
   // connect the account, writes no copy over it.
   const canStart =
+    row.again !== undefined &&
     suite.notYet === undefined &&
     row.siteBlocked !== true &&
     suite.cannotStart === undefined &&
