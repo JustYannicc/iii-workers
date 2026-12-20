@@ -55,7 +55,7 @@ export const PageScroll = ({
   readonly children: ReactNode;
   readonly label: string;
 }) => (
-  <section aria-label={label} data-page-scroll="" style={SCROLLS}>
+  <section aria-label={label} data-page-scroll="" style={SCROLLS} tabIndex={-1}>
     {children}
   </section>
 );
