@@ -9,9 +9,11 @@
   },
   "scripts": {
     "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p plugin/tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts",
-    "live:device": "node --env-file-if-exists=../../.env live/device.ts"
+    "live:device": "node --env-file-if-exists=../../.env live/device.ts",
+    "build:plugin": "node plugin/build.ts",
+    "live:plugin": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env live/plugin.ts"
   },
   "dependencies": {
     "effect": "4.2.1",
@@ -21,6 +23,7 @@
   "devDependencies": {
     "@types/node": "^24.10.0",
     "iii-browser-sdk": "0.28.0",
+    "obsidian": "1.12.3",
     "typescript": "7.0.2"
   },
   "connections": {

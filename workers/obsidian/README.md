@@ -111,9 +111,31 @@ Each device's Obsidian runs a plugin that connects to the engine as an iii worke
 | `obsidian::sync::push` | The device's edits as one operation on the revision it edited: landed, merged with changes since, or kept as a conflict |
 | `obsidian::sync::status` | What became of an operation whose answer was lost |
 
-A push is committed and recorded under its operation id, with a fingerprint of the request, before anything lands, so retrying the same id returns the first result and never applies the edits twice; the same id with other edits fails with `OperationReused`. A device with nothing yet pushes with `base: null`, which means the vault's first commit, so a note both sides have meets as a conflict, never an overwrite. A pushed path is taken as the device wrote it and spelled as the vault already spells it in any case or Unicode form. Files above `maxFileBytes` fail with `FileTooLarge`. `obsidian::sync::changes` pages against one revision: pass the first page's `head` back as `to` with the cursor. After every change lands, the worker calls `obsidian-device::<device>::on-head` on every other device it knows, in the background: a hint to pull. iii delivers such calls at most once and a sleeping phone misses them, so a device also compares its revision with the vault's whenever it connects or comes back.
+A push is committed and recorded under its operation id, with a fingerprint of the request, before anything lands, so retrying the same id returns the first result and never applies the edits twice; the same id with other edits fails with `OperationReused`. A device with nothing yet pushes with `base: null`, which means an empty start that shares no history with the vault, so a note both sides have meets as a conflict, never an overwrite, whatever the vault started with. A pushed path is taken as the device wrote it and spelled as the vault already spells it in any case or Unicode form. Files above `maxFileBytes` fail with `FileTooLarge`. `obsidian::sync::changes` pages against one revision: pass the first page's `head` back as `to` with the cursor. After every change lands, the worker calls `obsidian-device::<device>::on-head` on every other device it knows, in the background: a hint to pull. iii delivers such calls at most once and a sleeping phone misses them, so a device also compares its revision with the vault's whenever it connects or comes back.
 
 How a device reaches the engine and how the engine knows which device is calling is the deployment's: a device off the server connects through iii's `rbac-proxy` with a sign-in per device. Until that exists, the device's id is what it says.
+
+## The Obsidian plugin
+
+`plugin/` holds the plugin each device runs, "Vault sync for iii" (`iii-vault-sync`). It is a device of the vault above: it connects to the engine as an iii worker with `iii-browser-sdk`, calls `obsidian::sync::*`, and offers `obsidian-device::<device>::on-head`. It uses Obsidian's public API only and no Node, so the same build runs in Obsidian on desktop and on mobile.
+
+```sh
+pnpm --filter obsidian build:plugin
+# plugin/dist/main.js and plugin/dist/manifest.json
+```
+
+The build bundles the plugin for a browser and then proves it: the bundle is loaded with a browser's globals and a `require` that refuses every module but `obsidian`, and its text may name no Node built-in. To try it, copy `plugin/dist/` into a vault's `.obsidian/plugins/iii-vault-sync/` and turn it on; its settings take the engine's address, the device's name and its id.
+
+What it does on each sync, one at a time:
+
+- **The files on the device are the queue.** The plugin keeps, per file, the blob it last agreed on with the vault and the revision that was at. A file that differs from it was edited on the device and is pushed on that revision; a file that still matches takes the vault's version. A file new on the device is pushed with `base: null`, so a note the vault also has meets it as a conflict.
+- **It never deletes and never overwrites an edit.** A file the vault deleted goes to Obsidian's trash. A download is written only while the file is still what the plugin last saw (text through `Vault.process`, against the editor's text), so an edit typed during a sync is kept and pushed next.
+- **A conflict waits on the device.** The note stays as the device has it and is not pushed again until the conflict is resolved (`obsidian::conflicts::resolve`); then the vault's resolution replaces it, the device's version being kept in the vault's history with the conflict.
+- **A lost answer is settled, not repeated.** A push is recorded as pending before it is sent; after a restart the plugin asks `obsidian::sync::status` for it and settles from the vault's record.
+- **When it syncs:** on connecting, on every hint, when Obsidian comes back to the front, and five seconds after the last edit; and on the command "Sync now". "Show waiting conflicts" lists what waits.
+- **What it leaves alone:** hidden files and folders (`.obsidian`, `.trash`) and files above its size limit (50 MiB), which it names in a notice.
+
+`pnpm --filter obsidian live:plugin` proves it on `pnpm engine`: with the worker running on a throwaway folder, two throwaway devices, each the plugin's sync core over its own connection with files in memory, sync a note, follow each other on the hint alone, and merge edits to different lines.
 
 ## Permissions
 

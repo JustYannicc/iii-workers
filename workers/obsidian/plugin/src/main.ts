@@ -1,0 +1,190 @@
+// The Obsidian plugin: a device of the vault the engine holds. It connects to the engine as an iii
+// worker and syncs when the vault says it moved, when the connection comes back, when Obsidian is
+// brought back to the front, and a few seconds after the person stops typing. One sync runs at a
+// time; a sync asked for while one runs follows it.
+import { Notice, Platform, Plugin } from "obsidian";
+
+import { connectEngine } from "./engine.ts";
+import type { Engine } from "./engine.ts";
+import { decodeSaved, savedOrFresh } from "./saved.ts";
+import { SyncSettings } from "./settings.ts";
+import type { Settings } from "./settings.ts";
+import { createSync } from "./sync.ts";
+import type { SyncState } from "./types.ts";
+import { obsidianVault } from "./vault.ts";
+
+const AFTER_TYPING_MS = 5000;
+const NOTICE_MS = 15_000;
+
+/** Tells the person something, for a while. */
+const tell = (text: string, ms?: number) =>
+  new Notice(`Vault sync: ${text}`, ms);
+
+export default class VaultSync extends Plugin {
+  settings: Settings = {
+    device: `${Platform.isMobile ? "phone" : "laptop"}-${crypto.randomUUID().slice(0, 8)}`,
+    maxFileBytes: 52_428_800,
+    name: Platform.isMobile ? "Phone" : "Laptop",
+    url: "",
+  };
+  private engine: Engine | undefined;
+  private status: HTMLElement | undefined;
+  private timer: number | undefined;
+  private running: Promise<void> | undefined;
+  private again = false;
+
+  override async onload() {
+    const saved = savedOrFresh(decodeSaved(await this.loadData()));
+    this.settings = { ...this.settings, ...saved.settings };
+    await this.saveData({ settings: this.settings, state: saved.state });
+    this.status = this.addStatusBarItem();
+    this.addSettingTab(
+      new SyncSettings(this.app, this, {
+        settings: () => this.settings,
+        update: async (change) => {
+          await this.update(change);
+        },
+      })
+    );
+    this.addCommand({
+      callback: () => {
+        this.syncNow();
+      },
+      id: "sync-now",
+      name: "Sync now",
+    });
+    this.addCommand({
+      callback: async () => {
+        await this.showConflicts();
+      },
+      id: "show-conflicts",
+      name: "Show waiting conflicts",
+    });
+    const afterTyping = () => {
+      this.later(AFTER_TYPING_MS);
+    };
+    this.registerEvent(this.app.vault.on("create", afterTyping));
+    this.registerEvent(this.app.vault.on("modify", afterTyping));
+    this.registerEvent(this.app.vault.on("delete", afterTyping));
+    this.registerEvent(this.app.vault.on("rename", afterTyping));
+    this.registerDomEvent(document, "visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        this.later(0);
+      }
+    });
+    this.connect();
+  }
+
+  override onunload() {
+    window.clearTimeout(this.timer);
+    void this.engine?.close();
+  }
+
+  private async update(change: Partial<Settings>) {
+    this.settings = { ...this.settings, ...change };
+    const saved = savedOrFresh(decodeSaved(await this.loadData()));
+    await this.saveData({ settings: this.settings, state: saved.state });
+    if (change.url !== undefined || change.device !== undefined) {
+      await this.engine?.close();
+      this.connect();
+    }
+  }
+
+  private show(text: string) {
+    this.status?.setText(`Vault sync: ${text}`);
+  }
+
+  private connect() {
+    this.engine = undefined;
+    if (this.settings.url === "") {
+      this.show("set the engine's address");
+      return;
+    }
+    this.show("connecting");
+    this.engine = connectEngine({
+      device: this.settings.device,
+      onHint: () => {
+        this.later(0);
+      },
+      onState: (state) => {
+        this.show(state);
+      },
+      url: this.settings.url,
+    });
+  }
+
+  private later(delay: number) {
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => {
+      this.syncNow();
+    }, delay);
+  }
+
+  private syncNow() {
+    if (this.running !== undefined) {
+      this.again = true;
+      return;
+    }
+    this.running = this.syncOnce().finally(() => {
+      this.running = undefined;
+      if (this.again) {
+        this.again = false;
+        this.syncNow();
+      }
+    });
+  }
+
+  private async syncOnce() {
+    const { engine } = this;
+    if (engine === undefined) {
+      return;
+    }
+    this.show("syncing");
+    const sync = createSync({
+      device: { id: this.settings.device, name: this.settings.name },
+      maxFileBytes: this.settings.maxFileBytes,
+      operation: () => `${this.settings.device}-${crypto.randomUUID()}`,
+      remote: engine.remote,
+      store: {
+        load: async () =>
+          savedOrFresh(decodeSaved(await this.loadData())).state,
+        save: async (state: SyncState) => {
+          await this.saveData({ settings: this.settings, state });
+        },
+      },
+      vault: obsidianVault(this.app),
+    });
+    try {
+      const report = await sync.run();
+      const waiting =
+        report.conflicts.length > 0
+          ? `, ${report.conflicts.length} conflict(s) waiting`
+          : "";
+      this.show(`synced${waiting}`);
+      if (report.skipped.length > 0) {
+        tell(
+          `${report.skipped.length} file(s) are too large to sync and stay on this device.`
+        );
+      }
+    } catch {
+      // Offline or the engine is away: the files on disk are the queue, so nothing is lost.
+      this.show("offline, will retry");
+    }
+  }
+
+  private async showConflicts() {
+    const { engine } = this;
+    if (engine === undefined) {
+      tell("not connected.");
+      return;
+    }
+    const { conflicts } = await engine.remote.conflicts();
+    const text =
+      conflicts.length === 0
+        ? "no conflicts wait."
+        : conflicts
+            .map(({ conflict, paths }) => `${conflict}: ${paths.join(", ")}`)
+            .join("\n");
+    tell(text, NOTICE_MS);
+  }
+}
