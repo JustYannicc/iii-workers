@@ -19,6 +19,7 @@ import { test } from "vitest";
 import { workersList } from "../src/callees.ts";
 import { listConnectionsLive } from "../src/connections-list.ts";
 import { listConnections } from "../src/contracts.ts";
+import { stockConnectionsLayer } from "../src/stock-connections.ts";
 
 /** The engine lists these workers; `reader` and `exa` declare, `configuration` serves none. */
 const engine = Layer.mergeAll(
@@ -50,8 +51,9 @@ test("each installed worker's declaration is listed, and a worker that serves no
   const exit = await Effect.runPromiseExit(
     listConnectionsLive.handler({}).pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           engine,
+          stockConnectionsLayer,
           Layer.sync(EvlogLogger, () => createLogger())
         )
       )
@@ -86,7 +88,7 @@ const listed = async (
   const asked: string[] = [];
   const inputs: unknown[] = [];
   const worker = Layer.mergeAll(
-    serve(listConnectionsLive),
+    serve(listConnectionsLive).pipe(Layer.provide(stockConnectionsLayer)),
     serve(
       implement(workersList, () =>
         Effect.succeed({

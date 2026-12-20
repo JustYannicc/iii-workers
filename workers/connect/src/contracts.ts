@@ -1478,15 +1478,18 @@ export const removeService = defineFunction({
   output: Schema.Struct({ service: ServiceId }),
 });
 
+/** How long an installed worker's stock availability check can be reused. */
+export const STOCK_STATUS_TTL_MS = 30_000;
+export const STOCK_READ_TIMEOUT_MS = 3000;
+
 /**
- * What every installed worker says it needs to be connected (its `<worker>::connections`), for the
- * Connections page: an account through connect, a sign-in by hand, a key of its own, or nothing. A
- * worker that does not answer in time is left out.
+ * Connection needs come from each worker's declaration or a built-in description for a known
+ * stock worker. A failed availability check leaves the row in place.
  */
 export const listConnections = defineFunction({
   callers: "app",
   description:
-    "What each installed worker needs to be connected, as it declares it: an account through connect, a sign-in by hand, a key of its own, or nothing. For connect's Connections page.",
+    "What each installed worker needs to be connected: an account through connect, a sign-in by hand, a key of its own, or nothing. For connect's Connections page.",
   id: "connect::connections::list",
   input: Schema.Struct({}),
   internal: true,

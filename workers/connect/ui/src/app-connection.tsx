@@ -4,6 +4,7 @@ import { Button } from "console-blocks/ui/button";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAtom, useAtomValue } from "iii-effect-ui/react";
 
+import { settingsOf } from "./app-settings.ts";
 import { ConnectionLogo } from "./connection-logo.tsx";
 import { QUIET } from "./look.ts";
 import type { Look } from "./look.ts";
@@ -45,27 +46,6 @@ const appLook = ({ needs, status }: Installation): Look => {
     label: needs.length === 0 ? "No connection needed" : "Needs a key",
     status: "disconnected",
   };
-};
-
-const settingsOf = ({ needs, settings, worker }: Installation) => {
-  if (
-    settings === undefined &&
-    !needs.some(
-      (need) =>
-        need !== "sign_in_by_hand" &&
-        need !== "account" &&
-        "setting" in need.key
-    )
-  ) {
-    return;
-  }
-  const field = settings?.field;
-  const path = encodeURIComponent(settings?.configuration_id ?? worker);
-  const destination = ["#/configuration/workers", path];
-  if (field !== undefined) {
-    destination.push(encodeURIComponent(field));
-  }
-  return destination.join("/");
 };
 
 const CheckAvailability = () => {
