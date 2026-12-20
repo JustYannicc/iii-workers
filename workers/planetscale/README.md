@@ -29,22 +29,28 @@ iii call planetscale::metrics::get organization=acme database=app-db branch=main
 
 No settings: PlanetScale accounts are connected through `connect`.
 
-With both workers running, open `<public_url>/connect`, name the account and press **Connect PlanetScale**, or hand a person the link from `connect::accounts::sign-in` with `{"service":"planetscale"}`. They sign in at PlanetScale and choose which organizations and databases to allow.
+With both workers running, open the Connections page in iii's console, name the account and press **Connect PlanetScale**, or hand a person the link from `connect::accounts::sign-in` with `{"service":"planetscale"}`. They sign in at PlanetScale and choose which organizations and databases to allow.
 
-Nobody has to create an OAuth app first. PlanetScale lets an app register itself ([RFC 7591](https://datatracker.ietf.org/doc/html/rfc7591)): its server metadata at `https://api.planetscale.com/.well-known/oauth-authorization-server` names a registration endpoint, and its [MCP documentation](https://planetscale.com/docs/mcp-server) describes every MCP client signing in that way. A self-registered app is granted PlanetScale's own default set of scopes, whatever it asks for at registration. That set holds every scope this worker asks for (`read_user`, `read_organizations`, `read_organization`, `read_databases`, `organization:read_branches`, `organization:read_backups`) and password management, but not `write_branches`, `delete_branches` or the organization-wide `read_deploy_requests`.
+Connect uses a configured operator app for new sign-ins. Otherwise it tries to register a public client with `token_endpoint_auth_method` set to `none` and uses PKCE (S256). PlanetScale's [server metadata](https://api.planetscale.com/.well-known/oauth-authorization-server) advertises a registration endpoint and both `none` and `client_secret_post` for token requests. Its [MCP guide](https://planetscale.com/docs/mcp-server) describes registration for MCP clients. Neither guarantees that PlanetScale will accept this worker's callback or grant the requested access.
 
-Connect turns the service on only when the sign-in granted every scope it asks for. Functions that need more fail with PlanetScale's own 403 (`ServiceRefused`) on an account that lacks it:
+With either app, Connect asks for `read_user`, `read_organizations`, `read_organization`, `read_databases`, `organization:read_branches` and `organization:read_backups`. When the token response lists scopes, Connect needs all six names to enable the service. If the response omits the scope field, Connect assumes the requested scopes.
 
-| Function | Needs, beyond what is asked | Self-registered sign-in |
-| --- | --- | --- |
-| `planetscale::roles::list`, `planetscale::roles::get` | a password scope, such as `manage_passwords` | granted by default |
-| `planetscale::deploy-requests::list`, `planetscale::deploy-requests::get` | `read_deploy_requests` | only per database |
-| `planetscale::branches::create` | `write_branches` | not granted |
-| `planetscale::branches::delete` | `delete_branches` | not granted |
+### Optional operator app
 
-`manage_passwords` is not asked for because it can also make and delete passwords, and nothing else here needs it.
+If automatic registration fails, check whether your version of Connections lets you add an optional app before creating one. The **Needs an app** form only appears for services that require an app. PlanetScale uses dynamic registration by default, so that form stays hidden.
 
-To create and delete branches, whoever runs the engine registers an OAuth app at PlanetScale (organization **Settings → OAuth applications**, redirect `<public_url>/connect/callback`; PlanetScale wants the redirect on the app's own domain) and gives it to connect on the Accounts page, under **Needs an app** (`connect::clients::set` is the page's alone). Its scopes are chosen on the app, so give it the six scopes above plus `organization:manage_passwords`, `organization:read_deploy_requests`, `organization:write_branches` and `organization:delete_branches`: an app without one of the six makes every sign-in fail. Connect then uses that app for new sign-ins.
+To use your own app, follow [PlanetScale's OAuth guide](https://planetscale.com/docs/api/reference/oauth) under **Settings → OAuth applications** in your organization. Register `<public_url>/connect/callback` on the same domain as the app and select the six reads above. Connect needs the app's client ID and client secret. PlanetScale shows the secret only once.
+
+### Additional permissions
+
+Some functions need additional [permissions](https://planetscale.com/docs/api/reference/oauth-access-scopes) on the target resource. Check the account's grant if PlanetScale returns 403 (`ServiceRefused`). Configuring an app alone does not grant access.
+
+| Function | Additional permission |
+| --- | --- |
+| `planetscale::roles::list`, `planetscale::roles::get` | `manage_passwords`, which can also create and delete passwords |
+| `planetscale::deploy-requests::list`, `planetscale::deploy-requests::get` | `read_deploy_requests` |
+| `planetscale::branches::create` | `write_branches` |
+| `planetscale::branches::delete` | `delete_branches` for a development branch, `delete_production_branches` for production |
 
 ## The data in a database is iii's `database` worker
 

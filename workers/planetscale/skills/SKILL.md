@@ -25,8 +25,8 @@ It needs `connect` running on the same engine and at least one connected PlanetS
 
 - It is PlanetScale the platform, never the data in a database: it runs no SQL. Querying a PlanetScale database, its tables and its rows is iii's `database` worker, where the database is a connection like any Postgres or MySQL server (`database::query` with that connection's name as `db`).
 - It never returns a password or a connection string. It cannot create roles or passwords, because their secret would pass through the call.
-- Creating and deleting branches works only for an account whose sign-in granted it. A self-registered sign-in (the default) does not, and PlanetScale answers `ServiceRefused` with status 403. Roles and deploy requests may be refused the same way when the person did not grant them.
-- It does not connect accounts. A person signs in on connect's page; never ask anyone for a token.
+- Connect tries public client registration unless an operator app is configured. If registration fails, have the operator check whether Connections offers optional app setup before creating an app. Never ask for a client secret or token.
+- Check the account's permissions for the target resource if branches, roles or deploy requests return `ServiceRefused` with status 403. The registration method alone does not tell you which permissions were granted.
 - Deploying, approving or closing deploy requests, changing parameters, resizing, and everything else PlanetScale's API offers are not here.
 
 ## Functions
