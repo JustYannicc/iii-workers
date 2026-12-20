@@ -52,13 +52,17 @@ Open `<public_url>/connect`, give the account a name and the GitLab address (`gi
 
 Every function takes `account`, the name of a connected GitLab account, and uses the default account without it. Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
 
-A list takes `page` and `per_page`. Pass `next_page` back as `page` until it is null, keeping the same filters and ordering. Merge request and issue lists take `order_by` (`created_at` or `updated_at`) and `sort` (`asc` or `desc`), newest created first by default. The worker follows GitLab's `rel="next"` link whenever present. Without one, a full page gives the following page number, even if that page turns out to be empty. A short or empty page without a next link gives null. An older worker may omit `next_page`. In that case the caller cannot tell whether the list is complete. A malformed link header or a next link without a single later page number fails as `UnexpectedAnswer`.
+A list takes `page` and `per_page`. Pass a numeric `next_page` back as `page`. Keep `per_page`, filters and ordering the same throughout the read. Merge request and issue lists take `order_by` (`created_at` or `updated_at`) and `sort` (`asc` or `desc`), newest created first by default.
+
+Stop at a null `next_page`. If a nonempty page repeats the previous page's IDs in the same order, stop before adding it and report the list as incomplete. Use stable keys such as file paths for entries without IDs. A server can ignore `page`. Each list call sees only its own page, so only the caller can compare it with the previous one. Older workers may omit `next_page`, in which case completeness is unknown.
+
+The worker follows GitLab's `rel="next"` link first, then a nonempty `X-Next-Page` header. If neither names a page, the worker compares the item count with the requested size or the smaller size GitLab reports in `X-Per-Page`. In this case a full page gives the following page number, while a short or empty page gives null. Malformed paging information and a full page at the largest safe page number (9,007,199,254,740,991) fail with `UnexpectedAnswer`.
 
 `gitlab::issue::notes` lists comments and system notes together, oldest first. Use `activity_filter: "only_activity"` for system notes or `"only_comments"` for comments. With `sort: "desc"`, the first page holds the newest notes and each page runs from newest to oldest. Reverse each page for chronological display and prepend older pages.
 
 Merge request and commit diffs keep the Git file modes before and after the change (`a_mode` and `b_mode`) when GitLab supplies them. An empty `diff` can mean only the mode changed or a file was renamed. If the diff is empty and either `too_large` or `collapsed` is true, GitLab withheld the file's diff. This also applies to added, deleted and renamed files.
 
-`gitlab::pipeline::view` and `gitlab::commit::view` read up to ten pages of jobs or changed files. They follow the next link even on a short page. Without one, they check the following page after a full page of 100 items. If a page may still remain after ten requests, `more_jobs` or `more_diffs` is true.
+`gitlab::pipeline::view` and `gitlab::commit::view` read up to ten pages of jobs or changed files. They request 100 items at a time and use the same paging rules, including when GitLab applies a smaller size. If a page may still remain after ten requests, `more_jobs` or `more_diffs` is true.
 
 | Function | Does |
 | --- | --- |
@@ -70,7 +74,7 @@ Merge request and commit diffs keep the Git file modes before and after the chan
 | `gitlab::repo::archive` | The repository at a ref, as one archive |
 | `gitlab::branch::list`, `gitlab::branch::create`, `gitlab::branch::delete` | Branches with their last commit; make or delete one |
 | `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff and any per-file `too_large` and `collapsed` flags |
-| `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, approvals and `changes_count` when available (text ending in `+` if capped) |
+| `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, approvals and `changes_count` when available (always text, ending in `+` if capped) |
 | `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags; its comments and review threads |
 | `gitlab::mr::commits` | Its commits, a page at a time. Each has a `committed_date`. If GitLab omits it or leaves it blank, the worker uses `created_at`. If both are missing or blank, the page fails with `UnexpectedAnswer`. |
 | `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` | Open; change, close or reopen; merge now or once the pipeline passes |

@@ -15,7 +15,7 @@ import { gitlab, mergeRequest, ok } from "./fixtures.ts";
 const mr = { iid: 12, project: "42" };
 
 test("only the merge request view carries GitLab's change count as text", async () => {
-  const counts = ["12", "1000+", null].map(async (changes_count) => {
+  const counts = ["12", "1000+", null, 0, 34].map(async (changes_count) => {
     const { run } = gitlab(({ path }) =>
       path.endsWith("/approvals")
         ? ok({ approved_by: [] })
@@ -25,7 +25,13 @@ test("only the merge request view carries GitLab's change count as text", async 
     assert.ok(result._tag === "Success");
     return result.success.changes_count;
   });
-  assert.deepEqual(await Promise.all(counts), ["12", "1000+", undefined]);
+  assert.deepEqual(await Promise.all(counts), [
+    "12",
+    "1000+",
+    undefined,
+    "0",
+    "34",
+  ]);
   const { run } = gitlab(ok([{ ...mergeRequest, changes_count: "12" }]));
   const listed = await run(call(listMrs, {}));
   assert.ok(listed._tag === "Success");

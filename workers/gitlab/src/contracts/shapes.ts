@@ -94,7 +94,7 @@ export const paging = {
 /** Optional so callers can decode answers from workers older than the field. */
 export const NextPage = Schema.NullOr(Iid).annotate({
   description:
-    "Pass this number as page. GitLab's next link takes precedence. Without one, a full page gives the following number and a short or empty page gives null. Older workers may omit this field.",
+    "Pass this number as page and keep per_page unchanged. Follow the next link first, then X-Next-Page. Otherwise a full page gives the following number and a short or empty page gives null. Older workers may omit this field.",
 });
 
 /** A person, as GitLab names an author, assignee or reviewer. */

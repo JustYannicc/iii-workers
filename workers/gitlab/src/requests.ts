@@ -5,7 +5,7 @@ import type { ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 
 import { NotOffered, TOO_LARGE } from "./contracts.ts";
-import { nextPageIn } from "./next-page.ts";
+import { pageAfter } from "./next-page.ts";
 import { API, service, WITHHELD } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -101,15 +101,11 @@ export const getPage = <A>(
         const items = yield* Effect.succeed(body).pipe(
           service.as(Schema.Array(item))
         );
-        const asked = query.page ?? 1;
-        let next_page = nextPageIn(headers.link, asked);
-        if (next_page === null && items.length >= query.per_page) {
-          next_page = asked < Number.MAX_SAFE_INTEGER ? asked + 1 : undefined;
-        }
+        const next_page = pageAfter(headers, query, items.length);
         if (next_page === undefined) {
           return yield* new UnexpectedAnswer({
             reason:
-              "GitLab returned an invalid link header or the next page cannot be represented as a single later page number",
+              "GitLab returned invalid paging headers or the next page cannot be represented as a single later page number",
             service: "GitLab",
           });
         }

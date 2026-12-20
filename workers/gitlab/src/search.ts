@@ -2,7 +2,7 @@ import { request, ServiceUnavailable } from "connect/contracts";
 import { ServiceRefused } from "connect/service";
 // Search, releases, and the way to everything else in GitLab's API.
 import type { Schema } from "effect";
-import { Effect } from "effect";
+import { Effect, pipe, Record } from "effect";
 import { call, implement } from "iii-effect";
 
 import {
@@ -34,7 +34,7 @@ import {
   projectAt,
   slipsPastWithhold,
 } from "./requests.ts";
-import { API, note, service } from "./service.ts";
+import { API, note, pagingHeaders, service } from "./service.ts";
 
 interface Where {
   readonly account?: string | undefined;
@@ -224,7 +224,11 @@ const anything = (input: {
     yield* note({ status: answer.status });
     return {
       body: answer.body,
-      headers: answer.headers ?? {},
+      // Only the typed list readers consume the extra paging headers.
+      headers: pipe(
+        answer.headers ?? {},
+        Record.filter((_, name) => !pagingHeaders.includes(name))
+      ),
       status: answer.status,
     };
   });

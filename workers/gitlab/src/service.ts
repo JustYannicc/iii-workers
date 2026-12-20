@@ -110,9 +110,15 @@ export const WITHHELD = [
   },
 ];
 
+export const pagingHeaders = ["x-next-page", "x-per-page"];
+
 /** How GitLab signs in, where its API lives, and what connect withholds from its answers. */
 export const service = defineService({
-  api: { base_url: "https://{site}", withhold: WITHHELD },
+  api: {
+    base_url: "https://{site}",
+    pass_headers: pagingHeaders,
+    withhold: WITHHELD,
+  },
   auth: {
     // The same two addresses on every GitLab since OAuth came to it, so no discovery is needed
     // and an older instance without RFC 8414 metadata signs in the same way.
