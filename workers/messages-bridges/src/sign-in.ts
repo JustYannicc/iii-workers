@@ -47,6 +47,7 @@ import {
   letGo,
   prune,
   remember,
+  settleOwn,
   signInFor,
 } from "./sign-in-registry.ts";
 import { answersFor, refused, shownFor } from "./sign-in-show.ts";
@@ -114,6 +115,8 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
       yield* note({ replaced: kept.replaced });
       // Connect shows the account connected once it takes this done: a later death is told at once.
       yield* shownConnected(bridge, sign.service, sign.account);
+      sign.made.delete(login);
+      yield* settleOwn(sign, bridge);
       const logins = yield* loginsOf(bridge).pipe(
         Effect.orElseSucceed(() => [])
       );
@@ -168,28 +171,65 @@ const answerFor = (id: string, sign: SignIn, next: Step) =>
       const shown = shownFor(id, sign, next, networkOf(bridge.network));
       return "answer" in shown ? shown.answer : yield* end(id, sign, shown.end);
     }
-    return yield* finished(
-      id,
-      sign,
-      bridge,
-      next.complete?.user_login_id ?? ""
-    );
+    const login = next.complete?.user_login_id;
+    return login === undefined
+      ? yield* end(id, sign, ENDS.whichAccount(networkOf(bridge.network).label))
+      : yield* finished(id, sign, bridge, login);
   });
+
+// mautrix-whatsapp v0.2611.0 pkg/connector/login.go:72-86,223-233 and errors.go:140-155.
+const pairingErrors = new Map([
+  ["M_LIMIT_EXCEEDED", ENDS.pairingLimited],
+  ["FI.MAU.WHATSAPP.RATE_LIMITED", ENDS.pairingLimited],
+  ["FI.MAU.WHATSAPP.PHONE_NUMBER_TOO_SHORT", ENDS.shortNumber],
+  ["FI.MAU.WHATSAPP.PHONE_NUMBER_NOT_INTERNATIONAL", ENDS.internationalNumber],
+]);
+
+const pairingRefusal = (
+  status: number | undefined,
+  code: string | undefined,
+  submitted: Step | undefined
+) => {
+  if (
+    status === 403 &&
+    code === "M_FORBIDDEN" &&
+    submitted?.step_id === "fi.mau.whatsapp.login.phone"
+  ) {
+    return ENDS.pairingDenied();
+  }
+  return status === 400 && code !== undefined
+    ? pairingErrors.get(code)?.()
+    : undefined;
+};
 
 /** Direct requests can fail before the network even sees the sign-in. */
 const directRefusal = (
-  label: string,
-  failure: Extract<Failed, { _tag: "Refused" }>
+  network: string,
+  failure: Extract<Failed, { _tag: "Refused" }>,
+  submitted: Step | undefined
 ) => {
+  const { label } = networkOf(network);
   const { errcode: code } = failure;
+  if (network === "whatsapp") {
+    const advice = pairingRefusal(failure.status, code, submitted);
+    if (advice !== undefined) {
+      return advice;
+    }
+  }
+  if (failure.status === 403 && code === "FI.MAU.BRIDGE.TOO_MANY_LOGINS") {
+    return ENDS.loginLimit(label);
+  }
   if (
     failure.status === 401 ||
     (failure.status === 403 && code === "M_FORBIDDEN")
   ) {
     return ENDS.setup(label);
   }
-  if (label === "X" && code !== undefined) {
+  if (network === "twitter" && code !== undefined) {
     switch (code) {
+      case "FI.MAU.TWITTER.JUICEBOX_LOCKED": {
+        return ENDS.chatLocked();
+      }
       case "FI.MAU.TWITTER.JUICEBOX_NOT_REGISTERED": {
         return ENDS.setPin();
       }
@@ -211,7 +251,8 @@ const directRefusal = (
 
 /** What a failure at the bridge answers: unreachable is StepUnavailable, a refusal ends the sign-in. */
 const answerToFailure =
-  (id: string, sign: SignIn) => (failure: Failed | StepUnavailable) => {
+  (id: string, sign: SignIn, submitted?: Step) =>
+  (failure: Failed | StepUnavailable) => {
     // The bridge's own words may name a login or a phone: only how it answered goes on.
     if (failure._tag === "BackendUnavailable") {
       return Effect.fail(
@@ -219,10 +260,12 @@ const answerToFailure =
       );
     }
     if (failure._tag === "Refused") {
-      const { label } = networkOf(sign.bridge?.network ?? "");
+      const network = sign.bridge?.network ?? "";
       // How the network answered goes on the wide event; the person reads what it means.
       return note({ refused_status: failure.status ?? "none" }).pipe(
-        Effect.andThen(end(id, sign, directRefusal(label, failure)))
+        Effect.andThen(
+          end(id, sign, directRefusal(network, failure, submitted))
+        )
       );
     }
     return Effect.fail(failure);
@@ -230,9 +273,9 @@ const answerToFailure =
 
 /** A step with what a failure at the bridge answers in its place. */
 const settled =
-  (id: string, sign: SignIn) =>
+  (id: string, sign: SignIn, submitted?: Step) =>
   <A, R>(effect: Effect.Effect<A, Failed | StepUnavailable, R>) =>
-    effect.pipe(Effect.catch(answerToFailure(id, sign)));
+    effect.pipe(Effect.catch(answerToFailure(id, sign, submitted)));
 
 /** The bridge of connect's row, by the row's service id (`messages-bridges-<network>`), or none. */
 export const bridgeForRow = (
@@ -411,7 +454,7 @@ const submit = (
   Effect.gen(function* submitting() {
     const answers = answersFor(sign, given);
     if (answers === undefined) {
-      return yield* answerFor(id, sign, current);
+      return sign.shown ?? (yield* answerFor(id, sign, current));
     }
     const { user } = yield* Machine;
     const where = yield* provisioning(bridge);
@@ -423,7 +466,7 @@ const submit = (
       SUBMIT_SECONDS
     );
     return yield* answerFor(id, sign, next);
-  }).pipe(settled(id, sign));
+  }).pipe(settled(id, sign, current));
 
 /** A sign-in begun now, at the bridge of connect's row. */
 const started = (

@@ -130,7 +130,7 @@ const endOwn = (sign: SignIn, bridge: Bridge, login: string) =>
   });
 
 /** Ends every login the sign-in made by its id (endOwn). */
-const settleOwn = (sign: SignIn, bridge: Bridge) =>
+export const settleOwn = (sign: SignIn, bridge: Bridge) =>
   Effect.gen(function* settling() {
     for (const login of sign.made) {
       yield* endOwn(sign, bridge, login);
@@ -268,7 +268,7 @@ export const prune = (now: number) =>
     }
   });
 
-/** Serialize keeps and logouts at this bridge. Release everything except the login kept. */
+/** Serialize keeps and logouts. A successful keep is settled after Connect is marked connected. */
 export const keepFinished = (sign: SignIn, bridge: Bridge, login: string) =>
   Effect.gen(function* keepingLogin() {
     sign.made.add(login);
@@ -293,10 +293,9 @@ export const keepFinished = (sign: SignIn, bridge: Bridge, login: string) =>
       ),
       Effect.tapError(() => settleOwn(sign, bridge))
     );
-    if (kept.kept) {
-      sign.made.delete(login);
+    if (!kept.kept) {
+      yield* settleOwn(sign, bridge);
     }
-    yield* settleOwn(sign, bridge);
     return kept;
   });
 

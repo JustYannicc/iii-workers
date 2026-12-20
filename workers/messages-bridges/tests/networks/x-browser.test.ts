@@ -271,7 +271,13 @@ test("the X Chat PIN is kept nowhere after its step: not in state, the sign-in h
   // X answers a wrong PIN with its PIN step again (login.go L919-L935): the sign-in goes on.
   const again = await advance({ ...sign, input: { pin: PIN } });
   assert.deepEqual(again, {
-    ask: [{ kind: "password", label: "4-digit X Chat PIN", name: "pin" }],
+    ask: [
+      {
+        kind: "password",
+        label: "Incorrect X Chat PIN. You have 9 guesses left.",
+        name: "pin",
+      },
+    ],
     sign_in_id: first.sign_in_id,
   });
   assert.ok(!holds(heldText(), PIN));

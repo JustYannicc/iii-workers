@@ -196,6 +196,10 @@ export interface XBrowser {
   readonly opens?: Opens;
   /** How many PINs the bridge answers as wrong before it takes one. */
   readonly wrongPins?: number;
+  readonly retryInstructions?: string;
+  readonly pinComplete?: {
+    readonly complete?: { readonly user_login_id: string };
+  };
   /** What the bridge answers the cookies with: X's PIN step, done, or a refusal of the cookies. */
   readonly afterCookies?: "pin" | "complete" | "bad_cookies";
 }
@@ -207,6 +211,8 @@ export const xBrowser = async ({
   network = "twitter",
   opens = "tab",
   wrongPins = 0,
+  retryInstructions = wrongPinStep.instructions,
+  pinComplete,
   afterCookies = "pin",
 }: XBrowser = {}) => {
   const paths: string[] = [];
@@ -278,7 +284,7 @@ export const xBrowser = async ({
     ) {
       pinsSent.push(body);
       if (pinsSent.length <= wrongPins) {
-        return wrongPinStep;
+        return { ...pinStep, instructions: retryInstructions };
       }
       return body.pin === PIN ? completeStep : locked;
     }
@@ -335,9 +341,18 @@ export const xBrowser = async ({
       response.writeHead(code, {
         "content-type": "application/json",
       });
+      const result =
+        reply === completeStep && pinComplete !== undefined
+          ? {
+              login_id: completeStep.login_id,
+              step_id: completeStep.step_id,
+              type: "complete",
+              ...pinComplete,
+            }
+          : reply;
       response.end(
         JSON.stringify(
-          reply ??
+          result ??
             (allowed
               ? { errcode: "M_NOT_FOUND", error: "Login not found" }
               : { errcode: "M_UNKNOWN_TOKEN", error: "Invalid auth token" })

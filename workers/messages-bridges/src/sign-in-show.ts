@@ -152,7 +152,11 @@ const input = (
   const ask = fields.map((field) => {
     const name = slugOf(field.id);
     const own = network.fields[field.id];
-    const label = own?.label ?? field.name ?? field.id;
+    const label =
+      own?.retryLabel?.(next.instructions ?? "") ??
+      own?.label ??
+      field.name ??
+      field.id;
     const choices = field.type === "select" ? field.options : undefined;
     sign.fields.set(
       name,
@@ -170,7 +174,8 @@ const input = (
       name,
     };
   });
-  return { answer: { ask, sign_in_id: id } };
+  sign.shown = { ask, sign_in_id: id };
+  return { answer: sign.shown };
 };
 
 /** The bridge's step as connect draws it, or the end of the sign-in; the sign-in remembers it. */
@@ -180,7 +185,9 @@ export const shownFor = (
   next: Step,
   network: Network
 ): Shown => {
-  sign.step = next;
+  // Hold only the prompt we drew, never the instructions sent with it.
+  const { instructions: _instructions, ...step } = next;
+  sign.step = step;
   sign.fields = new Map();
   if (next.type === "display_and_wait") {
     return display(id, sign, next, network);

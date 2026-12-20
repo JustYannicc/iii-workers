@@ -45,7 +45,14 @@ export interface NetworkModule {
   ) => string | undefined;
   /** How an asked field is drawn, by the bridge's field id, where the defaults are not right. */
   readonly fields?: Readonly<
-    Record<string, { readonly kind?: AskKind; readonly label?: string }>
+    Record<
+      string,
+      {
+        readonly kind?: AskKind;
+        readonly label?: string;
+        readonly retryLabel?: (instructions: string) => string | undefined;
+      }
+    >
   >;
   /** Seconds the first QR code, each one after it, and a code to type stay good. */
   readonly lasts?: {

@@ -83,6 +83,10 @@ interface LogoutFailure {
   status: number | undefined;
 }
 
+interface PairingFailure {
+  current?: Answered;
+}
+
 export const bridge = (secret: string) => {
   const recorded: Recorded[] = [];
   const processes = new Map<string, Process>();
@@ -157,6 +161,7 @@ export const bridge = (secret: string) => {
     );
   };
 
+  const pairingFailure: PairingFailure = {};
   const submit = (
     process: string,
     kind: string,
@@ -167,6 +172,10 @@ export const bridge = (secret: string) => {
       return notFound;
     }
     if (kind === "user_input") {
+      if (pairingFailure.current !== undefined) {
+        processes.delete(process);
+        return pairingFailure.current;
+      }
       const phone = Option.getOrUndefined(
         Schema.decodeUnknownOption(Phone)(body)
       )?.phone_number;
@@ -347,6 +356,7 @@ export const bridge = (secret: string) => {
     whoamiFails,
     logins,
     logoutFails,
+    pairingFailure,
     processes,
     recorded,
     rotate,
