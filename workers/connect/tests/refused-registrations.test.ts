@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInvocation } from "iii-effect";
 import { test } from "vitest";
@@ -11,6 +11,9 @@ import {
   removeService,
 } from "../src/contracts.ts";
 import type { Service, ServiceDescription } from "../src/contracts.ts";
+import type { Declarations } from "../src/declared-entries.ts";
+import { Declared, judge, NOTHING_DECLARED } from "../src/declared-entries.ts";
+import { registerDeclared } from "../src/declared.ts";
 import { say } from "../src/said.ts";
 import { removeServiceLive } from "../src/service-owners.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
@@ -125,32 +128,93 @@ test("invalid ids share one entry, without the id in state or on the page", asyn
   );
 });
 
-test("registration clears just its own refusal and removal clears the id for all workers", async () => {
-  const world = makeWorld();
-  await Effect.runPromise(
-    Effect.gen(function* cleared() {
-      yield* refused();
-      yield* register(notes);
-      assert.equal(yield* rows(), undefined);
-      yield* refused(notes, "other");
-      yield* refused();
-      yield* register(notes);
-      assert.deepEqual(
-        (yield* rows())?.map((row) => row.worker),
-        ["other"]
-      );
-      yield* refused();
-      yield* refused({ ...bad, id: "chat" });
-      yield* removeServiceLive
-        .handler({ service: notes.id })
-        .pipe(caller(removeService.id, PAGE));
-      assert.deepEqual(
-        (yield* rows())?.map((row) => row.service),
-        ["chat"]
-      );
-      assert.equal(world.records(SCOPE).length, 1);
+test.each(["notes", PAGE])(
+  "removal by %s keeps refusals and re-registration clears only the owner's",
+  async (remover) => {
+    const world = makeWorld();
+    await Effect.runPromise(
+      Effect.gen(function* cleared() {
+        yield* refused();
+        yield* register(notes);
+        assert.equal(yield* rows(), undefined);
+        const taken = yield* refused(notes, "other");
+        assert.equal(taken.said?.id, "service-owners.belongs");
+        yield* refused();
+        const before = yield* rows();
+        assert.equal(before?.length, 2);
+        yield* removeServiceLive
+          .handler({ service: notes.id })
+          .pipe(caller(removeService.id, remover));
+        assert.deepEqual(yield* rows(), before);
+        assert.equal(world.records(SCOPE).length, 2);
+        yield* register(notes);
+        assert.deepEqual(
+          (yield* rows())?.map((row) => row.worker),
+          ["other"]
+        );
+        assert.equal(world.records(SCOPE).length, 1);
+      }).pipe(Effect.provide(world.layer))
+    );
+  }
+);
+
+test("a refused suite leaves neither its id nor its name in the stored phrase", async () => {
+  const world = makeWorld({ owner_reads: [notes.id] });
+  const failure = await Effect.runPromise(
+    refused({
+      ...notes,
+      auth: { ...notes.auth, checked_by: "worker", read_by: "owner" },
+      suite: { id: "private-suite", name: "Private Suite" },
     }).pipe(Effect.provide(world.layer))
   );
+  assert.equal(failure.said?.id, "services.owner-read-suite");
+  assert.equal(failure.said?.args.suite, "private-suite");
+  const stored = JSON.stringify(world.records(SCOPE));
+  assert.match(stored, /services\.owner-read-suite/u);
+  assert.doesNotMatch(stored, /private-suite|Private Suite/u);
+});
+
+test("only the worker's attempt to claim a declared id is recorded, never the declaration itself", async () => {
+  const world = makeWorld();
+  const declarations: Declarations = {
+    ...NOTHING_DECLARED,
+    entries: judge([{ description: bad, owner: "notes" }]),
+    file: "read",
+    outcomes: new Map(),
+    workerRefused: new Set<string>(),
+  };
+  await Effect.runPromise(
+    Effect.gen(function* declared() {
+      yield* registerDeclared;
+      assert.equal(declarations.outcomes.get(0)?.phrase, "services.bad-name");
+      assert.deepEqual(world.records(SCOPE), []);
+      const failure = yield* refused(notes, "other");
+      assert.equal(failure.said?.id, "services.declared");
+      assert.ok(declarations.workerRefused.has(notes.id));
+      const listed = yield* rows();
+      assert.equal(listed?.length, 1);
+      assert.equal(listed?.[0]?.worker, "other");
+      assert.match(listed?.[0]?.said ?? "", /is declared/u);
+    }).pipe(
+      Effect.provideService(Declared, declarations),
+      Effect.provide(world.layer)
+    )
+  );
+});
+
+test("a defect reading a closed suite is not a registration refusal", async () => {
+  const world = makeWorld({}, ({ payload }, proceed) =>
+    inScope("connect.declared-copies")(payload)
+      ? Effect.die(new Error("state unavailable"))
+      : proceed
+  );
+  const exit = await Effect.runPromiseExit(
+    register(notes).pipe(Effect.provide(world.layer))
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.equal(exit.cause.reasons[0]?._tag, "Die");
+  assert.match(String(exit.cause), /could not read which suites/u);
+  assert.deepEqual(world.records(SCOPE), []);
 });
 
 test("even a step sign-in's name in a phrase stays out of the saved sentence", async () => {
