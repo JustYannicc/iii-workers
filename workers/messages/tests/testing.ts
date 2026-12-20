@@ -9,6 +9,7 @@ import { engineInfo, GateStandIn } from "person-approval/testing";
 import { backendContracts } from "../src/backend.ts";
 import { listFunctions } from "../src/backends.ts";
 import { send } from "../src/contracts.ts";
+import { describeProfileLive, describeSendLive } from "../src/describe.ts";
 import { Buckets } from "../src/environment.ts";
 import { historyOffLayer } from "../src/history-state.ts";
 import { OwnChats } from "../src/own.ts";
@@ -23,6 +24,8 @@ export const hubWith = (state: MemoryState, backend: string) => {
   const layer = serve(
     accountsListLive,
     chatsGetLive,
+    describeProfileLive,
+    describeSendLive,
     sendLive,
     gate.consume,
     engineInfo(true),

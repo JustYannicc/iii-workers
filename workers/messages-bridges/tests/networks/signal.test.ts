@@ -132,7 +132,11 @@ for (const [status, code, advice] of [
   [400, "DEVICE_LIMIT_REACHED", /Remove one/u],
   [400, "DEVICE_LINK_RATE_LIMITED", /Wait/u],
   [403, "DEVICE_LINK_CODE_INVALID", /new one/u],
-  [409, "DEVICE_LINK_MISSING_CAPABILITY", /update/u],
+  [
+    409,
+    "DEVICE_LINK_MISSING_CAPABILITY",
+    /server needs an update.*Ask whoever runs it/iu,
+  ],
   [400, "DEVICE_LINK_REJECTED", /refused/u],
 ] as const) {
   test(`Signal explains ${code} in plain words`, async () => {
@@ -169,7 +173,10 @@ test("two Signal accounts see their own portals, and linking the same UUID again
     done: { id: second.id, name: second.profile.name },
   });
   portal(w, GROUP, second.id);
-  checkRefusal(await link("again", first), /already connected/u);
+  checkRefusal(
+    await link("again", first),
+    /already connected here as home.*Signal.*Linked devices.*remove the older.*this server/iu
+  );
   assert.equal(bridge.logins.size, 2);
   const seesOnly = async (identity: Identity, room: string) => {
     const account = `signal:${identity.id}`;

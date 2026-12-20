@@ -132,11 +132,11 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
       const logins = yield* loginsOf(bridge).pipe(
         Effect.orElseSucceed(() => [])
       );
-      const name = logins.find((each) => each.id === login)?.name ?? "";
-      // Connect shows it beside the account: the person's own number or handle, as the network
-      // names the login; the login's id when the bridge did not say.
-      const shown =
-        name === "" ? login : networkOf(bridge.network).nameOf(name);
+      const identity = logins.find((each) => each.id === login) ?? {
+        id: login,
+      };
+      const name = networkOf(bridge.network).nameOf(identity);
+      const shown = name === undefined || name === "" ? login : name;
       return {
         done: { id: login.slice(0, 200), name: shown.slice(0, 200) },
       } satisfies Answer;

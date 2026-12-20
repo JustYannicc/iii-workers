@@ -11,6 +11,7 @@ import { saidOnce } from "iii-effect";
 import { loginsOf } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
+import { networkOf } from "./networks/index.ts";
 import { settings } from "./settings.ts";
 import { keptLogins } from "./sign-in-state.ts";
 
@@ -64,7 +65,7 @@ export const foundLogins = (held: InMemory) =>
             held.holds(bridge, each.id);
           if (!ours) {
             logins.push({
-              identity: each.name ?? each.id,
+              identity: networkOf(bridge.network).nameOf(each) ?? each.id,
               login: each.id,
               network: bridge.network,
             });

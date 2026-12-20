@@ -92,11 +92,12 @@ export const accountOf = (network: string, login: BridgeLogin): Account => {
   }
   // The person's own number or handle, as the bridge names the login: what the hub's approval line
   // says a write is sent from.
-  if (login.name !== undefined && login.name !== "") {
+  const name = networkOf(network).nameOf(login);
+  if (name !== undefined && name !== "") {
     account.self = {
       id: login.id,
       is_self: true,
-      name: networkOf(network).nameOf(login.name),
+      name,
     };
   }
   return account;

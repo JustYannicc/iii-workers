@@ -46,8 +46,12 @@ export const twitter: NetworkModule = {
   ]),
   label: "X",
   // The bridge names a login by its screen name, without the @ (login.go L1645, L1654).
-  nameOf: (bridgeName) =>
-    bridgeName.startsWith("@") ? bridgeName : `@${bridgeName}`,
+  nameOf: ({ name }) => {
+    if (name === undefined || name === "") {
+      return;
+    }
+    return name.startsWith("@") ? name : `@${name}`;
+  },
   network: "twitter",
   refuseField: (field) => {
     if (field.id === "pin" && field.name === "Create your PIN code") {
