@@ -4,10 +4,8 @@ import { SqlClient } from "effect/sql";
 import { calendars } from "./calendar.ts";
 import { quarter } from "./contracts.ts";
 import { hourlyUsage } from "./hourly.ts";
+import type { Row } from "./hourly.ts";
 import { day, LedgerError, restricted } from "./ingest.ts";
-import type { Interval } from "./queries.ts";
-
-type Row = Interval & { readonly bucket: number };
 
 // Trusted in-process use only. A seal does not authorize disclosure.
 export const readHourlyUsage = Effect.gen(function* readHourlyUsage() {
