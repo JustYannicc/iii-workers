@@ -163,6 +163,14 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/sign-in/pending":
+		if in.Session == "" && in.Callback == "" {
+			if pending, err := a.signInPending(r.Context()); err == nil {
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]bool{"pending": pending})
+				return
+			}
+		}
 	case "/enroll":
 		if in.Callback == "" && a.enroll(r.Context(), in.Session) == nil {
 			w.WriteHeader(204)

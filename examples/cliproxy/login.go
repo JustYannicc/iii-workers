@@ -120,6 +120,17 @@ func (a *slot) start(ctx context.Context, session string) (string, error) {
 	return link, nil
 }
 
+// Whether a sign-in that started has neither completed nor expired, for the
+// operator's status. It says nothing else about the login and reaches no
+// provider or vault. During a credential change it refuses instead.
+func (a *slot) signInPending(ctx context.Context) (bool, error) {
+	if a.meter != nil || !a.gate.enter(ctx, false) {
+		return false, unavailable
+	}
+	defer a.gate.leave()
+	return a.pending != nil && time.Now().Before(a.pending.until), nil
+}
+
 func (a *slot) complete(ctx context.Context, session, callback string) error {
 	if !a.gate.enter(ctx, true) {
 		return unavailable

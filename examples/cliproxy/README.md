@@ -64,6 +64,8 @@ The admin initiates sign-in through the gateway. The authorization link contains
 
 Before rotating a grant the executor conditionally replaces it with a fresh encrypted claim. If the reply is lost, a fresh read can confirm a completed rotation. An unresolved claim blocks dispatch and new sign-ins even after a restart. Stop the writer and confirm that no rotation is still in flight before reconciling the record. If the grant is in doubt, revoke it and have the operator reset the record to `empty` before starting a new sign-in. Never restore an old token to retry a rotation.
 
+An authenticated `POST /sign-in/pending` with `X-Pool-Account` and body `{}` answers `{"pending": true}` while a sign-in for that slot has started and neither completed nor expired, and `false` otherwise. It returns nothing else about the login and contacts no provider or vault. An unknown, inactive, unsupported or service slot, or one in the middle of a credential change, gets `403` with an empty body.
+
 During a credential change, `POST /capabilities` reports the affected slot as `unavailable` and keeps the other slots visible. An unreadable credential also makes the slot unavailable. Only an explicitly empty record can indicate a disconnected account. Service enrollment requires an empty activation.
 
 The command does not start the stock management server, background scheduler, file watcher or access logs. It passes a single credential without a refresh grant to the selected executor and checks the final model, authorization and destination before allowing one provider request. Only an explicit rejection before output can return 429 to the gateway. A broken stream ends without replay.
