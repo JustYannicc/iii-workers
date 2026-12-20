@@ -47,7 +47,7 @@ const allowable = Effect.fn("connect.allowable")(function* allowable(
   const scopes = yield* scopesForReview(service, record);
   if (Option.isNone(scopes)) {
     return {
-      why: "The permissions granted to this account could not be checked. Sign in again before allowing it.",
+      why: "Connect could not check all the permissions granted to this account. Choose Reconnect in the account menu on the Connections page, then review it again.",
     } as const;
   }
   return { accountId, record, scopes: scopes.value };

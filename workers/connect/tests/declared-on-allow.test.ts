@@ -682,6 +682,39 @@ test("a connect that does not know deliver_on_allow shows the row and copies not
   );
 });
 
+test("Review needs a fresh sign-in when the original grant kept only requested scopes", async () => {
+  provider.grantExtra = ["extra:read"];
+  onTestFinished(() => {
+    provider.grantExtra = [];
+  });
+  const { made, run } = world();
+  const before = await run(
+    Effect.gen(function* beforeReview() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInOnPage("work");
+    }).pipe(under(readOf({ description: slack, owner: "slack" })))
+  );
+  assert.ok(Exit.isSuccess(before), String(before));
+  const after = await run(
+    Effect.gen(function* requireReview() {
+      yield* registerDeclared;
+      const old = yield* ask("work");
+      assert.equal(old.status_code, 400);
+      assert.equal(old.offer, "");
+      assert.match(old.body, /Reconnect/u);
+      yield* signInOnPage("work");
+      const fresh = yield* ask("work");
+      assert.equal(fresh.status_code, 200);
+      assert.match(fresh.body, /<code>extra:read<\/code>/u);
+      assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
+      assert.equal((yield* answer(fresh.offer)).status_code, 200);
+      assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), true);
+    }).pipe(under(readOf(onAllow(PER_ACCOUNT))))
+  );
+  assert.ok(Exit.isSuccess(after), String(after));
+});
+
 /** Who asks: another worker, the reader itself, the console's page, and a call naming no worker. */
 const callers = {
   browser: {
