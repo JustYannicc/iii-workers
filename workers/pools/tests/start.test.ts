@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { Socket } from "node:net";
+
+import { test } from "vitest";
+
+import { bindPeer, startPools } from "../src/start.ts";
+
+const env = {
+  POOLS_SOCKET: "/run/managed/worker.sock",
+  POOLS_PEER_UID: "10003",
+  POOLS_PEER_GID: "10004",
+};
+
+test("invalid configuration refuses before peer support is checked", () => {
+  let required = 0;
+  const peer = {
+    require: () => {
+      required += 1;
+    },
+    verify: async () => await Promise.resolve(true),
+  };
+  assert.throws(() =>
+    startPools({ ...env, POOLS_PEER_UID: "x" }, 10_002, peer)
+  );
+  assert.throws(() => startPools(env, 10_003, peer));
+  assert.throws(() =>
+    startPools({ ...env, POOLS_SOCKET: "relative" }, 10_002, peer)
+  );
+  assert.equal(required, 0);
+});
+
+test("missing peer support stops startup before the worker is built", () => {
+  let verified = 0;
+  const peer = {
+    require: () => {
+      throw new Error("unsupported");
+    },
+    verify: async () => {
+      verified += 1;
+      return await Promise.resolve(true);
+    },
+  };
+  assert.throws(() => startPools(env, 10_002, peer), /unsupported/u);
+  assert.equal(verified, 0);
+});
+
+test("each connection is checked against the options read at startup", async () => {
+  const seen: unknown[] = [];
+  const accept = bindPeer(
+    {
+      path: env.POOLS_SOCKET,
+      localUid: 10_002,
+      expectUid: 10_003,
+      expectGid: 10_004,
+    },
+    async (_socket, options) => {
+      seen.push(options);
+      return await Promise.resolve(false);
+    }
+  );
+  assert.equal(await accept(new Socket()), false);
+  assert.deepEqual(seen, [
+    {
+      path: env.POOLS_SOCKET,
+      localUid: 10_002,
+      expectUid: 10_003,
+      expectGid: 10_004,
+    },
+  ]);
+});

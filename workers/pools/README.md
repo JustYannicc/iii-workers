@@ -1,0 +1,53 @@
+# pools
+
+This opt-in worker verifies team requests with Access, admits them against pool limits, routes them through CLIProxyAPI and delivers usage to Ledger. The ordinary Gateway owns the public endpoint. Model traffic stays on a private Unix socket.
+
+## Install
+
+Run `pnpm install` at the repository root and build with `pnpm pack-worker pools`. Use a dedicated operating system account, a private PostgreSQL database for the pool, Access, Ledger, Events, a secrets backend with exclusive grants to this worker, and CLIProxyAPI.
+
+To load the bundle on a configured scratch engine, run these commands from the repository root.
+
+```sh
+bundle="$(pnpm pack-worker pools)"
+dir="$(mktemp -d)"
+mkdir "$dir/pools"
+tar -xzf "$bundle" -C "$dir/pools"
+pnpm engine --with "$dir/pools"
+```
+
+The packaged worker requires Linux peer credentials. Before binding or registering, `requirePeerSupport()` checks that `/usr/bin/python3` can read `SO_PEERCRED`. Each new connection stays paused until `verifyPeer` confirms the Gateway's identity. A failure or timeout closes it. No environment switch enables unverified traffic. The isolated test entry under `tests/` accepts any peer and must stay out of a deployment.
+
+A frozen owner can retain the `pools` name after its database lease expires. Until the engine drops the stale connection, a replacement can exit with `WORKER_NAMESPACE_CONFLICT`. In one pause test the name stayed occupied for about 52 seconds after the first replacement attempt. That delay depends on the engine connection timeout, independently of the lease. The Gateway must refuse team traffic when its status poll times out. See [iii issue 2822](https://github.com/iii-hq/iii/issues/2822).
+
+Use secrets 0.2.6 with a worker backend. Each vault record must report its backend and an exclusive grant to `pools`.
+
+## Quickstart
+
+With the worker configured on a scratch engine, check its control response.
+
+```sh
+pnpm call pools::status '{}'
+# { "protocol": 1, "ready": false, "reason": "starting" }
+```
+
+## Configuration
+
+The machine supplies these values before the worker starts.
+
+- Set `POOLS_SOCKET` to an unused absolute path in a directory only the worker can write. The socket is created with mode 0660 and removed on shutdown.
+- Set `POOLS_PEER_UID` and `POOLS_PEER_GID` to the Gateway's decimal user and group ids. Use distinct dedicated non-root user ids and the same dedicated primary group. See [unix-peer](https://github.com/JustYannicc/iii-workers/tree/main/packages/unix-peer) for socket directory permissions and mount requirements.
+- Supply the pool files, sockets, origin, backend and limits in [the team configuration](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/src/team/config.ts). Leave `POOL_LISTEN` and `GATEWAY_MODE` unset. `POOL_DRAIN_MS` defaults to 90000 and must be below 120000. See [vault recovery](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md) before replacing a writer.
+- Keep trace payloads disabled. The private listener returns HTTP 404 for Access and console requests.
+
+## Functions
+
+`pools::status` takes an empty object and returns `{ protocol: 1, ready, reason? }`. The reasons are `starting`, `access_unavailable`, `ledger_unavailable`, `draining` and `stopped`. A ready answer cannot authorize a request. Each request needs a fresh Access verdict.
+
+## Permissions
+
+`pools::status` is denied to agents. Apply the same rule at the deployment's approval gate.
+
+## Observability
+
+The status event carries readiness and a closed reason. An unresolved dispatch logs a fixed phase and stops the owner. The replacement recovers unfinished usage and quarantines uncertain vault writes.

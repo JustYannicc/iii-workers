@@ -1,0 +1,11 @@
+# Agent permissions for the pools worker. First match wins.
+#
+# pools::status is a control read the ordinary Gateway polls. It carries no identity, but no agent
+# has a reason to call it, so it is denied.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  - "!pools::status"
