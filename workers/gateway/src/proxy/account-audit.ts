@@ -11,7 +11,7 @@ import {
   Clock,
   Schema,
 } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
 import {
   initializeAdminAuditInTransaction,
   recordAdminAudit,
@@ -45,6 +45,18 @@ class AccountBlocked extends Schema.TaggedError<AccountBlocked>()(
   {}
 ) {}
 const blocked = Effect.fail(new AccountBlocked());
+
+// The lease check has already taken a snapshot. A later route lock must
+// see any admission that committed while this transaction waited.
+export const requireReadCommitted = Effect.gen(function* isolation() {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    level: string;
+  }>`SELECT current_setting('transaction_isolation') AS level`;
+  if (row?.level !== "read committed") {
+    return yield* blocked;
+  }
+});
 
 const prepareJournal = Effect.gen(function* prepareJournal() {
   const sql = yield* SqlClient.SqlClient;
@@ -174,7 +186,20 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
         ) {
           return yield* blocked;
         }
-        return yield* fenced(token, body);
+        // Retry only a known serialization abort, including a conflict on
+        // the route lock. Each attempt must acquire its own lease fence.
+        // The external swap is always outside this transaction.
+        return yield* fenced(
+          token,
+          requireReadCommitted.pipe(Effect.andThen(body))
+        ).pipe(
+          Effect.retry({
+            times: 3,
+            while: (error) =>
+              SqlError.isSqlError(error) &&
+              error.reason._tag === "SerializationError",
+          })
+        );
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql), privateSql);
     yield* transaction(initialize(token));
 
@@ -210,9 +235,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
         const { id, wait } = yield* transaction(
           Effect.gen(function* reserveSlot() {
             if (drain) {
-              yield* lockSlot(token, account, drain).pipe(
-                Effect.mapError(() => new AccountBlocked())
-              );
+              yield* lockSlot(token, account, drain);
             }
             yield* checkProducer;
             if (refresh?.step === "commit") {

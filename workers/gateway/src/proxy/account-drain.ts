@@ -2,7 +2,7 @@ import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Generation } from "iii-effect-adapters/generation";
 
-import type { Slot } from "../routing/types.ts";
+import type { liveHolds } from "../routing/store.ts";
 
 export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()(
   "DrainTimeout",
@@ -11,27 +11,24 @@ export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()(
 
 const blocked = Effect.fail("unavailable" as const);
 
-export type LiveHolds = (
-  lease: Pick<Generation, "pool" | "generation">,
-  slot: Slot
-) => Effect.Effect<number, unknown, SqlClient.SqlClient>;
+export type LiveHolds = typeof liveHolds;
 
 export interface Drain {
-  readonly slots: readonly Slot[];
+  readonly accounts: readonly string[];
   readonly liveHolds: LiveHolds;
   readonly drainMs: number;
 }
 
 export const lockSlot = (token: Generation, account: string, drain: Drain) =>
   Effect.gen(function* lockRoute() {
-    const slot = drain.slots.find((candidate) => candidate.account === account);
-    if (!slot || !Number.isSafeInteger(drain.drainMs) || drain.drainMs < 1) {
+    if (
+      !drain.accounts.includes(account) ||
+      !Number.isSafeInteger(drain.drainMs) ||
+      drain.drainMs < 1
+    ) {
       return yield* blocked;
     }
-    const count = yield* drain.liveHolds(
-      { pool: token.pool, generation: token.generation },
-      slot
-    );
+    const count = yield* drain.liveHolds(token, account);
     if (!Number.isSafeInteger(count) || count < 0) {
       return yield* blocked;
     }

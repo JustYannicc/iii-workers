@@ -11,10 +11,15 @@ import { startRuntime } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
-import { accountAudit, journalExclusions } from "../proxy/account-audit.ts";
+import {
+  accountAudit,
+  journalExclusions,
+  requireReadCommitted,
+} from "../proxy/account-audit.ts";
 import { proxyClient } from "../proxy/client.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { makeRouter } from "../routing/router.ts";
+import type { RouterOptions } from "../routing/router.ts";
 import { liveHolds } from "../routing/store.ts";
 import type { TeamConfig } from "./config.ts";
 import { authorization } from "./dispatch.ts";
@@ -80,6 +85,18 @@ export const stopOnFault = (
     );
 };
 
+// The journal uses the lease pool. The router must read that same pool
+// and own the generation whose active turns the vault waits for.
+export const managedExclusions = (
+  token: Generation,
+  options: Pick<RouterOptions, "pool" | "generation">
+) =>
+  token.pool === options.pool && token.generation === options.generation
+    ? Effect.succeed(
+        requireReadCommitted.pipe(Effect.andThen(journalExclusions(options)))
+      )
+    : Effect.fail(unavailable());
+
 const recover = (config: TeamConfig, token: Generation) =>
   Effect.gen(function* restoreState() {
     const sql = yield* SqlClient.SqlClient;
@@ -100,18 +117,19 @@ const recover = (config: TeamConfig, token: Generation) =>
       },
       catch: unavailable,
     }).pipe(Effect.timeout(10_000));
+    const routerOptions = { pool: config.pool, generation: token.generation };
+    const grantExclusions = yield* managedExclusions(token, routerOptions);
     yield* requireNoGrantStore;
     // accountAudit runs initializeAdminAuditInTransaction under this lease
     // before either the router or the vault can record a change.
     const audit = yield* accountAudit(token, {
       liveHolds,
-      slots: config.slots,
+      accounts: config.accounts,
       drainMs: config.drainMs,
     });
-    const routerOptions = { pool: token.pool, generation: token.generation };
     const router = makeRouter({
       admissionCheck: requireNoGrantStore,
-      grantExclusions: journalExclusions(token, config.slots, routerOptions),
+      grantExclusions,
       inactiveAccounts: config.inactiveAccounts,
       ...routerOptions,
       check: guard,

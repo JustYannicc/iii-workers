@@ -63,10 +63,7 @@ const setup = Effect.gen(function* setup() {
     expiresAt: now + 60_000,
     entitlements: [],
   };
-  const exclusions = journalExclusions(token, [slot], {
-    pool,
-    generation: token.generation,
-  });
+  const exclusions = journalExclusions({ pool });
   const poll = yield* Deferred.make<undefined>();
   let calls = 0;
   const liveHolds: LiveHolds = (lease, target) =>
@@ -78,7 +75,7 @@ const setup = Effect.gen(function* setup() {
         })
       )
     );
-  const drain = { slots: [slot], liveHolds, drainMs: 200 };
+  const drain = { accounts: [account], liveHolds, drainMs: 200 };
   const audit = yield* accountAudit(token, drain);
   const router = makeRouter({
     pool,
@@ -86,7 +83,10 @@ const setup = Effect.gen(function* setup() {
     check: check(token),
     grantExclusions: exclusions,
     key: Redacted.make(randomUUID()),
-    inventory: Effect.succeed([route]),
+    inventory: Effect.succeed([
+      route,
+      { ...route, provider: "other", model: "second" },
+    ]),
     maxQueue: 2,
     maxWaitMs: 1000,
     pinMs: 300_000,
@@ -94,15 +94,16 @@ const setup = Effect.gen(function* setup() {
   });
   yield* router.initialize;
   yield* router.recover;
-  const admit = router.admit(
-    {
-      principal,
-      verify: Effect.succeed(principal),
-      model: route.model,
-      estimate: { requests: 1 },
-    },
-    () => Effect.void
-  );
+  const admitModel = (model: string) =>
+    router.admit(
+      {
+        principal,
+        verify: Effect.succeed(principal),
+        model,
+        estimate: { requests: 1 },
+      },
+      () => Effect.void
+    );
   const takeover = Effect.gen(function* takeover() {
     yield* release(token);
     const next = yield* owner();
@@ -111,7 +112,9 @@ const setup = Effect.gen(function* setup() {
   const sql = yield* SqlClient.SqlClient;
   const rows = sql`SELECT phase,outcome FROM pool_account_audit WHERE pool=${pool}`;
   return {
-    admit,
+    admit: admitModel(route.model),
+    other: admitModel("second"),
+    token,
     router,
     audit,
     rows,
@@ -133,9 +136,10 @@ test("continuous admissions cannot extend a drain or start a second ticket", asy
   await run(
     Effect.gen(function* draining() {
       for (const complete of [false, true]) {
-        const { router, admit, poll, drain, audit, rows, exclusions } =
+        const { router, admit, other, poll, drain, audit, rows, exclusions } =
           yield* setup;
-        const ticket = yield* admit;
+        const ticket = yield* other;
+        assert.equal(ticket.provider, "other");
         let swaps = 0;
         const start = yield* Clock.currentTimeMillis;
         const swap = Effect.sync(() => {
@@ -152,9 +156,10 @@ test("continuous admissions cannot extend a drain or start a second ticket", asy
         );
         yield* Deferred.await(poll);
         assert.deepEqual(yield* rows, [{ phase: "draining", outcome: null }]);
-        assert.deepEqual(yield* exclusions, [slot]);
+        assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
         for (let i = 0; i < 4; i += 1) {
           assert.equal((yield* Effect.flip(admit)).reason, "capacity");
+          assert.equal((yield* Effect.flip(other)).reason, "capacity");
           if (complete && i === 3) {
             yield* router.finish(ticket, { kind: "never_dispatched" });
           }
@@ -253,7 +258,7 @@ test("only a matching refresh commit can skip a second drain and a crash preserv
           digest,
         });
         assert.deepEqual(yield* rows, [{ phase: "claimed", outcome: null }]);
-        assert.deepEqual(yield* exclusions, [slot]);
+        assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
         assert.equal((yield* Effect.flip(admit)).reason, "capacity");
         const before = calls();
         const commit = audit.perform(account, "refresh", swap, {
@@ -340,7 +345,7 @@ test("legacy open writes default to pending and the migrated journal accepts aba
       yield* release(first);
       const next = yield* acquire(pool, randomUUID(), 60_000);
       const audit = yield* accountAudit(next, {
-        slots: [slot],
+        accounts: [account],
         drainMs: 100,
         liveHolds: () => Effect.succeed(0),
       });
@@ -363,6 +368,84 @@ test("legacy open writes default to pending and the migrated journal accepts aba
         ]
       );
       assert.deepEqual(yield* sql`SELECT * FROM events_admin_outbox`, []);
+    })
+  );
+});
+
+test("a serialization failure retries the fenced intent or poll without replaying the swap", async () => {
+  await run(
+    Effect.gen(function* conflict() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TEMP TABLE lock_attempts (n integer)`;
+      for (const failAt of [1, 2]) {
+        const { token, rows, drain } = yield* setup;
+        let attempts = 0;
+        let swaps = 0;
+        const audit = yield* accountAudit(token, {
+          ...drain,
+          liveHolds: (lease, target) =>
+            Effect.gen(function* lock() {
+              const count = yield* countHolds(lease, target);
+              attempts += 1;
+              yield* sql`INSERT INTO lock_attempts VALUES(${attempts})`;
+              if (attempts === failAt) {
+                yield* sql`DO $$ BEGIN RAISE EXCEPTION 'retry' USING ERRCODE='40001'; END $$`;
+              }
+              return count;
+            }),
+        });
+        yield* audit.perform(
+          account,
+          "account.sign_in",
+          Effect.sync(() => {
+            swaps += 1;
+            return "applied" as const;
+          })
+        );
+        assert.equal(attempts, 3);
+        assert.equal(swaps, 1);
+        assert.deepEqual(yield* rows, [
+          { phase: "pending", outcome: "applied" },
+        ]);
+        assert.deepEqual(yield* sql`SELECT n FROM lock_attempts ORDER BY n`, [
+          { n: failAt === 1 ? 2 : 1 },
+          { n: 3 },
+        ]);
+        yield* sql`DELETE FROM lock_attempts`;
+      }
+    })
+  );
+});
+
+test("only read committed can initialize a journal or authorize a vault swap", async () => {
+  await run(
+    Effect.gen(function* staleSnapshot() {
+      const { audit, rows, token, drain } = yield* setup;
+      const sql = yield* SqlClient.SqlClient;
+      let swaps = 0;
+      const swap = Effect.sync(() => {
+        swaps += 1;
+        return "applied" as const;
+      });
+      for (const isolation of [
+        "repeatable read",
+        "serializable",
+        "read uncommitted",
+      ]) {
+        yield* sql`SELECT set_config('default_transaction_isolation', ${isolation}, false)`;
+        assert.equal(yield* Effect.isFailure(accountAudit(token, drain)), true);
+        assert.equal(
+          yield* Effect.isFailure(
+            audit.perform(account, "account.sign_in", swap)
+          ),
+          true
+        );
+        const [current] =
+          yield* sql`SELECT current_setting('transaction_isolation') AS level`;
+        assert.deepEqual(current, { level: isolation });
+      }
+      assert.equal(swaps, 0);
+      assert.deepEqual(yield* rows, []);
     })
   );
 });

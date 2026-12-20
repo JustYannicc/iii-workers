@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import {
   admissionStatus,
+  managedExclusions,
   managedLayer,
   statusHolder,
   stopOnFault,
@@ -118,4 +119,23 @@ test("a failed managed startup never opens the door or exposes configuration", a
   assert.ok(!JSON.stringify(error).includes(canary));
   assert.equal(opened, false);
   assert.equal(await status.probe(), "starting");
+});
+
+test("startup refuses mismatched journal pools and route generations before any SQL", async () => {
+  const token = { pool: randomUUID(), generation: 3, owner: randomUUID() };
+  await Effect.runPromise(
+    Effect.gen(function* startup() {
+      yield* managedExclusions(token, {
+        pool: token.pool,
+        generation: token.generation,
+      });
+      for (const options of [
+        { pool: randomUUID(), generation: token.generation },
+        { pool: token.pool, generation: token.generation + 1 },
+      ]) {
+        const failure = yield* Effect.flip(managedExclusions(token, options));
+        assert.equal(failure._tag, "TeamUnavailable");
+      }
+    })
+  );
 });
