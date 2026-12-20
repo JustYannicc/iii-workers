@@ -7,7 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 
 import { accountFor, accountsOf, findSuite, signedInAt } from "./accounts.ts";
 import { checkImport, isOAuth } from "./contracts.ts";
-import { exported } from "./importer.ts";
+import { exported, importNeedsSignIn } from "./importer.ts";
 import { appServes, operatorClients } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
 import { atSite, siteOf } from "./sites.ts";
@@ -46,6 +46,14 @@ export const checkImportLive = implement(checkImport, (input) =>
             `${given.name} is connected with a key, not a sign-in: link the key instead.`
           ),
         ],
+        ready: false,
+      };
+    }
+    const blocked = importNeedsSignIn(given);
+    if (blocked !== undefined) {
+      return {
+        ...plan,
+        checks: [failed("service", blocked.text)],
         ready: false,
       };
     }
