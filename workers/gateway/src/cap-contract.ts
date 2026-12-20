@@ -23,7 +23,13 @@ export const Reasons = Schema.Struct({
   unknown_limits: count,
 });
 
+export const priceStatus = {
+  pricesStale: Schema.optionalKey(Schema.Literal(true)),
+  pricesSince: Schema.optionalKey(Schema.NullOr(Schema.String)),
+};
+
 const summary = {
+  ...priceStatus,
   period: Schema.Literal("day"),
   timeZone: Schema.String,
   limits: Schema.Struct({

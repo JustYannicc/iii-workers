@@ -73,7 +73,8 @@ export const relayHttp = (
   res: ServerResponse,
   target: Target,
   framing: Framing,
-  done: (facts: TurnFacts) => void
+  done: (facts: TurnFacts) => void,
+  checkedBody?: Buffer
 ) => {
   const started = performance.now();
   const caller = callerOf(req);
@@ -235,7 +236,9 @@ export const relayHttp = (
   if ("body" in framing && framing.body === "none") {
     req.resume();
     upstream.end();
-  } else {
+  } else if (checkedBody === undefined) {
     req.pipe(upstream);
+  } else {
+    upstream.end(checkedBody);
   }
 };

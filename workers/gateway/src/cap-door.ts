@@ -6,10 +6,11 @@ import { Effect, FiberSet } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import { matchCap } from "./cap-keys.ts";
-import { countRequest } from "./cap-request.ts";
+import { requestBound } from "./cap-request.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import { makeCaps } from "./cap-state.ts";
 import { refuseSocket } from "./model-routes.ts";
+import { readBodyBytes } from "./request-body.ts";
 import type { CurrentSettings } from "./settings.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 
@@ -67,7 +68,7 @@ export const capDoor = (record: RecordTurn) =>
       relay: (
         req: IncomingMessage,
         reply: Reply,
-        start: (done: RecordTurn) => void
+        start: (done: RecordTurn, body?: Buffer) => void
       ) => {
         const cap = caps.size === 0 ? undefined : matchCap(req, caps);
         if (cap === undefined) {
@@ -85,6 +86,21 @@ export const capDoor = (record: RecordTurn) =>
         }
         run(
           Effect.gen(function* check() {
+            const body = yield* Effect.tryPromise(
+              async () => await readBodyBytes(req)
+            ).pipe(Effect.orElseSucceed(() => null));
+            if (reply.destroyed) {
+              return;
+            }
+            if (body === undefined) {
+              refuse(reply, 413, "request_too_large");
+              return;
+            }
+            const bound = body === null ? undefined : requestBound(body);
+            if (body === null || bound === "duplicate" || bound === undefined) {
+              refuse(reply, 400, "invalid_request");
+              return;
+            }
             const result = yield* admit(cap);
             if (reply.destroyed) {
               if ("finish" in result) {
@@ -96,11 +112,10 @@ export const capDoor = (record: RecordTurn) =>
               refuse(reply, result.status, result.code, result.retryAfter);
               return;
             }
-            const bound = countRequest(req);
             const turn = yield* Effect.callback<TurnFacts>((resume) => {
               start((facts) => {
                 resume(Effect.succeed(facts));
-              });
+              }, body);
             });
             yield* result.finish(turn, bound, record);
           })

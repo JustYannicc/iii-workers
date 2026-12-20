@@ -4,15 +4,7 @@ import { test } from "vitest";
 
 import { requestBound } from "../src/cap-request.ts";
 
-const read = (json: string) => {
-  const body = Buffer.from(json);
-  const reader = requestBound();
-  for (const byte of body) {
-    reader.feed(Buffer.from([byte]));
-  }
-  reader.end();
-  return reader.bound;
-};
+const read = (json: string) => requestBound(Buffer.from(json));
 
 test("only complete plain requests can use body bytes, and caller ceilings never set output", () => {
   const body = {
@@ -63,12 +55,34 @@ test.each([
   );
 });
 
-test("a partial or oversized body gives no false byte or candidate bound", () => {
-  const reader = requestBound();
-  reader.feed(Buffer.from('{"model":"example","input":"'));
-  assert.deepEqual(reader.bound, {});
-  reader.feed(Buffer.alloc(300_000, "x"));
-  reader.feed(Buffer.from('","n":2}'));
-  reader.end();
-  assert.deepEqual(reader.bound, {});
+test("native snake-case candidate counts and competing spellings use the largest count", () => {
+  assert.deepEqual(
+    read(
+      '{"generation_config":{"candidate_count":5},"n":2,"generationConfig":{"candidateCount":3}}'
+    ),
+    { candidates: 5 }
+  );
+});
+
+test("reject repeated top-level names, even escaped or after long inputs, but allow nested repeats and strings", () => {
+  assert.equal(read('{"model":"first","mo\\u0064el":"other"}'), "duplicate");
+  assert.equal(
+    read(`{"model":"first","input":"${"x".repeat(300_000)}","model":"other"}`),
+    "duplicate"
+  );
+  assert.equal(read('{"x":1,"x":2}'), "duplicate");
+  assert.deepEqual(
+    read(
+      JSON.stringify({
+        model: "example",
+        input: '" } , "n":2',
+        items: [{ n: 1 }, { n: 2 }],
+      })
+    ),
+    { model: "example", candidates: 1 }
+  );
+  assert.deepEqual(
+    read('{"model":"first","nested":{"model":"other","model":"last"}}'),
+    { model: "first", candidates: 1 }
+  );
 });

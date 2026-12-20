@@ -9,6 +9,7 @@ import { connect } from "node:net";
 import { Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { defineFunction, implement, serve, testLayer } from "iii-effect";
+import type { MemoryState } from "iii-effect";
 
 import { balanceDefaults } from "../src/balance-settings.ts";
 import type { KeyCap } from "../src/cap-settings.ts";
@@ -93,6 +94,7 @@ export const ACCOUNTS = [
 export interface DoorOptions {
   readonly timing: LimitsTiming;
   readonly caps?: readonly KeyCap[];
+  readonly state?: MemoryState;
   /** When the proxy says it listed its accounts; omitted, the gateway's own clock is used. */
   readonly listedAt?: string;
 }
@@ -209,7 +211,9 @@ export const limitsDoor = async (options: DoorOptions) => {
         timeZone: "UTC",
       })
     ),
-    Layer.provide(testLayer({ name: "gateway" }))
+    Layer.provide(
+      testLayer({ name: "gateway", ...present({ state: options.state }) })
+    )
   );
   const close = () => {
     proxy.closeAllConnections();

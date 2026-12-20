@@ -14,7 +14,14 @@ const queryKeys = (url: string) => {
   }
   for (const pair of url.slice(at + 1).split("&")) {
     const equal = pair.indexOf("=");
-    const name = decode(equal === -1 ? pair : pair.slice(0, equal));
+    const raw = equal === -1 ? pair : pair.slice(0, equal);
+    let name;
+    try {
+      name = decode(raw);
+    } catch {
+      // Go ignores malformed names. They cannot decode to either key parameter.
+      continue;
+    }
     if (name !== "key" && name !== "auth_token") {
       continue;
     }

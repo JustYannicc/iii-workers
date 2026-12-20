@@ -230,9 +230,9 @@ export const frontDoorWith = (
                 return;
               }
               const live = target;
-              capped.relay(req, res, (done) => {
+              capped.relay(req, res, (done, body) => {
                 arrived(live.instance);
-                relayHttp(req, res, live, framing, done);
+                relayHttp(req, res, live, framing, done, body);
               });
             }
           );

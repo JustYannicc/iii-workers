@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { digest } from "./history-ids.ts";
@@ -54,12 +54,22 @@ const Catalogue = Schema.Record(
     ),
   })
 );
+const Limit = Schema.Struct({ context: size, output: size });
 const CachedPrices = Schema.Array(
   Schema.Tuple([Schema.String, Schema.String, ModelCost])
 );
+const Limits = Schema.Array(
+  Schema.Tuple([Schema.String, Schema.String, Limit])
+);
+const Snapshot = Schema.Struct({
+  fetchedAt: Schema.String,
+  entries: CachedPrices,
+  limits: Limits,
+});
 type PriceEntry = (typeof CachedPrices.Type)[number];
-const decodePrices = Schema.decodeUnknownSync(
-  Schema.fromJsonString(CachedPrices)
+type SnapshotData = typeof Snapshot.Type;
+const decodeSnapshot = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Union([Snapshot, CachedPrices]))
 );
 const decodeCachedText = Schema.decodeUnknownOption(Schema.String);
 const labProviders = new Map([
@@ -70,9 +80,7 @@ const labProviders = new Map([
 
 const catalog = (url: string) => digest(url);
 const parseCost = Schema.decodeUnknownOption(ModelCost);
-const parseLimit = Schema.decodeUnknownOption(
-  Schema.Struct({ context: size, output: size })
-);
+const parseLimit = Schema.decodeUnknownOption(Limit);
 
 const loadPrices = (url: string, timeout: number) =>
   privateHttp(
@@ -82,7 +90,7 @@ const loadPrices = (url: string, timeout: number) =>
       Effect.flatMap(Schema.decodeUnknownEffect(Catalogue)),
       Effect.map((data) => {
         const entries: PriceEntry[] = [];
-        const modelsById = new Map<string, Map<string, ModelInfo>>();
+        const limits: (typeof Limits.Type)[number][] = [];
         for (const [provider, { models }] of Object.entries(data)) {
           for (const [model, { cost, limit }] of Object.entries(models)) {
             const id = model.toLowerCase();
@@ -91,18 +99,23 @@ const loadPrices = (url: string, timeout: number) =>
             if (parsed !== undefined) {
               entries.push([provider, id, parsed]);
             }
-            if (maximum !== undefined || parsed !== undefined) {
-              const vendors =
-                modelsById.get(id) ?? new Map<string, ModelInfo>();
-              vendors.set(provider, { limit: maximum, cost: parsed });
-              modelsById.set(id, vendors);
+            if (maximum !== undefined) {
+              limits.push([provider, id, maximum]);
             }
           }
         }
-        return { entries, modelsById };
+        return { entries, limits };
       }),
+      Effect.flatMap((data) =>
+        Clock.currentTimeMillis.pipe(
+          Effect.map((now) => ({
+            ...data,
+            fetchedAt: new Date(now).toISOString(),
+          }))
+        )
+      ),
       Effect.timeoutOption(`${timeout} seconds`),
-      Effect.catch(() => Effect.succeed({ _tag: "None" } as const))
+      Effect.catch(() => Effect.succeed(Option.none<SnapshotData>()))
     )
   );
 
@@ -118,23 +131,34 @@ export const refreshPrices = (
       return;
     }
     const prices = yield* loadPrices(url, timeout);
-    const entries = prices._tag === "Some" ? prices.value.entries : [];
+    const data = Option.getOrUndefined(prices);
     yield* store(
       "savePrices",
       key,
-      entries.length === 0 ? null : JSON.stringify(entries),
+      data !== undefined && data.entries.length > 0
+        ? JSON.stringify(data)
+        : null,
       now
     );
   });
 
-const readCachedPrices = (db: DatabaseSync, url: string) => {
+// Only serializable price data crosses the history worker boundary.
+export const priceSnapshot = (db: DatabaseSync | null, url: string) => {
   const row = db
-    .prepare("SELECT data FROM prices WHERE catalog = ?")
+    ?.prepare("SELECT data FROM prices WHERE catalog = ?")
     .get(catalog(url));
-  return Option.match(decodeCachedText(row?.data), {
-    onNone: () => [],
-    onSome: decodePrices,
-  });
+  const text = Option.getOrUndefined(decodeCachedText(row?.data));
+  if (text === undefined) {
+    return;
+  }
+  const data = Option.getOrUndefined(decodeSnapshot(text));
+  if (data === undefined) {
+    return;
+  }
+  // Older history files stored only priced rows, without limits or a fetch time.
+  return "fetchedAt" in data
+    ? data
+    : { entries: data, limits: [], fetchedAt: null };
 };
 
 const lookup = <A>(entries: readonly (readonly [string, string, A])[]) => {
@@ -155,13 +179,11 @@ const lookup = <A>(entries: readonly (readonly [string, string, A])[]) => {
 export type Prices = ReturnType<typeof readPrices>;
 
 export const readPrices = (db: DatabaseSync, url: string) =>
-  lookup(readCachedPrices(db, url));
+  lookup(priceSnapshot(db, url)?.entries ?? []);
 
 interface ModelInfo {
-  readonly limit:
-    | { readonly context: number; readonly output: number }
-    | undefined;
-  readonly cost: Cost | undefined;
+  limit?: typeof Limit.Type;
+  cost?: Cost;
 }
 
 const providerFor = (id: string) => {
@@ -196,17 +218,39 @@ const quotes =
             ...candidates.map((item) => item.limit?.output ?? 0)
           ),
         };
-    return { costs, limit };
+    return {
+      costs,
+      limit,
+      claude:
+        providerFor(id) === "anthropic" ||
+        (primary === undefined && vendors.has("anthropic")),
+    };
   };
 
 export type ModelQuote = ReturnType<ReturnType<typeof quotes>>;
 
-/** The door has no account lab. For ambiguous ids compare all candidate prices. */
+export const fromSnapshot = (data: ReturnType<typeof priceSnapshot>) => {
+  if (data === undefined || data.entries.length === 0) {
+    return;
+  }
+  const models = new Map<string, Map<string, ModelInfo>>();
+  const entry = (provider: string, model: string) => {
+    const vendors = models.get(model) ?? new Map<string, ModelInfo>();
+    const info: ModelInfo = vendors.get(provider) ?? {};
+    vendors.set(provider, info);
+    models.set(model, vendors);
+    return info;
+  };
+  for (const [provider, id, cost] of data.entries) {
+    entry(provider, id).cost = cost;
+  }
+  for (const [provider, id, limit] of data.limits) {
+    entry(provider, id).limit = limit;
+  }
+  return { lookup: quotes(models), fetchedAt: data.fetchedAt };
+};
+
 export const modelPrices = (url: string, timeout: number) =>
   loadPrices(url, timeout).pipe(
-    Effect.map((result) =>
-      result._tag === "None" || result.value.modelsById.size === 0
-        ? undefined
-        : quotes(result.value.modelsById)
-    )
+    Effect.map((result) => fromSnapshot(Option.getOrUndefined(result)))
   );
