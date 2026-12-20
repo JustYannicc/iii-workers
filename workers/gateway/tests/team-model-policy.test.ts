@@ -185,10 +185,10 @@ test("policy changes use the current admin and revision and expose no routing de
       assert.equal((yield* call(false, change)).status, 403);
       assert.equal(checks, 3);
       drift = false;
-      assert.equal(
-        (yield* call(false, { ...change, model: "alias" })).status,
-        404
-      );
+      assert.deepEqual(yield* call(false, { ...change, model: "alias" }), {
+        status: 400,
+        body: { error: "model_unavailable" },
+      });
       assert.deepEqual(
         yield* call(false, { ...change, actor: "ignored", account: "ignored" }),
         { status: 200, body: { revision: 1 } }

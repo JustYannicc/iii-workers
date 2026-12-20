@@ -81,8 +81,10 @@ export const modelPolicy =
           if (error.reason === "conflict") {
             return refused(409, "conflict");
           }
+          // A pair this admin cannot set is a bad request, so a missing route
+          // (404) stays distinguishable.
           if (error.reason === "model_unavailable") {
-            return refused(404, "model_unavailable");
+            return refused(400, "model_unavailable");
           }
           return adminFailure(error);
         },
