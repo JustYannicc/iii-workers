@@ -74,6 +74,9 @@ test("Reconnect skips a waiting service and disappears when only that service is
     kind: "sign-in",
   });
   assert.ok(onlyMail);
+  assert.equal(onlyMail.renewalBlocked, true);
+  assert.equal(onlyMail.note, "Google asked for a new sign-in.");
+  assert.equal(both?.renewalBlocked, undefined);
   assert.equal(reconnectPlace(google, onlyMail).onRow, false);
   assert.equal(reconnectPlace(google, onlyMail).inMenu, false);
 });

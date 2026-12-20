@@ -338,10 +338,9 @@ const accountRow = (
   const firstOn = on.find(canConnect);
   const waiting = notYetOf(on);
   const note = account.reason ?? waiting ?? account.last_error;
-  return {
+  const row: Mutable<AccountRow> = {
     account: account.account,
     again: againOf(account, firstOn),
-    ...(waiting === undefined ? {} : { renewalBlocked: true as const }),
     isDefault: account.default,
     labels: account.labels,
     ...accountNames(
@@ -386,6 +385,10 @@ const accountRow = (
       }))
     ),
   };
+  if (waiting !== undefined) {
+    row.renewalBlocked = true;
+  }
+  return row;
 };
 
 const appLink = (from: GetItRow | undefined): GetItRow | undefined =>
