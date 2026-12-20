@@ -175,6 +175,7 @@ const drawing = (slug: string, file: FilePin): Drawing => {
   return {
     ...first,
     viewBox: box ?? source.viewBox,
+    ...(source.clipToViewport && { overflow: "hidden" as const }),
     layers,
     ...(clip && { clip }),
     ...(source.gradients.length > 0 && { gradients: source.gradients }),

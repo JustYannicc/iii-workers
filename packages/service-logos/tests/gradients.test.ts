@@ -119,6 +119,18 @@ test("two copies of every gradient mark keep their paints and links inside their
   }
 });
 
+test("Google keeps its root clip while marks without overflow keep visible edges", () => {
+  for (const [service, overflow] of [
+    ["google", "hidden"],
+    ["gmail", "visible"],
+    ["cloudflare", "visible"],
+  ] as const) {
+    const html = renderToStaticMarkup(createElement(ServiceLogo, { service }));
+    const root = html.slice(0, html.indexOf(">"));
+    assert.ok(root.includes(`overflow="${overflow}"`), service);
+  }
+});
+
 test("each bundled mark fits its full viewBox into the centre of a square", () => {
   for (const [service, entry] of Object.entries(SERVICES)) {
     if (!("icon" in entry)) {
@@ -127,7 +139,7 @@ test("each bundled mark fits its full viewBox into the centre of a square", () =
     const html = renderToStaticMarkup(
       createElement(ServiceLogo, { service, size: 32 })
     );
-    assert.match(html, /overflow="visible"/u, service);
+
     assert.match(html, /preserveAspectRatio="xMidYMid meet"/u, service);
     assert.match(html, /height="32"/u, service);
     assert.match(html, /width="32"/u, service);

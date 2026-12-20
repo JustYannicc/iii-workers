@@ -213,7 +213,8 @@ const parseSvg = (text: string) => {
     ids: new Set(),
     paints: new Set(),
   };
-  const viewBox = collect(root, "svg", "black", source, 1).get("viewBox");
+  const attrs = collect(root, "svg", "black", source, 1);
+  const viewBox = attrs.get("viewBox");
   if (
     viewBox === undefined ||
     !/^0 0 \d+(?:\.\d+)? \d+(?:\.\d+)?$/u.test(viewBox)
@@ -226,7 +227,13 @@ const parseSvg = (text: string) => {
       throw new Error(`Missing SVG gradient #${id} for paint`);
     }
   }
-  return { viewBox, paths: source.paths, gradients: source.gradients, colours };
+  return {
+    viewBox,
+    clipToViewport: attrs.get("overflow") === "hidden",
+    paths: source.paths,
+    gradients: source.gradients,
+    colours,
+  };
 };
 
 export const readSvg = (text: string, file = "logo.svg") => {

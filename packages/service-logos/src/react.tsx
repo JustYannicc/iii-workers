@@ -112,7 +112,7 @@ const Mark = ({
     <svg
       aria-hidden={decorative || undefined}
       height={size}
-      overflow="visible"
+      overflow={drawing.overflow ?? "visible"}
       preserveAspectRatio="xMidYMid meet"
       ref={alternate ? watch : undefined}
       role={decorative ? undefined : "img"}

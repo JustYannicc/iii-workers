@@ -34,6 +34,8 @@ export interface Ink {
 export interface Drawing extends Ink {
   /** Simple Icons and the normalised gilbarbara paths use 0 0 24 24. */
   readonly viewBox?: string;
+  /** Explicit clipping at the viewport, independent of any internal clip path. */
+  readonly overflow?: "hidden";
   readonly layers?: readonly Ink[];
   readonly gradients?: readonly Gradient[];
   /** One silhouette clips a consecutive group of paths, after any blur. */
