@@ -1,5 +1,7 @@
 // A small, per-service record alongside the description. A failed lookup never replaces it.
-import { Effect, Option } from "effect";
+import { Context, Deferred, Effect, Option } from "effect";
+import type { Fiber } from "effect";
+import { constUndefined } from "effect/Function";
 import { createLogger } from "evlog";
 import { withLogger } from "evlog/effect";
 import { EvlogLogger, implement, raise } from "iii-effect";
@@ -98,9 +100,24 @@ const refresh = (id: string) =>
     Effect.catchCause(() => Effect.logWarning("Could not refresh a site icon"))
   );
 
+// Tests can join this registration's job even before it reserves a download.
+export const RegisteredIconJob = Context.Reference<
+  Deferred.Deferred<Fiber.Fiber<void>> | undefined
+>("connect/RegisteredIconJob", { defaultValue: constUndefined });
+
 // This cache fill outlives the registration call. The next registration or cron can retry it.
 export const fetchRegisteredIcon = (service: Service) =>
-  refresh(service.id).pipe(withLogger("connect.site-icon"), Effect.forkDetach);
+  Effect.gen(function* startRefresh() {
+    const job = yield* refresh(service.id).pipe(
+      withLogger("connect.site-icon"),
+      Effect.forkDetach
+    );
+    const observer = yield* RegisteredIconJob;
+    if (observer) {
+      yield* Deferred.succeed(observer, job);
+    }
+    return job;
+  });
 
 export const listSiteIconsLive = implement(listSiteIcons, () =>
   Effect.gen(function* list() {
