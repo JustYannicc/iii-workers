@@ -490,6 +490,7 @@ const whyNotKeyFields = ({ auth }: Service): Said | undefined => {
 /** What the page asks beside a key, and who reads the key when its own worker does. */
 interface KeyShown {
   fields?: readonly KeyField[];
+  key_labels?: { readonly user: string; readonly key: string };
   read_by_owner?: string;
 }
 
@@ -514,10 +515,11 @@ const signInWithOf = (service: Service): { readonly sign_in_with?: string } =>
 
 const keyOf = (service: Service, owner: string | undefined) => {
   const { auth } = service;
-  if (auth.type === "client_credentials") {
-    return { key_labels: { user: "Client ID", key: "Client secret" } };
-  }
   const shown: KeyShown = {};
+  // A client is linked like a key: its id as the account's user, its secret as the key.
+  if (auth.type === "client_credentials") {
+    shown.key_labels = { key: "Client secret", user: "Client ID" };
+  }
   if (auth.type === "api_key" && auth.fields !== undefined) {
     shown.fields = auth.fields;
   }
