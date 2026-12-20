@@ -341,12 +341,13 @@ const tokenOf = (url: string | undefined) =>
   TOKEN.exec(url ?? "")?.groups?.token;
 
 test("a token refused with Edge's clock an hour ahead is signed again from that clock, beyond the attempts", async () => {
-  const { fake, result } = await run(() => call(speak, { text: "again" }), {
-    next: ["skewed"],
-    settings: { attempts: 1 },
-  });
+  const { events, fake, result } = await run(
+    () => call(speak, { text: "again" }),
+    { next: ["skewed"], settings: { attempts: 1 } }
+  );
   assert.ok(result._tag === "Success");
   assert.equal(fake.seen.length, 2);
+  assert.equal(speakField(events.at(-1), "connections"), 2);
   const corrected = tokenOf(fake.seen[1]?.url);
   assert.notEqual(corrected, tokenOf(fake.seen[0]?.url));
   // Cut from the hour-ahead clock: the five-minute window of now plus the skew, or the one
@@ -431,4 +432,13 @@ test("a locale written with an underscore matches like one with a dash", async (
     result.success.listed.voices.map(({ id }) => id),
     ["de-DE-TanjaNeural"]
   );
+});
+
+test("a speak that fails still says how many connections it made", async () => {
+  const { events, result } = await run(() => call(speak, { text: "no" }), {
+    next: ["drop", "drop"],
+    settings: { attempts: 2 },
+  });
+  assert.ok(result._tag === "Failure");
+  assert.equal(speakField(events.at(-1), "connections"), 2);
 });

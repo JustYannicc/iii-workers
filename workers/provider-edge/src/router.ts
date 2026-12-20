@@ -3,7 +3,16 @@
 // registration token it returns in `state` under the worker's name, declare again on every
 // `router::on-ready`, and tell the router the model's languages with `router::models::reconcile`.
 // https://github.com/iii-hq/workers/tree/main/llm-router
-import { Effect, Layer, Option, Queue, Schedule, Schema, Scope } from "effect";
+import {
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Ref,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect";
 import {
   call,
   EvlogLogger,
@@ -212,16 +221,22 @@ export const routerLink = Layer.effectDiscard(
     );
     // A round that ends without the languages (Edge's list unread, the router gone again) asks
     // for another a while later, off the loop, so a ready event meanwhile is served at once.
+    // At most one such request waits at a time, however many rounds fail meanwhile.
     const scope = yield* Scope.Scope;
+    const waiting = yield* Ref.make(false);
     const askAgainLater = (failure: { readonly _tag: string }) =>
       sayNoLanguages(failure).pipe(
-        Effect.andThen(
-          Effect.sleep(LANGUAGES_AGAIN).pipe(
-            Effect.andThen(Queue.offer(kicks, "declare")),
-            Effect.forkIn(scope)
-          )
-        ),
-        Effect.asVoid
+        Effect.andThen(Ref.getAndSet(waiting, true)),
+        Effect.flatMap((already) =>
+          already
+            ? Effect.void
+            : Effect.sleep(LANGUAGES_AGAIN).pipe(
+                Effect.andThen(Ref.set(waiting, false)),
+                Effect.andThen(Queue.offer(kicks, "declare")),
+                Effect.forkIn(scope),
+                Effect.asVoid
+              )
+        )
       );
     const round = declareUntilAccepted.pipe(
       Effect.andThen(reconcile(false)),

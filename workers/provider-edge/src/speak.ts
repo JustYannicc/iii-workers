@@ -118,23 +118,28 @@ export const speakLive = implement(speak, (input) =>
     }
     const format = formatOf(container, current.mp3Bitrate);
     // One turn after another: each is its own connection, and their order is the audio's.
+    const counted = { connections: 0 };
     const spoken = yield* Effect.all(
       turns.map((turn) =>
         edge.turn(turn, {
           attempts: current.attempts,
+          counted,
           format,
           rate: rateOf(speed),
           silence: current.silenceSeconds,
           voice: choice.voice,
         })
       )
+    ).pipe(
+      // Said whether the turns answered or not: the count matters most when they did not.
+      Effect.ensuring(
+        Effect.sync(() => {
+          log.set({
+            speak: { connections: counted.connections, turns: turns.length },
+          });
+        })
+      )
     );
-    log.set({
-      speak: {
-        connections: spoken.reduce((sum, one) => sum + one.connections, 0),
-        turns: turns.length,
-      },
-    });
 
     const assembled = yield* Effect.try({
       catch: (failure) =>
