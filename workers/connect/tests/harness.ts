@@ -98,6 +98,11 @@ export interface World {
   readsDown: boolean;
   /** Names the token store refuses to read, as a store failing on one would. */
   readonly refuseReads: Set<string>;
+  /**
+   * Names the store keeps for other workers only: it refuses connect their value as iii's secrets
+   * worker does, SECRET_FORBIDDEN, which access tells apart from a store that could not answer.
+   */
+  readonly forbidden: Set<string>;
   /** The token store refuses to list what it holds while this is set. */
   listsDown: boolean;
   /** The token store refuses the next write only. */
@@ -155,6 +160,7 @@ type StoreWorld = Pick<
   | "storeDown"
   | "readsDown"
   | "refuseReads"
+  | "forbidden"
   | "listsDown"
   | "writes"
 >;
@@ -174,7 +180,9 @@ const makeLayer = (
     read: (name) =>
       Effect.suspend(() => {
         world.reads += 1;
-        return world.readsDown || world.refuseReads.has(name)
+        return world.readsDown ||
+          world.refuseReads.has(name) ||
+          world.forbidden.has(name)
           ? Effect.fail(
               new TokenStoreFailed({
                 operation: "read a sign-in",
@@ -184,6 +192,25 @@ const makeLayer = (
           : Effect.succeed(
               Option.map(Option.fromNullishOr(secrets.get(name)), Redacted.make)
             );
+      }),
+    access: (name) =>
+      Effect.suspend(() => {
+        if (world.readsDown || world.refuseReads.has(name)) {
+          return Effect.fail(
+            new TokenStoreFailed({
+              operation: "read a sign-in",
+              reason: "down",
+            })
+          );
+        }
+        if (!secrets.has(name)) {
+          return Effect.succeed("absent" as const);
+        }
+        return Effect.succeed(
+          world.forbidden.has(name)
+            ? ("forbidden" as const)
+            : ("readable" as const)
+        );
       }),
     // As iii's secrets worker keeps them: readers set when a secret is written, gone with it.
     readersOf: (name) =>
@@ -408,6 +435,7 @@ export const makeWorld = (
     storeDown: false,
     readsDown: false,
     refuseReads: new Set<string>(),
+    forbidden: new Set<string>(),
     listsDown: false,
     writes: 0,
   };

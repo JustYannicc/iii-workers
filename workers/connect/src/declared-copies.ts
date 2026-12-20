@@ -385,27 +385,21 @@ export const keptElsewhere = Effect.fn("connect.declared.keptElsewhere")(
 );
 
 /**
- * Whether a secret connect may not read is kept under `secret`, a copy's name that is not one
- * connect wrote: the store lists it, and a read of it is refused. Connect cannot tell what such a
- * secret holds, so it never writes or deletes it. A store that cannot say counts as not.
+ * What a copy's one name holds, as connect may see it: a secret the store keeps for other workers
+ * only (forbidden: its SECRET_FORBIDDEN, whoever wrote it, connect's own copy written over
+ * included, since connect always keeps itself a reader of what it writes); one the store could
+ * not say anything of (unknown: a timeout, a backend away); or anything else (open). Connect never
+ * writes or deletes a forbidden one.
  */
-export const keptUnreadable = Effect.fn("connect.declared.keptUnreadable")(
-  function* keptUnreadable(key: string, secret: string) {
-    const store = yield* TokenStore;
-    const copy = yield* copies.get(key);
-    if (Option.isSome(copy) && sameName(copy.value.secret, secret)) {
-      return false;
-    }
-    const readable = yield* store.read(secret).pipe(
-      Effect.as(true),
-      Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
-    );
-    if (readable) {
-      return false;
-    }
-    return yield* store.readersOf(secret).pipe(
-      Effect.map(Option.isSome),
-      Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
+export const keptAccess = Effect.fn("connect.declared.keptAccess")(
+  function* keptAccess(secret: string) {
+    return yield* (yield* TokenStore).access(secret).pipe(
+      Effect.map((access) =>
+        access === "forbidden" ? ("forbidden" as const) : ("open" as const)
+      ),
+      Effect.catchTag("TokenStoreFailed", () =>
+        Effect.succeed("unknown" as const)
+      )
     );
   }
 );

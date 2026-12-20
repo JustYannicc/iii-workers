@@ -171,6 +171,8 @@ export interface DeclaredRow {
    * until whoever runs the server removes it.
    */
   readonly keptUnreadable?: true;
+  /** The store could not say what is kept where the copy's one name goes: a paste is tried as usual. */
+  readonly keptUnknown?: true;
 }
 
 export interface SuiteRow {
@@ -457,6 +459,9 @@ const declaredRowOf = (
   }
   if (given.kept_unreadable === true) {
     row.keptUnreadable = true;
+  }
+  if (given.kept_unknown === true) {
+    row.keptUnknown = true;
   }
   return row;
 };

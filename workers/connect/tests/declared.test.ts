@@ -171,6 +171,12 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   return found.error;
 };
 
+/** The keys connect kept for the page under the DNS suite's names, connect's or not. */
+const keptKeys = (made: { readonly secrets: Map<string, string> }) =>
+  [...made.secrets.keys()].filter((name) =>
+    /^DNS_KEY_[0-9A-F]{8}$/u.test(name)
+  );
+
 /** The kind of a link's SignInFailed. */
 const signInKind = <A, E extends { readonly _tag: string }>(
   exit: Exit.Exit<A, E>
@@ -498,7 +504,7 @@ const cloudflareEntry = (refused: boolean) => ({
           ...dns.api,
           token_refused: {
             field: "errors.0.message",
-            values: ["Invalid access token", "Invalid request headers"],
+            values: ["Invalid access token"],
           },
         }
       : dns.api,
@@ -530,8 +536,9 @@ const refusalOf = async (refused: boolean, key: string) => {
   return why.message;
 };
 
-const REFUSED =
-  "Cloudflare DNS refused the key (HTTP 401). Check it was copied whole.";
+const REFUSED = "Cloudflare DNS refused the key. Check it was copied whole.";
+const UNREADABLE_400 =
+  "Cloudflare DNS answered HTTP 400 when connect asked whose the key is. This is the check, not necessarily your key.";
 const THE_CHECK =
   "Cloudflare DNS does not let this key ask whose it is (HTTP 403). This is the check, not necessarily your key.";
 
@@ -546,18 +553,19 @@ test("a token the service's refusal body calls no token is refused as one, whate
     provider.cloudflare = false;
     provider.zonesDenied.clear();
   });
-  // A made-up token of the right shape: Cloudflare's 403, 9109 "Invalid access token". Three
-  // characters: its 400, 6003 "Invalid request headers". A valid token without permission: its 403,
-  // 9109 too, "Unauthorized to access requested resource" (written by hand), which the entry does
-  // not list, so the check speaks. And without token_refused, the made-up token's 403 reads as the
-  // check, as it did before.
+  // A made-up token of the right shape: Cloudflare's 403, 9109 "Invalid access token", refused
+  // with no status said, since the body said it. Three characters: its 400, "Invalid request
+  // headers", which the entry does not list (the same 400 can come from a header sent wrong), so
+  // the check speaks. A valid token without permission: its 403, 9109 too, "Unauthorized to access
+  // requested resource" (written by hand), not listed either. And without token_refused, the
+  // made-up token's 403 reads as the check, as it did before.
   const said = await Promise.all([
     refusalOf(true, "made-up-token-of-the-right-shape-0001"),
     refusalOf(true, "abc"),
     refusalOf(true, "k-cf-no-zones"),
     refusalOf(false, "made-up-token-of-the-right-shape-0002"),
   ]);
-  assert.deepEqual(said, [REFUSED, REFUSED, THE_CHECK, THE_CHECK]);
+  assert.deepEqual(said, [REFUSED, UNREADABLE_400, THE_CHECK, THE_CHECK]);
 });
 
 /** What connect::declared::status says of a Cloudflare-like entry with this token_refused. */
@@ -592,6 +600,9 @@ test("a token_refused that could never match is refused when the description is 
       { field: "errors.0.message", values: [" Invalid access token"] },
       { field: "errors.0.message", values: ["Invalid\naccess token"] },
       { field: "errors.0.message", values: ["x".repeat(201)] },
+      { field: "errors.0.message", values: ["\u200BInvalid access token"] },
+      { field: "errors.0.message", values: ["Invalid access token\u200B"] },
+      { field: "errors.0.message", values: ["Invalid access token\u00A0"] },
       { field: "", values: ["Invalid access token"] },
     ].map(statusWith)
   );
@@ -901,6 +912,7 @@ test("Replace key keeps a new key under its account and in its copy; without the
       const anew = yield* Effect.exit(
         linkNewKeyLive.handler({ key: "k-dns-second", service: "dns" })
       );
+      const keptBefore = keptKeys(made);
       const kept = yield* linkNewKeyLive
         .handler({
           account: first.account,
@@ -908,6 +920,9 @@ test("Replace key keeps a new key under its account and in its copy; without the
           service: "dns",
         })
         .pipe(Effect.flatMap(asAccount));
+      const keptAfter = keptKeys(made);
+      // A key kept under another name of the same shape, not connect's: Replace key leaves it.
+      made.secrets.set("DNS_KEY_0A1B2C3D", "someone-elses");
       const gone = yield* Effect.exit(
         linkNewKeyLive.handler({
           account: "not-here",
@@ -915,20 +930,32 @@ test("Replace key keeps a new key under its account and in its copy; without the
           service: "dns",
         })
       );
+      const again = yield* linkNewKeyLive
+        .handler({ account: first.account, key: "k-dns-third", service: "dns" })
+        .pipe(Effect.flatMap(asAccount));
       return {
+        again,
         anew,
         first,
         gone,
         kept,
+        keptAfter,
+        keptBefore,
         listed: yield* listAccountsLive.handler({}),
       };
     }).pipe(within)
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { anew, first, gone, kept, listed } = exit.value;
+  const { again, anew, first, gone, kept, keptAfter, keptBefore, listed } =
+    exit.value;
   assert.equal(signInKind(anew), "already_connected");
+  // The replaced key goes from the store; the new one is the account's alone.
+  assert.equal(keptBefore.length, 1);
+  assert.equal(keptAfter.length, 1);
+  assert.notDeepEqual(keptAfter, keptBefore);
+  assert.equal(again.account, first.account);
+  assert.equal(made.secrets.get("DNS_KEY_0A1B2C3D"), "someone-elses");
   assert.equal(kept.account, first.account);
-  assert.equal(made.secrets.get("DNS_API_TOKEN"), "k-dns-second");
   assert.deepEqual(
     listed.accounts
       .filter(({ service }) => service === "dns")
@@ -936,6 +963,7 @@ test("Replace key keeps a new key under its account and in its copy; without the
     [first.account]
   );
   assert.equal(signInKind(gone), "busy");
+  assert.equal(made.secrets.get("DNS_API_TOKEN"), "k-dns-third");
   // Another person's key under an account is refused, as a sign-in is.
   provider.keys.set("k-notes-ann", { email: "ann@example.com", id: "u-ann" });
   provider.keys.set("k-notes-bob", { email: "bob@example.com", id: "u-bob" });
@@ -1130,7 +1158,7 @@ const ONE_NAME = [
   },
 ] as const;
 
-test("a key kept by hand at a copy's one name that connect may read is said, refused without his yes, and replaced with it, for both kinds", async () => {
+test("a key kept by hand at a copy's one name that connect may read is said, refused without the person's yes, and replaced with it, for both kinds", async () => {
   provider.keys.set("k-dns-pasted", {
     email: "unused@example.com",
     id: "u-dns",
@@ -1161,8 +1189,12 @@ test("a key kept by hand at a copy's one name that connect may read is said, ref
       const why = failure(refused);
       assert.ok(why._tag === "SignInFailed");
       assert.equal(why.said?.id, "declared.kept-elsewhere");
-      assert.equal(kept, "kept-by-hand", "nothing is written before his yes");
-      assert.equal(made.secrets.get(name), key, "his yes replaces it");
+      assert.equal(
+        kept,
+        "kept-by-hand",
+        "nothing is written before the person's yes"
+      );
+      assert.equal(made.secrets.get(name), key, "the person's yes replaces it");
       assert.deepEqual(made.readersOf.get(name), readers);
     })
   );
@@ -1178,7 +1210,7 @@ test("a key kept at a copy's one name that connect may not read is said as one n
       const { made, run, within } = world(declarationsOf(entry));
       made.secrets.set(name, "kept-by-hand");
       made.readersOf.set(name, ["someone-else"]);
-      made.refuseReads.add(name);
+      made.forbidden.add(name);
       const exit = await run(
         Effect.gen(function* unreadable() {
           yield* registerDeclared;
@@ -1212,6 +1244,99 @@ test("a key kept at a copy's one name that connect may not read is said as one n
       assert.deepEqual(made.records("connect.accounts"), []);
     })
   );
+});
+
+test("Replace key leaves a key the account held under a name connect did not make for it: a key saved on the page before", async () => {
+  provider.keys.set("k-dns-saved", {
+    email: "unused@example.com",
+    id: "u-dns",
+  });
+  provider.keys.set("k-dns-new", { email: "unused@example.com", id: "u-dns" });
+  const { made, run, within } = world(declarationsOf(DNS_ENTRY));
+  made.secrets.set("DNS_MAIN_KEY", "k-dns-saved");
+  const exit = await run(
+    Effect.gen(function* saved() {
+      yield* registerDeclared;
+      const first = yield* linkNewKeyLive
+        .handler({ service: "dns" })
+        .pipe(Effect.flatMap(asAccount));
+      return yield* linkNewKeyLive
+        .handler({ account: first.account, key: "k-dns-new", service: "dns" })
+        .pipe(Effect.flatMap(asAccount));
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(made.secrets.get("DNS_MAIN_KEY"), "k-dns-saved");
+  assert.equal(made.secrets.get("DNS_API_TOKEN"), "k-dns-new");
+});
+
+test("a store that cannot say what a copy's one name holds is said as that, and a paste is tried as usual, never told to remove it", async () => {
+  provider.keys.set("k-dns-pasted", {
+    email: "unused@example.com",
+    id: "u-dns",
+  });
+  const { made, run, within } = world(declarationsOf(DNS_ENTRY));
+  made.secrets.set("DNS_API_TOKEN", "kept-by-hand");
+  made.refuseReads.add("DNS_API_TOKEN");
+  const exit = await run(
+    Effect.gen(function* unknown() {
+      yield* registerDeclared;
+      const listed = yield* listServicesLive.handler({});
+      const pasted = yield* Effect.exit(
+        linkNewKeyLive.handler({ key: "k-dns-pasted", service: "dns" })
+      );
+      return { listed, pasted };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { listed, pasted } = exit.value;
+  const row = listed.services.find(({ id }) => id === "dns")?.declared;
+  assert.equal(row?.kept_unknown, true);
+  assert.equal(row?.kept_unreadable, undefined);
+  const why = failure(pasted);
+  assert.ok(why._tag === "SignInFailed");
+  assert.notEqual(why.said?.id, "declared.kept-unreadable");
+  assert.equal(made.secrets.get("DNS_API_TOKEN"), "kept-by-hand");
+});
+
+test("a copy connect wrote, written over since with a secret connect may not read, is said as kept and no paste replaces it", async () => {
+  provider.keys.set("k-dns-first", {
+    email: "unused@example.com",
+    id: "u-dns",
+  });
+  provider.keys.set("k-dns-second", {
+    email: "unused@example.com",
+    id: "u-dns",
+  });
+  const { made, run, within } = world(declarationsOf(DNS_ENTRY));
+  const exit = await run(
+    Effect.gen(function* overwritten() {
+      yield* registerDeclared;
+      const first = yield* linkNewKeyLive
+        .handler({ key: "k-dns-first", service: "dns" })
+        .pipe(Effect.flatMap(asAccount));
+      // Someone writes over connect's copy with a secret for another worker alone.
+      made.secrets.set("DNS_API_TOKEN", "someone-elses");
+      made.forbidden.add("DNS_API_TOKEN");
+      const listed = yield* listServicesLive.handler({});
+      const replaced = yield* Effect.exit(
+        linkNewKeyLive.handler({
+          account: first.account,
+          key: "k-dns-second",
+          service: "dns",
+        })
+      );
+      return { listed, replaced };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { listed, replaced } = exit.value;
+  const row = listed.services.find(({ id }) => id === "dns")?.declared;
+  assert.equal(row?.kept_unreadable, true);
+  const why = failure(replaced);
+  assert.ok(why._tag === "SignInFailed");
+  assert.equal(why.said?.id, "declared.kept-unreadable");
+  assert.equal(made.secrets.get("DNS_API_TOKEN"), "someone-elses");
 });
 
 test("a copy is taken back when the account goes, when the entry goes, and when its readers change", async () => {

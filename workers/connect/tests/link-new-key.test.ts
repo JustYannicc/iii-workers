@@ -11,7 +11,7 @@ import { onTestFinished, test } from "vitest";
 import { linkNewKey } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { savedKeyName } from "../src/key-bindings.ts";
-import { linkNewKeyLive } from "../src/keys.ts";
+import { link, linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -167,4 +167,30 @@ test("replacing an account's key is the page's alone: an agent's session or anot
   // The console's page passes the caller check: what refuses it then is connect's own answer.
   const page = failedWith(await replaceAs("browser:console-1"));
   assert.notEqual(page._tag, "CallFailed");
+});
+
+test("a key that replaces an account gone meanwhile is refused, and never makes the account again under its name", async () => {
+  provider.keys.set("k-ada", { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world();
+  made.secrets.set("NOTES_KEY_ABCDEF12", "k-ada");
+  const exit = await run(
+    Effect.gen(function* replacing() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      return yield* Effect.exit(
+        link(
+          {
+            account: "ada-example-com",
+            secret: "secret://NOTES_KEY_ABCDEF12",
+            service: "notes",
+          },
+          { onPage: true, replacing: true }
+        )
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const why = failedWith(exit.value);
+  assert.ok(why._tag === "SignInFailed");
+  assert.equal(why.kind, "busy");
+  assert.deepEqual(made.records("connect.accounts"), []);
 });

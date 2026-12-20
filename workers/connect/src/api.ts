@@ -348,10 +348,14 @@ export const whoIs = (
             found === undefined
               ? undefined
               : keptIdentity(service, found, token);
-          return Option.some<WhoAnswer>(
+          // A refusal the body says (token_refused): its own status is not said, only that.
+          const inBody = status === 401 && statusOf(service, body, 400) === 401;
+          const answer: WhoAnswer =
             found !== undefined && identity === undefined
               ? { identity, status, withheld: true }
-              : { identity, status }
+              : { identity, status };
+          return Option.some<WhoAnswer>(
+            inBody ? { ...answer, refusedInBody: true } : answer
           );
         })
       );
@@ -359,6 +363,8 @@ export const whoIs = (
 
 export interface WhoAnswer {
   readonly status: number;
+  /** The service said in the body that the token is refused (api.token_refused). */
+  readonly refusedInBody?: true;
   readonly identity: { readonly id: string; readonly name: string } | undefined;
   /** The service named someone, but in words connect will not keep: the key, or one like it. */
   readonly withheld?: true;

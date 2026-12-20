@@ -467,9 +467,11 @@ const whyNotErrors = ({ errors }: Service): Said | undefined => {
 
 /**
  * A value a service puts in a refusal's body: a code (invalid_auth) or a message as it writes it
- * (Invalid access token), 1 to 200 characters, no control character, nothing blank at either end.
+ * (Invalid access token), 1 to 200 characters, no control character, and nothing blank or
+ * invisible (a space, a zero-width or other format character) at either end.
  */
-const REFUSAL_VALUE = /^[^\s\p{Cc}](?:[^\p{Cc}]{0,198}[^\s\p{Cc}])?$/u;
+const REFUSAL_VALUE =
+  /^[^\s\p{Cc}\p{Cf}\p{Z}](?:[^\p{Cc}]{0,198}[^\s\p{Cc}\p{Cf}\p{Z}])?$/u;
 
 /**
  * Why `api.token_refused` cannot be taken: its field a dotted path of plain names or an array's

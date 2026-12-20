@@ -29,6 +29,10 @@ export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
 export const KEPT_UNREADABLE =
   "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.";
 
+/** What a row says when the store could not say what is kept where its copy goes. */
+export const KEPT_UNKNOWN =
+  "This page couldn't check whether a key for this is already kept on this server. A paste is tried as usual; look again in a moment.";
+
 /** What a paste over that key asks first. */
 export const REPLACE_IT = `${KEPT_ELSEWHERE} Replace it?`;
 
@@ -67,11 +71,13 @@ export const declaredLook = (
   if (declared === undefined) {
     return undefined;
   }
+  // A key kept there that no paste replaces wins over a worker stopped or unknown: it waits on
+  // someone, the other comes back by itself.
+  if (declared.held !== true && declared.keptUnreadable === true) {
+    return ALREADY_KEPT;
+  }
   if (declared.held === true || declared.owner !== "running") {
     return CANT_CHECK;
-  }
-  if (declared.keptUnreadable === true) {
-    return ALREADY_KEPT;
   }
   if (
     working.length === 0 &&
@@ -112,6 +118,7 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
   if (
     declared.held === true ||
     declared.keptUnreadable === true ||
+    suite.needsApp !== undefined ||
     suite.accounts.some((row) => row.needsPerson || waitsOnPage(row))
   ) {
     return "attention";
@@ -199,18 +206,19 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
       `${name} can't be kept current right now, and there's nothing to do for it on this page: whoever runs this server needs to look at how it is set up.`,
     ];
   }
+  // A key kept there that no paste here replaces: one line, whatever the worker's state.
+  if (declared.keptUnreadable === true) {
+    return [KEPT_UNREADABLE];
+  }
   const lines: string[] = [];
   if (declared.owner === "not_running") {
     lines.push(OWNER_STOPPED);
   } else if (declared.owner === "unknown") {
     lines.push(OWNER_UNKNOWN);
   }
-  // Nothing pasted here can replace it: no line says to paste one.
-  if (declared.keptUnreadable === true) {
-    lines.push(KEPT_UNREADABLE);
-    return lines;
-  }
-  if (declared.keptElsewhere) {
+  if (declared.keptUnknown === true) {
+    lines.push(KEPT_UNKNOWN);
+  } else if (declared.keptElsewhere) {
     lines.push(KEPT_ELSEWHERE);
   }
   if (declared.kind === "one_time") {

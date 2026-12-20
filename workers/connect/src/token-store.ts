@@ -62,6 +62,14 @@ export interface TokenStoreShape {
   readonly soleReader: (
     name: string
   ) => Effect.Effect<boolean, TokenStoreFailed>;
+  /**
+   * Whether connect may read what is stored under `name`, without handing out its value: readable,
+   * forbidden (the store keeps it for other workers only, its SECRET_FORBIDDEN), or absent. Any
+   * other failure, a timeout or a backend away, is a TokenStoreFailed: the store could not say.
+   */
+  readonly access: (
+    name: string
+  ) => Effect.Effect<"readable" | "forbidden" | "absent", TokenStoreFailed>;
   /** Who besides connect may read the secret stored under `name`, or none when nothing is. */
   readonly readersOf: (
     name: string
@@ -216,6 +224,20 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.catchIf(
               (failure) => failure.code === "SECRET_NOT_FOUND",
               () => Effect.succeed(Option.none<Redacted.Redacted>())
+            ),
+            Effect.mapError(failed("read a sign-in")),
+            provide
+          ),
+        access: (name) =>
+          resolveSecret(secretRef(name)).pipe(
+            Effect.as("readable" as const),
+            Effect.catchIf(
+              (failure) => failure.code === "SECRET_NOT_FOUND",
+              () => Effect.succeed("absent" as const)
+            ),
+            Effect.catchIf(
+              (failure) => failure.code === "SECRET_FORBIDDEN",
+              () => Effect.succeed("forbidden" as const)
             ),
             Effect.mapError(failed("read a sign-in")),
             provide
