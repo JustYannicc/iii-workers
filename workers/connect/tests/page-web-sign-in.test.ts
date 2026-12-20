@@ -386,7 +386,7 @@ test("a route that is not up names the site and its exit node, and says the exit
   );
   assert.equal(
     route("elsewhere"),
-    "ASVZ is set to sign in from another device, which iii can't do yet."
+    "ASVZ is set to sign in from another device, which iii can't do yet. Ask whoever runs this server to change where it signs in from."
   );
   // No route's name: the exit node is the person's all the same.
   assert.equal(
@@ -399,12 +399,12 @@ test("a route that is not up names the site and its exit node, and says the exit
       { route: "home", route_state: "down", why: "unknown_site" },
       "ASVZ"
     ),
-    "Signing in to this site isn't set up on this machine yet."
+    "Signing in to this site isn't set up on this server yet. Ask whoever runs this server to set it up."
   );
   // Without a state, the sentence for the code alone.
   assert.equal(
     notReadyWords({ why: "route_unavailable" }, "ASVZ"),
-    "This site goes out through an exit node, and the server's connection to it isn't up."
+    "This site goes out through an exit node, and the server's connection to it isn't up. The Tailscale setup steps say what's missing."
   );
 });
 
