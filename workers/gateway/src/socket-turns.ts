@@ -30,6 +30,12 @@ const identifier = (value: Schema.Json | undefined) =>
 const fingerprint = (id: string) =>
   createHash("sha256").update(id).digest("hex").slice(0, 32);
 
+// The duplex executor trims client event IDs before returning them in errors.
+const clientEventKey = (value: Schema.Json | undefined) => {
+  const id = identifier(value);
+  return id === undefined ? undefined : fingerprint(id.trim());
+};
+
 const MAX_CLIENT_EVENTS = 128;
 
 interface ResponseRecord {
@@ -79,10 +85,13 @@ export const socketTurns = (
   // so a repeated terminal or a late event cannot open it again.
   const open = new Map<string, ResponseRecord>();
   const finished = new Set<string>();
+  // A repeated synthetic ending must not cancel another response. Its
+  // target still has no record of its own and can later report usage.
+  const fallbackInterrupts = new Set<string>();
   // Only recent client metadata is needed for explicit references. Once a
   // response opens, its link lives until that response ends.
   const requests = new Map<string, "prepare" | "generate" | "control">();
-  const linked = new Map<string, string>();
+  const linked = new Set<string>();
 
   const finish = (
     responseKey: string,
@@ -116,9 +125,8 @@ export const socketTurns = (
       return false;
     }
     // No queue of client messages. A late interrupt may get no reply at all.
-    const id = identifier(message.event_id);
-    if (id !== undefined && message.type !== "response.interrupt") {
-      const key = fingerprint(id);
+    const key = clientEventKey(message.event_id);
+    if (key !== undefined && message.type !== "response.interrupt") {
       if (requests.size >= MAX_CLIENT_EVENTS) {
         const oldest = requests.keys().next().value;
         if (oldest !== undefined) {
@@ -143,16 +151,9 @@ export const socketTurns = (
     event: Message,
     response: Message | undefined
   ) => {
-    if (finished.has(responseKey)) {
-      return;
-    }
-    const current = open.get(responseKey);
-    if (current) {
-      return current;
-    }
-    const eventId =
-      identifier(response?.event_id) ?? identifier(event.client_event_id);
-    const key = eventId === undefined ? undefined : fingerprint(eventId);
+    const key =
+      clientEventKey(response?.event_id) ??
+      clientEventKey(event.client_event_id);
     const request = key === undefined ? undefined : requests.get(key);
     let clientKey: string | undefined;
     if (
@@ -162,7 +163,7 @@ export const socketTurns = (
     ) {
       clientKey = key;
       requests.delete(key);
-      linked.set(key, responseKey);
+      linked.add(key);
     }
     const association = clientKey === undefined ? "unknown" : "client-event";
     const opened: ResponseRecord = {
@@ -176,19 +177,13 @@ export const socketTurns = (
     return opened;
   };
 
-  const refused = (event: Message, ending: Ending) => {
+  // A refusal identifies a client event, never the end of its response.
+  const refused = (event: Message) => {
     const error = object(event.error) ?? object(object(event.response)?.error);
-    const eventId = identifier(error?.event_id) ?? identifier(event.event_id);
-    const key = eventId === undefined ? undefined : fingerprint(eventId);
-    const responseKey = key === undefined ? undefined : linked.get(key);
-    if (responseKey !== undefined) {
-      const current = open.get(responseKey);
-      if (current) {
-        finish(responseKey, current, "upstream-failed", ending);
-        return;
-      }
-    }
-    const matched = key !== undefined && requests.delete(key);
+    const key =
+      clientEventKey(error?.event_id) ?? clientEventKey(event.event_id);
+    const matched =
+      key !== undefined && (requests.delete(key) || linked.has(key));
     const status = Schema.is(Schema.Int)(event.status)
       ? event.status
       : undefined;
@@ -197,6 +192,42 @@ export const socketTurns = (
       attribution: matched ? "client-event" : "unattributed",
       ...present({ status }),
     });
+  };
+
+  const unopened = (key: string, ending: Ending) => {
+    // Usage, including an explicit zero, must survive a missing opening event.
+    if (ending.tokens !== undefined) {
+      finish(
+        key,
+        {
+          clientKey: undefined,
+          started: performance.now(),
+          preparation: false,
+          requestAttribution: "unknown",
+        },
+        outcomeOf(ending),
+        ending
+      );
+      return;
+    }
+    if (!ending.interrupted || open.size === 0 || fallbackInterrupts.has(key)) {
+      return;
+    }
+    fallbackInterrupts.add(key);
+    // HTTP fallback echoes the interrupt target. It may differ from the
+    // running response ID, so only a sole open response is unambiguous.
+    if (open.size > 1) {
+      setImmediate(socketError, {
+        instance,
+        attribution: "unattributed",
+        event: "response.incomplete",
+      });
+      return;
+    }
+    const sole = open.entries().next().value;
+    if (sole) {
+      finish(sole[0], sole[1], "client-gone", ending);
+    }
   };
 
   const received = (bytes: Buffer) => {
@@ -212,29 +243,30 @@ export const socketTurns = (
       identifier(object(event.error)?.response_id);
     if (id === undefined) {
       if (ending?.failed === true) {
-        refused(event, ending);
+        refused(event);
       }
       return;
     }
-    // CLIProxyAPI's synthetic prewarm emits created and completed with
-    // the same resp_prewarm_ ID. A zero token count alone proves nothing.
-    const responseKey = fingerprint(id);
-    const current = begin(
-      responseKey,
-      id.startsWith("resp_prewarm_"),
-      event,
-      response
-    );
-    if (!current) {
+    const key = fingerprint(id);
+    if (finished.has(key)) {
       return;
     }
+    const current = open.get(key);
     if (ending) {
-      finish(responseKey, current, outcomeOf(ending), ending);
-    } else {
-      const usage = responseUsage(event);
-      if (usage) {
-        current.tokens = { ...current.tokens, ...usage };
+      if (current) {
+        finish(key, current, outcomeOf(ending), ending);
+      } else {
+        unopened(key, ending);
       }
+      return;
+    }
+    // The proxy marks local warm-ups with resp_prewarm_. Native passthrough
+    // can leave a generate:false request unlinked. It then counts as a turn.
+    const opened =
+      current ?? begin(key, id.startsWith("resp_prewarm_"), event, response);
+    const usage = responseUsage(event);
+    if (usage) {
+      opened.tokens = { ...opened.tokens, ...usage };
     }
   };
 
@@ -244,6 +276,7 @@ export const socketTurns = (
     }
     requests.clear();
     finished.clear();
+    fallbackInterrupts.clear();
   };
   return { sent, received, close, handshake };
 };
