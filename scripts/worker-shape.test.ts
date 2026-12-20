@@ -374,6 +374,18 @@ test("a model provider behind llm-router serves provider::<id>:: under the route
       "provider-sherpa::refresh_models is not lowercase kebab-case segments joined by ::",
     ]
   );
+  // A stock worker's router id is never ours, whatever our worker is named.
+  assert.equal(routerPrefix("provider-minilm"), undefined);
+  assert.deepEqual(
+    functionProblems(
+      [fn("provider::minilm::embed")],
+      ownPrefixes("provider-minilm")
+    ),
+    [
+      "provider::minilm::embed is in provider::, which a stock iii worker owns",
+      "provider::minilm::embed does not start with provider-minilm::",
+    ]
+  );
   // A worker not named for a provider gets no router prefix.
   assert.equal(routerPrefix("notes"), undefined);
   assert.deepEqual(

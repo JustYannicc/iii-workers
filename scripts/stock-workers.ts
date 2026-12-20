@@ -1,9 +1,11 @@
 // What iii ships, as the check needs it. docs/iii-way.md has the whole map.
 /**
- * Namespaces iii's stock workers own (iii-hq/workers, December 2026; `provider-*` and `judge-*`
- * included through `provider` and `judge`). A function of ours under one of them would stand in
+ * Namespaces iii's stock workers own (iii-hq/workers, December 2026; the model and judgment
+ * providers' through `provider` and `judge`). A function of ours under one of them would stand in
  * for a stock function: other workers would have to call ours instead of iii's. docs/iii-way.md
- * says which stock worker to use or plug into instead.
+ * says which stock worker to use or plug into instead. A worker of ours named `provider-<x>` or
+ * `judge-<x>` owns its own name's namespace and a provider its `provider::<x>::` (below); the name
+ * rule (`STOCK` in templates.ts) keeps iii's own names, and `STOCK_ROUTER_IDS` their router ids.
  */
 export const STOCK_NAMESPACES: ReadonlySet<string> = new Set([
   "a2ui",
@@ -108,10 +110,18 @@ export const SLOTS = new Map<string, string>([["auth::get_token", "connect"]]);
 // beside its name, under which iii-effect adds its hooks (`provider-<id>::on-config-change`).
 const ROUTER_PROVIDER = /^provider-(?<id>[a-z0-9]+(?:-[a-z0-9]+)*)$/u;
 
+/**
+ * Router ids a stock worker serves without a `provider-<id>` worker of that name: iii-directory's
+ * `provider::minilm::embed`. A worker of ours named for one would take over iii's own functions.
+ */
+export const STOCK_ROUTER_IDS: ReadonlySet<string> = new Set(["minilm"]);
+
 /** `provider::<id>` for a worker named `provider-<id>`, the prefix llm-router calls it by. */
 export const routerPrefix = (name: string): string | undefined => {
   const id = ROUTER_PROVIDER.exec(name)?.groups?.id;
-  return id === undefined ? undefined : `provider::${id}`;
+  return id === undefined || STOCK_ROUTER_IDS.has(id)
+    ? undefined
+    : `provider::${id}`;
 };
 
 /** What a worker's own function ids start with: its name, and a router provider's prefix. */

@@ -117,6 +117,8 @@ export const STOCK: readonly string[] = [
   "provider-github-copilot",
   "provider-kimi",
   "provider-llamacpp",
+  // No stock worker has this name, but iii-directory serves provider::minilm::embed.
+  "provider-minilm",
   "provider-openai",
   "provider-openai-codex",
   "provider-opencode-go",

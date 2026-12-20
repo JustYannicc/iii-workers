@@ -2061,3 +2061,69 @@ test("a rejected input redacts the SDK error, span and wide event", async () => 
     restore();
   }
 });
+
+class SpokenWrong extends Schema.TaggedError<SpokenWrong>()("SpokenWrong", {
+  free: Schema.String,
+}) {}
+
+const providerSpeak = defineFunction({
+  description:
+    "A model provider's function, under llm-router's provider::<id>:: prefix.",
+  error: SpokenWrong,
+  id: "provider::x::speak",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+const providerCaller = defineFunction({
+  description: "Calls the provider's function and passes its failure on.",
+  error: Schema.Union([SpokenWrong, CallFailed]),
+  id: "provider-x::try",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+});
+
+test("a provider::<id>:: function's full failure is read from provider-<id>'s detail route", async () => {
+  const restore = setFailureWireModeForTests("redacted");
+  const called: string[] = [];
+  const received: unknown[] = [];
+  const worker = serve(
+    implement(providerSpeak, () =>
+      Effect.fail(new SpokenWrong({ free: SENTINEL }))
+    ),
+    implement(providerCaller, () =>
+      call(providerSpeak, {}).pipe(
+        Effect.tapError((failure) =>
+          Effect.sync(() => {
+            received.push(failure);
+          })
+        )
+      )
+    )
+  ).pipe(
+    Layer.provideMerge(
+      testLayer({
+        intercept: ({ functionId }, proceed) => {
+          called.push(functionId);
+          return proceed;
+        },
+        name: "provider-x",
+      })
+    )
+  );
+  try {
+    await Effect.runPromiseExit(
+      call(providerCaller, {}).pipe(Effect.provide(worker))
+    );
+    assert.ok(
+      called.includes(failureDetail("provider-x").id),
+      called.join(", ")
+    );
+    assert.ok(!called.includes(failureDetail("provider").id));
+    const [full] = received;
+    assert.ok(full instanceof SpokenWrong, JSON.stringify(full));
+    assert.equal(full.free, SENTINEL);
+  } finally {
+    restore();
+  }
+});
