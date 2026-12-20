@@ -111,12 +111,13 @@ export const listLibraryLive = implement(
       const size = limit ?? (yield* settings.get).pageSize;
       const wanted = page ?? 1;
       yield* note({ page: wanted, status: status ?? "all" });
-      // Without a marketplace, every one the account reaches: page and limit apply in each.
+      // Resolve the default once for discovery and every page of this listing.
+      const found = yield* service.find(account);
       const markets =
-        marketplace === undefined ? yield* reached(account) : [marketplace];
+        marketplace === undefined ? yield* reached(found) : [marketplace];
       const pages = yield* Effect.forEach(
         markets,
-        (each) => pageIn(account, each, size, wanted, status ?? "all"),
+        (each) => pageIn(found.account, each, size, wanted, status ?? "all"),
         { concurrency: MARKETPLACES_AT_ONCE }
       );
       const items =
