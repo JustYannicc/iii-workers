@@ -1,0 +1,144 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import { Schema } from "effect";
+
+import { NoticeError, current, malformed, originOf } from "./access.ts";
+import { adminPost, requireReply, unconfirmed } from "./admin-http.ts";
+import type { AdminSession } from "./admin-http.ts";
+import { loopbackCode } from "./admin-loopback.ts";
+import type { Terminal } from "./cli.ts";
+
+const token = /^[\w-]{43}$/u;
+const Start = Schema.Struct({
+  url: Schema.String,
+  expiresIn: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 })),
+});
+const Grant = Schema.Struct({
+  session: Schema.String.check(Schema.isPattern(token)),
+  expiresAt: Schema.Int,
+});
+const LoggedOut = Schema.Struct({ revoked: Schema.Literal(true) });
+
+const authorizationUrl = (url: string) => {
+  const parsed = URL.parse(url);
+  if (
+    !parsed ||
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.href !== url ||
+    url.includes("#")
+  ) {
+    throw malformed();
+  }
+  return parsed;
+};
+const authorization = (
+  data: Schema.Json,
+  redirect: string,
+  challenge: string,
+  started: number
+) => {
+  const { url, expiresIn } = requireReply(Start, data);
+  const parsed = authorizationUrl(url);
+  const params = parsed.searchParams;
+  const state = params.get("state") ?? "";
+  if (
+    params.size !== 10 ||
+    new Set(params.keys()).size !== params.size ||
+    !token.test(state) ||
+    !token.test(params.get("nonce") ?? "") ||
+    (params.get("client_id") ?? "") === "" ||
+    (params.get("acr_values") ?? "") === "" ||
+    params.get("max_age") !== "300" ||
+    params.get("scope") !== "openid" ||
+    params.get("response_type") !== "code" ||
+    params.get("redirect_uri") !== redirect ||
+    params.get("code_challenge_method") !== "S256" ||
+    params.get("code_challenge") !== challenge
+  ) {
+    throw malformed();
+  }
+  return { url, state, expiresAt: started + expiresIn * 1000 };
+};
+
+const authenticate = async (rt: Terminal, origin: string) => {
+  const codeVerifier = randomBytes(32).toString("base64url");
+  const codeChallenge = createHash("sha256")
+    .update(codeVerifier)
+    .digest("base64url");
+  const { state, code } = await loopbackCode(
+    rt.openBrowser,
+    rt.now,
+    async (redirectUri) => {
+      const started = rt.now();
+      const data = await adminPost(rt, origin, "start", {
+        redirectUri,
+        codeChallenge,
+      });
+      return authorization(data, redirectUri, codeChallenge, started);
+    }
+  );
+  const data = await adminPost(rt, origin, "complete", {
+    state,
+    code,
+    codeVerifier,
+  });
+  const grant = requireReply(Grant, data, "complete");
+  if ([state, code, codeVerifier, codeChallenge].includes(grant.session)) {
+    throw unconfirmed("complete");
+  }
+  return grant;
+};
+
+export const withAdmin = async (
+  rt: Terminal,
+  url: string | undefined,
+  action: (admin: AdminSession) => Promise<void>
+) => {
+  const member = url === undefined ? await current(rt, true) : undefined;
+  const origin = member?.origin ?? originOf(url);
+  const { session, expiresAt } = await authenticate(rt, origin);
+  if (session === member?.session) {
+    throw unconfirmed("complete");
+  }
+  const checkTime = () => {
+    if (rt.now() >= expiresAt) {
+      throw new NoticeError("Administrator session expired. Start again.");
+    }
+  };
+  let logoutFailed = false;
+  try {
+    checkTime();
+    if (expiresAt > rt.now() + 930_000) {
+      throw malformed();
+    }
+    await action({
+      expiresAt,
+      containsSecret: (text) =>
+        text.includes(session) ||
+        (member !== undefined && text.includes(member.session)),
+      post: async (route, body) => {
+        checkTime();
+        return await adminPost(rt, origin, route, body, session);
+      },
+    });
+  } finally {
+    try {
+      requireReply(
+        LoggedOut,
+        await adminPost(rt, origin, "logout", {}, session)
+      );
+    } catch {
+      logoutFailed = true;
+      rt.tell(
+        "Administrator logout unconfirmed. Check the audit log. Do not repeat the command."
+      );
+    }
+  }
+  if (logoutFailed) {
+    throw new NoticeError(
+      "The command completed but administrator logout could not be confirmed."
+    );
+  }
+};

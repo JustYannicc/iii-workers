@@ -1,0 +1,174 @@
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { IncomingMessage } from "node:http";
+
+import { Schema } from "effect";
+
+import { NoticeError } from "./access.ts";
+import type { OpenBrowser } from "./admin.ts";
+
+interface Flow {
+  readonly url: string;
+  readonly state: string;
+  readonly expiresAt: number;
+}
+
+const invalid = () =>
+  new NoticeError("Invalid administrator sign-in callback.");
+const expired = () =>
+  new NoticeError("Administrator sign-in timed out. Start again.");
+
+export const callbackCode = (
+  remote: string | undefined,
+  target: string,
+  state: string
+) => {
+  if (remote !== "127.0.0.1") {
+    throw new NoticeError(
+      "Administrator sign-in requires a loopback callback."
+    );
+  }
+  if (
+    !target.startsWith("/callback?") ||
+    target.length > 8192 ||
+    target.includes("#")
+  ) {
+    throw invalid();
+  }
+  const params = new URLSearchParams(target.slice("/callback?".length));
+  if (params.getAll("state").length !== 1 || params.get("state") !== state) {
+    return;
+  }
+  if (params.has("error") || (params.get("code") ?? "") === "") {
+    throw new NoticeError("Administrator sign-in was not completed.");
+  }
+  const code = params.get("code") ?? "";
+  if (
+    new Set(params.keys()).size !== params.size ||
+    !/^[\u0021-\u007E]{1,2048}$/u.test(code)
+  ) {
+    throw invalid();
+  }
+  return code;
+};
+
+const validRequest = (req: IncomingMessage, host: string) =>
+  req.method === "GET" &&
+  req.headersDistinct.host?.length === 1 &&
+  req.headers.host === host &&
+  req.headers["transfer-encoding"] === undefined &&
+  (req.headers["content-length"] ?? "0") === "0";
+
+export const loopbackCode = async (
+  open: OpenBrowser,
+  now: () => number,
+  start: (redirectUri: string) => Promise<Flow>
+) => {
+  const server = createServer();
+  server.maxRequestsPerSocket = 1;
+  try {
+    server.listen({ host: "127.0.0.1", port: 0, exclusive: true });
+    await once(server, "listening");
+    const address = server.address();
+    if (
+      address === null ||
+      Schema.is(Schema.String)(address) ||
+      address.address !== "127.0.0.1" ||
+      address.port < 1024
+    ) {
+      throw new NoticeError(
+        "Cannot reserve a loopback port for administrator sign-in."
+      );
+    }
+    const host = `127.0.0.1:${address.port}`;
+    const origin = `http://${host}`;
+    const flow = await start(`${origin}/callback`);
+    const time = flow.expiresAt - now();
+    if (time <= 0) {
+      throw expired();
+    }
+    // The OS may pass a browser launch target via argv. Keep OAuth fields out of it.
+    const launch = `/open/${randomBytes(24).toString("base64url")}`;
+    let opened = false;
+    let consumed = false;
+    const result = Promise.withResolvers<string>();
+    server.on("request", (req, res) => {
+      const headers = {
+        "cache-control": "no-store",
+        "referrer-policy": "no-referrer",
+        "content-security-policy": "default-src 'none'",
+        connection: "close",
+        "content-type": "text/plain",
+      };
+      if (consumed || !validRequest(req, host)) {
+        res.writeHead(400, headers).end("Invalid request.");
+        return;
+      }
+      if (
+        !opened &&
+        req.url === launch &&
+        req.socket.remoteAddress === "127.0.0.1"
+      ) {
+        opened = true;
+        res.writeHead(302, { ...headers, location: flow.url }).end();
+        return;
+      }
+      if (
+        !opened ||
+        req.url === undefined ||
+        !req.url.startsWith("/callback?")
+      ) {
+        res.writeHead(404, headers).end("Not found.");
+        return;
+      }
+      try {
+        const code = callbackCode(
+          req.socket.remoteAddress,
+          req.url,
+          flow.state
+        );
+        if (code === undefined) {
+          res
+            .writeHead(400, headers)
+            .end("Administrator sign-in state mismatch.");
+          return;
+        }
+        consumed = true;
+        res
+          .writeHead(200, headers)
+          .end("Response received. Return to the terminal.", () => {
+            result.resolve(code);
+          });
+      } catch (error) {
+        consumed = true;
+        res.writeHead(400, headers).end("Invalid sign-in response.", () => {
+          result.reject(error);
+        });
+      }
+    });
+    const timeout = AbortSignal.timeout(time);
+    const launchBrowser = async () => {
+      try {
+        await open(origin + launch);
+      } catch {
+        throw new NoticeError(
+          "Cannot launch the browser for administrator sign-in."
+        );
+      }
+    };
+    const [, code] = await Promise.race([
+      Promise.all([launchBrowser(), result.promise]),
+      once(timeout, "abort").then((): never => {
+        throw expired();
+      }),
+    ]);
+    if (now() >= flow.expiresAt) {
+      throw expired();
+    }
+    return { code, state: flow.state };
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+};

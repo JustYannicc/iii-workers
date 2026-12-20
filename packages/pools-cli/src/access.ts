@@ -22,6 +22,30 @@ export const originOf = (input: string | undefined) => {
   );
 };
 
+export const bounded = async (
+  response: Response,
+  limit: number
+): Promise<Schema.Json> => {
+  if (!response.body) {
+    throw malformed();
+  }
+  const bytes: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    if (!(chunk instanceof Uint8Array)) {
+      throw malformed();
+    }
+    length += chunk.length;
+    if (length > limit) {
+      throw malformed();
+    }
+    bytes.push(chunk);
+  }
+  return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+    Buffer.concat(bytes).toString("utf-8")
+  );
+};
+
 const secret = Schema.String.check(Schema.isPattern(/^[\w.~+/=-]{16,2048}$/u));
 const Grant = Schema.Struct({ session: secret, expiresAt: Schema.Int });
 const Issued = Schema.Struct({ key: secret, expiresAt: Schema.Int });
@@ -57,51 +81,47 @@ export const clock = {
   },
 };
 
-const bounded = async (
-  response: Response,
-  limit: number
-): Promise<Schema.Json> => {
-  if (!response.body) {
-    throw malformed();
-  }
-  const bytes: Uint8Array[] = [];
-  let length = 0;
-  for await (const chunk of response.body) {
-    if (!(chunk instanceof Uint8Array)) {
-      throw malformed();
-    }
-    length += chunk.length;
-    if (length > limit) {
-      throw malformed();
-    }
-    bytes.push(chunk);
-  }
-  return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
-    Buffer.concat(bytes).toString("utf-8")
-  );
-};
-
 const credentialWrites = new Set([
   "/access/v1/device/poll",
   "/access/v1/keys/issue",
   "/access/v1/keys/rotate",
   "/access/v1/logout",
-  "/pool/v1/sign-in/complete",
 ]);
 
-export const accountUnconfirmed = (
-  reason = "Account connection unconfirmed."
-) =>
+const uncertain = (reason: string) =>
   new NoticeError(
-    `${reason} Compare the account slot with the private audit log before retrying. Never resubmit the callback.`
+    `${reason} The credential change may have succeeded. Ask an administrator to check credential metadata and the audit log before retrying.`
   );
 
-const uncertain = (reason: string, path?: string) =>
-  path === "/pool/v1/sign-in/complete"
-    ? accountUnconfirmed(`${reason} Account connection unconfirmed.`)
-    : new NoticeError(
-        `${reason} The credential change may have succeeded. Ask an administrator to check credential metadata and the audit log before retrying.`
-      );
+export const request = async (
+  rt: Runtime,
+  origin: string,
+  path: string,
+  body: Schema.Json | undefined,
+  bearer: string | undefined,
+  timeout: number
+) => {
+  if (
+    originOf(origin) !== origin ||
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0"
+  ) {
+    throw new NoticeError("A trusted HTTPS connection is required.");
+  }
+  return await rt.request(origin + path, {
+    ...(body === undefined
+      ? { method: "GET" }
+      : { method: "POST", body: JSON.stringify(body) }),
+    headers: {
+      "cache-control": "no-store",
+      ...(body !== undefined && { "content-type": "application/json" }),
+      ...(bearer !== undefined && { authorization: `Bearer ${bearer}` }),
+    },
+    credentials: "omit",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(timeout),
+  });
+};
 
 export const exchange = async (
   rt: Runtime,
@@ -111,28 +131,9 @@ export const exchange = async (
   bearer?: string,
   timeout = 10_000
 ) => {
-  if (
-    originOf(origin) !== origin ||
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0"
-  ) {
-    throw new NoticeError("A trusted HTTPS connection is required.");
-  }
   let response: Response;
   try {
-    response = await rt.request(origin + path, {
-      ...(body === undefined
-        ? { method: "GET" }
-        : { method: "POST", body: JSON.stringify(body) }),
-      headers: {
-        "cache-control": "no-store",
-        ...(body !== undefined && { "content-type": "application/json" }),
-        ...(bearer !== undefined && { authorization: `Bearer ${bearer}` }),
-      },
-      credentials: "omit",
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(timeout),
-    });
+    response = await request(rt, origin, path, body, bearer, timeout);
     if (response.ok || response.status === 400) {
       return {
         status: response.status,
@@ -145,7 +146,7 @@ export const exchange = async (
     await response.body?.cancel();
   } catch {
     if (credentialWrites.has(path)) {
-      throw uncertain("Gateway unreachable or invalid reply.", path);
+      throw uncertain("Gateway unreachable or invalid reply.");
     }
     throw new NoticeError(
       "Gateway unreachable or invalid reply. Check private DNS, VPN, TLS and gateway availability."
@@ -153,7 +154,7 @@ export const exchange = async (
   }
   const { status } = response;
   if (status >= 500 && credentialWrites.has(path)) {
-    throw uncertain(`Gateway error (HTTP ${status}).`, path);
+    throw uncertain(`Gateway error (HTTP ${status}).`);
   }
   return { status, data: undefined };
 };

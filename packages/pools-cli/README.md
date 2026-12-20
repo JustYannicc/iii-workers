@@ -55,17 +55,39 @@ A server error or a lost response can leave a credential change unconfirmed. Sto
 
 ### Match a key for revocation
 
-When issuing a key, add `--show-reference` to `pools key --url <origin>` (with or without `--static`) or to `pools rotate --static`. Keep stdout piped directly to the trusted importer. The CLI prints the new key's full UUID on interactive stderr only. Keep that reference if you may need an administrator to revoke this key in Models. Match the entire UUID and key kind. Never share the key or the session.
+When issuing a key, add `--show-reference` to `pools key --url <origin>` (with or without `--static`) or to `pools rotate --static`. Keep stdout piped directly to the trusted importer. The CLI prints the new key's full UUID on interactive stderr only. Keep the full reference and key kind so an administrator can identify this key for revocation. Never share the key or the session.
 
 The CLI requests no reference when stderr is redirected or combined with stdout. It stores no reference and cannot look up a previous key. If an older gateway omits the reference or returns an invalid one, the valid key still goes to the importer and the terminal reports that the reference is unavailable. Do not guess from a partial match or repeat issuance or rotation to recover an ID.
 
-## Connect an account as an administrator
+## Administrator commands
 
-Use `pools sign-in <account>` to connect an existing account slot or to sign in again when the provider requires it. The operator configures the slot before sign-in. Use a fresh device session with administrative access. The gateway checks the session at both ends of the flow. PKCE and the provider credential exchange stay on the server.
+Each command opens a separate browser sign-in. A device login never grants administrator access. The CLI uses the gateway origin from your saved login or an explicit `--url <https-origin>`. Check the origin before approving anything. Use a gateway that supports administrator sign-in and the operation you need. HTTP 404 on sign-in means the route is missing or disabled.
 
-The command opens the system browser on macOS or Linux with Python 3 and PyGObject. It reserves both loopback addresses for the provider's registered localhost port before opening the browser. Codex uses 1455 and Claude uses 54545. Close competing sign-ins first. Complete the login within five minutes and check the terminal for confirmation. If the callback expires before submission, start again. Never copy the redirect address into a command or a support request.
+Access needs an authorization endpoint and a public client that accepts `http://127.0.0.1/callback` on a dynamically assigned port with PKCE S256. Use the browser on the machine running the CLI. The CLI listens on IPv4 loopback, validates the returned state and sends the code and verifier to Access once. It holds the administrator session in memory for one command and requests logout even on failure. Your saved member session and its keys stay in place. If logout is unconfirmed, check the audit log. The administrator session expires after 15 minutes.
 
-If sign-in is blocked (HTTP 409), check the account slot and the private audit log before starting a new sign-in. If the connection is unconfirmed after submission, the provider may already be connected. Compare the slot with the private audit log and resolve any discrepancy before retrying. Never resubmit a callback.
+### Connect or check one account
+
+Run `pools sign-in <account>` for a configured slot, including when a provider requires a new sign-in. The operator adds or removes slots in the deployment's accounts file and restarts the service. The CLI opens the provider sign-in after administrator approval. Access checks the administrator session at both ends of that flow. Provider PKCE and credential exchange stay on the server.
+
+Browser launch supports macOS or Linux with Python 3 and PyGObject. The CLI reserves both loopback addresses for the provider callback. Codex uses port 1455 and Claude uses 54545. Close competing sign-ins first. Complete the provider login within five minutes. Never copy a redirect address into a command or a support request.
+
+If sign-in is blocked or the result is unconfirmed, run `pools admin status <account>` before doing anything else. This reads the current slot state. It cannot confirm which attempt succeeded. For a pending sign-in, check again later. For an uncertain one, reconcile the journal with the private audit log before trying again. Never resubmit a callback.
+
+### Revoke one key
+
+Administrators can revoke a member's key across teams in the directory. Run `pools admin keys` in a private terminal. It lists active key references, their kinds and expiry times in UTC. It cannot identify an owner. Obtain the entire UUID and key kind from a trusted source. Pages can shift, so list again before deciding.
+
+Run `pools admin revoke <uuid>` only after an exact match. Supply the reference alone. Other keys and the member's session remain active. If the outcome is unknown, check the list and the private audit log before any further action. A missing key may have expired or already been revoked.
+
+### Change model policy
+
+Run `pools admin models` to read the policy revision and the enabled state of each provider and model visible to you. Use those exact names and the revision you reviewed.
+
+```sh
+pools admin models set <provider> <model> <enable|disable> --revision <n>
+```
+
+A change advances the revision by one. An unchanged setting keeps the revision. After a conflict, read the policy again and decide whether the change still applies. Check the private audit log too if the result was unconfirmed. The CLI never retries the write automatically.
 
 ## Optional MCP counters
 
