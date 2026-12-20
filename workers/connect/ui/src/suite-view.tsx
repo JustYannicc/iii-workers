@@ -18,6 +18,7 @@ import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
+import { nextStep, rowOffers } from "./next-step.ts";
 import { useOneSend } from "./one-send.ts";
 import { AppSheet } from "./sheets.tsx";
 import { HereProblem, NewTab, PrivateTab } from "./sign-in-buttons.tsx";
@@ -29,40 +30,6 @@ const Logo = ({ suite }: { suite: SuiteRow }) => (
     <ServiceLogo decorative service={suite.id} size={24} />
   </span>
 );
-
-/** What a suite says it needs next, in one sentence, or nothing while it works as it is. */
-const nextStep = (suite: SuiteRow): string | null => {
-  if (suite.notYet !== undefined) {
-    return suite.notYet;
-  }
-  if (suite.needsApp !== undefined) {
-    return suite.accounts.length === 0
-      ? `Nobody can connect ${suite.name} until this instance has its OAuth app.`
-      : "New sign-ins need the OAuth app.";
-  }
-  // A key given once has no account to link: its declared lines say where it stands.
-  if (suite.accounts.length > 0 || suite.declared?.kind === "one_time") {
-    return null;
-  }
-  // A web account's sign-in that cannot start now: why, and no button that cannot work.
-  if (suite.cannotStart !== undefined) {
-    return `Cannot connect right now. ${suite.cannotStart}`;
-  }
-  if (suite.keyHere?.saved === true) {
-    return `You saved your ${suite.name} key here before. Connect it, or paste a new one.`;
-  }
-  if (suite.keyHere?.savedUnusable === true) {
-    return `The ${suite.name} key you saved before can't be used here: connect sends a key only where it was given. Paste it again.`;
-  }
-  if (suite.keyHere !== undefined) {
-    return suite.keyHere.site === undefined
-      ? `No key linked yet. Give the ${suite.name} API key.`
-      : `No key linked yet. Give the ${suite.keyHere.site} and the ${suite.name} key.`;
-  }
-  return suite.takes === "key"
-    ? "No key linked yet. Connect opens the form that takes it."
-    : "No account connected yet. Connect one so your workers can act as it.";
-};
 
 /** Connects the key saved before, once: inert until connect has answered. */
 const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
@@ -200,6 +167,53 @@ const Waiting = ({
   </div>
 );
 
+/** The row's buttons, or none: a held declared row offers no key to paste and nothing to connect. */
+const rowActions = ({
+  suite,
+  give,
+  manage,
+  start,
+  problem,
+  setUp,
+}: {
+  suite: SuiteRow;
+  give: Give;
+  manage: Manage;
+  start: Start;
+  problem: string | null;
+  setUp: () => void;
+}): ReactNode => {
+  const offers = rowOffers(suite);
+  if (offers === "none") {
+    return null;
+  }
+  if (offers === "first") {
+    return (
+      <FirstActions
+        give={give}
+        manage={manage}
+        onSetUp={setUp}
+        onStart={start}
+        problem={problem}
+        suite={suite}
+      />
+    );
+  }
+  return offers === "another" ? (
+    <AddAccount
+      give={give}
+      manage={manage}
+      onStart={start}
+      problem={problem}
+      suite={suite}
+    />
+  ) : (
+    <Button onClick={setUp} size="sm">
+      Set up the app
+    </Button>
+  );
+};
+
 export const SuiteView = ({
   suite,
   waiting,
@@ -265,42 +279,16 @@ export const SuiteView = ({
   const servicesText = suite.services.map((service) => service.name).join(", ");
   // A suite with accounts still says when its app is missing.
   const step = nextStep(suite);
-  let actions: ReactNode = null;
-  if (suite.accounts.length === 0) {
-    actions = (
-      <FirstActions
-        give={give}
-        manage={manage}
-        onSetUp={() => {
-          setSettingUp(true);
-        }}
-        onStart={start}
-        problem={problem}
-        suite={suite}
-      />
-    );
-  } else if (suite.notYet === undefined && suite.cannotStart === undefined) {
-    actions =
-      // Another account can sign in only once the app is set.
-      suite.needsApp === undefined ? (
-        <AddAccount
-          give={give}
-          manage={manage}
-          onStart={start}
-          problem={problem}
-          suite={suite}
-        />
-      ) : (
-        <Button
-          onClick={() => {
-            setSettingUp(true);
-          }}
-          size="sm"
-        >
-          Set up the app
-        </Button>
-      );
-  }
+  const actions = rowActions({
+    give,
+    manage,
+    problem,
+    setUp: () => {
+      setSettingUp(true);
+    },
+    start,
+    suite,
+  });
   return (
     <li>
       {dialog}

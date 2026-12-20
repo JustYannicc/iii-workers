@@ -17,7 +17,7 @@ import type { ReactNode } from "react";
 
 import { AppNeeded } from "./app-needed.tsx";
 import type { AppControls, AppInput } from "./app-needed.tsx";
-import { pasteWords } from "./declared.ts";
+import { pasteWords, withPasteAgain } from "./declared.ts";
 import { KeyForm } from "./key-form.tsx";
 import type { KeyInput } from "./key-form.tsx";
 import {
@@ -167,7 +167,7 @@ export const KeySheet = ({
         idleMs={idleFor(pane)}
         footer={
           problem === null ? null : (
-            <FieldError>{problem} Paste the key again.</FieldError>
+            <FieldError>{withPasteAgain(problem)}</FieldError>
           )
         }
         onLink={onLink}

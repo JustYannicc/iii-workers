@@ -157,3 +157,29 @@ test("a key sheet closes, and its key is blanked, when the page's pane is hidden
   assert.equal(pasted.value, "", "the key that was pasted is blank");
   assert.deepEqual(changes, [false], "the sheet asked to be closed");
 });
+
+const REFUSALS = [
+  "That doesn't look like a key for Notes. To try again, paste the key again.",
+  "Notes refused the key (HTTP 401).",
+];
+
+for (const problem of REFUSALS) {
+  test(`a key's refusal says to paste the key again once: ${problem}`, () => {
+    mount(() =>
+      createElement(KeySheet, {
+        onLink: () => {
+          assert.fail("nothing is sent");
+        },
+        onOpenChange: () => {
+          // Stays open.
+        },
+        open: true,
+        pending: false,
+        problem,
+        suite: suite("notes"),
+      })
+    );
+    const text = document.body.textContent ?? "";
+    assert.equal(text.match(/paste the key again/giu)?.length ?? 0, 1, text);
+  });
+}

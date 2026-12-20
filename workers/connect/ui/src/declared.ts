@@ -116,6 +116,30 @@ export const declaredAccountLine = (
     : undefined;
 };
 
+const PASTE_AGAIN = "Paste the key again.";
+
+/** What stops a declared row being checked, said of what is stopped and never of the row. */
+const OWNER_STOPPED =
+  "Can't check: the part of the server that uses this isn't running right now. This comes back by itself once it runs.";
+const OWNER_UNKNOWN =
+  "Can't check: the server didn't say whether the part that uses this is running. Look again in a moment.";
+
+/**
+ * A key's refusal with what to do next, said once: a refusal that already says to paste the key
+ * again is left as it is.
+ */
+export const withPasteAgain = (problem: string): string =>
+  /paste the key again\.?\s*$/iu.test(problem)
+    ? problem
+    : `${problem} ${PASTE_AGAIN}`;
+
+/**
+ * Whether a declared row is held: its entry refused, or the file unread. Then nothing on the row
+ * can be done by the person: no key to paste, no account to connect.
+ */
+export const heldDeclared = (suite: SuiteRow): boolean =>
+  suite.declared?.held === true;
+
 /** What a declared row says under its name, one sentence each. */
 export const declaredLines = (suite: SuiteRow): readonly string[] => {
   const { declared, name } = suite;
@@ -125,14 +149,14 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
   // Its entry refused, or the file unread: nothing else of it can be vouched for.
   if (declared.held === true) {
     return [
-      `${name} can't be kept current right now: whoever runs this server needs to look at how it is set up.`,
+      `${name} can't be kept current right now, and there's nothing to do for it on this page: whoever runs this server needs to look at how it is set up.`,
     ];
   }
   const lines: string[] = [];
   if (declared.owner === "not_running") {
-    lines.push(`${name} isn't running on the server right now.`);
+    lines.push(OWNER_STOPPED);
   } else if (declared.owner === "unknown") {
-    lines.push(`Couldn't check whether ${name} is running on the server.`);
+    lines.push(OWNER_UNKNOWN);
   }
   if (declared.keptElsewhere) {
     lines.push(KEPT_ELSEWHERE);
