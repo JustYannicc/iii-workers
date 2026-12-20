@@ -32,8 +32,8 @@ const answer = (...sources: Schema.Json[]) => {
   return found;
 };
 
-test("presence events carry only a revision, even if a snapshot is supplied", () => {
-  const revision = { event_id: "12" };
+test("presence events carry only a namespaced revision, even if a snapshot is supplied", () => {
+  const revision = { event_id: "desk/12" };
   for (const notice of [onChanged.input, onChanged.output]) {
     assert.deepEqual(
       Schema.decodeUnknownSync(notice)({ ...revision, ...desk.snapshot }),
@@ -47,6 +47,23 @@ test("presence events carry only a revision, even if a snapshot is supplied", ()
       Schema.decodeUnknownOption(notice)({ event_id: "at-home" })._tag,
       "None"
     );
+  }
+});
+
+test("deduplication keeps the same revision on two devices and drops a retry", () => {
+  const decode = Schema.decodeUnknownSync(onChanged.output);
+  const revisions = ["desk/12", "tablet/12", "desk/12", "desk/13"];
+  const ids = revisions.map((event_id) => decode({ event_id }).event_id);
+  assert.deepEqual([...new Set(ids)], ["desk/12", "tablet/12", "desk/13"]);
+  for (const event_id of [
+    "12",
+    "/12",
+    "desk/0",
+    "desk/012",
+    "desk/12/1",
+    "desk/",
+  ]) {
+    assert.equal(Schema.is(onChanged.input)({ event_id }), false);
   }
 });
 

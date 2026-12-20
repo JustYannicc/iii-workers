@@ -27,9 +27,11 @@ export const status = defineFunction({
 });
 
 const change = Schema.Struct({
-  event_id: Schema.String.check(Schema.isPattern(/^[1-9][0-9]*$/u)).annotate({
+  event_id: Schema.String.check(
+    Schema.isPattern(/^[a-z][a-z0-9_-]*\/[1-9][0-9]*$/u)
+  ).annotate({
     description:
-      "A stable, increasing revision within this device namespace. Repeated notifications use the same revision.",
+      "The device namespace followed by / and its increasing revision. Every copy of a change has the same id.",
   }),
 });
 
