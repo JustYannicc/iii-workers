@@ -1,79 +1,69 @@
 # dropout
 
-Dropout behind the [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching) layer, where every function that reads or changes something in Dropout refuses; the layer's version, the membership change's describe line and the settings' reload answer. Dropout is a Vimeo OTT storefront, and the Vimeo OTT API serves the store's owner, not its viewers: there is no API for a viewer's account. So those functions refuse with `NotOffered`, naming the signed-in web sessions route; its public series, seasons and search name the same route, as a signed-out visitor. [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) runs such routes; this worker does not call it. Marking a video watched is the one that refuses otherwise, with `NotPossible`, because Dropout's own app has no control for it. The contracts are the ones these functions keep: My List, Continue Watching, the membership, what is new, progress and history behind the layer, and Dropout's series, seasons, search, viewer profiles and membership changes beside it.
+Read My List and Continue Watching through [watching](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching). Connect holds each account separately. [web-sessions](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) opens the viewer's own Dropout pages in a private tab and returns the collection cards. The worker needs no Vimeo OTT owner access.
 
 ## Install
 
+Dropout is unpublished. Run `pnpm install` at the repository root, then pack the four local workers. The scratch engine supplies state, secrets, HTTP and configuration.
+
 ```sh
-iii call compose::add worker=watching
-iii call compose::add worker=dropout
+dir="$(mktemp -d)"
+for worker in connect web-sessions watching; do
+  bundle="$(pnpm pack-worker "$worker")"
+  mkdir "$dir/$worker"
+  tar -xzf "$bundle" -C "$dir/$worker"
+done
+bundle="$(pnpm pack-worker dropout)"
+mkdir "$dir/dropout"
+tar -xzf "$bundle" -C "$dir/dropout"
+pnpm engine --with cron --with database --with '{"worker":"package://browser","environment":{"III_DISABLE_TRACE_PAYLOADS":"1"}}'
+```
+
+Give the database worker one SQLite connection for watching's history. Browser needs Chromium. Keep trace payloads disabled for sign-in. Start the local bundles on the same engine.
+
+```sh
+pnpm engine --with "$dir/connect" --with "$dir/web-sessions" --with "$dir/watching" --with "$dir/dropout"
+pnpm call dropout::connections
 ```
 
 ## Quickstart
 
-Through the layer, as any caller does:
+In the console, open **Connections → Dropout → Connect**. Finish signing in on Dropout in iii's Browser. Choose a viewer profile if asked and press **Continue**. Connect keeps the saved session for that account. Repeat with another account name for a separate sign-in.
 
 ```sh
+iii call watching::lists::list services='["dropout"]'
 iii call watching::list-items::list service=dropout list=my-list
-# refuses with NotOffered: "The dropout backend does not offer reading My List or Continue Watching: Dropout has no API for a viewer's account: the Vimeo OTT API it runs on serves the store's owner, not its viewers. It needs the signed-in web sessions route."
+iii call watching::list-items::list service=dropout list=continue-watching account=home
 ```
 
-Or Dropout's own functions directly:
-
-```sh
-iii call dropout::videos::search query="dimension 20"
-# refuses with NotOffered: searching Dropout, and why
-```
+Omit `account` to read Connect's default. To list several accounts' collections together, pass `accounts='{"dropout":["home","second"]}'` to `watching::lists::list`. The layer reports a failed service under `problems` on that call. A single list read fails with `ServiceFailed` and `sign_in_required` when the session expires. Open the returned `sign_in_url` to sign in again.
 
 ## Configuration
 
-Entry `default-dropout` in the default Compose namespace (`dropout` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
+In `default-dropout` (`dropout` when started directly), `profiles` maps account names to the viewer name chosen in Browser. The default `{}` uses each session's current viewer. With `{"home":"Kids"}`, each page must identify Kids as the current viewer exactly once. The browser must find the current name visible. A missing, hidden, different or duplicate current name stops the read, even if one menu matches. Names offered in the profile picker do not count. Select that profile during sign-in. The worker never switches profiles or enters a PIN.
 
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `profiles` | `{}`: every account's main profile | Which viewer profile is the person's, per connected account name, by the name Dropout shows, such as `{"home": "Kids"}` |
+## What it reads
 
-Each profile keeps its own My List, Continue Watching and history. Each call that names an account records that account's profile on its wide event.
+Both lists are read-only. Entries follow the page order and carry the account, an opaque item id, a title, the kind when known and a link to Dropout. Use `limit` to cap a response and pass `next_cursor` as `cursor` on the same list and account until it is null. Cards whose links or titles web-sessions withholds are omitted, even when a numeric id is visible. The remaining items keep their order and their own links. The cursor follows source positions, so omitted cards do not count towards `limit`. Changes to the list between calls can shift items.
 
-## Functions
+A read advances past fully withheld pages, up to three pages per call. If every remaining card on those pages was withheld, the read returns `unavailable`. List discovery still names the collections. No item gets a substitute id or a link to its collection.
 
-Dropout's own:
+List discovery can identify a collection without counting its items. A bare grid could be empty, loading or broken. No public example confirms how Dropout identifies a genuinely empty list for a signed-in viewer, so a read with zero cards returns `unexpected`. Each page must have a single collection heading and grid, even when another heading uses a different level. Multiple grids, a broken card, duplicate load-more links or a load-more link without the expected next page fail with `unexpected`. A sign-in form or link beside stale results requires sign-in again.
 
-| Function | Does |
-| --- | --- |
-| `dropout::series::list` | Refuses with `NotOffered`: Dropout's series |
-| `dropout::series::get` | Refuses with `NotOffered`: a series and its seasons |
-| `dropout::episodes::list` | Refuses with `NotOffered`: a season's episodes, in order |
-| `dropout::videos::search` | Refuses with `NotOffered`: series and videos matching a query |
-| `dropout::profiles::list` | Refuses with `NotOffered`: the account's viewer profiles |
-| `dropout::membership::change` | Refuses with `NotOffered`: another plan, cancel or resume, with what it charges among its arguments. It spends money: a call the rules hold never runs, and every other call refuses before anything is asked of the person, spending no approval |
+## Known gaps
 
-Behind `watching` (internal, called through the layer as `dropout::watching::…`): `version` answers the contract's version; `lists::list`, `list-items::list`, `list-items::add`, `list-items::remove`, `subscriptions::list` (the membership), `releases::list`, `progress::get`, `progress::set` and `history::list` refuse with `NotOffered`; `watched::set` refuses with `NotPossible`.
+The public login form, Browse scripts, Continue Watching page and the Series and New Releases grids informed the selectors. Tests use synthetic accounts. The signed-in My List page, a populated Continue Watching page, the account menu and the current profile label have not been verified with a real viewer. Different headings, including translated ones, can prevent a read.
 
-An item's id is an opaque string: pass back what a function gave.
+List edits, playback changes, membership changes, membership reads, releases, progress, history, series, episodes, search and profile enumeration return `NotOffered`. For example, adding an item returns the following message.
 
-## What a person can do in Dropout, and how it is reached here
+> The dropout backend does not offer adding a series or video to My List: This operation is not implemented in the Dropout worker. It needs an implementation for the signed-in site.
 
-| In Dropout's own app | Through an API | Needs another route | Not possible |
-| --- | --- | --- | --- |
-| See My List and Continue Watching |  | `watching::lists::list`, `watching::list-items::list` |  |
-| Add to My List, take off it |  | `watching::list-items::add`, `watching::list-items::remove` |  |
-| See the membership and its plan |  | `watching::subscriptions::list` |  |
-| Change the plan, cancel or resume (moves money) |  | `dropout::membership::change` |  |
-| See what is new |  | `watching::releases::list` |  |
-| See or set where one stands |  | `watching::progress::get`, `watching::progress::set` |  |
-| See what was watched, per profile |  | `watching::history::list` |  |
-| Browse the series, a series' seasons, a season's episodes |  | `dropout::series::list`, `dropout::series::get`, `dropout::episodes::list` |  |
-| Search |  | `dropout::videos::search` |  |
-| See the account's viewer profiles |  | `dropout::profiles::list` |  |
-| Mark a video watched or not |  |  | `watching::watched::set`: Dropout's app has no control for it (`NotPossible`); set progress to the end, or to 0 |
-
-Through an API: 0. Needs another route: 10 rows, 15 functions, every one refusing with `NotOffered` and naming the signed-in web sessions route. Not possible: 1 row, 1 function.
+Marking watched returns `NotPossible`.
 
 ## Permissions
 
-Reading changes nothing, so an agent may call the read functions without approval. `dropout::membership::change` spends money (`onBehalf: "spends"`): it is left out, so an agent's call needs approval, and the deployment's approval-gate `always_ask` names it, so no mode or grant lifts that; `dropout::membership::change::describe` says in one line what, from which account and for how much. It is served behind the rules' guard, so a held call never runs, and every call that runs refuses with `NotOffered` before it would ask for the person's approval. The `dropout::watching::…` functions are internal: callers reach them through `watching`, whose own permissions hold. `dropout::on-config-change` re-reads the settings; agents may not call it.
+Agents read lists through watching. The backend functions are internal. Keep `dropout::membership::change` in the approval gate's `always_ask` rules because it would spend money. It refuses before asking for approval. The description function only describes the proposed charge.
 
 ## Observability
 
-Each invocation is one wide event (`engine::logs::list` with the call's trace id) with a `dropout` field holding `refused` (the capability refused), and `account` and `profile` when the call names an account. Inputs and outputs stay out of traces (`III_DISABLE_TRACE_PAYLOADS`).
+Read events record the account label, collection and counts. Titles, viewer names and page contents stay out of wide events. The worker disables trace payloads.

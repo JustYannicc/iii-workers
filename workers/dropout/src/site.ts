@@ -1,0 +1,114 @@
+import { defineSite } from "web-sessions/site";
+
+import manifest from "../package.json" with { type: "json" };
+
+export const storefront = "https://watch.dropout.tv";
+export const login = "/login";
+export const myList = "/my_list";
+export const watching = "/continue-watching";
+export const listSlug = "/my-list";
+
+// My List redirects visitors to Browse. Require a visible collection heading
+// on a page without a signed-out marker, even if a hidden account menu remains.
+const loginTargets = [
+  login,
+  "login",
+  "./login",
+  storefront + login,
+  `//${new URL(storefront).host}${login}`,
+];
+const loginSelector = (attribute: string) =>
+  loginTargets
+    .flatMap((target) => [
+      `[${attribute}="${target}"]`,
+      `[${attribute}^="${target}?"]`,
+      `[${attribute}^="${target}#"]`,
+      `[${attribute}^="${target}/"]`,
+    ])
+    .join(", ");
+const guest = [
+  ".signin-link, #login-form-email, #login-form-password, #signin-email-input, #signin-password-input",
+  `a:is(${loginSelector("href")})`,
+  `form:is(${loginSelector("action")})`,
+].join(", ");
+const member = `body:not(.logged-out):not(:has(${guest})) .collection-title`;
+// A local storefront for integration tests. The override can never name another public host.
+const local = URL.parse(process.env.DROPOUT_SITE_ORIGIN ?? "");
+const origin =
+  local?.protocol === "http:" &&
+  local.hostname === "127.0.0.1" &&
+  local.port !== "" &&
+  local.origin === process.env.DROPOUT_SITE_ORIGIN
+    ? local.origin
+    : storefront;
+
+export const dropout = defineSite({
+  endpoints: [],
+  id: manifest.name,
+  name: "Dropout",
+  origins: [origin],
+  pages: [login, "/browse", myList, watching],
+  sign_in: {
+    next: "#signin-email-submit",
+    password: "#signin-password-input",
+    path: login,
+    submit: "#signin-password-submit",
+    username: "#signin-email-input",
+  },
+  signed_in: { css: member, path: myList },
+});
+
+const viewer = ".user-dropdown .user-profile-name:not(.user-profiles-list *)";
+// A read includes non-rendered text. A wait uses the browser's visibility check.
+export const visibleViewer = {
+  do: "wait",
+  target: {
+    css: `${viewer}:not([hidden], [hidden] *, [aria-hidden=true], [aria-hidden=true] *)`,
+  },
+  timeout_ms: 500,
+} as const;
+const title = ".collection-title";
+const grid = ".collection-container ul.js-load-more-items-container";
+const more = ".js-load-more-link";
+
+// A field reads only its first match. Count all matches, including hidden ones,
+// without collecting the text of unrelated cards or menus.
+const matches = (as: string, each: string) =>
+  ({ as, do: "read", each, fields: {} }) as const;
+
+export const collectionSteps = (path: string) =>
+  [
+    { do: "go", path },
+    {
+      as: "page",
+      do: "read",
+      fields: {
+        member: {
+          attr: "class",
+          css: ".btn-logout-form, .user-dropdown, .child-profile-nav",
+        },
+        next: { attr: "href", css: `a${more}` },
+        profile: { css: viewer },
+        visitor: { attr: "class", css: "body.logged-out" },
+        signedOut: {
+          css: guest,
+        },
+        title: { css: `h1${title}` },
+      },
+    },
+    {
+      as: "items",
+      do: "read",
+      each: `${grid} > *`,
+      fields: {
+        href: { attr: "href", css: "a.browse-item-link" },
+        series: { attr: "href", css: ".item-type-series a.browse-item-link" },
+        title: { css: ".browse-item-title strong" },
+        tooltip: { attr: "id", css: '[id^="collection-tooltip-"]' },
+      },
+    },
+    matches("viewers", viewer),
+    matches("headings", title),
+    matches("grids", grid),
+    matches("links", more),
+  ] as const;

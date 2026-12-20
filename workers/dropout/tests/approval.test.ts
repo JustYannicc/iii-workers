@@ -179,7 +179,7 @@ test("the refused change says on its wide event what it refused, for which accou
   );
   assert.deepEqual(event?.dropout, {
     account: "home",
-    profile: "main",
+    profileConfigured: false,
     refused: refusals.membershipChange.capability,
   });
   assert.equal(event?.refused, changeMembership.refuses);

@@ -1,12 +1,4 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// What dropout offers. Two halves:
-//  - the watching layer's operations for Dropout (`dropout::watching::…`, internal, found by id):
-//    My List, Continue Watching, the membership, what is new, progress and history;
-//  - what only Dropout has: its series and their seasons, search, the viewer profiles of an
-//    account, and changing the membership.
-// Every function has its full contract. Each that reads or changes something in Dropout refuses
-// with NotOffered, naming the web sessions route (src/refusals.ts); marking watched refuses with
-// NotPossible, as Dropout itself has no control for it.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -45,15 +37,39 @@ const NextCursor = Schema.NullOr(Schema.String).annotate({
 // exported by name so the registry and check:worker see them as dropout's own.
 const watching = backendContracts("dropout");
 export const watchingVersion = watching.version;
-export const watchingLists = watching.lists;
-export const watchingListItems = watching.listItems;
-export const watchingAddToList = watching.addToList;
-export const watchingRemoveFromList = watching.removeFromList;
+export const watchingLists = defineFunction({
+  ...watching.lists,
+  description:
+    "My List and Continue Watching for the selected Dropout account. Both are read-only.",
+});
+export const watchingListItems = defineFunction({
+  ...watching.listItems,
+  description:
+    "Read my-list or continue-watching in Dropout order. Pass next_cursor for more.",
+});
+export const watchingAddToList = defineFunction({
+  ...watching.addToList,
+  description: "Adding items to My List is not implemented.",
+  refuses: "Adding items to My List is not implemented.",
+});
+export const watchingRemoveFromList = defineFunction({
+  ...watching.removeFromList,
+  description: "Removing items from My List is not implemented.",
+  refuses: "Removing items from My List is not implemented.",
+});
 export const watchingSubscriptions = watching.subscriptions;
 export const watchingReleases = watching.releases;
 export const watchingProgress = watching.progress;
-export const watchingSetProgress = watching.setProgress;
-export const watchingSetWatched = watching.setWatched;
+export const watchingSetProgress = defineFunction({
+  ...watching.setProgress,
+  description: "Changing playback progress is not implemented.",
+  refuses: "Changing playback progress is not implemented.",
+});
+export const watchingSetWatched = defineFunction({
+  ...watching.setWatched,
+  description: "Dropout has no control for marking a video watched.",
+  refuses: "Dropout has no control for marking a video watched.",
+});
 export const watchingHistory = watching.history;
 
 const account = optional(
@@ -63,7 +79,7 @@ const account = optional(
 const cursor = optional(Schema.String, "next_cursor from the previous page.");
 
 /** Said in every description below, so a caller reading only the function list knows. */
-const WAITS = " It refuses with NotOffered, naming the web sessions route.";
+const WAITS = " This read is not implemented and returns NotOffered.";
 
 const SeriesRef = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u)
@@ -76,7 +92,7 @@ export const listSeries = defineFunction({
   description: `Dropout's series, each as a show with a link to it. Dropout makes series of seasons; there are few films.${WAITS}`,
   error: ProviderFailure,
   id: "dropout::series::list",
-  input: Schema.Struct({ cursor }),
+  input: Schema.Struct({ account, cursor }),
   output: Schema.Struct({
     next_cursor: NextCursor,
     items: Schema.Array(Item),
@@ -88,7 +104,7 @@ export const getSeries = defineFunction({
   description: `One Dropout series with its seasons, newest season last.${WAITS}`,
   error: ProviderFailure,
   id: "dropout::series::get",
-  input: Schema.Struct({ series: SeriesRef }),
+  input: Schema.Struct({ account, series: SeriesRef }),
   output: Schema.Struct({
     description: optional(Schema.String, "What the series says about itself."),
     seasons: Schema.Array(Item).annotate({
@@ -105,6 +121,7 @@ export const listEpisodes = defineFunction({
   error: ProviderFailure,
   id: "dropout::episodes::list",
   input: Schema.Struct({
+    account,
     cursor,
     season: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
       description: "The season's number, from 1.",
@@ -140,6 +157,7 @@ export const searchVideos = defineFunction({
   error: ProviderFailure,
   id: "dropout::videos::search",
   input: Schema.Struct({
+    account,
     cursor,
     query: Schema.NonEmptyString.annotate({
       description:
@@ -177,7 +195,7 @@ const CHANGE_MEMBERSHIP = "dropout::membership::change";
  */
 export const changeMembership = defineFunction({
   approvalDescribe: describeId({ id: CHANGE_MEMBERSHIP }),
-  description: `Changes the person's Dropout membership: another plan, cancel at the end of the period, or resume a cancelled one. It spends the person's money, and nothing serves its route: it refuses with NotOffered, naming the route it needs, before anything is asked of the person. watching::subscriptions::list reads the membership.`,
+  description: `Changes the person's Dropout membership: another plan, cancel at the end of the period, or resume a cancelled one. Membership changes are not implemented and return NotOffered before asking for approval.`,
   error: Schema.Union([
     NotOffered,
     NotPossible,
@@ -217,8 +235,7 @@ export const changeMembership = defineFunction({
     )
   ),
   onBehalf: "spends",
-  refuses:
-    "Nothing serves the membership route yet: it needs the person's signed-in Dropout web session",
+  refuses: "Membership changes are not implemented.",
   output: Membership,
 });
 

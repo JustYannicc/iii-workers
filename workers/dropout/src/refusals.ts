@@ -1,9 +1,3 @@
-// Why each function that reads or changes something in Dropout refuses, and the route it names.
-// Dropout is a Vimeo OTT storefront, and the Vimeo OTT API serves the store's owner, not its
-// viewers: there is no API for a viewer's account. The route a refusal names is the signed-in web
-// sessions route, which web-sessions runs and this worker does not call; its public catalogue names
-// the same route as a signed-out visitor. The profile each account reads is the `profiles` setting.
-
 /** Something a person does in Dropout, and whether it needs their account. */
 export interface Refusal {
   readonly capability: string;
@@ -11,22 +5,14 @@ export interface Refusal {
   readonly catalogue?: true;
 }
 
-/** What the engine shows for the worker, beside its functions. */
-export const WORKER_DESCRIPTION =
-  "Dropout behind the watching layer: every function that reads or changes something in Dropout refuses with NotOffered, naming the web sessions route it needs, or with NotPossible where Dropout has no control for it.";
-
 export const REASON =
-  "Dropout has no API for a viewer's account: the Vimeo OTT API it runs on serves the store's owner, not its viewers.";
-
-export const CATALOGUE_REASON =
-  "Dropout's series, seasons and search are public, but it has no API for them, so they take the same route as the rest, as a signed-out visitor.";
-
-export const ROUTE = "the signed-in web sessions route";
-export const CATALOGUE_ROUTE =
-  "the web sessions route, as a signed-out visitor";
-
+  "This operation is not implemented in the Dropout worker.";
+export const ROUTE = "an implementation for the signed-in site";
+export const CATALOGUE_ROUTE = "an implementation for the public catalogue";
 export const reasonFor = (refusal: Refusal) =>
-  refusal.catalogue === true ? CATALOGUE_REASON : REASON;
+  refusal.catalogue === true
+    ? "The worker does not read the public catalogue."
+    : REASON;
 
 export const routeFor = (refusal: Refusal) =>
   refusal.catalogue === true ? CATALOGUE_ROUTE : ROUTE;
@@ -35,9 +21,7 @@ export const refusals = {
   episodes: { capability: "listing a season's episodes", catalogue: true },
   history: { capability: "reading what the person has watched on Dropout" },
   listAdd: { capability: "adding a series or video to My List" },
-  listItems: { capability: "reading My List or Continue Watching" },
   listRemove: { capability: "taking a series or video off My List" },
-  lists: { capability: "listing the person's Dropout lists" },
   membershipChange: {
     capability: "changing or cancelling the person's Dropout membership",
   },

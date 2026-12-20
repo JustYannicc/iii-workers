@@ -1,10 +1,8 @@
-// Nothing a person or an agent reads names how Dropout is reached: not the contracts' schemas as
-// the registry shows them, the settings, any file under src/ and tests/ (its strings, comments and
-// keys, the refusals among them), the manifest, the permissions, the README nor the skill. The scan
-// is proven in the watching layer's tests (workers/watching/tests/leaks.test.ts); here every file
-// and every contract is shown to be read, and the names the worker publishes are pinned.
+// The registry, docs and refusal messages describe the service to a reader. Browser
+// selectors, paths and the matching synthetic HTML belong only to the site adapter and tests.
 import assert from "node:assert/strict";
 
+import { AccountStatus } from "connect/contracts";
 import { Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
 import { test } from "vitest";
@@ -14,9 +12,14 @@ import {
   schemaTexts,
   serviceTexts,
 } from "watching/testing";
+import { check } from "web-sessions/contracts";
+import { Failure, UnexpectedPage } from "web-sessions/site";
 
+import manifest from "../package.json" with { type: "json" };
 import * as contracts from "../src/contracts.ts";
+import { web } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
+import { collectionSteps, dropout, storefront, listSlug } from "../src/site.ts";
 
 /** Dropout's own public website: the one host a reader may see named. */
 const SITE = "dropout.tv";
@@ -37,6 +40,7 @@ const APPROVAL = new Set([
 
 const service = serviceTexts({
   contracts: Object.values(contracts).filter(isContract),
+  products: ["SQLite"],
   root: new URL("../", import.meta.url),
   settings,
   shared: APPROVAL,
@@ -104,6 +108,60 @@ test("the names the worker publishes beyond the layer's are the ones written her
   assert.deepEqual(service.published, PUBLISHED);
 });
 
-test("nothing the worker writes for a reader names how the site is reached", () => {
-  assert.deepEqual(scanForLeaks(service.texts, SITE, service.known), []);
+test("the public contracts, settings, docs and refusals keep site details private", () => {
+  // A selector and a path used to make the request are implementation data.
+  // Match only the actual site description and read steps, never docs or errors.
+  const [, page, cards, ...counts] = collectionSteps("");
+  const siteData = new Set([
+    storefront,
+    ...dropout.site.pages,
+    listSlug,
+    cards.each,
+    ...counts.map(({ each }) => each),
+    ...Object.values(page.fields).map(({ css }) => css),
+    ...Object.values(cards.fields).map(({ css }) => css),
+  ]);
+  const internal = new Set([
+    ...AccountStatus.literals,
+    ...schemaTexts(check.output).names,
+    ...schemaTexts(Failure).names,
+    ...schemaTexts(UnexpectedPage).names,
+    ...manifest.connections.needs,
+    web.service.auth.type,
+    contracts.watchingAddToList.onBehalf,
+  ]);
+  const published = service.texts.filter(({ where, text, key, comment }) => {
+    if (key === true || comment === true) {
+      return true;
+    }
+    if (
+      (where === "src/service.ts" || where === "tests/registration.test.ts") &&
+      text === web.service.vendor_site
+    ) {
+      return false;
+    }
+    if (where === "src/site.ts") {
+      return !siteData.has(text);
+    }
+    if (
+      (where === "tests/lists.test.ts" ||
+        where === "tests/collection.test.ts" ||
+        where === "tests/storefront.ts" ||
+        where === "tests/paging.test.ts") &&
+      (text.trimStart().startsWith("/") || text.includes("<"))
+    ) {
+      return false;
+    }
+    return (
+      ![
+        "src/service.ts",
+        "src/lists.ts",
+        "tests/lists.test.ts",
+        "tests/collection.test.ts",
+        "tests/registration.test.ts",
+        "tests/storefront.ts",
+      ].includes(where) || !internal.has(text)
+    );
+  });
+  assert.deepEqual(scanForLeaks(published, SITE, service.known), []);
 });
