@@ -155,6 +155,34 @@ def interrupt_startup(project, dc):
         teardown(project, dc)
 
 
+def check_layout(spec):
+    validator = [sys.executable, "-IBS", HERE.parent / "check_layout.py"]
+    subprocess.run(validator, input=json.dumps(spec), text=True, check=True)
+    gateway = spec["services"]["gateway"]
+    mounts = spec["services"]["pools"]["volumes"]
+    writer = next(m for m in mounts if m["target"] == "/private/pools.dsn")
+    rest = [m for m in mounts if m != writer]
+    shared = next(m for m in gateway["volumes"] if m["target"] == "/proof")
+    for role, key, value in (
+        ("other", "group_add", ["10004"]),
+        ("gateway", "cap_drop", []),
+        ("gateway", "security_opt", []),
+        ("gateway", "environment", {**gateway["environment"], "POOL_DATABASE_URL_FILE": writer["target"]}),
+        ("other", "environment", {"POOL_DATABASE_URL_FILE": writer["target"]}),
+        ("pools", "volumes", rest),
+        ("pools", "volumes", [*rest, {**writer, "read_only": False}]),
+        ("pools", "volumes", [*rest, {**writer, "bind": {"create_host_path": True}}]),
+        ("pools", "volumes", [*rest, {**writer, "source": shared["source"] + "/writer.dsn"}]),
+        ("other", "volumes", [{**writer, "target": "/another-name"}]),
+    ):
+        invalid = json.loads(json.dumps(spec))
+        invalid["services"][role][key] = value
+        denied = subprocess.run(validator, input=json.dumps(invalid), capture_output=True, text=True)
+        assert denied.returncode == 1 and denied.stderr.strip() == "Invalid managed socket layout"
+        assert not denied.stdout
+        print("rejected invalid", role, key)
+
+
 def exercise(managed, digest):
     project = "peer-" + uuid.uuid4().hex
     args = ["docker", "compose", "--env-file", os.devnull, "-p", project, "-f", HERE / "base.yaml"]
@@ -168,15 +196,7 @@ def exercise(managed, digest):
     spec = json.loads(dc("config", "--format", "json"))
     assert set(spec["services"]) == {"engine", "gateway", "other", "proxy"} | ({"pools"} if managed else set())
     if managed:
-        validator = [sys.executable, "-IBS", HERE.parent / "check_layout.py"]
-        subprocess.run(validator, input=json.dumps(spec), text=True, check=True)
-        for role, key, value in (("other", "group_add", ["10004"]),
-                                 ("gateway", "cap_drop", []), ("gateway", "security_opt", [])):
-            invalid = json.loads(json.dumps(spec))
-            invalid["services"][role][key] = value
-            denied = subprocess.run(validator, input=json.dumps(invalid), capture_output=True, text=True)
-            assert denied.returncode == 1 and denied.stderr.strip() == "Invalid managed socket layout"
-            print("rejected invalid", role, key)
+        check_layout(spec)
     for role, service in spec["services"].items():
         assert not service.get("ports") and service["image"] == IMAGE
         assert service["network_mode"] == ("none" if role in ("engine", "proxy") else "service:engine")
@@ -201,6 +221,7 @@ def exercise(managed, digest):
         if not managed:
             print(dc("exec", "-T", "gateway", *PROBE, "personal"))
             return
+        print(dc("exec", "-T", "pools", *PROBE, "writer"))
         print(dc("exec", "-T", "gateway", *PROBE, "client"))
         print(dc("exec", "-T", "--user", "10001:10001", "gateway", *PROBE, "unrelated"))
         print(dc("exec", "-T", "--user", "10005:10004", "gateway", *PROBE, "wrong-client"))
@@ -228,7 +249,14 @@ if __name__ == "__main__":
         run("docker", "pull", IMAGE, timeout=180)
     os.environ.update(POOLS_IMAGE=IMAGE, TEST_IMAGE=IMAGE, STARTUP_CASE="normal")
     with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp).resolve()
+        # Keep the synthetic marker outside the shared fixture bundle.
+        root = Path(tmp).resolve()
+        marker = root / "writer.dsn"
+        marker.write_bytes(b"synthetic marker")
+        marker.chmod(0o444)
+        os.environ["POOLS_DSN_FILE"] = str(marker)
+        folder = root / "bundle"
+        folder.mkdir()
         os.environ["TEST_BIN"] = str(folder)
         digest = bundle(folder)
         helper_faults(folder)

@@ -31,7 +31,13 @@ services:
       POOLS_PEER_UID: "10003"
       POOLS_PEER_GID: "10004"
       POOLS_SOCKET: /run/managed/worker.sock
+      POOL_DATABASE_URL_FILE: /private/pools.dsn
     volumes:
+      - type: bind
+        source: ${POOLS_DSN_FILE:?Supply the absolute path of the managed writer DSN file}
+        target: /private/pools.dsn
+        read_only: true
+        bind: { create_host_path: false }
       - type: volume
         source: managed-socket
         target: /run/managed

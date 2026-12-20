@@ -29,7 +29,17 @@ def metadata():
     assert os.statvfs(directory).f_flag & os.ST_RDONLY
 
 
+def no_writer_file():
+    for path in ("/private/pools.dsn", "/private/gateway.dsn", "/proof/writer.dsn"):
+        try:
+            with open(path, "rb"):
+                raise AssertionError("unexpected writer file")
+        except FileNotFoundError:
+            pass
+
+
 def no_owner():
+    no_writer_file()
     assert not any(k.startswith(("PG", "POOL_", "POOLS_", "ACCESS_")) or k == "DATABASE_URL" for k in os.environ)
     for name in ("/run/pool/state/owner", "/private", "/run/pool/in", "/run/pool/out"):
         try:
@@ -98,9 +108,16 @@ if __name__ == "__main__":
     elif action == "personal":
         assert not os.path.lexists(directory)
         assert request(200) == b"personal"
+    elif action == "writer":
+        assert os.getuid() == 10002
+        name = os.environ["POOL_DATABASE_URL_FILE"]
+        assert name == "/private/pools.dsn" and os.statvfs(name).f_flag & os.ST_RDONLY
+        with open(name, "rb") as source:
+            assert source.read() == b"synthetic marker"
     elif action == "client":
         client()
     elif action == "unmounted":
+        no_writer_file()
         assert os.getuid() == 10001 and 10004 not in [os.getgid(), *os.getgroups()]
         assert not os.path.lexists(directory)
         refused(errno.ENOENT)

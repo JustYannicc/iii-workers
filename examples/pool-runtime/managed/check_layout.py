@@ -1,5 +1,6 @@
 """Check the rendered Docker Compose profile before creating resources. Never echo its values."""
 import json
+from pathlib import PurePosixPath
 import re
 import sys
 
@@ -12,9 +13,30 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def writer_file(services):
+    worker = services["pools"]
+    target = "/private/pools.dsn"
+    require(worker["environment"]["POOL_DATABASE_URL_FILE"] == target, "unexpected writer path")
+    files = [m for m in worker["volumes"] if m["target"] == target]
+    require(len(files) == 1 and files[0]["type"] == "bind" and files[0]["read_only"] is True
+            and files[0]["bind"]["create_host_path"] is False, "unexpected writer mount")
+    source = PurePosixPath(files[0]["source"])
+    require(source.is_absolute() and source.name and ".." not in source.parts, "unexpected writer source")
+    for name, service in services.items():
+        if name == "pools":
+            continue
+        require(service.get("environment", {}).get("POOL_DATABASE_URL_FILE") != target,
+                "shared writer path")
+        for mount in service.get("volumes", []):
+            if mount.get("type") == "bind":
+                root = PurePosixPath(mount["source"])
+                require(root != source and root not in source.parents, "shared writer file")
+
+
 def validate(plan):
     services = plan["services"]
     require({"engine", *PEERS} <= services.keys(), "missing service")
+    writer_file(services)
     volume = plan["volumes"][SOCKET]
     require(volume["name"] == plan["name"] + "_" + SOCKET and not volume.get("external")
             and volume["driver"] == "local" and volume["driver_opts"] == {
