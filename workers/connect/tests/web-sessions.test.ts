@@ -4,8 +4,7 @@
 // account, and never sends a request for it.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
-import type { Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
@@ -1325,7 +1324,7 @@ for (const readFirst of [true, false]) {
           state("work", "needs_person", { why: "sign_in_failed" })
         );
         yield* expectEnded(attempt, network.id, { key: "sign-in.expired" });
-      }).pipe(Effect.provide(keeper), Effect.provide(TestClock.layer()))
+      }).pipe(Effect.provide(Layer.merge(keeper, TestClock.layer())))
     );
     await close();
     assert.ok(Exit.isSuccess(result), String(result));
@@ -1358,7 +1357,7 @@ test("an older keeper's account state cannot decide between overlapping tabs", a
       yield* applyWebState(refusal);
       yield* expectWaiting(second.attempt, network.id);
       yield* expectEnded(first.attempt, network.id, { key: "sign-in.expired" });
-    }).pipe(Effect.provide(keeper), Effect.provide(TestClock.layer()))
+    }).pipe(Effect.provide(Layer.merge(keeper, TestClock.layer())))
   );
   await close();
   assert.ok(Exit.isSuccess(result), String(result));
