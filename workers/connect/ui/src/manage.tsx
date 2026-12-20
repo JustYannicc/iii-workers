@@ -3,7 +3,7 @@
 // was asked to the page, which keeps a refusal for the suite. Bringing in an account signed in
 // elsewhere is import-account.tsx, through the same Manage. The account is named by who it is at
 // the service; connect's name for it is what Rename changes.
-import { ConfirmDialog } from "@iii-dev/console-ui";
+
 import { Button } from "console-blocks/ui/button";
 import {
   DropdownMenu,
@@ -20,6 +20,7 @@ import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
 import { accountAt, removalWords, renameStart } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
+import { useRowDialogs } from "./row-dialogs.ts";
 import type { ImportGiven } from "./state.ts";
 import { labelsOf, tidyName } from "./suites.ts";
 import type { Action, AccountRow, SuiteRow } from "./suites.ts";
@@ -116,6 +117,7 @@ export const AccountMenu = ({
   /** Signs a working account in again; left out while the row has the button itself. */
   reconnect?: { readonly action: Action; readonly onStart: Start } | undefined;
 }) => {
+  const { ConfirmDialog } = useRowDialogs();
   const readiness = useContext(ReadinessContext);
   const [asking, setAsking] = useState<Asking>(null);
   const closeOr = (which: Exclude<Asking, null>) => (open: boolean) => {

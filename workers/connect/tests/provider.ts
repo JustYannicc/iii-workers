@@ -667,6 +667,10 @@ export const startProvider = async (): Promise<Provider> => {
       json(response, 401, { error: "unauthorized" });
       return;
     }
+    if (url.pathname === "/user") {
+      json(response, 200, { id: Number(person.id), login: person.email });
+      return;
+    }
     if (url.pathname === "/api/me") {
       json(response, 200, person);
       return;
@@ -713,7 +717,7 @@ export const startProvider = async (): Promise<Provider> => {
         // Anyone may call it. What it was sent is kept for the test to read.
         state.away.push({ ...request.headers });
         json(response, 200, {});
-      } else if (url.pathname.startsWith("/api/")) {
+      } else if (url.pathname === "/user" || url.pathname.startsWith("/api/")) {
         await api(request, response, url);
       } else {
         response.writeHead(404).end();

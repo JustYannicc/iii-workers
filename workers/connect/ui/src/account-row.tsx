@@ -1,7 +1,7 @@
 // One account of a suite: who it is at the service (its identity, never connect's name for it),
 // its state, the services it has on with their logos, what its services still ask of the person,
 // and what can be done with it. connect's name for it is a tag the person may rename.
-import { useConfirm } from "@iii-dev/console-ui";
+
 import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { statusToneClasses } from "console-blocks/blocks/status-label";
 import { Tag } from "console-blocks/blocks/tag";
@@ -23,6 +23,7 @@ import {
 } from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
+import { useRowDialogs } from "./row-dialogs.ts";
 import { AccountSignIn, NewTab } from "./sign-in-buttons.tsx";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
 
@@ -36,7 +37,7 @@ const Inputs = ({
   suite: SuiteRow;
   give: Give;
 }) => {
-  const { confirm, dialog } = useConfirm();
+  const { confirm } = useRowDialogs();
   const { title } = accountTitle(row);
   const forget = async (input: InputRow) => {
     const sure = await confirm({
@@ -50,52 +51,49 @@ const Inputs = ({
     }
   };
   return (
-    <>
-      {dialog}
-      <ul className="flex flex-col gap-3">
-        {row.inputs.map((input) => (
-          <li
-            className="flex flex-col gap-2 rounded-lg border p-3"
-            key={`${input.service}:${input.name}`}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <InputLabel input={input} suite={suite} />
-              <Tag tone={input.given ? "good" : "warning"}>
-                {input.given ? "Given" : "Not given"}
-              </Tag>
-              {input.given && (
-                <Button
-                  aria-label={`Forget ${input.label} for ${title}`}
-                  className="ml-auto"
-                  onClick={() => {
-                    void forget(input);
-                  }}
-                  size="sm"
-                  variant="ghost"
-                >
-                  Forget
-                </Button>
-              )}
-            </div>
-            {input.once && (
-              <p className={QUIET}>
-                Used once: it&rsquo;s forgotten after the first request that
-                carries it goes through.
-              </p>
+    <ul className="flex flex-col gap-3">
+      {row.inputs.map((input) => (
+        <li
+          className="flex flex-col gap-2 rounded-lg border p-3"
+          key={`${input.service}:${input.name}`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <InputLabel input={input} suite={suite} />
+            <Tag tone={input.given ? "good" : "warning"}>
+              {input.given ? "Given" : "Not given"}
+            </Tag>
+            {input.given && (
+              <Button
+                aria-label={`Forget ${input.label} for ${title}`}
+                className="ml-auto"
+                onClick={() => {
+                  void forget(input);
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                Forget
+              </Button>
             )}
-            <InputForm
-              account={row.account}
-              field={give.field}
-              input={input}
-              onGive={async (value) => {
-                await give.giveInput(suite, row, input, value);
-              }}
-              pending={give.pending(inputSend(row.account, input))}
-            />
-          </li>
-        ))}
-      </ul>
-    </>
+          </div>
+          {input.once && (
+            <p className={QUIET}>
+              Used once: it&rsquo;s forgotten after the first request that
+              carries it goes through.
+            </p>
+          )}
+          <InputForm
+            account={row.account}
+            field={give.field}
+            input={input}
+            onGive={async (value) => {
+              await give.giveInput(suite, row, input, value);
+            }}
+            pending={give.pending(inputSend(row.account, input))}
+          />
+        </li>
+      ))}
+    </ul>
   );
 };
 

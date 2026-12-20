@@ -1,7 +1,7 @@
 // Another account of a suite that has one: named here and signed in (a sign-in the console starts
 // by itself), its key given in a sheet (a key service), or the sign-in page opened (one that asks
 // for more than the console can); and one signed in elsewhere, brought in.
-import { useConfirm } from "@iii-dev/console-ui";
+
 import { FormSheet } from "console-blocks/blocks/forms";
 import { Button } from "console-blocks/ui/button";
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
@@ -14,6 +14,7 @@ import { ImportAccount } from "./import-account.tsx";
 import { AddButton, KeyAdderView } from "./key-sheet.tsx";
 import type { KeyAdderProps } from "./key-sheet.tsx";
 import type { Manage } from "./manage.tsx";
+import { useRowDialogs } from "./row-dialogs.ts";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
 import { whyNotSite } from "./site.ts";
 import { tidyName } from "./suites.ts";
@@ -228,22 +229,19 @@ export const NameAnother = ({
  * kept elsewhere asks is iii's console's own; everything else is KeyAdderView's.
  */
 export const KeyAdder = (props: KeyAdderProps) => {
-  const { confirm, dialog } = useConfirm();
+  const { confirm } = useRowDialogs();
   return (
-    <>
-      {dialog}
-      <KeyAdderView
-        {...props}
-        ask={async (title) =>
-          await confirm({
-            confirmLabel: "Replace",
-            description: "This key takes its place.",
-            title,
-            tone: "danger",
-          })
-        }
-      />
-    </>
+    <KeyAdderView
+      {...props}
+      ask={async (title) =>
+        await confirm({
+          confirmLabel: "Replace",
+          description: "This key takes its place.",
+          title,
+          tone: "danger",
+        })
+      }
+    />
   );
 };
 

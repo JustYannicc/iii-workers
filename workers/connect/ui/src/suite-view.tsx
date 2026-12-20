@@ -2,7 +2,7 @@
 // one thing to do next, and under it each account. Every click hands an Action to the page, which
 // opens the sign-in in iii's browser where it can and in a tab of its own where not; a key or an
 // OAuth app is given in a sheet. A stored description without a sign-in has only a confirmed removal.
-import { useConfirm } from "@iii-dev/console-ui";
+
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
 import { useContext, useState } from "react";
@@ -21,6 +21,7 @@ import { nextStep, rowOffers } from "./next-step.ts";
 import { useOneSend } from "./one-send.ts";
 import { OtherWays } from "./other-ways.tsx";
 import { RedirectRow } from "./redirect-uris.tsx";
+import { useRowDialogs } from "./row-dialogs.ts";
 import { AppSheet, KIT_CONTROLS } from "./sheets.tsx";
 import {
   HereProblem,
@@ -29,8 +30,7 @@ import {
   SignInProgress,
 } from "./sign-in-buttons.tsx";
 import { SuiteLogo } from "./suite-logo.tsx";
-import type { Action, SuiteRow, Unserved } from "./suites.ts";
-import { UnservedList } from "./unserved.tsx";
+import type { Action, SuiteRow } from "./suites.ts";
 
 /** Connects the key saved before, once: inert until connect has answered. */
 const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
@@ -205,6 +205,11 @@ const reopenFor = (suite: SuiteRow, undo: Action | undefined) =>
     ? undefined
     : undo;
 
+const connectionStatus = (suite: SuiteRow) => {
+  const { status, label } = suiteLook(suite);
+  return label === undefined ? { status } : { status, statusLabel: label };
+};
+
 export const SuiteView = ({
   routeAction,
   secondary,
@@ -243,7 +248,7 @@ export const SuiteView = ({
 }) => {
   const [settingUp, setSettingUp] = useState(false);
   // A sign-in over a key connect did not write asks the person first (startReplacing).
-  const { confirm, dialog } = useConfirm();
+  const { confirm } = useRowDialogs();
   const readiness = useContext(ReadinessContext);
   const start: Start = (row, action, way = "here") => {
     void startReplacing(
@@ -267,7 +272,6 @@ export const SuiteView = ({
   if (settingUp && suite.needsApp === undefined) {
     setSettingUp(false);
   }
-  const look = suiteLook(suite);
   // Why its sign-in opens in a new tab, said quietly under the row; and after one in iii's browser
   // failed, the same in a new tab instead.
   const { instead, why } = hereNotes(
@@ -293,15 +297,13 @@ export const SuiteView = ({
   const progress = waiting || reopen !== undefined;
   return (
     <>
-      {dialog}
       <ConnectionRow
         actions={routeAction ?? actions}
         className="pt-4 pb-3"
         description={servicesText === suite.name ? undefined : servicesText}
         logo={<SuiteLogo suite={suite} />}
         name={suiteHeading(suite, secondary)}
-        status={look.status}
-        statusLabel={look.label}
+        {...connectionStatus(suite)}
       >
         {declaredLines(suite).map((line) => (
           <p className={QUIET} key={line}>
@@ -386,16 +388,6 @@ export const SuiteView = ({
           suite={suite}
         />
       )}
-    </>
-  );
-};
-
-export const UnservedServices = ({ rows }: { rows: readonly Unserved[] }) => {
-  const { confirm, dialog } = useConfirm();
-  return (
-    <>
-      {dialog}
-      <UnservedList confirm={confirm} rows={rows} />
     </>
   );
 };
