@@ -17,6 +17,7 @@ export type Behaviour =
   | "speak"
   | "refuse"
   | "skewed"
+  | "undated"
   | "drop"
   | "quiet"
   | "mute";
@@ -214,6 +215,10 @@ export const fakeEdge = Effect.acquireRelease(
         url: request.url ?? "",
       };
       seen.push(record);
+      if (behaviour === "undated") {
+        stream.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
       if (behaviour === "refuse" || behaviour === "skewed") {
         const offset = behaviour === "skewed" ? SKEW_SECONDS * 1000 : 0;
         const date = new Date(Date.now() + offset).toUTCString();

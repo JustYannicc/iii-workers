@@ -131,7 +131,7 @@ export const speakLive = implement(speak, (input) =>
     );
     log.set({
       speak: {
-        attempts: spoken.reduce((sum, one) => sum + one.attempts, 0),
+        connections: spoken.reduce((sum, one) => sum + one.connections, 0),
         turns: turns.length,
       },
     });

@@ -62,11 +62,11 @@ export const toRow = (voice: typeof EdgeVoice.Type): VoiceRow => {
   return row;
 };
 
-/** `en` matches `en-US`; `en-US` matches only itself. Case does not matter. */
 /** `de_DE` and `DE-de` as `de-de`: how languages are compared. */
 const normal = (language: string) =>
   language.trim().replaceAll("_", "-").toLowerCase();
 
+/** `en` matches `en-US`; `en-US` matches only itself. Case and `_` for `-` do not matter. */
 export const speaks = (row: VoiceRow, language: string) => {
   const wanted = normal(language);
   return row.languages.some((locale) => {
@@ -195,8 +195,8 @@ export interface VoiceChoice {
 
 /**
  * The voice for a request. A named voice must be on Edge's list: Edge answers an id it does not
- * list with another voice, which would quietly speak in someone else's. Without the list (Edge's
- * list could not be read) a named voice goes as given.
+ * list with another voice, which would quietly speak in someone else's. Without any list read
+ * yet, a named voice is checked only by the form of an Edge id.
  */
 export const chooseVoice = (
   requested: string | undefined,
