@@ -6,6 +6,7 @@ import {
   directiveProblems,
   effectSuppressionProblems,
 } from "./lint-directives.ts";
+import { isOwnId, ownPrefixes, routerPrefix } from "./stock-workers.ts";
 import {
   eventProblems as eventFixes,
   raiseProblems as raiseFixes,
@@ -338,6 +339,55 @@ test("a function may not take a namespace a stock worker owns", () => {
   assert.deepEqual(functionProblems([fn("email::send")], ["email"]), [
     "email::send is in email::, which a stock iii worker owns",
   ]);
+});
+
+test("a model provider behind llm-router serves provider::<id>:: under the router's names", () => {
+  const prefixes = ownPrefixes("provider-sherpa");
+  assert.deepEqual(prefixes, ["provider-sherpa", "provider::sherpa"]);
+  assert.deepEqual(
+    functionProblems(
+      [
+        fn("provider::sherpa::speak"),
+        fn("provider::sherpa::refresh_models"),
+        fn("provider::sherpa::on_router_ready"),
+        fn("provider::sherpa::models::list"),
+        fn("provider-sherpa::on-config-change"),
+      ],
+      prefixes
+    ),
+    []
+  );
+  // Only its own id under the router's prefix; snake_case only there.
+  assert.deepEqual(
+    functionProblems(
+      [fn("provider::edge::speak"), fn("provider-sherpa::refresh_models")],
+      prefixes
+    ),
+    [
+      "provider::edge::speak is in provider::, which a stock iii worker owns",
+      "provider::edge::speak does not start with provider-sherpa:: or provider::sherpa::",
+      "provider-sherpa::refresh_models is not lowercase kebab-case segments joined by ::",
+    ]
+  );
+  // A worker not named for a provider gets no router prefix.
+  assert.equal(routerPrefix("notes"), undefined);
+  assert.deepEqual(
+    functionProblems([fn("provider::notes::speak")], ownPrefixes("notes")),
+    [
+      "provider::notes::speak is in provider::, which a stock iii worker owns",
+      "provider::notes::speak does not start with notes::",
+    ]
+  );
+  // Another provider worker's namespace stays refused.
+  assert.deepEqual(functionProblems([fn("provider-edge::speak")], prefixes), [
+    "provider-edge::speak is in provider-edge::, which a stock iii worker owns",
+    "provider-edge::speak does not start with provider-sherpa:: or provider::sherpa::",
+  ]);
+  assert.equal(
+    isOwnId("provider-sherpa", "provider::sherpa::on-model-progress"),
+    true
+  );
+  assert.equal(isOwnId("provider-sherpa", "provider::sherpas::speak"), false);
 });
 
 test("permissions name only the worker's functions and deny its hook and events", () => {

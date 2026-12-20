@@ -1,6 +1,7 @@
 // The rules for what a worker says about itself: its skill and its README, the registry page.
 import { parse } from "yaml";
 
+import { isOwnId } from "./stock-workers.ts";
 import { isRecord, text } from "./worker-shape.ts";
 import type { Registered } from "./worker-shape.ts";
 
@@ -255,7 +256,7 @@ export const eventProblems = (
     // Events are named `<worker>::…::on-<what>`; the functions a subscriber calls to read the
     // item, and `<event>::poll` behind a polled event, may be named beside them.
     const fn = registered.find((candidate) => candidate.id === id);
-    if (!id.startsWith(`${name}::`) || !isEventId(id) || fn === undefined) {
+    if (!isOwnId(name, id) || !isEventId(id) || fn === undefined) {
       // One the worker does not register is unknownIds' to report.
       continue;
     }

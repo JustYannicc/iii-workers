@@ -15,6 +15,7 @@ import { Option, Schema } from "effect";
 
 import { tsFiles } from "./contract-imports.ts";
 import { RAISE_PENDING } from "./raise-pending.ts";
+import { isOwnId } from "./stock-workers.ts";
 import { isEventId } from "./worker-docs.ts";
 import { isRecord, text as trimmed } from "./worker-shape.ts";
 
@@ -44,9 +45,7 @@ const ownEvents = async (dir: string, name: string) => {
       Option.match(readSpec(value), {
         onNone: () => [],
         onSome: (spec) =>
-          spec.private === true &&
-          isEventId(spec.id) &&
-          spec.id.startsWith(`${name}::`)
+          spec.private === true && isEventId(spec.id) && isOwnId(name, spec.id)
             ? [exported]
             : [],
       })

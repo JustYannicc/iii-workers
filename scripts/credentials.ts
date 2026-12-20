@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { Option, Schema } from "effect";
 
 import { matchesGlob } from "../workers/agent-guard/src/globs.ts";
+import { isOwnId } from "./stock-workers.ts";
 import { helperFirst, optOutReason } from "./trace-payloads.ts";
 
 export const ALLOW_FILE = "scripts/credential-allow.json";
@@ -195,7 +196,7 @@ export interface CredentialContract {
 export const ownContracts = <C extends { readonly id: string }>(
   name: string,
   contracts: readonly C[]
-): C[] => contracts.filter((contract) => contract.id.startsWith(`${name}::`));
+): C[] => contracts.filter((contract) => isOwnId(name, contract.id));
 
 const markedProblems = (
   contract: CredentialContract,

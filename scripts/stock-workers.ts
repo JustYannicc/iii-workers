@@ -101,3 +101,25 @@ export const STOCK_NAMESPACES: ReadonlySet<string> = new Set([
  * a sign-in). Each id is a door to a credential: the worker that serves it decides who gets one.
  */
 export const SLOTS = new Map<string, string>([["auth::get_token", "connect"]]);
+
+// llm-router calls a model provider under the id it declared, `provider::<id>::…`, by the router's
+// own names (`stream`, `refresh_models`, `speak`, `on_router_ready`, …), snake_case among them.
+// A worker of this repository named `provider-<id>` is such a provider: that namespace is its own,
+// beside its name, under which iii-effect adds its hooks (`provider-<id>::on-config-change`).
+const ROUTER_PROVIDER = /^provider-(?<id>[a-z0-9]+(?:-[a-z0-9]+)*)$/u;
+
+/** `provider::<id>` for a worker named `provider-<id>`, the prefix llm-router calls it by. */
+export const routerPrefix = (name: string): string | undefined => {
+  const id = ROUTER_PROVIDER.exec(name)?.groups?.id;
+  return id === undefined ? undefined : `provider::${id}`;
+};
+
+/** What a worker's own function ids start with: its name, and a router provider's prefix. */
+export const ownPrefixes = (name: string): string[] => {
+  const routed = routerPrefix(name);
+  return routed === undefined ? [name] : [name, routed];
+};
+
+/** Whether `id` is under one of the worker's own prefixes. */
+export const isOwnId = (name: string, id: string): boolean =>
+  ownPrefixes(name).some((prefix) => id.startsWith(`${prefix}::`));
