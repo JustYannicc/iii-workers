@@ -1,7 +1,7 @@
 ---
 name: luma
 description: >-
-  Changes on Luma (luma.com) as iii events, for automations: a new event on a watched calendar, a new time or place, a cancellation, registration opening, a place freeing on a full event, a guest registering or checking in at a hosted event. Also the person's own actions on luma.com, each after they allow exactly what the page shows: registering, buying a ticket, cancelling, following a calendar, checking a guest in; and public calendar and Discover feeds, cancelling a hosted event, adding guests directly. Use it to start an automation when something changes on Luma, or to act as the person there; for reading and managing events and guests, use Luma's own MCP server.
+  Optional public event alerts and changes on Luma (luma.com) as iii events for automations: a new event on a watched calendar, a new time or place, a cancellation, registration opening, a place freeing on a full event, a guest registering or checking in at a hosted event. Also the person's own actions on luma.com, each after they allow exactly what the page shows: registering, buying a ticket, cancelling, following a calendar, checking a guest in; and public calendar and Discover feeds, cancelling a hosted event, adding guests directly. Use it to start an automation when something changes on Luma, or to act as the person there; for reading and managing events and guests, use Luma's own MCP server.
 ---
 
 # luma
@@ -12,6 +12,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 ## When to Use
 
+- For personal alerts, watch a public calendar or Discover feed and configure `notify` for the person's own chat. Set `alerts.on` and `alerts.interests` for whole words or phrases in new events' names or places. Use `alerts.sources` to narrow existing watches. Set `alerts.updates` for time and place changes after a confirmed alert.
 - To be told when something changes: `luma::watch::add` with a calendar, Discover or event id, then observe `luma::on-change`. Resolve calendar and event links with Luma's MCP server. For a city or community, take `id` from the Discover page's public iCal subscription link. Hosted calendars and the person's own feed are watched without adding them. `luma::watch::check` looks now instead of waiting.
 - Use `luma::calendars::events` for upcoming events on a public calendar or Discover page.
 - A host cancels an event for good: `luma::events::cancel`, with `refund` for a paid event.
@@ -22,6 +23,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 ## Boundaries
 
+- Alerts default off. Empty interests silence them. Hosted, personal and individual event watches never alert. Excess alerts over `alerts.mostPerDay` (10 per rolling 24 hours) are dropped. Never retry an ambiguous notification or include interests in a message.
 - An action acts only on the person's own allow of that very call (`NeedsPersonApproval` otherwise) and only while the page still shows what they approved (`NotAsAgreed`: prepare again and show them). A quote is used once and expires (`QuoteRefused`: prepare again).
 - `NeedsPerson`: show its `fix` (sign in on luma.com again, or confirm a payment) and never retry.
 - `luma::registration::buy` spends money with the card or Link saved on Luma, and checkout must show exactly the approved total right before it pays. `luma::registration::register` takes only a ticket whose price reads as free. Check-in names the guest by email.
@@ -36,6 +38,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 - `luma::watch::add`, `luma::watch::remove`, `luma::watch::list`, `luma::watch::check` — add or remove by `id` (`cal-…`, `discplace-…` or `evt-…`), list watches or look now.
 - `luma::on-change` — raised for each change a look finds; observe it, never call it.
+- `luma::alert` — internal observer for public event alerts through `notify::send`. Never call it directly.
 - `luma::watch::tick` — the scheduled look; the engine's cron calls it.
 - `luma::calendars::events` — pass a calendar id (`cal-…`) or Discover id (`discplace-…`) as `calendar_id` to read its public feed.
 - `luma::events::cancel` — cancel a hosted event for good.
@@ -47,7 +50,7 @@ It needs `connect`, `web-sessions` and iii's `web`, `cron`, `state`, `browser` a
 
 ## Observing events
 
-`luma::on-change` is raised once for each change a look finds. `kind` says what: `event.added`, `event.changed` (with `fields`: name, time, place, and `before`), `event.canceled`, `event.left` (gone from the person's own list: cancelled, or they cancelled or were declined; or no longer listed on a watched Discover page, which never says why), `registration.opened`, `registration.closed`, `spot.freed`, `guest.registered`, `guest.updated` (with `guest` and `guest_before`). `source.kind` says where: `calendar` (watched calendar or Discover page), `event` (watched event), `hosted`, or `mine`. Observe it to start an automation; filter on `input.kind` and `input.source.id`.
+`luma::on-change` can be raised more than once for a change. Deduplicate on the event and what changed. `kind` says what: `event.added`, `event.changed` (with `fields`: name, time, place, and `before`), `event.canceled`, `event.left` (gone from the person's own list: cancelled, or they cancelled or were declined; or no longer listed on a watched Discover page, which never says why), `registration.opened`, `registration.closed`, `spot.freed`, `guest.registered`, `guest.updated` (with `guest` and `guest_before`). `source.kind` says where: `calendar` (watched calendar or Discover page), `event` (watched event), `hosted`, or `mine`. Observe it to start an automation; filter on `input.kind` and `input.source.id`.
 
 ```ts
 worker.registerFunction("myapp::on-luma-spot", async ({ input }) => {

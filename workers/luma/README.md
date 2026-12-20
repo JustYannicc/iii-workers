@@ -40,6 +40,24 @@ Entry `default-luma` in the default Compose namespace (`luma` when started direc
 
 `LUMA_SITE_ORIGIN`, in the worker's environment, is for a proof against a stand-in site only: a loopback origin (`http://127.0.0.1:<port>` or `http://localhost:<port>`) takes the place of `https://luma.com` in the site web-sessions drives, which web-sessions accepts only with `WEB_SESSIONS_ALLOW_LOOPBACK=1`. Any other value is ignored, with a warning when the worker starts. It is never a setting.
 
+### Public event alerts
+
+Alerts are off by default. Install [notify](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) and configure the person's own chat, then add a public calendar or Discover watch with `luma::watch::add`. In the worker's settings, turn on `alerts.on` and enter one or more `alerts.interests`, for example `["AI", "data science"]`. The first look establishes a baseline. Enabling alerts does not replay that baseline.
+
+| Setting | Default | What it changes |
+| --- | --- | --- |
+| `alerts.on` | `false` | Enables alerts. The worker reads settings before matching and again immediately before sending. |
+| `alerts.interests` | `[]` | An empty list silences everything. Any whole word or consecutive phrase in the public name or place matches, ignoring case and treating punctuation as word breaks. “AI” misses “paid” and “Haiti”. |
+| `alerts.sources` | `[]` | Empty includes every watched `cal-…` and `discplace-…`. Listing IDs narrows the watches without adding any. |
+| `alerts.mostPerDay` | `10` | Maximum attempts, including updates and uncertain sends, in a rolling 24 hours. Excess alerts are dropped, counted as `alerts.dropped` on the wide event and never queued. |
+| `alerts.updates` | `false` | After a confirmed alert, send one update per new time or place on `event.changed`, even if the place that matched has changed. |
+
+Only `event.added` starts an alert. Hosted calendars, the personal feed, individual event watches, name-only edits, `event.left` and `event.canceled` never alert. The internal `luma::alert` observer checks that the feed is still watched. It calls `notify::send` with the public name, start, place and, when present, an HTTPS event link on `luma.com` or `lu.ma` (a slug or `/event/evt-…`, without query or fragment). No account or guest details are included. Interests stay local to this worker in its iii settings. Only their count goes on the wide event. A model matcher would send interests to a model. This worker uses no model.
+
+**Delivery is at most once per retained key.** A change may be raised repeatedly or arrive from two feeds. The worker uses the `evt-…` ID (including a Luma iCal UID), then the canonical public link, then the feed ID and opaque event ID together. An update also keys on the new start, end and place. A single durable compare-and-set in the state worker reserves both the key and a slot before calling notify. Only a successful reply lets the worker mark it sent. Notify accepts no idempotency key. A crash or a lost reply can lose an alert. An unresolved intent is reported as `ambiguous` on redelivery and never retried. A state worker unable to confirm a flush cannot authorize a send.
+
+The private `<worker>.alerts` state scope holds up to 4,096 receipts, including dropped keys, with hashed identifiers and revisions, status, expiry and a reservation time for the last 24 hours. When full, it drops new alerts. Receipts expire seven days after the start, extended for postponements and kept at least 24 hours from reservation. Alert processing and the quarter-hour sweep prune them, even after alerts are switched off. Delivery depends on the state adapter retaining acknowledged writes.
+
 ### Sign in on luma.com
 
 On **Connections**, choose **Connect Luma** to join events, buy tickets, cancel your own registration, see invitations or check guests in. Sign in in the Browser panel using the code Luma emails you, Google or Apple. Press **Continue** on the row. If you pressed it too soon, **Undo** reopens sign-in for the same account without removing any saved details.
@@ -135,7 +153,7 @@ Luma emails an invitation file for each event a person registers for, and its fe
 
 ## Permissions
 
-Public calendar and Discover events, the watch list, a registration form, the person's own ticket and invitations may be read by agents without approval, and so may `luma::prepare`, which stops before anything changes; watching changes only this worker's records. Cancelling an event and adding guests act in the person's name where guests see it and need approval. Registering, buying, cancelling a registration, following, unfollowing and checking a guest in act on luma.com in the person's name: each needs the person's own allow of that very call, which approval-gate's `always_ask` asks for and `person-approval` checks; `luma::registration::buy` spends money. `luma::on-change`, `luma::watch::tick` and `luma::on-config-change` are the engine's to call. See `iii-permissions.yaml`.
+Public calendar and Discover events, the watch list, a registration form, the person's own ticket and invitations may be read by agents without approval, and so may `luma::prepare`, which stops before anything changes; watching changes only this worker's records. Cancelling an event and adding guests act in the person's name where guests see it and need approval. Registering, buying, cancelling a registration, following, unfollowing and checking a guest in act on luma.com in the person's name: each needs the person's own allow of that very call, which approval-gate's `always_ask` asks for and `person-approval` checks; `luma::registration::buy` spends money. `luma::on-change`, `luma::watch::tick`, `luma::alert` and `luma::on-config-change` are the engine's to call. See `iii-permissions.yaml`.
 
 ## Observability
 
@@ -151,6 +169,7 @@ Each invocation is one wide event in the engine's logs, with the event id, count
 | `src/feeds.ts`, `src/ics.ts` | The feeds, and reading iCal |
 | `src/changes.ts`, `src/record.ts`, `src/raise.ts` | What counts as a change; what a look keeps; comparing one source and raising its changes, with what stays due |
 | `src/look.ts`, `src/hosted.ts`, `src/watch.ts` | One look at every source; a hosted calendar's look; the watch list, the schedule and `luma::on-change` |
+| `src/alerts.ts`, `src/alert-event.ts`, `src/alert-state.ts` | The public event observer, local word matching and delivery history |
 | `src/site.ts`, `src/pages.ts` | luma.com as web-sessions knows it; every step taken on its pages, each marked seen or inferred |
 | `src/run.ts`, `src/reads.ts` | One run through web-sessions and reading its results; the registration form, the person's ticket, invitations |
 | `src/routes.ts`, `src/describe.ts` | `luma::prepare` and the actions it prepares, spent on a person's allow; the line approval-gate shows the person; what is not possible |

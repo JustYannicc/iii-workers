@@ -3,6 +3,7 @@
 import { Layer } from "effect";
 import { serve } from "iii-effect";
 
+import { alertLive, observeAlerts } from "./alerts.ts";
 import {
   describeBuyLive,
   describeCancelLive,
@@ -66,6 +67,8 @@ export const handlers = [
 ] as const;
 
 export const functions = Layer.mergeAll(
-  serve(...handlers, onChangeLive),
+  observeAlerts.pipe(
+    Layer.provide(serve(...handlers, onChangeLive, alertLive))
+  ),
   tick.layer
 );

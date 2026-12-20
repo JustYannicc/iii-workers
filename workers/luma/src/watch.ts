@@ -4,6 +4,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
+import { sweepAlerts } from "./alert-state.ts";
 import {
   addWatch,
   check,
@@ -105,9 +106,14 @@ export const tick = schedule(
             now - Date.parse(last) >= checkEveryMinutes * 60_000 - 5000
         );
       }
-      // Quotes from luma::prepare past their expiry are forgotten every quarter hour, apart from
+      // Expired alert receipts and quotes are forgotten every quarter hour, apart from
       // the look: a sweep that fails is said, and never stops a look.
       if (new Date(yield* Clock.currentTimeMillis).getUTCMinutes() % 15 === 0) {
+        yield* sweepAlerts.pipe(
+          Effect.catch(() =>
+            Effect.logWarning("luma: could not prune alert history")
+          )
+        );
         yield* store
           .sweep(50)
           .pipe(
