@@ -26,7 +26,7 @@ The account is one address with the sign-in in it, kept in the secret store:
 tailscale serve --bg --https=27701 http://127.0.0.1:27702
 # check-public: allow-next-line a placeholder address and password, not a host
 iii call secrets::set '{"name":"ANKI_SYNC_ACCOUNT","value":"https://me:PASSWORD@HOST.TAILNET.ts.net:27701/","consumers":["anki"]}'
-iii call configuration::set '{"id":"anki","value":{"serve":true}}'
+iii call configuration::set '{"id":"default-anki","value":{"serve":true}}'
 iii call anki::sync
 # { "full_sync": "download", "received": true, â€¦ }   the first sync takes the server's copy
 
@@ -53,7 +53,7 @@ Then point Anki on the phone and the computer at the same address (Preferences â
 
 The worker reads that secret only inside its sync client and its sync server; no function returns it, and `anki::sync::status` shows the address without the sign-in. When `connect` can hold an account for a protocol it does not carry itself, the account moves there.
 
-**Settings**, entry `anki` in iii's configuration worker, changed with `configuration::set` while the worker runs:
+**Settings**, entry `default-anki` in the default Compose namespace (`anki` when started directly), changed with `configuration::set` while the worker runs:
 
 | Setting | Default | What it does |
 | --- | --- | --- |

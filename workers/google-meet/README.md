@@ -30,7 +30,7 @@ A transcript's `document_id` reads as text with `google-drive::files::read`.
 
 ## Configuration
 
-Changed while the worker runs with `configuration::set` on the entry `google-meet`.
+Changed while the worker runs with `configuration::set` on the entry `default-google-meet` in the default Compose namespace (`google-meet` when started directly).
 
 | Setting | Default | For |
 | --- | --- | --- |

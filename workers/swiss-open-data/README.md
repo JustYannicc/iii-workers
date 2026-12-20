@@ -28,7 +28,7 @@ iii call swiss-open-data::datasets::search query=Luftqualität limit=3
 
 ## Configuration
 
-Entry `swiss-open-data` in iii's configuration worker, changed with `configuration::set` while the worker runs.
+Entry `default-swiss-open-data` in the default Compose namespace (`swiss-open-data` when started directly), changed with `configuration::set` while the worker runs.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

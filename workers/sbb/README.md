@@ -27,7 +27,7 @@ iii call sbb::offers::list journey='{"from":"Bern","to":"Lausanne","departure":"
 
 ## Configuration
 
-The SBB login is an account in [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) of the kind "signed in on the web", named by each function's `account`. One setting, in the entry `sbb` of iii's configuration worker:
+The SBB login is an account in [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) of the kind "signed in on the web", named by each function's `account`. One setting, in the entry `default-sbb` in the default Compose namespace (`sbb` when started directly) of iii's configuration worker:
 
 | Setting | Default | What it does |
 | --- | --- | --- |

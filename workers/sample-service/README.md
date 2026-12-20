@@ -23,7 +23,7 @@ iii call sample-service::items::list limit=5
 
 ## Configuration
 
-One setting, for the item event (entry `sample-service`, changed with `configuration::set`):
+One setting, for the item event. Compose uses `default-sample-service` in its `default` namespace, or `<namespace>-sample-service` in another namespace, unless `config_name` is set. Outside Compose, the id defaults to `sample-service`. Change the active id with `configuration::set`:
 
 | Setting | Default | Means |
 | --- | --- | --- |

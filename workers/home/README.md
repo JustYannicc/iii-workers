@@ -42,7 +42,7 @@ Every id is `<backend>:<the backend's own id>`, so several backends can sit side
 
 ## Configuration
 
-Entry `home` in iii's configuration worker. Change it with `configuration::set`; the next call uses it.
+Entry `default-home` in the default Compose namespace (`home` when started directly). Change it with `configuration::set`; the next call uses it.
 
 Any worker may call `configuration::set`, so the settings that say what needs a person can only add to a floor kept in code (`src/floor.ts`): locks, alarms, valves, sirens, mowers, messages and speech, raw transports, the host and its add-ons, heating or hot water off, and the entities and device classes of garages, gates, ovens, freezers and the like. An `everyday` entry or a `trusted` pattern that meets the floor lets nothing through: `trusted: ["*"]` still leaves a lock, a garage's relay or a script named for a gate to a person.
 

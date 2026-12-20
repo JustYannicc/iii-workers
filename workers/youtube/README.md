@@ -32,7 +32,7 @@ iii call youtube::videos::search query="tiny desk"
 
 ## Configuration
 
-Changed while the worker runs with `configuration::set` on the entry `youtube`.
+Changed while the worker runs with `configuration::set` on the entry `default-youtube` in the default Compose namespace (`youtube` when started directly).
 
 | Setting | Default | For |
 | --- | --- | --- |

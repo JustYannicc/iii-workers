@@ -28,7 +28,7 @@ Call the router, not the provider, from anything you build: the router picks the
 
 ## Configuration
 
-Entry `provider-edge` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/provider-edge.yaml`); the next call uses the new value, without a restart.
+Entry `default-provider-edge` in the default Compose namespace (`provider-edge` when started directly). Change it with `configuration::set` (or by editing the engine's `config/default-provider-edge.yaml`); the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

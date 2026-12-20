@@ -36,7 +36,7 @@ iii call provider::sherpa::voices language=de
 
 ## Configuration
 
-Entry `provider-sherpa` in iii's configuration worker; changes apply to the next request.
+Entry `default-provider-sherpa` in the default Compose namespace (`provider-sherpa` when started directly); changes apply to the next request.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

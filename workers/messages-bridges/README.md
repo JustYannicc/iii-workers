@@ -40,7 +40,7 @@ Where the homeserver and bridges are, and which secrets hold their tokens, belon
 | `MESSAGES_BRIDGES_NETWORKS` | Each bridge, space-separated, as `network\|provisioning-url\|secret://NAME`, such as `whatsapp\|http://127.0.0.1:29318\|secret://MAUTRIX_WHATSAPP_PROVISIONING`. `network` is the bridge's protocol id, as its portal rooms name it. A `NAME` here and in `MESSAGES_BRIDGES_TOKEN` starts with a letter or `_`, then up to 127 letters, digits, `_`, `.` or `-`, as web-sessions takes a hand-over's secret |
 | `MESSAGES_HUB_WORKER` | The hub's worker name, when it is not `messages` |
 
-Entry `messages-bridges` in iii's configuration worker; change it with `configuration::set`.
+Compose uses `default-messages-bridges` in its `default` namespace, or `<namespace>-messages-bridges` in another namespace, unless `config_name` is set. Outside Compose, the id defaults to `messages-bridges`; change the active id with `configuration::set`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

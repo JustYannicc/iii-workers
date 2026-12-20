@@ -30,7 +30,7 @@ iii call health::sync providers='["google-health"]'
 
 ## Configuration
 
-Entry `google-health` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart. They shape `google-health::health::pull`, and `requestsPerPull` also bounds `google-health::origins::list`. Where routes go is the machine's, not a setting: `GOOGLE_HEALTH_ROUTE_BUCKET` in the worker's environment (Install).
+Entry `default-google-health` in the default Compose namespace (`google-health` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart. They shape `google-health::health::pull`, and `requestsPerPull` also bounds `google-health::origins::list`. Where routes go is the machine's, not a setting: `GOOGLE_HEALTH_ROUTE_BUCKET` in the worker's environment (Install).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ Entry `google-health` in iii's configuration worker. Change it with `configurati
 | `backfillFrom` | `""` | The earliest day, `YYYY-MM-DD`, the pull reaches back to; empty for as far back as Google Health has data |
 
 ```json
-{ "id": "google-health", "value": { "requestsPerPull": 60 } }
+{ "id": "default-google-health", "value": { "requestsPerPull": 60 } }
 ```
 
 Google allows 300 requests a minute per person by default, and 2.5 a second (150 a minute) per person for an app it has not verified ([Google Health API, "Quotas and Rate Limits"](https://developers.google.com/health/rate-limits)). Each account has its own allowance, and a pull reads one account.

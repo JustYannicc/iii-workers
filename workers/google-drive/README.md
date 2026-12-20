@@ -36,7 +36,7 @@ iii call google-drive::files::read id=https://docs.google.com/document/d/<id>/ed
 | --- | --- | --- |
 | `maxChars` | 100000 | Most characters one `google-drive::files::read` answer carries, whatever `max_chars` the caller gives; the rest follows from `next_char` |
 
-Change it with `configuration::set` on the entry `google-drive`. The worker also offers google-drive::on-config-change, which re-reads its settings on the configuration worker's notice; it is denied to agents.
+Change it with `configuration::set` on the entry `default-google-drive` in the default Compose namespace (`google-drive` when started directly). The worker also offers google-drive::on-config-change, which re-reads its settings on the configuration worker's notice; it is denied to agents.
 
 ### Connect an account
 

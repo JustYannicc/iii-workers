@@ -31,7 +31,7 @@ On an engine each of these answers `SignInNotOffered` (the health sync, `status:
 
 ## Configuration
 
-Entry `withings` in iii's configuration worker. Change it with `configuration::set`; the next pull uses the new value, without a restart. They shape only `withings::health::pull`.
+Entry `default-withings` in the default Compose namespace (`withings` when started directly). Change it with `configuration::set`; the next pull uses the new value, without a restart. They shape only `withings::health::pull`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ Entry `withings` in iii's configuration worker. Change it with `configuration::s
 | `backfillFrom` | `""` | The first day an account's first pull reads, `YYYY-MM-DD`; empty for the account's whole history |
 
 ```json
-{ "id": "withings", "value": { "requestsPerPull": 40 } }
+{ "id": "default-withings", "value": { "requestsPerPull": 40 } }
 ```
 
 Withings limits the requests of the whole app, shared by every connected account; past it, it answers status 601 and the pull stops until the next sync.

@@ -41,7 +41,7 @@ A person opens the `url`; `connect::accounts::list` then shows the account as `c
 | `renew_again_seconds` | `10` | After a service could not be reached to renew, how long calls for that account fail at once before it is asked again |
 | `sign_in_minutes` | `10` | How long a person has to finish a sign-in |
 
-They are changed in iii while the worker runs, for example `pnpm call configuration::set '{"id":"connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
+Compose uses `default-connect` in its `default` namespace, or `<namespace>-connect` in another namespace, unless `config_name` is set. Outside Compose, the id defaults to `connect`. Change the active id in iii while the worker runs, for example `pnpm call configuration::set '{"id":"default-connect","value":{"public_url":"https://engine.example.com"}}'`. A change is picked up without a restart. At start the worker serves nothing until it has read its stored settings once, or for ten seconds if the engine does not answer: a sign-in link built from the default `public_url` would point at the wrong machine.
 
 Eleven choices are not settings, because any worker on the engine can write a settings entry: only whoever runs the engine makes them, in the environment the server definition gives the worker (the compose file's `environment`).
 

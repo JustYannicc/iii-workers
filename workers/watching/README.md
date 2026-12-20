@@ -32,7 +32,7 @@ A call that asks several services answers what each gave, and a `problems` entry
 
 ## Configuration
 
-Entry `watching` in iii's configuration worker, changed with `configuration::set` while it runs.
+Entry `default-watching` in the default Compose namespace (`watching` when started directly), changed with `configuration::set` while it runs.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

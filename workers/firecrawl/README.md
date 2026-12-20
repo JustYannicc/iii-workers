@@ -36,7 +36,7 @@ iii call firecrawl::crawl::items crawl_id=<crawl_id>
 | `map_links_most` | `5000` | The most links any map may ask for; more is refused with `TooManyPages` |
 | `crawl_read_pages` | `20` | Pages `firecrawl::crawl::items` returns per call; `next_after` points at the rest |
 
-Change them while the worker runs: `iii call configuration::set id=firecrawl value='{"crawl_pages_most":200}'`.
+Change them while the worker runs: `iii call configuration::set id=default-firecrawl value='{"crawl_pages_most":200}'`.
 
 ### Connect an account
 

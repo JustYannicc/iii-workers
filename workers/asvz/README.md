@@ -32,7 +32,7 @@ iii call asvz::follows::add lesson_id=800001 whole_class=true
 
 The browser and network route belong to `web-sessions`. By default requests leave from the engine's address. The worker requires no exit node.
 
-Follow settings are in entry `asvz` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+Follow settings are in entry `default-asvz` in the default Compose namespace (`asvz` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

@@ -42,7 +42,7 @@ Sign in on the Connections page. LinkedIn uses the browser and network route of 
 
 For a local test, `LINKEDIN_SITE_ORIGIN` may point to a loopback site when `web-sessions` allows it. The worker ignores other overrides.
 
-Entry `linkedin` in iii's configuration worker for the rest, changed with `configuration::set` while the worker runs.
+Entry `default-linkedin` in the default Compose namespace (`linkedin` when started directly) for the rest, changed with `configuration::set` while the worker runs.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

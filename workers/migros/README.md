@@ -29,7 +29,7 @@ Money is in centimes: `2530` is CHF 25.30. Once its route is confirmed, an agent
 
 ## Configuration
 
-Entry `migros` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+Entry `default-migros` in the default Compose namespace (`migros` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

@@ -24,7 +24,7 @@ iii call simplelogin::aliases::for-site site=www.example.com
 
 ## Configuration
 
-Four settings, for the events (entry `simplelogin`, changed with `configuration::set`):
+Four settings, for the events (entry `default-simplelogin` in the default Compose namespace (`simplelogin` when started directly), changed with `configuration::set`):
 
 | Setting | Default | Means |
 | --- | --- | --- |

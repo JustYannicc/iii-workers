@@ -29,7 +29,7 @@ iii call photos::list --json '{"limit":5,"cursor":"eyJ…"}'
 
 ## Configuration
 
-Entry `photos`, changed with `configuration::set` while the worker runs. The settings are refused unless `default` is one of `libraries`. Until settings it accepts are read (a start waits up to 10 seconds for them), calls answer `LibraryUnavailable` rather than go to a library on the defaults. The configuration worker cannot check that rule or the library names, so it stores what photos refuses: then photos keeps running on the settings it had, and after a restart answers `LibraryUnavailable` until they are fixed; `photos::on-config-change` failures say why.
+Entry `default-photos` in the default Compose namespace (`photos` when started directly), changed with `configuration::set` while the worker runs. The settings are refused unless `default` is one of `libraries`. Until settings it accepts are read (a start waits up to 10 seconds for them), calls answer `LibraryUnavailable` rather than go to a library on the defaults. The configuration worker cannot check that rule or the library names, so it stores what photos refuses: then photos keeps running on the settings it had, and after a restart answers `LibraryUnavailable` until they are fixed; `photos::on-config-change` failures say why.
 
 | Setting | Default | For |
 | --- | --- | --- |

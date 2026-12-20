@@ -22,7 +22,7 @@ iii call messages::accounts::list
 
 ## Configuration
 
-Entry `messages-beeper` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value. Where Beeper Desktop is, and its token, belong to the connected account, not to these settings.
+Entry `default-messages-beeper` in the default Compose namespace (`messages-beeper` when started directly). Change it with `configuration::set`; the next call uses the new value. Where Beeper Desktop is, and its token, belong to the connected account, not to these settings.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

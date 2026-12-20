@@ -53,7 +53,7 @@ iii call health::sync
 
 ## Configuration
 
-Entry `health` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value. No setting chooses which function the layer calls: its sources are the workers on the engine that serve `<provider>::health::pull`.
+Entry `default-health` in the default Compose namespace (`health` when started directly). Change it with `configuration::set`; the next call uses the new value. No setting chooses which function the layer calls: its sources are the workers on the engine that serve `<provider>::health::pull`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

@@ -59,7 +59,7 @@ The hub's environment, set by whoever runs the engine where the hub starts. Any 
 
 A typical hub runs with `MESSAGES_ATTACHMENTS_BUCKET=messages` and `MESSAGES_FILE_BUCKETS=messages`.
 
-Entry `messages` in iii's configuration worker for the rest. Change it with `configuration::set`; the next call uses the new value.
+Entry `default-messages` in the default Compose namespace (`messages` when started directly) for the rest. Change it with `configuration::set`; the next call uses the new value.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

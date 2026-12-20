@@ -17,7 +17,7 @@ The machine it runs on needs the `git` binary, 2.38 or later, and the vault fold
 Point the worker at the vault folder first (see Configuration), then:
 
 ```sh
-iii call configuration::set id=obsidian value='{"folder":"/srv/vault"}'
+iii call configuration::set id=default-obsidian value='{"folder":"/srv/vault"}'
 
 iii call obsidian::search query="weekly review" limit=5
 # { "matches": [ { "path": "Projects/Weekly review.md", "title": "Weekly review", "modified": "2026-12-07T18:02:11.000Z",
@@ -32,7 +32,7 @@ iii call obsidian::history path="2026-12-08" limit=1
 
 ## Configuration
 
-Entry `obsidian` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/obsidian.yaml`); the next call uses the new value, without a restart.
+Entry `default-obsidian` in the default Compose namespace (`obsidian` when started directly). Change it with `configuration::set` (or by editing the engine's `config/default-obsidian.yaml`); the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

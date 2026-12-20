@@ -31,7 +31,7 @@ iii call google-calendar::events::delete id=e1 send_updates=all
 
 ## Configuration
 
-Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"google-calendar","value":{…}}'`).
+Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"default-google-calendar","value":{…}}'`).
 
 | Setting | Default | For |
 | --- | --- | --- |

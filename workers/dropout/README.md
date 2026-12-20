@@ -27,7 +27,7 @@ iii call dropout::videos::search query="dimension 20"
 
 ## Configuration
 
-Entry `dropout` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+Entry `default-dropout` in the default Compose namespace (`dropout` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

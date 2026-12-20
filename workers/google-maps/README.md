@@ -26,7 +26,7 @@ iii call google-maps::routes::compute origin='{"address":"Gare de Lyon"}' destin
 
 ## Configuration
 
-Entry `google-maps` in iii's configuration worker, changed with `configuration::set` while the worker runs. A call's own `language` or `region` wins.
+Entry `default-google-maps` in the default Compose namespace (`google-maps` when started directly), changed with `configuration::set` while the worker runs. A call's own `language` or `region` wins.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Entry `google-maps` in iii's configuration worker, changed with `configuration::
 | `units` | `METRIC` | Units of route instructions and weather; numbers in the output are always meters and seconds |
 
 ```json
-{ "id": "google-maps", "value": { "region": "fr" } }
+{ "id": "default-google-maps", "value": { "region": "fr" } }
 ```
 
 ### Link a key

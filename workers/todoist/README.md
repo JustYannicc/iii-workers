@@ -24,7 +24,7 @@ iii call todoist::tasks::create content='Water the plants' due_string=tomorrow
 
 ## Configuration
 
-Two settings, both for the task event (changed with `configuration::set` on the entry `todoist`):
+Two settings, both for the task event (changed with `configuration::set` on the entry `default-todoist` in the default Compose namespace (`todoist` when started directly)):
 
 | Setting | Default | Means |
 | --- | --- | --- |

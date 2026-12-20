@@ -36,7 +36,7 @@ iii call grafana::alerts::list
 | `silenceAuthor` | `an agent` | Who a silence says created it when the caller does not say |
 
 ```sh
-pnpm call configuration::set '{"id":"grafana","value":{"longestSilenceHours":24}}'
+pnpm call configuration::set '{"id":"default-grafana","value":{"longestSilenceHours":24}}'
 ```
 
 ### Connect a Grafana
