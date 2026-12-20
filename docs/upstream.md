@@ -845,6 +845,12 @@ Review (11 December): both maintainer comments taken: a put whose reported size 
 
 A `provider: worker` bucket forwards `getObject` and the rest to `<worker>::storage::*`, so Google Drive, Dropbox or OneDrive can be a bucket every worker reads and writes by key. `google-drive` implementing it is the next step on our side.
 
+### `web`: require public destinations per request
+
+Status: **pr** to iii-hq/workers (`web`).
+
+An icon fetch needs public destinations even when other calls may use loopback. With `public_only: true`, `web::fetch` checks all resolved addresses before connecting directly to a checked address on each hop. A completed fetch carries `public_only: true`. A refusal carries `not_public` and the zero-based hop. Callers check the registered request schema before sending a URL because older workers may ignore an unknown field.
+
 ### `web`: a worker that reads pages for `web::fetch`
 
 Status: **filed** [iii-hq/workers#2383](https://github.com/iii-hq/workers/pull/2383), open.
