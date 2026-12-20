@@ -7,15 +7,24 @@ import { functionsList, workersList } from "../src/callees.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { reportAccountLive } from "../src/report.ts";
 import { registerServiceLive } from "../src/services.ts";
-import { stepsCancelLive, stepsListLive } from "../src/steps-manage.ts";
+import {
+  stepsCancelLive,
+  stepsListLive,
+  stepsRenameLive,
+} from "../src/steps-manage.ts";
+import { accountKey, stepAccounts } from "../src/steps-records.ts";
 import { stepsStepLive } from "../src/steps.ts";
 import { makeWorld } from "./harness.ts";
+
+export const stepAccount = (service: string, account: string) =>
+  stepAccounts.get(accountKey(service, account));
 
 export const stepPage = (state: MemoryState, worker: string) =>
   serve(
     stepsStepLive,
     stepsCancelLive,
     stepsListLive,
+    stepsRenameLive,
     listAccountsLive,
     implement(functionsList, () =>
       Effect.succeed({
