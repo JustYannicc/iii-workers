@@ -113,6 +113,7 @@ import {
   stepsCancelLive,
   stepsForgetLive,
   stepsListLive,
+  stepsRenameLive,
   stepsWorkersChangedLive,
 } from "./steps-manage.ts";
 import { stepSignInsLayer } from "./steps-sign-ins.ts";
@@ -248,6 +249,7 @@ const functions = serve(
   stepsStepLive,
   stepsCancelLive,
   stepsForgetLive,
+  stepsRenameLive,
   stepsWorkersChangedLive,
   declaredStatusLive,
   replaceConsentLive

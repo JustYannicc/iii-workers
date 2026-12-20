@@ -10,6 +10,7 @@ import {
   stepsCancel,
   stepsForget,
   stepsList,
+  stepsRename,
   stepsWorkersChanged,
   UnknownService,
 } from "./contracts.ts";
@@ -23,6 +24,7 @@ import {
   servingSteps,
   stepAccounts,
   stepServices,
+  titleOf,
 } from "./steps-records.ts";
 import type { StepAccount, StepService } from "./steps-records.ts";
 import { StepSignIns } from "./steps-sign-ins.ts";
@@ -52,6 +54,10 @@ const listedOf = (
     name: record.identity.name,
     status: record.status,
   };
+  const title = titleOf(record);
+  if (title !== undefined) {
+    shown.title = title;
+  }
   if (
     record.status === "needs_sign_in" &&
     reach !== "running" &&
@@ -143,6 +149,23 @@ export const stepsCancelLive = implement(stepsCancel, (input) =>
       yield* cancelAtWorker(service.value, held);
     }
     return { cancelled: true };
+  })
+);
+
+/**
+ * Rename: the name the page shows for an account, compare-and-set on its record. `account`, which
+ * its worker keys its login by, stays as it is, and the worker is not asked.
+ */
+export const stepsRenameLive = implement(stepsRename, (input) =>
+  Effect.gen(function* renaming() {
+    const log = yield* EvlogLogger;
+    log.set({ connect: { account: input.account, service: input.service } });
+    const changed = yield* stepAccounts.modify(
+      accountKey(input.service, input.account),
+      (record) => Option.some({ ...record, title: input.title })
+    );
+    log.set({ connect: { renamed: Option.isSome(changed) } });
+    return { renamed: Option.isSome(changed) };
   })
 );
 

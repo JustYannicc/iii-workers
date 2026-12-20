@@ -1,12 +1,10 @@
 // The row of a service whose own worker signs it in, as the person sees it: its logo and name, one
 // status, what to do now (scan a QR code, enter a code, fill a few fields, sign in in the Browser
-// panel), and under it each account by who it is. Nothing here calls the engine: every click goes
-// to the page through `actions`, which asks before anything is removed. What a step shows is drawn only while it works, and what a person
-// types sits in fields nothing in React holds, read once when they press Continue.
-import {
-  ConnectionRow,
-  ConnectionStatusLabel,
-} from "console-blocks/blocks/settings";
+// panel), and under it each account by the name the person gave it (step-account.tsx). Nothing here
+// calls the engine: every click goes to the page through `actions`, which asks before anything is
+// removed. What a step shows is drawn only while it works, and what a person types sits in fields
+// nothing in React holds, read once when they press Continue.
+import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
 import { useEffect, useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
@@ -15,10 +13,8 @@ import { ServiceLogo } from "service-logos/react";
 import { QUIET } from "./look.ts";
 import { QrCode } from "./qr.tsx";
 import { SECRET_INPUT_CLASS } from "./secret-field.ts";
+import { AccountLine, NameStepAccount } from "./step-account.tsx";
 import {
-  accountLine,
-  accountLook,
-  accountWho,
   doThis,
   inProgress,
   lastsFor,
@@ -28,19 +24,7 @@ import {
   secondsLeft,
   signInOf,
 } from "./steps.ts";
-import type { AskedField, Phase, StepAccountRow, StepRow } from "./steps.ts";
-
-/** What a row's buttons ask of the page. */
-export interface StepActions {
-  readonly start: (account?: string, replace?: boolean) => void;
-  readonly answer: (values: Readonly<Record<string, string>>) => void;
-  readonly instead: (input: Readonly<Record<string, string>>) => void;
-  readonly retry: () => void;
-  readonly cancel: () => void;
-  /** Remove: asks the person first, unless `again` after a removal its worker did not answer. */
-  readonly forget: (account: string, again?: boolean) => void;
-  readonly openTab: (tab: string) => void;
-}
+import type { AskedField, Phase, StepActions, StepRow } from "./steps.ts";
 
 /** The time now, a second at a time, while something shown runs out. */
 const useNow = (running: boolean) => {
@@ -293,101 +277,43 @@ const RowActions = ({
     return null;
   }
   return (
-    <Button
-      onClick={() => {
-        actions.start();
+    <NameStepAccount
+      first={first}
+      onStart={(account) => {
+        actions.start(account);
       }}
-      size="sm"
-      variant={first ? "default" : "outline"}
-    >
-      {first ? `Connect ${row.name}` : `Add another ${row.name} account`}
-    </Button>
+      row={row}
+    />
   );
 };
 
-/** One account: who it is, its state, why it needs the person, and what can be done with it. */
-const AccountLine = ({
-  row,
-  account,
-  busy,
-  problem,
-  actions,
-}: {
-  row: StepRow;
-  account: StepAccountRow;
-  busy: boolean;
-  problem: string | undefined;
-  actions: StepActions;
-}) => {
-  const running = runs(row);
-  const look = accountLook(account, running);
-  const who = accountWho(account, row.name);
-  // A live login is never replaced: a connected account is removed, then signed in.
-  const mayStart = running && account.status !== "connected";
-  return (
-    <li className="flex flex-col gap-2 p-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="min-w-0 flex-1 basis-40 text-sm font-medium break-words">
-          {accountLine(account, row.name, running)}
-        </span>
-        <ConnectionStatusLabel label={look.label} status={look.status} />
-        <div className="flex flex-wrap gap-2">
-          {mayStart && (
-            <Button
-              aria-label={`Sign ${who} in again`}
-              disabled={busy}
-              onClick={() => {
-                actions.start(account.account);
-              }}
-              size="sm"
-            >
-              Sign in again
-            </Button>
-          )}
-          <Button
-            aria-label={`Remove ${who}`}
-            onClick={() => {
-              actions.forget(account.account);
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            Remove
-          </Button>
-        </div>
-      </div>
-      {account.reason !== undefined && (
-        <p className={QUIET}>{account.reason}</p>
-      )}
-      {problem !== undefined && (
-        <div className="flex flex-wrap items-center gap-2" role="alert">
-          <p className={`${QUIET} min-w-0 flex-1 basis-48`}>{problem}</p>
-          <Button
-            aria-label={`Try removing ${who} again`}
-            onClick={() => {
-              actions.forget(account.account, true);
-            }}
-            size="sm"
-            variant="outline"
-          >
-            Try again
-          </Button>
-        </div>
-      )}
-    </li>
-  );
+/** No account's rename went wrong. */
+const NONE: Readonly<Record<string, string>> = {};
+
+/** What an account's line says went wrong: a removal first, which Try again asks once more. */
+const problemOf = (
+  removing: string | undefined,
+  renaming: string | undefined
+) => {
+  if (removing !== undefined) {
+    return { again: true, why: removing };
+  }
+  return renaming === undefined ? undefined : { again: false, why: renaming };
 };
 
 export const StepServiceRow = ({
   row,
   phase,
   problems,
+  renameProblems = NONE,
   actions,
 }: {
   row: StepRow;
   phase: Phase;
   /** Why removing an account did not go through, by account. */
   problems: Readonly<Record<string, string>>;
+  /** Why renaming an account did not go through, by account. */
+  renameProblems?: Readonly<Record<string, string>>;
   actions: StepActions;
 }) => {
   const look = rowLook(row, phase);
@@ -436,7 +362,10 @@ export const StepServiceRow = ({
                   actions={actions}
                   busy={busy || signInOf(phase) !== undefined}
                   key={account.account}
-                  problem={problems[account.account]}
+                  problem={problemOf(
+                    problems[account.account],
+                    renameProblems[account.account]
+                  )}
                   row={row}
                 />
               ))}

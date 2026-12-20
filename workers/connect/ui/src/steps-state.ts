@@ -26,6 +26,7 @@ import {
   stepsCancel,
   stepsForget,
   stepsList,
+  stepsRename,
   stepsStep,
   stepsWorkersChanged,
 } from "../../src/contracts.ts";
@@ -44,7 +45,7 @@ const READ_TIMEOUT = "20 seconds";
 const LEAST_GAP_MS = 2000;
 
 const listChanged = consoleRuntime.atom(
-  changes([accountChanged, registerService, removeService])
+  changes([accountChanged, registerService, removeService, stepsRename])
 );
 
 /**
@@ -95,6 +96,11 @@ export const forgetProblems = Atom.make<Readonly<Record<string, string>>>(
   {}
 ).pipe(Atom.keepAlive);
 
+/** Why renaming an account did not go through, by `service/account`. */
+export const renameProblems = Atom.make<Readonly<Record<string, string>>>(
+  {}
+).pipe(Atom.keepAlive);
+
 /**
  * A row's state changed (its accounts, or whether its worker runs): a row that only said why it
  * stopped, or that another page had its sign-in, has nothing true left to say, and goes back to
@@ -129,13 +135,15 @@ export const rowsSettle = Atom.make((get) => {
         );
       });
       seen = states;
-      // Why a removal did not go through says nothing true once its row has changed.
-      const problems = get.once(forgetProblems);
-      const kept = Object.entries(problems).filter(
-        ([key]) => !changed.has(key.slice(0, key.indexOf("/")))
-      );
-      if (kept.length !== Object.keys(problems).length) {
-        get.set(forgetProblems, Object.fromEntries(kept));
+      // Why a removal or a rename did not go through says nothing true once its row has changed.
+      for (const said of [forgetProblems, renameProblems]) {
+        const problems = get.once(said);
+        const kept = Object.entries(problems).filter(
+          ([key]) => !changed.has(key.slice(0, key.indexOf("/")))
+        );
+        if (kept.length !== Object.keys(problems).length) {
+          get.set(said, Object.fromEntries(kept));
+        }
       }
       if (moved.length > 0) {
         get.set(phases, {
@@ -420,6 +428,40 @@ export const forgetStepAccount = consoleRuntime.fn<ForgetAsked>()(
               : (out.success.why ?? "It was not removed."),
         });
         return;
+      }
+      registry.refresh(stepRows);
+    }),
+  { concurrent: true }
+);
+
+/** What Rename on an account asks: the name the page shows for it; the account stays as it is. */
+export interface RenameAsked {
+  readonly service: string;
+  readonly account: string;
+  readonly title: string;
+}
+
+/** The problems kept by `service/account`, without `key`'s. */
+const without = (problems: Readonly<Record<string, string>>, key: string) =>
+  Object.fromEntries(Object.entries(problems).filter(([each]) => each !== key));
+
+export const renameStepAccount = consoleRuntime.fn<RenameAsked>()(
+  ({ account, service, title }) =>
+    Effect.gen(function* renaming() {
+      const registry = yield* AtomRegistry;
+      const key = `${service}/${account}`;
+      registry.set(renameProblems, without(registry.get(renameProblems), key));
+      const out = yield* inWords(
+        call(stepsRename, { account, service, title })
+      ).pipe(Effect.result);
+      if (out._tag === "Failure" || !out.success.renamed) {
+        registry.set(renameProblems, {
+          ...registry.get(renameProblems),
+          [key]:
+            out._tag === "Failure"
+              ? out.failure.message
+              : "It was not renamed: it is no longer here.",
+        });
       }
       registry.refresh(stepRows);
     }),
