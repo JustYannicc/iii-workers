@@ -21,10 +21,21 @@ const annotateEstimate = (facts: TurnFacts) =>
     estimatedUsd: facts.estimatedUsd ?? "unknown",
   });
 
+const conversationTokens = (facts: TurnFacts) =>
+  facts.usageEstimated
+    ? { input: facts.chargedInput ?? 0, output: facts.chargedOutput ?? 0 }
+    : { input: facts.tokens?.input ?? 0, output: facts.tokens?.output ?? 0 };
+
 export const turnLive = implement(turn, (facts) =>
   Effect.gen(function* recordTurn() {
     const log = yield* EvlogLogger;
     log.set({ gateway: { turn: facts } });
+    if (facts.pricesStale) {
+      yield* Effect.annotateCurrentSpan({
+        pricesStale: true,
+        pricesSince: facts.pricesSince ?? "unknown",
+      });
+    }
     if (facts.usageEstimated) {
       yield* annotateEstimate(facts);
     }
@@ -49,8 +60,7 @@ export const turnLive = implement(turn, (facts) =>
         cacheWrite: facts.tokens?.cacheWrite ?? 0,
         durationMs: facts.durationMs,
         failed: failed ? 1 : 0,
-        input: facts.tokens?.input ?? 0,
-        output: facts.tokens?.output ?? 0,
+        ...conversationTokens(facts),
         turns: 1,
       },
     });

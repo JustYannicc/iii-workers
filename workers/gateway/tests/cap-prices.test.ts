@@ -6,7 +6,8 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
-import { readTurn, turnPrices } from "../src/cap-usage.ts";
+import { turnPrices } from "../src/cap-prices.ts";
+import { readTurn } from "../src/cap-usage.ts";
 import { settings } from "../src/settings.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
 import { usageReader } from "../src/usage.ts";
@@ -131,7 +132,7 @@ test("unreadable generation and errors can spend a full context and several outp
   await Effect.runPromise(
     Effect.gen(function* estimate() {
       const prices = yield* turnPrices;
-      for (const status of [200, 429, 502]) {
+      for (const status of [200, 500, 502]) {
         const result = yield* readTurn(
           { ...facts, status },
           { candidates: 3 },
@@ -149,6 +150,10 @@ test("unreadable generation and errors can spend a full context and several outp
       }
       for (const free of [
         { path: "/v1/messages/count_tokens" },
+        { path: "/v1beta/models/gemini-example:countTokens" },
+        { status: 400 },
+        { status: 429 },
+        { status: 499 },
         { method: "GET", path: "/v1/models/id" },
         { method: "GET", path: "/v1beta/models/id" },
       ]) {

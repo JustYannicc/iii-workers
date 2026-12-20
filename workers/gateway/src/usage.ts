@@ -1,7 +1,7 @@
 // The model and token counts of one answer, read from a copy of the bytes the front door relays.
 // Only these fields are taken; no text of the request or the answer is kept or logged. Covers
 // the shapes the proxy answers in: Anthropic Messages, OpenAI Responses and OpenAI Chat
-// Completions, streamed (server-sent events) or whole.
+// Completions, and native Gemini, streamed (server-sent events) or whole.
 
 export interface Usage {
   model?: string;
@@ -35,23 +35,29 @@ const objectAt = (
 
 const cacheWriteOf = (usage: NonNullable<ReturnType<typeof objectAt>>) =>
   count(usage.cache_creation_input_tokens) ??
+  count(objectAt(usage, "input_tokens_details")?.cache_write_tokens) ??
   count(objectAt(usage, "prompt_tokens_details")?.cache_write_tokens);
 
-/** Take what one JSON object (an event, or a whole answer) says about model and tokens. */
-const take = (into: Usage, json: unknown) => {
-  if (!isRecord(json)) {
-    return;
+type Counts = NonNullable<ReturnType<typeof objectAt>>;
+
+// Gemini reports cumulative counts. Cached content is included in the prompt,
+// tool results add input and billed thinking adds output.
+const takeGemini = (into: Usage, usage: Counts) => {
+  const prompt = count(usage.promptTokenCount);
+  const candidates = count(usage.candidatesTokenCount);
+  const cached = count(usage.cachedContentTokenCount);
+  if (prompt !== undefined) {
+    into.input = prompt + (count(usage.toolUsePromptTokenCount) ?? 0);
   }
-  // The answer itself, or the object a stream event wraps it in.
-  const answer =
-    objectAt(json, "message") ?? objectAt(json, "response") ?? json;
-  if (typeof answer.model === "string" && into.model === undefined) {
-    into.model = answer.model;
+  if (candidates !== undefined) {
+    into.output = candidates + (count(usage.thoughtsTokenCount) ?? 0);
   }
-  const usage = objectAt(answer, "usage") ?? objectAt(json, "usage");
-  if (usage === undefined) {
-    return;
+  if (cached !== undefined) {
+    into.cacheRead = cached;
   }
+};
+
+const takeUsage = (into: Usage, usage: Counts) => {
   // Anthropic: input_tokens, output_tokens (cumulative on message_delta), cache_*_input_tokens.
   // Responses: input_tokens, output_tokens, input_tokens_details.cached_tokens.
   // Chat Completions: prompt_tokens, completion_tokens, prompt_tokens_details.cached_tokens.
@@ -74,6 +80,29 @@ const take = (into: Usage, json: unknown) => {
   }
   if (cacheWrite !== undefined) {
     into.cacheWrite = cacheWrite;
+  }
+};
+
+/** Take what one JSON object (an event, or a whole answer) says about model and tokens. */
+const take = (into: Usage, json: unknown) => {
+  if (!isRecord(json)) {
+    return;
+  }
+  // The answer itself, or the object a stream event wraps it in.
+  const answer =
+    objectAt(json, "message") ?? objectAt(json, "response") ?? json;
+  const model = answer.model ?? answer.modelVersion;
+  if (typeof model === "string" && into.model === undefined) {
+    into.model = model;
+  }
+  const native = objectAt(answer, "usageMetadata");
+  if (native !== undefined) {
+    takeGemini(into, native);
+    return;
+  }
+  const usage = objectAt(answer, "usage") ?? objectAt(json, "usage");
+  if (usage !== undefined) {
+    takeUsage(into, usage);
   }
 };
 
@@ -101,7 +130,7 @@ export const usageReader = (streamed: boolean) => {
     }
     const data = text.slice(5).trim();
     // Only events that can carry a model or usage are parsed at all.
-    if (!data.includes('"usage"') && !data.includes('"model"')) {
+    if (!/"(?:usage|model|usageMetadata|modelVersion)"/u.test(data)) {
       return;
     }
     take(usage, parse(data));
@@ -137,7 +166,15 @@ export const usageReader = (streamed: boolean) => {
         if (streamed) {
           line(pending.trim());
         } else if (pending.trim() !== "") {
-          take(usage, parse(pending));
+          const answer = parse(pending);
+          if (Array.isArray(answer)) {
+            // Native streamGenerateContent without alt=sse is a JSON array.
+            for (const part of answer) {
+              take(usage, part);
+            }
+          } else {
+            take(usage, answer);
+          }
         }
       }
       pending = "";

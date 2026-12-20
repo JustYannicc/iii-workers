@@ -41,6 +41,7 @@ import {
   saveSweepPage,
 } from "./history-reconcile-db.ts";
 import { openReader } from "./history-schema.ts";
+import { priceSnapshot } from "./prices.ts";
 
 interface Database {
   readonly path: string;
@@ -96,6 +97,7 @@ const commands = {
   savePrices: write(savePrices),
   saveSweepCursor: write(saveSweepCursor),
   saveSweepPage: write(saveSweepPage),
+  priceSnapshot: read(priceSnapshot),
   status: read(historyReads.status),
   overview: read(historyReads.overview),
   series: read(historyReads.series),

@@ -2,6 +2,8 @@ import type { IncomingMessage } from "node:http";
 
 import * as Schema from "effect/Schema";
 
+import { readBodyBytes } from "../request-body.ts";
+
 export type Operation =
   | "/v1/responses"
   | "/v1/chat/completions"
@@ -14,31 +16,18 @@ export const operation = (url: string | undefined): Operation | undefined =>
     ? url
     : undefined;
 
-export const bodyLimit = 8 * 1024 * 1024;
+export { bodyLimit } from "../request-body.ts";
 
 const jsonMedia = /^application\/json(?:;\s*charset=utf-8)?$/iu;
 
 export const readBody = async (req: IncomingMessage) => {
   if (
     !jsonMedia.test(req.headers["content-type"] ?? "") ||
-    req.headers["content-encoding"] !== undefined ||
-    Number(req.headers["content-length"] ?? 0) > bodyLimit
+    req.headers["content-encoding"] !== undefined
   ) {
     return;
   }
-  let bytes = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    if (!Buffer.isBuffer(chunk)) {
-      return;
-    }
-    bytes += chunk.length;
-    if (bytes > bodyLimit) {
-      return;
-    }
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, bytes);
+  return await readBodyBytes(req);
 };
 
 const decode = Schema.decodeUnknownSync(

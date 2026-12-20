@@ -9,6 +9,7 @@ import { stateSwap } from "iii-effect/state";
 
 import { CapReadFailure } from "./cap-contract.ts";
 import type { CapSummary } from "./cap-contract.ts";
+import { turnPrices } from "./cap-prices.ts";
 import type { UsageBound } from "./cap-request.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import {
@@ -18,7 +19,8 @@ import {
   splitSpend,
   Tally,
 } from "./cap-tally.ts";
-import { readTurn, turnPrices } from "./cap-usage.ts";
+import { readTurn } from "./cap-usage.ts";
+import type { Reading } from "./cap-usage.ts";
 import { present } from "./fields.ts";
 import { settings } from "./settings.ts";
 import type { TurnFacts } from "./turn-contract.ts";
@@ -179,20 +181,9 @@ export const makeCaps = Effect.gen(function* makeCaps() {
       activity.day = day;
       activity.live.set(id, expiresAt);
 
-      const finish = (
-        facts?: TurnFacts,
-        bound: UsageBound = {},
-        record?: (turn: TurnFacts) => void
-      ) =>
-        Effect.gen(function* settle() {
+      const commit = (turn: Reading | undefined) =>
+        Effect.gen(function* commitTurn() {
           activity.live.delete(id);
-          const turn =
-            facts === undefined
-              ? undefined
-              : yield* readTurn(facts, bound, prices);
-          if (turn !== undefined) {
-            record?.(turn.facts);
-          }
           if (activity.day !== day) {
             return;
           }
@@ -210,13 +201,31 @@ export const makeCaps = Effect.gen(function* makeCaps() {
             pending: row.pending.filter((marker) => marker.id !== id),
             tally: turn === undefined ? row.tally : addTurn(row.tally, turn),
           });
+        }).pipe(Semaphore.withPermit(activity.lock));
+
+      const finish = (
+        facts?: TurnFacts,
+        bound: UsageBound = {},
+        record?: (turn: TurnFacts) => void
+      ) =>
+        Effect.gen(function* settle() {
+          // The reservation remains live while the price catalogue is in flight.
+          const turn =
+            facts === undefined
+              ? undefined
+              : yield* readTurn(facts, bound, prices);
+          if (turn !== undefined) {
+            record?.(turn.facts);
+          }
+          yield* commit(turn);
         }).pipe(
-          Effect.catchCause(() =>
-            Effect.logWarning("The gateway could not settle a capped turn.", {
-              label: cap.label,
-            })
-          ),
-          Semaphore.withPermit(activity.lock)
+          Effect.catchCause(() => {
+            activity.live.delete(id);
+            return Effect.logWarning(
+              "The gateway could not settle a capped turn.",
+              { label: cap.label }
+            );
+          })
         );
       return { finish };
     }).pipe(

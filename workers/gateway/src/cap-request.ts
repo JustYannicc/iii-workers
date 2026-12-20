@@ -1,7 +1,3 @@
-// Inspect a bounded copy only for capped callers. Drop it on end or overflow.
-// A partial body cannot establish the number of candidates or exclude stored context.
-import type { IncomingMessage } from "node:http";
-
 import { Option, Schema } from "effect";
 
 export interface UsageBound {
@@ -11,17 +7,18 @@ export interface UsageBound {
 }
 
 const count = Schema.Int.check(Schema.isGreaterThan(0));
+const config = Schema.Struct({
+  candidateCount: Schema.optionalKey(count),
+  candidate_count: Schema.optionalKey(count),
+});
 const parse = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      model: Schema.optionalKey(Schema.NonEmptyString),
-      n: Schema.optionalKey(count),
-      candidateCount: Schema.optionalKey(count),
-      generationConfig: Schema.optionalKey(
-        Schema.Struct({ candidateCount: Schema.optionalKey(count) })
-      ),
-    })
-  )
+  Schema.Struct({
+    model: Schema.optionalKey(Schema.NonEmptyString),
+    n: Schema.optionalKey(count),
+    ...config.fields,
+    generationConfig: Schema.optionalKey(config),
+    generation_config: Schema.optionalKey(config),
+  })
 );
 const text = Schema.String.check(
   Schema.makeFilter((value) => !/(?:https?:|data:|file:|www\.)/iu.test(value))
@@ -32,70 +29,81 @@ const message = Schema.Struct({
 });
 const messages = Schema.Array(message);
 const plain = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      model: Schema.String,
-      input: Schema.optionalKey(Schema.Union([text, messages])),
-      messages: Schema.optionalKey(messages),
-      instructions: Schema.optionalKey(text),
-      system: Schema.optionalKey(text),
-      stream: Schema.optionalKey(Schema.Boolean),
-      temperature: Schema.optionalKey(Schema.Finite),
-      n: Schema.optionalKey(count),
-      candidateCount: Schema.optionalKey(count),
-      max_tokens: Schema.optionalKey(Schema.Int),
-      max_completion_tokens: Schema.optionalKey(Schema.Int),
-      max_output_tokens: Schema.optionalKey(Schema.Int),
-    })
-  ),
+  Schema.Struct({
+    model: Schema.String,
+    input: Schema.optionalKey(Schema.Union([text, messages])),
+    messages: Schema.optionalKey(messages),
+    instructions: Schema.optionalKey(text),
+    system: Schema.optionalKey(text),
+    stream: Schema.optionalKey(Schema.Boolean),
+    temperature: Schema.optionalKey(Schema.Finite),
+    n: Schema.optionalKey(count),
+    candidateCount: Schema.optionalKey(count),
+    max_tokens: Schema.optionalKey(Schema.Int),
+    max_completion_tokens: Schema.optionalKey(Schema.Int),
+    max_output_tokens: Schema.optionalKey(Schema.Int),
+  }),
   { onExcessProperty: "error" }
 );
 
-const MAX_BODY = 256 * 1024;
-
-export const requestBound = () => {
-  const bound: UsageBound = {};
-  const chunks: Buffer[] = [];
-  let size = 0;
-  return {
-    bound,
-    feed: (chunk: Buffer) => {
-      size += chunk.length;
-      if (size <= MAX_BODY) {
-        chunks.push(chunk);
-      } else {
-        chunks.length = 0;
+// JSON.parse already decoded every name, including Unicode escapes. In a valid
+// object there is one colon per member. Fewer own keys means a name was repeated.
+const repeated = (json: string, names: number) => {
+  let depth = 0;
+  let quoted = false;
+  let members = 0;
+  for (let index = 0; index < json.length; index += 1) {
+    const ch = json[index];
+    if (quoted && ch === "\\") {
+      index += 1;
+    } else if (ch === '"') {
+      quoted = !quoted;
+    } else if (!quoted) {
+      if (ch === "{" || ch === "[") {
+        depth += 1;
+      } else if (ch === "}" || ch === "]") {
+        depth -= 1;
+      } else if (ch === ":" && depth === 1) {
+        members += 1;
       }
-    },
-    end: () => {
-      if (size > MAX_BODY) {
-        return;
-      }
-      const json = Buffer.concat(chunks).toString("utf-8");
-      chunks.length = 0;
-      const body = Option.getOrUndefined(parse(json));
-      if (body === undefined) {
-        return;
-      }
-      if (body.model !== undefined) {
-        bound.model = body.model;
-      }
-      bound.candidates = Math.max(
-        body.n ?? 1,
-        body.candidateCount ?? 1,
-        body.generationConfig?.candidateCount ?? 1
-      );
-      const known = Option.getOrUndefined(plain(json));
-      if (known?.messages !== undefined || known?.input !== undefined) {
-        bound.input = size;
-      }
-    },
-  };
+    }
+  }
+  return members > names;
 };
 
-export const countRequest = (req: IncomingMessage) => {
-  const reader = requestBound();
-  req.on("data", reader.feed);
-  req.once("end", reader.end);
-  return reader.bound;
+const jsonValue = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
+);
+const candidates = (value: typeof config.Type | undefined) =>
+  Math.max(value?.candidateCount ?? 1, value?.candidate_count ?? 1);
+
+export const requestBound = (bytes: Buffer): UsageBound | "duplicate" => {
+  const json = bytes.toString("utf-8");
+  const value = Option.getOrUndefined(jsonValue(json));
+  if (value === undefined) {
+    return {};
+  }
+  if (repeated(json, Object.keys(value).length)) {
+    return "duplicate";
+  }
+  const body = Option.getOrUndefined(parse(value));
+  if (body === undefined) {
+    return {};
+  }
+  const bound: UsageBound = {
+    candidates: Math.max(
+      body.n ?? 1,
+      candidates(body),
+      candidates(body.generationConfig),
+      candidates(body.generation_config)
+    ),
+  };
+  if (body.model !== undefined) {
+    bound.model = body.model;
+  }
+  const known = Option.getOrUndefined(plain(value));
+  if (known?.messages !== undefined || known?.input !== undefined) {
+    bound.input = bytes.length;
+  }
+  return bound;
 };

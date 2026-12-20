@@ -20,6 +20,7 @@ export const Tally = Schema.Struct({
   measured: Amounts,
   estimated: Amounts,
   byReason: Reasons,
+  pricesSince: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 type Breakdown = typeof Tally.Type;
 const empty = { requests: 0, tokens: 0, costUsd: zero };
@@ -62,13 +63,14 @@ export const reached = (cap: KeyCap, tally: Breakdown, pending: number) => {
 };
 
 export const addTurn = (tally: Breakdown, turn: Reading): Breakdown => {
-  const reason = turn.facts.estimateReason;
+  const { estimateReason: reason, pricesSince } = turn.facts;
+  const current = pricesSince === undefined ? tally : { ...tally, pricesSince };
   const amount = { requests: 1, tokens: turn.tokens, costUsd: turn.costUsd };
   if (reason === undefined) {
-    return { ...tally, measured: plus(tally.measured, amount) };
+    return { ...current, measured: plus(tally.measured, amount) };
   }
   return {
-    ...tally,
+    ...current,
     estimated: plus(tally.estimated, amount),
     byReason: { ...tally.byReason, [reason]: tally.byReason[reason] + 1 },
   };
@@ -79,7 +81,12 @@ const spent = (totals: Totals) => ({
   costUsd:
     totals.costUsd === null ? null : BigDecimal.toNumberUnsafe(totals.costUsd),
 });
-export const splitSpend = (tally: Breakdown) => ({
-  measured: spent(tally.measured),
-  estimated: { ...spent(tally.estimated), byReason: tally.byReason },
-});
+export const splitSpend = (tally: Breakdown) => {
+  const split = {
+    measured: spent(tally.measured),
+    estimated: { ...spent(tally.estimated), byReason: tally.byReason },
+  };
+  return tally.pricesSince === undefined
+    ? split
+    : { ...split, pricesStale: true as const, pricesSince: tally.pricesSince };
+};

@@ -3,7 +3,7 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
-import { EstimateReason } from "./cap-contract.ts";
+import { EstimateReason, priceStatus } from "./cap-contract.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -57,6 +57,7 @@ export const Turn = Schema.Struct({
       description: "The caller's user agent, its first word",
     })
   ),
+  ...priceStatus,
   estimateReason: Schema.optionalKey(EstimateReason),
   chargedInput: Schema.optionalKey(Schema.NullOr(Count)),
   chargedOutput: Schema.optionalKey(Schema.NullOr(Count)),

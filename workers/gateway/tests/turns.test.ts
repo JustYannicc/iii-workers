@@ -83,6 +83,8 @@ test("a charged estimate explains its reason and amounts on the turn and its spa
     chargedInput: 10,
     chargedOutput: 4,
     estimatedUsd: 0.00015,
+    pricesStale: true,
+    pricesSince: "2026-01-01T00:00:00.000Z",
   } as const;
   const worker = serve(turnLive).pipe(
     Layer.provideMerge(conversation.layer),
@@ -96,7 +98,11 @@ test("a charged estimate explains its reason and amounts on the turn and its spa
   );
   await Effect.runPromise(
     Effect.gen(function* record() {
-      const { model: _model, ...withoutModel } = facts(estimate);
+      const {
+        model: _model,
+        tokens: _tokens,
+        ...withoutModel
+      } = facts(estimate);
       yield* call(turn, withoutModel);
       yield* call(turn, facts());
       yield* conversation.close("thread-0123456789abcdef", {});
@@ -116,6 +122,6 @@ test("a charged estimate explains its reason and amounts on the turn and its spa
   );
   assert.partialDeepStrictEqual(
     events.find((event) => event.action === "conversation"),
-    { usage: { turns: 1 }, estimatedUsage: { turns: 1 } }
+    { usage: { turns: 1 }, estimatedUsage: { turns: 1, input: 10, output: 4 } }
   );
 });

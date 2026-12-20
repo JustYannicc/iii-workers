@@ -226,7 +226,6 @@ test("a capped HTTP turn without usage records the byte bound and model output l
         gateway: {
           turn: {
             usageEstimated: true,
-            tokens: { input, output: 12 },
             estimateReason: "usage_unreadable",
             chargedInput: input,
             chargedOutput: 12,
@@ -234,6 +233,7 @@ test("a capped HTTP turn without usage records the byte bound and model output l
           },
         },
       });
+      assert.doesNotMatch(JSON.stringify(first), /"tokens":/u);
       assert.doesNotMatch(
         JSON.stringify(events),
         /private-request-model|café/u
