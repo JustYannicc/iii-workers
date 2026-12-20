@@ -1,0 +1,211 @@
+// The clients of the engine's signed-in listener (an rbac-proxy instance whose auth function is
+// client-auth): apps and devices that are not workers. Kept apart from the MCP door's clients, so a
+// connect from before these records never reads one as a door client. Connect makes each bearer
+// straight into the secret store and keeps only its digest; client-auth alone reads the digests.
+import { createHash, randomBytes } from "node:crypto";
+
+import { Effect, Option, Redacted } from "effect";
+import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+
+import { now } from "./accounts.ts";
+import {
+  engineClientsCreate,
+  engineClientsList,
+  engineClientsRevoke,
+  KeptEngineClient,
+  KeptMcpClient,
+  NotOwnerOf,
+} from "./contracts.ts";
+import { unavailable as serviceUnavailable } from "./failures.ts";
+import { collection } from "./records.ts";
+import { say } from "./said.ts";
+import { TokenStore } from "./token-store.ts";
+
+/** The worker that checks bearers on the signed-in listener, and the only one answered. */
+const CHECKER = "client-auth";
+
+const clients = collection("connect.engine-clients", KeptEngineClient);
+/** The MCP door's clients: a digest shared with one of them is left out on both doors. */
+const doorClients = collection("connect.mcp-clients", KeptMcpClient);
+
+/** Where a client's bearer is kept in the secret store. */
+export const engineBearerName = (id: string) =>
+  `ENGINE_CLIENT_${id.toUpperCase().replaceAll("-", "_")}_TOKEN`;
+
+const FUNCTION_ID = /^[a-z0-9][a-z0-9_-]*(?:::[a-z0-9][a-z0-9_-]*)+$/u;
+const DIGEST = /^[0-9a-f]{64}$/u;
+const MOST_FUNCTIONS = 256;
+const LONGEST_FUNCTION = 128;
+
+type Kept = typeof KeptEngineClient.Type;
+type LeftOut = "broken" | "shared_digest" | "not_engine" | "scoped";
+
+const broken = (client: Kept) =>
+  !DIGEST.test(client.digest) ||
+  client.functions.length === 0 ||
+  client.functions.length > MOST_FUNCTIONS ||
+  new Set(client.functions).size !== client.functions.length ||
+  !client.functions.every(
+    (id) => id.length <= LONGEST_FUNCTION && FUNCTION_ID.test(id)
+  ) ||
+  new Set(client.doors).size !== client.doors.length;
+
+/** Why a kept record is not answered, or undefined when it is. */
+const leftOut = (
+  client: Kept,
+  shared: ReadonlySet<string>,
+  scopes: boolean
+): LeftOut | undefined => {
+  if (broken(client)) {
+    return "broken";
+  }
+  if (shared.has(client.digest)) {
+    return "shared_digest";
+  }
+  if (!client.doors.includes("engine")) {
+    return "not_engine";
+  }
+  if (client.scope !== undefined && !scopes) {
+    return "scoped";
+  }
+  return undefined;
+};
+
+/** Digests held by more than one record, either store. */
+const sharedDigests = (digests: readonly string[]) => {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const digest of digests) {
+    if (seen.has(digest)) {
+      shared.add(digest);
+    }
+    seen.add(digest);
+  }
+  return shared;
+};
+
+/** A client's id from its label: lowercase, dashes, and a number when the label is taken. */
+const idFor = (label: string, taken: readonly string[]) => {
+  const base =
+    label
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/gu, "-")
+      .replaceAll(/^-+|-+$/gu, "")
+      .slice(0, 28)
+      .replaceAll(/-+$/gu, "") || "client";
+  let id = base;
+  for (let more = 2; taken.includes(id); more += 1) {
+    id = `${base}-${more}`;
+  }
+  return id;
+};
+
+const unavailable = () =>
+  serviceUnavailable("engine-clients", say("mcp-clients.store-refused"));
+
+export const engineClientsListLive = implement(engineClientsList, (input) =>
+  Effect.gen(function* listEngineClients() {
+    const caller = (yield* CurrentInvocation)?.caller?.worker;
+    if (caller !== CHECKER) {
+      return yield* new NotOwnerOf({ worker: CHECKER });
+    }
+    const log = yield* EvlogLogger;
+    const kept = yield* clients.list;
+    const door = yield* doorClients.list;
+    const shared = sharedDigests([
+      ...kept.map(({ digest }) => digest),
+      ...door.map(({ digest }) => digest),
+    ]);
+    const scopes = input.supports_scope === true;
+    const reasons: Record<string, number> = {};
+    const answered = kept.flatMap((client) => {
+      const why = leftOut(client, shared, scopes);
+      if (why !== undefined) {
+        reasons[why] = (reasons[why] ?? 0) + 1;
+        return [];
+      }
+      return [
+        client.scope === undefined
+          ? {
+              digest: client.digest,
+              functions: client.functions,
+              id: client.id,
+            }
+          : {
+              digest: client.digest,
+              functions: client.functions,
+              id: client.id,
+              scope: client.scope,
+            },
+      ];
+    });
+    // Counts and reasons only: never a digest or a list of functions.
+    log.set({
+      connect: {
+        engine_clients: { answered: answered.length, left_out: reasons },
+      },
+    });
+    return { clients: answered };
+  })
+);
+
+export const engineClientsCreateLive = implement(engineClientsCreate, (input) =>
+  Effect.gen(function* createEngineClient() {
+    const log = yield* EvlogLogger;
+    const store = yield* TokenStore;
+    const kept = yield* clients.list;
+    const door = yield* doorClients.list;
+    const id = idFor(input.label, [
+      ...kept.map((client) => client.id),
+      ...door.map((client) => client.id),
+    ]);
+    const bearer = randomBytes(32).toString("hex");
+    const name = engineBearerName(id);
+    const written = yield* store
+      .write(name, Redacted.make(bearer), Option.none())
+      .pipe(Effect.mapError(unavailable));
+    if (!written) {
+      return yield* unavailable();
+    }
+    const digest = createHash("sha256").update(bearer, "ascii").digest("hex");
+    const at = yield* now;
+    const made = yield* clients.create(id, {
+      digest,
+      doors: ["engine"],
+      functions: [...new Set(input.functions)],
+      id,
+      label: input.label,
+      made: at,
+    });
+    if (!made) {
+      // Another client took the id meanwhile: its bearer is not this one, so this one goes.
+      yield* store.remove(name).pipe(Effect.ignore);
+      return yield* unavailable();
+    }
+    log.set({ connect: { engine_client: id } });
+    return { id, label: input.label };
+  })
+);
+
+export const engineClientsRevokeLive = implement(engineClientsRevoke, (input) =>
+  Effect.gen(function* revokeEngineClient() {
+    const log = yield* EvlogLogger;
+    const store = yield* TokenStore;
+    const known = yield* clients.get(input.id);
+    if (Option.isNone(known)) {
+      return { revoked: false };
+    }
+    // The record first, so client-auth stops taking the bearer even if the store is slow to forget it.
+    yield* clients.remove(input.id);
+    yield* store.remove(engineBearerName(input.id)).pipe(
+      Effect.tapError((failure) =>
+        Effect.logWarning(
+          `the bearer of ${input.id} stays in the secret store: ${failure.reason}`
+        )
+      ),
+      Effect.ignore
+    );
+    log.set({ connect: { engine_client: input.id } });
+    return { revoked: true };
+  })
+);

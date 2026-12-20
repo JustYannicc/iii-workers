@@ -54,6 +54,11 @@ import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
 import { deviceSignInsLive } from "./device-sign-in.ts";
 import { discoveryLive } from "./discovered.ts";
 import {
+  engineClientsCreateLive,
+  engineClientsListLive,
+  engineClientsRevokeLive,
+} from "./engine-clients.ts";
+import {
   accountChangedLive,
   signInEndedLive,
   checkAccountLive,
@@ -231,6 +236,9 @@ const functions = serve(
   mcpClientsShownLive,
   mcpClientsCreateLive,
   mcpClientsRevokeLive,
+  engineClientsListLive,
+  engineClientsCreateLive,
+  engineClientsRevokeLive,
   keeperStatusLive,
   keeperSettingsChangedLive,
   reportAccountLive,
