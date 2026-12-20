@@ -176,12 +176,6 @@ const failureOf =
   };
 
 /**
- * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
- * the answer is outstanding nothing of the call holds the input or the payload it sent (a client
- * may hold a call while its connection is down, and a payload can carry a secret); only the
- * Effect itself does, for as long as its caller keeps it.
- */
-/**
  * The worker serving `id`, whose failure-detail route holds its failures: a model provider's
  * `provider::<id>::…` is served by `provider-<id>`, any other id by its first segment's worker.
  */
@@ -190,6 +184,12 @@ const ownerOfId = (id: string): string => {
   return first === "provider" && second !== "" ? `provider-${second}` : first;
 };
 
+/**
+ * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
+ * the answer is outstanding nothing of the call holds the input or the payload it sent (a client
+ * may hold a call while its connection is down, and a payload can carry a secret); only the
+ * Effect itself does, for as long as its caller keeps it.
+ */
 const callInternal = <I, O, E>(
   spec: FunctionSpec<I, O, E>,
   input: I,
