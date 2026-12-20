@@ -112,9 +112,13 @@ const ROUTER_PROVIDER = /^provider-(?<id>[a-z0-9]+(?:-[a-z0-9]+)*)$/u;
 
 /**
  * Router ids a stock worker serves without a `provider-<id>` worker of that name: iii-directory's
- * `provider::minilm::embed`. A worker of ours named for one would take over iii's own functions.
+ * `provider::minilm::embed` and the `cursor` worker's `provider::cursor::stream` and the rest. A
+ * worker of ours named for one would take over iii's own functions.
  */
-export const STOCK_ROUTER_IDS: ReadonlySet<string> = new Set(["minilm"]);
+export const STOCK_ROUTER_IDS: ReadonlySet<string> = new Set([
+  "cursor",
+  "minilm",
+]);
 
 /** `provider::<id>` for a worker named `provider-<id>`, the prefix llm-router calls it by. */
 export const routerPrefix = (name: string): string | undefined => {

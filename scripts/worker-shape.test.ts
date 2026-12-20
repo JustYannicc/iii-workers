@@ -386,6 +386,18 @@ test("a model provider behind llm-router serves provider::<id>:: under the route
       "provider::minilm::embed does not start with provider-minilm::",
     ]
   );
+  assert.equal(routerPrefix("provider-cursor"), undefined);
+  assert.deepEqual(
+    functionProblems(
+      [fn("provider::cursor::on_router_ready")],
+      ownPrefixes("provider-cursor")
+    ),
+    [
+      "provider::cursor::on_router_ready is not lowercase kebab-case segments joined by ::",
+      "provider::cursor::on_router_ready is in provider::, which a stock iii worker owns",
+      "provider::cursor::on_router_ready does not start with provider-cursor::",
+    ]
+  );
   // A worker not named for a provider gets no router prefix.
   assert.equal(routerPrefix("notes"), undefined);
   assert.deepEqual(
