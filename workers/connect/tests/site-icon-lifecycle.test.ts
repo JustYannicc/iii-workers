@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Fiber, Option, Schema, Supervisor } from "effect";
-import { constVoid } from "effect/Function";
+import { Deferred, Effect, Fiber, Option, Schema } from "effect";
 import { CurrentInvocation } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
@@ -12,7 +11,10 @@ import { removeServiceLive } from "../src/service-owners.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { resizeIcon } from "../src/site-icon-image.ts";
 import { icons } from "../src/site-icon-records.ts";
-import { fetchRegisteredIcon } from "../src/site-icon-store.ts";
+import {
+  fetchRegisteredIcon,
+  RegisteredIconJob,
+} from "../src/site-icon-store.ts";
 import { fetchIconPart } from "../src/site-icons.ts";
 import { replaceMembers } from "../src/suite-replaced.ts";
 import { inScope, makeWorld } from "./harness.ts";
@@ -43,27 +45,17 @@ const vendor = (visited: string[]): Intercept => {
       : fetch(request, proceed);
 };
 
-// Observe the detached fibers at fork time, before either can be scheduled.
-const observedRegistration = () => {
-  const fibers: Fiber.Fiber<unknown, unknown>[] = [];
-  const registration = register(service).pipe(
-    Effect.provideService(Supervisor.Supervisor, {
-      onStart: (fiber) => {
-        fibers.push(fiber);
-      },
-      onEnd: constVoid,
-      onBlock: constVoid,
-      onUnblock: constVoid,
-    })
+const observedRegistration = Effect.gen(function* observe() {
+  const started = yield* Deferred.make<Fiber.Fiber<void>>();
+  const answer = yield* register(service).pipe(
+    Effect.provideService(RegisteredIconJob, started)
   );
-  return { registration, fibers };
-};
+  return { answer, job: yield* Deferred.await(started) };
+});
 
 test("two registrations return while the same single web request is pending", async () => {
   const started = gate();
   const release = gate();
-  const firstRun = observedRegistration();
-  const secondRun = observedRegistration();
   const visited: string[] = [];
   const fetch = web({}, visited);
   const world = makeWorld({ site_icon_requests: 1 }, (request, proceed) => {
@@ -78,14 +70,14 @@ test("two registrations return while the same single web request is pending", as
   });
   await Effect.runPromise(
     Effect.gen(function* twice() {
-      const first = yield* firstRun.registration;
+      const first = yield* observedRegistration;
       yield* Deferred.await(started);
-      const again = yield* secondRun.registration;
-      assert.deepEqual(first, again);
-      assert.ok(firstRun.fibers.length > 0 && secondRun.fibers.length > 0);
-      yield* Fiber.awaitAll(secondRun.fibers);
+      const again = yield* observedRegistration;
+      assert.deepEqual(first.answer, again.answer);
+      // The duplicate must finish while the first request is still pending.
+      yield* Fiber.join(again.job);
       yield* Deferred.succeed(release, true);
-      yield* Fiber.awaitAll(firstRun.fibers);
+      yield* Fiber.join(first.job);
       assert.deepEqual(visited, [site.href]);
     }).pipe(Effect.provide(world.layer))
   );
