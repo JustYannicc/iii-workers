@@ -27,6 +27,7 @@ import { signInFailed } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { servedByKeeper } from "./web-keepers.ts";
+import { readOnHint } from "./web-reconcile.ts";
 import {
   keepWaitingWebAccount,
   takeBackWaitingWebAccount,
@@ -82,7 +83,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     const accountId = yield* accountIdOf(made.kept.value);
     const request = again ? { account, site, again } : { account, site };
     const attempts = yield* Attempts;
-    const opening = yield* attempts.opening(site, accountId);
+    const opening = yield* attempts.opening(site, accountId, readOnHint(site));
     const started = yield* call(webSignIn, request).pipe(Effect.option);
     if (Option.isNone(started)) {
       if (made.created) {

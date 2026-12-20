@@ -14,19 +14,33 @@ export interface WebOpening {
   readonly site: string;
   readonly accountId: string;
   readonly results: Map<string, Result>;
+  checkAccount: boolean;
 }
 
 export const webOpenings = () => {
   const pending = new Set<WebOpening>();
   return {
-    begin: (site: string, accountId: string) =>
+    begin: <R>(
+      site: string,
+      accountId: string,
+      checkAccount: Effect.Effect<void, never, R>
+    ) =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          const opening: WebOpening = { site, accountId, results: new Map() };
+          const opening: WebOpening = {
+            site,
+            accountId,
+            results: new Map(),
+            checkAccount: false,
+          };
           pending.add(opening);
           return opening;
         }),
-        (opening) => Effect.sync(() => pending.delete(opening))
+        (opening) =>
+          Effect.suspend(() => {
+            pending.delete(opening);
+            return opening.checkAccount ? checkAccount : Effect.void;
+          })
       ),
     note: (
       site: string,
@@ -34,16 +48,22 @@ export const webOpenings = () => {
       results: ReadonlyMap<string | undefined, Said | undefined>,
       at: number
     ) => {
+      let deferAccount = false;
       for (const opening of pending) {
         if (site !== opening.site || record.account_id !== opening.accountId) {
           continue;
         }
         for (const [id, reason] of results) {
-          if (id !== undefined && !opening.results.has(id)) {
+          if (id === undefined) {
+            // This could be the previous account state. Check again once the keeper answers.
+            opening.checkAccount = true;
+            deferAccount = true;
+          } else if (!opening.results.has(id)) {
             opening.results.set(id, { account: record.account, at, reason });
           }
         }
       }
+      return deferAccount;
     },
   };
 };

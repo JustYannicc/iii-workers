@@ -226,7 +226,9 @@ const make = () => {
       Effect.gen(function* webEnded() {
         const at = yield* Clock.currentTimeMillis;
         tidy(at);
-        openings.note(site, record, results, at);
+        if (openings.note(site, record, results, at)) {
+          return;
+        }
         for (const { entry } of entries.values()) {
           const { web } = entry;
           if (

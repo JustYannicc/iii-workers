@@ -87,7 +87,7 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
 const reading = new Map<string, "reading" | "again">();
 
 /** Reads a site again on a hint, one read at a time per site. */
-const readOnHint = (site: string) => {
+export const readOnHint = (site: string) => {
   // Whether this hint holds the site's read, changed only in the same step as `reading`.
   const held = { site: false };
   return Effect.gen(function* hinted() {
