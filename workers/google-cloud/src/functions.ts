@@ -178,7 +178,8 @@ const createProjectLive = implement(
           account,
           method: "POST",
           path: "/v3/projects",
-          // No parent: the person's own project, never one inside a shared organization.
+          // Names no parent. Google may still place it under the account's domain organization,
+          // which the finished operation's response shows.
           body: given({ projectId: project_id, displayName: display_name }),
         })
         .pipe(creation.as(Operation));

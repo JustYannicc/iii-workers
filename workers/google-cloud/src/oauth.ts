@@ -34,9 +34,15 @@ const isLocal = (host: string) => {
 // Google refuses a redirect URI on a raw IP address (other than localhost), on a host without a
 // public top-level domain, or with a fragment:
 // https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation
-const PRIVATE_NAME = /\.(?:local|internal|lan|localdomain|home\.arpa)\.?$/iu;
+// Private and reserved names (RFC 6761, RFC 7686, RFC 8375 and the usual private ones) are
+// refused here; a name under some other top-level domain Google does not know still is there.
+const RESERVED_NAME =
+  /\.(?:local|internal|lan|localdomain|home\.arpa|home|corp|test|example|invalid|onion)$/iu;
 const isPublicName = (host: string) =>
-  isIP(bare(host)) === 0 && host.includes(".") && !PRIVATE_NAME.test(host);
+  isIP(bare(host)) === 0 &&
+  host.includes(".") &&
+  !host.endsWith(".") &&
+  !RESERVED_NAME.test(host);
 
 const classify = (
   owner: "connect" | "mcp-client",
@@ -46,7 +52,7 @@ const classify = (
   if (url === null || uri === undefined) {
     return { state: "unknown", reason: `unknown here, see ${owner}` };
   }
-  if (!uri.startsWith("https://") || isLocal(url.hostname)) {
+  if (url.protocol !== "https:" || isLocal(url.hostname)) {
     return {
       state: "no_public_callback",
       reason:
@@ -59,14 +65,15 @@ const classify = (
     !isPublicName(url.hostname) ||
     url.username !== "" ||
     url.password !== "" ||
-    uri.includes("#")
+    uri.includes("#") ||
+    uri.includes("\\")
   ) {
     return {
       state: "no_public_callback",
       reason:
         owner === "connect"
-          ? "Connect's callback is not an address Google accepts: https on a public domain name, without a fragment (check public_url)"
-          : "mcp-client's callback is not an address Google accepts: https on a public domain name, without a fragment (check III_MCP_CLIENT_PUBLIC_URL)",
+          ? "Connect's callback is not an address Google accepts: https on a public domain name, without user info or a fragment (check public_url)"
+          : "mcp-client's callback is not an address Google accepts: https on a public domain name, without user info or a fragment (check III_MCP_CLIENT_PUBLIC_URL)",
     };
   }
   return { state: "available", redirect_uri: uri };

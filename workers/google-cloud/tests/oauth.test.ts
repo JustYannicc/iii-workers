@@ -170,8 +170,12 @@ const refusedByGoogle = [
 for (const uri of refusedByGoogle) {
   test(`an address Google refuses is never offered: ${uri}`, async () => {
     const result = await setup(uri, uri);
-    assert.equal(result.callbacks.connect.state, "no_public_callback");
-    assert.equal(result.callbacks.mcp_client.state, "no_public_callback");
+    const { connect: own, mcp_client: theirs } = result.callbacks;
+    assert.ok(own.state === "no_public_callback" && "reason" in own);
+    assert.ok(theirs.state === "no_public_callback" && "reason" in theirs);
+    // Not the loopback reason: the address is public-looking but not one Google takes.
+    assert.match(own.reason, /not an address Google accepts/u);
+    assert.match(theirs.reason, /not an address Google accepts/u);
     assert.ok(!JSON.stringify(result).includes(uri));
   });
 }
