@@ -81,7 +81,7 @@ Slack takes user scopes in `user_scope` and returns the user token and granted s
 ### Before anyone signs in
 
 - Check the Slack entry in `connect::declared::status` for `outcome: "accepted"` and `deliver: "on_allow"`. Older versions of Connect can show the row while ignoring `deliver_on_allow` and making no copy.
-- Set up [Connect's Allow page](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#every-route-goes-through-this-page) and list the member's Tailscale login in `CONNECT_ALLOW_LOGINS`. **Review** needs a tailnet address. Set `tailnet_url` if `public_url` is outside the tailnet. Without a tailnet address, the row explains why **Review** is missing.
+- Set up [Connect's Allow page](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#every-route-goes-through-the-connections-page) and list the member's Tailscale login in `CONNECT_ALLOW_LOGINS`. **Review** needs a tailnet address. Set `tailnet_url` if `public_url` is outside the tailnet. Without a tailnet address, the row explains why **Review** is missing.
 - Give each workspace its own `user_token` reference in the `slack` settings. Connect substitutes the account name in capitals for `{ACCOUNT}`, changing hyphens to underscores. For an account named `work`, set `workspaces.work.user_token` to `secret://SLACK_WORK_USER_TOKEN` and, if it is the default workspace, set `default_workspace` to `work`.
 - Check that the secret name is free. If it holds a token stored by hand, **Allow slack** fails and Connect leaves that token untouched. Choose an unused name for the copy. For example, name or rename the Connect account `office` and point the workspace's `user_token` at `secret://SLACK_OFFICE_USER_TOKEN`. If you already tried to approve the copy, open **Review** again for the renamed account and choose **Allow slack**.
 
@@ -151,7 +151,7 @@ Repeat these steps for each workspace.
 2. In the new tab, choose the workspace and consent at Slack. If Slack asks you to request admin approval, wait for approval and connect again.
 3. Return to **Connections**. The account shows **Not in use yet**. Make sure its name matches the token reference in the `slack` settings. The first account starts as `main`. Use **Name it** or **Rename** to change it to `work` for the example above.
 4. Choose **Review** beside that account. You may see “Connect could not check all the permissions granted to this account.” If so, return to **Connections** and choose **Reconnect** from that account's menu. Sign in to the same workspace, then choose **Review** again.
-5. When Connect asks **Let slack use your Slack sign-in?**, check the account, your Slack identity, the receiving worker (`slack`) and the scopes Slack granted. Choose **Allow slack** to let Connect copy this account's token, or **Cancel** to leave it with Connect. Each workspace needs its own approval.
+5. When Connect asks **Let slack use your Slack sign-in?**, check the account, your Slack identity, the receiving worker (`slack`) and the scopes Slack granted. Choose **Allow slack** to let Connect copy this account's token. To cancel, close the tab. Each workspace needs its own approval.
 
 ### When to approve again
 

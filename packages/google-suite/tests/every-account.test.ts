@@ -48,7 +48,7 @@ const account = (
   scopes: [],
   service: "google",
   services,
-  sign_in_url: `https://engine.example.com/connect/start?account=${name}`,
+  sign_in_url: `https://engine.example.com/connect/start?service=gmail&account=${name}`,
   status,
   ...(status === "connected" ? {} : { reason: "Google ended the sign-in." }),
 });
@@ -138,7 +138,8 @@ test("asks every connected account that has the service on, and lists the ones w
     {
       account: "old",
       reason: "Google ended the sign-in.",
-      sign_in_url: "https://engine.example.com/connect/start?account=old",
+      sign_in_url:
+        "https://engine.example.com/connect/start?service=gmail&account=old",
     },
   ]);
   const Names = Schema.Array(Schema.String);
@@ -230,7 +231,7 @@ test("an account whose sign-in ends between the listing and the ask comes with i
               available: [],
               service: "gmail",
               sign_in_url:
-                "https://engine.example.com/connect/start?account=work",
+                "https://engine.example.com/connect/start?service=gmail&account=work",
             })
           )
         : Effect.succeed("ok")
@@ -238,7 +239,7 @@ test("an account whose sign-in ends between the listing and the ask comes with i
   assert.ok(result._tag === "Success");
   assert.equal(
     result.success.missed[0]?.sign_in_url,
-    "https://engine.example.com/connect/start?account=work"
+    "https://engine.example.com/connect/start?service=gmail&account=work"
   );
 });
 

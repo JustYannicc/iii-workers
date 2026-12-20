@@ -9,7 +9,7 @@ const service = (id: string, name: string, takes: Takes): ServiceEntry => ({
   accounts: [],
   id,
   name,
-  sign_in_url: `https://engine.example.com/connect#${id}`,
+  sign_in_url: `https://engine.example.com/connect/start?service=${id}`,
   suite: id,
   suite_name: name,
   takes,

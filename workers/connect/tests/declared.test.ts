@@ -904,7 +904,7 @@ const ACCOUNT = {
   scopes: [],
   service: "x",
   services: ["x"],
-  sign_in_url: "https://engine.example.com/connect#x",
+  sign_in_url: "https://engine.example.com/connect/start?service=x",
   status: "connected" as const,
 };
 

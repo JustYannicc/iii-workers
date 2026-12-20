@@ -46,7 +46,7 @@ Changed in iii while the worker runs (`pnpm call configuration::set '{"id":"defa
 
 ### Connect an account
 
-Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)), with the **Google Calendar API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Calendar under **Google**, presses **Connect Google** and agrees at Google.
+Whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)), with the **Google Calendar API** enabled in its Google Cloud project. After that, a person opens the Connections page in iii's console, ticks Calendar under **Google**, presses **Connect Google** and agrees at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-calendar","account":"work"}'   # the link to open

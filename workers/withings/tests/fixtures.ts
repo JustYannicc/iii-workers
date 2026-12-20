@@ -33,7 +33,7 @@ export const accountNamed = (
   scopes: [],
   service: "withings",
   services: ["withings"],
-  sign_in_url: `http://127.0.0.1:3111/connect/withings/${name}`,
+  sign_in_url: `http://127.0.0.1:3111/connect/start?service=withings&account=${name}`,
   status,
 });
 

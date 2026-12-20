@@ -35,7 +35,7 @@ const home: Account = {
   scopes: [],
   service: "plex",
   services: ["plex"],
-  sign_in_url: "http://127.0.0.1:3111/connect",
+  sign_in_url: "http://127.0.0.1:3111/connect/start?service=plex",
   status: "connected",
 };
 

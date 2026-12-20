@@ -33,7 +33,7 @@ No settings.
 
 ### Connect an account
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **People API** in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Google Contacts under **Google**, presses **Connect Google** and agrees at Google. An account that already has Gmail or Drive shows **Turn on Google Contacts** instead.
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once ([connect's README, "Setting up a suite that needs an OAuth app"](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#setting-up-a-suite-that-needs-an-oauth-app)) and enables the **People API** in its Google Cloud project. After that, a person opens the Connections page in iii's console, ticks Google Contacts under **Google**, presses **Connect Google** and agrees at Google. An account that already has Gmail or Drive shows **Turn on Google Contacts** instead.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-contacts","account":"work"}'   # the link to open

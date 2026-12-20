@@ -35,7 +35,7 @@ import { suites } from "../src/kit.ts";
 import { setClientLive } from "../src/oauth-client-functions.ts";
 import { listClientsLive } from "../src/oauth-client-list.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
-import { homePageLive, startPageLive } from "../src/routes.ts";
+import { startPageLive } from "../src/routes.ts";
 import { say } from "../src/said.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
@@ -1293,21 +1293,17 @@ test("every link that signs an account in again renews a service it has on, whic
       // Files alone on: Mail, the suite's first service, is not.
       const { record } = yield* connect(provider, "main", files);
       const listed = yield* listAccountsLive.handler({});
-      // The account needs the person: announced, and shown on the page with Sign in again.
+      // The account needs the person: announced with Sign in again.
       yield* needsSignIn(record, "Office", say("sign-in.expired"));
       // A call for the account is refused with the same link.
       const refused = yield* get("files", "main").pipe(Effect.flip);
-      const home = yield* homePageLive.handler({
-        headers: {},
-        query_params: {},
-      });
       // Renamed through Mail, a service of its suite it does not have on.
       yield* renameAccountLive.handler({
         account: "main",
         service: "mail",
         to: "work",
       });
-      return { home, listed, refused };
+      return { listed, refused };
     })
   );
   await close();
@@ -1319,10 +1315,6 @@ test("every link that signs an account in again renews a service it has on, whic
   const { refused } = exit.value;
   assert.ok(refused._tag === "SignInRequired", refused._tag);
   assert.equal(pathOf(refused.sign_in_url), renewal("main"));
-  assert.ok(
-    exit.value.home.body.includes(renewal("main").replaceAll("&", "&amp;")),
-    "the page's Sign in again is the renewal"
-  );
   const renamed = world.events.find((event) => event.account === "work");
   assert.equal(pathOf(renamed?.sign_in_url), renewal("work"));
 });
@@ -1356,7 +1348,7 @@ test("a saved Sign in again link followed after its account was removed makes no
   assert.ok(Option.isNone(exit.value.after), "the account is not made again");
 });
 
-test("an account's link keeps its site, and one with nothing on is its suite's section, not a sign-in", () => {
+test("an account's link keeps its site and uses its suite when nothing is on", () => {
   const base = "https://engine.example.com:3111";
   const record = {
     account: "work",
@@ -1374,7 +1366,7 @@ test("an account's link keeps its site, and one with nothing on is its suite's s
   );
   assert.equal(
     renewalFor(base, { ...record, on: {} }, [files]).sign_in_url,
-    `${base}/connect#office`
+    `${base}/connect/start?service=office`
   );
 });
 

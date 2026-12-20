@@ -22,7 +22,6 @@ import { addClientLive } from "../src/oauth-client-functions.ts";
 import { PinSignIns } from "../src/pin-sign-in.ts";
 import {
   callbackPageLive,
-  homePageLive,
   linkPageLive,
   pickPageLive,
   startPageLive,
@@ -462,17 +461,22 @@ test("a waiting service leaves the account's revoked sign-in and last error inta
     "Files no longer accepts the saved sign-in."
   );
   assert.equal(result.value.last_error, "the token store did not answer");
-  assert.equal(result.value.sign_in_url, `${PUBLIC_URL}/connect#office`);
+  assert.equal(
+    result.value.sign_in_url,
+    `${PUBLIC_URL}/connect/start?service=office`
+  );
 });
 
-test("only the page explains the wait for a connected account with just Files on", async () => {
+test("a connected account with only a waiting service directs the person to Connections", async () => {
   const run = await officeAccount(["files"], { status: "connected" });
   const result = await run(
     Effect.gen(function* waitingOnly() {
       const account = yield* row;
-      const page = yield* homePageLive.handler({
+      const page = yield* startPageLive.handler({
         headers: {},
-        query_params: {},
+        query_params: Object.fromEntries(
+          new URL(account.sign_in_url).searchParams
+        ),
       });
       return { account, page };
     })
@@ -480,10 +484,10 @@ test("only the page explains the wait for a connected account with just Files on
   assert.ok(Exit.isSuccess(result), String(result));
   assert.equal(
     result.value.account.sign_in_url,
-    `${PUBLIC_URL}/connect#office`
+    `${PUBLIC_URL}/connect/start?service=office`
   );
   assert.equal(result.value.account.status, "connected");
   assert.equal(result.value.account.reason, undefined);
-  assert.ok(result.value.page.body.includes(reason));
-  assert.doesNotMatch(result.value.page.body, />Sign in again</u);
+  assert.match(result.value.page.body, /Connections/u);
+  assert.doesNotMatch(result.value.page.body, /<form/u);
 });

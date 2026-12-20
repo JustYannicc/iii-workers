@@ -224,7 +224,8 @@ test("settings and profile are read, the profile through its own service", async
 });
 
 test("a service not turned on reaches the caller as SignInRequired with its link", async () => {
-  const link = "https://engine.example.com/connect/start?account=personal";
+  const link =
+    "https://engine.example.com/connect/start?service=google-health&account=personal";
   const { run } = standIn(DATA, {}, (sent) =>
     sent.service === "google-health-heart-rhythm"
       ? new SignInRequired({

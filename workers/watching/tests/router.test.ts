@@ -28,7 +28,7 @@ import { untilSettled, withWatching } from "../src/testing.ts";
 const plex = providerContracts("plex");
 const alpha = providerContracts("alpha");
 const beta = providerContracts("beta");
-const SIGN_IN = "http://127.0.0.1:3111/connect#alpha";
+const SIGN_IN = "http://127.0.0.1:3111/connect/start?service=alpha";
 
 const video = (service: string, id: string, published_at: string): Item => ({
   id,

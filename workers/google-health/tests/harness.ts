@@ -53,7 +53,7 @@ export const account = (
   scopes: [],
   service: "google",
   services: ["google-health"],
-  sign_in_url: `https://engine.example.com/connect/start?account=${name}`,
+  sign_in_url: `https://engine.example.com/connect/start?service=google-health&account=${name}`,
   status: "connected",
   ...fields,
 });

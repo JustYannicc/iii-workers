@@ -35,7 +35,7 @@ Two settings, both for the task event (changed with `configuration::set` on the 
 
 Todoist accounts are connected through `connect`.
 
-With both workers running, open `<public_url>/connect`, press **Connect Todoist** and agree at Todoist. Todoist lets an app register itself, so there is no OAuth app to create and nothing to configure.
+With both workers running, open the Connections page in iii's console, press **Connect Todoist** and agree at Todoist. Todoist lets an app register itself, so there is no OAuth app to create and nothing to configure.
 
 A second account is the same button with another name. It has to be a different Todoist login: sign out of Todoist in the browser first, or Todoist signs the first one in again and connect refuses it.
 

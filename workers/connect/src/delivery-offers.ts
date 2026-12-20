@@ -1,4 +1,4 @@
-// The question a person answers on the accounts page, kept until they answer it: one random,
+// The question a person answers on connect's deliver page, kept until they answer it: one random,
 // one-time token per showing of the page, bound to exactly what the page showed and to the
 // Tailscale login it was shown to. An allow without a token, with one already used, with one for
 // something else or answered by another login, allows nothing. Questions are few: three at most

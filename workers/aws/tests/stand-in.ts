@@ -316,7 +316,7 @@ export const standIn = (
             account: "work",
             reason: fake.signInAgain,
             service: "aws",
-            sign_in_url: "http://127.0.0.1:3111/connect",
+            sign_in_url: "http://127.0.0.1:3111/connect/start?service=aws",
           });
         }
         if (
@@ -350,7 +350,7 @@ export const standIn = (
               account: input.account,
               available: ["work"],
               service: "aws",
-              sign_in_url: "http://127.0.0.1:3111/connect",
+              sign_in_url: "http://127.0.0.1:3111/connect/start?service=aws",
             })
           )
         : Effect.succeed({
@@ -362,7 +362,7 @@ export const standIn = (
             scopes: [],
             service: "aws",
             services: ["aws"],
-            sign_in_url: "http://127.0.0.1:3111/connect",
+            sign_in_url: "http://127.0.0.1:3111/connect/start?service=aws",
             status: fake.needsSignIn
               ? ("needs_sign_in" as const)
               : ("connected" as const),

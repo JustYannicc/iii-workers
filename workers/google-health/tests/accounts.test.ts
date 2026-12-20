@@ -117,7 +117,7 @@ test("when every account waits for a person the pull is refused with the first o
   assert.ok(result._tag === "Failure" && result.failure instanceof PullRefused);
   assert.equal(
     result.failure.sign_in_url,
-    "https://engine.example.com/connect/start?account=personal"
+    "https://engine.example.com/connect/start?service=google-health&account=personal"
   );
 });
 

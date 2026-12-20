@@ -8,7 +8,7 @@ export const signInPhrases = {
   "sign-in.no-answer": "no answer",
   "sign-in.no-way-to-ask": "it has no way to ask",
   "sign-in.takes-key":
-    "{{service}} takes a key rather than a sign-in. Pick its key on the accounts page.",
+    "{{service}} takes a key rather than a sign-in. Link its key on the Connections page in iii's console.",
   "sign-in.busy":
     "Too many sign-ins were started and not finished. Wait a few minutes and try again.",
   "sign-in.not-set-up":
@@ -34,7 +34,7 @@ export const signInPhrases = {
   "sign-in.renewal-lost":
     "{{suite}} changed while this account was being signed in again, so nothing of it was kept. Sign in again from its row.",
   "sign-in.expired":
-    "This sign-in took too long or was already finished. Start it again from the accounts page.",
+    "This sign-in took too long or was already finished. Start it again from the Connections page in iii's console.",
   "sign-in.declined":
     "{{suite}} was not connected, because access was declined there.",
   "sign-in.redirect-mismatch":

@@ -23,7 +23,7 @@ const account = (name: string, services: string[]): Account => ({
   scopes: [],
   service: "google",
   services,
-  sign_in_url: `https://engine.example.com/connect/start?account=${name}`,
+  sign_in_url: `https://engine.example.com/connect/start?service=google-drive&account=${name}`,
   status: "connected",
 });
 

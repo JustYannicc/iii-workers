@@ -21,7 +21,10 @@ test("the worker registers LinkedIn with Connect as the web_session service of t
       const connect = serve(
         implement(registerService, (service) =>
           Deferred.succeed(seen, service).pipe(
-            Effect.as({ service: service.id, sign_in_url: "" })
+            Effect.as({
+              service: service.id,
+              sign_in_url: `https://engine.example.com/connect/start?service=${service.id}`,
+            })
           )
         )
       );

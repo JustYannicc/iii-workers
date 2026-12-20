@@ -5,7 +5,7 @@ import { Clock, Effect, Option, Schema } from "effect";
 // holding the account's current token or key. The stock worker never learns connect is there.
 //
 // A service's description only proposes a delivery (delivery-rules.ts says what may be). Nothing
-// is handed over until a person allows exactly that on the accounts page, through a one-time
+// is handed over until a person allows exactly that on connect's deliver page, through a one-time
 // question (delivery-offers.ts). Once the proposal, the suite, the account, the readers allowed
 // or the settings that read the secret no longer match what was allowed, connect takes it back:
 // it deletes the secret it made and forgets the delivery.
@@ -194,7 +194,7 @@ export const declaredHere = Effect.fn("connect.declaredHere")(
 );
 
 /**
- * Allow a delivery, as a person does on the accounts page: exactly `shown`, with the settings
+ * Allow a delivery, as a person does on connect's deliver page: exactly `shown`, with the settings
  * entries that read it as they were shown, all of which must still be so. The secret is made now,
  * and only if it does not exist yet, so a secret someone else made is never written. Some(reason)
  * when it cannot be allowed.

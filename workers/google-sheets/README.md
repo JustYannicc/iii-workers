@@ -39,7 +39,7 @@ Change it with `configuration::set` on the entry `default-google-sheets` in the 
 
 ### Connect an account
 
-Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once (connect's README, "Setting up a suite that needs an OAuth app"), with the **Google Sheets API** enabled in its Google Cloud project. After that, a person opens `<public_url>/connect`, ticks Sheets under **Google**, presses **Connect Google** and agrees at Google.
+Google lets no app register itself, so whoever runs the engine sets up one Google OAuth app once (connect's README, "Setting up a suite that needs an OAuth app"), with the **Google Sheets API** enabled in its Google Cloud project. After that, a person opens the Connections page in iii's console, ticks Sheets under **Google**, presses **Connect Google** and agrees at Google.
 
 ```sh
 pnpm call connect::accounts::sign-in '{"service":"google-sheets","account":"work"}'   # the link to open

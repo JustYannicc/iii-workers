@@ -170,7 +170,10 @@ test("a connect that cannot answer is asked again until it does, and that is sai
         tries += 1;
         return tries <= 4
           ? Effect.die(new Error("connect could not read its state"))
-          : Effect.succeed({ service: service.id, sign_in_url: "" });
+          : Effect.succeed({
+              service: service.id,
+              sign_in_url: `https://engine.example.com/connect/start?service=${service.id}`,
+            });
       })
     )
   );

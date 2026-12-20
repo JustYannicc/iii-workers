@@ -30,7 +30,7 @@ const listing = {
 };
 const connection = {
   service: "aws",
-  sign_in_url: "https://example.com/connect",
+  sign_in_url: "https://example.com/connect/start?service=aws",
 };
 const current = (registry: AtomRegistry.AtomRegistry) =>
   AtomRegistry.getResult(registry, accounts, { suspendOnWaiting: true });

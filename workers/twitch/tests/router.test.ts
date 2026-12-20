@@ -105,7 +105,7 @@ test("a refusal reaches the caller of the layer typed, and a sign-in problem nam
         account: "work",
         reason: "Twitch ended the sign-in.",
         service: "twitch",
-        sign_in_url: "https://engine.example.com/connect#twitch",
+        sign_in_url: "https://engine.example.com/connect/start?service=twitch",
       })
   );
   const releases = await signedOut(
@@ -122,7 +122,7 @@ test("a refusal reaches the caller of the layer typed, and a sign-in problem nam
       [
         "twitch",
         "sign_in_required",
-        "https://engine.example.com/connect#twitch",
+        "https://engine.example.com/connect/start?service=twitch",
       ],
     ]
   );

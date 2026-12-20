@@ -17,14 +17,13 @@ import type { PageResponse } from "./pages.ts";
 const RELOAD_SECONDS = 3;
 
 /** The page while Amazon waits for the person: the code, large, and Amazon's page to enter it at. */
-const waitingPage = (
-  base: string,
+export const waitingPage = (
   state: Extract<AmazonState, { readonly _tag: "Waiting" }>
 ): PageResponse =>
   pages.page(
     200,
     `Sign in with Amazon for ${state.name}`,
-    `<h1>Sign in with Amazon</h1><p>Open Amazon's page, sign in there, and enter this code to let ${pages.escape(state.name)} use your account:</p><p class="code"><code>${pages.escape(state.code)}</code></p><p class="actions"><a class="button" href="${pages.escape(state.link)}" target="_blank" rel="noopener noreferrer">Open Amazon's page</a><a class="button again" href="${pages.escape(base)}/connect">Cancel</a></p><p class="muted">Waiting for Amazon. This page updates by itself once the code is entered.</p>`,
+    `<h1>Sign in with Amazon</h1><p>Open Amazon's page, sign in there, and enter this code to let ${pages.escape(state.name)} use your account:</p><p class="code"><code>${pages.escape(state.code)}</code></p><p class="actions"><a class="button" href="${pages.escape(state.link)}" target="_blank" rel="noopener noreferrer">Open Amazon's page</a></p><p class="muted">Waiting for Amazon. This page updates by itself once the code is entered. To stop, close this tab.</p>`,
     { refresh: String(RELOAD_SECONDS) }
   );
 
@@ -52,23 +51,18 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   const state = yield* (yield* AmazonSignIns).state(id);
   if (state === undefined) {
     return pages.failedPage(
-      base,
       410,
       "This sign-in is over or was never started here. Start it again.",
       again
     );
   }
   if (state._tag === "Waiting") {
-    return waitingPage(base, state);
+    return waitingPage(state);
   }
   if (state._tag === "Failed") {
-    return pages.failedPage(base, 400, state.reason, again);
+    return pages.failedPage(400, state.reason, again);
   }
-  return pages.connectedPage(
-    base,
-    state.name,
-    yield* publicAccount(state.record)
-  );
+  return pages.connectedPage(state.name, yield* publicAccount(state.record));
 });
 
 /** Start an Amazon device sign-in, or show the one an `amazon` id names. */
@@ -110,7 +104,7 @@ export const startAmazonSignIn = Effect.fnUntraced(function* startAmazonSignIn(
     Effect.catch((error) =>
       Effect.sync(() => {
         log.set({ connect: { refused: error.kind } });
-        return pages.failedPage(base, 502, error.reason, {
+        return pages.failedPage(502, error.reason, {
           href: signInUrl(base, service.id, account, undefined, named, renew),
           label: "Try again",
         });

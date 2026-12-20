@@ -23,14 +23,13 @@ const filled = (value: string | undefined) => {
 };
 
 /** The page while AWS waits for the person: AWS's link, the code to check there, and a reload. */
-const waitingPage = (
-  base: string,
+export const waitingPage = (
   state: Extract<DeviceState, { readonly _tag: "Waiting" }>
 ): PageResponse =>
   pages.page(
     200,
     `Approve ${state.name} at AWS`,
-    `<h1>Approve the sign-in at AWS</h1><p>Open AWS's page, check that it shows the code <code>${pages.escape(state.code)}</code>, and sign in the way your organization does.</p><p class="actions"><a class="button" href="${pages.escape(state.link)}" target="_blank" rel="noopener noreferrer">Open AWS's page</a><a class="button again" href="${pages.escape(base)}/connect">Cancel</a></p><p class="muted">This page updates by itself once AWS says yes.</p>`,
+    `<h1>Approve the sign-in at AWS</h1><p>Open AWS's page, check that it shows the code <code>${pages.escape(state.code)}</code>, and sign in the way your organization does.</p><p class="actions"><a class="button" href="${pages.escape(state.link)}" target="_blank" rel="noopener noreferrer">Open AWS's page</a></p><p class="muted">This page updates by itself once AWS says yes. To stop, close this tab.</p>`,
     { refresh: String(RELOAD_SECONDS) }
   );
 
@@ -58,23 +57,18 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   const state = yield* (yield* DeviceSignIns).state(id);
   if (state === undefined) {
     return pages.failedPage(
-      base,
       410,
       "This sign-in is over or was never started here. Start it again.",
       again
     );
   }
   if (state._tag === "Waiting") {
-    return waitingPage(base, state);
+    return waitingPage(state);
   }
   if (state._tag === "Failed") {
-    return pages.failedPage(base, 400, state.reason, again);
+    return pages.failedPage(400, state.reason, again);
   }
-  return pages.connectedPage(
-    base,
-    state.name,
-    yield* publicAccount(state.record)
-  );
+  return pages.connectedPage(state.name, yield* publicAccount(state.record));
 });
 
 /**
@@ -132,14 +126,12 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
     Effect.catch((error) =>
       Effect.sync(() => {
         log.set({ connect: { refused: error.kind } });
-        // A portal or region that needs another go is typed again on connect's form: a link
-        // carries no field for it.
-        const href =
-          error.kind === "site"
-            ? signInUrl(base, service.id)
-            : signInUrl(base, service.id, account, site, named, renew);
-        return pages.failedPage(base, 502, error.reason, {
-          href,
+        // Only Connections has fields for correcting the portal and region.
+        if (error.kind === "site") {
+          return pages.failedPage(502, error.reason);
+        }
+        return pages.failedPage(502, error.reason, {
+          href: signInUrl(base, service.id, account, site, named, renew),
           label: "Try again",
         });
       })

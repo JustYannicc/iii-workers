@@ -71,7 +71,7 @@ const behindLayer = (
       scopes: [],
       service: input.service,
       services: [input.service],
-      sign_in_url: "http://127.0.0.1:3111/connect",
+      sign_in_url: `http://127.0.0.1:3111/connect/start?service=${input.service}`,
       status: "connected" as const,
     })
   );
@@ -174,7 +174,7 @@ test("a sign-in that ended is a problem carrying the link to sign in again", asy
       account: "work",
       reason: "Patreon refused the sign-in.",
       service: "patreon",
-      sign_in_url: "http://127.0.0.1:3111/connect#patreon",
+      sign_in_url: "http://127.0.0.1:3111/connect/start?service=patreon",
     })
   );
   const result = await run(call(listSubscriptions, {}));
@@ -183,7 +183,10 @@ test("a sign-in that ended is a problem carrying the link to sign in again", asy
   assert.equal(result.success.problems.length, 1);
   assert.equal(problem?.code, "sign_in_required");
   assert.equal(problem?.service, "patreon");
-  assert.equal(problem?.sign_in_url, "http://127.0.0.1:3111/connect#patreon");
+  assert.equal(
+    problem?.sign_in_url,
+    "http://127.0.0.1:3111/connect/start?service=patreon"
+  );
   assert.match(problem?.message ?? "", /Patreon refused the sign-in/u);
 });
 

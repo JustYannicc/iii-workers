@@ -23,7 +23,7 @@ export const account = (name: string, services = ["gmail"]): Account => ({
   scopes: [],
   service: "google",
   services,
-  sign_in_url: `https://engine.example.com/connect/start?account=${name}`,
+  sign_in_url: `https://engine.example.com/connect/start?service=gmail&account=${name}`,
   status: "connected",
 });
 

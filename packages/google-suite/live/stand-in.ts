@@ -82,7 +82,7 @@ const accounts: Account[] = names.map((name, index) => ({
   scopes: [],
   service: SUITE,
   services: fakes.map((fake) => fake.service),
-  sign_in_url: `http://127.0.0.1:3111/connect/start?account=${name}`,
+  sign_in_url: `http://127.0.0.1:3111/connect/start?service=${fakes[0]?.service ?? SUITE}&account=${name}`,
   status: "connected",
 }));
 
@@ -103,7 +103,7 @@ const requestLive = implement(request, (sent) => {
         ...(sent.account === undefined ? {} : { account: sent.account }),
         available: names,
         service: SUITE,
-        sign_in_url: "http://127.0.0.1:3111/connect",
+        sign_in_url: `http://127.0.0.1:3111/connect/start?service=${sent.service}`,
       })
     );
   }
@@ -142,7 +142,7 @@ const getAccountLive = implement(getAccount, (given) => {
           ...(given.account === undefined ? {} : { account: given.account }),
           available: names,
           service: SUITE,
-          sign_in_url: "http://127.0.0.1:3111/connect",
+          sign_in_url: `http://127.0.0.1:3111/connect/start?service=${given.service}`,
         })
       )
     : Effect.succeed(found);

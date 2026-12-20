@@ -36,7 +36,7 @@ const listing = {
 };
 const connection = {
   service: "aws",
-  sign_in_url: "https://example.com/connect",
+  sign_in_url: "https://example.com/connect/start?service=aws",
 };
 const missing = (id: string) =>
   typedFailure(id, { ...connection, _tag: "AccountNotFound", available: [] });

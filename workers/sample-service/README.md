@@ -39,11 +39,11 @@ One setting, for the item event. Compose uses `default-sample-service` in its `d
 | `event_attempts` | `5` | Looks a change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event (1 to 100) |
 | `due_limit` | `1000` | How many item changes may wait to be sent before a look is held: the cursor stays and the poll's wide event says `due_full` until they go out (1 to 100000) |
 
-Sample Service accounts are connected through `connect`. With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
+Sample Service accounts are connected through `connect`. With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open the Connections page in iii's console, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
-On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+On the Connections page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 ## Functions
 
@@ -102,7 +102,7 @@ A **Sample Service** page in iii's console lists the default account's items. Wh
 
 When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself.
 
-The page calls `sample-service::items::list` and nothing else, and carries no other worker's contracts: its contracts take connect's failures and the account field from `connect/service-contract`, so the built page holds one function id, its own (275 KB, 99 KB gzipped, and a 45 KB sheet, 5.9 KB gzipped). A service's page calls its own worker's functions only, never `connect::request` nor anything that hands out a credential. The sign-in link is checked with connect's `whyNotOpen` (`connect/sign-in-link`) before it is shown, as connect's Accounts page checks its own: https, or the machine itself.
+The page calls `sample-service::items::list` and nothing else, and carries no other worker's contracts: its contracts take connect's failures and the account field from `connect/service-contract`, so the built page holds one function id, its own (275 KB, 99 KB gzipped, and a 45 KB sheet, 5.9 KB gzipped). A service's page calls its own worker's functions only, never `connect::request` nor anything that hands out a credential. The sign-in link is checked with connect's `whyNotOpen` (`connect/sign-in-link`) before it is shown, as connect's Connections page checks its own: https, or the machine itself.
 
 ## Permissions
 

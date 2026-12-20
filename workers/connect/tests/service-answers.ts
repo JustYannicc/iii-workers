@@ -15,7 +15,7 @@ export const service = (
   accounts: [],
   id,
   name,
-  sign_in_url: `/connect#${id}`,
+  sign_in_url: `https://engine.example.com:3111/connect/start?service=${id}`,
   suite: id,
   suite_name: name,
   takes,
@@ -40,7 +40,7 @@ export const keyAccount = (id: string, account = id): Account => ({
   scopes: [],
   service: id,
   services: [id],
-  sign_in_url: `/connect#${id}`,
+  sign_in_url: `https://engine.example.com:3111/connect/start?service=${id}&account=${account}&again=1`,
   status: "connected",
 });
 

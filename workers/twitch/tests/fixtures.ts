@@ -247,7 +247,7 @@ export const connectStandIns = (
         scopes: SCOPES,
         service: input.service,
         services: [input.service],
-        sign_in_url: "https://engine.example.com/connect#twitch",
+        sign_in_url: `https://engine.example.com/connect/start?service=${input.service}`,
         status: "connected" as const,
       })
     ),

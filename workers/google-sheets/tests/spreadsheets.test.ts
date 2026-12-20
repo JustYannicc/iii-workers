@@ -102,7 +102,7 @@ const account = (name: string): Account => ({
   scopes: [],
   service: "google",
   services: ["gmail", "google-sheets"],
-  sign_in_url: `https://engine.example.com/connect/start?account=${name}`,
+  sign_in_url: `https://engine.example.com/connect/start?service=google-sheets&account=${name}`,
   status: "connected",
 });
 

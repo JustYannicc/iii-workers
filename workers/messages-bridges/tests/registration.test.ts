@@ -52,7 +52,7 @@ const machine = {
 const todaysConnect = implement(registerService, (given) =>
   Effect.succeed({
     service: given.id,
-    sign_in_url: "https://example.org/sign-in",
+    sign_in_url: `https://example.org/connect/start?service=${given.id}`,
   })
 );
 
@@ -69,7 +69,7 @@ const olderConnect = implement(
   (given) =>
     Effect.succeed({
       service: given.id,
-      sign_in_url: "https://example.org/sign-in",
+      sign_in_url: `https://example.org/connect/start?service=${given.id}`,
     })
 );
 

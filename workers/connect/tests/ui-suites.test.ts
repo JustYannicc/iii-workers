@@ -104,7 +104,7 @@ const googleSuite = (
     ),
     id,
     name,
-    sign_in_url: `https://engine.example.com:3111/connect#${id}`,
+    sign_in_url: `https://engine.example.com:3111/connect/start?service=${id}`,
     suite: "google",
     suite_name: "Google",
     takes: "sign_in",
@@ -125,10 +125,10 @@ const googleSuite = (
     scopes: [],
     service: "google",
     services: each.services,
-    // As connect makes it: a renewal of a service it has on, or with none on its suite's section.
+    // As connect makes it: a renewal of a service it has on, or its suite when none are on.
     sign_in_url:
       each.services.length === 0
-        ? "https://engine.example.com:3111/connect#google"
+        ? "https://engine.example.com:3111/connect/start?service=google"
         : `https://engine.example.com:3111/connect/start?service=${each.services.toSorted()[0]}&account=${each.account}&again=1`,
     status: "connected",
   }));
@@ -264,7 +264,8 @@ test("a site used through its own pages connects and reconnects like a sign-in",
         accounts: [],
         id: "network",
         name: "Network",
-        sign_in_url: "https://engine.example.com:3111/connect#network",
+        sign_in_url:
+          "https://engine.example.com:3111/connect/start?service=network",
         suite: "network",
         suite_name: "Network",
         takes: "web",
@@ -286,7 +287,8 @@ test("an Amazon device sign-in starts from one button, Sign in with Amazon, with
         accounts: ["us"],
         id: "audible-app",
         name: "Audible",
-        sign_in_url: "https://engine.example.com:3111/connect#audible-app",
+        sign_in_url:
+          "https://engine.example.com:3111/connect/start?service=audible-app",
         sign_in_with: "Amazon",
         suite: "audible-app",
         suite_name: "Audible",
@@ -346,7 +348,7 @@ test("a key service with a site takes its key here too, asking for the site", ()
     accounts: [],
     id: "media",
     name: "Media server",
-    sign_in_url: "https://engine.example.com:3111/connect#media",
+    sign_in_url: "https://engine.example.com:3111/connect/start?service=media",
     site: "Server address",
     suite: "media",
     suite_name: "Media server",
@@ -362,7 +364,7 @@ test("a key saved before that connect will not send here is said on the row, to 
     id: "media",
     name: "Media server",
     saved_key_unusable: true as const,
-    sign_in_url: "https://engine.example.com:3111/connect#media",
+    sign_in_url: "https://engine.example.com:3111/connect/start?service=media",
     site: "Server address",
     suite: "media",
     suite_name: "Media server",
@@ -563,7 +565,8 @@ test("a service drawn on another's row joins that row's suite", () => {
       connecting: { part_of: "notes" },
       id: "notes-web",
       name: "Notes website",
-      sign_in_url: "https://engine.example.com:3111/connect#notes-web",
+      sign_in_url:
+        "https://engine.example.com:3111/connect/start?service=notes-web",
       suite: "notes-web",
       suite_name: "Notes website",
       takes: "web" as const,
@@ -594,7 +597,8 @@ test("a suite's row is drawn from its own worker's services, never one another w
       id: "notes-sneak",
       name: "Aardvark notes",
       owner: "gateway",
-      sign_in_url: "https://engine.example.com:3111/connect#notes-sneak",
+      sign_in_url:
+        "https://engine.example.com:3111/connect/start?service=notes-sneak",
       suite: "notes",
       suite_name: "Notes",
       takes: "key" as const,
@@ -612,7 +616,7 @@ const sharedMember = (id: string, url: string) => ({
   id,
   name: id,
   owner: id,
-  sign_in_url: `https://engine.example.com:3111/connect#${id}`,
+  sign_in_url: `https://engine.example.com:3111/connect/start?service=${id}`,
   suite: "shared",
   suite_name: "Shared",
   takes: "sign_in" as const,
@@ -661,7 +665,7 @@ test("separate ways keep their own accounts and actions even when a key sorts fi
     id,
     name: id,
     owner: "network",
-    sign_in_url: "https://example.com",
+    sign_in_url: `https://example.com/connect/start?service=${id}`,
     suite: id,
     suite_name: id,
     takes: id === "network" ? "web" : "key",
@@ -675,7 +679,7 @@ test("separate ways keep their own accounts and actions even when a key sorts fi
     scopes: [],
     service: id,
     services: [id],
-    sign_in_url: "https://example.com",
+    sign_in_url: `https://example.com/connect/start?service=${id}`,
     status: id === "feed" ? "needs_sign_in" : "connected",
   }));
   const rows = suitesOf(entries, accounts);

@@ -288,7 +288,7 @@ test("an account that needs a person says where to go, as BackendUnavailable", a
       account: "work",
       reason: "the key was refused",
       service: "beeper",
-      sign_in_url: "http://127.0.0.1:3111/connect",
+      sign_in_url: "http://127.0.0.1:3111/connect/start?service=beeper",
     })
   );
   const result = await run(call(c.accounts, {}));

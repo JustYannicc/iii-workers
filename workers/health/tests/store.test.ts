@@ -621,7 +621,8 @@ test("sync pulls each source from its kept cursor until it has no more, and says
         Effect.fail(
           new PullRefused({
             reason: "Google needs a sign-in",
-            sign_in_url: "https://example.com/connect",
+            sign_in_url:
+              "https://example.com/connect/start?service=google-health",
           })
         ),
       withings: ({ cursor }) =>
@@ -652,7 +653,10 @@ test("sync pulls each source from its kept cursor until it has no more, and says
       ["withings", "done", 2, 2],
     ]
   );
-  assert.equal(first.pulled[0]?.sign_in_url, "https://example.com/connect");
+  assert.equal(
+    first.pulled[0]?.sign_in_url,
+    "https://example.com/connect/start?service=google-health"
+  );
   await value(call(sync, { providers: ["withings"] }));
   assert.deepEqual(cursors, [undefined, "1", "2"]);
   const { sources } = await value(call(listSources, { provider: "withings" }));

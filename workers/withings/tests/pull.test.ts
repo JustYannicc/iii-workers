@@ -360,7 +360,10 @@ test("a token Withings refuses means a person signs in again, with connect's lin
   const result = await stand.run(call(pull, {}));
   assert.ok(result._tag === "Failure" && result.failure instanceof PullRefused);
   assert.match(result.failure.reason, /sign in to Withings again/u);
-  assert.equal(result.failure.sign_in_url, "http://127.0.0.1:3111/connect");
+  assert.equal(
+    result.failure.sign_in_url,
+    "http://127.0.0.1:3111/connect/start?service=withings"
+  );
 });
 
 test("a sign-in connect could not renew reaches the layer with its link", async () => {
@@ -369,14 +372,15 @@ test("a sign-in connect could not renew reaches the layer with its link", async 
       account: "work",
       reason: "Withings refused a sign-in that had just been renewed.",
       service: "withings",
-      sign_in_url: "http://127.0.0.1:3111/connect/withings/work",
+      sign_in_url:
+        "http://127.0.0.1:3111/connect/start?service=withings&account=work",
     })
   );
   const result = await stand.run(call(pull, {}));
   assert.ok(result._tag === "Failure" && result.failure instanceof PullRefused);
   assert.equal(
     result.failure.sign_in_url,
-    "http://127.0.0.1:3111/connect/withings/work"
+    "http://127.0.0.1:3111/connect/start?service=withings&account=work"
   );
 });
 

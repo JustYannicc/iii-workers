@@ -481,7 +481,7 @@ test("the page a finished sign-in by code shows says to sign in again when it st
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   const shown = JSON.stringify(exit.value);
-  assert.match(shown, /sign in again here/u);
+  assert.match(shown, /sign in again from Connections/u);
   assert.doesNotMatch(shown, /renews by itself/u);
 });
 

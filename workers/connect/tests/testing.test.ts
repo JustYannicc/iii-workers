@@ -99,7 +99,7 @@ test("connect's own failures can be the answer", async () => {
       account: "work",
       reason: "The key was refused.",
       service: "notes",
-      sign_in_url: "https://engine.example.com/connect",
+      sign_in_url: "https://engine.example.com/connect/start?service=notes",
     }),
     { service: notes.service }
   );

@@ -32,7 +32,7 @@ export const account = (
   scopes: [],
   service: "google",
   services,
-  sign_in_url: `https://engine.example.com/connect/start?account=${name}`,
+  sign_in_url: `https://engine.example.com/connect/start?service=google-calendar&account=${name}`,
   status,
   ...(status === "connected" ? {} : { reason: "Google ended the sign-in." }),
 });

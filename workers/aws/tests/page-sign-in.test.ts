@@ -125,7 +125,7 @@ test("a refresh needing the person prompts for the same sign-in even with a cach
         account: "work",
         reason: "Expired.",
         service: "aws",
-        sign_in_url: "https://example.com/connect",
+        sign_in_url: "https://example.com/connect/start?service=aws",
       });
     }
     return id === "aws::sign-in::start"

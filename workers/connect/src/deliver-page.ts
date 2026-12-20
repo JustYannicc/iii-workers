@@ -54,16 +54,14 @@ const whileSelfFetching = Effect.gen(function* whileSelfFetching() {
   const { code, reason } = refusal.value;
   return Option.some(
     pages.failedPage(
-      (yield* allowPlace).base,
       503,
       `Handing sign-ins to other workers is off (${code}). ${reason}`
     )
   );
 });
 
-const notYours = (base: string) =>
+const notYours = () =>
   pages.failedPage(
-    base,
     403,
     "Only whoever runs this engine can hand a sign-in to another worker, from their own device on the tailnet."
   );
@@ -81,7 +79,7 @@ export const deliverPageLive = implement(
       const { base, onTailnet } = yield* allowPlace;
       const login = yield* allowedLogin(headers);
       if (Option.isNone(login)) {
-        return notYours(base);
+        return notYours();
       }
       // Checked only for someone allowed on the page, so a stranger's request starts no check.
       const off = yield* whileSelfFetching;
@@ -95,7 +93,7 @@ export const deliverPageLive = implement(
         (yield* onAllowFor(found.value.id)) !== undefined
       ) {
         if (!onTailnet) {
-          return notYours(base);
+          return notYours();
         }
         log.set({ connect: { deliver: "on_allow", service: found.value.id } });
         return yield* askOnAllow(base, found.value, query.account, login.value);
@@ -109,11 +107,10 @@ export const deliverPageLive = implement(
         : yield* declaredHere(found.value);
       // A declared id says why in the confirm's own words, a delivery of it running or not.
       if (Option.isSome(declared)) {
-        return pages.failedPage(base, 404, declared.value);
+        return pages.failedPage(404, declared.value);
       }
       if (Option.isNone(found) || Option.isNone(proposal)) {
         return pages.failedPage(
-          base,
           404,
           "That service hands nothing to another worker."
         );
@@ -121,26 +118,18 @@ export const deliverPageLive = implement(
       const service = found.value;
       const target = proposal.value;
       if ((yield* liveServices([service])).length === 0) {
-        return pages.failedPage(
-          base,
-          404,
-          "No worker serves that service now."
-        );
+        return pages.failedPage(404, "No worker serves that service now.");
       }
       log.set({ connect: { deliver: target.worker, service: service.id } });
       const checked = yield* checkDelivery(service.id, target);
       if (Option.isSome(checked.why)) {
-        return pages.failedPage(base, 400, checked.why.value);
+        return pages.failedPage(400, checked.why.value);
       }
       const account = yield* findAccount(target.suite, target.account).pipe(
         Effect.option
       );
       if (Option.isNone(account)) {
-        return pages.failedPage(
-          base,
-          400,
-          `Connect ${target.suiteName} first.`
-        );
+        return pages.failedPage(400, `Connect ${target.suiteName} first.`);
       }
       const token = yield* offer(
         service.id,
@@ -167,48 +156,45 @@ const allowWith = (
   token: string
 ) =>
   Effect.gen(function* allowAnswer() {
-    // Only this page's own form, posted from the public address: its Origin, exactly.
+    // Only this page's own form, posted from the delivery page’s address: its Origin, exactly.
     if (!postedHere({ headers, method: "POST" }, base)) {
       return pages.failedPage(
-        base,
         403,
-        "Allow it from the accounts page itself."
+        "Use the Allow button on the delivery page."
       );
     }
     const login = yield* allowedLogin(headers);
     if (Option.isNone(login)) {
-      return notYours(base);
+      return notYours();
     }
     // Asked of someone else: theirs to answer, left as it is.
     const whose = yield* askedOf(token);
     if (Option.isSome(whose) && whose.value !== login.value) {
-      return notYours(base);
+      return notYours();
     }
     const asked = yield* takeOffer(token, login.value);
     if (Option.isNone(asked)) {
       return pages.failedPage(
-        base,
         400,
-        "That question was answered already, or has run out. Look at it again on the accounts page."
+        "That request was already answered or has expired. Open the delivery link again."
       );
     }
     const { bindings, service: id, target } = asked.value;
     const found = yield* findService(id).pipe(Effect.option);
     if (Option.isNone(found)) {
-      return pages.failedPage(base, 404, "That service is not here any more.");
+      return pages.failedPage(404, "That service is not here any more.");
     }
     if (asked.value.on_allow !== undefined) {
       if (!(yield* allowPlace).onTailnet) {
-        return notYours(base);
+        return notYours();
       }
       const refused = yield* confirmOnAllow(found.value, asked.value);
       return Option.isNone(refused)
         ? pages.donePage(
-            base,
             `${target.worker} can use it`,
             `${target.worker} reads its copy, and connect keeps it current. It is taken back if the account is removed or signed in as someone else.`
           )
-        : pages.failedPage(base, 400, refused.value);
+        : pages.failedPage(400, refused.value);
     }
     const why = yield* confirmDelivery(found.value, target, bindings).pipe(
       Effect.catchTag("RequestRefused", ({ reason }) =>
@@ -217,12 +203,14 @@ const allowWith = (
     );
     return Option.isNone(why)
       ? pages.donePage(
-          base,
           `${target.worker} can use it`,
           `${target.worker} reads it as secret://${target.secret}, and connect keeps it current.`
         )
-      : pages.failedPage(base, 400, why.value);
+      : pages.failedPage(400, why.value);
   });
+
+const notHandedOver = (reason: string) =>
+  pages.failedPage(503, `It could not be handed over: ${reason}`);
 
 export const deliverAllowPageLive = implement(
   deliverAllowPage,
@@ -235,16 +223,14 @@ export const deliverAllowPageLive = implement(
       }
       const { base } = yield* allowPlace;
       if (Option.isNone(yield* allowedLogin(headers))) {
-        return notYours(base);
+        return notYours();
       }
       const off = yield* whileSelfFetching;
       if (Option.isSome(off)) {
         return off.value;
       }
-      const failed = (reason: string) =>
-        pages.failedPage(base, 503, `It could not be handed over: ${reason}`);
       return yield* allowWith(base, headers, query.offer ?? "").pipe(
-        Effect.catch((error) => Effect.succeed(failed(error.message)))
+        Effect.catch((error) => Effect.succeed(notHandedOver(error.message)))
       );
     })
 );

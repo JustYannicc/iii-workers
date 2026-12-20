@@ -1,5 +1,5 @@
-// The pages, served through iii's http worker: the list, the start of a sign-in, the address the
-// service sends the browser back to, and the link of a key.
+// The pages, served through iii's http worker: the start of a sign-in, the address the service
+// sends the browser back to, and the link of a key.
 import { Effect, Option, Result, Schema } from "effect";
 import { call, EvlogLogger, implement, raise } from "iii-effect";
 
@@ -12,30 +12,19 @@ import {
   namedIn,
   onOf,
   publicAccount,
-  publicAccounts,
   publicUrl,
-  services,
   signInUrl,
   suiteName,
   suiteOf,
-  suitesOf,
   takesOf,
 } from "./accounts.ts";
 import { startAmazonSignIn } from "./amazon-route.ts";
 import { Attempts, followStart } from "./attempts.ts";
 import { callbackUri } from "./callback.ts";
-import {
-  mcpLoginComplete,
-  mcpLoginStart,
-  mcpServersList,
-  vaultPickOffer,
-} from "./callees.ts";
-import { notYetOf } from "./connection-status.ts";
+import { mcpLoginComplete, mcpLoginStart, vaultPickOffer } from "./callees.ts";
 import {
   AccountLabel,
   callbackPage,
-  homePage,
-  isOAuth,
   linkPage,
   mcpCallbackPage,
   pickPage,
@@ -43,6 +32,7 @@ import {
   signInEnded,
   startPage,
   isAmazon,
+  isOAuth,
   isCenter,
   isPin,
 } from "./contracts.ts";
@@ -53,171 +43,26 @@ import {
   keptElsewhereFor,
   startsOnPageOnly,
 } from "./declared-gate.ts";
-import { deliverAll, deliveryStates } from "./deliver.ts";
-import { readSettings } from "./delivery-rules.ts";
-import type { SettingsRead } from "./delivery-rules.ts";
+import { deliverAll } from "./deliver.ts";
 import { startDeviceSignIn } from "./device-route.ts";
 import { fromSaid } from "./failures.ts";
 import { link } from "./keys.ts";
-import { operatorSet } from "./oauth.ts";
 import { formOf, postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
-import { allowPlace, ownPlace } from "./place.ts";
+import { ownPlace } from "./place.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { say, suiteNameOf } from "./said.ts";
-import { liveServices } from "./service-owners.ts";
-import { settings } from "./settings.ts";
 import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
 import { findForStart, mayStart } from "./start-service.ts";
+import { findStepService } from "./steps-records.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
 
-// A script on another site asking for this page would be handed every account's name. A person
-// following a link is a navigation; anything else from another site is refused.
-const fromAnotherSite = (headers: Readonly<Record<string, string>>) =>
-  headers["sec-fetch-site"] === "cross-site" &&
-  headers["sec-fetch-mode"] !== "navigate";
-
-export const homePageLive = implement(homePage, ({ headers }) =>
-  Effect.gen(function* homePageHandler() {
-    // Only through the http worker: called as a plain function, the headers mean nothing.
-    const refused = yield* notThroughHttp;
-    if (Option.isSome(refused)) {
-      return refused.value;
-    }
-    const base = yield* publicUrl;
-    if (fromAnotherSite(headers)) {
-      return pages.failedPage(base, 403, "Open this page directly.");
-    }
-    const { public_url: configured } = yield* settings.get;
-    // Only services whose worker runs: a description no worker serves is not offered.
-    const known = yield* liveServices(yield* services.list);
-    // The engine's settings, read once for the page, only when something proposes a delivery.
-    // Settings that cannot be read count as all unknown, and are not read again per delivery.
-    const read = known.some((service) => service.deliver !== undefined)
-      ? yield* readSettings().pipe(
-          Effect.orElseSucceed(() => ({
-            entries: [],
-            unreadable: ["(the engine's settings)"],
-          }))
-        )
-      : undefined;
-    const records = yield* publicAccounts();
-    // Where each MCP server stands, from mcp-client itself; nothing when it is not running.
-    const mcp = known.some((service) => service.auth.type === "mcp")
-      ? yield* call(mcpServersList, {}).pipe(
-          Effect.map(({ servers: listed }) => listed),
-          Effect.orElseSucceed(() => [])
-        )
-      : [];
-    // A vault's pick page is offered only while something on the engine answers for it.
-    const vault =
-      known.some((service) => takesOf(service) === "key") &&
-      Option.isSome(yield* servedBy(vaultPickOffer.id));
-    const suites = yield* Effect.forEach(
-      suitesOf(known),
-      Effect.fnUntraced(function* suiteView({ members, name, suite }) {
-        const [first] = members;
-        const needsSetUp =
-          first !== undefined &&
-          isOAuth(first) &&
-          first.auth.client.type === "operator" &&
-          !(yield* operatorSet(first));
-        const view: pages.SuiteView = {
-          accounts: records.filter((record) => record.service === suite),
-          id: suite,
-          name,
-          needsSetUp,
-          notYet: notYetOf(members),
-          services: members.map((member) => ({
-            connecting: member.connecting ?? {},
-            id: member.id,
-            name: member.name,
-            ...(member.opt_in === true ? { optIn: true } : {}),
-          })),
-          ...(yield* deliveriesOf(members, read)),
-          ...keyUserOf(first),
-          ...(first?.site === undefined ? {} : { site: siteView(first.site) }),
-          ...signInWithOf(first),
-          takes: first === undefined ? ("sign_in" as const) : takesOf(first),
-        };
-        const mcpState = mcpStateOf(first, mcp);
-        const withMcp = mcpState === undefined ? view : { ...view, mcpState };
-        return vault ? { ...withMcp, vault: true } : withMcp;
-      }),
-      { concurrency: "unbounded" }
-    );
-    return pages.homePage(
-      base,
-      suites.toSorted((a, b) => a.name.localeCompare(b.name)),
-      configured.trim() === "",
-      (yield* allowPlace).base
-    );
-  })
-);
-
-/** The stock workers that read a sign-in of the suite, and whether a person allowed each. */
-const deliveriesOf = Effect.fnUntraced(function* deliveriesOf(
-  members: readonly Service[],
-  read: SettingsRead | undefined
-) {
-  const states = yield* Effect.all(
-    members.map((member) =>
-      deliveryStates(member, read).pipe(
-        Effect.map((each) =>
-          each.map((state) => ({
-            ...state,
-            name: member.name,
-            service: member.id,
-          }))
-        ),
-        Effect.orElseSucceed(() => [])
-      )
-    )
-  );
-  const deliveries = states.flat();
-  return deliveries.length === 0 ? {} : { deliveries };
-});
-
 const isLabel = Schema.is(AccountLabel);
-
-/** For an Amazon device sign-in: whose account the button signs in with. */
-const signInWithOf = (
-  service: Service | undefined
-): { readonly signInWith?: string } =>
-  service !== undefined && isAmazon(service) ? { signInWith: "Amazon" } : {};
-
-/** What the page calls the user a key goes with: an email for basic auth, a client id for a client. */
-const keyUserOf = (
-  service: Service | undefined
-): { readonly keyUser?: string } => {
-  if (service?.auth.type === "client_credentials") {
-    return { keyUser: "The client's id" };
-  }
-  return service?.auth.type === "api_key" && service.auth.in === "basic"
-    ? { keyUser: "The user it goes with, such as your email" }
-    : {};
-};
-
-/** An MCP server's state in mcp-client, for the page. */
-const mcpStateOf = (
-  service: Service | undefined,
-  listed: readonly { readonly name: string; readonly state: string }[]
-): string | undefined => {
-  if (service?.auth.type !== "mcp") {
-    return undefined;
-  }
-  const { server } = service.auth;
-  return listed.find((each) => each.name === server)?.state;
-};
-
-/** What the page asks for a service's site: its name, an example, and a region when it has one. */
-const siteView = ({ example, name, region }: NonNullable<Service["site"]>) =>
-  region === undefined ? { example, name } : { example, name, region };
 
 /** The site a form gave, as a field of a call, or no field when it was left empty. */
 const siteField = (value: string | undefined): { readonly site?: string } => {
@@ -275,7 +120,7 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
       if (tracked !== undefined) {
         yield* tracked.failed(reason);
       }
-      return pages.failedPage(base, 400, reason.text);
+      return pages.failedPage(400, reason.text);
     }
     return existing?.status === "connected"
       ? pages.againPage(base, suiteName(service), account, query)
@@ -297,52 +142,78 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
   ).pipe(Effect.result);
   if (Result.isFailure(started)) {
     if (started.failure.kind === "site") {
-      return pages.failedPage(base, 400, fromSaid(started.failure).text);
+      return pages.failedPage(400, fromSaid(started.failure).text);
     }
     return pages.failedPage(
-      base,
       started.failure.kind === "store" ? 503 : 502,
       fromSaid(started.failure).text
     );
   }
-  return webSignInPage(base, service, account, started.success);
+  return webSignInPage(service, account, started.success);
 });
 
 /** What the person does once web-sessions has started a sign-in. */
 const webSignInPage = (
-  base: string,
   service: Service,
   account: string,
   started: WebStarted
 ) =>
   started.state === "connected"
     ? pages.donePage(
-        base,
         `${suiteName(service)} is connected`,
         `It is signed in, saved as ${account}.`
       )
     : pages.donePage(
-        base,
         `Finish signing in to ${suiteName(service)}`,
         "A private tab waits for you in iii's Browser app: sign in there and press Continue."
       );
 
 /**
- * The start page without a name: the page asks for one, except for a renewal, which names the
- * account it renews and is refused rather than starting a new one.
+ * The start page without a name. A renewal names the account it renews, so one without is refused
+ * rather than starting a new one. A key, or a sign-in at the account's own site, is asked for on
+ * the Connections page in iii's console, which has the fields for it: connect has no page of its
+ * own that lists services. Undefined for any other sign-in, which goes on under a free name.
  */
 const withoutAccount = (
-  base: string,
   service: Service,
   query: Readonly<Record<string, string>>
-) =>
-  query.again === "1"
-    ? pages.failedPage(
-        base,
-        400,
-        say("sign-in.renew-widens", { suite: suiteNameOf(service) }).text
-      )
-    : pages.redirect(signInUrl(base, service.id));
+) => {
+  if (query.account !== undefined) {
+    return;
+  }
+  if (query.again === "1") {
+    return pages.failedPage(
+      400,
+      say("sign-in.renew-widens", { suite: suiteNameOf(service) }).text
+    );
+  }
+  const needsKey = takesOf(service) === "key";
+  if (!needsKey && service.site === undefined) {
+    return;
+  }
+  return pages.donePage(
+    `Connect ${suiteName(service)} in iii's console`,
+    needsKey
+      ? "Link the key on the Connections page in iii's console."
+      : "Enter the site address on the Connections page in iii's console."
+  );
+};
+
+/**
+ * Carry a free name through the confirmation form when a service link omitted it.
+ */
+const withName = Effect.fnUntraced(function* withName(
+  service: Service,
+  query: Readonly<Record<string, string>>
+) {
+  const taken =
+    query.account === undefined
+      ? (yield* accountsOf(suiteOf(service))).map((record) => record.account)
+      : [];
+  const named: Readonly<Record<string, string>> & { readonly account: string } =
+    { ...query, account: query.account ?? pages.freeName(taken) };
+  return named;
+});
 
 /**
  * Refuse a renewal that names a waiting service, adds a service or has no account to renew.
@@ -399,7 +270,6 @@ const startMcpSignIn = (
   Effect.gen(function* startMcp() {
     const failed = (why: string) =>
       pages.failedPage(
-        base,
         502,
         `${service.name}'s sign-in could not be started: ${why}`
       );
@@ -497,7 +367,6 @@ const ATTEMPT_GONE =
 
 /** Resolve the service before showing a form, using a pending start or asking for a key. */
 const forStart = Effect.fnUntraced(function* forStart(
-  base: string,
   id: string,
   attempt?: "pending"
 ) {
@@ -508,16 +377,15 @@ const forStart = Effect.fnUntraced(function* forStart(
   if (found.failure._tag === "SignInFailed") {
     return {
       reason: fromSaid(found.failure),
-      page: pages.failedPage(base, 409, found.failure.reason),
+      page: pages.failedPage(409, found.failure.reason),
     };
   }
   return {
     reason: say("sign-in.unavailable"),
     page:
       attempt === "pending"
-        ? pages.failedPage(base, 410, ATTEMPT_GONE)
+        ? pages.failedPage(410, ATTEMPT_GONE)
         : pages.failedPage(
-            base,
             404,
             "That service is not available here right now."
           ),
@@ -540,9 +408,9 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
   const pending = yield* attempts.peek(id);
   if (Option.isNone(pending)) {
     log.set({ connect: { refused: "attempt_gone" } });
-    return pages.failedPage(base, 410, ATTEMPT_GONE);
+    return pages.failedPage(410, ATTEMPT_GONE);
   }
-  const found = yield* forStart(base, pending.value.service, "pending");
+  const found = yield* forStart(pending.value.service, "pending");
   const { account, named, renew } = pending.value;
   if (found.reason !== undefined) {
     // An unavailable service ends the console's wait. Only removal uses up the pending start.
@@ -579,7 +447,7 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
   }
   // Used now, whatever follows: the same id never starts a second sign-in.
   if (Option.isNone(yield* attempts.take(id))) {
-    return pages.failedPage(base, 410, ATTEMPT_GONE);
+    return pages.failedPage(410, ATTEMPT_GONE);
   }
   // Only this page's box says replace, for this attempt's account alone.
   return yield* followStart(
@@ -607,7 +475,6 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
       Effect.sync(() => {
         log.set({ connect: { refused: error.kind } });
         return pages.failedPage(
-          base,
           error.said?.id === "connecting.not-yet" ? 409 : 502,
           error.reason
         );
@@ -630,7 +497,8 @@ const startOf = Effect.fnUntraced(function* startOf(
   if (query.attempt !== undefined) {
     return { page: yield* attemptStart(base, query, fromThisPage) };
   }
-  const found = yield* forStart(base, query.service ?? "");
+  const id = query.service ?? "";
+  const found = yield* forStart(id);
   const declared =
     found.reason === undefined && (yield* startsOnPageOnly(found.service));
   if (
@@ -642,7 +510,7 @@ const startOf = Effect.fnUntraced(function* startOf(
   }
   const tracked = yield* (yield* Attempts).claim(
     query.track,
-    query.service ?? "",
+    id,
     query.account ?? "",
     false
   );
@@ -650,16 +518,31 @@ const startOf = Effect.fnUntraced(function* startOf(
     yield* tracked.failed(found.reason ?? say("sign-in.unavailable"));
   }
   if ("page" in found) {
+    // A suite with no service turned on and a worker's own steps both need the console.
+    if (
+      found.page.status_code === 404 &&
+      id !== "" &&
+      query.account === undefined &&
+      query.again !== "1" &&
+      (Option.isSome(yield* findStepService(id)) ||
+        (yield* membersOf(id)).length > 0)
+    ) {
+      return {
+        page: pages.donePage(
+          "Choose a connection",
+          "Open Connections in iii's console to choose the service and account."
+        ),
+      };
+    }
     return { page: found.page };
   }
   if (declared) {
     (yield* EvlogLogger).set({ connect: { refused: "declared_start" } });
-    return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
+    return { page: pages.failedPage(403, START_IN_CONSOLE) };
   }
   // A stored managed service still starts only on Connections after its declaration goes away.
   return {
     page: pages.failedPage(
-      base,
       400,
       `${found.service.name}'s accounts are added on the Connections page in iii's console.`
     ),
@@ -675,10 +558,10 @@ export const startPageLive = implement(startPage, (request) =>
     }
     const log = yield* EvlogLogger;
     const base = yield* publicUrl;
-    const query = yield* formOf(request);
+    const form = yield* formOf(request);
     // Only a POST of this page's own form, from its own address, starts what a link may not.
     const fromThisPage = postedHere(request, base);
-    const start = yield* startOf(base, query, fromThisPage);
+    const start = yield* startOf(base, form, fromThisPage);
     if ("page" in start) {
       return start.page;
     }
@@ -686,17 +569,18 @@ export const startPageLive = implement(startPage, (request) =>
     // An MCP server is signed in to by mcp-client: its sign-in starts here all the same, and only
     // from this page's own form; a link is shown first.
     if (service.auth.type === "mcp") {
-      return yield* mcpStart(base, service, service.auth, fromThisPage, query);
+      return yield* mcpStart(base, service, service.auth, fromThisPage, form);
     }
-    // Without a name there is nothing to sign in: the page asks for one.
-    if (query.account === undefined) {
-      return withoutAccount(base, service, query);
+    const unnamed = withoutAccount(service, form);
+    if (unnamed !== undefined) {
+      return unnamed;
     }
+    // A link without a name goes on under a free one; the forms after this carry it.
+    const query = yield* withName(service, form);
     const account = pages.tidyName(query.account);
     log.set({ connect: { account, service: service.id } });
     if (!isLabel(account)) {
       return pages.failedPage(
-        base,
         400,
         "That name cannot be used. Pick a short one made of letters and digits, such as work."
       );
@@ -722,7 +606,7 @@ export const startPageLive = implement(startPage, (request) =>
       if (pending !== undefined) {
         yield* pending.failed(refusal.reason);
       }
-      return pages.failedPage(base, refusal.status, refusal.reason.text);
+      return pages.failedPage(refusal.status, refusal.reason.text);
     }
     // A site used through its own pages is signed in by web-sessions, in iii's Browser app.
     if (service.auth.type === "web_session") {
@@ -799,11 +683,11 @@ export const startPageLive = implement(startPage, (request) =>
         Effect.sync(() => {
           log.set({ connect: { refused: error.kind } });
           if (error.said?.id === "connecting.not-yet") {
-            return pages.failedPage(base, 409, error.reason);
+            return pages.failedPage(409, error.reason);
           }
           // The retry is the same sign-in: a name the person gave stays theirs, and a renewal
           // stays one, so trying again never asks for more than the account has.
-          return pages.failedPage(base, 502, error.reason, {
+          return pages.failedPage(502, error.reason, {
             href: signInUrl(
               base,
               service.id,
@@ -853,7 +737,7 @@ export const callbackPageLive = implement(
       if (fromTab === "no") {
         // Said exactly as a sign-in connect does not know: nothing tells the two apart.
         log.set({ connect: { refused: "not_its_tab" } });
-        return pages.failedPage(base, 400, say("sign-in.expired").text);
+        return pages.failedPage(400, say("sign-in.expired").text);
       }
       const finished = yield* (yield* SignIns)
         .finish(query_params)
@@ -883,7 +767,6 @@ export const callbackPageLive = implement(
         // Only the page adds the public callback. A failure's phrase never carries an address.
         const { reason, said } = finished.failure;
         return pages.failedPage(
-          base,
           400,
           said?.id === "sign-in.redirect-mismatch"
             ? `${reason} ${callbackUri(base)}`
@@ -894,7 +777,6 @@ export const callbackPageLive = implement(
       if (finished.success.again === true) {
         log.set({ connect: { again: true } });
         return pages.donePage(
-          base,
           "Already connected",
           say("sign-in-here.already-finished").text
         );
@@ -903,7 +785,6 @@ export const callbackPageLive = implement(
       yield* deliverAll().pipe(Effect.ignore);
       log.set({ connect: { account: record.account, service: service.id } });
       return pages.connectedPage(
-        base,
         suiteName(service),
         yield* publicAccount(record),
         withheld
@@ -924,13 +805,12 @@ export const linkPageLive = implement(linkPage, (request) =>
     const base = yield* publicUrl;
     if (!postedHere(request, base)) {
       return pages.failedPage(
-        base,
         403,
-        "Link a key from the accounts page itself."
+        "Link a key from the Connections page in iii's console."
       );
     }
     const query = yield* formOf(request);
-    const found = yield* forStart(base, query.service ?? "");
+    const found = yield* forStart(query.service ?? "");
     if ("page" in found) {
       return found.page;
     }
@@ -938,7 +818,6 @@ export const linkPageLive = implement(linkPage, (request) =>
     const secret = (query.secret ?? "").trim();
     if (!isLabel(account) || !isReference(secret)) {
       return pages.failedPage(
-        base,
         400,
         "Give the account a short name made of letters and digits, and say where the key is kept, such as secret://TODOIST_KEY."
       );
@@ -947,7 +826,7 @@ export const linkPageLive = implement(linkPage, (request) =>
     log.set({ connect: { account, service: service.id } });
     // A declared service's key ends in a copy: it is given only on connect's page in the console.
     if (yield* startsOnPageOnly(service)) {
-      return pages.failedPage(base, 403, KEY_IN_CONSOLE);
+      return pages.failedPage(403, KEY_IN_CONSOLE);
     }
     return yield* link(
       {
@@ -960,18 +839,17 @@ export const linkPageLive = implement(linkPage, (request) =>
       { named: namedIn(query, account) }
     ).pipe(
       Effect.map((linked) =>
-        pages.connectedPage(base, suiteName(service), linked, [], true, true)
+        pages.connectedPage(suiteName(service), linked, [], true, true)
       ),
       Effect.catchTags({
         SignInFailed: (failure) =>
           Effect.sync(() => {
             log.set({ connect: { refused: failure.kind } });
-            return pages.failedPage(base, 400, failure.reason);
+            return pages.failedPage(400, failure.reason);
           }),
         UnknownService: () =>
           Effect.succeed(
             pages.failedPage(
-              base,
               404,
               "That service is not available here right now."
             )
@@ -1001,15 +879,11 @@ export const mcpCallbackPageLive = implement(
       }
       return yield* call(mcpLoginComplete, { callback_url: arrived.href }).pipe(
         Effect.map(() =>
-          pages.donePage(base, "Connected", "The MCP server is signed in.")
+          pages.donePage("Connected", "The MCP server is signed in.")
         ),
         Effect.catch(() =>
           Effect.succeed(
-            pages.failedPage(
-              base,
-              400,
-              "mcp-client could not finish the sign-in."
-            )
+            pages.failedPage(400, "mcp-client could not finish the sign-in.")
           )
         )
       );
@@ -1028,12 +902,11 @@ export const pickPageLive = implement(pickPage, ({ query_params: query }) =>
       return refused.value;
     }
     const base = yield* publicUrl;
-    const found = yield* forStart(base, query.service ?? "");
+    const found = yield* forStart(query.service ?? "");
     if ("page" in found) {
       return found.page;
     }
     const failed = pages.failedPage(
-      base,
       503,
       "Picking from your vault is not set up on this engine yet. Say where the key is kept instead."
     );
@@ -1052,7 +925,6 @@ export const pickPageLive = implement(pickPage, ({ query_params: query }) =>
         mayRedirect(url, [], base)
           ? pages.redirect(url)
           : pages.failedPage(
-              base,
               502,
               "The vault's pick page is not on this engine's own address, so you are not sent there."
             )

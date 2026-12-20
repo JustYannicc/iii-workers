@@ -36,7 +36,7 @@ const network: ServiceEntry = {
   accounts: ["home"],
   id: "network",
   name: "Network",
-  sign_in_url: `${BASE}/connect#network`,
+  sign_in_url: `${BASE}/connect/start?service=network`,
   suite: "network",
   suite_name: "Network",
   takes: "web",

@@ -214,7 +214,7 @@ iii.registerFunction(
     scopes: [],
     service: "google",
     services: [input.service],
-    sign_in_url: "http://127.0.0.1/connect",
+    sign_in_url: `http://127.0.0.1/connect/start?service=${input.service}`,
     status: "connected",
   }),
   { description: "Stand-in: one connected Google account, home." }
