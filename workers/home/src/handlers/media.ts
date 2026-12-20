@@ -10,6 +10,7 @@ import type { State } from "../contracts/shapes.ts";
 import { setWhenPresent } from "../model.ts";
 import { ask, backendOf, join, pageOf, split, usable } from "../router.ts";
 import type { InputOf } from "../router.ts";
+import { refuseWithheld } from "../withheld.ts";
 import { everyState, guardSensitive, runAction, statesById } from "./home.ts";
 
 // The media player feature bits the backends report (Home Assistant's numbering).
@@ -308,6 +309,7 @@ export const controlLive = implement(
       // The players a join adds, in their backend's ids: a group lives on one backend.
       const joining =
         command === "join" && isPlayerList(value) ? [...value] : [];
+      yield* refuseWithheld(joining);
       const leader = split(entities[0] ?? "").backend;
       if (joining.some((id) => split(id).backend !== leader)) {
         return yield* new Refused({
@@ -341,6 +343,7 @@ export const controlLive = implement(
 const searchBackend = (player: string | undefined) =>
   Effect.gen(function* which() {
     if (player !== undefined) {
+      yield* refuseWithheld([player]);
       return yield* backendOf(player, "entity");
     }
     const known = yield* usable;

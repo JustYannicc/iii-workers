@@ -62,6 +62,7 @@ Any worker may call `configuration::set`, so the settings that say what needs a 
 | `pictures` | `{ "maxBytes": 10485760, "minutes": 10 }` | The maximum accepted picture size in bytes, and link lifetime and sweep age in minutes (1–60) |
 | `readLimit` | `20000` | Most states, devices, areas or actions read from one backend to answer a list; past it the backend is listed under `problems` |
 | `timeoutSeconds` | `10` | How long the layer waits for a backend |
+| `withheld` | `["person", "device_tracker"]` | Kinds of entity home never hands out, [who is home](#who-is-home-is-not-handed-out); `[]` hands everything out |
 
 ```json
 {
@@ -69,6 +70,12 @@ Any worker may call `configuration::set`, so the settings that say what needs a 
   "value": { "sensitive": { "trusted": ["script.movie_night"] } }
 }
 ```
+
+### Who is home is not handed out
+
+By default home answers nothing about a `person` or a `device_tracker`, to any caller: no state, attribute, history, picture or change event of one comes out of any function. A function that names one (`home::states::get`, `home::history`, `home::image`, an action's target) answers `NotFound`, as for an entity that is not there; a list leaves it out, a device lists its other entities, a picture taken before the kind was withheld opens no more, and a `Sensitive` answer says "an entity home does not hand out" where it would name one. Another entity that names a person in its attributes (a group's members) keeps them; the person's own state and attributes still stay out.
+
+It is other people's whereabouts too, and "nobody is home" is the one fact whose leak lets someone plan a break-in. home's own rules still see it: the backend's reach reports whether anyone is home, so starting a vacuum while nobody is home still asks. Alarm, lock and door states stay readable. The setting lists kinds, matched against the part of an entity id before its dot, case aside; `withheld: []` hands everything out again, and `["person", "device_tracker", "zone"]` withholds more.
 
 ### What needs a person
 
@@ -330,10 +337,10 @@ A floor plan or a 3D model owns its geometry and takes everything live from here
 
 `iii-permissions.yaml` lets agents read the home and run everyday actions without asking, because every acting function refuses on its own what the `sensitive` setting does not let through. `home::actions::call-sensitive` is left out, so the gate holds it, and so are the writes that only refuse. Backends' `<backend>::home::*` functions and `home::changes::report` are denied to agents: only the layer and backends call them.
 
-**Reads are open to agents, and they say who is where.** `home::states::list`, `home::states::get` and `home::history` answer every entity, `person.*` and `device_tracker.*` included: an agent can read who is home, where a tracked phone is, and when each came and went. They stay allowed, so an agent can tell whether anyone is home; leave this worker out of an agent's reach where that is too much.
+**Reads are open to agents; who is home is not among them.** `home::states::list`, `home::states::get` and `home::history` answer every entity but those of the kinds `withheld` names, `person.*` and `device_tracker.*` by default ([who is home](#who-is-home-is-not-handed-out)). Emptying `withheld` lets an agent read who is home, where a tracked phone is, and when each came and went; leave this worker out of an agent's reach before doing that where it is too much.
 
 `home::image` and `home::image::link` are allowed: `home::image` puts a camera's current picture into storage, and `home::image::link` hands whoever calls it, an agent included, a link that anyone holding it can open for `pictures.minutes` minutes. What a camera sees goes where that link goes.
 
 ## What it keeps
 
-Pictures live in the machine's `HOME_PICTURES_BUCKET` (default `home`) under random `pictures/<uuid>` keys. The worker records each key, bucket and put time in its `home` state scope. `home::image` checks the stored content type and size, then `home::image::link` returns a signed link only for a recorded picture within `pictures.minutes`; anyone holding it can open that picture until the link expires. A cron job runs every minute and deletes only recorded pictures older than `pictures.minutes`, then removes their records. Everything else, the backends hold. Every function's input and output stays out of the engine's traces, because states say who is home and what is open. A wide event says what kind of thing a call acted on and how many, never an id (`lock: 1`, never `lock.front_door`), and never an action's `data`, which may be a door code.
+Pictures live in the machine's `HOME_PICTURES_BUCKET` (default `home`) under random `pictures/<uuid>` keys. The worker records each key, bucket, put time and the entity pictured in its `home` state scope. `home::image` checks the stored content type and size, then `home::image::link` returns a signed link only for a recorded picture within `pictures.minutes`; anyone holding it can open that picture until the link expires. A picture of an entity of a `withheld` kind opens no more. A cron job runs every minute and deletes only recorded pictures older than `pictures.minutes`, then removes their records. Everything else, the backends hold. Every function's input and output stays out of the engine's traces, because states say who is home and what is open. A wide event says what kind of thing a call acted on and how many, never an id (`lock: 1`, never `lock.front_door`), and never an action's `data`, which may be a door code.

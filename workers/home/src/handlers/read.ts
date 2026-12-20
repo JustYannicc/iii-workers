@@ -42,6 +42,7 @@ import {
   recordPicture,
   uploadTo,
 } from "../storage.ts";
+import { refuseWithheld, withheldNow } from "../withheld.ts";
 import {
   devicesOf,
   everyDevice,
@@ -273,6 +274,7 @@ export const historyLive = implement(
   history,
   ({ attributes, cursor, entities, from, limit, to }) =>
     Effect.gen(function* readHistory() {
+      yield* refuseWithheld(entities);
       const { historyHours } = yield* settings.get;
       const start =
         from ?? new Date(Date.now() - historyHours * 3_600_000).toISOString();
@@ -314,6 +316,8 @@ export const historyLive = implement(
 
 export const imageLive = implement(image, ({ entity }) =>
   Effect.gen(function* readImage() {
+    // A withheld entity's picture (a person's photo) is not handed out either.
+    yield* refuseWithheld([entity]);
     const { backend, local } = yield* backendOf(entity, "entity");
     const { pictures } = yield* settings.get;
     const { picturesBucket } = yield* HomeMachine;
@@ -322,7 +326,7 @@ export const imageLive = implement(image, ({ entity }) =>
     const upload = yield* uploadTo(object);
     const putAt = yield* Clock.currentTimeMillis;
     const stored = yield* Effect.gen(function* checkPicture() {
-      yield* recordPicture({ ...object, putAt });
+      yield* recordPicture({ ...object, entity, putAt });
       const picture = yield* ask(backend, (home) =>
         call(home.image, { entity: local, upload })
       );
@@ -365,6 +369,13 @@ export const imageLinkLive = implement(imageLink, ({ key }) =>
   Effect.gen(function* pictureLink() {
     const { pictures } = yield* settings.get;
     const record = yield* recordedPicture(key, pictures.minutes);
+    // A picture taken before its kind was withheld opens no more, answered as one never taken.
+    const withheld = yield* withheldNow;
+    if (record.entity !== undefined && withheld(record.entity)) {
+      return yield* new Refused({
+        reason: "the key does not name a recorded picture",
+      });
+    }
     const signed = yield* readFrom({
       bucket: record.bucket,
       key,

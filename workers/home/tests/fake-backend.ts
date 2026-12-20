@@ -154,6 +154,29 @@ export const flatOf = (): Flat => ({
       key: "program",
     }),
     state("person.someone", "home"),
+    // Who is home, named so a test can look for it in a whole answer: no hex id or time holds
+    // "zq".
+    state("person.zq", "zqzone", {
+      attributes: {
+        entity_picture: "/zq/picture.jpg",
+        friendly_name: "Zq Person Sentinel",
+        latitude: 47.5,
+      },
+      name: "Zq Person Sentinel",
+    }),
+    state("device_tracker.zq_phone", "zqzone", {
+      area: "hallway",
+      attributes: { latitude: 47.5, longitude: 8.5, source_type: "gps" },
+      device: "dev-phone",
+      name: "Zq Phone Sentinel",
+    }),
+    state("sensor.phone_battery", "80", {
+      area: "hallway",
+      device: "dev-phone",
+      deviceClass: "battery",
+      name: "Phone battery",
+      unit: "%",
+    }),
     state("climate.living", "heat"),
     state("climate.heatpump", "heat", { name: "HeatPump" }),
     state("climate.attic", "heat"),
@@ -315,6 +338,16 @@ export const fakeBackend = (
           manufacturer: "Maker",
           model: "Washer",
           name: "Washer",
+          parent: null,
+          via: null,
+        },
+        {
+          area: "hallway",
+          entities: ["device_tracker.zq_phone", "sensor.phone_battery"],
+          id: "dev-phone",
+          manufacturer: "Maker",
+          model: "Phone",
+          name: "Phone",
           parent: null,
           via: null,
         },

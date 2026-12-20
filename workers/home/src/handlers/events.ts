@@ -9,6 +9,7 @@ import { HomeMachine } from "../machine.ts";
 import { kindOfId, worthRaising } from "../model.ts";
 import { backends, changeIn } from "../router.ts";
 import { settings } from "../settings.ts";
+import { isWithheld } from "../withheld.ts";
 
 /** What observers receive is what was raised. */
 export const onChangeLive = implement(onChange, (change) =>
@@ -37,7 +38,11 @@ export const reportChangesLive = implement(reportChanges, ({ changes }) =>
     const current = yield* settings.get;
     const raising = changes
       .map((change) => changeIn(backend, change))
-      .filter((change) => worthRaising(change, current));
+      .filter(
+        (change) =>
+          !isWithheld(current.withheld, change.entity) &&
+          worthRaising(change, current)
+      );
     // Raised through the engine, at most once each; a raise that fails is lost, and says so.
     const raised = yield* Effect.forEach(
       raising,
