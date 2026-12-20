@@ -4,10 +4,12 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
 import {
+  Commit,
   createMr,
   Diff,
   diffMr,
   editMr,
+  listMrCommits,
   listMrs,
   maybe,
   MergeRequest,
@@ -20,6 +22,7 @@ import {
 import {
   below,
   get,
+  getPage,
   givenKeys,
   joined,
   listAt,
@@ -57,25 +60,20 @@ export const listMrsLive = implement(
         ? (scope ?? (someone ? "all" : "assigned_to_me"))
         : scope;
       const path = listAt("merge_requests", { group, project });
-      const merge_requests = yield* get(
-        account,
-        path,
-        Schema.Array(MergeRequest),
-        {
-          assignee_username: assignee,
-          author_username: author,
-          labels: joined(labels),
-          reviewer_username: reviewer,
-          scope: whose,
-          search,
-          source_branch,
-          state: state ?? "opened",
-          target_branch,
-          ...paging,
-        }
-      );
-      yield* note({ found: merge_requests.length });
-      return { merge_requests };
+      const found = yield* getPage(account, path, MergeRequest, {
+        assignee_username: assignee,
+        author_username: author,
+        labels: joined(labels),
+        reviewer_username: reviewer,
+        scope: whose,
+        search,
+        source_branch,
+        state: state ?? "opened",
+        target_branch,
+        ...paging,
+      });
+      yield* note({ found: found.items.length });
+      return { merge_requests: found.items, next_page: found.next_page };
     })
 );
 
@@ -119,14 +117,29 @@ export const diffMrLive = implement(
     Effect.gen(function* diff() {
       yield* note({ iid, project });
       const page = yield* pageOf(paging);
-      return {
-        diffs: yield* get(
-          account,
-          below(mrAt(project, iid), "/diffs"),
-          Schema.Array(Diff),
-          page
-        ),
-      };
+      const found = yield* getPage(
+        account,
+        below(mrAt(project, iid), "/diffs"),
+        Diff,
+        page
+      );
+      return { diffs: found.items, next_page: found.next_page };
+    })
+);
+
+export const listMrCommitsLive = implement(
+  listMrCommits,
+  ({ account, iid, project, ...paging }) =>
+    Effect.gen(function* commits() {
+      yield* note({ iid, project });
+      const page = yield* pageOf(paging);
+      const found = yield* getPage(
+        account,
+        below(mrAt(project, iid), "/commits"),
+        Commit,
+        page
+      );
+      return { commits: found.items, next_page: found.next_page };
     })
 );
 

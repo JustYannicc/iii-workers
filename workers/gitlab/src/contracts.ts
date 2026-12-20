@@ -63,6 +63,7 @@ export {
   createMr,
   diffMr,
   editMr,
+  listMrCommits,
   listMrDiscussions,
   listMrs,
   mergeMr,

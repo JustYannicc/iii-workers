@@ -1,5 +1,5 @@
 // Issues: one request each, but closing with a comment, which is two.
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { implement } from "iii-effect";
 
 import {
@@ -16,6 +16,7 @@ import {
 import {
   below,
   get,
+  getPage,
   givenKeys,
   joined,
   listAt,
@@ -41,10 +42,10 @@ export const listIssuesLive = implement(
       const whose = across
         ? (scope ?? (someone ? "all" : "assigned_to_me"))
         : scope;
-      const issues = yield* get(
+      const found = yield* getPage(
         account,
         listAt("issues", { group, project }),
-        Schema.Array(Issue),
+        Issue,
         {
           assignee_username: assignee,
           author_username: author,
@@ -56,8 +57,8 @@ export const listIssuesLive = implement(
           ...paging,
         }
       );
-      yield* note({ found: issues.length });
-      return { issues };
+      yield* note({ found: found.items.length });
+      return { issues: found.items, next_page: found.next_page };
     })
 );
 
@@ -73,18 +74,17 @@ export const listIssueNotesLive = implement(
     Effect.gen(function* notes() {
       yield* note({ iid, project });
       const page = yield* pageOf(paging);
-      return {
-        notes: yield* get(
-          account,
-          below(issueAt(project, iid), "/notes"),
-          Schema.Array(Note),
-          {
-            order_by: "created_at",
-            sort: "asc",
-            ...page,
-          }
-        ),
-      };
+      const found = yield* getPage(
+        account,
+        below(issueAt(project, iid), "/notes"),
+        Note,
+        {
+          order_by: "created_at",
+          sort: "asc",
+          ...page,
+        }
+      );
+      return { next_page: found.next_page, notes: found.items };
     })
 );
 

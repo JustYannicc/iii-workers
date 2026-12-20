@@ -16,7 +16,7 @@ It needs `connect` running on the same engine, with an OAuth app set up there fo
 - A person wants a file shown in an issue or comment: `gitlab::upload::create`, then put its `markdown` in the text.
 - A person wants a file changed without a checkout: `gitlab::repo::commit` on a new branch (`start_branch`), then `gitlab::mr::create`.
 - A function fails with `NotOffered`: tell the person what its `route` says; do not retry.
-- A person asks about one merge request: `gitlab::mr::view` for its state, whether it can merge, its pipeline and approvals; `gitlab::mr::diff` for the change; `gitlab::mr::discussions` for review threads.
+- A person asks about one merge request: `gitlab::mr::view` for its state, whether it can merge, its pipeline and approvals; `gitlab::mr::diff` for the change; `gitlab::mr::commits` for its commits; `gitlab::mr::discussions` for review threads.
 - A person wants a review left: `gitlab::mr::comment` with `path` and `line` (added), `old_line` (removed) or both (unchanged) for a comment on the diff, `gitlab::mr::reply` to answer or resolve a thread, `gitlab::mr::approve`.
 - A pipeline failed: `gitlab::pipeline::view` names the failed job; `gitlab::job::log` shows the end of its log; `gitlab::job::retry` or `gitlab::pipeline::retry` runs it again.
 - A person asks what a file says or what changed: `gitlab::repo::read`, `gitlab::repo::tree`, `gitlab::commit::list`, `gitlab::repo::compare`.
@@ -34,6 +34,7 @@ It needs `connect` running on the same engine, with an OAuth app set up there fo
 - `gitlab::api` refuses, with `NotOffered`, a GraphQL query that selects `value` or a field ending in `token`, `secret`, `password`, `apiKey` or another credential's name, whatever alias it is given: select other fields.
 - A job log or download above 10 MB fails with `NotOffered`, naming connect's setting; `lines` only cuts what was read.
 - A masked CI/CD variable cannot be set and no variable's value can be read: secrets never pass through a function.
+- A list answers one page: read on while `next_page` is not null, passing it as `page`.
 - Projects and groups are named by full path (`group/subgroup/project`) or numeric id; merge requests and issues by their number in the project (`!12` is `iid: 12`).
 - Anything that changes GitLab acts in the person's name where their colleagues see it, and needs approval. `gitlab::api` can change anything the account can.
 - GitHub is iii's `github` worker, not this one.
@@ -50,6 +51,7 @@ It needs `connect` running on the same engine, with an OAuth app set up there fo
 - `gitlab::commit::list`, `gitlab::commit::view` — history, and one commit with its diff.
 - `gitlab::mr::list`, `gitlab::mr::view` — merge requests, and one with its pipeline and approvals.
 - `gitlab::mr::diff`, `gitlab::mr::discussions` — its changes, and its comments and threads.
+- `gitlab::mr::commits` — its commits.
 - `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge` — open, change or close, and merge one.
 - `gitlab::mr::approve` — approve, or take the approval back.
 - `gitlab::mr::comment`, `gitlab::mr::reply` — comment, on a line or in general; answer or resolve a thread.

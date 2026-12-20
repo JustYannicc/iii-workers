@@ -81,6 +81,48 @@ export const get = <A>(
     .send({ account, method: "GET", ...where, query })
     .pipe(service.as(schema));
 
+const LINK_ENTRY = /<(?<url>[^>]*)>\s*;(?<params>[^,]*)/gu;
+const NEXT_REL = /\brel\s*=\s*"?next"?/iu;
+
+/**
+ * The page after this one, from the answer's `link` header (rel="next", its `page` parameter), or
+ * null when GitLab names none: the last page.
+ */
+const nextPageIn = (link: string | undefined): number | null => {
+  for (const { groups } of (link ?? "").matchAll(LINK_ENTRY)) {
+    const url = groups?.url;
+    const params = groups?.params;
+    if (url !== undefined && params !== undefined && NEXT_REL.test(params)) {
+      // check-public: allow-next-line a placeholder base, never fetched
+      const page = new URL(url, "https://gitlab.example.com").searchParams.get(
+        "page"
+      );
+      const parsed = page === null ? Number.NaN : Number(page);
+      return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null;
+    }
+  }
+  return null;
+};
+
+/**
+ * One page of a list as the account, decoded with the item's schema, and the number of the page
+ * after it (null on the last), as GitLab's `link` header names it.
+ */
+export const getPage = <A>(
+  account: string | undefined,
+  where: At,
+  item: Schema.Codec<A, unknown>,
+  query?: Query
+) =>
+  service.sendWithHeaders({ account, method: "GET", ...where, query }).pipe(
+    Effect.flatMap(({ body, headers }) =>
+      Effect.succeed(body).pipe(
+        service.as(Schema.Array(item)),
+        Effect.map((items) => ({ items, next_page: nextPageIn(headers.link) }))
+      )
+    )
+  );
+
 /**
  * Every item of a list GitLab pages, up to `pages` pages of 100: a pipeline's jobs or a commit's
  * files, where a caller wants all of them. `more` says whether some were left.

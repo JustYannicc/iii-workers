@@ -14,6 +14,7 @@ import {
   paging,
   ProjectId,
   User,
+  NextPage,
 } from "./shapes.ts";
 
 export const Todo = Schema.Struct({
@@ -72,7 +73,7 @@ export const listTodos = defineFunction({
     ),
     ...paging,
   }),
-  output: Schema.Struct({ todos: Schema.Array(Todo) }),
+  output: Schema.Struct({ todos: Schema.Array(Todo), next_page: NextPage }),
   readOnly: true,
 });
 
@@ -104,7 +105,7 @@ export const listEvents = defineFunction({
     ),
     ...paging,
   }),
-  output: Schema.Struct({ events: Schema.Array(Event) }),
+  output: Schema.Struct({ events: Schema.Array(Event), next_page: NextPage }),
   readOnly: true,
 });
 
@@ -114,7 +115,10 @@ export const listVariables = defineFunction({
   error: Failure,
   id: "gitlab::variable::list",
   input: Schema.Struct({ account, project: ProjectId, ...paging }),
-  output: Schema.Struct({ variables: Schema.Array(Variable) }),
+  output: Schema.Struct({
+    variables: Schema.Array(Variable),
+    next_page: NextPage,
+  }),
   readOnly: true,
 });
 

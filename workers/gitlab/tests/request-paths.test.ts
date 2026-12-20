@@ -27,6 +27,7 @@ import {
   deleteBranch,
   deleteVariable,
   diffMr,
+  listMrCommits,
   doneTodo,
   downloadArtifacts,
   downloadRepo,
@@ -208,6 +209,12 @@ const cases: readonly (readonly [
     "reading a merge request's diff",
     call(diffMr, { iid: 12, project: PROJECT }),
     [`GET ${P}/merge_requests/12/diffs?per_page=20`],
+    empty,
+  ],
+  [
+    "reading a merge request's commits",
+    call(listMrCommits, { iid: 12, project: PROJECT }),
+    [`GET ${P}/merge_requests/12/commits?per_page=20`],
     empty,
   ],
   [

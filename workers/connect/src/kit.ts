@@ -257,6 +257,18 @@ export const defineService = (service: Service) => {
   const send = (input: ServiceCall) =>
     exchange(input, "json").pipe(Effect.map((response) => response.body));
 
+  /**
+   * Send a request and return the answer's body with the headers connect passes back: `link` for
+   * the next page, the rate limits, and those the description's api.pass_headers names.
+   */
+  const sendWithHeaders = (input: ServiceCall) =>
+    exchange(input, "json").pipe(
+      Effect.map((response) => ({
+        body: response.body,
+        headers: response.headers ?? {},
+      }))
+    );
+
   /** Fetch a file or an image as it is. Larger than connect's most_answer_megabytes: `AnswerTooLarge`. */
   const download = (input: ServiceCall) =>
     exchange(input, "base64").pipe(
@@ -336,6 +348,7 @@ export const defineService = (service: Service) => {
       ),
     download,
     send,
+    sendWithHeaders,
     service,
   };
 };

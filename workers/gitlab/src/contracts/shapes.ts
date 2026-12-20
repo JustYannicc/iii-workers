@@ -80,6 +80,11 @@ export const paging = {
   ),
 };
 
+/** The page after the one answered, as GitLab names it; null on the last page. */
+export const NextPage = Schema.NullOr(Iid).annotate({
+  description:
+    "The page to ask for next, or null when this was the last: pass it as page to read on.",
+});
 /** A person, as GitLab names an author, assignee or reviewer. */
 export const User = Schema.Struct({
   id: Schema.Int,

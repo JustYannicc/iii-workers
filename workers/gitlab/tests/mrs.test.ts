@@ -9,6 +9,7 @@ import {
   commentMr,
   createMr,
   listIssues,
+  listMrCommits,
   listMrs,
   mergeMr,
   replyMr,
@@ -242,4 +243,57 @@ test("issues: the account's assigned ones by default, and a close with a comment
       ["PUT", { state_event: "close" }],
     ]
   );
+});
+
+test("a list says the page to read next from GitLab's link header, and null on the last page", async () => {
+  const link =
+    '<https://gitlab.example.com/api/v4/merge_requests?page=3&per_page=20>; rel="next", <https://gitlab.example.com/api/v4/merge_requests?page=1&per_page=20>; rel="first"';
+  const more = gitlab({ ...ok([mergeRequest]), headers: { link } });
+  const first = await more.run(call(listMrs, { page: 2 }));
+  assert.ok(first._tag === "Success");
+  assert.equal(first.success.next_page, 3);
+  assert.equal(more.sent[0]?.query?.page, "2");
+  // The last page names no rel="next"; an answer without a link header is the last page too.
+  const last = gitlab({
+    ...ok([mergeRequest]),
+    headers: {
+      link: '<https://gitlab.example.com/api/v4/merge_requests?page=1&per_page=20>; rel="first"',
+    },
+  });
+  const ended = await last.run(call(listMrs, {}));
+  assert.ok(ended._tag === "Success");
+  assert.equal(ended.success.next_page, null);
+  const bare = gitlab(ok([]));
+  const none = await bare.run(call(listIssues, {}));
+  assert.ok(none._tag === "Success");
+  assert.equal(none.success.next_page, null);
+});
+
+test("a merge request's commits come a page at a time, with the page after", async () => {
+  const commit = {
+    author_name: "Ada",
+    id: "a".repeat(40),
+    short_id: "aaaaaaaa",
+    title: "Fix the thing",
+  };
+  const { run, sent } = gitlab({
+    ...ok([commit]),
+    headers: {
+      link: '<https://gitlab.example.com/api/v4/projects/7/merge_requests/12/commits?page=2&per_page=5>; rel="next"',
+    },
+  });
+  const result = await run(
+    call(listMrCommits, { iid: 12, per_page: 5, project: "team/engine" })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.commits.map(({ short_id }) => short_id),
+    ["aaaaaaaa"]
+  );
+  assert.equal(result.success.next_page, 2);
+  assert.equal(
+    sent[0]?.path,
+    "/api/v4/projects/team%2Fengine/merge_requests/12/commits"
+  );
+  assert.deepEqual(sent[0]?.query, { per_page: "5" });
 });

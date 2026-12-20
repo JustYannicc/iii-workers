@@ -1,5 +1,5 @@
 // Pipelines and jobs. A job's log comes as plain text and is cleaned and cut to its end here.
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { implement } from "iii-effect";
 
 import {
@@ -22,6 +22,7 @@ import {
   below,
   everyPage,
   get,
+  getPage,
   logLines,
   pageOf,
   projectAt,
@@ -44,11 +45,11 @@ export const listPipelinesLive = implement(
     Effect.gen(function* list() {
       yield* note({ mr, project, ref, status });
       const page = yield* pageOf(paging);
-      const pipelines = yield* mr === undefined
-        ? get(
+      const found = yield* mr === undefined
+        ? getPage(
             account,
             below(projectAt(project), "/pipelines"),
-            Schema.Array(PipelineSummary),
+            PipelineSummary,
             {
               ref,
               sha,
@@ -56,13 +57,13 @@ export const listPipelinesLive = implement(
               ...page,
             }
           )
-        : get(
+        : getPage(
             account,
             below(projectAt(project), "/merge_requests/{mr}/pipelines", { mr }),
-            Schema.Array(PipelineSummary),
+            PipelineSummary,
             page
           );
-      return { pipelines };
+      return { next_page: found.next_page, pipelines: found.items };
     })
 );
 
