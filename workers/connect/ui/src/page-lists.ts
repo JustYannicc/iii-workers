@@ -5,6 +5,8 @@ import * as SchemaGetter from "effect/SchemaGetter";
 
 import {
   Account,
+  KeptMcpClient,
+  mcpClientsShown,
   listAccounts,
   listConnections,
   listServices,
@@ -127,4 +129,17 @@ export const servicesForPage = {
   ...listServices,
   output: services,
   json: { ...listServices.json, output: services },
+};
+
+// An older server omits the address. Keep its rows available for Revoke even
+// when a newer server reports an endpoint the page doesn't understand.
+const { id, label, made } = KeptMcpClient.fields;
+const agentList = Schema.Union([
+  mcpClientsShown.json.output,
+  Schema.Struct({ clients: Schema.Array(Schema.Struct({ id, label, made })) }),
+]);
+export const agentsForPage = {
+  ...mcpClientsShown,
+  output: agentList,
+  json: { ...mcpClientsShown.json, output: agentList },
 };

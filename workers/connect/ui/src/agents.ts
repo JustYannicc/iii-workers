@@ -1,22 +1,54 @@
-// What the coding agents card says, in the person's words: an agent added, an agent revoked, when
-// each was made, and why a name is needed. Kept apart from React so tests read it directly.
+// What the coding agents page says, in the person's words: its purpose, setup and permissions; an
+// agent key added or revoked; when each was made; and why a name is needed. Kept apart from React
+// so tests read it directly.
+import type { mcpClientsShown } from "../../src/contracts.ts";
 import { dayOf } from "./declared.ts";
 
-/** What the card says once an agent is added: its key stays on this server for now. */
-export const agentAdded = (label: string): string =>
-  `${label} is added. Its key is kept on this server, and this page can't hand it over yet: it's given to the agent from the server itself.`;
+export const ACCESS_PURPOSE =
+  "Give each coding tool, such as Claude Code or Codex, its own key so you can revoke access separately.";
 
-/** What the card says once Revoke went through, or found the agent already gone. */
+export const ACCESS_SETUP =
+  "Add this address as a remote server in your tool’s MCP settings. Choose Bearer authentication. This page can’t show the key, so ask your server administrator for help setting it up.";
+
+export const ACCESS_PERMISSIONS =
+  "Anyone with this key can use read-only tools to access anything your connected accounts can read, including sensitive data. Calls that need approval are refused. No other tool can approve them.";
+
+type Endpoint = (typeof mcpClientsShown.output.Type)["endpoint"];
+
+// Only a future reachability check could supply verified. A configured URL never implies it.
+export type AgentEndpoint =
+  | Endpoint
+  | {
+      readonly state: "verified";
+      readonly url: string;
+      readonly auth: "bearer";
+    };
+
+const addressLines = {
+  configured: "Address not checked yet. Your tool may be unable to reach it.",
+  verified: "Reachability verified.",
+  not_configured: "No external address is configured on this server.",
+  unknown:
+    "This page can’t tell whether the server has an external MCP address.",
+};
+
+export const addressLine = (endpoint?: AgentEndpoint) =>
+  addressLines[endpoint?.state ?? "unknown"];
+
+export const agentAdded = (label: string): string =>
+  `Created a key for ${label}. The server keeps it with your other secrets. Ask your server administrator to help add it to your tool’s MCP settings.`;
+
+/** What the page says once Revoke went through, or found the key already gone. */
 export const agentRevoked = (label: string, revoked: boolean): string =>
   revoked
-    ? `${label} is revoked. It can't use iii from its next request on.`
-    : `${label} was already revoked.`;
+    ? `${label}'s key is revoked. It stops working after the server checks access again. A request already being checked may still finish. Remove it from the coding tool's MCP settings too.`
+    : `${label}'s key was already revoked.`;
 
 /** What Revoke asks before it acts. */
 export const revokeAsk = (label: string) => ({
   confirmLabel: "Revoke",
   description:
-    "It can't use iii from its next request on. To use it again, add it again.",
+    "It stops working after the server checks access again. A request already being checked may still finish. Remove it from the coding tool's MCP settings too. To restore access, create a new key and update those settings.",
   title: `Revoke ${label}?`,
   tone: "danger" as const,
 });
@@ -46,14 +78,14 @@ export const revokeAfterAsking = async (
   return sure;
 };
 
-/** The name Add an agent uses, trimmed; none when nothing but spaces was typed. */
+/** The key label the form uses, trimmed; none when nothing but spaces was typed. */
 export const nameOf = (typed: string): string | null => {
   const name = typed.trim();
   return name === "" ? null : name;
 };
 
-/** What the name field says when Add an agent is pressed with no name. */
-export const NAME_NEEDED = "Give the agent a name first, such as laptop.";
+/** What the label field says when Create key is pressed with no label. */
+export const NAME_NEEDED = "Give this key a label first, such as laptop.";
 
 /** When an agent was added, as its row shows it; nothing for one added before that was kept. */
 export const madeLine = (made: string | undefined, now?: Date): string | null =>
