@@ -55,6 +55,11 @@ export interface Provider {
   slack: boolean;
   /** Cloudflare's recorded answers for a key the stand-in does not know. */
   cloudflare: boolean;
+  /**
+   * A token or key the stand-in does not know (an access token expired included) answered as
+   * Cloudflare answers a token that is no token: its 403 saying "Invalid access token".
+   */
+  refusesInBody: boolean;
   /** Keys it knows that may not list zones: a 403 with a code no entry lists. */
   zonesDenied: Set<string>;
   /** The zones a key sees, in the order the service lists them, where not the one example zone. */
@@ -145,6 +150,7 @@ export const startProvider = async (): Promise<Provider> => {
      * made-up tokens) for a key it does not know; and the keys it knows that may not list zones.
      */
     cloudflare: false,
+    refusesInBody: false,
     zonesDenied: new Set<string>(),
     zonesOf: new Map<string, readonly { id: string; name: string }[]>(),
     clients: new Map<
@@ -600,6 +606,14 @@ export const startProvider = async (): Promise<Provider> => {
       return;
     }
     const { bearer, person } = personOf(request);
+    if (person === undefined && state.refusesInBody) {
+      response
+        .writeHead(CLOUDFLARE.zones_made_up_token.status, {
+          "content-type": "application/json",
+        })
+        .end(CLOUDFLARE.zones_made_up_token.body);
+      return;
+    }
     if (person === undefined && state.cloudflare) {
       const key = String(request.headers["x-api-key"] ?? "");
       let answer = CLOUDFLARE.zones_made_up_token;

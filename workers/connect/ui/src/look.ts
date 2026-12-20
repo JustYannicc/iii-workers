@@ -112,7 +112,8 @@ export const reconnectPlace = (
 ): ReconnectPlace => {
   // A held declared row offers nothing: its entry is not one connect can keep current. Nor does
   // one whose copy's name holds a key connect may not read (Already kept): connect refuses every
-  // key and sign-in for it until whoever runs the server removes that key.
+  // key pasted for it until whoever runs the server removes that key, and a sign-in, which would
+  // connect the account, writes no copy over it.
   const canStart =
     suite.cannotStart === undefined &&
     suite.declared?.held !== true &&

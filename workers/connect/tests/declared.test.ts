@@ -600,6 +600,69 @@ test("a request whose 4xx body names the token refused is that 4xx to its caller
   assert.deepEqual(exit.value, { after: "connected", status: 403 });
 });
 
+/** A token's check after the service stopped knowing it, with these values meaning refused. */
+const checkedAfterRevoking = async (key: string, values: readonly string[]) => {
+  provider.keys.set(key, { email: "unused@example.com", id: "u-cf" });
+  const entry = cloudflareEntry(true);
+  const { run, within } = world(
+    declarationsOf({
+      ...entry,
+      description: {
+        ...entry.description,
+        api: {
+          ...entry.description.api,
+          token_refused: { field: "errors.0.message", values: [...values] },
+        },
+      },
+    })
+  );
+  const exit = await run(
+    Effect.gen(function* revoked() {
+      yield* registerDeclared;
+      const account = yield* linkNewKeyLive
+        .handler({ key, service: "cloudflare-dns" })
+        .pipe(Effect.flatMap(asAccount));
+      provider.keys.delete(key);
+      provider.cloudflare = true;
+      const checked = yield* Effect.exit(
+        checkAccountLive.handler({
+          account: account.account,
+          service: "cloudflare-dns",
+        })
+      );
+      provider.cloudflare = false;
+      const after = (yield* listAccountsLive.handler({})).accounts.find(
+        (each) => each.account === account.account
+      );
+      return { checked, reason: after?.reason, status: after?.status };
+    }).pipe(within)
+  );
+  provider.cloudflare = false;
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  return exit.value;
+};
+
+const REFUSED_AT_CHECK = "Cloudflare DNS refused the key.";
+
+test("the scheduled check reads a 4xx whose body names the token refused as refused: a 400 needs a sign-in with that reason", async () => {
+  // Three characters: Cloudflare's 400 "Invalid request headers", listed here on purpose.
+  const { reason, status } = await checkedAfterRevoking("k12", [
+    "Invalid access token",
+    "Invalid request headers",
+  ]);
+  assert.equal(status, "needs_sign_in");
+  assert.equal(reason, REFUSED_AT_CHECK);
+});
+
+test("the scheduled check says a 403 whose body names the token refused is refused, not that it may no longer read", async () => {
+  const { reason, status } = await checkedAfterRevoking(
+    "k-cf-revoked-of-the-right-shape",
+    ["Invalid access token"]
+  );
+  assert.equal(status, "needs_sign_in");
+  assert.equal(reason, REFUSED_AT_CHECK);
+});
+
 test("a logo that is not text, or not a key service-logos knows, is left out and refuses nothing", async () => {
   const { run, within } = world(
     declarationsOf(
