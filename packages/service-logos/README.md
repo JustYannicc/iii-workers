@@ -35,14 +35,17 @@ Both vendored sets are verified against Git blob IDs before parsing. The svgl re
 Atlassian, Gmail, Google, Google Calendar, Drive, Meet, Sheets, Slides, Grafana, Obsidian and Trello retain their linear or radial gradients. Each rendered mark uses its own IDs for paints, inherited stops, clips and blurs. The generator converts opaque masks to clipping paths and recreates the soft highlights with fixed Gaussian blurs. It converts Meet's circle and Sheets' rounded rectangles to paths.
 
 - svgl has AWS (`aws_light.svg`, `aws_dark.svg`) and LinkedIn (`linkedin.svg`). Both companies asked Simple Icons to remove their marks, so neither is bundled.
-- Google Maps keeps Simple Icons because svgl's `googleMaps.svg` contains a script element. [Obsidian](https://obsidian.md/brand) asks that the logo remain unaltered and that commercial users contact them.
+- Google Maps keeps Simple Icons because svgl's `googleMaps.svg` contains a script element.
+- Obsidian uses `obsidian.svg` from svgl. It preserves the original shapes, gradients and colours, in keeping with [Obsidian’s guidelines](https://obsidian.md/brand) to leave the artwork unaltered. Obsidian asks commercial users to contact them.
 - The [gilbarbara catalogue](https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos.json) names `lumalabs.ai`, a different product from Luma events. Apple Health and ChatGPT likewise do not borrow their vendors' logos.
 
 ## Connections coverage
 
+Of the 79 rows, 26 use svgl, 26 use an already bundled mark from Simple Icons or gilbarbara, and 27 have neither. The 26 svgl rows share 25 distinct marks because `youtube` and `youtube-manage` use the same file.
+
 These are the service IDs registered by workers, including the sample worker, and every suite or service in `src/services.ts`. The running page shows only connected workers. The second column lists the bundled svgl files. Firecrawl uses its orange variant in both themes. The third lists the existing source even when svgl wins. Only **Neither** rows can use a supplied site icon, with letters as the final fallback.
 
-| Service or suite ID | svgl file (light / dark) | Already bundled | Neither |
+| Service or suite ID | Selected svgl file (light / dark) | Already bundled (fallback) | Neither |
 | --- | --- | --- | --- |
 | `anki` | — | — | Yes |
 | `apple-health` | — | — | Yes |
