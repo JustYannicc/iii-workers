@@ -165,6 +165,7 @@ test("HTTP and loopback addresses are never offered as public callbacks", async 
 const refusedByGoogle = [
   "https://0.0.0.0/connect/callback",
   "https://callbacks.example.com/connect/callback#done",
+  "https://callbacks.example.com/connect/callback\n",
 ];
 
 for (const uri of refusedByGoogle) {

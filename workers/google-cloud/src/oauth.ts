@@ -37,12 +37,23 @@ const isLocal = (host: string) => {
 // Private and reserved names (RFC 6761, RFC 7686, RFC 8375 and the usual private ones) are
 // refused here; a name under some other top-level domain Google does not know still is there.
 const RESERVED_NAME =
-  /\.(?:local|internal|lan|localdomain|home\.arpa|home|corp|test|example|invalid|onion)$/iu;
+  /(?:^|\.)(?:local|internal|lan|localdomain|home\.arpa|home|corp|test|example|invalid|onion)$/iu;
 const isPublicName = (host: string) =>
   isIP(bare(host)) === 0 &&
   host.includes(".") &&
   !host.endsWith(".") &&
   !RESERVED_NAME.test(host);
+
+/** A space, a control character or a backslash, which the URL parser drops or rewrites. */
+const hasDropped = (text: string) => {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.codePointAt(index) ?? 0;
+    if (code <= 0x20 || code === 0x7f || code === 0x5c) {
+      return true;
+    }
+  }
+  return false;
+};
 
 const classify = (
   owner: "connect" | "mcp-client",
@@ -66,7 +77,8 @@ const classify = (
     url.username !== "" ||
     url.password !== "" ||
     uri.includes("#") ||
-    uri.includes("\\")
+    // The URL parser drops spaces, tabs and newlines the URI is then handed back with.
+    hasDropped(uri)
   ) {
     return {
       state: "no_public_callback",
