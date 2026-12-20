@@ -44,6 +44,8 @@ interface Recent {
   readonly entry: Entry;
   readonly written: number;
   readonly pending: boolean;
+  // A failed delete still occupies a place until state catches up.
+  readonly cleared?: true;
 }
 type Rows = Map<string, Recent>;
 
@@ -93,6 +95,23 @@ const save = (key: string, entry: Entry, at: number) =>
     .set(key, { ...entry, written_at: at })
     .pipe(Effect.as({ entry, pending: false, written: at }));
 
+const unavailable = () =>
+  Effect.logWarning("Refused registration history unavailable");
+
+const clear = Effect.fnUntraced(function* clear(key: string) {
+  const history = yield* current.pipe(Effect.catchDefect(unavailable));
+  if (history === undefined) {
+    // A successful retry identifies the exact key even if the initial list failed.
+    return yield* records.remove(key);
+  }
+  const { rows } = history;
+  const row = rows.get(key);
+  if (row !== undefined) {
+    rows.set(key, { ...row, cleared: true });
+    yield* forget(rows, key);
+  }
+});
+
 const tidy = Effect.fnUntraced(function* tidy(
   { rows, starts }: History,
   at: number,
@@ -107,10 +126,18 @@ const tidy = Effect.fnUntraced(function* tidy(
     }
   }
   for (const [key, row] of rows) {
-    if (at - row.entry.last_at >= DAY) {
-      yield* forget(rows, key);
+    if (row.cleared || at - row.entry.last_at >= DAY) {
+      if (!row.cleared || flush) {
+        rows.set(key, { ...row, cleared: true });
+        yield* forget(rows, key).pipe(Effect.catchDefect(unavailable));
+      }
     } else if (flush && row.pending && at - row.written >= MINUTE) {
-      rows.set(key, yield* save(key, row.entry, at));
+      rows.set(
+        key,
+        yield* save(key, row.entry, at).pipe(
+          Effect.catchDefect(() => unavailable().pipe(Effect.as(row)))
+        )
+      );
     }
   }
 });
@@ -134,7 +161,7 @@ const keep = Effect.fnUntraced(function* keep(
 ) {
   const before = rows.get(key);
   const latest =
-    before !== undefined && at - before.written < MINUTE
+    before !== undefined && !before.cleared && at - before.written < MINUTE
       ? { entry, pending: true, written: before.written }
       : yield* save(key, entry, at);
   // Only a new refusal moves the row to the end. Flushing a pending write never does.
@@ -153,7 +180,7 @@ const add = Effect.fnUntraced(function* add(
   const times = starts.get(entry.worker) ?? [];
   if (times.length >= NEW_PER_MINUTE) {
     // Count overflow without attributing a different id's reason to this service.
-    const newest = own.at(-1);
+    const newest = own.findLast((id) => !rows.get(id)?.cleared);
     const previous = newest === undefined ? undefined : rows.get(newest)?.entry;
     if (newest !== undefined && previous !== undefined) {
       yield* keep(
@@ -165,16 +192,19 @@ const add = Effect.fnUntraced(function* add(
     }
     return;
   }
-  let oldest: string | undefined;
-  if (own.length >= PER_WORKER) {
-    [oldest] = own;
-  } else if (rows.size >= MOST) {
-    oldest = [...groups.values()].toSorted(
-      (a, b) => b.length - a.length
-    )[0]?.[0];
-  }
-  if (oldest !== undefined) {
-    yield* forget(rows, oldest);
+  // Overwriting a cleared row needs no extra place.
+  if (!rows.has(key)) {
+    let oldest: string | undefined;
+    if (own.length >= PER_WORKER) {
+      [oldest] = own;
+    } else if (rows.size >= MOST) {
+      oldest = [...groups.values()].toSorted(
+        (a, b) => b.length - a.length
+      )[0]?.[0];
+    }
+    if (oldest !== undefined) {
+      yield* forget(rows, oldest);
+    }
   }
   yield* keep(rows, key, entry, at);
   times.push(at);
@@ -182,9 +212,6 @@ const add = Effect.fnUntraced(function* add(
 });
 
 // A failed diagnostic must not change the result of a registration.
-const unavailable = () =>
-  Effect.logWarning("Could not update refused registrations");
-
 export const noteRegistration = (id: string, failure?: ServiceRejected) =>
   Effect.gen(function* noteRegistrationRecord() {
     const invocation = yield* CurrentInvocation;
@@ -199,14 +226,15 @@ export const noteRegistration = (id: string, failure?: ServiceRejected) =>
     }
     const service = Schema.is(ServiceId)(id) ? id : INVALID;
     const key = keyOf(worker, service);
+    if (failure === undefined) {
+      return yield* clear(key);
+    }
     const history = yield* current;
     const { rows } = history;
-    if (failure === undefined) {
-      return yield* forget(rows, key);
-    }
     const at = yield* Clock.currentTimeMillis;
     yield* tidy(history, at, false);
-    const before = rows.get(key);
+    const recent = rows.get(key);
+    const before = recent?.cleared ? undefined : recent;
     const entry = {
       count: (before?.entry.count ?? 0) + 1,
       first_at: before?.entry.first_at ?? at,
@@ -224,14 +252,16 @@ export const noteRegistration = (id: string, failure?: ServiceRejected) =>
 const live = Effect.gen(function* live() {
   const history = yield* current;
   yield* tidy(history, yield* Clock.currentTimeMillis, true);
-  return [...history.rows.values()];
-}).pipe(registering);
+  return [...history.rows.values()].filter((row) => !row.cleared);
+});
 
 export const sweepRefusals = live.pipe(
+  registering,
   Effect.asVoid,
   Effect.catchDefect(unavailable)
 );
 
+// Read alongside the descriptions under the registration lock.
 export const refusedForPage = Effect.gen(function* refusedForPage() {
   const worker = (yield* CurrentInvocation)?.caller?.worker;
   if (worker === undefined || !appCaller(WORKER)(worker)) {
@@ -255,4 +285,4 @@ export const refusedForPage = Effect.gen(function* refusedForPage() {
         : { ...row, service: entry.service };
     }),
   };
-});
+}).pipe(Effect.catchDefect(() => unavailable().pipe(Effect.as({}))));
