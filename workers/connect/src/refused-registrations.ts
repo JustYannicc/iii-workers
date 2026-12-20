@@ -89,7 +89,7 @@ const tidy = Effect.fnUntraced(function* tidy(
   }
 });
 
-// A failed diagnostic must not change the result of a registration or removal.
+// A failed diagnostic must not change the result of a registration.
 const unavailable = () =>
   Effect.logWarning("Could not update refused registrations");
 
@@ -129,16 +129,6 @@ export const noteRegistration = (id: string, failure?: ServiceRejected) =>
     // Only a new refusal moves the row to the end. Flushing a pending write never does.
     rows.delete(key);
     rows.set(key, latest);
-  }).pipe(Effect.catchDefect(unavailable));
-
-export const clearRefusals = (service: string) =>
-  Effect.gen(function* clearRefusalsRecord() {
-    const rows = yield* current;
-    for (const [key, { entry }] of rows) {
-      if (entry.service === service) {
-        yield* forget(rows, key);
-      }
-    }
   }).pipe(Effect.catchDefect(unavailable));
 
 const live = Effect.gen(function* live() {
