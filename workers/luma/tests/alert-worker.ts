@@ -24,6 +24,7 @@ import { settings } from "../src/settings.ts";
 import type { Alerts } from "../src/settings.ts";
 
 export const club = { kind: "calendar", id: "cal-Club" } as const;
+export const hall = { kind: "calendar", id: "cal-Hall" } as const;
 export const city = { kind: "calendar", id: "discplace-City" } as const;
 export const event: Seen = {
   id: "evt-Example",
@@ -85,7 +86,7 @@ export const worker = (alerts: Partial<Alerts> = enabled) => {
     scope: SCOPE,
     key: "watches",
     value: JSON.stringify(
-      [club, city].map((source) => ({
+      [club, hall, city].map((source) => ({
         ...source,
         added_at: "1970-01-01",
         note: null,
