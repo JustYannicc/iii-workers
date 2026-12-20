@@ -11,7 +11,8 @@ import {
   transcribe,
 } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
-import { audioBytes, read, recent, save } from "./store.ts";
+import { rememberTranscript, transcriptFor, WakeTitles } from "./enrichment.ts";
+import { audioBytes, detail, recent, save } from "./store.ts";
 import { maxInline, validAudio, validId, validItem } from "./validation.ts";
 
 const voice = defineFunction({
@@ -38,6 +39,9 @@ export const accept = (item: Item, bytes?: Buffer) =>
     const result = yield* save(item, bytes).pipe(
       Effect.mapError(storageFailure)
     );
+    if (result.created) {
+      yield* yield* WakeTitles;
+    }
     if (result.created && (yield* isObserved(saved))) {
       yield* raise(saved, { id: item.id }, { timeout: "2 seconds" }).pipe(
         Effect.catch(() =>
@@ -66,7 +70,7 @@ export const putLive = implement(put, ({ item, wavBase64 }) =>
 
 export const getLive = implement(get, ({ id }) =>
   validId(id)
-    ? read(id).pipe(Effect.mapError(storageFailure))
+    ? detail(id).pipe(Effect.mapError(storageFailure))
     : Effect.fail(invalid())
 );
 
@@ -85,16 +89,21 @@ export const transcribeLive = implement(transcribe, ({ id }) =>
     if (!validId(id)) {
       return yield* invalid();
     }
+    const existing = yield* transcriptFor(id);
+    if (existing !== undefined) {
+      return { text: existing };
+    }
     const bytes = yield* audioBytes(id).pipe(Effect.mapError(storageFailure));
     if (bytes.length > maxInline) {
       return yield* new CaptureError({ reason: "too_large" });
     }
-    return yield* call(
+    const result = yield* call(
       voice,
       { audio_base64: Buffer.from(bytes).toString("base64") },
       { timeout: "300 seconds" }
     ).pipe(
       Effect.mapError(() => new CaptureError({ reason: "voice_unavailable" }))
     );
+    return { text: yield* rememberTranscript(id, result.text) };
   })
 );

@@ -1,79 +1,140 @@
-import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
+import {
+  EmptyState,
+  PageHeader,
+  PageMain,
+  PageShell,
+} from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
-import {
-  Card,
-  CardContent,
-  CardTitle,
-  CardHeader,
-  CardDescription,
-} from "console-blocks/ui/card";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { PageScroll, useAtom, useAtomValue } from "iii-effect-ui/react";
-import { Inbox } from "lucide-react";
-import { useState } from "react";
+import { failureOf } from "iii-effect-ui";
+import { PageScroll, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import { ChevronRight, Inbox, Mic2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
-import { captures, speech } from "./state.ts";
+import type { Preview } from "../../src/contracts.ts";
+import { CaptureDetail } from "./detail.tsx";
+import { captures, when } from "./state.ts";
+
+const previewText = (item: Preview) => {
+  if (item.text.trim()) {
+    return item.text;
+  }
+  return item.audio === "wav"
+    ? "Voice recording · transcript not available"
+    : "No text in this capture";
+};
+
+const HistoryRow = ({
+  item,
+  onOpen,
+}: {
+  readonly item: Preview;
+  readonly onOpen: () => void;
+}) => (
+  <li>
+    <button
+      aria-label={`Open capture: ${item.title}${item.truncated ? ". Preview is shortened" : ""}`}
+      className="capture-history-row"
+      id={`capture-${item.id}`}
+      onClick={onOpen}
+      type="button"
+    >
+      <span className="capture-history-row-heading">
+        <span className="capture-history-title">{item.title}</span>
+        {item.audio === "wav" ? (
+          <Mic2 aria-hidden="true" className="capture-history-kind" size={16} />
+        ) : null}
+      </span>
+      <span className="capture-history-preview">{previewText(item)}</span>
+      <span className="capture-history-row-footer">
+        <span>
+          {item.source} · {when(item.createdAt)}
+        </span>
+        <span className="capture-history-open">
+          {item.truncated ? "Preview" : "Open"}
+          <ChevronRight aria-hidden="true" size={16} />
+        </span>
+      </span>
+    </button>
+  </li>
+);
 
 const History = () => {
   const history = useAtomValue(captures);
-  const [result, transcribe] = useAtom(speech);
-  const [selected, setSelected] = useState("");
+  const refresh = useAtomRefresh(captures);
+  const [selectedId, setSelectedId] = useState("");
+  const opener = useRef("");
+
+  useEffect(() => {
+    if (!selectedId && opener.current) {
+      document
+        .querySelector<HTMLButtonElement>(`#${CSS.escape(opener.current)}`)
+        ?.focus();
+      opener.current = "";
+    }
+  }, [selectedId]);
+
+  if (selectedId) {
+    const preview = AsyncResult.isSuccess(history)
+      ? history.value.find((item) => item.id === selectedId)
+      : undefined;
+    if (preview) {
+      return (
+        <CaptureDetail
+          id={selectedId}
+          key={selectedId}
+          onBack={() => {
+            setSelectedId("");
+          }}
+          preview={preview}
+        />
+      );
+    }
+  }
+
   if (AsyncResult.isFailure(history)) {
+    const error = failureOf(history);
     return (
-      <p role="alert">
-        Could not load captures. Check storage and state in the console.
-      </p>
+      <div className="capture-history-error" role="alert">
+        <p>Could not load recent captures. {error?.message}</p>
+        <Button onClick={refresh} type="button" variant="outline">
+          Try again
+        </Button>
+      </div>
     );
   }
   if (!AsyncResult.isSuccess(history)) {
-    return <p>Loading captures…</p>;
+    return (
+      <output aria-busy="true" className="capture-history-loading">
+        Loading recent captures…
+      </output>
+    );
   }
   if (history.value.length === 0) {
-    return <p>No captures yet.</p>;
+    return (
+      <EmptyState
+        description="Captures you save from any device will appear here."
+        title="No captures yet"
+      />
+    );
   }
-  return history.value.map((item) => (
-    <Card key={item.id}>
-      <CardHeader>
-        <CardTitle>
-          {item.audio === "wav" ? "Voice recording" : "Text"}
-        </CardTitle>
-        <CardDescription>
-          {item.source} · {new Date(item.createdAt).toLocaleString()}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col items-start gap-3">
-        {item.text && (
-          <p className="break-words whitespace-pre-wrap">{item.text}</p>
-        )}
-        {item.audio === "wav" && (
-          <Button
-            disabled={result.waiting}
-            onClick={() => {
-              setSelected(item.id);
-              transcribe({ id: item.id });
-            }}
-            type="button"
-            variant="outline"
-          >
-            Transcribe with Voice
-          </Button>
-        )}
-        {selected === item.id && (
-          <p aria-live="polite" className="text-sm whitespace-pre-wrap">
-            {result.waiting && "Transcribing…"}
-            {!result.waiting &&
-              AsyncResult.isSuccess(result) &&
-              result.value.text}
-            {!result.waiting &&
-              AsyncResult.isFailure(result) &&
-              "Could not transcribe. Check Voice and the 10 MiB size limit. The original is saved."}
-          </p>
-        )}
-      </CardContent>
-    </Card>
-  ));
+
+  return (
+    <ol aria-label="Recent captures" className="capture-history-list">
+      {history.value.map((item) => (
+        <HistoryRow
+          item={item}
+          key={item.id}
+          onOpen={() => {
+            opener.current = `capture-${item.id}`;
+            setSelectedId(item.id);
+          }}
+        />
+      ))}
+    </ol>
+  );
 };
 
 export const Page = ({ onRequestClose }: PageRenderProps) => (
@@ -87,7 +148,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
     <PageMain>
       <PageScroll>
         <Blocks>
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
+          <div className="capture-history-content">
             <History />
           </div>
         </Blocks>

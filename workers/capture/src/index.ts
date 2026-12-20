@@ -12,7 +12,9 @@ import {
   transcribeLive,
 } from "./handlers.ts";
 import { deviceListener } from "./listener.ts";
+import { settings } from "./settings.ts";
 import { StoreBucket } from "./store.ts";
+import { titleWorker } from "./title-worker.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -26,6 +28,8 @@ runMain(
     consolePage(new URL("../ui/dist/", import.meta.url)),
     deviceListener
   ).pipe(
+    Layer.provide(titleWorker),
+    Layer.provide(settings.layer),
     Layer.provide(
       Layer.succeed(StoreBucket, process.env.CAPTURE_BUCKET ?? "files")
     ),

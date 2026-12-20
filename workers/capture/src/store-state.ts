@@ -49,6 +49,7 @@ export const privateSwap = defineFunction({
   id: `${WORKER}::state::compare-and-set`,
   input: Schema.Struct({
     durable: Schema.Boolean,
+    expected: Schema.optionalKey(StoredCapture),
     key: Schema.String,
     scope: Schema.String,
     value: StoredCapture,
@@ -119,3 +120,19 @@ export const createRef = (
     const current = Option.isSome(told) ? told : yield* getRef(key);
     return { current, swapped: false } as const;
   });
+
+/** Only enrich the version we read. A later transcript invalidates an in-flight title. */
+export const enrich = (expected: CaptureRecord, value: CaptureRecord) =>
+  claimed(
+    call(
+      privateSwap,
+      {
+        durable: true,
+        expected,
+        key: expected.id,
+        scope: SCOPE,
+        value,
+      },
+      { timeout: TIMEOUT }
+    )
+  ).pipe(Effect.map((answer) => answer.swapped));
