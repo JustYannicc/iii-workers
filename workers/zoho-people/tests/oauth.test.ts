@@ -9,12 +9,8 @@ import { signsInAt } from "../../connect/src/accounts.ts";
 import { grantOf } from "../../connect/src/grant.ts";
 import { tokenIdentity } from "../../connect/src/id-token.ts";
 import { bindClientSecret } from "../../connect/src/key-bindings-store.ts";
-import {
-  OAuth,
-  oauthLive,
-  operatorClients,
-  TokenFetch,
-} from "../../connect/src/oauth.ts";
+import { operatorClients } from "../../connect/src/oauth-clients.ts";
+import { OAuth, oauthLive, TokenFetch } from "../../connect/src/oauth.ts";
 import { atSite } from "../../connect/src/sites.ts";
 import { engineTokenStore } from "../../connect/src/token-store.ts";
 import { accounts } from "../live/oauth.ts";
