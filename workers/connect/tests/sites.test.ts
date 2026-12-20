@@ -338,6 +338,7 @@ test("a blocked site needs server attention on both pages until the address sett
       }).pipe(
         Effect.provideService(PublicUrl, {
           get: Effect.succeed(`http://localhost:${portOf(first)}`),
+          tailnet: Effect.succeed(""),
         })
       );
       const restored = yield* checkAccountLive.handler({ service: desk.id });
