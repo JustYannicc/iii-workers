@@ -102,7 +102,8 @@ const refusal = (status: number, body: string): Reason => {
 };
 const checkReply = async (
   response: Response,
-  purpose: Purpose
+  purpose: Purpose,
+  key: string
 ): Promise<Principal | Reason> => {
   const body = await response.text();
   if (response.status !== 200) {
@@ -111,6 +112,9 @@ const checkReply = async (
   }
   const principal = decodePrincipal(body, strict);
   if (
+    // A principal carrying the key it verified would take the key into routing
+    // and accounting. Check the decoded value: the reply may escape characters.
+    JSON.stringify(principal).includes(key) ||
     principal.expiresAt <= Date.now() ||
     (principal.directoryRevision === undefined) !==
       (principal.directoryHistory === undefined) ||
@@ -290,7 +294,8 @@ export const boundAccessClient = (port: number, expected: Generation) => {
         });
         result = await checkReply(
           response,
-          route === "tools/consume" ? "tools" : route
+          route === "tools/consume" ? "tools" : route,
+          key
         );
       } catch {
         // Aborts can carry arbitrary caller-supplied reasons, including typed errors.

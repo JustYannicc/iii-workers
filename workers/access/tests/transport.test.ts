@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import type { Server } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { inspect } from "node:util";
 
@@ -432,4 +432,89 @@ it("rejects excess, duplicate or malformed metadata and ambiguous revoke acknowl
   } finally {
     stop(server);
   }
+});
+
+it("sends no key to a listener that cannot prove the owner", async () => {
+  const principalReply = JSON.stringify({
+    caller: "one",
+    credential: "first",
+    team: "team",
+    expiresAt: Date.now() + 60_000,
+    admin: false,
+    maxConcurrent: 1,
+    entitlements: [],
+  });
+  const impostors = [
+    // Speaks the protocol for another owner.
+    (req: IncomingMessage, res: ServerResponse) => {
+      respondReady(req, res, { ...token, owner: secret() });
+    },
+    // Claims readiness with a proof it cannot compute.
+    (_req: IncomingMessage, res: ServerResponse) => {
+      res.writeHead(200, {
+        "cache-control": "no-store",
+        "content-type": "application/json",
+      });
+      res.end(JSON.stringify({ ready: true, proof: "a".repeat(64) }));
+    },
+    // Answers every path as a verified principal.
+    (_req: IncomingMessage, res: ServerResponse) => {
+      res.writeHead(200, {
+        "cache-control": "no-store",
+        "content-type": "application/json",
+      });
+      res.end(principalReply);
+    },
+  ];
+  await Promise.all(
+    impostors.map(async (answer) => {
+      const received: Buffer[] = [];
+      let others = 0;
+      let probes = 0;
+      const server = createServer((req, res) => {
+        if (req.url === "/internal/ready") {
+          probes += 1;
+        } else {
+          others += 1;
+        }
+        answer(req, res);
+      });
+      server.on("connection", (socket: Socket) => {
+        socket.on("data", (chunk: Buffer) => {
+          received.push(chunk);
+        });
+      });
+      const port = await listen(server);
+      const key = secret();
+      try {
+        const client = boundAccessClient(port, token);
+        const calls = [
+          client.verify(key),
+          client.verifySession(key),
+          client.verifyTools(key),
+          client.consumeTools(key),
+          client.listKeys(key, 0, AbortSignal.timeout(5000)),
+        ];
+        const results = await Promise.allSettled(calls);
+        for (const result of results) {
+          if (result.status !== "rejected") {
+            throw new Error("An unproven listener was trusted");
+          }
+          const reason: unknown = result.reason;
+          expect(
+            reason instanceof AccessVerificationError ||
+              reason instanceof AccessExchangeError
+          ).toBe(true);
+          expect(reason).toMatchObject({ reason: "unavailable" });
+        }
+        expect(others).toBe(0);
+        expect(probes).toBe(calls.length);
+        const wire = Buffer.concat(received).toString("latin1");
+        expect(wire.includes(key)).toBe(false);
+        expect(wire.includes(token.owner)).toBe(false);
+      } finally {
+        stop(server);
+      }
+    })
+  );
 });

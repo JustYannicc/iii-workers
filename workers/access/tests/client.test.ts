@@ -157,6 +157,48 @@ it("keeps transport and cancellation failures distinct from invalid credentials"
   expect(isAccessDenied({ reason: "denied" })).toBe(false);
 });
 
+it("refuses a principal that carries the key it verified, escaped or not", async () => {
+  const key = secret();
+  const other = secret();
+  const escaped = `\\u${key.codePointAt(0)?.toString(16).padStart(4, "0")}${key.slice(1)}`;
+  const replies = [
+    JSON.stringify({ ...principal, credential: key }),
+    JSON.stringify({ ...principal, caller: `x${key}` }),
+    JSON.stringify(principal).replace('"first"', `"${escaped}"`),
+  ];
+  await Promise.all(
+    replies.map(async (body) => {
+      const listener = await endpoint(200, body);
+      try {
+        const { verify, verifySession, verifyTools, consumeTools } =
+          listener.client;
+        const routes = [verify, verifySession, verifyTools, consumeTools];
+        await Promise.all(
+          routes.map(async (route) => {
+            await expect(route(key)).rejects.toMatchObject({
+              reason: "unavailable",
+            });
+            // The same reply verifies any other key on that route.
+            await expect(route(other)).resolves.toMatchObject({
+              team: principal.team,
+            });
+          })
+        );
+        const verdict = await Effect.runPromise(
+          listener.provider.verdict(
+            { value: Redacted.make(key) },
+            AbortSignal.timeout(5000)
+          )
+        );
+        expect(verdict).toStrictEqual({ _tag: "Unavailable" });
+        expect(listener.requests()).toBe(9);
+      } finally {
+        listener.close();
+      }
+    })
+  );
+});
+
 it("never repeats an interrupted claim or falls back to read-only verification", async () => {
   const paths: string[] = [];
   const server = createServer((req, res) => {
