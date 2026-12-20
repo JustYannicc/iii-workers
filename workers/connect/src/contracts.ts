@@ -1471,7 +1471,13 @@ export const listServices = defineFunction({
             kept_unreadable: Schema.optionalKey(
               Schema.Literal(true).annotate({
                 description:
-                  "A secret connect may not read is kept where the copy's one name goes: connect cannot tell what it holds, so it never writes or deletes it, and every paste is refused until whoever runs the server removes it.",
+                  "A secret connect may not read is kept where the copy's one name goes, connect's own copy written over included: connect cannot tell what it holds, so it never writes or deletes it, and every paste is refused until whoever runs the server removes it.",
+              })
+            ),
+            kept_unknown: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "The store could not say what is kept where the copy's one name goes (a timeout, a backend away): a paste is tried as usual.",
               })
             ),
             held: Schema.optionalKey(

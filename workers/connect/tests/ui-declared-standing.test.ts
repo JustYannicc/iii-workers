@@ -117,6 +117,24 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
   ],
   ["held, a key given once", row({ ...ONCE, held: true }), "attention"],
   [
+    "a sign-in that waits for an app nobody gave yet",
+    {
+      ...row({ ...KEY, readers: "owner" }),
+      needsApp: { redirect: "https://engine.example.com/connect/callback" },
+    },
+    "attention",
+  ],
+  [
+    "a key kept by hand that this page may not read, its worker stopped",
+    row({ ...ONCE, keptUnreadable: true, owner: "not_running" }),
+    "attention",
+  ],
+  [
+    "a key given once where the store could not say what is kept",
+    row({ ...ONCE, keptUnknown: true }),
+    "available",
+  ],
+  [
     "a key kept by hand that this page may not read, a key given once",
     row({ ...ONCE, keptUnreadable: true }),
     "attention",
@@ -362,4 +380,23 @@ test("a key kept where the copy goes that this page may not read says so and wha
     assert.equal(rowOffers(suite), "none");
     assert.equal(nextStep(suite), null);
   }
+});
+
+test("a key kept where the copy goes that this page may not read wins over a stopped or unknown worker, in one line; a store that could not say is said as that, with the paste still offered", () => {
+  for (const owner of ["not_running", "unknown"] as const) {
+    const suite = row({ ...ONCE, keptUnreadable: true, owner });
+    assert.deepEqual(suiteLook(suite), {
+      label: "Already kept",
+      status: "error",
+    });
+    assert.deepEqual(declaredLines(suite), [
+      "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.",
+    ]);
+  }
+  const unknown = row({ ...ONCE, keptUnknown: true }, [], "Home exit node");
+  assert.deepEqual(declaredLines(unknown), [
+    "This page couldn't check whether a key for this is already kept on this server. A paste is tried as usual; look again in a moment.",
+    "Paste the key to give it to Home exit node.",
+  ]);
+  assert.equal(rowOffers(unknown), "first");
 });

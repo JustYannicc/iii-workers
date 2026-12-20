@@ -22,6 +22,12 @@ export const savedKeyName = (service: string) =>
 export const formerSavedKeyName = (service: string) =>
   `${service.toUpperCase().replaceAll(/[^A-Z0-9]+/gu, "_")}_MAIN_KEY`;
 
+/** Whether `name` is one keptKeyName makes for `suite`: its prefix and eight hex digits. */
+export const isKeptKeyName = (suite: string, name: string) =>
+  name.startsWith(keptKeyName(suite).slice(0, -8)) &&
+  /^[0-9A-F]{8}$/u.test(name.slice(keptKeyName(suite).length - 8)) &&
+  name.length === keptKeyName(suite).length;
+
 /** A key kept for the page: named for the suite and nothing the person is shown. */
 export const keptKeyName = (suite: string) =>
   `${suite.toUpperCase().replaceAll(/[^A-Z0-9]+/gu, "_")}_KEY_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;

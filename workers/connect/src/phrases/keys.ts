@@ -21,6 +21,7 @@ export const keysPhrases = {
     "had trouble answering (HTTP {{status}}). Try again later",
   "keys.answered-other":
     "answered HTTP {{status}} when connect asked whose the key is",
+  "keys.refused": "{{service}} refused the key. Check it was copied whole.",
   "keys.refused-401":
     "{{service}} refused the key (HTTP 401). Check it was copied whole.",
   "keys.check-answered":

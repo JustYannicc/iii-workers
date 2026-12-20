@@ -10,8 +10,8 @@ import type { listServices, Service } from "./contracts.ts";
 import {
   accountsFor,
   givenAt,
+  keptAccess,
   keptElsewhere,
-  keptUnreadable,
   mayCopy,
 } from "./declared-copies.ts";
 import { nameFor } from "./declared-copy-records.ts";
@@ -104,17 +104,56 @@ export const nameRunning = (
 
 /**
  * What the row's one name holds before any account exists: a secret connect did not write
- * (blocked), or one connect may not read, said as that since no paste can replace it.
+ * (blocked); one connect may not read (unreadable), said as that since no paste can replace it;
+ * or nothing the store could say (unknown), said as that, and a paste is tried as usual.
  */
 const oneName = Effect.fn("connect.declared.oneName")(function* oneName(
   key: string,
   secret: string
 ) {
-  if (yield* keptUnreadable(key, secret)) {
-    return { blocked: false, unreadable: true };
+  const access = yield* keptAccess(secret);
+  if (access !== "open") {
+    return {
+      blocked: false,
+      unknown: access === "unknown",
+      unreadable: access === "forbidden",
+    };
   }
-  return { blocked: yield* held(key, secret), unreadable: false };
+  return {
+    blocked: yield* held(key, secret),
+    unknown: false,
+    unreadable: false,
+  };
 });
+
+/** What the row says of its one name: only the marks that hold. */
+const oneNameShown = ({
+  blocked,
+  unknown,
+  unreadable,
+}: {
+  readonly blocked: boolean;
+  readonly unknown: boolean;
+  readonly unreadable: boolean;
+}): Pick<
+  DeclaredShown,
+  "kept_elsewhere" | "kept_unknown" | "kept_unreadable"
+> => {
+  const shown: Pick<
+    DeclaredShown,
+    "kept_elsewhere" | "kept_unknown" | "kept_unreadable"
+  > = {};
+  if (blocked) {
+    shown.kept_elsewhere = true;
+  }
+  if (unreadable) {
+    shown.kept_unreadable = true;
+  }
+  if (unknown) {
+    shown.kept_unknown = true;
+  }
+  return shown;
+};
 
 /** How a declared service's row is drawn: never a worker's or a secret's name. */
 export const declaredRow = Effect.fn("connect.declaredRow")(
@@ -136,8 +175,8 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const readers =
       handover.readers.length === 0 ? ("none" as const) : ("owner" as const);
     const perAccount = perAccountCopy(handover);
-    const { blocked, unreadable } = perAccount
-      ? { blocked: false, unreadable: false }
+    const { blocked, unknown, unreadable } = perAccount
+      ? { blocked: false, unknown: false, unreadable: false }
       : yield* oneName(service.id, handover.secret);
     // Each account whose copy waits on a key connect did not write: it is not in use yet. And
     // each whose credential did not begin on connect's page: it writes no copy until it does.
@@ -160,12 +199,7 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     if (kind === "key" && !perAccount) {
       row.one_copy = true;
     }
-    if (blocked) {
-      row.kept_elsewhere = true;
-    }
-    if (unreadable) {
-      row.kept_unreadable = true;
-    }
+    Object.assign(row, oneNameShown({ blocked, unknown, unreadable }));
     if (waiting.length > 0) {
       row.kept_elsewhere_accounts = waiting;
     }

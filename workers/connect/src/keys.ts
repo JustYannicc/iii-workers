@@ -33,7 +33,7 @@ import { identityBinding, whoIs } from "./api.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { copyPasted, giveOnce, keptUnreadable } from "./declared-copies.ts";
+import { copyPasted, giveOnce, keptAccess } from "./declared-copies.ts";
 import { acceptedFor, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { consented, fitsValue, mayPaste } from "./declared-gate.ts";
@@ -41,6 +41,7 @@ import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import {
   bindKey,
+  bindings,
   isReserved,
   releaseKey,
   reserveKey,
@@ -54,7 +55,7 @@ import {
 import { operatorClients } from "./oauth.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
-import { keptKeyName } from "./secret-names.ts";
+import { isKeptKeyName, keptKeyName } from "./secret-names.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
@@ -93,7 +94,10 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     )
   );
   if (Option.isSome(answer) && answer.value.identity === undefined) {
-    const { status, withheld } = answer.value;
+    const { refusedInBody, status, withheld } = answer.value;
+    if (refusedInBody === true) {
+      return yield* refused(say("keys.refused", { service: serviceName }));
+    }
     return yield* refused(
       withheld === true
         ? say("keys.withheld", { service: serviceName })
@@ -256,6 +260,8 @@ interface LinkOptions {
   readonly onPage?: boolean;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
+  /** A key that replaces the named account's: refused if that account is gone by now. */
+  readonly replacing?: boolean;
   /**
    * Whether the person chose the name (`named` on a new account): by default, when the caller
    * gave one. Connect's own form passes whether the person changed the name it suggested.
@@ -360,6 +366,10 @@ const PLACE_ATTEMPTS = 5;
 
 const meanwhile = () => signInFailed("busy", say("keys.meanwhile"));
 
+/** A key that replaces an account's: refused when that account is gone by now. */
+const stillThere = (replacing: boolean, existing: AccountRecord | undefined) =>
+  replacing && existing === undefined ? Effect.fail(meanwhile()) : Effect.void;
+
 /**
  * Stores a linked account without overwriting one written meanwhile: a new name is created only
  * if nobody holds it, an account linked again is replaced only while it is still the one the link
@@ -428,6 +438,8 @@ export const link = (
     const asked = yield* askedName(suite, input.account, byIdentity, others);
     log.set({ connect: { account: asked, service: given.id } });
     const existing = others.find((record) => record.account === asked);
+    // Replace key never makes the account again under its old name: gone meanwhile, refused.
+    yield* stillThere(options.replacing === true, existing);
     const account = asked;
     yield* stillFree(input.secret, suite, account);
     const site = yield* siteOf(
@@ -581,6 +593,49 @@ const extrasOf = (input: typeof linkNewKey.input.Type): LinkExtras => {
   return extras;
 };
 
+/**
+ * After Replace key: the key the account held before, deleted from the store, but only one connect
+ * kept for the page (its kept-key name for this suite, bound as this service's key) that no
+ * account holds any more. Anything else under that name stays. A delete that fails is said and
+ * left: the account already holds the new key.
+ */
+const dropReplaced = (
+  service: Service,
+  before: string | undefined,
+  kept: string
+) =>
+  Effect.gen(function* dropReplacedKey() {
+    const old = before === undefined ? undefined : keyName(before);
+    if (
+      old === undefined ||
+      before === kept ||
+      !isKeptKeyName(suiteOf(service), old)
+    ) {
+      return;
+    }
+    const binding = yield* bindings.get(old);
+    const ours = Option.exists(
+      binding,
+      (bound) =>
+        bound.service === service.id &&
+        bound.purpose === undefined &&
+        bound.pending !== true
+    );
+    const held = (yield* accountsOf()).some(
+      (record) => record.secret === before
+    );
+    if (!ours || held) {
+      return;
+    }
+    yield* (yield* TokenStore).remove(old);
+    yield* bindings.remove(old);
+    yield* Effect.logInfo("replaced key removed from the store");
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("the replaced key could not be removed", cause)
+    )
+  );
+
 /** Keeps a pasted key and connects it: the page's one step for a key, declared or not. */
 const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
   Effect.gen(function* pasteNewKey() {
@@ -625,10 +680,23 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
     // A key that does not connect is taken out of the store again; the person pastes it again.
     // One an account holds by now stays, whatever failed after the account was saved.
     const secret = `secret://${name}`;
+    // The key Replace key replaces, as the account held it before.
+    const before =
+      extras.account === undefined
+        ? undefined
+        : (yield* accountsOf(suiteOf(service))).find(
+            (record) => record.account === extras.account
+          )?.secret;
     return yield* link(
       { ...extras, secret, service: service.id },
-      { fresh: name, nameByIdentity: true, onPage: true }
+      {
+        fresh: name,
+        nameByIdentity: true,
+        onPage: true,
+        replacing: extras.account !== undefined,
+      }
     ).pipe(
+      Effect.tap(() => dropReplaced(service, before, secret)),
       // Replacing one account's key with one the service names someone or something else for (a
       // DNS token listing another zone first): said of accounts, not people, with what to do.
       Effect.mapError((failure) =>
@@ -720,7 +788,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     if (
       declared?.handover !== undefined &&
       !perAccountCopy(declared.handover) &&
-      (yield* keptUnreadable(service.id, declared.handover.secret))
+      (yield* keptAccess(declared.handover.secret)) === "forbidden"
     ) {
       return yield* signInFailed(
         "kept_elsewhere",

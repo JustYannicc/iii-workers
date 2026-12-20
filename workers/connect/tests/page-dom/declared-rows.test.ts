@@ -12,8 +12,13 @@ import { createRoot } from "react-dom/client";
 import { logoOf } from "service-logos";
 import { onTestFinished, test } from "vitest";
 
+import type { Give } from "../../ui/src/actions.ts";
 import type { KeyInput } from "../../ui/src/key-form.tsx";
-import { KeyButton, useKeySheet } from "../../ui/src/key-sheet.tsx";
+import {
+  KeyAdderView,
+  KeyButton,
+  useKeySheet,
+} from "../../ui/src/key-sheet.tsx";
 import type { KeyButtonLabel } from "../../ui/src/key-sheet.tsx";
 import { nextStep, rowOffers } from "../../ui/src/next-step.ts";
 import { KeySheet } from "../../ui/src/sheets.tsx";
@@ -257,4 +262,76 @@ test("a row wears the logo its declaration names, and a declared id that starts 
   // A row with no logo of its own and no known id shows its initials.
   const { logo: _logo, ...plain } = exitNode.declared ?? KEY;
   assert.equal(markOf(drawLogo({ ...exitNode, declared: plain })), undefined);
+});
+
+/** A key's adder as the page draws it, with a page that records what it was asked to link. */
+const drawAdder = (
+  suite: SuiteRow,
+  label: KeyButtonLabel,
+  account?: string
+) => {
+  const linked: KeyInput[] = [];
+  const give: Give = {
+    // The consent connect gives once the person said replace, for that account's copy.
+    consent: async () => await Promise.resolve("consent-for-one-copy-0001"),
+    field: undefined,
+    forgetInput: () => {
+      // Not used here.
+    },
+    giveInput: async () => {
+      await Promise.resolve();
+    },
+    linkKey: async (_suite, key) => {
+      linked.push(key);
+      await Promise.resolve();
+    },
+    pending: () => false,
+    saveApp: async () => {
+      await Promise.resolve();
+    },
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const props: Parameters<typeof KeyAdderView>[0] = {
+    account,
+    ask: async () => await Promise.resolve(true),
+    give,
+    label,
+    problem: null,
+    suite,
+  };
+  act(() => {
+    root.render(createElement(KeyAdderView, props));
+  });
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+  return { container, linked };
+};
+
+test("a key pasted from one account's row is sent with that account: Reconnect and Replace key; a first key is not", async () => {
+  const kept = cloudflare({ oneCopy: true });
+  const waiting = cloudflare({ readers: "owner" }, [
+    { ...ACCOUNT, keptElsewhere: true },
+  ]);
+  const replace = drawAdder(kept, "replace", ACCOUNT.account);
+  await pasteThrough(replace.container, "Replace key");
+  const reconnect = drawAdder(waiting, "reconnect", ACCOUNT.account);
+  await pasteThrough(reconnect.container, "Reconnect");
+  const first = drawAdder(cloudflare({}, []), "first");
+  await pasteThrough(first.container, "Connect Cloudflare DNS");
+  assert.deepEqual(replace.linked, [{ account: ACCOUNT.account, key: PASTED }]);
+  // Its copy waits on a key kept elsewhere: the person's yes and its consent go along.
+  assert.deepEqual(reconnect.linked, [
+    {
+      account: ACCOUNT.account,
+      key: PASTED,
+      replace: "consent-for-one-copy-0001",
+    },
+  ]);
+  assert.deepEqual(first.linked, [{ key: PASTED }]);
 });
