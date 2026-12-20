@@ -37,7 +37,12 @@ import { BegunOnPage, closedSuite } from "./declared-gate.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
-import { boundClient, clientBinding, clientsOf } from "./oauth-clients.ts";
+import {
+  boundClient,
+  clientBinding,
+  clientServes,
+  clientsOf,
+} from "./oauth-clients.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
@@ -250,11 +255,8 @@ export class SignIns extends Context.Service<SignIns, SignInsShape>()(
   "connect/SignIns"
 ) {}
 
-/**
- * The operator's client a sign-in starts with, by ref: the one asked for; else, for an account that
- * exists, the client it is bound to, refused when that client is gone, so an account never moves
- * to another client without the person choosing it; else none, and the suite's default is used.
- */
+/** A fresh sign-in keeps the account's client while it serves the current address.
+ * After a move the new address has its own default. An explicit choice never falls back. */
 const clientToStart = Effect.fnUntraced(function* clientToStart(
   service: OAuthService,
   existing: AccountRecord | undefined,
@@ -263,18 +265,17 @@ const clientToStart = Effect.fnUntraced(function* clientToStart(
   if (given !== undefined || existing === undefined) {
     return given;
   }
-  const bound = boundClient(
-    yield* clientsOf(suiteOf(service)),
-    existing,
-    signedInAt(service)
-  );
+  const at = signedInAt(service);
+  const bound = boundClient(yield* clientsOf(suiteOf(service)), existing, at);
   if (bound._tag === "missing") {
     return yield* signInFailed(
       "not_set_up",
       say("sign-in.bound-client-gone", { suite: suiteNameOf(service) })
     );
   }
-  return bound._tag === "client" ? bound.client.client_ref : undefined;
+  return bound._tag === "client" && clientServes(bound.client, at)
+    ? bound.client.client_ref
+    : undefined;
 });
 
 /** What signing in needs: the OAuth server, the credentials, and the store a declared copy goes to. */

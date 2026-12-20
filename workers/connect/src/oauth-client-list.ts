@@ -211,8 +211,7 @@ export const prepareAnswer = Effect.fnUntraced(function* prepareAnswer(
   const members = (yield* membersOf(suite)).filter(isOAuth);
   const redirect = yield* redirects;
   const place = yield* ownPlace;
-  const records = yield* accountsOf(suite);
-  return (view: Clients, ref: string) => {
+  return (view: Clients, ref: string, records: readonly AccountRecord[]) => {
     const rows = suiteRows(
       members,
       suite,
