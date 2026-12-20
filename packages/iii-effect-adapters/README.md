@@ -1048,9 +1048,10 @@ Use `iii-effect-adapters/generation` with one PostgreSQL writer and the same Eff
 
 - `renew(token, ttlMs)` extends a live lease. `release(token)` expires it. Never truncate or delete rows. Each takeover increments the generation.
 - `fenced(token, effect)` checks ownership before and after a short transaction. In an existing transaction use `check(token)` on that transaction's client. The shared row lock excludes replacement through commit. Keep the transaction shorter than the renewal interval. A lock blocks heartbeats too.
+- For an external call with a timeout, use `heldFor(token, ms)` instead of `check`: it refuses unless the lease lasts at least `ms` more on the database's clock, so ask for the timeout plus the time the check itself may take. `release` ends that promise early; keep the call inside the runtime's `run`, which a planned drain waits for.
 - Also check immediately before each external dispatch. Pause on any error, including an unknown commit result. SQL cannot recall a request already sent or prevent a pause between a check and a send. Use enforcement at the recipient when available, otherwise reconcile uncertain outcomes before trying again. After a database restore, retire old tasks before admitting any calls. Restoring an older generation cannot fence a surviving owner.
 
-`live/generation.ts` exercises concurrent acquisition, stale owners and rollback with a disposable PostgreSQL instance. Give it an empty postgres database on a random loopback port via `LEASE_TEST_PORT` and its disposable password in `LEASE_TEST_PASSWORD`. It leaves the test tables in that instance.
+`live/generation.ts` exercises concurrent acquisition, stale owners, `heldFor` and rollback with a disposable PostgreSQL instance. Give it an empty postgres database on a random loopback port via `LEASE_TEST_PORT` and its disposable password in `LEASE_TEST_PASSWORD`. It leaves the test tables in that instance.
 
 ### Admission and drain
 
