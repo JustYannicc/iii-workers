@@ -170,16 +170,19 @@ def exercise(managed, digest):
     if managed:
         validator = [sys.executable, "-IBS", HERE.parent / "check_layout.py"]
         subprocess.run(validator, input=json.dumps(spec), text=True, check=True)
-        spec["services"]["other"]["group_add"] = ["10004"]
-        denied = subprocess.run(validator, input=json.dumps(spec), capture_output=True, text=True)
-        assert denied.returncode == 1 and denied.stderr.strip() == "Invalid managed socket layout"
-        del spec["services"]["other"]["group_add"]
-        print("rejected shared group")
+        for role, key, value in (("other", "group_add", ["10004"]),
+                                 ("gateway", "cap_drop", []), ("gateway", "security_opt", [])):
+            invalid = json.loads(json.dumps(spec))
+            invalid["services"][role][key] = value
+            denied = subprocess.run(validator, input=json.dumps(invalid), capture_output=True, text=True)
+            assert denied.returncode == 1 and denied.stderr.strip() == "Invalid managed socket layout"
+            print("rejected invalid", role, key)
     for role, service in spec["services"].items():
         assert not service.get("ports") and service["image"] == IMAGE
         assert service["network_mode"] == ("none" if role in ("engine", "proxy") else "service:engine")
         assert not service.get("group_add") and not service.get("cap_add") and service["cap_drop"] == ["ALL"]
         assert service["read_only"] and not service.get("privileged")
+        assert service["security_opt"] == ["no-new-privileges:true"]
         mounts = [m for m in service["volumes"] if m["source"] == "managed-socket"]
         if managed and role in ("gateway", "pools"):
             assert len(mounts) == 1 and mounts[0].get("read_only", False) == (role == "gateway")

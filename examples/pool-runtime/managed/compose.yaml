@@ -3,8 +3,7 @@ services:
   gateway:
     user: "10003:10004"
     read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    # Keep cap_drop and security_opt in the base. Compose can append duplicate entries.
     network_mode: service:engine
     environment:
       III_URL: ws://127.0.0.1:39869
