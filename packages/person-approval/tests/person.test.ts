@@ -19,6 +19,14 @@ const connect = implement(getAccount, (ref) =>
   Effect.sync(() => {
     asked.push(ref);
     const account = ref.account ?? "personal";
+    if (account === "steps") {
+      return {
+        account,
+        display_name: "Office",
+        service: ref.service,
+        status: "connected" as const,
+      };
+    }
     return {
       account,
       connected_at: "2026-01-01T00:00:00Z",
@@ -88,4 +96,9 @@ test("an account whose record names nobody is refused", async () => {
     empty._tag === "Failure" && empty.failure instanceof NoPerson,
     JSON.stringify(empty)
   );
+});
+
+test("a worker-driven account label cannot stand in for its owner", async () => {
+  const result = await send({ account: "steps", text: "hi" });
+  assert.ok(result._tag === "Failure" && result.failure instanceof NoPerson);
 });

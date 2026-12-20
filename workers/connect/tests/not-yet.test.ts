@@ -301,7 +301,7 @@ const officeAccount = async (
 
 const row = Effect.gen(function* row() {
   const [account] = (yield* listAccountsLive.handler({})).accounts;
-  assert.ok(account);
+  assert.ok(account?.services !== undefined);
   return account;
 });
 

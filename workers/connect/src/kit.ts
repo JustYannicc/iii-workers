@@ -390,6 +390,13 @@ export const defineService = (service: Service) => {
         ),
         Effect.catchTag("UnknownService", Effect.die),
         // This kit registers only services connect signs in itself.
+        Effect.catchTag("AccountNotFound", (failure) =>
+          Effect.fail(
+            "sign_in_url" in failure
+              ? failure
+              : unavailable(service.id, say("kit.not-expected"))
+          )
+        ),
         Effect.filterOrFail(
           (row) => row.services !== undefined,
           () => unavailable(service.id, say("kit.not-expected"))

@@ -284,9 +284,9 @@ test("a record from before is rewritten on its first read, once its grant holds 
   assert.deepEqual(result.afterSecond, result.afterFirst);
   // Shown once hashed, never twice: before the rewrite and after it alike.
   for (const answer of [result.first, result.second]) {
-    assert.equal(answer.identity.id, OPAQUE);
+    assert.equal(answer.identity?.id, OPAQUE);
   }
-  assert.ok(result.listed.accounts.every((one) => one.identity.id === OPAQUE));
+  assert.ok(result.listed.accounts.every((one) => one.identity?.id === OPAQUE));
   const secrets = private_(stand);
   assertNone(stateDump(world), secrets, "state");
   assertNone(JSON.stringify(world.events), secrets, "an event");
@@ -337,7 +337,7 @@ for (const [why, account, change] of [
       identity: { id: CUSTOMER_ID, name: AMAZON_ACCOUNT },
     });
     // Shown hashed all the same.
-    assert.equal(exit.value.got.identity.id, OPAQUE);
+    assert.equal(exit.value.got.identity?.id, OPAQUE);
     const warned = logs.filter((line) =>
       /kept with its customer id/u.test(line)
     );
@@ -440,7 +440,7 @@ test("a rewritten record is read by the connect it may roll back to, and that co
   // Back here, the grant shows it is the opaque id of its customer: marked again, not hashed twice.
   assert.equal(now.identity.id, OPAQUE);
   assert.equal(now.identity_hashed, true);
-  assert.equal(got.identity.id, OPAQUE);
+  assert.equal(got.identity?.id, OPAQUE);
 });
 
 test("an Amazon account waiting for a person stays waiting when its sign-in moves in the store, as a rename moves it", async () => {
@@ -700,7 +700,7 @@ const showsOnly = (answers: Answers, name: string, vendor: string) => {
   }
   const who = answers.listed
     .filter((one) => one.service === SERVICE)
-    .map((one) => one.identity.name);
+    .map((one) => one.identity?.name);
   assert.deepEqual(who, [name]);
   assert.ok(
     !who.includes(vendor),
@@ -885,17 +885,17 @@ test("a named Amazon account shows its label, an unnamed one Amazon account, and
   assert.ok(Exit.isSuccess(exit), String(exit));
   const result = exit.value;
   assert.equal(result.last?._tag, "Done", JSON.stringify(result.last));
-  assert.equal(result.unnamed.identity.name, AMAZON_ACCOUNT);
+  assert.equal(result.unnamed.identity?.name, AMAZON_ACCOUNT);
   assert.equal(result.books.identity.name, "books");
-  assert.equal(result.named.identity.name, "books");
-  assert.equal(result.renamed.identity.name, "kids");
+  assert.equal(result.named.identity?.name, "books");
+  assert.equal(result.renamed.identity?.name, "kids");
   // The rename moved the record as it was: shown by its new name at once, and stored with it once
   // it is used. Amazon's name written back is gone from state after one use.
   assert.equal(result.movedStored.identity.name, AMAZON_ACCOUNT);
   assert.equal(result.renamedStored.identity.name, "kids");
   assert.equal(result.booksStored.identity.name, "books");
   assert.deepEqual(
-    result.listed.accounts.map((one) => [one.account, one.identity.name]),
+    result.listed.accounts.map((one) => [one.account, one.identity?.name]),
     [
       ["books", "books"],
       ["kids", "kids"],
@@ -1044,10 +1044,10 @@ test("a record marked hashed but holding the customer id is shown hashed, rewrit
   assert.ok(Exit.isSuccess(exit), String(exit));
   const { again, got, listed, rewritten } = exit.value;
   assert.deepEqual(
-    listed.accounts.map((one) => one.identity.id),
+    listed.accounts.map((one) => one.identity?.id),
     [OPAQUE]
   );
-  assert.equal(got.identity.id, OPAQUE);
+  assert.equal(got.identity?.id, OPAQUE);
   assert.equal(rewritten.identity.id, OPAQUE);
   assert.equal(rewritten.identity_hashed, true);
   assert.equal("client_id" in rewritten, false);

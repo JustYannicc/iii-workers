@@ -3,29 +3,48 @@
 import { Effect, Option } from "effect";
 
 import {
+  accountChoices,
   accountOrder,
   accountsOf,
+  chosenDefault,
+  defaultFrom,
   findAccount,
   findService,
   keyOf,
   publicAccount,
   publicAccounts,
-  publicUrl,
-  signInUrl,
   suiteOf,
 } from "./accounts.ts";
-import { AccountNotFound } from "./contracts.ts";
 import type { Account, StepAccountRow } from "./contracts.ts";
-import { fromSaying, knowService, sayingOf } from "./said.ts";
+import { numberedName } from "./display-name.ts";
+import { stepAccountNotFound } from "./failures.ts";
+import { fromSaying, knowService, nameOf, say, sayingOf } from "./said.ts";
 import {
   accountsOfStep,
   findStepService,
   stepAccounts,
-  stepDisplayName,
   stepServices,
 } from "./steps-records.ts";
 import type { StepAccount, StepService } from "./steps-records.ts";
 import { websitesOf } from "./web-links.ts";
+
+// A title or label can itself repeat the login. Never use the steps page's identity fallback.
+const repeatsLogin = (name: string, login: string) => {
+  if (name === login || (login.length >= 7 && name.includes(login))) {
+    return true;
+  }
+  const digits = login.replaceAll(/\D/gu, "");
+  return digits.length >= 7 && name.replaceAll(/\D/gu, "").includes(digits);
+};
+
+const publicName = ({ account, title, identity }: StepAccount) =>
+  [title, account].find(
+    (name) =>
+      name !== undefined &&
+      name !== "" &&
+      !repeatsLogin(name, identity.id) &&
+      !repeatsLogin(name, identity.name)
+  );
 
 const rowOf = (
   record: StepAccount,
@@ -34,8 +53,7 @@ const rowOf = (
 ) => {
   const row = {
     account: record.account,
-    display_name: stepDisplayName(record, peers, service),
-    identity: { id: record.identity.id, name: record.identity.name },
+    display_name: numberedName(record, peers, service.name, publicName),
     service: record.service,
     status: record.status,
   } satisfies StepAccountRow;
@@ -50,19 +68,24 @@ const rowOf = (
 export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
   service?: string
 ) {
-  const [ordinary, registered, records] = yield* Effect.all(
-    [publicAccounts(service), stepServices.list, stepAccounts.list],
+  const [registered, records] = yield* Effect.all(
+    [stepServices.list, stepAccounts.list],
     { concurrency: "unbounded" }
   );
+  const active = new Set(registered.map((step) => step.id));
+  const byService = Map.groupBy(
+    records.filter(
+      (row) =>
+        active.has(row.service) &&
+        (service === undefined || row.service === service)
+    ),
+    (record) => record.service
+  );
+  const ordinary = yield* publicAccounts(service, byService);
   const rows = new Map<string, Account | StepAccountRow>(
     ordinary.map((row) => [keyOf(row.service, row.account), row])
   );
-  // Only a registered worker_steps service can replace a row with the same label.
-  const byService = Map.groupBy(records, (record) => record.service);
   for (const step of registered) {
-    if (service !== undefined && step.id !== service) {
-      continue;
-    }
     const peers = byService.get(step.id) ?? [];
     for (const record of peers) {
       rows.set(keyOf(step.id, record.account), rowOf(record, peers, step));
@@ -98,28 +121,36 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
     return yield* getRegular(suiteOf(service), input.account, service.id);
   }
 
-  const peers = yield* accountsOfStep(input.service);
-  const named = peers.find((row) => row.account === input.account);
+  const [peers, ordinary, chosen] = yield* Effect.all(
+    [
+      accountsOfStep(input.service),
+      accountsOf(input.service),
+      chosenDefault(input.service),
+    ],
+    { concurrency: "unbounded" }
+  );
+  const choices = accountChoices(ordinary, peers);
+  const fallback = Option.getOrUndefined(defaultFrom(chosen, choices))?.account;
+  const account = input.account ?? fallback;
+  const named = peers.find((row) => row.account === account);
   if (named !== undefined) {
     return rowOf(named, peers, found.value);
   }
-  // A label left only in the other store is still listed. Count shared labels once
-  // when deciding whether an unnamed call has just one choice.
-  const ordinary = yield* accountsOf(input.service);
-  const labels = new Set([...peers, ...ordinary].map((row) => row.account));
-  const [only] = peers;
-  if (input.account === undefined && labels.size === 1 && only !== undefined) {
-    return rowOf(only, peers, found.value);
-  }
   if (
-    peers.length === 0 ||
-    (input.account !== undefined && labels.has(input.account))
+    account !== undefined &&
+    ordinary.some((row) => row.account === account)
   ) {
-    return yield* getRegular(input.service, input.account, input.service);
+    const row = yield* getRegular(input.service, account, input.service).pipe(
+      Effect.option
+    );
+    if (Option.isSome(row)) {
+      return { ...row.value, default: account === fallback };
+    }
   }
-  return yield* new AccountNotFound({
-    ...input,
-    available: [...labels].toSorted((a, b) => a.localeCompare(b)),
-    sign_in_url: signInUrl(yield* publicUrl, input.service),
-  });
+  knowService(found.value);
+  return yield* stepAccountNotFound(
+    input,
+    choices.map((row) => row.account).toSorted((a, b) => a.localeCompare(b)),
+    say("declared.start-in-console", { service: nameOf(found.value) })
+  );
 });

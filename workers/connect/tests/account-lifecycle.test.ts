@@ -92,7 +92,7 @@ const checkRows = (expected: ReadonlyMap<string, number>, preferred: string) =>
     for (const entry of listed.accounts) {
       const index = expected.get(entry.account);
       assert.ok(index !== undefined);
-      assert.equal(entry.identity.name, person(index).email);
+      assert.equal(entry.identity?.name, person(index).email);
       assert.equal(entry.default, entry.account === preferred);
       assert.equal(entry.status, "connected");
     }

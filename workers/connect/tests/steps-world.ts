@@ -7,6 +7,7 @@ import type { WideEvent } from "evlog";
 import { call, eventText, serve } from "iii-effect";
 
 import { stepsList } from "../src/contracts.ts";
+import { getAccountLive, listAccountsLive } from "../src/functions.ts";
 import { reportAccountLive } from "../src/report.ts";
 import {
   stepsCancelLive,
@@ -84,6 +85,8 @@ export const stepsWorld = (
   const served = Layer.mergeAll(
     standInLayer(worker),
     serve(
+      getAccountLive,
+      listAccountsLive,
       stepsStepLive,
       stepsCancelLive,
       stepsForgetLive,

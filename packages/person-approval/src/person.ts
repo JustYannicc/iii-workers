@@ -50,16 +50,23 @@ export const thePerson = (ref: { readonly service: string }) =>
     const found = yield* call(getAccount, {
       service: ref.service,
       ...(account === undefined ? {} : { account }),
-    });
-    const id = found.identity.id.trim();
-    if (id === "") {
+    }).pipe(
+      Effect.catchTag("AccountNotFound", (failure) =>
+        Effect.fail(
+          "sign_in_url" in failure
+            ? failure
+            : new NoPerson({ message: failure.message })
+        )
+      )
+    );
+    if (found.identity === undefined || found.identity.id.trim() === "") {
       return yield* new NoPerson({
         message: `${ref.service} account ${found.account} has no owner on record, so nothing is sent to "the person" from it.`,
       });
     }
     return {
       account: found.account,
-      id,
+      id: found.identity.id.trim(),
       name: found.identity.name,
       service: ref.service,
     } satisfies Person;

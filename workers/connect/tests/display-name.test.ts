@@ -240,5 +240,9 @@ test("a sign-in named by its portal's address falls back to the suite's name", a
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exit.value.display_name, "AWS");
-  assert.equal(exit.value.identity.name, host, "the identity is kept as it is");
+  assert.equal(
+    exit.value.identity?.name,
+    host,
+    "the identity is kept as it is"
+  );
 });
