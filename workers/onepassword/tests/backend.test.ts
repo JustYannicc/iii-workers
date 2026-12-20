@@ -11,6 +11,7 @@ import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import {
+  FRESH_AT_MOST_EVERY_MS,
   getLive,
   putLive,
   removeLive,
@@ -693,6 +694,107 @@ test("a token 1Password refuses is not answered from what status remembered", as
   const answers = success(result);
   assert.equal(answers.first.reason, "ok");
   assert.equal(answers.second.reason, "auth_failed");
+});
+
+test("a status asked fresh looks again: a revoked access reads not ok while the kept answer still says ok", async () => {
+  const { port, state } = standIn();
+  const { events, result } = await run(
+    Effect.gen(function* revoked() {
+      const first = yield* call(status, {});
+      // The access is revoked in 1Password; nothing here has asked since.
+      state.fail = new Error("invalid service account token");
+      const kept = yield* call(status, {});
+      const callsBeforeFresh = state.calls;
+      const fresh = yield* call(status, { fresh: true });
+      const askedFresh = state.calls - callsBeforeFresh;
+      const after = yield* call(status, {});
+      return { after, askedFresh, first, fresh, kept };
+    }),
+    { port }
+  );
+  const answers = success(result);
+  assert.equal(answers.first.reason, "ok");
+  assert.equal(answers.kept.reason, "ok", "without fresh, the kept answer");
+  assert.equal(answers.askedFresh, 1, "fresh asked 1Password once");
+  const { checked_at: checkedAt, ...fresh } = answers.fresh;
+  assert.deepEqual(fresh, {
+    reachable: false,
+    reason: "auth_failed",
+    token: true,
+    vault: true,
+  });
+  assert.ok(Date.now() - Date.parse(checkedAt ?? "") < FRESH_AT_MOST_EVERY_MS);
+  assert.equal(answers.after.reason, "auth_failed", "the new answer is kept");
+  assert.deepEqual(
+    events.map((event) => event.vault),
+    [
+      { cached: false, reason: "ok" },
+      { cached: true, reason: "ok" },
+      { asked_again: true, cached: false, reason: "auth_failed" },
+      { cached: true, reason: "auth_failed" },
+    ]
+  );
+});
+
+test("a status asked fresh while all is well looks the vault up again and still says ok", async () => {
+  const { port, state } = standIn();
+  const { result } = await run(
+    Effect.gen(function* twice() {
+      yield* call(status, {});
+      const before = state.calls;
+      const fresh = yield* call(status, { fresh: true });
+      return { asked: state.calls - before, fresh };
+    }),
+    { port }
+  );
+  const answers = success(result);
+  assert.equal(answers.fresh.reason, "ok");
+  assert.equal(answers.asked, 1);
+});
+
+test("fresh asks 1Password at most once a window: a second fresh call gets the first's answer and when it was looked up", async () => {
+  const { port, state } = standIn();
+  const { events, result } = await run(
+    Effect.gen(function* twiceFresh() {
+      const first = yield* call(status, { fresh: true });
+      const afterFirst = state.calls;
+      // Whatever 1Password would say now, the second fresh call does not ask it.
+      state.fail = new Error("invalid service account token");
+      const second = yield* call(status, { fresh: true });
+      return { afterFirst, first, second };
+    }),
+    { port }
+  );
+  const answers = success(result);
+  assert.equal(
+    answers.afterFirst,
+    1,
+    "the first fresh call looked the vault up"
+  );
+  assert.equal(state.calls, 1, "two fresh calls made exactly one vault lookup");
+  assert.deepEqual(answers.second, answers.first);
+  assert.equal(answers.second.reason, "ok");
+  assert.ok(
+    Date.now() - Date.parse(answers.first.checked_at ?? "") <
+      FRESH_AT_MOST_EVERY_MS
+  );
+  assert.deepEqual(
+    events.map((event) => event.vault),
+    [
+      { asked_again: true, cached: false, reason: "ok" },
+      { asked_again: false, cached: true, reason: "ok" },
+    ]
+  );
+});
+
+test("fresh without a token asks 1Password nothing and says no time", async () => {
+  const { result } = await run(call(status, { fresh: true }));
+  assert.deepEqual(success(result), {
+    reachable: false,
+    reason: "token_missing",
+    token: false,
+    vault: true,
+  });
 });
 
 test("1Password's request limit is answered as such", async () => {
