@@ -36,7 +36,7 @@ const listKeys = async (rt: Terminal, admin: AdminSession) => {
       }
       if (rows.has(credential)) {
         throw new NoticeError(
-          "The key list changed. Run pools admin keys again."
+          "The key list changed. Run pools admin keys --url <same-origin> again."
         );
       }
       rows.set(
@@ -89,7 +89,7 @@ const listModels = async (rt: Terminal, admin: AdminSession) => {
 
 const usage = () =>
   new NoticeError(
-    "Use pools admin models set <provider> <model> <enable|disable> --revision <n> with the revision from pools admin models."
+    "Use pools admin models set <provider> <model> <enable|disable> --revision <n> with the revision from pools admin models --url <same-origin>."
   );
 const setModel = (
   rt: Terminal,

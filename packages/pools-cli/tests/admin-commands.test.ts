@@ -59,7 +59,12 @@ it("reports the same revision as unchanged", async () => {
 
 it.each([
   { status: 409, error: "conflict", message: "revision conflict" },
-  { status: 400, error: "model_unavailable", message: "Model unavailable" },
+  {
+    status: 400,
+    error: "model_unavailable",
+    message:
+      "Model unavailable. Check the provider and model in pools admin models --url <same-origin>",
+  },
   {
     status: 400,
     error: "invalid_request",

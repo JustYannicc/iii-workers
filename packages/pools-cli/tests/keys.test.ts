@@ -63,7 +63,9 @@ it("never prints a partial list, extra fields or a reflected session", async () 
     Response.json({ keys: [row()], next: 1 }),
     Response.json({ keys: [{ ...row(), kind: "session" }], next: null })
   );
-  await expect(run(f.rt, list)).rejects.toThrow("changed");
+  await expect(run(f.rt, list)).rejects.toThrow(
+    "pools admin keys --url <same-origin> again"
+  );
   await expect(run(f.rt, list)).rejects.toThrow("Unexpected");
   await expect(run(f.rt, list)).rejects.toThrow("Unexpected");
   await expect(run(f.rt, list)).rejects.toThrow("Unexpected");
