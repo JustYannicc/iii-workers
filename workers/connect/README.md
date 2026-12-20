@@ -93,7 +93,7 @@ Set web's `allow_loopback` to `false` to enable site icons. Stock web 1.4.1 alwa
 
 Only `web::fetch` contacts the site. Connect requires a public HTTPS host name on port 443 without credentials at every hop, including redirects. It tries web app manifest icons, Apple touch icons, icon links and finally a PNG inside `/favicon.ico`. It skips truncated downloads and accepts only PNG, JPEG or WebP images. A rejected image leaves the remaining request budget for other candidates. Repeated registrations share one download per service, with at most four services refreshing at once.
 
-Run `image-resize` for icons to appear. It re-encodes each image as a PNG within 64 × 64 pixels and 32 KiB. Connect saves only that PNG and the page it belongs to, keyed by service id in the `connect.site-icons` state scope. A failed refresh leaves the last good icon for that page in place. Removing a service or replacing a suite member clears its icon. Without an icon the page shows initials. The app guard allows Connect and console pages to call `connect::site-icons::list`. It refuses agents and other workers.
+Run `image-resize` for icons to appear. It re-encodes each image as a PNG within 64 × 64 pixels and 32 KiB. Connect saves that PNG, its source page and a registration ID in the `connect.site-icons` state scope, keyed by service id. A failed refresh leaves the last good icon for that page and registration in place. Removing a service or replacing a suite member invalidates its icon even if deleting the PNG fails. A service registered again after removal gets a new registration ID. Without an icon the page shows initials. The app guard allows Connect and console pages to call `connect::site-icons::list`. It refuses agents and other workers.
 
 ## Functions
 
