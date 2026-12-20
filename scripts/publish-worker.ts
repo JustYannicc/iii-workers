@@ -12,6 +12,7 @@ import { refusedMessage } from "./publish-proof.ts";
 import {
   bumpMessage,
   pack,
+  publishArgs,
   publishedSha256,
   readWorker,
   sha256,
@@ -25,20 +26,16 @@ import { isOwnId } from "./stock-workers.ts";
 import { TEMPLATES } from "./templates.ts";
 import { namedContracts } from "./worker-contracts.ts";
 
-const [given, ...flags] = process.argv.slice(2);
-const folder =
-  given === undefined || given === ""
-    ? stop(
-        "usage: pnpm publish-worker <worker-folder> [--publish] [--start]",
-        2
-      )
-    : given;
+const { folder, real, start } =
+  publishArgs(process.argv.slice(2)) ??
+  stop(
+    "usage: pnpm publish-worker <worker-folder> [--publish] [--start]. No other options or release tags are supported.",
+    2
+  );
 // The key is passed on to the registry CLI and no other child: not pack-worker, not the worker
 // started to be read. That narrows it; it does not isolate it (docs/publishing.md, "The key").
 const registryKey = process.env.REGISTRY_API_KEY;
 Reflect.deleteProperty(process.env, "REGISTRY_API_KEY");
-const real = flags.includes("--publish");
-const start = flags.includes("--start");
 
 exitUnlessScratch();
 const engine = process.env.III_URL ?? "";

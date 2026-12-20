@@ -137,3 +137,20 @@ export const bumpMessage = (
   published: string | undefined
 ): string =>
   `${worker.name} ${worker.version} is on the registry ${published === INCOMPATIBLE ? "for another engine line" : "with other bytes"}: bump the version in workers/${worker.folder}/package.json`;
+
+// Never silently turn a tagged release into an untagged one.
+export const publishArgs = ([folder, ...flags]: readonly string[]) => {
+  if (
+    folder === undefined ||
+    folder.trim() === "" ||
+    folder.startsWith("-") ||
+    flags.some((flag) => flag !== "--publish" && flag !== "--start")
+  ) {
+    return null;
+  }
+  return {
+    folder,
+    real: flags.includes("--publish"),
+    start: flags.includes("--start"),
+  };
+};
