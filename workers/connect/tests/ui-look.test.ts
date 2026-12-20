@@ -7,10 +7,12 @@ import { test } from "vitest";
 
 import { sample } from "../ui/fixtures/sample.ts";
 import {
+  accountAt,
   accountLook,
   accountTags,
   accountTitle,
   needsAttention,
+  removalWords,
   renameStart,
   suiteLook,
   suitesUnder,
@@ -117,6 +119,40 @@ test("an account is titled by the name the person gave it, who it is under it; u
   assert.deepEqual(accountTitle({ ...work, account: work.who, named: true }), {
     title: work.who,
   });
+});
+
+test("Rename, More, Labels and Remove use the current title even when the identity is an old name", () => {
+  const exa = { ...suite("notes"), name: "Exa" };
+  const row = { ...googleAccount("work"), named: true, who: "new-12345678" };
+  assert.equal(accountAt(exa, row), "work at Exa");
+  assert.equal(accountAt(exa, { ...row, account: "office" }), "office at Exa");
+  assert.equal(
+    accountAt(exa, { ...row, named: false, who: "Ada" }),
+    "Ada at Exa"
+  );
+});
+
+test("Remove distinguishes keys, websites and sign-ins that may have granted access", () => {
+  const notes = suite("notes");
+  const declared = {
+    kind: "key",
+    owner: "running",
+    readers: "owner",
+    keptElsewhere: false,
+  } as const;
+  for (const row of [notes, { ...notes, declared }]) {
+    assert.match(removalWords(row), /key.*here.*valid.*revoke/iu);
+    assert.doesNotMatch(removalWords(row), /app|sign-in/iu);
+  }
+  const web = removalWords({ ...notes, takes: "web" });
+  assert.match(web, /signs you out here/iu);
+  assert.doesNotMatch(web, /app|key/iu);
+  for (const takes of ["sign_in", "mcp"] as const) {
+    assert.match(
+      removalWords({ ...suite("google"), takes }),
+      /may still list the app/u
+    );
+  }
 });
 
 test("Rename starts empty, the identity as its hint, until the person chose a name", () => {

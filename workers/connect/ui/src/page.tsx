@@ -59,7 +59,7 @@ import {
 import { InstalledView } from "./installed-view.tsx";
 import { installedOf, rowsAbove } from "./installed.ts";
 import { KeeperView } from "./keeper-view.tsx";
-import { suitesUnder } from "./look.ts";
+import { accountTitle, suitesUnder } from "./look.ts";
 import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { McpClientsView } from "./mcp-clients-view.tsx";
@@ -514,19 +514,15 @@ export const AccountsPage = ({
           );
         });
       },
-      giveInput: async (
-        suite,
-        { account, who },
-        input,
-        { fileBase64, secret }
-      ) => {
+      giveInput: async (suite, row, input, { fileBase64, secret }) => {
+        const { account } = row;
         const given: Mutable<InputGiven> = {
           account,
           input: input.name,
           label: input.label,
           service: input.service,
           suite,
-          who,
+          who: accountTitle(row).title,
         };
         if (fileBase64 !== undefined) {
           given.fileBase64 = pastedOnce(fileBase64);
@@ -538,14 +534,14 @@ export const AccountsPage = ({
           await giveOne(given);
         });
       },
-      forgetInput: (suite, { account, who }, input) => {
+      forgetInput: (suite, row, input) => {
         forgetOne({
-          account,
+          account: row.account,
           input: input.name,
           label: input.label,
           service: input.service,
           suite,
-          who,
+          who: accountTitle(row).title,
         });
       },
       saveApp: async (suite, { secret, ...app }) => {
@@ -574,17 +570,31 @@ export const AccountsPage = ({
         await bringIn(given);
       },
       checkImport: async (given) => await check(given),
-      label: (suite, { account, who }, labels) => {
-        label({ account, labels, suite, who });
+      label: (suite, row, labels) => {
+        label({
+          account: row.account,
+          labels,
+          suite,
+          who: accountTitle(row).title,
+        });
       },
-      makeDefault: (suite, { account, who }) => {
-        setDefault({ account, suite, who });
+      makeDefault: (suite, row) => {
+        setDefault({
+          account: row.account,
+          suite,
+          who: accountTitle(row).title,
+        });
       },
-      remove: (suite, { account, who }) => {
-        remove({ account, suite, who });
+      remove: (suite, row) => {
+        remove({ account: row.account, suite, who: accountTitle(row).title });
       },
-      rename: (suite, { account, who }, to) => {
-        rename({ account, suite, to, who });
+      rename: (suite, row, to) => {
+        rename({
+          account: row.account,
+          suite,
+          to,
+          who: accountTitle(row).title,
+        });
       },
     }),
     [bringIn, check, label, remove, rename, setDefault]

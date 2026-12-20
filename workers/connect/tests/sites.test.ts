@@ -8,7 +8,7 @@ import { test } from "vitest";
 import { findAccount, onOf, services } from "../src/accounts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
-import { whyNot as whyNotSaid } from "../src/services.ts";
+import { listServicesLive, whyNot as whyNotSaid } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite, isSite, placeOf, siteOf } from "../src/sites.ts";
 import { makeWorld, open } from "./harness.ts";
@@ -42,6 +42,22 @@ const hostedLike = (): OAuthService => ({
   ...desk,
   api: { base_url: "https://{site}" },
   auth: { ...desk.auth, issuer: "https://{site}" },
+});
+
+test("the services list gives the page the site rule and a valid example", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* listed() {
+      yield* services.set(desk.id, desk);
+      return yield* listServicesLive.handler({});
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const listed = exit.value.services.find((entry) => entry.id === desk.id);
+  assert.equal(listed?.site, SITE.name);
+  assert.equal(listed?.site_kind, SITE.kind);
+  assert.equal(listed?.site_example, SITE.example);
 });
 
 const failure = <A, E>(exit: Exit.Exit<A, E>): E => {

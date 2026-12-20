@@ -18,7 +18,7 @@ import { useContext, useState } from "react";
 import type { checkImport } from "../../src/contracts.ts";
 import type { Start } from "./actions.ts";
 import { ReadinessContext, goesHere, opensTab } from "./here.ts";
-import { renameStart } from "./look.ts";
+import { accountAt, removalWords, renameStart } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
 import type { ImportGiven } from "./state.ts";
 import { labelsOf, tidyName } from "./suites.ts";
@@ -71,7 +71,7 @@ export const RenameAccount = ({
   manage: Manage;
 }) => {
   const [open, setOpen] = useState(false);
-  const named = `${row.who} at ${suite.name}`;
+  const named = accountAt(suite, row);
   return (
     <>
       <Button
@@ -121,7 +121,7 @@ export const AccountMenu = ({
   const closeOr = (which: Exclude<Asking, null>) => (open: boolean) => {
     setAsking(open ? which : null);
   };
-  const named = `${row.who} at ${suite.name}`;
+  const named = accountAt(suite, row);
   return (
     <>
       <DropdownMenu>
@@ -202,7 +202,7 @@ export const AccountMenu = ({
       />
       <ConfirmDialog
         confirmLabel="Remove"
-        description={`The account and its saved sign-in are deleted here. ${suite.name} still lists the app as allowed until you remove it there. Connecting the account again brings it back.`}
+        description={removalWords(suite)}
         onConfirm={() => {
           manage.remove(suite, row);
         }}

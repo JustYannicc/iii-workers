@@ -433,9 +433,14 @@ const siteOf = ({ site }: Service) => {
   if (site === undefined) {
     return {};
   }
+  const fields = {
+    site: site.name,
+    site_example: site.example,
+    site_kind: site.kind,
+  };
   return site.region === undefined
-    ? { site: site.name }
-    : { site: site.name, site_region: site.region };
+    ? fields
+    : { ...fields, site_region: site.region };
 };
 
 /** For an Amazon device sign-in: whose account the page's button signs in with. */

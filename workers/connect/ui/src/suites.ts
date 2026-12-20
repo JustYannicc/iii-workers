@@ -187,7 +187,12 @@ export interface SuiteRow {
    * For a sign-in whose address is each account's own (AWS's start address, a GitLab or Zendesk
    * site): what the row asks for before it starts, and the region beside it where there is one.
    */
-  readonly asksSite?: { readonly name: string; readonly region?: string };
+  readonly asksSite?: {
+    readonly name: string;
+    readonly kind?: ServiceEntry["site_kind"];
+    readonly example?: string;
+    readonly region?: string;
+  };
   /** Whether another account can be named here (a sign-in that asks the console nothing more). */
   readonly canName: boolean;
   /**
@@ -533,10 +538,19 @@ export const signInsOf = (
           turnOn: [],
         }));
       } else if (first.site !== undefined) {
-        row.asksSite =
-          first.site_region === undefined
-            ? { name: first.site }
-            : { name: first.site, region: first.site_region };
+        const asks: Mutable<NonNullable<SuiteRow["asksSite"]>> = {
+          name: first.site,
+        };
+        if (first.site_kind !== undefined) {
+          asks.kind = first.site_kind;
+        }
+        if (first.site_example !== undefined) {
+          asks.example = first.site_example;
+        }
+        if (first.site_region !== undefined) {
+          asks.region = first.site_region;
+        }
+        row.asksSite = asks;
       }
       if (first.read_by_owner !== undefined) {
         row.readBy = first.read_by_owner;

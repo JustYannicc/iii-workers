@@ -18,9 +18,7 @@ export const safeAddress = (address: string): boolean =>
   URL.canParse(address) &&
   (new URL(address).protocol === "https:" || isLoopbackHttp(address));
 
-/** AWS's region names, checked before one goes into a host name. */
-const REGION = /^[a-z]{2}(?:-[a-z]+)+-\d$/u;
-export const isRegion = (value: string): boolean => REGION.test(value);
+export { isRegion } from "./site-rules.ts";
 
 /** Names that only reach this machine, a home network or a tailnet. */
 const NEAR_NAMES =

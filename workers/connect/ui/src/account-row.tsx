@@ -36,10 +36,11 @@ const Inputs = ({
   give: Give;
 }) => {
   const { confirm, dialog } = useConfirm();
+  const { title } = accountTitle(row);
   const forget = async (input: InputRow) => {
     const sure = await confirm({
       confirmLabel: "Forget",
-      description: `What you gave for ${row.who} is deleted. Requests that need it are refused until you give it again.`,
+      description: `What you gave for ${title} is deleted. Requests that need it are refused until you give it again.`,
       title: `Forget ${input.label}?`,
       tone: "danger",
     });
@@ -63,7 +64,7 @@ const Inputs = ({
               </Tag>
               {input.given && (
                 <Button
-                  aria-label={`Forget ${input.label} for ${row.who}`}
+                  aria-label={`Forget ${input.label} for ${title}`}
                   className="ml-auto"
                   onClick={() => {
                     void forget(input);
@@ -114,6 +115,7 @@ const AccountActions = ({
   problem: string | null;
 }) => {
   const { byKey, inMenu, onRow, replaceKey } = reconnectPlace(suite, row);
+  const { title } = accountTitle(row);
   const again =
     suite.signInWith !== undefined && row.needsPerson
       ? "Sign in again"
@@ -122,7 +124,7 @@ const AccountActions = ({
     <div className="flex shrink-0 flex-wrap items-center gap-2">
       {row.turnOn.map((service) => (
         <Button
-          aria-label={`Turn on ${service.name} for ${row.who}`}
+          aria-label={`Turn on ${service.name} for ${title}`}
           key={service.service}
           onClick={() => {
             onStart(suite, service.action);
@@ -154,7 +156,7 @@ const AccountActions = ({
       )}
       {onRow && (
         <Button
-          aria-label={`${again} for ${row.who} at ${suite.name}`}
+          aria-label={`${again} for ${title} at ${suite.name}`}
           onClick={() => {
             onStart(suite, row.again);
           }}
@@ -167,7 +169,7 @@ const AccountActions = ({
       {onRow && (
         <PrivateTab
           action={row.again}
-          label={`${again} for ${row.who} at ${suite.name} in a private tab`}
+          label={`${again} for ${title} at ${suite.name} in a private tab`}
           onStart={onStart}
           suite={suite}
         />

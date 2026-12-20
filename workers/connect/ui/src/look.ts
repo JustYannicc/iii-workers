@@ -49,6 +49,19 @@ export const accountTitle = (
     ? { title: row.account, who: row.who }
     : { title: row.who };
 
+export const accountAt = (suite: SuiteRow, row: AccountRow): string =>
+  `${accountTitle(row).title} at ${suite.name}`;
+
+export const removalWords = (suite: SuiteRow): string => {
+  if (suite.takes === "key" || suite.declared !== undefined) {
+    return `This deletes the account and its saved key here. The key stays valid at ${suite.name} until you revoke it there.`;
+  }
+  if (suite.takes === "web") {
+    return "This removes the account and signs you out here.";
+  }
+  return `This deletes the account and its saved sign-in here. ${suite.name} may still list the app as allowed. You can remove it there.`;
+};
+
 /**
  * What Rename starts from: connect's name for the account only once the person chose it; else an
  * empty field, the account's identity as its hint.

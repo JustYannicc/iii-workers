@@ -78,7 +78,7 @@ test("an account's actions call connect's own functions with exactly what was as
   await settled(registry, renameHere);
   assert.equal(
     registry.get(announcement)?.text,
-    "ada.work@example.com is renamed."
+    "The Google account is now called office."
   );
   registry.set(labelHere, {
     account: "work",
