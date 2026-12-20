@@ -4,8 +4,8 @@
 import { defineService } from "connect/service";
 import { zoho } from "zoho-suite";
 
-export const service = defineService({
-  ...zoho({
+export const service = defineService(
+  zoho({
     host: "people",
     id: "zoho-people",
     name: "Zoho People",
@@ -17,9 +17,5 @@ export const service = defineService({
       "ZOHOPEOPLE.leave.ALL",
       "ZOHOPEOPLE.forms.READ",
     ],
-  }),
-  connecting: {
-    not_yet:
-      "Zoho’s guide for GET /oauth/user/info leaves out the required permission and response fields. We need to confirm that profile access returns ZUID and Email for the signed-in account.",
-  },
-});
+  })
+);

@@ -10,18 +10,23 @@ import * as contractsModule from "../src/contracts.ts";
 import { dayOf, formatDate, hoursOf, timeOf } from "../src/dates.ts";
 import { service } from "../src/service.ts";
 
-test("Zoho People explains why sign-in is unavailable instead of asking for an app", () => {
+test("Zoho People offers regional sign-in with an operator app", () => {
   const { auth, connecting, name, suite } = service.service;
   assert.equal(name, "Zoho People");
   assert.deepEqual(suite, { id: "zoho", name: "Zoho" });
-  assert.match(connecting?.not_yet ?? "", /oauth\/user\/info.*ZUID and Email/u);
-  assert.equal(connecting?.app_from, undefined);
-  assert.equal(connecting?.site_from, undefined);
+  assert.equal(connecting?.not_yet, undefined);
+  assert.equal(connecting?.app_from?.url, "https://api-console.zoho.com/");
+  assert.match(
+    connecting?.app_from?.how ?? "",
+    /Server-based Application.*redirect URI.*exactly/u
+  );
+  assert.match(connecting?.site_from?.how ?? "", /zoho\.eu/u);
   // https://www.zoho.com/people/api/scopes.html
-  // https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html
+  // https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
   assert.equal(auth.type, "oauth2");
   assert.deepEqual(auth.scopes, [
-    "AaaServer.profile.Read",
+    "openid",
+    "email",
     "ZOHOPEOPLE.attendance.ALL",
     "ZOHOPEOPLE.timetracker.ALL",
     "ZOHOPEOPLE.leave.ALL",

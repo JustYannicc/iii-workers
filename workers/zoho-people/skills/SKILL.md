@@ -6,7 +6,7 @@ description: >-
 
 # zoho-people
 
-This worker turns Zoho People into functions. Each one acts as one Zoho account that a person connected through `connect` by signing in at their own Zoho data centre (zoho.com, zoho.eu, zoho.in and the others); the worker holds no token. New sign-ins are unavailable while the account ID and email fields are unconfirmed. Existing accounts can have names such as `work`; every function takes that name as `account` and uses the default account without it. Unless `employee` names someone else by email, everything is about the person the account signed in as.
+This worker turns Zoho People into functions. Each one acts as one Zoho account that a person connected through `connect` by signing in at their own Zoho data centre (zoho.com, zoho.eu, zoho.in and the others); the worker holds no token. Accounts can have names such as `work`; every function takes that name as `account` and uses the default account without it. Unless `employee` names someone else by email, everything is about the person the account signed in as.
 
 Days are always ISO dates (2026-03-05), times of day HH:MM, and times YYYY-MM-DDTHH:MM in the person's own time zone in Zoho; hours are decimals (7.75). Zoho itself speaks the organisation's date format; the worker converts, and its `date_format` setting must match the organisation's (dd-MMM-yyyy unless an admin changed it).
 
@@ -22,7 +22,7 @@ For what Zoho's API does not show, the worker reads Zoho People's own web pages 
 - Leave: `zoho-people::leave::balance` for what is left and each type's id, then `zoho-people::leave::create`; `zoho-people::leave::cancel` to withdraw.
 - Other requests for the approver: working from home (`zoho-people::remote-work::create`), on duty away (`zoho-people::on-duty::create`), an hourly permission (`zoho-people::permissions::create`), compensatory off for a day worked (`zoho-people::comp-off::create`), a leave grant (`zoho-people::leave-grants::create`). On-duty and permission requests are cancelled with the `form_id` their list gives.
 - Something the API does not give (approvals inbox, audit history, reports, team views): `zoho-people::pages::read` with the page's address after `zp#`.
-- For `AccountNotFound`, explain that adding an account is unavailable until the account check is confirmed. For `SignInRequired`, direct the person to their existing account in Connections. For `WebSignInRequired`, ask them to sign in once through `zoho-people::pages::sign-in`.
+- For `AccountNotFound`, direct the person to Connections → Zoho → Zoho People to sign in at their own data centre. For `SignInRequired`, direct the person to their existing account in Connections. For `WebSignInRequired`, ask them to sign in once through `zoho-people::pages::sign-in`.
 
 ## Boundaries
 

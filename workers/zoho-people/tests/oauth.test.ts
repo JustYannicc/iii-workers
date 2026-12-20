@@ -1,71 +1,45 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
 
 import { isOAuth } from "connect/contracts";
-import { Effect, Layer, Option, Predicate } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { signsInAt } from "../../connect/src/accounts.ts";
 import { grantOf } from "../../connect/src/grant.ts";
 import { bindClientSecret } from "../../connect/src/key-bindings-store.ts";
-import { OAuth, oauthLive, operatorClients } from "../../connect/src/oauth.ts";
+import {
+  OAuth,
+  oauthLive,
+  operatorClients,
+  TokenFetch,
+} from "../../connect/src/oauth.ts";
 import { atSite } from "../../connect/src/sites.ts";
 import { engineTokenStore } from "../../connect/src/token-store.ts";
+import { accounts } from "../live/oauth.ts";
 import { service } from "../src/service.ts";
 
 // https://www.zoho.com/people/api/oauth-steps.html
 // https://www.zoho.com/accounts/protocol/oauth/web-apps/access-token-expiry.html
-const access = {
-  api_domain: "https://www.zohoapis.com",
-  expires_in: 3600,
-  token_type: "Bearer",
-};
-
-test("Zoho's refresh answer keeps the original grant in Connect", async ({
-  onTestFinished,
-}) => {
-  const requests: URLSearchParams[] = [];
-  const server = createServer((request, response) => {
-    if (request.method !== "POST" || request.url !== "/oauth/v2/token") {
-      response.writeHead(404).end();
-      return;
-    }
-    let form = "";
-    request.setEncoding("utf-8");
-    request.on("data", (part: string) => {
-      form += part;
-    });
-    request.on("end", () => {
-      const body = new URLSearchParams(form);
-      requests.push(body);
-      const answer =
-        body.get("grant_type") === "authorization_code"
-          ? { ...access, access_token: "initial", refresh_token: "reusable" }
-          : { ...access, access_token: "renewed" };
-      response
-        .writeHead(200, { "Content-Type": "application/json" })
-        .end(JSON.stringify(answer));
-    });
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  onTestFinished(async () => {
-    await server[Symbol.asyncDispose]();
-  });
-  const address = server.address();
-  assert.ok(address !== null && !Predicate.isString(address));
-  const issuer = `http://127.0.0.1:${address.port}`;
-  const product = atSite(service.service, "zoho.com");
-  assert.ok(isOAuth(product));
-  const auth = {
-    ...product.auth,
-    issuer,
-    token_endpoint: `${issuer}/oauth/v2/token`,
+// https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
+test("Zoho identifies the account by subject and renews without repeating the ID token", async () => {
+  const clientId = "example-client";
+  const person = {
+    email: "person@example.com",
+    first: "Example",
+    last: "Person",
+    subject: "123456789.987654321",
   };
-  const people = { ...product, auth };
-
+  const provider = accounts({
+    client: { id: clientId, secret: "example" },
+    domain: "zoho.com",
+    location: "us",
+    person,
+  });
+  const requests: URLSearchParams[] = [];
+  const people = atSite(service.service, "zoho.com");
+  assert.ok(isOAuth(people));
+  const { auth } = people;
   const name = "ZOHO_CLIENT_SECRET";
   const engine = testLayer({
     intercept: ({ functionId }, proceed) =>
@@ -77,7 +51,6 @@ test("Zoho's refresh answer keeps the original grant in Connect", async ({
     Layer.provide(engineTokenStore),
     Layer.provideMerge(engine)
   );
-  const clientId = "example-client";
   const result = await Effect.runPromise(
     Effect.gen(function* exchangeAndRefresh() {
       const binding = signsInAt(auth);
@@ -104,15 +77,13 @@ test("Zoho's refresh answer keeps the original grant in Connect", async ({
       assert.equal(searchParams.get("prompt"), "consent");
       assert.equal(searchParams.get("scope"), auth.scopes.join(","));
       // https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html
+      const location = provider.route("GET", new URL(url), "")?.headers
+        ?.location;
+      assert.ok(location !== undefined);
       const first = yield* oauth.exchange({
         ...input,
         clientId,
-        params: new URLSearchParams({
-          "accounts-server": "https://accounts.zoho.com",
-          code: "example-code",
-          location: "us",
-          state: input.state,
-        }),
+        params: new URL(location).searchParams,
       });
       const renewed = yield* oauth.refresh({
         clientId,
@@ -120,7 +91,17 @@ test("Zoho's refresh answer keeps the original grant in Connect", async ({
         service: people,
       });
       return { first, renewed };
-    }).pipe(Effect.provide(layer))
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(TokenFetch, async (url, options) => {
+        assert.equal(url, "https://accounts.zoho.com/oauth/v2/token");
+        const body = await new Request(url, options).text();
+        requests.push(new URLSearchParams(body));
+        const answer = provider.route(options.method, new URL(url), body);
+        assert.ok(answer);
+        return Response.json(answer.body, { status: answer.status });
+      })
+    )
   );
   const { first, renewed } = result;
   assert.deepEqual(
@@ -131,15 +112,18 @@ test("Zoho's refresh answer keeps the original grant in Connect", async ({
     assert.equal(request.get("client_id"), clientId);
     assert.equal(request.get("client_secret"), "example");
   }
-  assert.equal(requests[1]?.get("refresh_token"), "reusable");
+  assert.deepEqual(first.identity, { id: person.subject, name: person.email });
+  assert.equal(renewed.identity, undefined);
   assert.ok(Option.isNone(renewed.refreshToken));
   const initial = grantOf(first, clientId, 0, auth.scopes);
+  assert.ok(initial.refresh_token !== undefined);
+  assert.equal(requests[1]?.get("refresh_token"), initial.refresh_token);
   assert.equal(initial.expires_at, 3_600_000);
   const next = grantOf(renewed, clientId, 3_600_000, auth.scopes, {
     refreshToken: initial.refresh_token,
     rotates: auth.rotating_refresh_tokens === true,
   });
-  assert.equal(next.access_token, "renewed");
-  assert.equal(next.refresh_token, "reusable");
+  assert.notEqual(next.access_token, initial.access_token);
+  assert.equal(next.refresh_token, initial.refresh_token);
   assert.equal(next.expires_at, 7_200_000);
 });

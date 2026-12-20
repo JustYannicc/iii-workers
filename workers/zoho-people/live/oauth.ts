@@ -1,11 +1,12 @@
 // The fake Zoho's accounts server: sign-in, tokens and who is signed in, answering as Zoho's
 // OAuth documentation says Zoho does (https://www.zoho.com/accounts/protocol/oauth.html). One
 // person, one server-based client; the consent page agrees at once.
+import { Buffer } from "node:buffer";
 import { randomBytes } from "node:crypto";
 
 /** One person at the fake Zoho. */
 export interface Person {
-  readonly zuid: number;
+  readonly subject: string;
   readonly email: string;
   readonly first: string;
   readonly last: string;
@@ -27,6 +28,25 @@ export interface Answer {
 const refused = (error: string): Answer => ({ body: { error }, status: 200 });
 
 const token = () => `1000.${randomBytes(16).toString("hex")}`;
+
+// https://www.zoho.com/accounts/protocol/oauth/sign-in-using-zoho.html
+// The US example's claims, with a synthetic signature for the direct token response.
+const idToken = (client: Client, person: Person) => {
+  const issued = Math.floor(Date.now() / 1000);
+  const claims = {
+    aud: client.id,
+    azp: client.id,
+    email: person.email,
+    email_verified: true,
+    exp: issued + 3600,
+    iat: issued,
+    iss: "accounts.zoho.com",
+    sub: person.subject,
+  };
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWS" }));
+  const payload = Buffer.from(JSON.stringify(claims));
+  return `${header.toString("base64url")}.${payload.toString("base64url")}.c2ln`;
+};
 
 /** The accounts server, and the access tokens the API accepts. */
 export const accounts = (options: {
@@ -53,6 +73,9 @@ export const accounts = (options: {
       scope: scopes.join(" "),
       token_type: "Bearer",
     };
+    if (withRefresh && scopes.includes("openid") && scopes.includes("email")) {
+      answer.id_token = idToken(client, person);
+    }
     if (withRefresh) {
       const refreshToken = token();
       refresh.set(refreshToken, scopes);
@@ -112,43 +135,18 @@ export const accounts = (options: {
     return access.get(match?.groups?.token ?? "");
   };
 
-  const userInfo = (authorization: string | undefined): Answer => {
-    const scopes = scopesOf(authorization);
-    if (scopes === undefined) {
-      return { body: { code: "INVALID_OAUTHTOKEN" }, status: 401 };
-    }
-    return {
-      body: {
-        Display_Name: `${person.first} ${person.last}`,
-        Email: person.email,
-        First_Name: person.first,
-        Last_Name: person.last,
-        ZUID: person.zuid,
-      },
-      status: 200,
-    };
-  };
-
   return {
     /** Forget every token, as when the person removes the app at Zoho. */
     revoke: () => {
       access.clear();
       refresh.clear();
     },
-    route: (
-      method: string,
-      url: URL,
-      authorization: string | undefined,
-      body: string
-    ): Answer | undefined => {
+    route: (method: string, url: URL, body: string): Answer | undefined => {
       if (method === "GET" && url.pathname === "/oauth/v2/auth") {
         return consent(url);
       }
       if (method === "POST" && url.pathname === "/oauth/v2/token") {
         return exchange(new URLSearchParams(body));
-      }
-      if (method === "GET" && url.pathname === "/oauth/user/info") {
-        return userInfo(authorization);
       }
       return undefined;
     },
