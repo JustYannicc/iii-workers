@@ -397,11 +397,14 @@ test("managed Access uses only the bound exchange and refuses unknown routes", a
       })
     );
     await Promise.all(
-      ["keys/list", "keys/revoke", "tools"].map(async (path) => {
+      ["keys/list", "keys/revoke"].map(async (path) => {
         const unknown = await post(path);
         assert.equal(unknown.status, 404);
       })
     );
+    const tools = await post("tools");
+    assert.equal(tools.status, 503);
+    assert.deepEqual(JSON.parse(tools.body), { error: "tools_unavailable" });
     const malformed = await post("logout");
     assert.deepEqual(malformed, response);
     assert.deepEqual(calls, ["/access/v1/keys/rotate", "/access/v1/logout"]);

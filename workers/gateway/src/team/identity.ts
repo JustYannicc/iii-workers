@@ -540,17 +540,23 @@ export const managedBearer = (req: IncomingMessage, required: boolean) => {
 export const boundAccessRoute = async (
   req: IncomingMessage,
   res: ServerResponse,
-  exchange: AccessExchange
+  exchange: AccessExchange,
+  acceptTools?: ToolAcceptor
 ) => {
   res.setHeader("connection", "close");
   const path = req.url;
-  if (req.method !== "POST" || !isAccessPath(path)) {
+  // Key administration stays closed until the bound key relay is available.
+  if (req.method !== "POST" || (!isAccessPath(path) && path !== TOOLS_PATH)) {
     sendJson(res, 404, { error: "not_found" });
     return;
   }
   const session = managedBearer(req, !path.startsWith("/access/v1/device/"));
   if (session === undefined) {
     sendJson(res, 400, { error: "invalid_request" });
+    return;
+  }
+  if (path === TOOLS_PATH) {
+    await managedTools(req, res, acceptTools);
     return;
   }
   const closed = new AbortController();
@@ -563,14 +569,25 @@ export const boundAccessRoute = async (
     sendJson(res, parsed.status, { error: "invalid_request" });
     return;
   }
+  await sendExchange(
+    res,
+    async () =>
+      await exchange(
+        path,
+        parsed.body,
+        session === "" ? undefined : session,
+        signal
+      )
+  );
+};
+
+const sendExchange = async (
+  res: ServerResponse,
+  send: () => Promise<Response>
+) => {
   let answered = false;
   try {
-    const response = await exchange(
-      path,
-      parsed.body,
-      session === "" ? undefined : session,
-      signal
-    );
+    const response = await send();
     answered = true;
     if (clientClosed(res)) {
       return;
@@ -610,4 +627,21 @@ export const boundAccessRoute = async (
       sendJson(res, 503, { error: "managed_unavailable" });
     }
   }
+};
+
+const managedTools = async (
+  req: IncomingMessage,
+  res: ServerResponse,
+  acceptTools: ToolAcceptor | undefined
+) => {
+  const upload = toolUpload(req, res);
+  if (!upload || !upload.active()) {
+    return;
+  }
+  if (Number(req.headers["content-length"]) > MAX_TOOLS_REQUEST_BYTES) {
+    upload.stop();
+    sendJson(res, 413, { error: "request_too_large" });
+    return;
+  }
+  await handleTools(req, res, acceptTools, upload);
 };
