@@ -50,7 +50,9 @@ import {
   sayingOf,
 } from "./said.ts";
 import type { Said } from "./said.ts";
-import { atSite, siteRefusal } from "./sites.ts";
+import { settings } from "./settings.ts";
+import { atSite, placeOf, siteRefusal } from "./sites.ts";
+import type { Place } from "./sites.ts";
 import { readReason, StoredReason, writeReason } from "./stored-said.ts";
 
 /** The address a person's browser reaches this engine's http worker at, without a trailing slash. */
@@ -1307,10 +1309,16 @@ const keyShown = (
     : { identity_unknown: true };
 };
 
+/** Where connect is, from both settings that say so (place.ts's ownPlace, which imports this file). */
+const placeHere = Effect.fnUntraced(function* placeHere(base: string) {
+  const { tailnet_url: tailnetUrl } = yield* settings.get;
+  return placeOf(base, tailnetUrl);
+});
+
 // An address can become usable again without a new sign-in. Never mark the stored grant broken.
 const blockedSite = (
   record: AccountRecord,
-  base: string,
+  place: Place,
   registered: readonly Service[]
 ) => {
   if (record.site === undefined) {
@@ -1321,18 +1329,19 @@ const blockedSite = (
     .toSorted((a, b) => a.id.localeCompare(b.id));
   const service = pickService(members, record);
   return Option.isSome(service)
-    ? siteRefusal(service.value, record.site, base)
+    ? siteRefusal(service.value, record.site, place)
     : undefined;
 };
 
 const shown = (
   record: AccountRecord,
   base: string,
+  place: Place,
   isDefault: boolean,
   registered: readonly Service[]
 ) => {
   const turnedOn = Object.keys(onOf(record)).toSorted();
-  const refusal = blockedSite(record, base, registered);
+  const refusal = blockedSite(record, place, registered);
   const status = refusal === undefined ? record.status : "needs_sign_in";
   const visible = {
     // Where a key or a session is kept is connect's to know: no answer names it.
@@ -1377,9 +1386,11 @@ export const publicAccount = Effect.fnUntraced(function* publicAccount(
   // and an identity is shown as its suite's sign-in says.
   const registered = yield* services.list;
   const fallback = yield* defaultOf(record.service);
+  const base = yield* publicUrl;
   return shown(
     record,
-    yield* publicUrl,
+    base,
+    yield* placeHere(base),
     Option.contains(fallback, record.account),
     registered
   );
@@ -1394,6 +1405,7 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
     [publicUrl, accountsOf(service), defaults.list, services.list],
     { concurrency: "unbounded" }
   );
+  const place = yield* placeHere(base);
   return records.map((record) => {
     const mine = records.filter((other) => other.service === record.service);
     const fallback = defaultFrom(
@@ -1405,6 +1417,7 @@ export const publicAccounts = Effect.fnUntraced(function* publicAccounts(
     return shown(
       record,
       base,
+      place,
       Option.isSome(fallback) && fallback.value.account === record.account,
       registered
     );

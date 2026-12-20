@@ -311,7 +311,9 @@ const makeLayer = (
           events.push(event);
         }),
     }),
-    Layer.succeed(PublicUrl, { get: Effect.succeed(PUBLIC_URL) }),
+    Layer.succeed(PublicUrl, {
+      get: Effect.succeed(changed.public_address ?? PUBLIC_URL),
+    }),
     Layer.succeed(Operator, {
       allowLogins: changed.allow_logins ?? [],
       deliverTo: changed.deliver_to ?? {},
@@ -401,6 +403,8 @@ export type WorldOptions = Partial<Settings> & {
   readonly oidc?: (region: string) => string;
   /** Where Amazon's device API is for a domain: a stand-in's, in a test. */
   readonly amazon?: (domain: string) => string;
+  /** The address connect is at, as PublicUrl answers it; the stand-in's own unless given. */
+  readonly public_address?: string;
 };
 
 const settingsOnly = ({
@@ -411,6 +415,7 @@ const settingsOnly = ({
   web_keepers: _keepers,
   owner_reads: _ownerReads,
   sign_in_here_loopback: _loopback,
+  public_address: _publicAddress,
   ...rest
 }: WorldOptions): Partial<Settings> => rest;
 

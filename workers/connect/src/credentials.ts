@@ -72,6 +72,7 @@ import type { Grant, GrantExtras, Written } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
+import { ownPlace } from "./place.ts";
 import {
   codeOf,
   fromSaying,
@@ -1270,7 +1271,7 @@ const credentialsOnly: Layer.Layer<
         // is today: a device of connect's tailnet named with a port stops being one when connect
         // moves, and no address may be connect's own. The account is left as it is.
         const base = yield* publicUrl;
-        const refusal = siteRefusal(service, record.site, base);
+        const refusal = siteRefusal(service, record.site, yield* ownPlace);
         if (refusal !== undefined) {
           return yield* signInRequired({
             account: record.account,

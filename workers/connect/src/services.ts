@@ -57,6 +57,7 @@ import { bindClientSecret } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { operatorClients, operatorSet } from "./oauth.ts";
 import { Operator } from "./operator.ts";
+import { ownPlace } from "./place.ts";
 import { registering } from "./registering.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
@@ -77,7 +78,7 @@ import {
   servesSite,
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
-import { atSite, isSite, sampleRegion, whyNotSite, placeOf } from "./sites.ts";
+import { atSite, isSite, sampleRegion, whyNotSite } from "./sites.ts";
 import { registerSteps, whyStepsHold } from "./steps-register.ts";
 import {
   madeWithOf,
@@ -1006,10 +1007,7 @@ const appAt = Effect.fnUntraced(function* appAt(input: {
   const found = yield* findSuite(input.service);
   if (found.service.site !== undefined) {
     const site = input.site?.toLowerCase();
-    if (
-      site === undefined ||
-      !isSite(found.service, site, placeOf(yield* publicUrl))
-    ) {
+    if (site === undefined || !isSite(found.service, site, yield* ownPlace)) {
       return yield* serviceRejected(
         say("services.apps-one-site", { suite: suiteNameOf(found.service) })
       );

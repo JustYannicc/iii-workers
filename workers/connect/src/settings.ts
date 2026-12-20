@@ -62,6 +62,14 @@ const Fields = Schema.Struct({
     }),
     10
   ),
+  tailnet_url: withDefault(
+    Schema.String.annotate({
+      description:
+        "This engine's https address on its tailnet (https://<host>.<tailnet>.ts.net, with a port if it has one, no path); when set, devices of that tailnet may be given as sites with a port whatever the public address is, and empty takes the tailnet from the public address.",
+      title: "Tailnet address",
+    }),
+    ""
+  ),
 });
 export type Settings = typeof Fields.Type;
 

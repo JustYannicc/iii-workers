@@ -62,13 +62,14 @@ import { formOf, postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
+import { ownPlace } from "./place.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { say, suiteNameOf } from "./said.ts";
 import { liveServices } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
 import { SignIns } from "./sign-in.ts";
-import { atSite, isSite, placeOf } from "./sites.ts";
+import { atSite, isSite } from "./sites.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
 
@@ -628,7 +629,7 @@ export const startPageLive = implement(startPage, (request) =>
     const site = filled(query.site)?.toLowerCase();
     if (!fromThisPage) {
       const at =
-        site !== undefined && isSite(service, site, placeOf(base))
+        site !== undefined && isSite(service, site, yield* ownPlace)
           ? atSite(service, site)
           : service;
       const address = new URL(
