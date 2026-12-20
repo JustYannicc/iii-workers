@@ -102,7 +102,6 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
       ),
       last_error: sayingOf(whyOf("never_signed_in")),
       ...namedBy(undefined, named),
-
       reason: sayingOf(reasonOf("never_signed_in")),
       status: "needs_sign_in",
     });
