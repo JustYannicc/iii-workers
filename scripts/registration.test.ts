@@ -91,10 +91,27 @@ test("generated sweeps and model settings are required, conditional maintenance 
   const greeter = await expectedFor("greeter");
   const messages = await expectedFor("messages");
   const ledger = await expectedFor("ledger");
-  const watch = await expectedFor("watch");
   assert.ok(gmail.includes("gmail::workflow::sweep"));
   assert.ok(greeter.includes("greeter::settings-models"));
   assert.ok(messages.includes("messages::attachments::sweep"));
   assert.ok(!ledger.includes("ledger::maintain"));
-  assert.ok(!watch.includes("watch::sample"));
+});
+
+test("Watch registers settings and sampling only when monitoring is configured", async () => {
+  const dir = path.resolve("workers/watch");
+  const basic = await expectedRegistrations("watch", dir, {});
+  const monitoring = await expectedRegistrations("watch", dir, {
+    POOL_WATCH_CONFIG_FILE: "monitor.json",
+  });
+  assert.ok(basic.includes("watch::connections"));
+  assert.ok(basic.includes("watch::runway"));
+  for (const hook of [
+    "watch::on-config-change",
+    "watch::settings-content",
+    "watch::settings-status",
+    "watch::sample",
+  ]) {
+    assert.ok(!basic.includes(hook), hook);
+    assert.ok(monitoring.includes(hook), hook);
+  }
 });
