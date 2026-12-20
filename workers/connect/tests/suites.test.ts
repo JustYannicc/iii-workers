@@ -2,7 +2,7 @@
 // accounts that are API keys, against the stand-in service on this machine.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Option } from "effect";
+import { Deferred, Effect, Exit, Option, Schema } from "effect";
 import { stateGet } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -19,6 +19,7 @@ import {
 } from "../src/accounts.ts";
 import { sendAs } from "../src/api.ts";
 import { checkAccount, recoverKeys } from "../src/check.ts";
+import { Connecting } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import {
   listAccountsLive,
@@ -1374,4 +1375,23 @@ test("an account's link keeps its site, and one with nothing on is its suite's s
     `${base}/connect/start?service=files&account=work&site=team&again=1`
   );
   assert.equal(linkOf(base, { ...record, on: {} }), `${base}/connect#office`);
+});
+
+test("Google's setup steps say where an existing Web client takes the redirect address, and fit the page", () => {
+  const app = google("drive", "drive.readonly").connecting?.app_from;
+  assert.equal(app?.url, "https://console.cloud.google.com/apis/credentials");
+  assert.ok(
+    Schema.decodeUnknownOption(Connecting)({ app_from: app }).pipe(
+      Option.isSome
+    )
+  );
+  for (const step of [
+    "Credentials",
+    "Web application",
+    "Authorized redirect URIs",
+    "Add URI",
+    "Save",
+  ]) {
+    assert.ok(app?.how?.includes(step) === true, step);
+  }
 });
