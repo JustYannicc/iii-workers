@@ -101,30 +101,48 @@ const initialize = (token: Generation) =>
  * still open (outcome NULL) or an uncertain outcome nobody reconciled. Give it
  * the router's own options, so it reads that pool. The journal records no
  * provider, so each row excludes its account on every provider. It reads
- * inside the router's transaction, after the pool row lock, and refuses a
- * missing journal, one outside the schema of the router's state, row
- * security on it and any isolation but READ COMMITTED (PostgreSQL runs READ
- * UNCOMMITTED as it), any of which would hide a row. A refusal closes admission and sends; settlement goes on.
+ * inside the router's transaction, after the pool row lock, and reads the
+ * journal by the schema of the route state that transaction locked. It
+ * refuses when it cannot be sure that is the journal vaults write: no locked
+ * route state its search path names, no journal beside it, a search path
+ * that finds another journal, row security on it, and any isolation but
+ * READ COMMITTED (PostgreSQL runs READ UNCOMMITTED as it), any of which
+ * could hide a row. A refusal closes admission and sends; settlement goes on.
  */
 export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
   Effect.gen(function* readUnresolved() {
     const sql = yield* SqlClient.SqlClient;
-    // The journal must sit beside the router's own state, so a search path
-    // cannot point the router at another schema's empty journal.
-    const [journal] = yield* sql<{ level: string; ready: boolean }>`SELECT
-      current_setting('transaction_isolation') AS level,
-      to_regclass('pool_account_audit') IS NOT NULL
-      AND NOT row_security_active('pool_account_audit')
-      AND (SELECT relnamespace FROM pg_class
-        WHERE oid = to_regclass('pool_account_audit'))
-      = (SELECT relnamespace FROM pg_class
-        WHERE oid = to_regclass('gateway_route_state')) AS ready`;
+    // Find the journal beside the route state this transaction locked, once,
+    // and read it by that schema: a table of the same name created in an
+    // earlier search path schema after this check cannot stand in for it.
+    // Refuse a search path that finds another journal, where a vault may be
+    // writing, and a route state this transaction holds no row lock on.
+    const [journal] = yield* sql<{
+      level: string;
+      ready: boolean;
+      schema: string;
+    }>`SELECT
+      pg_catalog.current_setting('transaction_isolation') AS level,
+      pg_catalog.quote_ident(n.nspname) AS schema,
+      j.oid IS NOT NULL AND NOT pg_catalog.row_security_active(j.oid)
+      AND j.oid = pg_catalog.to_regclass('pool_account_audit')
+      AND EXISTS (SELECT 1 FROM pg_catalog.pg_locks l
+        WHERE l.pid = pg_catalog.pg_backend_pid() AND l.granted
+        AND l.locktype = 'relation' AND l.mode = 'RowShareLock'
+        AND l.relation = r.oid) AS ready
+      FROM pg_catalog.pg_class r
+      JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+      LEFT JOIN pg_catalog.pg_class j
+        ON j.relnamespace = n.oid AND j.relname = 'pool_account_audit'
+        AND j.relkind IN ('r', 'p')
+      WHERE r.oid = pg_catalog.to_regclass('gateway_route_state')`;
     if (journal?.ready !== true || !snapshotPerStatement(journal.level)) {
       return yield* blocked;
     }
+    // The name is PostgreSQL's own quoting of the schema it just found.
     const rows = yield* sql<{
       account: string;
-    }>`SELECT DISTINCT account FROM pool_account_audit
+    }>`SELECT DISTINCT account FROM ${sql.literal(journal.schema)}.pool_account_audit
       WHERE pool=${pool}
       AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
     return rows.map(({ account }): Slot => ({

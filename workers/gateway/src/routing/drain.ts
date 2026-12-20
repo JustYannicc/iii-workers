@@ -39,9 +39,12 @@ const isolation = Effect.gen(function* isolation() {
  * it first after the lease check, then write your own row. The lock holds to
  * commit whatever the count, so an admission either committed before (and is
  * counted) or waits and then sees your row. Keep the order lease, route
- * state, your table, and make no network call under it. It refuses a pool
- * whose routers do not read grant exclusions, since they would never see
- * your row.
+ * state, your table, and make no network call under it. It refuses when the
+ * `pool_account_audit` this transaction's search path finds is not in the
+ * schema of the route state it locked, since routers would read another
+ * journal than the one you write. It refuses a pool whose routers were set
+ * up without a grant-exclusion feed. That mark shows only that they read
+ * some feed, not that the feed is `journalExclusions`: the runtime passes it.
  */
 export const liveHolds = (
   { pool, generation }: Pick<RouterOptions, "pool" | "generation">,
@@ -55,10 +58,17 @@ export const liveHolds = (
     if (!snapshotPerStatement(yield* isolation)) {
       return yield* refusal("unavailable");
     }
+    // Compare against the table whose row is locked, in the same statement.
     const [row] = yield* sql<{
       body: string;
-    }>`SELECT body FROM gateway_route_state WHERE pool = ${pool} FOR UPDATE`;
-    if (!row) {
+      together: boolean | null;
+    }>`SELECT s.body,
+      r.relnamespace = (SELECT relnamespace FROM pg_catalog.pg_class
+        WHERE oid = pg_catalog.to_regclass('pool_account_audit')) AS together
+      FROM gateway_route_state s
+      JOIN pg_catalog.pg_class r ON r.oid = s.tableoid
+      WHERE s.pool = ${pool} FOR UPDATE OF s`;
+    if (!row || row.together !== true) {
       return yield* refusal("unavailable");
     }
     const state = yield* decode(row.body);
