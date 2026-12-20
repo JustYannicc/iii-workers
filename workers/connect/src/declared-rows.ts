@@ -16,8 +16,9 @@ import {
 } from "./declared-copies.ts";
 import { nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
-import type { Taken } from "./declared-entries.ts";
+import type { Handover, Taken } from "./declared-entries.ts";
 import { deliveryKey } from "./delivery-rules.ts";
+import { allowPlace } from "./place.ts";
 import { RUNNING } from "./service-owners.ts";
 
 /** The workers engine::workers::list answers. */
@@ -155,6 +156,60 @@ const oneNameShown = ({
   return shown;
 };
 
+/**
+ * Where each account waiting for the person's allow is reviewed: the Allow page for exactly that
+ * account, on connect's tailnet address; none where connect has no address on a tailnet, the only
+ * place a person's allow is taken from.
+ */
+const reviewsOf = Effect.fn("connect.declared.reviewsOf")(function* reviewsOf(
+  service: string,
+  accounts: readonly string[]
+) {
+  const { base, onTailnet } = yield* allowPlace;
+  return accounts.map((account) => {
+    if (!onTailnet) {
+      return { account };
+    }
+    const url = new URL(`${base}/connect/deliver`);
+    url.searchParams.set("service", service);
+    url.searchParams.set("account", account);
+    return { account, url: url.href };
+  });
+});
+
+/**
+ * Where each account of a declared key's copy stands: its copy waits on a key connect did not
+ * write (waiting: not in use yet); its credential did not begin on connect's page (again: it writes
+ * no copy until it does); or, for a copy kept only on the person's allow, it was signed in on the
+ * page and waits for that allow (review).
+ */
+const accountStates = Effect.fn("connect.declared.accountStates")(
+  function* accountStates(
+    service: Service,
+    handover: Handover,
+    blocked: boolean
+  ) {
+    const perAccount = perAccountCopy(handover);
+    const waiting: string[] = [];
+    const again: string[] = [];
+    const review: string[] = [];
+    for (const record of yield* accountsFor(service, handover)) {
+      const key = deliveryKey(service.id, record.account, perAccount);
+      const name = nameFor(handover, record.account);
+      if (yield* mayCopy(service, handover, record)) {
+        if (perAccount ? yield* held(key, name) : blocked) {
+          waiting.push(record.account);
+        }
+      } else if (handover.onAllow !== true || record.begun_on_page !== true) {
+        again.push(record.account);
+      } else if (record.status === "connected") {
+        review.push(record.account);
+      }
+    }
+    return { again, review, waiting };
+  }
+);
+
 /** How a declared service's row is drawn: never a worker's or a secret's name. */
 export const declaredRow = Effect.fn("connect.declaredRow")(
   function* declaredRow(
@@ -178,21 +233,10 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const { blocked, unknown, unreadable } = perAccount
       ? { blocked: false, unknown: false, unreadable: false }
       : yield* oneName(service.id, handover.secret);
-    // Each account whose copy waits on a key connect did not write: it is not in use yet. And
-    // each whose credential did not begin on connect's page: it writes no copy until it does.
-    const waiting: string[] = [];
-    const again: string[] = [];
-    if (kind === "key") {
-      for (const record of yield* accountsFor(service, handover)) {
-        const key = deliveryKey(service.id, record.account, perAccount);
-        const name = nameFor(handover, record.account);
-        if (!(yield* mayCopy(service, handover, record))) {
-          again.push(record.account);
-        } else if (perAccount ? yield* held(key, name) : blocked) {
-          waiting.push(record.account);
-        }
-      }
-    }
+    const { again, review, waiting } =
+      kind === "key"
+        ? yield* accountStates(service, handover, blocked)
+        : { again: [], review: [], waiting: [] };
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
     const row: DeclaredShown = { kind, owner, readers, ...logo };
@@ -205,6 +249,9 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     }
     if (again.length > 0) {
       row.sign_in_again_accounts = again;
+    }
+    if (review.length > 0) {
+      row.review_accounts = yield* reviewsOf(service.id, review);
     }
     if (Option.isSome(given)) {
       row.given_at = given.value;

@@ -10,6 +10,7 @@ import {
   declaredStanding,
   vouched,
   waitsOnPage,
+  waitsOnSignIn,
 } from "./declared.ts";
 import { knownWho } from "./suites.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
@@ -210,14 +211,15 @@ export const reconnectPlace = (
     suite.cannotStart === undefined &&
     suite.declared?.held !== true &&
     suite.declared?.keptUnreadable !== true;
-  const wanted = row.needsPerson || waitsOnPage(row);
+  // An account waiting on the person's allow wants the Allow page, not a sign-in.
+  const wanted = row.needsPerson || waitsOnSignIn(row);
   const byKeyHere = canStart && suite.keyHere !== undefined;
   const signsIn = canStart && suite.keyHere === undefined;
   return {
     byKey: byKeyHere && wanted,
     inMenu: signsIn && !wanted,
     onRow: signsIn && wanted,
-    replaceKey: byKeyHere && !wanted,
+    replaceKey: byKeyHere && !wanted && row.review === undefined,
   };
 };
 

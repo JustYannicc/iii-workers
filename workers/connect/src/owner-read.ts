@@ -11,7 +11,6 @@ import {
   accountFor,
   modifyAccount,
   originOf,
-  services,
   storedAccount,
   suiteOf,
 } from "./accounts.ts";
@@ -37,10 +36,13 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  * CONNECT_OWNER_READS, and whose owner is the caller (keyOwnerOf, the same owner every other door
  * asks for).
  */
-const ownedReads = Effect.fnUntraced(function* ownedReads(caller: string) {
+const ownedReads = Effect.fnUntraced(function* ownedReads(
+  caller: string,
+  known: readonly Service[]
+) {
   const { ownerReads } = yield* Operator;
   const mine: Service[] = [];
-  for (const service of yield* services.list) {
+  for (const service of known) {
     const reads = readByOwner(service) && ownerReads.includes(service.id);
     if (reads && Option.contains(yield* keyOwnerOf(service.id), caller)) {
       mine.push(service);
@@ -122,11 +124,14 @@ const mintedFor = Effect.fnUntraced(function* mintedFor(
  */
 export const ownerRead = Effect.fnUntraced(function* ownerRead(
   caller: string,
-  provider: string
+  provider: string,
+  known: readonly Service[]
 ) {
   const split = provider.lastIndexOf("::");
   const id = split === -1 ? provider : provider.slice(0, split);
-  const service = (yield* ownedReads(caller)).find((each) => each.id === id);
+  const service = (yield* ownedReads(caller, known)).find(
+    (each) => each.id === id
+  );
   if (service === undefined) {
     return Option.none<Issued | null>();
   }

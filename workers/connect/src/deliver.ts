@@ -24,6 +24,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
+import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { Credentials } from "./credentials.ts";
 import { copies, grantOf } from "./declared-copy-records.ts";
 import { acceptedFor, closedToWorkers } from "./declared-entries.ts";
@@ -141,7 +142,7 @@ export const takeBack = Effect.fn("connect.takeBack")(function* takeBack(
   yield* dropSecret(allowed);
   yield* deliveries.remove(allowed.key);
   yield* Effect.logInfo(
-    `delivery taken back: ${allowed.service} from ${allowed.worker} (${allowed.secret})`
+    `delivery taken back: ${allowed.service} from ${allowed.worker}`
   );
 });
 
@@ -204,21 +205,22 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
     shown: Target,
     shownBindings: readonly string[]
   ) {
+    if (yield* usedOnlyThroughCopy(service)) {
+      return yield* copyOnlyRefusal(service);
+    }
     const proposal = yield* proposalOf(service, shown.account);
     const checked = yield* checkDelivery(service.id, shown);
+    if (Option.isSome(checked.why)) {
+      return checked.why;
+    }
     if (
       Option.isNone(proposal) ||
       !sameTarget(proposal.value, shown) ||
       checked.bindings.join(",") !== [...shownBindings].toSorted().join(",")
     ) {
-      return Option.isSome(checked.why)
-        ? checked.why
-        : Option.some(
-            `${service.name} asks for something else now. Look at it again before allowing it.`
-          );
-    }
-    if (Option.isSome(checked.why)) {
-      return checked.why;
+      return Option.some(
+        `${service.name} asks for something else now. Look at it again before allowing it.`
+      );
     }
     const key = deliveryKey(service.id, shown.account, perAccount(service));
     const already = yield* deliveries.get(key);

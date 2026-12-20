@@ -117,6 +117,11 @@ export interface AccountRow {
    * nothing uses its credential until it is signed in again from this page.
    */
   readonly signInAgain?: true;
+  /**
+   * For a declared copy kept only on the person's allow: nothing of this account is copied until
+   * they allow it on the Allow page, at `url`; without one, only from the tailnet.
+   */
+  readonly review?: { readonly url?: string };
 }
 
 /** Who an account is at the service, when the service said: never connect's placeholder. */
@@ -640,9 +645,19 @@ export const signInsOf = (
         row.declared = declaredRowOf(first.declared);
         const waiting = new Set(first.declared.kept_elsewhere_accounts);
         const again = new Set(first.declared.sign_in_again_accounts);
+        const review = new Map(
+          (first.declared.review_accounts ?? []).map(({ account, url }) => [
+            account,
+            url === undefined ? {} : { url },
+          ])
+        );
         row.accounts = row.accounts.map((account) => {
           if (again.has(account.account)) {
             return { ...account, signInAgain: true as const };
+          }
+          const reviewed = review.get(account.account);
+          if (reviewed !== undefined) {
+            return { ...account, review: reviewed };
           }
           return waiting.has(account.account)
             ? { ...account, keptElsewhere: true as const }

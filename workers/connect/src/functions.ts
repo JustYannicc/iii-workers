@@ -52,9 +52,10 @@ import {
   signIn,
 } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
+import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { Credentials } from "./credentials.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
-import { syncDeclared } from "./declared-copies.ts";
+import { reconcileReviews, syncDeclared } from "./declared-copies.ts";
 import { startsOnPageOnly } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
@@ -213,6 +214,7 @@ export const setDefaultAccountLive = implement(setDefaultAccount, (input) =>
   Effect.gen(function* setDefaultHandler() {
     const { record, suite } = yield* resolveAccount(input);
     yield* setDefault(suite, record.account);
+    yield* reconcileReviews(suite);
     return { account: record.account, service: suite };
   })
 );
@@ -365,6 +367,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
       yield* setDefault(suite, input.to);
     }
     yield* forgetAccount(record);
+    yield* reconcileReviews(suite);
     yield* removed(name, suite, record.account);
     yield* (yield* Announce).send({
       account: input.to,
@@ -518,9 +521,19 @@ const requestBody = (
     if (secret) {
       log.set({ connect: { secret } });
     }
-    const carried = yield* findService(input.service);
-    // A service only its owner reads is sent for only when its owner asks, before anything else
-    // about it is judged or any account is read; connect::request-secret asked its owner first.
+    const known = yield* services.get(input.service);
+    // A service declared to be used only through the copy the person allows is sent for by no
+    // caller at all, before any account is read.
+    if (Option.isSome(known) && (yield* usedOnlyThroughCopy(known.value))) {
+      log.set({ connect: { refused: "copy_only" } });
+      return yield* copyOnlyRefusal(known.value);
+    }
+    if (secret) {
+      yield* ownerOnly(input.service);
+    }
+    const carried = Option.isSome(known)
+      ? known.value
+      : yield* findService(input.service);
     if (!secret) {
       yield* ownerOnlyWhenReadByOwner(carried);
     }
@@ -581,10 +594,6 @@ export const requestLive = implement(request, (input) =>
   requestBody(input, { secret: false })
 );
 
-// Key material goes only to the worker that registered the service, asked before anything else:
-// a worker that does not own it learns nothing of the service, its paths or its accounts.
 export const requestSecretLive = implement(requestSecret, (input) =>
-  ownerOnly(input.service).pipe(
-    Effect.andThen(requestBody(input, { secret: true }))
-  )
+  requestBody(input, { secret: true })
 );

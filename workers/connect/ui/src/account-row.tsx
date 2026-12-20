@@ -5,7 +5,8 @@ import { useConfirm } from "@iii-dev/console-ui";
 import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { statusToneClasses } from "console-blocks/blocks/status-label";
 import { Tag } from "console-blocks/blocks/tag";
-import { Button } from "console-blocks/ui/button";
+import { Button, buttonVariants } from "console-blocks/ui/button";
+import { ExternalLink } from "lucide-react";
 
 import { AccountServices, InputLabel } from "./account-services.tsx";
 import { inputSend } from "./actions.ts";
@@ -117,8 +118,22 @@ const AccountActions = ({
   const renewal = row.again;
   const { byKey, inMenu, replaceKey } = reconnectPlace(suite, row);
   const { title } = accountTitle(row);
+  const reviewAt = row.review?.url;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2">
+      {reviewAt !== undefined && (
+        <a
+          aria-label={`Review ${title} at ${suite.name}`}
+          className={buttonVariants({ size: "sm" })}
+          href={reviewAt}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          <ExternalLink aria-hidden data-icon="inline-start" />
+          Review
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      )}
       {row.turnOn.map((service) => (
         <Button
           aria-label={`Turn on ${service.name} for ${title}`}

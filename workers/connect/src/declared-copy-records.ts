@@ -13,6 +13,14 @@ import { collection } from "./records.ts";
 /** A copy left under a name moved away from: the name, and what connect wrote there. */
 const Left = Schema.Struct({ secret: Schema.String, written: Schema.String });
 
+/** The exact account and declaration shown on the Allow page. */
+export const Review = Schema.Struct({
+  account_id: Schema.String,
+  identity: Schema.String,
+  template: Schema.String,
+});
+export type Reviewed = typeof Review.Type;
+
 /** A copy connect wrote: where, for whom, and a fingerprint of what it wrote. */
 export const CopySchema = Schema.Struct({
   /** The service's id, and the account's after a colon when it is one per account. */
@@ -23,6 +31,7 @@ export const CopySchema = Schema.Struct({
   secret: Schema.String,
   readers: Schema.Array(Schema.String),
   written: Schema.String,
+  reviewed: Schema.optionalKey(Review),
   /** When connect last wrote it. */
   at: Schema.String,
   /** Written by an earlier connect: one copy left under a name moved away from. Read, never written. */

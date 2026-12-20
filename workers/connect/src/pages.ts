@@ -338,7 +338,11 @@ const pickLink = (base: string, suite: SuiteView) => {
   return `<p class="actions"><a class="button" href="${escape(url.href)}">Pick it from your vault</a></p>`;
 };
 
-const suiteSection = (base: string, listed: SuiteView): string => {
+const suiteSection = (
+  base: string,
+  listed: SuiteView,
+  allowBase: string
+): string => {
   const rows = listed.accounts.map(accountRow(base, listed));
   const suite = {
     ...listed,
@@ -357,7 +361,7 @@ const suiteSection = (base: string, listed: SuiteView): string => {
   } else if (suite.takes === "mcp") {
     action = mcpAction(base, suite);
   }
-  return `<section id="${escape(suite.id)}"><h2>${escape(suite.name)}</h2>${rows.length === 0 ? "" : `<ul>${rows.join("")}</ul>`}${more ? deliveryLines(base, suite) : ""}${action}</section>`;
+  return `<section id="${escape(suite.id)}"><h2>${escape(suite.name)}</h2>${rows.length === 0 ? "" : `<ul>${rows.join("")}</ul>`}${more ? deliveryLines(allowBase, suite) : ""}${action}</section>`;
 };
 
 /** A stock worker that reads a service's credential: allowed, or a button to allow it. */
@@ -383,7 +387,8 @@ export const deliverPage = (
   delivery: {
     readonly name: string;
     readonly worker: string;
-    readonly secret: string;
+    /** The secret's name, for tracing; none for a declared copy, whose name is never shown. */
+    readonly secret?: string;
     readonly account: string;
     readonly identity: string;
     readonly bindings: readonly string[];
@@ -396,22 +401,27 @@ export const deliverPage = (
   action.searchParams.set("offer", delivery.offer);
   // In plain words: what the worker would do as whom. The secret's own name, and which settings
   // read it, are there for tracing only, behind a disclosure.
+  const { secret } = delivery;
   const read =
     delivery.bindings.length === 0
       ? `${escape(delivery.worker)} is not set up to read it yet: once you allow it, point ${escape(delivery.worker)}'s setting at the name under For tracing.`
       : `${escape(delivery.worker)} is already set up to read it: allowing this is what fills it.`;
-  const traced = `<details><summary>For tracing</summary><p>Kept as <code>secret://${escape(delivery.secret)}</code>${delivery.bindings.length === 0 ? "" : `, read by ${delivery.bindings.map((entry) => `<code>${escape(entry)}</code>`).join(", ")}`}.</p></details>`;
+  const traced =
+    secret === undefined
+      ? ""
+      : `<details><summary>For tracing</summary><p>Kept as <code>secret://${escape(secret)}</code>${delivery.bindings.length === 0 ? "" : `, read by ${delivery.bindings.map((entry) => `<code>${escape(entry)}</code>`).join(", ")}`}.</p></details>`;
   return page(
     200,
     `Let ${delivery.worker} use your ${delivery.name} sign-in?`,
-    `<h1>Let ${escape(delivery.worker)} use your ${escape(delivery.name)} sign-in?</h1><p>${escape(delivery.worker)} wants to use your ${escape(delivery.name)} sign-in for the account ${escape(delivery.account)} (${escape(delivery.identity)}), and act as that account at ${escape(delivery.name)}. Connect keeps it current, and takes it back if any of this changes.</p><p>${read}</p>${delivery.scopes.length === 0 ? "" : `<p>What it may do there: ${delivery.scopes.map((scope) => `<code>${escape(scope)}</code>`).join(", ")}.</p>`}<p>Allow it only if you use ${escape(delivery.worker)} for ${escape(delivery.name)}.</p>${traced}<form method="post" action="${escape(action.href)}"><p class="actions"><button class="button" type="submit">Allow ${escape(delivery.worker)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+    `<h1>Let ${escape(delivery.worker)} use your ${escape(delivery.name)} sign-in?</h1><p>${escape(delivery.worker)} wants to use your ${escape(delivery.name)} sign-in for the account ${escape(delivery.account)} (${escape(delivery.identity)}), and act as that account at ${escape(delivery.name)}. Connect keeps it current, and takes it back if any of this changes.</p>${secret === undefined ? "" : `<p>${read}</p>`}${delivery.scopes.length === 0 ? "" : `<p>What it may do there: ${delivery.scopes.map((scope) => `<code>${escape(scope)}</code>`).join(", ")}.</p>`}<p>Allow it only if you use ${escape(delivery.worker)} for ${escape(delivery.name)}.</p>${traced}<form method="post" action="${escape(action.href)}"><p class="actions"><button class="button" type="submit">Allow ${escape(delivery.worker)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 };
 
 export const homePage = (
   base: string,
   suites: readonly SuiteView[],
-  localOnly: boolean
+  localOnly: boolean,
+  allowBase = base
 ): PageResponse => {
   const intro =
     suites.length === 0
@@ -423,7 +433,7 @@ export const homePage = (
   return page(
     200,
     "Accounts",
-    `<h1>Accounts</h1>${intro}${note}${suites.map((suite) => suiteSection(base, suite)).join("")}`
+    `<h1>Accounts</h1>${intro}${note}${suites.map((suite) => suiteSection(base, suite, allowBase)).join("")}`
   );
 };
 

@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 
 import { Clock, Effect, Option, Schema } from "effect";
 
+import { Review } from "./declared-copy-records.ts";
 import { TargetSchema } from "./delivery-rules.ts";
 import type { Target } from "./delivery-rules.ts";
 import { collection } from "./records.ts";
@@ -23,6 +24,12 @@ const OfferSchema = Schema.Struct({
   service: Schema.String,
   target: TargetSchema,
   token: Schema.String,
+  /**
+   * For a declared copy kept only on the person's allow: the account the page showed, by its
+   * account_id and who it was signed in as. An answer for an account made again, or signed in as
+   * someone else since, allows nothing.
+   */
+  on_allow: Schema.optionalKey(Review),
 });
 export type Offer = typeof OfferSchema.Type;
 
@@ -43,7 +50,8 @@ export const offer = Effect.fn("connect.offer")(function* offer(
   service: string,
   target: Target,
   bindings: readonly string[],
-  login: string
+  login: string,
+  onAllow?: Offer["on_allow"]
 ) {
   const { sign_in_minutes: minutes } = yield* settings.get;
   const at = yield* Clock.currentTimeMillis;
@@ -66,7 +74,7 @@ export const offer = Effect.fn("connect.offer")(function* offer(
     { discard: true }
   );
   const token = randomBytes(24).toString("base64url");
-  yield* offers.set(token, {
+  const asked: Offer = {
     at,
     bindings: [...bindings],
     expires_at: at + minutes * 60_000,
@@ -74,7 +82,11 @@ export const offer = Effect.fn("connect.offer")(function* offer(
     service,
     target,
     token,
-  });
+  };
+  yield* offers.set(
+    token,
+    onAllow === undefined ? asked : { ...asked, on_allow: onAllow }
+  );
   return token;
 });
 

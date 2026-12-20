@@ -30,7 +30,7 @@ import {
   useAtomValue,
 } from "iii-effect-ui/react";
 import { CircleAlert, Plug, TriangleAlert } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
@@ -345,6 +345,22 @@ export const AccountsPage = ({
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
   const { pane, rootRef } = usePane();
   const refresh = useAtomRefresh(shown);
+  // Review opens a separate tab. Refresh on return without observing the Allow form's payload.
+  const reviewing = data?.services.some(
+    (service) =>
+      service.declared?.review_accounts?.some(
+        ({ url }) => url !== undefined
+      ) === true
+  );
+  useEffect(() => {
+    if (reviewing !== true) {
+      return;
+    }
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+    };
+  }, [reviewing, refresh]);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
   const leaving = useRouteReturn(rootRef);

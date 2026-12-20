@@ -64,7 +64,7 @@ import { formOf, postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
 import { startPinSignIn } from "./pin-route.ts";
-import { ownPlace } from "./place.ts";
+import { allowPlace, ownPlace } from "./place.ts";
 import { mayRedirect, originOf, servedBy } from "./redirects.ts";
 import { say, suiteNameOf } from "./said.ts";
 import { liveServices } from "./service-owners.ts";
@@ -154,7 +154,8 @@ export const homePageLive = implement(homePage, ({ headers }) =>
     return pages.homePage(
       base,
       suites.toSorted((a, b) => a.name.localeCompare(b.name)),
-      configured.trim() === ""
+      configured.trim() === "",
+      (yield* allowPlace).base
     );
   })
 );

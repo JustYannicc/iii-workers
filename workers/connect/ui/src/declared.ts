@@ -57,11 +57,18 @@ export const vouched = (suite: SuiteRow): boolean =>
     suite.declared.readers !== "none");
 
 /**
- * Whether a declared account's credential is not in use until the person acts on this page: its
- * copy waits on a key kept elsewhere, or it was signed in somewhere other than this page.
+ * Whether a declared account waits on a sign-in or key on this page: its copy waits on a key kept
+ * elsewhere, or it was signed in somewhere other than this page.
+ */
+export const waitsOnSignIn = (row: AccountRow): boolean =>
+  row.keptElsewhere === true || row.signInAgain === true;
+
+/**
+ * Whether a declared account's credential is not in use until the person acts: a sign-in or key
+ * on this page, or their allow on the Allow page.
  */
 export const waitsOnPage = (row: AccountRow): boolean =>
-  row.keptElsewhere === true || row.signInAgain === true;
+  waitsOnSignIn(row) || row.review !== undefined;
 
 /** A declared row's status, or none for a row that is not declared or reads as any other. */
 export const declaredLook = (
@@ -162,9 +169,15 @@ export const declaredAccountLine = (
   if (row.keptElsewhere === true) {
     return `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`;
   }
-  return row.signInAgain === true
-    ? `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`
-    : undefined;
+  if (row.signInAgain === true) {
+    return `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`;
+  }
+  if (row.review === undefined) {
+    return undefined;
+  }
+  return row.review.url === undefined
+    ? `Nothing uses this ${suite.name} account until you allow it, and allowing it is possible only from the tailnet. This server has no tailnet address set.`
+    : `Nothing uses this ${suite.name} account until you allow it. Review shows who would get it.`;
 };
 
 const PASTE_AGAIN = "Paste the key again.";

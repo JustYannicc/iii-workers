@@ -552,6 +552,19 @@ export const StoreAs = Schema.Struct({
 });
 export type StoreAs = typeof StoreAs.Type;
 
+/**
+ * A declared copy no declaration allows by itself: connect keeps it for exactly one reader, and
+ * only once the person allows it on the Allow page for that very account.
+ */
+export const DeliverOnAllow = Schema.Struct({
+  secret: Delivery.fields.secret,
+  reader: Schema.String.check(Schema.isMinLength(1)).annotate({
+    description:
+      "The one worker besides connect that may read the copy once the person allows it: the declaration's owner.",
+  }),
+});
+export type DeliverOnAllow = typeof DeliverOnAllow.Type;
+
 /** How a service signs people in and where its API lives. A service worker registers one. */
 /** A JSON pointer into an answer, such as /connections; "" is the answer itself. */
 const Pointer = (description: string) =>
@@ -1359,6 +1372,12 @@ export const DeclaredEntry = Schema.Struct({
   ),
   description: Service,
   store_as: Schema.optionalKey(StoreAs),
+  deliver_on_allow: Schema.optionalKey(
+    DeliverOnAllow.annotate({
+      description:
+        "Where a copy goes once the person allows it on the Allow page, for that account and that reader alone; nothing is copied before. Never with store_as or the description's deliver.",
+    })
+  ),
   value: Schema.optionalKey(
     Schema.Struct({
       prefix: Schema.optionalKey(
@@ -1411,6 +1430,9 @@ export const DeclaredReason = Schema.Literals([
   "one_time_without_store_as",
   "one_time_identity",
   "one_time_per_account",
+  "on_allow_reader_not_owner",
+  "on_allow_with_copy",
+  "on_allow_one_time",
   "address_not_public",
   "address_chosen_later",
   "name_reserved",
@@ -1455,6 +1477,12 @@ export const declaredStatus = defineFunction({
           })
         ),
         owner_running: Schema.Literals(["yes", "no", "unknown"]),
+        deliver: Schema.optionalKey(
+          Schema.Literal("on_allow").annotate({
+            description:
+              "The entry keeps its copy only once the person allows it on the Allow page (deliver_on_allow), so this connect understands that field.",
+          })
+        ),
         worker_refused: Schema.optionalKey(
           Schema.Literal(true).annotate({
             description:
@@ -1721,6 +1749,22 @@ export const listServices = defineFunction({
               Schema.Array(AccountLabel).annotate({
                 description:
                   "The accounts whose sign-in or key did not begin on connect's page in the console, so connect writes no copy of them: each needs signing in again from that page.",
+              })
+            ),
+            review_accounts: Schema.optionalKey(
+              Schema.Array(
+                Schema.Struct({
+                  account: AccountLabel,
+                  url: Schema.optionalKey(
+                    Schema.String.annotate({
+                      description:
+                        "The Allow page for exactly this account, on connect's tailnet address. Missing when connect has none: allowing is possible only from the tailnet.",
+                    })
+                  ),
+                })
+              ).annotate({
+                description:
+                  "For a copy kept only once the person allows it: the accounts whose copy waits on that allow. Nothing of theirs is copied until then.",
               })
             ),
             given_at: Schema.optionalKey(
@@ -3346,8 +3390,8 @@ export const IssuedCredential = Schema.Struct({
 
 export const authGetToken = defineFunction({
   description:
-    "The stock credential slot iii's own workers ask for a sign-in (auth::get_token): the account's current token or key, only to a worker a person allowed that account on connect's page, by the engine's name for the caller; null for any other caller, provider or account. Never for agents.",
-  error: ServiceUnavailable,
+    "The stock credential slot iii's own workers ask for a sign-in (auth::get_token): the account's current token or key, only to a worker a person allowed that account on connect's page, by the engine's name for the caller; RequestRefused for accounts used only through their allowed copy, null for any other caller, provider or account. Never for agents.",
+  error: Schema.Union([ServiceUnavailable, RequestRefused]),
   id: "auth::get_token",
   input: Schema.Struct({
     provider: Schema.String.annotate({
