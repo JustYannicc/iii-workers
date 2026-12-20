@@ -1,8 +1,5 @@
-// Nothing a person or an agent reads names how Nebula is reached: not the contracts' schemas as
-// the registry shows them, the settings, any file under src/ and tests/ (its strings, comments and
-// keys, the refusals among them), the manifest, the permissions, the README nor the skill. The scan
-// is proven in the watching layer's tests (workers/watching/tests/leaks.test.ts); here every file
-// and every contract is shown to be read, and the names the worker publishes are pinned.
+// Scan every file for private service details. Public Library paths also appear in the
+// page description and synthetic markup. Contracts and docs still get the full scan.
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
@@ -16,7 +13,9 @@ import {
 } from "watching/testing";
 
 import * as contracts from "../src/contracts.ts";
+import { home } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
+import { explore, nebula } from "../src/site.ts";
 
 /** Nebula's own public website: the one host a reader may see named. */
 const SITE = "nebula.tv";
@@ -30,6 +29,16 @@ const APPROVAL = new Set([
   ...schemaTexts(NeedsPersonApproval).definitions,
   ...schemaTexts(contracts.describeMembershipChange.output).names,
   "arguments",
+  // The names of Connect, web-sessions and iii contract fields and failures.
+  "web_session",
+  "needs_sign_in",
+  "needs_person",
+  "sign_in_by_hand",
+  "nobody_else",
+  "AccountNotFound",
+  "NeedsPerson",
+  "PageChanged",
+  "UnexpectedPage",
   // The gate stand-in's modes (person-approval/testing), which the approval test names.
   "person_allows",
   "allow_rule",
@@ -117,6 +126,38 @@ test("the names the worker publishes beyond the layer's are the ones written her
   assert.deepEqual(service.published, PUBLISHED);
 });
 
-test("nothing the worker writes for a reader names how the site is reached", () => {
-  assert.deepEqual(scanForLeaks(service.texts, SITE, service.known), []);
+const PUBLIC_PATH = /\/[a-z][a-z0-9/-]*/gu;
+const FIXTURE =
+  /^\/(?:videos\/(?:personal|work|second|valid)?|creator|show(?:\/pilot)?|unexpected|explore\/videos)$/u;
+
+test("only public page paths are used in the integration and its fixtures", () => {
+  const paths = new Set(nebula.site.pages);
+  const texts = service.texts.map((entry) => {
+    if (entry.comment === true || entry.key === true) {
+      return entry;
+    }
+    const { where, text } = entry;
+    if (where === "src/service.ts" && text === home) {
+      return { ...entry, text: SITE };
+    }
+    if (
+      where === "src/site.ts" ||
+      where === "src/service.ts" ||
+      where === "src/library.ts" ||
+      where === "tests/library.test.ts"
+    ) {
+      return {
+        ...entry,
+        text: text.replaceAll(PUBLIC_PATH, (part) =>
+          paths.has(part) ||
+          part === explore ||
+          (where === "tests/library.test.ts" && FIXTURE.test(part))
+            ? " "
+            : part
+        ),
+      };
+    }
+    return entry;
+  });
+  assert.deepEqual(scanForLeaks(texts, SITE, service.known), []);
 });

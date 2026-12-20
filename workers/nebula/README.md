@@ -1,42 +1,68 @@
 # nebula
 
-Nebula behind the [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching) layer, where every function that reads or changes something in Nebula refuses and names the route it needs; the layer's version, the membership change's describe line and the settings' reload answer. Nebula has no public API for a viewer's account, so each of those refuses with `NotOffered`, naming the signed-in web sessions route. [`web-sessions`](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) runs such routes; this worker does not call it. Nebula's catalogue needs no account but has no sanctioned API either, so it names the same route. The contracts are the ones these functions keep: Watch Later, the creators followed, what is new, progress and history behind the layer, and Nebula's creators' channels, podcasts and classes, following one, its catalogue with Nebula Originals, Plus and First, search, and the membership beside it.
+Read a Nebula account’s Watch Later videos and followed creators through [watching](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching). With podcasts enabled, the same account also supplies saved episodes and followed shows.
 
 ## Install
 
+After `pnpm install` at the repository root, pack the four local workers. Keep the extracted folders until you stop the scratch engine.
+
 ```sh
-iii call compose::add worker=watching
-iii call compose::add worker=nebula
+dir="$(mktemp -d)"
+for worker in connect web-sessions watching; do
+  bundle="$(pnpm pack-worker "$worker")"
+  mkdir "$dir/$worker"
+  tar -xzf "$bundle" -C "$dir/$worker"
+done
+bundle="$(pnpm pack-worker nebula)"
+mkdir "$dir/nebula"
+tar -xzf "$bundle" -C "$dir/nebula"
+pnpm engine --with cron --with database --with browser --with "$dir/connect" --with "$dir/web-sessions" --with "$dir/watching" --with "$dir/nebula"
+pnpm call nebula::connections
 ```
+
+The scratch engine supplies state, secrets and configuration. Watching needs a database connection. Stop the scratch engine with `pnpm engine stop`. Use only synthetic accounts on a scratch engine. For personal accounts, use a trusted installation and run Browser with `III_DISABLE_TRACE_PAYLOADS=1` to keep page data out of its traces. See the [web-sessions trust model](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions#whom-it-trusts).
 
 ## Quickstart
 
-Through the layer, as any caller does:
+Open **Connections** in the iii console. Choose **Nebula**, name the account and press **Connect**. Finish signing in by hand in the private tab in **Browser**, then press **Continue**. Wait for Connections to show the account as connected. Web-sessions saves the session in Connect’s secret for that account.
 
 ```sh
-iii call watching::releases::list services='["nebula"]' since=2026-12-01T00:00:00Z
-# { "items": [], "problems": [ { "service": "nebula", "code": "not_offered",
-#   "message": "The nebula backend does not offer reading what is new from the creators the person follows: Nebula has no public API for a viewer's account. It needs the signed-in web sessions route." } ] }
+iii call watching::lists::list services='["nebula"]'
+iii call watching::list-items::list service=nebula list=watch-later
+iii call watching::list-items::list service=nebula list=followed-channels account=personal
+iii call watching::subscriptions::list services='["nebula"]' accounts='{"nebula":["personal"]}'
 ```
 
-Or Nebula's own functions directly:
-
-```sh
-iii call nebula::videos::search query=trains
-# refuses with NotOffered: searching Nebula, and why
-```
+Use the account name you chose in place of `personal`. Omit the account to use Connect’s default. Each read opens the selected account’s own tab. If the session expires, open the `sign_in_url` in the `sign_in_required` failure or reconnect in Connections. Calls across services put the failure in `problems`.
 
 ## Configuration
 
-Entry `default-nebula` in the default Compose namespace (`nebula` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `include_podcasts` | `true` | Whether the lists (saved podcast episodes), the creators followed and what is new include Nebula's podcasts beside its videos |
-
-Each call records the setting on its wide event.
+Change `include_podcasts` in the console or with `configuration::set` on `default-nebula` in the default Compose namespace (`nebula` when started directly). It defaults to `true`. Turning it off removes Saved Episodes and Followed Podcasts from lists and excludes podcasts from subscriptions.
 
 ## Functions
+
+`watching::lists::list` checks the session on Watch Later and returns the supported read-only Library sections. Pass an id to `watching::list-items::list` to read that section in page order.
+
+| List id                  | Nebula section    | Item kind |
+| ------------------------ | ----------------- | --------- |
+| `watch-later`            | Watch Later       | `video`   |
+| `followed-channels`      | Followed Channels | `other`   |
+| `saved-podcast-episodes` | Saved Episodes    | `episode` |
+| `followed-podcasts`      | Followed Podcasts | `other`   |
+
+Each item carries the account, title and a direct Nebula link. Its id comes from the link’s path. `watching::subscriptions::list` reads the same creators as channels and shows. A changed page gives `unexpected`. Only Nebula’s explicit empty message counts as an empty list.
+
+When web-sessions withholds a long slug, the remaining card has no verifiable item link. The worker skips those cards before paging and preserves the order of the others. If every loaded link is withheld, list discovery still works and the item read returns `unavailable`. Subscriptions apply the same rule across channels and enabled podcasts together. Open the Library in Nebula to see omitted cards.
+
+## Known gaps
+
+- The sign-in check looks for a loaded Watch Later card or the empty-state layout. A login form overrides both, even if stale results remain. The check cannot distinguish an error in the same layout from the empty message. Reads verify the message itself. Nebula can draw the Library navigation before it checks the session. The check samples the page once, so a slow load can ask a signed-in person to reconnect. Reads wait for results or a sign-in form and return `sign_in_required` on expiry. A timeout without a recognizable result or login form gives `unexpected`.
+
+- Reads cover the cards the page loads initially. Nebula loads additional cards on scroll. `limit` and `next_cursor` page through loaded cards with direct links only. A null cursor ends that set. A long list may contain more on Nebula. Each call reads the page again, so changes between calls can shift items.
+- The form, Library links, card markup and empty messages come from Nebula’s public web app. Tests use synthetic pages. Sign-in, layout, loading times and session renewal with a real account remain unverified.
+- The worker only reads these Library sections. Add and remove, progress, watched status, releases, history and the Nebula-specific functions below return `NotOffered`. Make changes in Nebula itself. For example, a releases request reports this problem.
+
+> The nebula backend does not offer reading what is new from the creators the person follows: This operation is not implemented. It needs the person to do this in Nebula.
 
 Nebula's own:
 
@@ -52,34 +78,10 @@ Nebula's own:
 | `nebula::membership::get` | Refuses with `NotOffered`: the membership, active, plan, when it renews or ends |
 | `nebula::membership::change` | Refuses with `NotOffered`: another plan, cancel or resume, with what it charges among its arguments. It spends money: a call the rules hold never runs, and every other call refuses before anything is asked of the person, spending no approval |
 
-Behind `watching` (internal, called through the layer as `nebula::watching::…`): `version` answers the contract's version; `lists::list` (Watch Later, continue watching, saved podcast episodes, with the ids `watch-later`, `continue-watching`, `saved-podcast-episodes`), `list-items::list`, `list-items::add`, `list-items::remove`, `subscriptions::list` (creators followed), `releases::list`, `progress::get`, `progress::set`, `watched::set` and `history::list` refuse with `NotOffered`.
-
-An item's id is an opaque string: pass back what a function gave.
-
-## What a person can do in Nebula, and how it is reached here
-
-| In Nebula's own app | Through an API | Needs another route | Not possible |
-| --- | --- | --- | --- |
-| See Watch Later, continue watching, saved podcast episodes |  | `watching::lists::list`, `watching::list-items::list` |  |
-| Add to Watch Later or save a podcast episode; take it off |  | `watching::list-items::add`, `watching::list-items::remove` |  |
-| See the creators followed |  | `watching::subscriptions::list` |  |
-| Follow or unfollow a creator |  | `nebula::following::set` |  |
-| See what is new from them |  | `watching::releases::list` |  |
-| See or set where one stands |  | `watching::progress::get`, `watching::progress::set` |  |
-| Mark watched or not |  | `watching::watched::set` |  |
-| See what was watched |  | `watching::history::list` |  |
-| Open a creator's channel, podcast or class, and its videos |  | `nebula::channels::get`, `nebula::channel-videos::list` |  |
-| Browse the catalogue, Originals, Plus and First; open a video |  | `nebula::videos::list`, `nebula::videos::get`, `nebula::categories::list` |  |
-| Search |  | `nebula::videos::search` |  |
-| See the membership |  | `nebula::membership::get` |  |
-| Change the plan, cancel or resume (moves money) |  | `nebula::membership::change` |  |
-
-Through an API: 0. Needs another route: 13 rows, 19 functions, every one refusing with `NotOffered` and naming the signed-in web sessions route. Not possible: 0.
-
 ## Permissions
 
 Reading changes nothing, so an agent may call the read functions without approval. `nebula::following::set` acts in the person's name where the creator may see it (`onBehalf: "sends"`), and `nebula::membership::change` spends money (`onBehalf: "spends"`): both are left out, so an agent's call to either needs approval, and the deployment's approval-gate `always_ask` names both, so no mode or grant lifts that; `nebula::following::set::describe` says in one line what, which channel and from which account, and `nebula::membership::change::describe` what, from which account and for how much. Both are served behind the rules' guard, so a held call never runs, and every call that runs refuses with `NotOffered` before it would ask for the person's approval. The `nebula::watching::…` functions are internal: callers reach them through `watching`, whose permissions hold. `nebula::on-config-change` re-reads the settings; agents may not call it.
 
 ## Observability
 
-Each invocation is one wide event (`engine::logs::list` with the call's trace id) with a `nebula` field holding `refused` (the capability refused), `include_podcasts`, and `account` when the call names an account. Inputs and outputs stay out of traces (`III_DISABLE_TRACE_PAYLOADS`).
+Library reads record the selected account label, podcast setting, loaded count and number of omitted cards on the wide event. Refusals name the unsupported operation. The worker keeps input and output payloads out of traces.

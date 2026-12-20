@@ -1,7 +1,7 @@
 iii: v1
 name: nebula
 language: javascript
-description: Nebula behind the watching layer, where every function that reads or changes something in Nebula refuses with NotOffered and names the web sessions route it needs.
+description: Read Watch Later, saved episodes and followed creators from a connected Nebula account through watching.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

@@ -1,6 +1,7 @@
 # Agent permissions for the nebula worker. First match wins.
 #
-# Reading changes nothing, so an agent may read channels and the catalogue without approval.
+# Agents read saved items and followed creators through watching. Never expose the
+# internal backends directly. List edits and changes to progress always refuse.
 # nebula::following::set acts in the person's name where the creator may see it and
 # nebula::membership::change spends money: both are left out, so they need approval, and the
 # deployment's approval-gate always_ask names both. Their handlers refuse with NotOffered.
@@ -13,6 +14,7 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!nebula::on-config-change"
+  - "!nebula::watching::*"
   - nebula::channels::get
   - nebula::channel-videos::list
   - nebula::videos::list

@@ -1,5 +1,4 @@
-// Following or unfollowing a creator acts as the person where the creator may see it, and nothing
-// serves its route: it refuses with NotOffered at once, before anything is asked of approval-gate.
+// Following or unfollowing a creator acts as the person where the creator may see it, and is not implemented: it refuses with NotOffered at once, before anything is asked of approval-gate.
 // Served behind the rules' guard, a call they hold never runs; one they let through refuses even
 // with the person's exact allow, which stays unspent.
 import assert from "node:assert/strict";
@@ -24,7 +23,7 @@ import {
   setFollowing,
 } from "../src/contracts.ts";
 import { describeFollowingLive, sending } from "../src/functions.ts";
-import { reasonFor, refusals, ROUTE } from "../src/refusals.ts";
+import { REASON, refusals, ROUTE } from "../src/refusals.ts";
 import { settings } from "../src/settings.ts";
 
 type Decision = typeof decide.output.Type;
@@ -124,7 +123,7 @@ test("a follow the rules let through refuses with NotOffered, and the person's a
     },
     {
       capability: refusals.follow.capability,
-      reason: reasonFor(refusals.follow),
+      reason: REASON,
       route: ROUTE,
     }
   );

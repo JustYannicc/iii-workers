@@ -1,11 +1,8 @@
-// The handlers. Every one that reads or changes something in Nebula refuses with NotOffered: the
-// person's Nebula is reached only through the signed-in web sessions route (src/refusals.ts says
-// why each refuses), so serving that route changes these handlers and never a contract or a caller.
 import { Effect, Layer } from "effect";
 import { EvlogLogger, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { implementDescription, refusing } from "person-approval";
-import { backendContracts, versionLive } from "watching/backend";
+import { versionLive } from "watching/backend";
 
 import {
   changeMembership,
@@ -20,10 +17,18 @@ import {
   NotOffered,
   searchVideos,
   setFollowing,
+  watchingAddToList,
+  watchingRemoveFromList,
+  watchingHistory,
+  watchingProgress,
+  watchingReleases,
+  watchingSetProgress,
+  watchingSetWatched,
 } from "./contracts.ts";
 import type { ProviderFailure } from "./contracts.ts";
+import { listsLive, listItemsLive, subscriptionsLive } from "./library.ts";
 import type { Refusal } from "./refusals.ts";
-import { refusals, reasonFor, ROUTE } from "./refusals.ts";
+import { refusals, REASON, ROUTE } from "./refusals.ts";
 import { settings } from "./settings.ts";
 
 /** What a refused call puts on the wide event: what it refused, the account, the podcasts setting. */
@@ -41,6 +46,14 @@ const refusedFields = (
     }))
   );
 
+const unavailable = (refusal: Refusal) =>
+  new NotOffered({
+    capability: refusal.capability,
+    reason: REASON,
+    route: ROUTE,
+    service: "nebula",
+  });
+
 /** A refusal, with what it refused on the wide event. */
 const refused = (
   input: { readonly account?: string | undefined },
@@ -49,12 +62,7 @@ const refused = (
   Effect.gen(function* refusedCall() {
     const log = yield* EvlogLogger;
     log.set(yield* refusedFields(input, refusal));
-    return yield* new NotOffered({
-      capability: refusal.capability,
-      reason: reasonFor(refusal),
-      route: ROUTE,
-      service: "nebula",
-    });
+    return yield* unavailable(refusal);
   });
 
 const refuse = <I extends { readonly account?: string | undefined }, O>(
@@ -62,21 +70,31 @@ const refuse = <I extends { readonly account?: string | undefined }, O>(
   refusal: Refusal
 ) => implement(contract, (input) => refused(input, refusal));
 
-const watching = backendContracts("nebula");
-
 /** What the watching layer calls: every operation it has, and the contract's version, for Nebula. */
 export const watchingLive = [
   versionLive("nebula"),
-  refuse(watching.lists, refusals.lists),
-  refuse(watching.listItems, refusals.listItems),
-  refuse(watching.addToList, refusals.listAdd),
-  refuse(watching.removeFromList, refusals.listRemove),
-  refuse(watching.subscriptions, refusals.subscriptions),
-  refuse(watching.releases, refusals.releases),
-  refuse(watching.progress, refusals.progress),
-  refuse(watching.setProgress, refusals.setProgress),
-  refuse(watching.setWatched, refusals.watched),
-  refuse(watching.history, refusals.history),
+  listsLive,
+  listItemsLive,
+  subscriptionsLive,
+  implement(
+    watchingAddToList,
+    refusing(watchingAddToList, () => unavailable(refusals.listAdd))
+  ),
+  implement(
+    watchingRemoveFromList,
+    refusing(watchingRemoveFromList, () => unavailable(refusals.listRemove))
+  ),
+  refuse(watchingReleases, refusals.releases),
+  refuse(watchingProgress, refusals.progress),
+  implement(
+    watchingSetProgress,
+    refusing(watchingSetProgress, () => unavailable(refusals.setProgress))
+  ),
+  implement(
+    watchingSetWatched,
+    refusing(watchingSetWatched, () => unavailable(refusals.watched))
+  ),
+  refuse(watchingHistory, refusals.history),
 ] as const;
 
 /** What only Nebula has. */
@@ -91,20 +109,14 @@ export const nebulaLive = [
 ] as const;
 
 /**
- * Changing the membership spends money, and nothing serves its route: it refuses with NotOffered
+ * Changing the membership spends money, and is not implemented: it refuses with NotOffered
  * at once, naming the route, before anything is asked of approval-gate, so no allow is spent.
  */
 export const changeMembershipLive = implement(
   changeMembership,
   refusing(
     changeMembership,
-    () =>
-      new NotOffered({
-        capability: refusals.membershipChange.capability,
-        reason: reasonFor(refusals.membershipChange),
-        route: ROUTE,
-        service: "nebula",
-      }),
+    () => unavailable(refusals.membershipChange),
     (input) => refusedFields(input, refusals.membershipChange)
   )
 );
@@ -144,20 +156,14 @@ export const describeMembershipChangeLive = implementDescription(
 );
 
 /**
- * Following or unfollowing is seen by the creator, and nothing serves its route: it refuses with
+ * Following or unfollowing is seen by the creator, and is not implemented: it refuses with
  * NotOffered at once, naming the route, before anything is asked of approval-gate.
  */
 export const setFollowingLive = implement(
   setFollowing,
   refusing(
     setFollowing,
-    () =>
-      new NotOffered({
-        capability: refusals.follow.capability,
-        reason: reasonFor(refusals.follow),
-        route: ROUTE,
-        service: "nebula",
-      }),
+    () => unavailable(refusals.follow),
     (input) => refusedFields(input, refusals.follow)
   )
 );

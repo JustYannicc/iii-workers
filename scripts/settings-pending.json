@@ -172,7 +172,6 @@
     "watchAccounts",
     "watchMinutes"
   ],
-  "nebula": ["include_podcasts"],
   "obsidian": [
     "dailyFolder",
     "dailyFormat",

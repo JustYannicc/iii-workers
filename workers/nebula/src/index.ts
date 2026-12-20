@@ -3,19 +3,12 @@
 // watch, follow and have saved), so it keeps payloads out.
 import "iii-effect/private";
 import { Layer } from "effect";
-import { layer, runMain, serve } from "iii-effect";
+import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import {
-  describeFollowingLive,
-  describeMembershipChangeLive,
-  nebulaLive,
-  sending,
-  spending,
-  watchingLive,
-} from "./functions.ts";
 import { WORKER_DESCRIPTION } from "./refusals.ts";
 import { settings } from "./settings.ts";
+import { live } from "./worker.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -24,15 +17,4 @@ const worker = layer({
   version: manifest.version,
 });
 
-runMain(
-  Layer.mergeAll(
-    serve(
-      ...watchingLive,
-      ...nebulaLive,
-      describeMembershipChangeLive,
-      describeFollowingLive
-    ),
-    spending,
-    sending
-  ).pipe(Layer.provide(settings.layer), Layer.provide(worker))
-);
+runMain(live.pipe(Layer.provide(settings.layer), Layer.provide(worker)));
