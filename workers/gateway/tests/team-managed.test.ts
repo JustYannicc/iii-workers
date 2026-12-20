@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import pathsNode from "node:path";
 
 import { boundAccessClient } from "access/client";
-import { Effect, Exit, Scope, Redacted } from "effect";
+import { Effect, Exit, Scope, Redacted, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { testLayer } from "iii-effect";
 import {
@@ -65,10 +65,9 @@ const directory = () => {
 const open = async (path: string, accept: AcceptPeer, options: DoorOptions) => {
   const scope = Scope.makeUnsafe();
   const exit = await Effect.runPromiseExit(
-    socketDoor(
-      path,
-      accept
-    )(options).pipe(Effect.provideService(Scope.Scope, scope))
+    socketDoor(path, accept)
+      .open(options)
+      .pipe(Effect.provideService(Scope.Scope, scope))
   );
   const close = async () => {
     await Effect.runPromise(Scope.close(scope, Exit.void));
@@ -377,10 +376,15 @@ test("a personal proxy key cannot reach dispatch, the outbox or personal turn ev
         run: async (task, signal) => await run(task, { signal }),
         reserve: { tokens: 10, micros: 10, basisPoints: 10 },
       });
-      yield* socketDoor(path, accepting)({ ...options, authorize });
+      const listenUntilFailure = yield* socketDoor(path, accepting).open({
+        ...options,
+        authorize,
+      });
+      const listener = yield* Effect.forkChild(listenUntilFailure);
       const reply = yield* Effect.promise(
         async () => await post(path, "/v1/responses", `sk-${randomUUID()}`)
       );
+      assert.equal(listener.pollUnsafe(), undefined);
       assert.equal(reply.status, 401);
       assert.deepEqual(JSON.parse(reply.body), {
         error: { code: "unauthorized", message: "unauthorized" },
@@ -388,14 +392,16 @@ test("a personal proxy key cannot reach dispatch, the outbox or personal turn ev
       assert.deepEqual(yield* sql`SELECT * FROM gateway_outbox`, []);
     }).pipe(
       Effect.scoped,
-      Effect.provide(postgres),
       Effect.provide(
-        testLayer({
-          intercept: ({ functionId }, proceed) => {
-            events.push(functionId);
-            return proceed;
-          },
-        })
+        Layer.merge(
+          postgres,
+          testLayer({
+            intercept: ({ functionId }, proceed) => {
+              events.push(functionId);
+              return proceed;
+            },
+          })
+        )
       )
     )
   );
