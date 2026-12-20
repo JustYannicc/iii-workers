@@ -11,9 +11,14 @@ export const Identity = Schema.NullOr(
   })
 );
 
+// A sign-in's generation: 32 lowercase hex characters, new on every sign-in.
+export const Generation = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{32}$/u)
+);
+
 export const Binding = Schema.Struct({
   fingerprint: Schema.String,
-  generation: Schema.String,
+  generation: Generation,
   identity: Identity,
 });
 

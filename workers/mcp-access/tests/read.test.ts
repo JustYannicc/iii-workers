@@ -12,7 +12,9 @@ import { settings } from "../src/settings.ts";
 const server = "cloudflare-example";
 const tool = "dns_records";
 const input = { server, tool, arguments: { zone: "private-zone" } };
-const binding = { fingerprint: "fp", generation: "original", identity: null };
+const original = "0123456789abcdef0123456789abcdef";
+const renewal = "fedcba9876543210fedcba9876543210";
+const binding = { fingerprint: "fp", generation: original, identity: null };
 const grant = {
   server,
   service: "cloudflare",
@@ -29,7 +31,6 @@ const identity = {
   zone_ids: ["a", "b"],
 };
 const identified = { ...binding, identity };
-const renewed = { ...live, generation: "renewed", identity };
 const mcp = { server, tool, annotations: { readOnlyHint: true } };
 const info = {
   function_id: `mcp::${server}::${tool}`,
@@ -144,16 +145,12 @@ test("reads DNS with exactly the granted binding and returns the tool's result",
   assert.deepEqual(result.success, output);
 });
 
-test("a renewed identity covering every granted zone still sends the original grant", async () => {
+test("a grant with an identity sends no identity to the client", async () => {
   const { invocations, result } = await run({
     grants: [{ ...grant, binding: identified }],
-    current: {
-      ...renewed,
-      identity: { ...identity, zone_ids: ["b", "c", "a"] },
-    },
   });
   assert.ok(result._tag === "Success");
-  assert.deepEqual(invocations, [{ ...input, expect: identified }]);
+  assert.deepEqual(invocations, [{ ...input, expect: binding }]);
 });
 
 test("no grant", refuse({ grants: [] }, "NoGrant", throughGrant));
@@ -175,6 +172,12 @@ for (const agents of [[], ["agent"], ["*", "agent"], ["*", "*"]]) {
 for (const [why, current] of Object.entries({
   "signed out": { ...live, signed_in: false },
   "null generation": { ...live, generation: null },
+  "omitted generation": {
+    server,
+    fingerprint: "fp",
+    signed_in: true,
+    identity: null,
+  },
 })) {
   test(why, refuse({ current }, "NotSignedIn", throughBinding));
 }
@@ -189,7 +192,7 @@ test(
 for (const [why, current] of Object.entries({
   "wrong binding server": { ...live, server: "other" },
   "changed fingerprint": { ...live, fingerprint: "new" },
-  "changed generation with no identity": { ...live, generation: "new" },
+  "changed generation": { ...live, generation: renewal },
 })) {
   test(why, refuse({ current }, "AccountChanged", throughBinding));
 }
@@ -197,24 +200,35 @@ test(
   "settings still loading",
   refuse({ config: "loading" }, "Unavailable", throughBinding)
 );
-for (const [change, fields] of Object.entries({
-  issuer: { issuer: "other" },
-  subject: { subject: "other" },
-  account: { account_id: "other" },
-  "lost zone": { zone_ids: ["a"] },
+test(
+  "changed generation with the granted identity",
+  refuse(
+    {
+      grants: [{ ...grant, binding: identified }],
+      current: { ...live, generation: renewal },
+    },
+    "AccountChanged",
+    throughBinding
+  )
+);
+for (const [why, current] of Object.entries({
+  "malformed generation": { ...live, generation: "original" },
+  "uppercase generation": { ...live, generation: original.toUpperCase() },
+  "an identity the client does not report": { ...live, identity },
 })) {
   test(
-    `renewed identity with changed ${change}`,
-    refuse(
-      {
-        grants: [{ ...grant, binding: identified }],
-        current: { ...renewed, identity: { ...identity, ...fields } },
-      },
-      "AccountChanged",
-      throughBinding
-    )
+    `client reports ${why}`,
+    refuse({ current }, "Unavailable", throughBinding)
   );
 }
+test(
+  "grant with a malformed generation",
+  refuse(
+    { grants: [{ ...grant, binding: { ...binding, generation: "original" } }] },
+    "Unavailable",
+    throughGrant
+  )
+);
 
 test(
   "unreviewed tool",

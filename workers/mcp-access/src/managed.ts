@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 
-import { Binding, Identity } from "./connect-grants.ts";
+import { Generation } from "./connect-grants.ts";
 import { read } from "./contracts.ts";
 
 const Failure = Schema.Struct({
@@ -28,9 +28,10 @@ export const binding = defineFunction({
       server: Schema.String,
       fingerprint: Schema.String,
       signed_in: Schema.Boolean,
-      generation: Schema.NullOr(Schema.String),
-      // Clients without a stable account identity return null.
-      identity: Identity,
+      // Absent or null while signed out.
+      generation: Schema.optionalKey(Schema.NullOr(Generation)),
+      // mcp-client reports no account identity yet.
+      identity: Schema.Null,
     }),
   ]),
 });
@@ -42,7 +43,12 @@ export const invoke = defineFunction({
     server: Schema.String,
     tool: Schema.String,
     arguments: Schema.JsonObject,
-    expect: Binding,
+    // mcp-client checks the sign-in by fingerprint and generation only.
+    expect: Schema.Struct({
+      fingerprint: Schema.String,
+      generation: Generation,
+      identity: Schema.Null,
+    }),
   }),
   output: Schema.Union([Failure, read.output]),
 });
