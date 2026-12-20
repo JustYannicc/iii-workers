@@ -9,6 +9,17 @@ import { WebSocket, WebSocketServer } from "ws";
 import { freePort, poll } from "../../../../scripts/engine-process.ts";
 import { repoRoot } from "../../../../scripts/scratch-engine.ts";
 import { Turn } from "../../src/turn-contract.ts";
+import {
+  append,
+  created,
+  createMessage,
+  ending,
+  interrupt,
+  interrupted,
+  rejected,
+  relay,
+  warmup,
+} from "../responses-peer.ts";
 import { checkCanaries, marker } from "./privacy.ts";
 import { origin } from "./provider.ts";
 import { launch, scratch } from "./scratch.ts";
@@ -41,6 +52,7 @@ const run = async () => {
   });
   const canaries = {
     key: marker(),
+    refused: marker(),
     prompt: marker(),
     reply: marker(),
     session: marker(),
@@ -50,6 +62,13 @@ const run = async () => {
     host: "127.0.0.1",
     port: proxy,
     perMessageDeflate: true,
+    verifyClient: (info, accept) => {
+      accept(
+        info.req.headers.authorization === `Bearer ${canaries.key}`,
+        429,
+        "Too Many Requests"
+      );
+    },
   });
   scope.defer(() => {
     for (const peer of upstream.clients) {
@@ -73,14 +92,16 @@ const run = async () => {
   );
   const signal = AbortSignal.timeout(10_000);
   const connected = once(upstream, "connection", { signal });
-  const client = new WebSocket(`ws://127.0.0.1:${door}/v1/responses`, {
-    headers: {
-      authorization: `Bearer ${canaries.key}`,
-      "session-id": canaries.session,
-      "x-signalbox-priority": "low",
-      "x-signalbox-box": box,
-    },
-  });
+  const open = (key: string) =>
+    new WebSocket(`ws://127.0.0.1:${door}/v1/responses`, {
+      headers: {
+        authorization: `Bearer ${key}`,
+        "session-id": canaries.session,
+        "x-signalbox-priority": "low",
+        "x-signalbox-box": box,
+      },
+    });
+  const client = open(canaries.key);
   scope.defer(() => {
     client.terminate();
   });
@@ -89,37 +110,51 @@ const run = async () => {
   const [peer] = peers;
   assert.ok(peer instanceof WebSocket);
   const answer = async (
-    extra: { generate?: boolean; previous_response_id?: string },
     id: string,
     input: number,
-    output: number
+    output: number,
+    text?: string
   ) => {
-    client.send(
-      JSON.stringify({
-        type: "response.create",
-        input: canaries.prompt,
-        ...extra,
-      })
-    );
-    await once(peer, "message", { signal });
-    peer.send(
-      JSON.stringify({
-        type: "response.completed",
-        response: {
-          id,
-          model: "synthetic",
-          output: [{ text: canaries.reply }],
-          usage: { input_tokens: input, output_tokens: output },
-        },
-      })
-    );
-    await once(client, "message", { signal });
+    await relay(peer, client, created(id));
+    await relay(peer, client, ending(id, input, output, text));
   };
-  await answer({ generate: false }, "warm", 0, 0);
-  await answer({}, "one", 30, 4);
-  await answer({ previous_response_id: "one" }, "two", 12, 7);
+  await relay(client, peer, warmup);
+  await answer("resp_prewarm_1", 0, 0);
+  await relay(client, peer, createMessage(canaries.prompt));
+  await answer("one", 30, 4, canaries.reply);
+  await relay(client, peer, interrupt("one"));
+  await relay(client, peer, createMessage(canaries.prompt, "one"));
+  await relay(
+    peer,
+    client,
+    rejected("no active upstream websocket for response.interrupt")
+  );
+  await answer("two", 12, 7, canaries.reply);
+  await relay(client, peer, append);
+  await answer("three", 19, 8, canaries.reply);
+  await relay(client, peer, createMessage(canaries.prompt, "three"));
+  await relay(peer, client, created("four"));
+  await relay(client, peer, interrupt("four"));
+  await relay(peer, client, interrupted("four"));
   client.close();
   await once(peer, "close", { signal });
+  await assert.rejects(
+    once(open(canaries.refused), "open", { signal }),
+    /Unexpected server response: 429/u
+  );
+  const records = await poll(
+    () => {
+      const lines = engine.read("logs");
+      return lines.filter((line) =>
+        line.includes('"iii.function":"gateway::turn"')
+      ).length === 5
+        ? lines
+        : undefined;
+    },
+    250,
+    Date.now() + 10_000
+  );
+  assert.ok(records, "Expected five turn records before stopping");
   await gateway.stop();
 
   const spans = await poll(
@@ -127,22 +162,22 @@ const run = async () => {
       const lines = engine.read("spans");
       return lines.filter((line) =>
         line.includes('"name":"call gateway::turn"')
-      ).length === 2
+      ).length === 5
         ? lines
         : undefined;
     },
     250,
     Date.now() + 10_000
   );
-  assert.ok(spans, "Expected two turn spans");
+  assert.ok(spans, "Expected five turn spans");
   checkCanaries("engine spans", spans.join("\n"), { ...canaries, box });
   const logs = engine.read("logs");
-  // The box may occur only in the three recorded fields.
+  // The box may occur only in the six recorded fields.
   checkCanaries("engine logs", logs.join("\n"), canaries);
   checkCanaries("worker", gateway.output(), canaries);
-  assert.equal(logs.join("\n").split(box).length - 1, 3);
+  assert.equal(logs.join("\n").split(box).length - 1, 6);
   const events = logs.flatMap((line) => Option.toArray(readEvent(line)));
-  assert.equal(events.length, 3);
+  assert.equal(events.length, 6);
   const usage = events
     .map(({ body: { action, gateway: event } }) => {
       const facts = action === "gateway::turn" ? event.turn : event.preparation;
@@ -150,20 +185,27 @@ const run = async () => {
       assert.equal(facts.transport, "websocket");
       assert.equal(facts.websocket, true);
       assert.equal(facts.priority, "low");
-      assert.equal(facts.model, "synthetic");
-      assert.equal(facts.outcome, "completed");
       assert.equal(facts.box, box);
+      if (facts.outcome !== "completed") {
+        assert.equal(facts.tokens, undefined);
+        assert.equal(facts.model, undefined);
+        return `${action} ${facts.status} ${facts.outcome}`;
+      }
+      assert.equal(facts.model, "test-model");
       return `${action} ${facts.tokens?.input}/${facts.tokens?.output}`;
     })
     .toSorted();
   assert.deepEqual(usage, [
     "gateway.preparation 0/0",
+    "gateway::turn 101 client-gone",
     "gateway::turn 12/7",
+    "gateway::turn 19/8",
     "gateway::turn 30/4",
+    "gateway::turn 429 upstream-failed",
   ]);
 };
 
 await run();
 process.stdout.write(
-  "WebSocket acceptance passed. One preparation, two turns, no private data in spans.\n"
+  "WebSocket acceptance passed. One preparation, two creates, an append, an interruption and a 429. No private data in spans.\n"
 );

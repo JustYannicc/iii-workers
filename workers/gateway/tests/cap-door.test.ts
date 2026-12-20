@@ -290,16 +290,17 @@ test("ambiguous credential spellings are rejected at HTTP and upgrade without na
   });
 });
 
-test("no caps leaves key handling with the proxy and Responses sockets uncompressed", async () => {
+test("no caps leaves key handling and WebSocket extension negotiation with the proxy", async () => {
   await withDoor(
     memoryState(),
     async (port) => {
       const result = await raw(port, `${path}?key=a;b&key=b`);
       assert.equal(result.status, 200);
-      const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`);
+      // Responses sockets end at the door; other model upgrades still relay byte for byte.
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/models`);
       try {
         await once(ws, "open");
-        assert.equal(ws.extensions, "");
+        assert.equal(ws.extensions, "permessage-deflate");
       } finally {
         ws.terminate();
       }

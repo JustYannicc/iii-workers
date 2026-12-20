@@ -5,16 +5,14 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { RawData } from "ws";
 
 import { NOT_A_WEBSOCKET, refuseSocket } from "./model-routes.ts";
-import { passOn } from "./relay-headers.ts";
+import { relayRawUpgrade, relayRefusal } from "./raw-upgrade.ts";
+import { passOn, pathOf } from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
 import { socketTurns } from "./socket-turns.ts";
 import type { RecordTurn } from "./socket-turns.ts";
-import { bodyLimit } from "./team/request.ts";
+import { bodyLimit as bufferThreshold } from "./team/request.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 import { upstreamHeaders } from "./upstream-request.ts";
-
-/** How much of a refused handshake's answer is passed back to the caller. */
-const MAX_REFUSAL_BYTES = 64 * 1024;
 
 /** A WebSocket key: 16 bytes, base64 (RFC 6455 4.1). */
 const WEBSOCKET_KEY = /^[A-Za-z0-9+/]{22}==$/u;
@@ -37,14 +35,9 @@ export const isWebSocketHandshake = (req: IncomingMessage): boolean =>
     req.headers["content-length"] === "0");
 
 // Let ws build the protocol headers. Only the model headers pass between handshakes.
-const connect = (req: IncomingMessage, target: Target) => {
-  const protocols =
-    one(req.headers["sec-websocket-protocol"])
-      ?.split(",")
-      .map((name) => name.trim()) ?? [];
-  return new WebSocket(new URL(req.url ?? "/", target.url.origin), protocols, {
+const connect = (req: IncomingMessage, target: Target) =>
+  new WebSocket(new URL(req.url ?? "/", target.url.origin), {
     perMessageDeflate: false,
-    maxPayload: bodyLimit,
     finishRequest: (outgoing) => {
       const headers = upstreamHeaders(req.rawHeaders, target.url.host);
       // ws already supplied the proxy's Host.
@@ -54,7 +47,6 @@ const connect = (req: IncomingMessage, target: Target) => {
       outgoing.end();
     },
   });
-};
 
 const replyHeaders = (answer: IncomingMessage) => {
   const kept: string[] = [];
@@ -68,34 +60,6 @@ const replyHeaders = (answer: IncomingMessage) => {
   return kept;
 };
 
-// A refused handshake is still HTTP. Give the caller the bounded answer and
-// end the connection, without ever forwarding the bytes behind its request.
-const refused = (answer: IncomingMessage, socket: Duplex, end: () => void) => {
-  const body: Buffer[] = [];
-  let size = 0;
-  answer.on("data", (chunk: Buffer) => {
-    if (size < MAX_REFUSAL_BYTES) {
-      body.push(chunk.subarray(0, MAX_REFUSAL_BYTES - size));
-      size += chunk.length;
-    }
-  });
-  answer.once("end", () => {
-    const kept = Buffer.concat(body);
-    socket.write(
-      [
-        `HTTP/1.1 ${answer.statusCode ?? 502} ${answer.statusMessage ?? ""}`,
-        ...replyHeaders(answer),
-        `Content-Length: ${kept.length}`,
-        "Connection: close",
-        "",
-        "",
-      ].join("\r\n")
-    );
-    socket.write(kept, end);
-  });
-  answer.once("error", end);
-};
-
 // Slow readers must apply backpressure, just as they do on the HTTP relay.
 const forward = (
   from: WebSocket,
@@ -103,7 +67,7 @@ const forward = (
   data: RawData,
   binary: boolean
 ) => {
-  if (to.bufferedAmount < bodyLimit) {
+  if (to.bufferedAmount < bufferThreshold) {
     to.send(data, { binary });
     return;
   }
@@ -121,17 +85,34 @@ export const relayUpgrade = (
   record: RecordTurn,
   prepare: RecordTurn
 ) => {
+  const turns = socketTurns(req, target.instance, record, prepare);
+  if (pathOf(req.url) !== "/v1/responses") {
+    relayRawUpgrade(req, socket, head, target, turns.handshake);
+    return;
+  }
+  if (req.headers["sec-websocket-protocol"] !== undefined) {
+    refuseSocket(
+      socket,
+      "400 Bad Request",
+      JSON.stringify({ error: "subprotocols are not supported" })
+    );
+    return;
+  }
+  if (req.headers["sec-websocket-version"] !== "13") {
+    refuseSocket(socket, "400 Bad Request", NOT_A_WEBSOCKET);
+    return;
+  }
   socket.pause();
   let upstream: WebSocket;
   try {
     upstream = connect(req, target);
   } catch {
-    // ws rejects malformed subprotocol offers before making a request.
+    turns.handshake("upstream-failed");
     refuseSocket(socket, "400 Bad Request", NOT_A_WEBSOCKET);
     return;
   }
 
-  const turns = socketTurns(req, target.instance, record, prepare);
+  let refusedStatus: number | undefined;
   let client: WebSocket | undefined;
   let stopped = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
@@ -143,7 +124,11 @@ export const relayUpgrade = (
     clearTimeout(connecting);
     clearTimeout(total);
     clearTimeout(idle);
-    turns.close(outcome);
+    if (client === undefined) {
+      turns.handshake(outcome, refusedStatus);
+    } else {
+      turns.close(outcome);
+    }
     upstream.terminate();
     if (client && code !== undefined) {
       // ws validates wire codes. These two are local indicators only.
@@ -184,8 +169,8 @@ export const relayUpgrade = (
   upstream.once("unexpected-response", (_outgoing, answer) => {
     clearTimeout(connecting);
     touch();
-    answer.on("data", touch);
-    refused(answer, socket, () => {
+    refusedStatus = answer.statusCode;
+    relayRefusal(answer, socket, touch, () => {
       stop("upstream-failed");
     });
   });
@@ -193,9 +178,7 @@ export const relayUpgrade = (
   const server = new WebSocketServer({
     clientTracking: false,
     noServer: true,
-    handleProtocols: () => upstream.protocol || false,
     perMessageDeflate: false,
-    maxPayload: bodyLimit,
   });
   upstream.once("upgrade", (answer) => {
     // Reset idle on wire traffic, including pings and fragments of a message.

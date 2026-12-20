@@ -90,9 +90,9 @@ export const bind = async (
     return;
   }
   await preparePath(path);
-  // Node binds a pipe synchronously. Keep it private until chmod, even with
-  // a permissive service umask. No asynchronous work runs under this mask.
-  const previous = process.umask(0o777);
+  // Node binds the pipe synchronously. The mask is process-wide, so even
+  // concurrent file creation must retain owner access until we restore it.
+  const previous = process.umask(0o177);
   try {
     server.listen({ path });
   } finally {

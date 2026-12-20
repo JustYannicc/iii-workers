@@ -3,12 +3,13 @@ import type { IncomingMessage } from "node:http";
 import * as Schema from "effect/Schema";
 
 import { present } from "./fields.ts";
-import { callerOf } from "./relay-headers.ts";
+import { callerOf, pathOf } from "./relay-headers.ts";
 import { responseEnding } from "./team/answer.ts";
 import { decodeObject } from "./team/request.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 
 type Message = typeof Schema.JsonObject.Type;
+type Ending = NonNullable<ReturnType<typeof responseEnding>>;
 
 const read = (bytes: Buffer) => {
   try {
@@ -21,6 +22,7 @@ const read = (bytes: Buffer) => {
 
 const identifier = (value: Schema.Json | undefined) =>
   Schema.is(Schema.String)(value) && value.length <= 256 ? value : undefined;
+
 const responseId = (event: Message) =>
   Schema.is(Schema.JsonObject)(event.response)
     ? identifier(event.response.id)
@@ -29,14 +31,23 @@ const responseId = (event: Message) =>
 interface Pending {
   readonly started: number;
   readonly preparation: boolean;
-  readonly stream: string | undefined;
   id?: string;
   firstByteMs?: number;
 }
 
-// Bound the state a caller can leave waiting for an upstream that never answers.
-const MAX_PENDING = 128;
+interface Control {
+  readonly control: true;
+  readonly interrupt: string | undefined;
+}
 
+const outcomeOf = (ending: Ending) => {
+  if (ending.interrupted) {
+    return "client-gone";
+  }
+  return ending.failed ? "upstream-failed" : "completed";
+};
+
+const MAX_PENDING = 128;
 export type RecordTurn = (facts: TurnFacts) => void;
 
 export const socketTurns = (
@@ -45,53 +56,112 @@ export const socketTurns = (
   record: RecordTurn,
   prepare: RecordTurn
 ) => {
-  const caller = callerOf(req);
-  const pending: Pending[] = [];
+  const started = performance.now();
+  const socket = {
+    ...callerOf(req),
+    instance,
+    method: "GET",
+    path: pathOf(req.url),
+    streamed: true,
+    transport: "websocket",
+    websocket: true,
+  } as const;
+  const handshake = (outcome: TurnFacts["outcome"], status?: number) => {
+    setImmediate(record, {
+      ...socket,
+      ...present({ status }),
+      outcome,
+      durationMs: Math.round(performance.now() - started),
+    });
+  };
   const finish = (
     current: Pending,
     outcome: TurnFacts["outcome"],
-    ending?: ReturnType<typeof responseEnding>
+    ending?: Ending
   ) => {
     const facts: TurnFacts = {
-      ...caller,
+      ...socket,
       ...present({
         firstByteMs: current.firstByteMs,
         model: ending?.model,
         tokens: ending?.tokens,
       }),
       durationMs: Math.round(performance.now() - current.started),
-      instance,
-      method: "GET",
       outcome,
-      path: "/v1/responses",
       status: 101,
-      streamed: true,
-      transport: "websocket",
-      websocket: true,
     };
     setImmediate(current.preparation ? prepare : record, facts);
   };
 
+  // CLIProxyAPI starts one response at a time. Controls can get their own
+  // error even while a response is running, so keep their place in line.
+  const unanswered: (Pending | Control)[] = [];
+  let active: Pending | undefined;
+  let discarded = 0;
+
   const sent = (bytes: Buffer) => {
     const message = read(bytes);
-    if (
-      !message ||
-      !Schema.is(Schema.String)(message.type) ||
-      !message.type.trim()
-    ) {
+    if (!message || !Schema.is(Schema.String)(message.type)) {
       return false;
     }
-    if (message.type === "response.create") {
-      if (pending.length >= MAX_PENDING) {
-        return false;
+    const type = message.type.trim();
+    if (!type) {
+      return false;
+    }
+    if (unanswered.length >= MAX_PENDING) {
+      const oldest = unanswered.shift();
+      if (oldest && !("control" in oldest)) {
+        finish(oldest, "unknown");
       }
-      pending.push({
+      // Its eventual reply must not be charged to the next request.
+      discarded += 1;
+    }
+    if (type === "response.create" || type === "response.append") {
+      unanswered.push({
         started: performance.now(),
-        preparation: message.generate === false,
-        stream: identifier(message.stream_id),
+        preparation: type === "response.create" && message.generate === false,
+      });
+    } else {
+      unanswered.push({
+        control: true,
+        interrupt:
+          type === "response.interrupt"
+            ? identifier(message.response_id)
+            : undefined,
       });
     }
     return true;
+  };
+
+  const nextResponse = () => {
+    const next = unanswered.find(
+      (item): item is Pending => !("control" in item)
+    );
+    if (next) {
+      unanswered.splice(unanswered.indexOf(next), 1);
+    }
+    return next;
+  };
+
+  const acknowledgeInterrupt = (target: string | undefined) => {
+    if (target === undefined) {
+      return;
+    }
+    const at = unanswered.findIndex(
+      (item) => "control" in item && item.interrupt === target
+    );
+    if (at !== -1) {
+      unanswered.splice(at, 1);
+    }
+  };
+
+  // An error without a response ID answers the oldest outstanding frame,
+  // including a rejected interrupt. A running response already got its ID.
+  const answerError = (ending: Ending | undefined) => {
+    const request = unanswered.shift();
+    if (request && !("control" in request)) {
+      finish(request, "upstream-failed", ending);
+    }
   };
 
   const received = (bytes: Buffer) => {
@@ -99,31 +169,50 @@ export const socketTurns = (
     if (!event) {
       return;
     }
-    // Responses are ordered within a stream. Named streams can finish in any order.
-    const stream = identifier(event.stream_id);
-    const current = pending.find((item) => item.stream === stream);
-    if (!current) {
+    const id = responseId(event);
+    const ending = responseEnding(event);
+    const anonymousError = event.type === "error" && id === undefined;
+    if (discarded > 0 && (active === undefined || anonymousError)) {
+      if (ending) {
+        discarded -= 1;
+      }
       return;
     }
-    const id = responseId(event);
-    if (id !== undefined && current.id !== undefined && id !== current.id) {
+    if (anonymousError && unanswered.length > 0) {
+      answerError(ending);
+      return;
+    }
+    if (!active && (ending || event.type === "response.created")) {
+      active = nextResponse();
+    }
+    if (!active) {
+      return;
+    }
+    if (id !== undefined && active.id !== undefined && id !== active.id) {
       return;
     }
     if (id !== undefined) {
-      current.id = id;
+      active.id = id;
     }
-    current.firstByteMs ??= Math.round(performance.now() - current.started);
-    const ending = responseEnding(event);
+    active.firstByteMs ??= Math.round(performance.now() - active.started);
     if (ending) {
-      pending.splice(pending.indexOf(current), 1);
-      finish(current, ending.failed ? "upstream-failed" : "completed", ending);
+      if (ending.interrupted) {
+        acknowledgeInterrupt(active.id);
+      }
+      finish(active, outcomeOf(ending), ending);
+      active = undefined;
     }
   };
 
   const close = (outcome: TurnFacts["outcome"]) => {
-    for (const current of pending.splice(0)) {
-      finish(current, outcome);
+    if (active) {
+      finish(active, outcome);
+    }
+    for (const current of unanswered) {
+      if (!("control" in current)) {
+        finish(current, outcome);
+      }
     }
   };
-  return { sent, received, close };
+  return { sent, received, close, handshake };
 };

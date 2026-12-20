@@ -124,20 +124,15 @@ test("a request smuggled behind an upgrade never reaches the proxy, and a refuse
             )
         );
         assert.match(post, /^HTTP\/1\.1 400 /u);
-        for (const path of [
-          "/v1/models",
-          "/v1/responses/compact",
-          "/v1beta/models",
-        ]) {
-          const rejected = yield* Effect.promise(
-            async () =>
-              await exchange(
-                port,
-                `GET ${path} HTTP/1.1\r\nHost: door\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${KEY}\r\n`
-              )
-          );
-          assert.match(rejected, /^HTTP\/1\.1 400 /u);
-        }
+        const offered = yield* Effect.promise(
+          async () =>
+            await exchange(
+              port,
+              `GET /v1/responses HTTP/1.1\r\nHost: door\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${KEY}Sec-WebSocket-Protocol: custom\r\n\r\n`
+            )
+        );
+        assert.match(offered, /^HTTP\/1\.1 400 /u);
+        assert.match(offered, /subprotocols are not supported/u);
         assert.deepEqual(handshakes, []);
         // A WebSocket handshake without a key, the smuggled request in the same write: the proxy's
         // 401 comes back with Connection: close, the connection ends, and the request never left.
