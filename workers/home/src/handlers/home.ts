@@ -25,7 +25,12 @@ import type { InputOf } from "../router.ts";
 import { entriesFor, refuseSensitive, whatIsSensitive } from "../sensitive.ts";
 import type { Judged } from "../sensitive.ts";
 import { settings } from "../settings.ts";
-import { handedOut, withheldNow } from "../withheld.ts";
+import {
+  handedOut,
+  isKindWithheld,
+  isWithheld,
+  withheldNow,
+} from "../withheld.ts";
 
 // A home's states in one or two pages; the layer reads them all before it filters.
 const PAGE = 5000;
@@ -250,10 +255,10 @@ export const judge = (
   data?: ActionData
 ) =>
   Effect.gen(function* judging() {
-    const { sensitive: setting } = yield* settings.get;
-    const sensitive = withFloor(setting);
     const answers = yield* reachOf(action, target, backend);
-    const withheld = yield* withheldNow;
+    const { sensitive: setting, withheld } = yield* settings.get;
+    const sensitive = withFloor(setting);
+    const peopleWithheld = isKindWithheld(withheld, "person");
     const reportedIds = new Set(
       answers.flatMap(({ entities }) => entities.map((entity) => entity.id))
     );
@@ -273,7 +278,7 @@ export const judge = (
     // The judge saw everything reached, presence included; what it names to the caller leaves a
     // withheld entity unnamed, while still saying something was matched.
     const said = (matched: string) =>
-      reportedIds.has(matched) && withheld(matched)
+      reportedIds.has(matched) && isWithheld(withheld, matched)
         ? "an entity home does not hand out"
         : matched;
     return {
@@ -281,7 +286,12 @@ export const judge = (
         ...new Set(
           [
             ...answers.flatMap(({ entities, nobodyHome }) =>
-              whatIsSensitive(sensitive, action, entities, nobodyHome)
+              whatIsSensitive(
+                sensitive,
+                action,
+                entities,
+                peopleWithheld ? "withheld" : nobodyHome
+              )
             ),
             ...unreported,
             ...silent,

@@ -54,7 +54,7 @@ Any worker may call `configuration::set`, so the settings that say what needs a 
 | `sensitive.entities` | none beyond the floor | Entities any action on which is sensitive, matched against the entity id and the name of its device, case and accents aside, added to the floor |
 | `sensitive.setpoint` | heating 5–30, hot water 40–60 | The setpoints that run without asking, in °C. Each is read in the unit the backend reports for its entity (°C or °F) and converted; an entity with no unit, or a setpoint outside, needs a person |
 | `sensitive.deviceClasses` | none beyond the floor (garage, gate and door covers, water and gas valves, door sensors) | Kinds of entity, as `kind.device_class`, any action on which is sensitive, whatever their name, added to the floor |
-| `sensitive.away` | starting a vacuum or a mower | Actions sensitive only while nobody is home; docking always works |
+| `sensitive.away` | starting a vacuum or a mower | Actions that need approval when nobody is home or `person` is withheld. Docking stays everyday |
 | `attributeChanges` | light, climate, cover, fan, media player, vacuum, water heater, humidifier | Kinds whose attribute-only changes `home::on-change` raises |
 | `ignore` | the sun, updates, signal-strength and last-seen sensors | Entities `home::on-change` never raises |
 | `appliances.*` | common keys for time left, end, programme, phase and status | How `home::appliances::list` reads an appliance's sensors |
@@ -73,9 +73,9 @@ Any worker may call `configuration::set`, so the settings that say what needs a 
 
 ### Who is home is not handed out
 
-By default home answers nothing about a `person` or a `device_tracker`, to any caller: no state, attribute, history, picture or change event of one comes out of any function. A function that names one (`home::states::get`, `home::history`, `home::image`, an action's target) answers `NotFound`, as for an entity that is not there; a list leaves it out, a device lists its other entities, a picture taken before the kind was withheld opens no more, and a `Sensitive` answer says "an entity home does not hand out" where it would name one. Another entity that names a person in its attributes (a group's members) keeps them; the person's own state and attributes still stay out.
+By default home answers nothing about a `person` or a `device_tracker`, to any caller: no state, attribute, history, picture or change event of one comes out of any function. A function that names one (`home::states::get`, `home::history`, `home::image`, an action's target) answers `NotFound`, as for an entity that is not there; a list leaves it out, a device lists its other entities, a picture taken before the kind was withheld opens no more, and a `Sensitive` answer says "an entity home does not hand out" where it would name one. Another entity that names a person in its attributes (a group's members) keeps them; the person's own state and attributes still stay out. For both everyday actions and actions a person approved, home passes through the backend's `response` as opaque JSON without filtering it.
 
-It is other people's whereabouts too, and "nobody is home" is the one fact whose leak lets someone plan a break-in. home's own rules still see it: the backend's reach reports whether anyone is home, so starting a vacuum while nobody is home still asks. Alarm, lock and door states stay readable. The setting lists kinds, matched against the part of an entity id before its dot, case aside; `withheld: []` hands everything out again, and `["person", "device_tracker", "zone"]` withholds more.
+It is other people's whereabouts too, and "nobody is home" is the one fact whose leak lets someone plan a break-in. When `person` is withheld, actions on `sensitive.away` that would otherwise ask only while nobody is home always ask, so the answer cannot reveal whether anyone is home. Alarm, lock and door states stay readable. The setting lists kinds, matched against the part of an entity id before its dot, case aside; `withheld: []` hands everything out again, and `["person", "device_tracker", "zone"]` withholds more.
 
 ### What needs a person
 

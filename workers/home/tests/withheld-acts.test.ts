@@ -1,6 +1,6 @@
 // What acting answers and what home raises hand out no withheld entity either: a call naming one
 // is answered as one not there, what a call reaches comes back without it, a change of one is not
-// raised. home's own rules still read presence: starting a vacuum while nobody is home asks.
+// raised. An away rule gives the same answer whether anyone is home or not.
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
@@ -218,19 +218,59 @@ test("home::on-change raises no change of a withheld kind", async () => {
   ]);
 });
 
-test("home's own rule still sees nobody home with presence withheld", async () => {
+const vacuumAction = async (
+  action: string,
+  nobodyHome: boolean,
+  withheld?: readonly string[]
+) => {
   const flat = flatOf();
-  flat.nobodyHome = true;
-  const { live } = fakeBackend("fake", flat);
-  const { run } = withHome(live);
+  flat.nobodyHome = nobodyHome;
+  const { fake, live } = fakeBackend("fake", flat);
+  const { run } = withHome(live, settingsOf(withheld));
   const result = await run(
     call(callAction, {
-      action: "vacuum.start",
+      action,
       target: { entities: ["fake:vacuum.upstairs"] },
     })
   );
-  assert.ok(result._tag === "Failure" && result.failure._tag === "Sensitive");
+  return { acted: fake.acted, result };
+};
+
+test("starting a vacuum gives the same refusal at home and away by default", async () => {
+  const away = await vacuumAction("vacuum.start", true);
+  const home = await vacuumAction("vacuum.start", false);
+  assert.deepEqual(away.acted, []);
+  assert.deepEqual(home.acted, []);
+  assert.ok(away.result._tag === "Failure" && home.result._tag === "Failure");
+  const { failure } = away.result;
+  assert.ok(failure._tag === "Sensitive");
+  assert.deepEqual(failure.matched, ["vacuum.start"]);
+  assert.equal(failure.use, "home::actions::call-sensitive");
+  assert.equal(JSON.stringify(failure), JSON.stringify(home.result.failure));
+});
+
+test("with nothing withheld, starting a vacuum asks only when nobody is home", async () => {
+  const away = await vacuumAction("vacuum.start", true, []);
+  const home = await vacuumAction("vacuum.start", false, []);
+  assert.deepEqual(away.acted, []);
   assert.ok(
-    result.failure.matched.includes("vacuum.start while nobody is home")
+    away.result._tag === "Failure" && away.result.failure._tag === "Sensitive"
+  );
+  assert.deepEqual(away.result.failure.matched, [
+    "vacuum.start while nobody is home",
+  ]);
+  assert.equal(home.result._tag, "Success");
+  assert.deepEqual(
+    home.acted.map(({ action }) => action),
+    ["vacuum.start"]
+  );
+});
+
+test("docking a vacuum stays everyday with people withheld", async () => {
+  const { acted, result } = await vacuumAction("vacuum.return_to_base", true);
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(
+    acted.map(({ action }) => action),
+    ["vacuum.return_to_base"]
   );
 });
