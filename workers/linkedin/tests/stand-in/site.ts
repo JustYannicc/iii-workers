@@ -80,6 +80,8 @@ export type Live = Pick<StandIn, "profile" | "writes">;
  */
 export interface StandInOptions {
   readonly feedRedirect?: string;
+  readonly feedFetch?: number;
+  readonly feedPage?: "login" | "challenge" | "captcha" | "code";
   readonly feedUnavailable?: boolean;
   readonly port?: number;
   readonly control?: (
@@ -675,7 +677,16 @@ export const startStandIn = async (
     body: string
   ) => {
     if (path === "/feed/") {
-      send(res, 200, page("<main>Feed</main>"));
+      const pages = {
+        login: signInPage,
+        challenge: checkpointPage,
+        captcha: page(
+          '<div id="captcha-internal"><p>Let us do a quick security check</p></div>'
+        ),
+        code: page('<input id="two-step-challenge">'),
+        feed: page("<main>Feed</main>"),
+      };
+      send(res, 200, pages[options.feedPage ?? "feed"]);
     } else if (path === "/in/me/") {
       to(res, `${BASE}/`);
     } else if (method === "POST") {
@@ -716,6 +727,18 @@ export const startStandIn = async (
         return;
       }
       const body = req.method === "POST" ? await text(req) : "";
+      if (
+        pathname === "/feed/" &&
+        options.feedFetch !== undefined &&
+        req.headers.accept === "application/json"
+      ) {
+        if (options.feedFetch === 302) {
+          to(res, "/feed/");
+        } else {
+          send(res, options.feedFetch, page("Refused"));
+        }
+        return;
+      }
       if (pathname === "/feed/" && options.feedUnavailable === true) {
         send(res, 503, page("Try again"));
         return;

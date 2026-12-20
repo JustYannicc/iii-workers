@@ -80,6 +80,34 @@ const REASONS = new Map<string, { readonly code: Said; readonly reason: Said }>(
       },
     ],
     [
+      "account_not_found",
+      {
+        code: say("web-accounts.why.account-not-found"),
+        reason: say("web-accounts.reason.account-not-found"),
+      },
+    ],
+    [
+      "check_refused",
+      {
+        code: say("web-accounts.why.check-refused"),
+        reason: say("web-accounts.reason.check-refused"),
+      },
+    ],
+    [
+      "sign_in_incomplete",
+      {
+        code: say("web-accounts.why.sign-in-incomplete"),
+        reason: say("web-accounts.reason.sign-in-incomplete"),
+      },
+    ],
+    [
+      "sign_in_unavailable",
+      {
+        code: say("web-accounts.why.sign-in-unavailable"),
+        reason: say("web-accounts.reason.sign-in-unavailable"),
+      },
+    ],
+    [
       "sign_in_failed",
       {
         code: say("web-accounts.why.sign-in-failed"),
@@ -112,7 +140,14 @@ export const whyOf = (why: string): Said =>
  * What a person reads for a web account that needs them, in connect's words for why: web-sessions'
  * own sentence (`fix`) is another worker's text, so it is not kept.
  */
-const reasonFor = (state: WebState): Said => reasonOf(state.why);
+const reasonFor = ({ why, check_status: status }: WebState): Said =>
+  why === "check_refused" &&
+  status !== undefined &&
+  Number.isInteger(status) &&
+  status >= 400 &&
+  status <= 999
+    ? say("web-accounts.reason.check-status", { status })
+    : reasonOf(why);
 
 const isLabel = Schema.is(AccountLabel);
 
@@ -194,6 +229,58 @@ const checkedBy = (record: AccountRecord, state: WebState): AccountRecord =>
     ? record
     : { ...record, web_checked_at: state.checked_at };
 
+// Only a wait Connect has seen can finish with the same message twice in a row. Each is kept
+// with web-sessions' time when it started: an answer read before then cannot finish it.
+const signingIn = new Map<string, string | undefined>();
+
+/** A sign-in started for `record`: the next newer answer finishes it, even with the same reason. */
+export const awaitSignIn = (record: {
+  readonly account_id?: string | undefined;
+  readonly web_checked_at?: string | undefined;
+}) => {
+  const id = record.account_id;
+  if (id === undefined) {
+    return;
+  }
+  // Two signs of one start (its answer and a list read) keep the later time.
+  const held = signingIn.get(id);
+  signingIn.set(
+    id,
+    held !== undefined &&
+      (record.web_checked_at === undefined || held > record.web_checked_at)
+      ? held
+      : record.web_checked_at
+  );
+};
+
+/** Announce a change, or the end of a wait even when the answer is unchanged. */
+const shouldAnnounce = (
+  id: string | undefined,
+  state: WebState,
+  changed: boolean
+) => {
+  if (id === undefined || !signingIn.has(id)) {
+    return changed;
+  }
+  // A state without a time is connect's own (web-sessions no longer lists the account), never
+  // a stale read of web-sessions', so it ends the wait.
+  const since = signingIn.get(id);
+  if (
+    since !== undefined &&
+    state.checked_at !== undefined &&
+    state.checked_at <= since
+  ) {
+    return false;
+  }
+  signingIn.delete(id);
+  return true;
+};
+
+const sameReason = (stored: AccountRecord, reason: Said) =>
+  stored.status === "needs_sign_in" &&
+  stored.reason !== undefined &&
+  fromSaying(stored.reason).text === reason.text;
+
 /**
  * The account marked as needing a person for `reason`. When it already is, for that reason, only a
  * newer time of web-sessions' is kept, so an older state cannot later pass for the newest.
@@ -204,11 +291,7 @@ const waitingFor = (
   reason: Said,
   at: string
 ): Option.Option<AccountRecord> => {
-  if (
-    stored.status === "needs_sign_in" &&
-    stored.reason !== undefined &&
-    fromSaying(stored.reason).text === reason.text
-  ) {
+  if (sameReason(stored, reason)) {
     return state.checked_at === undefined ||
       state.checked_at === stored.web_checked_at
       ? Option.none()
@@ -254,7 +337,7 @@ const finishTabs = (state: WebState, record: AccountRecord) =>
 /**
  * Brings one account connect keeps in step with what web-sessions says of it: connected (announced
  * when it was not, and the suite's default when none is chosen), or needing a person with why
- * (announced when it was connected). Only an account connect already keeps is changed: a web
+ * (announced on a new result, even on the first sign-in). Only an account connect already keeps is changed: a web
  * account is made only when a person asks to connect it on connect's page (keepWaitingWebAccount),
  * so a late state cannot bring back an account that was removed. What is older than web-sessions'
  * last time for the account is left, and every write is a compare-and-set against what was read,
@@ -265,11 +348,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
   function* applyWebState(state: WebState) {
     const log = yield* EvlogLogger;
     log.set({ connect: { site: state.site, state: state.state } });
-    if (
-      (state.state === "signing_in" && state.sign_ins === undefined) ||
-      state.why === "payment_confirmation" ||
-      !isLabel(state.account)
-    ) {
+    if (state.why === "payment_confirmation" || !isLabel(state.account)) {
       return;
     }
     const members = webMembers(yield* services.list, state.site);
@@ -285,7 +364,12 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     if (Option.isNone(stored) || older(state, stored.value)) {
       return;
     }
+    const id = stored.value.account_id;
     if (state.state === "signing_in") {
+      awaitSignIn({
+        account_id: id,
+        web_checked_at: state.checked_at ?? stored.value.web_checked_at,
+      });
       return yield* finishTabs(state, stored.value);
     }
     const at = yield* now;
@@ -301,12 +385,12 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
               checkedBy(webRecord(state, current, members, suite, at), state)
             )
       );
-      if (Option.isSome(written)) {
-        yield* finishTabs(state, written.value.after);
+      if (Option.isNone(written)) {
+        return;
       }
+      yield* finishTabs(state, written.value.after);
       if (
-        Option.isSome(written) &&
-        written.value.before.status !== "connected"
+        shouldAnnounce(id, state, written.value.before.status !== "connected")
       ) {
         // The suite's first account to sign in is its default, unless one is chosen.
         if (Option.isNone(yield* chosenDefault(suite))) {
@@ -332,7 +416,12 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
         Option.isSome(written) ? written.value.after : stored.value
       );
     }
-    if (Option.isSome(written) && written.value.before.status === "connected") {
+    if (Option.isNone(written)) {
+      return;
+    }
+    // A newer check time keeps older answers out. While a sign-in is waiting only its own answer
+    // speaks, so nothing older retires Continue on an open page; otherwise a new reason does.
+    if (shouldAnnounce(id, state, !sameReason(written.value.before, reason))) {
       yield* (yield* Announce).send({
         account: state.account,
         at,

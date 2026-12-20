@@ -69,6 +69,8 @@ export interface Requested {
 }
 
 export interface Probe {
+  /** Status of the document navigation, or zero when the browser cannot report it. */
+  readonly status: number;
   readonly origin: string;
   readonly path: string;
   /** The names of the checks that matched something visible. */

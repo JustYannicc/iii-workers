@@ -12,6 +12,10 @@ export const Why = Schema.Literals([
   "consent",
   "unexpected_redirect",
   "sign_in_failed",
+  "account_not_found",
+  "sign_in_incomplete",
+  "check_refused",
+  "sign_in_unavailable",
   "payment_confirmation",
 ]);
 export type Why = typeof Why.Type;
@@ -24,12 +28,19 @@ const Acted = Schema.optionalKey(
   })
 );
 
+export const CheckStatus = Schema.optionalKey(
+  Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 999 })).annotate({
+    description: "HTTP status when the site refused the sign-in check",
+  })
+);
+
 /** The account needs its person: nothing is retried until they act. */
 export class NeedsPerson extends Schema.TaggedError<NeedsPerson>()(
   "NeedsPerson",
   {
     account: Schema.String,
     acted: Acted,
+    check_status: CheckStatus,
     fix: Schema.String,
     site: Schema.String,
     why: Why,
@@ -180,6 +191,10 @@ export const MaybeDoneCause = Schema.Literals([
   "NeedsPerson consent",
   "NeedsPerson unexpected_redirect",
   "NeedsPerson sign_in_failed",
+  "NeedsPerson account_not_found",
+  "NeedsPerson sign_in_incomplete",
+  "NeedsPerson check_refused",
+  "NeedsPerson sign_in_unavailable",
   "NotAllowed",
   "NotAsAgreed",
   "PageChanged",

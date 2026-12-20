@@ -5,9 +5,11 @@
 import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { TestClock } from "effect/testing";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { fakeConsole } from "iii-effect-ui/testing";
 import { stateGet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
@@ -21,6 +23,7 @@ import {
   workersList,
 } from "../src/callees.ts";
 import type { WebState } from "../src/callees.ts";
+import { webSignInFn } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import {
   checkAccountsLive,
@@ -47,6 +50,8 @@ import {
   webSessionOf,
 } from "../src/web-session-custody.ts";
 import { webSignInLive } from "../src/web-sign-in.ts";
+import { snapshot, startSignIn, waitState } from "../ui/src/state.ts";
+import { suitesOf } from "../ui/src/suites.ts";
 import { expectEnded, posted, expectWaiting } from "./attempt-checks.ts";
 import { inScope, makeWorld, open, POSTED } from "./harness.ts";
 
@@ -619,6 +624,9 @@ test("the session is connect's secret, which only the keeper is told of and may 
       yield* keep("home");
       const home = yield* sessionOf("home");
       const waiting = yield* listAccountsLive.handler({});
+      const announcedWhileWaiting = world.events.some(
+        (event) => event.account === "home"
+      );
       // web-sessions' own sentence is another worker's text: the person reads connect's words for
       // why, and never that sentence.
       yield* applyWebState(
@@ -638,6 +646,7 @@ test("the session is connect's secret, which only the keeper is told of and may 
         .pipe(Effect.provide(keeperAs("web-sessions", {})));
       return {
         again,
+        announcedWhileWaiting,
         created,
         fixed,
         home,
@@ -670,9 +679,12 @@ test("the session is connect's secret, which only the keeper is told of and may 
   assert.equal(failure(unknown)._tag, "AccountNotFound");
   assert.equal(created, "{}");
   // A sign-in under way is not announced as needing anyone.
-  assert.equal(
-    world.events.some((event) => event.account === "home"),
-    false
+  assert.equal(exit.value.announcedWhileWaiting, false);
+  assert.deepEqual(
+    world.events
+      .filter((event) => event.account === "home")
+      .map((event) => event.reason),
+    [reasonOf("second_factor").text]
   );
   assert.equal(home.secret, "secret://connect.web.network.home");
   const homeWaiting = waiting.accounts.find((each) => each.account === "home");
@@ -1361,4 +1373,302 @@ test("an older keeper's account state cannot decide between overlapping tabs", a
   );
   await close();
   assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("a refused sign-in check shows only the status and clears on connection", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* checkRefused() {
+      yield* services.set(network.id, network);
+      yield* keep("work");
+      yield* applyWebState(
+        state("work", "needs_person", {
+          why: "check_refused",
+          check_status: 429,
+          fix: "private site message",
+        })
+      );
+      const refused = yield* listAccountsLive.handler({});
+      yield* applyWebState(state("work", "connected"));
+      return { refused, connected: yield* listAccountsLive.handler({}) };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  const [row] = exit.value.refused.accounts;
+  assert.equal(row?.status, "needs_sign_in");
+  assert.match(row.reason ?? "", /429.*later/u);
+  assert.doesNotMatch(JSON.stringify(row), /private site message/u);
+  assert.equal(exit.value.connected.accounts[0]?.status, "connected");
+  assert.equal(exit.value.connected.accounts[0]?.reason, undefined);
+});
+
+test("an unfinished handoff and a server problem give different next steps", () => {
+  assert.match(reasonOf("sign_in_incomplete").text, /closed.*Continue/u);
+  assert.match(reasonOf("sign_in_unavailable").text, /server.*try again/iu);
+});
+
+for (const [why, words] of [
+  ["sign_in_incomplete", /closed.*Continue/u],
+  ["check_refused", /429.*later/u],
+] as const) {
+  test(`the open page replaces Continue with the first sign-in's ${why} reason`, async ({
+    onTestFinished,
+  }) => {
+    const world = makeWorld();
+    const { close, run } = open(world);
+    onTestFinished(close);
+    assert.ok(Exit.isSuccess(await run(services.set(network.id, network))));
+    const entry = {
+      accounts: ["home"],
+      id: network.id,
+      name: network.name,
+      sign_in_url: "https://connect.example.com",
+      suite: network.id,
+      suite_name: network.name,
+      takes: "web" as const,
+    };
+    const console = fakeConsole(async (id, input) => {
+      switch (id) {
+        case "connect::accounts::list": {
+          const result = await run(listAccountsLive.handler({}));
+          assert.ok(Exit.isSuccess(result));
+          return result.value;
+        }
+        case "connect::clients::list": {
+          return { clients: [] };
+        }
+        case "connect::services::list": {
+          return { services: [entry] };
+        }
+        case "connect::accounts::web-sign-in": {
+          const started = await run(
+            webSignInLive
+              .handler(Schema.decodeUnknownSync(webSignInFn.input)(input))
+              .pipe(Effect.provide(keeperAs("web-sessions", {})))
+          );
+          assert.ok(Exit.isSuccess(started));
+          return started.value;
+        }
+        default: {
+          throw new Error(id);
+        }
+      }
+    });
+    const registry = console.registry();
+    onTestFinished(() => {
+      registry.dispose();
+    });
+    registry.mount(waitState);
+    registry.mount(snapshot);
+    const read = async () =>
+      await Effect.runPromise(
+        AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
+      );
+    const [suite] = suitesOf([entry], []);
+    assert.ok(suite);
+    registry.set(startSignIn, {
+      action: {
+        kind: "sign-in",
+        input: { service: network.id, account: "home" },
+      },
+      suite,
+      panels: { open: () => {} },
+    });
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, startSignIn, { suspendOnWaiting: true })
+    );
+    const waiting = await read();
+    assert.equal(waiting.accounts[0]?.reason, reasonOf("never_signed_in").text);
+    assert.equal(
+      registry.get(waitState).waiting[0]?.inBrowser?.service,
+      network.id
+    );
+    assert.equal(world.events.length, 0);
+    const terminal = state("home", "needs_person", {
+      checked_at: "2026-03-01T09:00:00Z",
+      ...(why === "check_refused" ? { why, check_status: 429 } : { why }),
+    });
+    const hint = webAccountChangedLive
+      .handler({ input: { site: network.id } })
+      .pipe(
+        asInvocation("iii-engine", WEB_OBSERVER_ID),
+        Effect.provide(keeperAs("web-sessions", { accounts: () => [terminal] }))
+      );
+    assert.ok(Exit.isSuccess(await run(hint)));
+    assert.ok(Exit.isSuccess(await run(hint)));
+    assert.equal(world.events.length, 1);
+    await console.fire("connect::accounts::on-changed", world.events[0]);
+    assert.deepEqual(registry.get(waitState).waiting, []);
+    const current = await read();
+    assert.match(
+      suitesOf(current.services, current.accounts)[0]?.accounts[0]?.note ?? "",
+      words
+    );
+  });
+}
+
+const reportReason = (day: number, why = "captcha") =>
+  applyWebState(
+    state("home", "needs_person", {
+      why,
+      checked_at: `2026-03-0${day}T09:00:00Z`,
+    })
+  );
+
+test("the same reason advances the check time quietly until a sign-in finishes", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* reports() {
+      yield* services.set(network.id, network);
+      yield* keep("home");
+      yield* reportReason(1);
+      yield* reportReason(3);
+      yield* reportReason(2, "signed_out");
+      const quiet = world.events.length;
+      yield* reportReason(4, "second_factor");
+      yield* applyWebState(state("home", "signing_in"));
+      yield* reportReason(5, "second_factor");
+      yield* reportReason(6, "second_factor");
+      return quiet;
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.equal(exit.value, 1);
+  assert.deepEqual(
+    world.events.map((event) => event.reason),
+    [
+      reasonOf("captcha").text,
+      reasonOf("second_factor").text,
+      reasonOf("second_factor").text,
+    ]
+  );
+});
+
+const connectedOn = (day: number) =>
+  applyWebState(
+    state("home", "connected", { checked_at: `2026-03-0${day}T09:00:00Z` })
+  );
+
+test("an answer read before a sign-in started cannot finish it", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* reconnect() {
+      yield* services.set(network.id, network);
+      yield* keep("home");
+      yield* connectedOn(1);
+      const first = world.events.length;
+      yield* applyWebState(
+        state("home", "signing_in", { checked_at: "2026-03-01T09:00:00Z" })
+      );
+      // The scheduled read made just before Reconnect lands after the wait began.
+      yield* connectedOn(1);
+      const stale = world.events.length;
+      yield* connectedOn(2);
+      return { first, stale, finished: world.events.length };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value, { first: 1, stale: 1, finished: 2 });
+});
+
+test("a sign-in started from the page finishes on the same reason without a list read seeing it wait", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* retry() {
+      yield* services.set(network.id, network);
+      yield* keep("home");
+      yield* reportReason(1);
+      const first = world.events.length;
+      yield* page("home", POSTED).pipe(
+        Effect.provide(keeperAs("web-sessions", {}))
+      );
+      yield* reportReason(1);
+      const stale = world.events.length;
+      yield* reportReason(2);
+      return { first, stale, finished: world.events.length };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value, { first: 1, stale: 1, finished: 2 });
+});
+
+test("a start's own answer cannot lower the time a list read saw it begin at", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* reconnect() {
+      yield* services.set(network.id, network);
+      yield* keep("home");
+      yield* connectedOn(1);
+      // web-sessions checked again on day 2; connect has not read it yet.
+      yield* applyWebState(
+        state("home", "signing_in", { checked_at: "2026-03-02T09:00:00Z" })
+      );
+      yield* page("home", POSTED).pipe(
+        Effect.provide(keeperAs("web-sessions", {}))
+      );
+      const first = world.events.length;
+      yield* connectedOn(2);
+      const stale = world.events.length;
+      yield* connectedOn(3);
+      return { first, stale, finished: world.events.length };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value, { first: 1, stale: 1, finished: 2 });
+});
+
+test("while a sign-in waits, an older answer with another reason stays quiet", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* olderAnswer() {
+      yield* services.set(network.id, network);
+      yield* keep("home");
+      yield* reportReason(1);
+      const first = world.events.length;
+      yield* applyWebState(
+        state("home", "signing_in", { checked_at: "2026-03-02T09:00:00Z" })
+      );
+      yield* reportReason(2, "second_factor");
+      const stale = world.events.length;
+      yield* reportReason(3, "second_factor");
+      return { first, stale, finished: world.events.length };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value, { first: 1, stale: 1, finished: 2 });
+});
+
+test("an account web-sessions forgot while a sign-in waited ends the wait and says so", async () => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* forgotten() {
+      yield* services.set(network.id, network);
+      yield* keep("home");
+      yield* connectedOn(1);
+      yield* applyWebState(
+        state("home", "signing_in", { checked_at: "2026-03-01T09:00:00Z" })
+      );
+      const first = world.events.length;
+      // What connect itself says of an account web-sessions no longer lists: no time of its own.
+      yield* applyWebState(
+        state("home", "needs_person", { why: "signed_out" })
+      );
+      return { first, after: world.events.length };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit));
+  assert.deepEqual(exit.value, { first: 1, after: 2 });
 });

@@ -239,7 +239,7 @@ test("Continue on the row goes to connect for the waiting account", async () => 
   );
   // The account event ends the wait, not the press.
   assert.equal(registry.get(waitState).waiting.length, 1);
-  // A premature Continue can leave the account needing a sign-in without a change event.
+  // Keep the option to reopen even before the account event arrives.
   const [undo] = registry.get(waitState).undo;
   assert.ok(undo);
   assert.equal(undo.suite, web.id);

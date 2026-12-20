@@ -236,7 +236,8 @@ export const Site = Schema.Struct({
         })
       ),
     }).annotate({
-      description: "Signed in when a GET of this endpoint answers 2xx",
+      description:
+        "A GET must answer 2xx when known. With redirects or an exact entry in pages, the loaded document must be on this path without a sign-in or security check",
     }),
   ]),
   transport: Schema.optionalKey(

@@ -27,6 +27,7 @@ import { signInFailed } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { mayStart, notYet, findForStart } from "./start-service.ts";
+import { awaitSignIn } from "./web-accounts.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 import { readOnHint } from "./web-reconcile.ts";
 import {
@@ -97,6 +98,10 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       );
     }
     const { expires_at: expiresAt, state, tab } = started.value;
+    // The page waits on this sign-in from now, whether or not a list read sees it waiting.
+    if (state === "signing_in") {
+      awaitSignIn(made.kept.value);
+    }
     const log = yield* EvlogLogger;
     log.set({ connect: { web: { state } } });
     const progress = yield* attempts.web(

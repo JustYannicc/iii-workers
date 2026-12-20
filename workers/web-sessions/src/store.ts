@@ -13,6 +13,7 @@ import { Cookie } from "./browser-contracts.ts";
 export class StoreFailed extends Schema.TaggedError<StoreFailed>()(
   "StoreFailed",
   {
+    code: Schema.optionalKey(Schema.Literal("account_not_found")),
     operation: Schema.String,
     reason: Schema.String,
   }

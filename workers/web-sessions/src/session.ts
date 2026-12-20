@@ -42,7 +42,16 @@ export const checksFor = (site: Site): Record<string, readonly string[]> => ({
   signed_in: "css" in site.signed_in ? [site.signed_in.css] : [],
 });
 
-export type Seen = "fine" | Exclude<Why, "never_signed_in" | "sign_in_failed">;
+export type Seen =
+  | "fine"
+  | Extract<
+      Why,
+      | "captcha"
+      | "confirm_identity"
+      | "second_factor"
+      | "payment_confirmation"
+      | "signed_out"
+    >;
 
 /** What a page means, most urgent first. */
 export const classify = (matched: readonly string[]): Seen => {
@@ -79,14 +88,36 @@ export const FIX: Record<Why, string> = {
     "the account has never been signed in: web-sessions::accounts::sign-in, then finish in iii's Browser app",
   second_factor:
     "the site asks for a second factor: sign in again with web-sessions::accounts::sign-in and enter it in iii's Browser app",
+  account_not_found:
+    "Add this account on Connect's page, then finish signing in there.",
+  sign_in_incomplete:
+    "The wait ended or the tab closed. Sign in again and press Continue when you finish.",
+  check_refused:
+    "The site refused the sign-in check. Wait and try again later.",
+  sign_in_unavailable:
+    "This server could not check or save the sign-in. Try again, and ask the operator for help if it keeps happening.",
   sign_in_failed:
     "the sign-in did not leave the account signed in: sign in again with web-sessions::accounts::sign-in, and finish it in iii's Browser app (without a login, to type it yourself)",
   signed_out:
     "the site signed the account out: web-sessions::accounts::sign-in, then finish in iii's Browser app",
 };
 
-export const needsPerson = (site: Site, account: string, why: Why) =>
-  new NeedsPerson({ account, fix: FIX[why], site: site.id, why });
+export const checkStatus = (status?: number) =>
+  status === undefined ? {} : { check_status: status };
+
+export const needsPerson = (
+  site: Site,
+  account: string,
+  why: Why,
+  status?: number
+) =>
+  new NeedsPerson({
+    account,
+    fix: FIX[why],
+    site: site.id,
+    why,
+    ...checkStatus(status),
+  });
 
 /** Fails with NeedsPerson when the page in the tab means a person is needed. */
 export const inspect = (

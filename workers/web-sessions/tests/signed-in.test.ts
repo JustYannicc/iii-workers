@@ -8,6 +8,7 @@ import { testLayer } from "iii-effect";
 import { test } from "vitest";
 
 import { Browser } from "../src/browser.ts";
+import type { Site } from "../src/contracts.ts";
 import { paceWith } from "../src/pace.ts";
 import { isSignedIn } from "../src/signing.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
@@ -31,13 +32,16 @@ const browserWhere = (to: string | undefined) =>
     },
   });
 
-const signedIn = async (to: string | undefined) =>
+const check = async (
+  through: ReturnType<typeof fakeBrowser>,
+  description: Site = site
+) =>
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* probe() {
         const browser = yield* Browser;
         const tab = yield* browser.open({ ttlMs: 10_000, visible: false });
-        return yield* isSignedIn(tab, site, "personal", {
+        return yield* isSignedIn(tab, description, "personal", {
           gapMs: 0,
           mostWaitMs: 1000,
         });
@@ -45,7 +49,7 @@ const signedIn = async (to: string | undefined) =>
     ).pipe(
       Effect.provide(
         Layer.mergeAll(
-          browserWhere(to).layer,
+          through.layer,
           paceWith(0).pipe(Layer.provide(testLayer({ name: "web-sessions" })))
         )
       )
@@ -53,9 +57,216 @@ const signedIn = async (to: string | undefined) =>
   );
 
 test("the signed-in marker on the site's own page means signed in", async () => {
-  assert.equal(await signedIn(undefined), true);
+  assert.equal(await check(browserWhere(undefined)), true);
 });
 
 test("the same marker on another origin after a redirect is not this account signed in", async () => {
-  assert.equal(await signedIn("https://id.example.org/account"), false);
+  assert.equal(
+    await check(browserWhere("https://id.example.org/account")),
+    false
+  );
+});
+
+const redirected = (origin: string) =>
+  fakeBrowser({
+    send: async (url) => {
+      await Promise.resolve();
+      if (url.pathname === "/account" && !url.search) {
+        const destination = new URL("/account", origin);
+        destination.searchParams.set("from", "private");
+        return Response.redirect(destination);
+      }
+      return page("<main>Account</main>");
+    },
+  });
+
+test("a declared page without redirect lists can land on its own path with a query", async () => {
+  assert.equal(
+    await check(redirected(SHOP), {
+      ...site,
+      pages: ["/account"],
+      signed_in: { endpoint: "/account" },
+    }),
+    true
+  );
+});
+
+test("a JSON endpoint without redirect lists still refuses redirects", async () => {
+  assert.equal(
+    await check(redirected(SHOP), {
+      ...site,
+      pages: [],
+      signed_in: { endpoint: "/account" },
+    }),
+    false
+  );
+});
+
+const answering = (status: number) =>
+  fakeBrowser({
+    send: async (url) => {
+      await Promise.resolve();
+      return url.pathname === "/api/me"
+        ? new Response("{}", { status })
+        : page("<main>Shop</main>");
+    },
+  });
+
+const api: Site = { ...site, pages: [], signed_in: { endpoint: "/api/me" } };
+
+for (const status of [429, 502, 503]) {
+  test(`an API check the site refuses with ${status} is told as refused, not signed out`, async () => {
+    await assert.rejects(check(answering(status), api), {
+      why: "check_refused",
+      check_status: status,
+    });
+  });
+}
+
+for (const status of [401, 403, 404]) {
+  test(`an API check answered ${status} means signed out`, async () => {
+    assert.equal(await check(answering(status), api), false);
+  });
+}
+
+for (const origin of ["https://id.example.org", "https://other.example.com"]) {
+  test(`an identical path on ${origin} cannot confirm the account`, async () => {
+    await assert.rejects(
+      check(redirected(origin), {
+        ...site,
+        origins: [SHOP, "https://other.example.com"],
+        signed_in: {
+          endpoint: "/account",
+          redirects: { login: [], consent: [], challenge: [] },
+        },
+      }),
+      (error: Error) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /unexpected_redirect/u);
+        assert.doesNotMatch(
+          error.message,
+          /private|example\.org|other\.example/u
+        );
+        return true;
+      }
+    );
+  });
+}
+
+test("an unknown document status lets the exact page decide sign-in", async () => {
+  const through = fakeBrowser({
+    hideNavigationStatus: true,
+    send: async () => await Promise.resolve(page("<main>Account</main>")),
+  });
+  assert.equal(
+    await check(through, {
+      ...site,
+      pages: ["/account"],
+      signed_in: { endpoint: "/account" },
+    }),
+    true
+  );
+});
+
+const accountPage: Site = {
+  ...site,
+  pages: ["/account"],
+  signed_in: { endpoint: "/account" },
+  trouble: { confirm_identity: ["#identity"] },
+};
+
+for (const [html, reason] of [
+  ['<input id="pw">', "signed_out"],
+  ['<div class="g-recaptcha"><p>Check the box</p></div>', "captcha"],
+  ['<input id="otp">', "second_factor"],
+  ['<div id="identity"><p>Confirm it is you</p></div>', "confirm_identity"],
+] as const) {
+  test(`unknown status still respects ${reason} on the check page`, async () => {
+    const through = fakeBrowser({
+      hideNavigationStatus: true,
+      send: async (url) =>
+        await Promise.resolve(
+          page(url.pathname === "/account" ? html : "Home")
+        ),
+    });
+    const result = check(through, accountPage);
+    if (reason === "signed_out") {
+      assert.equal(await result, false);
+    } else {
+      await assert.rejects(result, { why: reason });
+    }
+  });
+}
+
+for (const status of [429, 503]) {
+  test(`HTTP ${status} on the check page retains the refusal status`, async () => {
+    const through = fakeBrowser({
+      send: async (url) =>
+        await Promise.resolve(
+          url.pathname === "/account"
+            ? new Response("Refused", { status })
+            : page("Home")
+        ),
+    });
+    await assert.rejects(check(through, accountPage), {
+      why: "check_refused",
+      check_status: status,
+    });
+  });
+}
+
+const redirecting: Site = {
+  ...site,
+  signed_in: {
+    endpoint: "/account",
+    redirects: { login: ["/login"], consent: [], challenge: ["/checkpoint"] },
+  },
+};
+
+for (const [path, html, why] of [
+  ["/login", '<div class="g-recaptcha"><p>Check the box</p></div>', "captcha"],
+  ["/checkpoint/verify", '<input id="otp">', "second_factor"],
+] as const) {
+  test(`a redirect to ${path} that asks for a ${why} says so`, async () => {
+    const through = fakeBrowser({
+      send: async (url) => {
+        await Promise.resolve();
+        if (url.pathname === "/account") {
+          return Response.redirect(new URL(path, SHOP));
+        }
+        return page(url.pathname === path ? html : "Home");
+      },
+    });
+    await assert.rejects(check(through, redirecting), { why });
+  });
+}
+
+test("a refused page that shows a captcha asks for the captcha", async () => {
+  const through = fakeBrowser({
+    send: async (url) => {
+      await Promise.resolve();
+      if (url.pathname === "/account") {
+        return Response.redirect(new URL("/login", SHOP));
+      }
+      return url.pathname === "/login"
+        ? new Response('<div class="g-recaptcha"><p>Check the box</p></div>', {
+            headers: { "content-type": "text/html" },
+            status: 403,
+          })
+        : page("Home");
+    },
+  });
+  await assert.rejects(check(through, redirecting), { why: "captcha" });
+});
+
+test("an API check that never got an answer is this server's, not a sign-out", async () => {
+  const through = fakeBrowser({
+    send: async (url) => {
+      if (url.pathname === "/api/me") {
+        throw new Error("connection reset");
+      }
+      return await Promise.resolve(page("<main>Shop</main>"));
+    },
+  });
+  await assert.rejects(check(through, api), { why: "sign_in_unavailable" });
 });

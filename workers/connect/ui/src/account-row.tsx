@@ -22,7 +22,7 @@ import {
 } from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
-import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
+import { AccountSignIn, NewTab } from "./sign-in-buttons.tsx";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
 
 /** An account's inputs: what each service asks of the person, given or not, with its form. */
@@ -115,12 +115,8 @@ const AccountActions = ({
   problem: string | null;
 }) => {
   const renewal = row.again;
-  const { byKey, inMenu, onRow, replaceKey } = reconnectPlace(suite, row);
+  const { byKey, inMenu, replaceKey } = reconnectPlace(suite, row);
   const { title } = accountTitle(row);
-  const again =
-    suite.signInWith !== undefined && row.needsPerson
-      ? "Sign in again"
-      : "Reconnect";
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2">
       {row.turnOn.map((service) => (
@@ -157,26 +153,7 @@ const AccountActions = ({
           title={title}
         />
       )}
-      {onRow && renewal !== undefined && (
-        <Button
-          aria-label={`${again} for ${title} at ${suite.name}`}
-          onClick={() => {
-            onStart(suite, renewal);
-          }}
-          size="sm"
-        >
-          <NewTab action={renewal} suite={suite} />
-          {again}
-        </Button>
-      )}
-      {onRow && renewal !== undefined && (
-        <PrivateTab
-          action={renewal}
-          label={`${again} for ${title} at ${suite.name} in a private tab`}
-          onStart={onStart}
-          suite={suite}
-        />
-      )}
+      <AccountSignIn row={row} suite={suite} onStart={onStart} />
       <AccountMenu
         manage={manage}
         reconnect={

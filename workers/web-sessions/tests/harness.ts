@@ -156,6 +156,8 @@ export const SHOP = "stand-in-shop";
 
 export const harness = (
   options: {
+    readonly browser?: ReturnType<typeof fakeBrowser>;
+    readonly sessions?: Layer.Layer<Sessions>;
     readonly secretsDown?: (request: Intercepted) => boolean;
     readonly vault?: Readonly<Record<string, string>> | Map<string, string>;
     readonly settings?: Partial<Settings>;
@@ -177,7 +179,7 @@ export const harness = (
     readonly functions?: Layer.Layer<never, never, IIIWorker>;
   } = {}
 ) => {
-  const browser = fakeBrowser();
+  const browser = options.browser ?? fakeBrowser();
   const sessions = memorySessions();
   const events: WideEvent[] = [];
   const vault =
@@ -220,7 +222,7 @@ export const harness = (
         browser.layer,
         signInResultsLayer,
         handOversLayer,
-        sessionLayer,
+        options.sessions ?? sessionLayer,
         // Tests run below the floor to stay quick; the worker itself never does.
         paceWith(0),
         // The test layer names every caller by its own name: it is the stand-in shop's worker,

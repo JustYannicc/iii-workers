@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { CallFailed, defineFunction, SecretRef } from "iii-effect";
 
 import {
+  CheckStatus,
   Failure,
   NeedsPerson,
   NotAllowed,
@@ -21,6 +22,7 @@ import { SiteId } from "./site-shape.ts";
 export const AccountState = Schema.Struct({
   account: Schema.String,
   checked_at: Schema.optionalKey(Schema.String),
+  check_status: CheckStatus,
   fix: Schema.optionalKey(
     Schema.String.annotate({
       description:
@@ -152,7 +154,7 @@ export const signIn = defineFunction({
     expires_at: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "When the tab stops waiting (ISO 8601): the account turns needs_person if the person has not pressed Continue by then",
+          "When the tab stops waiting (ISO 8601): an open tab is checked once even without Continue",
       })
     ),
   }),

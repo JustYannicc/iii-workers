@@ -9,10 +9,16 @@ import type { NeedsPerson, Site, Why } from "./contracts.ts";
 import { leaveFor } from "./egress.ts";
 import type { RouteUse } from "./egress.ts";
 import { authorise } from "./owners.ts";
-import { findAccount, findSite, listAccounts, saveAccount } from "./records.ts";
+import {
+  findAccount,
+  findSite,
+  listAccounts,
+  saveAccount,
+  withoutReason,
+} from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
 import { optionalSaved } from "./saved.ts";
-import { needsPerson } from "./session.ts";
+import { checkStatus, needsPerson } from "./session.ts";
 import type { Settings } from "./settings.ts";
 import type { Turn } from "./steps.ts";
 import { Sessions } from "./store.ts";
@@ -67,7 +73,14 @@ export const recordOf = (site: Site, name: string | undefined) =>
 /** Fails at once, without a browser, when the account is waiting for its person. */
 export const usable = (site: Site, rec: Account) =>
   rec.state === "needs_person"
-    ? Effect.fail(needsPerson(site, rec.account, rec.why ?? "signed_out"))
+    ? Effect.fail(
+        needsPerson(
+          site,
+          rec.account,
+          rec.why ?? "signed_out",
+          rec.check_status
+        )
+      )
     : Effect.void;
 
 /**
@@ -132,7 +145,8 @@ export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
     : now.pipe(
         Effect.flatMap((checked_at) =>
           saveAccount({
-            ...rec,
+            ...withoutReason(rec),
+            ...checkStatus(failure.check_status),
             checked_at,
             fix: failure.fix,
             state: "needs_person",
@@ -145,14 +159,13 @@ export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
 
 export const markConnected = (rec: Account, finished?: SignInFinished) =>
   now.pipe(
-    Effect.flatMap((checked_at) => {
-      const { fix: _fix, why: _why, ...rest } = rec;
-      return saveAccount(
-        { ...rest, checked_at, state: "connected" },
+    Effect.flatMap((checked_at) =>
+      saveAccount(
+        { ...withoutReason(rec), checked_at, state: "connected" },
         undefined,
         finished
-      );
-    })
+      )
+    )
   );
 
 /** The saved session, or NeedsPerson when there is none. */

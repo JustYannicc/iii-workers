@@ -14,7 +14,7 @@ The site's owner can start a one-use hand-over when a bridge needs cookies from 
 
 ## When to Use
 
-- A service worker failed with `NeedsPerson`: read its `why` and `fix`, and tell the person what to do.
+- A service worker failed with `NeedsPerson`: read its `why` and `fix`, and tell the person what to do. For `account_not_found`, ask the person to add the account on Connect’s page. For `sign_in_incomplete`, ask them to sign in again and press Continue when done. For `check_refused`, give the HTTP `check_status` if present and try later. For `sign_in_unavailable`, ask the server operator for help if another attempt fails.
 - A write came back with `stopped: "preview"`: show the person the preview the service worker returns, and let them approve it before the service worker runs it again.
 - A service worker failed with `NotAsAgreed`: the page no longer shows what the person approved (another price, another item); show them the new preview, never run it again unchanged.
 - A service worker failed with `MaybeDone`: the step that commits had acted when the run stopped, so the order or message may exist. Read it back (the service worker's list of orders or sent items) before anything else; never run the write again blind.
