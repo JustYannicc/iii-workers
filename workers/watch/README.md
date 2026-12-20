@@ -11,7 +11,7 @@ iii call compose::add worker=watch
 ## Quickstart
 
 ```sh
-iii call watch::runway '{"provider":"example","now":3600000,"history":[]}'
+iii call watch::runway --json '{"provider":"example","now":3600000,"history":[]}'
 ```
 
 With no readings there is no exhaustion estimate. Pass a chronological series of minute readings, each with a UTC millisecond timestamp (`at`) and an array of `routes`. Use opaque synthetic account and bucket labels. Give every route drawing on the same balance the same bucket label. A second key adds no capacity.
