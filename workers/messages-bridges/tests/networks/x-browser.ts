@@ -28,6 +28,8 @@ import {
   handOverCancel,
   handOverStart,
   handOverStatus,
+  SiteUnavailable,
+  UnknownSite,
 } from "web-sessions/contracts";
 
 import { cancel, step } from "../../src/contracts.ts";
@@ -39,11 +41,14 @@ export const PREFIX = "fi.mau.twitter.login.";
 export const LOGIN = "12345";
 export const USER = "@owner:example.org";
 export const SECRET = "bridge-secret-never-logged";
+/** A marker in each cookie's value: it may reach only the bridge's cookies submit. */
+export const COOKIE_MARKER = "MARKERCOOKIE";
 export const COOKIES = {
-  auth_token: "auth-never-logged",
-  ct0: "ct0-never-logged",
+  auth_token: `auth_token=${COOKIE_MARKER}`,
+  ct0: `ct0=${COOKIE_MARKER}`,
 };
-export const PIN = "4821";
+/** The X Chat PIN, a marker too: it may reach only the bridge's PIN submit. */
+export const PIN = "7391";
 export const row = { account: "main", service: "messages-bridges-twitter" };
 
 /** mautrix-twitter's first cookies step (login.go L462-L490), as the bridge answers it. */
@@ -68,7 +73,8 @@ export const enterCookies = {
 
 /** The PIN step after the cookies (login.go L643-L670), for a person with an X Chat PIN. */
 const pinStep = {
-  instructions: "Enter your X Chat passcode.",
+  instructions:
+    "To retrieve your encrypted messages, please enter your passcode below. For more information see: https://help.x.com/en/using-x/about-chat",
   login_id: "attempt",
   step_id: `${PREFIX}juicebox_pin`,
   txn_id: "bls_pin",
@@ -86,6 +92,12 @@ const pinStep = {
       },
     ],
   },
+};
+
+/** The PIN step again after a wrong PIN (login.go L919-L935, handleRecoverPasscodeError). */
+const wrongPinStep = {
+  ...pinStep,
+  instructions: `Invalid passcode. You have 9 guesses remaining.\n\n${pinStep.instructions}`,
 };
 
 const completeStep = {
@@ -131,10 +143,20 @@ interface CookiesStep {
 
 const COOKIE_VALUES = new Map<string, string>(Object.entries(COOKIES));
 
-export const xBrowser = async (first: CookiesStep = enterCookies) => {
+/** How web-sessions answers the hand-over's start: the tab, or the failure it opened none with. */
+export type Opens = "tab" | "SiteUnavailable" | "UnknownSite";
+
+export const xBrowser = async (
+  first: CookiesStep = enterCookies,
+  opens: Opens = "tab",
+  /** How many PINs the bridge answers as wrong before it takes one. */
+  wrongPins = 0
+) => {
   const paths: string[] = [];
   /** What reached the bridge's cookies submit, in order. */
   const cookiesSent: Record<string, string>[] = [];
+  /** What reached the bridge's PIN submit, in order. */
+  const pinsSent: Record<string, string>[] = [];
   let pinAsked = false;
   const answer = (
     path: string,
@@ -165,11 +187,12 @@ export const xBrowser = async (first: CookiesStep = enterCookies) => {
       }
       return pinStep;
     }
-    if (
-      path === `/login/step/attempt/${PREFIX}juicebox_pin/user_input` &&
-      body.pin === PIN
-    ) {
-      return completeStep;
+    if (path === `/login/step/attempt/${PREFIX}juicebox_pin/user_input`) {
+      pinsSent.push(body);
+      if (pinsSent.length <= wrongPins) {
+        return wrongPinStep;
+      }
+      return body.pin === PIN ? completeStep : null;
     }
     if (path === "/login/cancel/attempt" || path === `/logout/${LOGIN}`) {
       return {};
@@ -210,10 +233,12 @@ export const xBrowser = async (first: CookiesStep = enterCookies) => {
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  onTestFinished(() => {
+  /** The bridge stops answering: every later request finds nothing there. */
+  const closeBridge = () => {
     server.closeAllConnections();
     server.close();
-  });
+  };
+  onTestFinished(closeBridge);
   const address = server.address();
   assert.ok(Predicate.isNotNull(address) && !Predicate.isString(address));
   const bridgeUrl = `http://127.0.0.1:${address.port}`;
@@ -260,8 +285,17 @@ export const xBrowser = async (first: CookiesStep = enterCookies) => {
   };
   const standIns = [
     implement(handOverStart, (input) =>
-      Effect.sync(() => {
+      Effect.gen(function* starting() {
         started.push(input);
+        if (opens === "SiteUnavailable") {
+          return yield* new SiteUnavailable({
+            reason: "the private tab could not be opened",
+            site: input.site,
+          });
+        }
+        if (opens === "UnknownSite") {
+          return yield* new UnknownSite({ site: input.site });
+        }
         return { id: status.id, tab: "tab-1" };
       })
     ),
@@ -284,6 +318,21 @@ export const xBrowser = async (first: CookiesStep = enterCookies) => {
   ];
 
   const events: WideEvent[] = [];
+  /** Every call of iii's state, reads and writes alike, with what it carried and answered. */
+  const stateCalls: {
+    readonly id: string;
+    readonly payload: unknown;
+    readonly answer: unknown;
+  }[] = [];
+  const stored = memoryState();
+  // The test engine offers every call to the state stand-in first; only a state function answers.
+  const state: typeof stored = (id, payload) => {
+    const reply = stored(id, payload);
+    if (reply !== undefined) {
+      stateCalls.push({ answer: reply, id, payload });
+    }
+    return reply;
+  };
   const worker = serve(
     stepLive,
     cancelLive,
@@ -328,17 +377,34 @@ export const xBrowser = async (first: CookiesStep = enterCookies) => {
         onEvent: (event) => {
           events.push(event);
         },
-        state: memoryState(),
+        state,
       })
     )
   );
   const advance = async (input: typeof step.input.Type) =>
     await Effect.runPromise(call(step, input).pipe(Effect.provide(worker)));
+  /** A step that may fail: its exit, failure included, as the caller receives it. */
+  const tryStep = async (input: typeof step.input.Type) =>
+    await Effect.runPromise(
+      Effect.exit(call(step, input)).pipe(Effect.provide(worker))
+    );
   const stop = async (signInId: string) =>
     await Effect.runPromise(
       call(cancel, { ...row, sign_in_id: signInId }).pipe(
         Effect.provide(worker)
       )
     );
-  return { advance, bridgeUrl, cookiesSent, events, paths, stop, web };
+  return {
+    advance,
+    bridgeUrl,
+    closeBridge,
+    cookiesSent,
+    events,
+    paths,
+    pinsSent,
+    stateCalls,
+    stop,
+    tryStep,
+    web,
+  };
 };

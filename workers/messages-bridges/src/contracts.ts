@@ -1,7 +1,13 @@
+import { slug } from "connect/service-contract";
 // The backend's functions: every one messages calls, under messages-bridges::, internal; the steps
 // connect drives to sign a network account in through its bridge; and the look for new messages,
 // which the worker's own timer calls.
-import { workerSteps } from "connect/worker-steps";
+import {
+  MOST_WHY,
+  NotConnect,
+  StepUnavailable,
+  workerSteps,
+} from "connect/worker-steps";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import {
@@ -49,6 +55,37 @@ export const remove = backend.delete;
 
 /** Signing a network account in through its bridge, step by step, for connect alone. */
 export const { step, cancel, forget } = workerSteps("messages-bridges");
+
+/**
+ * Whether a network's sign-in can start on this machine now, for connect alone: connect asks it
+ * for each row as its page reads the list, and only an answer of false hides the row's start and
+ * shows `why`. The same shape as connect's `workerSteps(worker).available`, defined here until
+ * connect exports it: the same id, the row's service as connect's slug, `why` at most MOST_WHY.
+ */
+export const available = defineFunction({
+  description:
+    "Whether a sign-in of the service can start on this machine now, for connect alone, asked when its page reads the list: available, or why not in a sentence for the person (no address, no name of the worker or of how it is built). Quick, and reaching nothing outside the machine; connect waits 3 seconds and treats no answer as available. False when the network's bridge does not answer a quick read, or, for a network that signs in in iii's browser, when web-sessions' hand-over, iii's browser or the network's site there is missing; a check that got no answer in time counts as available.",
+  error: Schema.Union([NotConnect, StepUnavailable]),
+  id: "messages-bridges::sign-in::available",
+  input: Schema.Struct({
+    service: slug(
+      "The service whose row it is, such as messages-bridges-whatsapp."
+    ),
+  }),
+  internal: true,
+  observable: false,
+  output: Schema.Union([
+    Schema.Struct({ available: Schema.Literal(true) }),
+    Schema.Struct({
+      available: Schema.Literal(false),
+      why: Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(MOST_WHY)
+      ).annotate({ description: "Why it cannot start now, for the person." }),
+    }),
+  ]),
+  readOnly: true,
+});
 
 /** How a look ended when it did not take, raise and record everything. */
 export const LookCode = Schema.Literals([

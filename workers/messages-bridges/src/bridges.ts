@@ -155,11 +155,13 @@ export const loginsOf = (bridge: Bridge) =>
     Effect.map(({ logins }) => logins ?? [])
   );
 
-/** The ways the bridge signs a login in. */
-export const flowsOf = (bridge: Bridge) =>
-  askBridge(bridge, { method: "GET", path: "/login/flows" }, Flows).pipe(
-    Effect.map(({ flows }) => flows.map(({ id }) => id))
-  );
+/** The ways the bridge signs a login in, waiting `seconds` at most for its answer. */
+export const flowsOf = (bridge: Bridge, seconds = SECONDS) =>
+  askBridge(
+    bridge,
+    { method: "GET", path: "/login/flows", seconds },
+    Flows
+  ).pipe(Effect.map(({ flows }) => flows.map(({ id }) => id)));
 
 /** Starts a login by one of its flows; its first step. */
 export const startLogin = (bridge: Bridge, flow: string) =>

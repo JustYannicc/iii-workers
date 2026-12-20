@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 
+import { Cause, Exit } from "effect";
 import { eventText } from "iii-effect";
 import { test } from "vitest";
 
+import { plain } from "../../../connect/src/steps-words.ts";
+import { signInsHeld } from "../../src/sign-in.ts";
 import {
+  COOKIE_MARKER,
   COOKIES,
   enterCookies,
   LOGIN,
@@ -87,7 +91,10 @@ test("once the cookies reached the bridge, X's PIN is asked, and the PIN finishe
 
 for (const [state, why] of [
   ["refused", /X did not take the sign-in from the browser \(M_FORBIDDEN\)/u],
-  ["expired", /ran out of time/u],
+  [
+    "expired",
+    /^The X sign-in in the browser wasn't seen to finish; start again\.$/u,
+  ],
   ["cancelled", /was stopped/u],
 ] as const) {
   test(`a browser sign-in that ${state === "refused" ? "the bridge refused" : `was ${state}`} ends, and the login stops at the bridge`, async () => {
@@ -194,3 +201,171 @@ test("a cookies step that runs a script on its page ends in plain words before a
   assert.match(ended.refused.why, /a script run on its sign-in page/u);
   assert.deepEqual(web.started, []);
 });
+
+/** X's row as connect keeps it, for connect's own check of the words a row shows. */
+const xRow = {
+  accounts: "one",
+  id: row.service,
+  kept: "on_machine",
+  name: "X",
+  worker: "messages-bridges",
+} as const;
+
+/**
+ * What the sign-ins held in memory keep, as text: every field of each, its Map and Set listed. The
+ * background wait at the bridge is left out: a fiber holds no field, and X's sign-in starts none.
+ */
+const heldText = () =>
+  JSON.stringify(
+    signInsHeld().map(({ fields, made, waiting: _waiting, ...rest }) => ({
+      ...rest,
+      fields: [...fields.entries()],
+      made: [...made],
+    }))
+  );
+
+/** A failed step's failure, as the caller sees it and as it would be printed. */
+const failureText = (exit: Exit.Exit<unknown, unknown>) => {
+  assert.ok(Exit.isFailure(exit));
+  return `${Cause.pretty(exit.cause)} ${JSON.stringify(Cause.squash(exit.cause))}`;
+};
+
+/** Whether `text` holds `marker` with no letter or digit beside it: a PIN inside a longer number is not it. */
+const holds = (text: string, marker: string) =>
+  new RegExp(`(?<![A-Za-z0-9])${marker}(?![A-Za-z0-9])`, "u").test(text);
+
+for (const [name, marker] of [
+  ["the X Chat PIN", PIN],
+  ["a cookie's value", COOKIE_MARKER],
+] as const) {
+  test(`${name} reaches only the bridge: no answer to connect, wide event, state or sign-in in memory holds it after a sign-in that finished`, async () => {
+    const { advance, cookiesSent, events, pinsSent, stateCalls, web } =
+      await xBrowser();
+    const answers: unknown[] = [];
+    const first = await advance(row);
+    answers.push(first);
+    assert.ok("browser" in first);
+    const sign = { ...row, sign_in_id: first.sign_in_id };
+    await web.submit();
+    answers.push(await advance(sign));
+    assert.ok(!holds(heldText(), marker));
+    answers.push(await advance({ ...sign, input: { pin: PIN } }));
+    assert.deepEqual(answers.at(-1), { done: { id: LOGIN, name: "example" } });
+    // It went where it belongs, and only there.
+    assert.ok(holds(JSON.stringify([cookiesSent, pinsSent]), marker));
+    // What the worker handed web-sessions names the cookies and the secret's reference alone.
+    assert.ok(!holds(JSON.stringify(web.started), marker));
+    assert.ok(!holds(JSON.stringify(answers), marker));
+    assert.ok(!holds(eventText(events), marker));
+    assert.ok(!holds(JSON.stringify(stateCalls), marker));
+    assert.ok(!holds(heldText(), marker));
+  });
+}
+
+test("the X Chat PIN is kept nowhere after its step: not in state, the sign-in held in memory, an answer, a failure or a wide event, when X takes it as wrong and then stops answering", async () => {
+  const { advance, closeBridge, events, pinsSent, stateCalls, tryStep, web } =
+    await xBrowser(enterCookies, "tab", 1);
+  const first = await advance(row);
+  assert.ok("browser" in first);
+  const sign = { ...row, sign_in_id: first.sign_in_id };
+  await web.submit();
+  await advance(sign);
+  // X answers a wrong PIN with its PIN step again (login.go L919-L935): the sign-in goes on.
+  const again = await advance({ ...sign, input: { pin: PIN } });
+  assert.deepEqual(again, {
+    ask: [{ kind: "password", label: "4-digit X Chat PIN", name: "pin" }],
+    sign_in_id: first.sign_in_id,
+  });
+  assert.ok(!holds(heldText(), PIN));
+  // The bridge stops answering as the PIN is typed again: the step fails, holding none of it.
+  closeBridge();
+  const failed = await tryStep({ ...sign, input: { pin: PIN } });
+  const failure = failureText(failed);
+  assert.match(failure, /StepUnavailable/u);
+  assert.ok(!holds(failure, PIN));
+  assert.ok(!holds(heldText(), PIN));
+  assert.ok(!holds(JSON.stringify(again), PIN));
+  assert.ok(!holds(eventText(events), PIN));
+  assert.ok(!holds(JSON.stringify(stateCalls), PIN));
+  // Only the bridge's PIN submit ever had it, once for the try it answered.
+  assert.deepEqual(pinsSent, [{ pin: PIN }]);
+});
+
+test("cookie values handed straight to the bridge are in no failure when the bridge stops answering after taking them", async () => {
+  const {
+    advance,
+    closeBridge,
+    cookiesSent,
+    events,
+    stateCalls,
+    tryStep,
+    web,
+  } = await xBrowser();
+  const first = await advance(row);
+  assert.ok("browser" in first);
+  await web.submit();
+  assert.deepEqual(cookiesSent, [COOKIES]);
+  closeBridge();
+  const failed = await tryStep({ ...row, sign_in_id: first.sign_in_id });
+  const failure = failureText(failed);
+  assert.match(failure, /StepUnavailable/u);
+  for (const text of [
+    failure,
+    eventText(events),
+    JSON.stringify(stateCalls),
+    heldText(),
+  ]) {
+    assert.ok(!holds(text, COOKIE_MARKER));
+  }
+});
+
+for (const [opens, words] of [
+  [
+    "SiteUnavailable",
+    "X's sign-in page could not be opened in iii's browser just now; try again.",
+  ],
+  ["UnknownSite", "X's browser sign-in is not set up on this machine yet."],
+] as const) {
+  test(`a tab web-sessions cannot open (${opens}) ends in words connect shows as they are`, async () => {
+    const { advance, paths } = await xBrowser(enterCookies, opens);
+    const ended = await advance(row);
+    assert.deepEqual(ended, { refused: { why: words } });
+    assert.ok(plain(words, xRow));
+    assert.equal(paths.at(-1), "/login/cancel/attempt");
+  });
+}
+
+/** The hand-over's settled states, as web-sessions' contract lets it answer them. */
+const settledAs = [
+  { id: "hand-over-1", state: "expired" },
+  { id: "hand-over-1", state: "cancelled" },
+  { errcode: "M_FORBIDDEN", id: "hand-over-1", state: "refused", status: 403 },
+  // Submitted, with no next step named.
+  { id: "hand-over-1", state: "submitted", status: 200 },
+  // Submitted and done, with no login named.
+  {
+    id: "hand-over-1",
+    next: { type: "complete" },
+    state: "submitted",
+    status: 200,
+  },
+  // Submitted, naming a next step other than the one the bridge then answers.
+  {
+    id: "hand-over-1",
+    next: { step_id: `${PREFIX}other`, type: "user_input" },
+    state: "submitted",
+    status: 200,
+  },
+] as const;
+
+for (const settled of settledAs) {
+  test(`a browser sign-in that ends as ${JSON.stringify("next" in settled ? settled.next : settled.state)} says so in words connect shows as they are`, async () => {
+    const { advance, web } = await xBrowser();
+    const first = await advance(row);
+    assert.ok("browser" in first);
+    web.settle(settled);
+    const ended = await advance({ ...row, sign_in_id: first.sign_in_id });
+    assert.ok("refused" in ended);
+    assert.ok(plain(ended.refused.why, xRow), ended.refused.why);
+  });
+}

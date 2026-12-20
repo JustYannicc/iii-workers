@@ -170,7 +170,8 @@ export const handOverNow = (id: string) =>
 /** Why a hand-over that did not reach the bridge ended the sign-in, in the network's name. */
 export const endedAs = (label: string, status: Status) => {
   if (status.state === "expired") {
-    return `The ${label} sign-in in the browser ran out of time; start again.`;
+    // The tab never reached the network's signed-in page in time: what it showed last is not known.
+    return `The ${label} sign-in in the browser wasn't seen to finish; start again.`;
   }
   if (status.state === "cancelled") {
     return `The ${label} sign-in in the browser was stopped; start again.`;
