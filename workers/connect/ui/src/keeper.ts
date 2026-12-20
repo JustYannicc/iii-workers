@@ -186,3 +186,7 @@ export const checkKeeper = Atom.writable(
   }
 );
 export const keeperChecking = Atom.make((get) => get(keeperRead).waiting);
+/** Whether the keeper read on screen is a Check now's fresh answer; any later change ends it. */
+export const keeperFresh = Atom.make(
+  (get) => get(manual)?.when === get(changed)
+);
