@@ -103,17 +103,18 @@ export const suiteLook = (suite: SuiteRow): Look => {
 
 /**
  * Where an account's Reconnect is: on its row while it needs the person (a sign-in, or a key kept
- * elsewhere to replace), else in its menu; nowhere while a web sign-in cannot start.
+ * elsewhere to replace), else in its menu; nowhere while a web sign-in cannot start. A key's
+ * account is never offered a sign-in, which connect refuses for every key service: its row opens
+ * the key form instead, Reconnect while it needs the person and Replace key while it works.
  */
 export interface ReconnectPlace {
+  /** A sign-in's Reconnect on the row. */
   readonly onRow: boolean;
+  /** A sign-in's Reconnect in the account's menu. */
   readonly inMenu: boolean;
-  /** A key's account waiting on a key kept elsewhere: Reconnect is pasting its key again. */
+  /** A key's account that needs the person: Reconnect on its row is pasting its key again. */
   readonly byKey: boolean;
-  /**
-   * A key's account whose declared copy has one name, Kept or Connected: Replace key on its row,
-   * in place of the menu's Reconnect, as the only way to change the one key read.
-   */
+  /** A key's account that works: Replace key on its row, the only way to change its key. */
   readonly replaceKey: boolean;
 }
 
@@ -130,21 +131,13 @@ export const reconnectPlace = (
     suite.declared?.held !== true &&
     suite.declared?.keptUnreadable !== true;
   const wanted = row.needsPerson || waitsOnPage(row);
-  const byKey =
-    canStart &&
-    suite.keyHere !== undefined &&
-    waitsOnPage(row) &&
-    !row.needsPerson;
-  const replaceKey =
-    canStart &&
-    !wanted &&
-    suite.keyHere !== undefined &&
-    suite.declared?.oneCopy === true;
+  const byKeyHere = canStart && suite.keyHere !== undefined;
+  const signsIn = canStart && suite.keyHere === undefined;
   return {
-    byKey,
-    inMenu: !wanted && canStart && !replaceKey,
-    onRow: wanted && canStart,
-    replaceKey,
+    byKey: byKeyHere && wanted,
+    inMenu: signsIn && !wanted,
+    onRow: signsIn && wanted,
+    replaceKey: byKeyHere && !wanted,
   };
 };
 
