@@ -18,6 +18,8 @@ export interface OwnChat {
   readonly network: string;
   readonly title: string;
   readonly backend: string;
+  /** The account that holds it, as its backend has it. */
+  readonly account: string;
   /** The chat's id as its backend has it. */
   readonly native: string;
 }
@@ -31,6 +33,7 @@ export const namedNow = (id: string) =>
     const { backend, native } = yield* split(id);
     const { chat } = yield* ask(backend, (b) => b.chat, { chat: native });
     const own: OwnChat = {
+      account: chat.account,
       backend,
       id,
       native,

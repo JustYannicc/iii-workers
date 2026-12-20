@@ -7,6 +7,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 
 import type { BackendContracts } from "./backend.ts";
 import { ask } from "./backends.ts";
+import { tag } from "./ids.ts";
 import { pace } from "./pace.ts";
 import { checkedAccount, checkedChat, checkedPeople } from "./shown.ts";
 
@@ -16,9 +17,9 @@ import { checkedAccount, checkedChat, checkedPeople } from "./shown.ts";
  */
 export type Seen = "others" | "owner";
 
-/** A person's pace, for a write others see. */
-const paced = (seen: Seen, network: string) =>
-  seen === "owner" ? Effect.void : pace(network);
+/** A person's pace, for a write others see: the pace of the account it is written as. */
+const paced = (seen: Seen, network: string, account: string) =>
+  seen === "owner" ? Effect.void : pace(network, account);
 
 type Pick<I, O, E> = (contracts: BackendContracts) => FunctionSpec<I, O, E>;
 type People = readonly { readonly id: string; readonly name: string }[];
@@ -70,7 +71,7 @@ export const inChat = <
     const target = yield* checkedChat(shown);
     yield* checkedPeople(target.backend, target.account, people);
     const asked = yield* native;
-    yield* paced(seen, target.network);
+    yield* paced(seen, target.network, tag(target.backend).id(target.account));
     const answer = yield* ask(target.backend, pick, {
       ...asked,
       chat: target.native,
@@ -109,7 +110,7 @@ export const asAccount = <
     const target = yield* checkedAccount(shown);
     yield* checkedPeople(target.backend, target.native, people);
     const asked = yield* native;
-    yield* pace(target.network);
+    yield* pace(target.network, tag(target.backend).id(target.native));
     const answer = yield* ask(target.backend, pick, {
       ...asked,
       account: target.native,

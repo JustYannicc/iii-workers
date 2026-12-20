@@ -80,16 +80,12 @@ const underLock = <A, E, R>(bridge: Bridge, effect: Effect.Effect<A, E, R>) =>
 const othersAt = (sign: SignIn, bridge: Bridge) =>
   inMemory().some((other) => other !== sign && atBridge(other.bridge, bridge));
 
-/** What the sign-ins in memory hold, for what the sweep lists as found and the claims it lets go. */
+/** What the sign-ins in memory hold, for what the sweep lists as found. */
 export const heldInMemory: InMemory = {
   holds: (bridge, login) =>
     keeping.has(`${bridge.network}/${login}`) ||
     inMemory().some(
       (each) => atBridge(each.bridge, bridge) && each.made.has(login)
-    ),
-  keepingIn: (service) =>
-    [...keeping.keys()].some(
-      (each) => serviceIdOf(each.slice(0, each.indexOf("/"))) === service
     ),
 };
 
@@ -294,6 +290,10 @@ export const keepFinished = (sign: SignIn, bridge: Bridge, login: string) =>
       Effect.tapError(() => settleOwn(sign, bridge))
     );
     if (!kept.kept) {
+      if (kept.why === "same_login") {
+        // Another name keeps this very login. Leave it connected.
+        sign.made.delete(login);
+      }
       yield* settleOwn(sign, bridge);
     }
     return kept;
@@ -303,7 +303,7 @@ export const keepFinished = (sign: SignIn, bridge: Bridge, login: string) =>
  * When the worker starts and every `sweepMinutes`: the sign-ins nobody finished in time are let go
  * of (ending what each made, by its id), and so are the browser sign-ins a restart left
  * (letGoOfLeft); then the sweep (sweep.ts) finds what no account keeps and
- * nothing in memory holds, and lets go of a network's claim whose name keeps no account; then
+ * nothing in memory holds; then
  * connect is told how each kept account's login is (health.ts). The sweep logs nothing out.
  */
 export const sweeping = Layer.effectDiscard(

@@ -164,10 +164,12 @@ export const portalOf = (
   }
   const account = accountOfPortal(info, logins);
   // Only a portal of a login an account here keeps is the hub's: one of a found login is none.
-  const kept = logins
-    .get(info.network)
-    ?.some((login) => accountId(info.network, login.id) === account);
-  if (kept !== true) {
+  const kept =
+    account !== undefined &&
+    logins
+      .get(info.network)
+      ?.some((login) => accountId(info.network, login.id) === account);
+  if (kept !== true || account === undefined) {
     return undefined;
   }
   return {

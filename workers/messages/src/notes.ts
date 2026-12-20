@@ -13,7 +13,7 @@ import { pace } from "./pace.ts";
 export const notesSendLive = implement(notesSend, (input) =>
   Effect.gen(function* tellingThePerson() {
     const own = yield* theOwnChat();
-    yield* pace(own.network);
+    yield* pace(own.network, tag(own.backend).id(own.account));
     const answer = yield* ask(own.backend, (b) => b.send, {
       chat: own.native,
       text: input.text,

@@ -1,7 +1,8 @@
 // Signing WhatsApp in as connect drives it, against a stand-in bridge's provisioning API: a QR code
 // with its expiry, a new one when the bridge rotates it, done once scanned; a pairing code after
-// the phone number; refused when the bridge gives up; forget logs the login out. A second account or
-// a live login is refused before any login starts and a dead login is replaced at done. A login a
+// the phone number; refused when the bridge gives up; forget logs the login out. A network keeps
+// several accounts, each its own login; a live login is refused before any login starts, a number
+// another name keeps is refused at done and never logged out, and a dead login is replaced at done. A login a
 // sign-in started and abandoned is ended by its id in that flow; any other login no name keeps,
 // one left by a logout without an answer or a worker that stopped included, is found and listed,
 // never ended. A logout without an answer is not a sign-out. Only connect may call the steps, and nothing a person typed or was
@@ -481,7 +482,12 @@ test("a network's module may refuse a field before it is shown, ending the sign-
 });
 
 /** Signs `account` in by its QR code; the person scanning is `login` at the network. */
-const signIn = async (w: World, account: string, login = LOGIN) => {
+const signIn = async (
+  w: World,
+  account: string,
+  login = LOGIN,
+  name = PHONE
+) => {
   const first = await fromConnect(w, { account, service: WHATSAPP });
   assert.ok("sign_in_id" in first, JSON.stringify(first));
   await fromConnect(w, {
@@ -489,7 +495,7 @@ const signIn = async (w: World, account: string, login = LOGIN) => {
     service: WHATSAPP,
     sign_in_id: first.sign_in_id,
   });
-  w.wa.scan(await heldAtBridge(w), login);
+  w.wa.scan(await heldAtBridge(w), login, name);
   return await fromConnect(w, {
     account,
     service: WHATSAPP,
@@ -515,29 +521,74 @@ const keptAccounts = async (w: World) => {
   return Object.fromEntries(pairs);
 };
 
-test("a second account of a network that has one is refused before the bridge is asked; the first stays signed in", async () => {
+/** Two more of the person's numbers, each a login of its own at the bridge. */
+const SECOND = { login: "41790000077", phone: "+41 79 000 00 77" };
+const THIRD = { login: "41790000088", phone: "+41 79 000 00 88" };
+
+test("a network keeps several accounts side by side, each its own login, named in done by its own number", async () => {
   const w = await world();
   assert.deepEqual(await signIn(w, "work"), {
     done: { id: LOGIN, name: PHONE },
   });
-  const before = await keptAccounts(w);
-  assert.deepEqual(before, {
+  assert.deepEqual(await signIn(w, "home", SECOND.login, SECOND.phone), {
+    done: { id: SECOND.login, name: SECOND.phone },
+  });
+  assert.deepEqual(await signIn(w, "spare", THIRD.login, THIRD.phone), {
+    done: { id: THIRD.login, name: THIRD.phone },
+  });
+  assert.deepEqual(await keptAccounts(w), {
+    [`${WHATSAPP}/home`]: { login: SECOND.login, network: "whatsapp" },
+    [`${WHATSAPP}/spare`]: { login: THIRD.login, network: "whatsapp" },
     [`${WHATSAPP}/work`]: { login: LOGIN, network: "whatsapp" },
   });
-  const asked = w.wa.recorded.length;
+  // Nothing was logged out: each sign-in brought its own login.
+  assert.deepEqual(
+    w.wa.recorded.filter((each) => each.path.startsWith("/logout/")),
+    []
+  );
+});
 
-  const second = await fromConnect(w, { account: "second", service: WHATSAPP });
-  assert.deepEqual(second, {
+test("removing one of a network's accounts ends its login alone; the others stay kept and signed in", async () => {
+  const w = await world();
+  await signIn(w, "work");
+  await signIn(w, "home", SECOND.login, SECOND.phone);
+  await signIn(w, "spare", THIRD.login, THIRD.phone);
+  const forgotten = await w.run(
+    call(forget, { account: "home", service: WHATSAPP }),
+    "connect"
+  );
+  assert.ok(forgotten._tag === "Success", JSON.stringify(forgotten));
+  assert.deepEqual(forgotten.success, { forgotten: true });
+  assert.deepEqual(await keptAccounts(w), {
+    [`${WHATSAPP}/spare`]: { login: THIRD.login, network: "whatsapp" },
+    [`${WHATSAPP}/work`]: { login: LOGIN, network: "whatsapp" },
+  });
+  assert.deepEqual(
+    w.wa.recorded
+      .filter((each) => each.path.startsWith("/logout/"))
+      .map((each) => each.path),
+    [`/logout/${SECOND.login}`]
+  );
+});
+
+test("a number another account already keeps, signed in under a second name, is refused in plain words and never logged out", async () => {
+  const w = await world();
+  await signIn(w, "work");
+  const before = await keptAccounts(w);
+  assert.deepEqual(await signIn(w, "home"), {
     refused: {
-      why: "WhatsApp keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.",
+      why: "That WhatsApp number is already connected here as another account.",
     },
   });
-  // Nothing reached the bridge: no flows read, no login started, nothing logged out.
-  assert.deepEqual(w.wa.recorded.slice(asked), []);
+  // The same login: it stays as it is, kept by its first name and signed in at the bridge.
   assert.deepEqual(await keptAccounts(w), before);
   assert.deepEqual(
-    w.wa.logins.map((each) => each.id),
-    [LOGIN]
+    w.wa.recorded.filter((each) => each.path.startsWith("/logout/")),
+    []
+  );
+  assert.deepEqual(
+    w.wa.logins.map((each) => `${each.id} ${each.state.state_event}`),
+    [`${LOGIN} CONNECTED`]
   );
 });
 
@@ -819,6 +870,7 @@ test("a logout answered 404 while the bridge still lists the login is not a sign
 });
 
 /** Puts a network's claim in iii's state as another name's, as one left behind. */
+/** A record of the per-network claim from before a network kept several accounts. */
 const claimedBy = async (w: World, account: string) => {
   const held = await w.run(
     call(stateSet, {
@@ -830,19 +882,26 @@ const claimedBy = async (w: World, account: string) => {
   assert.ok(held._tag === "Success");
 };
 
-test("a name whose network another name claimed during its sign-in is not kept, and its login is ended", async () => {
+test("two names finishing a sign-in of the same number at once: the first is kept, the second refused in plain words, and the login is not logged out", async () => {
   const w = await world();
-  const { id, process } = await waitingAtBridge(w, "main");
-  // Another name took the network meanwhile and is between its claim and its own record.
-  await claimedBy(w, "other");
-  w.wa.scan(process);
-  assert.deepEqual(await stepOf(w, "main", id), {
+  const main = await waitingAtBridge(w, "main");
+  w.wa.scan(main.process);
+  const other = await waitingAtBridge(w, "other");
+  w.wa.scan(other.process);
+  // Both logins finished at the bridge before either was kept: the same login, twice.
+  assert.deepEqual(await stepOf(w, "main", main.id), {
+    done: { id: LOGIN, name: PHONE },
+  });
+  assert.deepEqual(await stepOf(w, "other", other.id), {
     refused: {
-      why: "WhatsApp keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.",
+      why: "That WhatsApp number is already connected here as another account.",
     },
   });
-  assert.deepEqual(loginsAt(w), []);
-  assert.deepEqual(await keptAccounts(w), {});
+  assert.deepEqual(await keptAccounts(w), {
+    [`${WHATSAPP}/main`]: { login: LOGIN, network: "whatsapp" },
+  });
+  assert.deepEqual(logoutsAt(w), []);
+  assert.deepEqual(loginsAt(w), [`${LOGIN} CONNECTED`]);
 });
 
 /** Runs the sweep as the worker starts it, until it waits for its next turn. */
@@ -1030,25 +1089,15 @@ test("a login left by a worker that stopped mid-sign-in, which nothing in memory
   ]);
 });
 
-test("a network claim left behind without its account refuses a new sign-in at its start, and the sweep lets it go", async () => {
+test("a claim left in iii's state from when a network kept one account blocks nothing: another name signs in and is kept", async () => {
   const w = await world();
   await claimedBy(w, "other");
-  const asked = w.wa.recorded.length;
-  assert.deepEqual(
-    await fromConnect(w, { account: "main", service: WHATSAPP }),
-    {
-      refused: {
-        why: "WhatsApp keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.",
-      },
-    }
-  );
-  assert.deepEqual(w.wa.recorded.slice(asked), []);
-  await sweptAtStart(w);
-  const started = await fromConnect(w, { account: "main", service: WHATSAPP });
-  assert.ok(
-    "show" in started && started.show === "qr",
-    JSON.stringify(started)
-  );
+  assert.deepEqual(await signIn(w, "main"), {
+    done: { id: LOGIN, name: PHONE },
+  });
+  assert.deepEqual(await keptAccounts(w), {
+    [`${WHATSAPP}/main`]: { login: LOGIN, network: "whatsapp" },
+  });
 });
 
 test("the sweep logs nothing out: a login no name keeps and nothing in memory holds is found by every sweep, first or later, and the account check lists it apart from ok", async () => {

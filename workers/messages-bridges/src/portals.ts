@@ -122,15 +122,24 @@ export const portalInfo = (state: readonly RoomEvent[]) => {
 };
 export type PortalInfo = NonNullable<ReturnType<typeof portalInfo>>;
 
-/** The account holding a portal: its receiver, else the network's first login. */
+/**
+ * The account holding a portal: its receiver (`fi.mau.receiver`, which every portal names when the
+ * bridge splits portals per login), else the network's only kept login. A portal that names no
+ * receiver while the network keeps several logins is no account's: it could be any of them, so it
+ * is none rather than a guess, and is neither listed nor raised.
+ */
 export const accountOfPortal = (
   info: PortalInfo,
   logins: ReadonlyMap<string, readonly BridgeLogin[]>
-) =>
-  accountId(
-    info.network,
-    info.receiver ?? logins.get(info.network)?.[0]?.id ?? "none"
-  );
+) => {
+  if (info.receiver !== undefined) {
+    return accountId(info.network, info.receiver);
+  }
+  const [only, ...more] = logins.get(info.network) ?? [];
+  return only === undefined || more.length > 0
+    ? undefined
+    : accountId(info.network, only.id);
+};
 
 const Member = Schema.Struct({
   displayname: Schema.optionalKey(Schema.NullOr(Schema.String)),

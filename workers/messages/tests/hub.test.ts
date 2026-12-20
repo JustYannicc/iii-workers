@@ -128,7 +128,11 @@ const me = { id: "me", is_self: true, name: "Me" };
  * channel that counts only its owner.
  */
 const chatAt = (id: string): Chat => {
-  const base = chat(id, "2026-12-01");
+  // A chat whose id says acc2 is held by a second account of the same network.
+  const base = {
+    ...chat(id, "2026-12-01"),
+    account: id.includes("acc2") ? "acc2" : "acc",
+  };
   if (id.includes("self-grown")) {
     const ada = { id: "ada", name: "Ada" };
     return {
@@ -815,6 +819,41 @@ test("writes to people keep a person's pace, whoever calls: the third in a minut
   assert.ok(result._tag === "Failure" && result.failure instanceof TooFast);
   assert.equal(result.failure.network, "WhatsApp");
   assert.equal(asked.filter((each) => each.id.endsWith("::send")).length, 2);
+});
+
+test("each account of a network keeps its own pace: two numbers' writes do not share a budget", async () => {
+  gate.clear();
+  // Two of the person's own WhatsApp chats, one per account, sendsPerMinute (2) to each.
+  const approvedSend = (own: string, text: string) => {
+    const input = {
+      chat: own,
+      network: "WhatsApp",
+      recipients: ALONE,
+      text,
+      to: "Notes",
+    };
+    gate.allow(send, input, "s_1");
+    return call(send, input, { metadata: { __harness_session: "s_1" } });
+  };
+  const sends = [
+    approvedSend("alpha:self", "a"),
+    approvedSend("alpha:self-acc2", "b"),
+    approvedSend("alpha:self", "c"),
+    approvedSend("alpha:self-acc2", "d"),
+  ];
+  const third = approvedSend("alpha:self", "e");
+  const { result } = await run(
+    Effect.gen(function* four() {
+      for (const each of sends) {
+        yield* each;
+      }
+      return yield* third;
+    }),
+    { caller: "harness" }
+  );
+  // Four went, two per account; the first account's third in the minute is TooFast.
+  assert.ok(result._tag === "Failure" && result.failure instanceof TooFast);
+  assert.equal(asked.filter((each) => each.id.endsWith("::send")).length, 4);
 });
 
 const toAda = { ...ada, text: "hello" };

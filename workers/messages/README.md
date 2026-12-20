@@ -73,7 +73,7 @@ Entry `default-messages` in the default Compose namespace (`messages` when start
 | `historyGapDeletions` | `100` | How many deleted messages of one chat the hub remembers (ids only) while the history is unavailable; past it, a deletion in that chat is not raised and its backend hands it over again |
 | `backendSeconds` | `30` | How long the hub waits for a backend before saying it is unavailable. A send that times out may still have gone out: check with `messages::get` before sending again |
 | `mostFileMegabytes` | `10` | The largest file, in MiB, the hub moves between storage and a backend either way; storage takes at most 10 MiB through the engine |
-| `sendsPerMinute` | `6` | The most writes to people per network in a minute, whoever calls |
+| `sendsPerMinute` | `6` | The most writes to people per account in a minute, whoever calls |
 | `sendsPerHour` | `60` | The same, per hour |
 
 ## What a person can do, and how
@@ -210,7 +210,7 @@ Each such write has a describe function, `<function>::describe`, that approval-g
 
 **Telling the person something.** `messages::notes::send` takes only `text` and sends it to the person's own chat: the first chat named in `MESSAGES_OWN_CHATS` that its backend reports, at the send, holds nobody but the account. It takes no chat and no recipient, so it cannot be pointed at anyone else, and it reaches nobody but the person: it is marked `onBehalf: "sends_to_person"` and needs no approval, so a worker, a schedule or an agent may call it unattended. Its recipient comes from `theOwnChat`, which `pnpm check:worker` accepts as the person's own address. `theOwnChat` (`messages/own-chat`) asks each named chat in order at that call: one that gained a member since anyone looked, or cannot be read, is passed over, and when none is left the send is refused with `NoOwnChat` and nothing is sent. It keeps a person's pace like any other send. A worker that tells the person something with a title, a link and actions calls `notify::send`, which sends through it.
 
-**A person's pace.** Writes that reach people keep `sendsPerMinute` and `sendsPerHour` per network whoever calls, counted in iii's `state` worker so a restart does not reset them; past either, `TooFast` says when to try again. Sending is attempted once.
+**A person's pace.** Writes that reach people keep `sendsPerMinute` and `sendsPerHour` per account whoever calls (each account of a network, such as two WhatsApp numbers, keeps its own, as each is its own phone to the network), counted in iii's `state` worker so a restart does not reset them; past either, `TooFast` says when to try again. Sending is attempted once.
 
 ## Networks' terms
 

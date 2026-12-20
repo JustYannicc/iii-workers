@@ -3,8 +3,7 @@
 // made some other way, a kept name's login whose record was lost from iii's state, one a sign-in's
 // logout could not end, or one left by a worker that stopped mid-sign-in. Each is reported, with
 // its network and identity, in `messages-bridges::account::check` (`found`), and by count in the
-// sweep's log; removing one is for the person. The sweep also lets go of a network's claim whose
-// name keeps no account, which ends no login. Nothing that cannot be read is guessed at: a failure
+// sweep's log; removing one is for the person. Nothing that cannot be read is guessed at: a failure
 // is said once per change, by its kind alone, never in the bridge's own words.
 import { Duration, Effect, Option } from "effect";
 import { saidOnce } from "iii-effect";
@@ -13,14 +12,12 @@ import { loginsOf } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
 import { settings } from "./settings.ts";
-import { keptLogins, releaseStaleClaims } from "./sign-in-state.ts";
+import { keptLogins } from "./sign-in-state.ts";
 
 /** What the sign-ins in this worker's memory hold, which is not found. */
 export interface InMemory {
   /** Whether a sign-in in memory holds that login of that bridge, or is keeping it. */
   readonly holds: (bridge: Bridge, login: string) => boolean;
-  /** Whether a keep of a login of that service is in progress here. */
-  readonly keepingIn: (service: string) => boolean;
 }
 
 /** A login at a bridge that no name keeps and nothing in memory holds. */
@@ -78,7 +75,7 @@ export const foundLogins = (held: InMemory) =>
     return { count: logins.length, logins, unchecked };
   });
 
-/** One sweep: how many logins were found, by count alone, and claims left without an account let go. */
+/** One sweep: how many logins were found, by count alone. */
 export const sweepOnce = (held: InMemory) =>
   Effect.gen(function* sweeping() {
     const found = yield* foundLogins(held);
@@ -87,7 +84,4 @@ export const sweepOnce = (held: InMemory) =>
         `${found.count} logins at the bridges are kept by no account and held by no sign-in here; they are left as they are, and messages-bridges::account::check lists them`
       );
     }
-    yield* releaseStaleClaims(held.keepingIn).pipe(
-      saidOnce("messages-bridges sweep", { say: "kind" })
-    );
   });

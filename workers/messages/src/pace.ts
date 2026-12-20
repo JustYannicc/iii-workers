@@ -1,12 +1,14 @@
-// Writes that reach other people keep a person's pace, whoever calls: per network, a most per
-// minute and per hour, counted in iii's state worker so a restart does not reset them.
+// Writes that reach other people keep a person's pace, whoever calls: per account, a most per
+// minute and per hour, counted in iii's state worker so a restart does not reset them. Each account
+// of a network (two WhatsApp numbers) keeps its own pace, as each is its own phone to the network.
 import { Duration, Effect } from "effect";
 import { RateLimiter } from "effect/persistence";
 
 import { BackendUnavailable, TooFast } from "./model.ts";
 import { settings } from "./settings.ts";
 
-export const pace = (network: string) =>
+/** Keeps the pace of `account` (the hub's id, `<backend>:<the backend's id>`) on `network`. */
+export const pace = (network: string, account: string) =>
   Effect.gen(function* pacing() {
     const limiter = yield* RateLimiter.RateLimiter;
     const { sendsPerHour, sendsPerMinute } = yield* settings.get;
@@ -18,7 +20,7 @@ export const pace = (network: string) =>
       yield* limiter
         .consume({
           algorithm: "fixed-window",
-          key: `messages.pace:${network}:${window}`,
+          key: `messages.pace:${network}:${account}:${window}`,
           limit,
           onExceeded: "fail",
           window,

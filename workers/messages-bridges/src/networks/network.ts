@@ -76,6 +76,16 @@ export interface NetworkModule {
    * cookies the bridge names straight to the bridge once the tab reaches `done`.
    */
   readonly browserSignIn?: BrowserSignIn;
+  /**
+   * What the person calls one of their logins on the network, in "That WhatsApp number is already
+   * connected here": "number" for a phone, "account" for a handle. "account" unless said.
+   */
+  readonly loginNoun?: string;
+  /**
+   * The person's own name for a login, from the bridge's (its `RemoteName`), as connect shows it
+   * beside the account: X's bridge gives the handle without its @. The bridge's name unless said.
+   */
+  readonly nameOf?: (bridgeName: string) => string;
 }
 
 /** Where a network signs in in a browser, as web-sessions keeps its site. */
@@ -123,6 +133,8 @@ export interface Network {
   readonly ghost: (login: string) => string;
   readonly refuseField: (field: AskedByBridge) => string | undefined;
   readonly browserSignIn: BrowserSignIn | undefined;
+  readonly loginNoun: string;
+  readonly nameOf: (bridgeName: string) => string;
 }
 
 /** Refuses no field. */
@@ -145,5 +157,7 @@ export const resolved = (
   lasts: module?.lasts ?? { code: 180, first: 30, next: 30 },
   network,
   browserSignIn: module?.browserSignIn,
+  loginNoun: module?.loginNoun ?? "account",
+  nameOf: module?.nameOf ?? ((bridgeName) => bridgeName),
   refuseField: module?.refuseField ?? refuseNone,
 });

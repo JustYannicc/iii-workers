@@ -31,8 +31,6 @@ export const ENDS = {
   upgrade: () =>
     "X Chat sign-in needs an update on this machine. Ask whoever runs it to update it.",
   // The account itself (sign-in.ts).
-  anotherAccount: (label: string) =>
-    `${label} keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.`,
   changed: (label: string) =>
     `this ${label} account was signed in another way while this sign-in went on; start again.`,
   live: (label: string) =>

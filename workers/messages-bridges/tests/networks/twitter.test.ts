@@ -202,7 +202,8 @@ test("after browser sign-in only the masked X Chat PIN goes to the pending login
       (await advance({ ...answer, service: "messages-bridges-whatsapp" }))
   );
   assert.deepEqual(await advance(answer), {
-    done: { id: login, name: "example" },
+    // The bridge names the login by its screen name; connect shows the person's own @handle.
+    done: { id: login, name: "@example" },
   });
   assert.ok("refused" in (await advance(answer)));
   assert.deepEqual(supplied, [true]);
