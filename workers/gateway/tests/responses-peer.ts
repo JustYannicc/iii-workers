@@ -94,3 +94,50 @@ export const relay = async (from: WebSocket, to: WebSocket, data: string) => {
   assert.ok(Buffer.isBuffer(bytes));
   assert.ok(bytes.equals(Buffer.from(data)));
 };
+
+interface Peers {
+  readonly client: WebSocket;
+  readonly upstream: WebSocket;
+}
+
+// _input.go handles interrupts immediately, ahead of buffered creates.
+// _unknown_interrupt_test.go keeps the running turn alive after rejection.
+export const rejectedDuringTurn = async ({ client, upstream }: Peers) => {
+  await relay(client, upstream, createMessage("first"));
+  await relay(upstream, client, created("running"));
+  await relay(client, upstream, createMessage("queued"));
+  await relay(client, upstream, interrupt("unknown"));
+  await relay(
+    upstream,
+    client,
+    rejected("response.interrupt does not target the active upstream response")
+  );
+  await relay(upstream, client, ending("running", 3, 1));
+  await relay(upstream, client, created("queued"));
+  await relay(upstream, client, ending("queued", 8, 5));
+};
+
+// _test.go, TestForwardResponsesWebsocketDuplexErrorClassificationAfterResponseCreated.
+export const recoverOnSocket = async (
+  { client, upstream }: Peers,
+  error = rejected("bad request")
+) => {
+  await relay(client, upstream, createMessage("first"));
+  await relay(upstream, client, created("r-quota"));
+  await relay(client, upstream, createMessage("next"));
+  await relay(upstream, client, error);
+  await relay(upstream, client, created("r-recovered"));
+  await relay(upstream, client, ending("r-recovered", 9, 6));
+};
+
+// _forward.go, completeResponsesWebsocketLocalInterrupt, copies the
+// interrupt's target into response.id even when the HTTP turn has another ID.
+export const interruptHttpTurn = async ({ client, upstream }: Peers) => {
+  await relay(client, upstream, createMessage("first"));
+  await relay(upstream, client, created("http"));
+  await relay(client, upstream, interrupt("old"));
+  await relay(upstream, client, interrupted("old"));
+  await relay(client, upstream, createMessage("next"));
+  await relay(upstream, client, created("after-http"));
+  await relay(upstream, client, ending("after-http", 10, 7));
+};

@@ -36,8 +36,8 @@ interface Pending {
 }
 
 interface Control {
-  readonly control: true;
-  readonly interrupt: string | undefined;
+  readonly control: "interrupt" | "other";
+  readonly target?: string | undefined;
 }
 
 const outcomeOf = (ending: Ending) => {
@@ -93,8 +93,8 @@ export const socketTurns = (
     setImmediate(current.preparation ? prepare : record, facts);
   };
 
-  // CLIProxyAPI starts one response at a time. Controls can get their own
-  // error even while a response is running, so keep their place in line.
+  // CLIProxyAPI starts one response at a time. Its reader handles interrupts
+  // immediately, even when another create is already waiting in the queue.
   const unanswered: (Pending | Control)[] = [];
   let active: Pending | undefined;
   let discarded = 0;
@@ -122,18 +122,36 @@ export const socketTurns = (
         preparation: type === "response.create" && message.generate === false,
       });
     } else {
-      unanswered.push({
-        control: true,
-        interrupt:
-          type === "response.interrupt"
-            ? identifier(message.response_id)
-            : undefined,
-      });
+      unanswered.push(
+        type === "response.interrupt"
+          ? {
+              control: "interrupt",
+              target: identifier(message.response_id)?.trim(),
+            }
+          : { control: "other" }
+      );
     }
     return true;
   };
 
-  const nextResponse = () => {
+  const nextResponse = (
+    event: Message,
+    ending: Ending | undefined,
+    anonymousError: boolean
+  ) => {
+    if (discarded > 0) {
+      if (ending) {
+        discarded -= 1;
+      }
+      return;
+    }
+    if (anonymousError) {
+      const next = unanswered.shift();
+      return next && !("control" in next) ? next : undefined;
+    }
+    if (!ending && event.type !== "response.created") {
+      return;
+    }
     const next = unanswered.find(
       (item): item is Pending => !("control" in item)
     );
@@ -143,25 +161,18 @@ export const socketTurns = (
     return next;
   };
 
-  const acknowledgeInterrupt = (target: string | undefined) => {
-    if (target === undefined) {
-      return;
-    }
+  const takeInterrupt = (target?: string) => {
     const at = unanswered.findIndex(
-      (item) => "control" in item && item.interrupt === target
+      (item) =>
+        "control" in item &&
+        item.control === "interrupt" &&
+        (target === undefined || item.target === target)
     );
-    if (at !== -1) {
-      unanswered.splice(at, 1);
+    if (at === -1) {
+      return false;
     }
-  };
-
-  // An error without a response ID answers the oldest outstanding frame,
-  // including a rejected interrupt. A running response already got its ID.
-  const answerError = (ending: Ending | undefined) => {
-    const request = unanswered.shift();
-    if (request && !("control" in request)) {
-      finish(request, "upstream-failed", ending);
-    }
+    unanswered.splice(at, 1);
+    return true;
   };
 
   const received = (bytes: Buffer) => {
@@ -172,23 +183,28 @@ export const socketTurns = (
     const id = responseId(event);
     const ending = responseEnding(event);
     const anonymousError = event.type === "error" && id === undefined;
-    if (discarded > 0 && (active === undefined || anonymousError)) {
-      if (ending) {
-        discarded -= 1;
-      }
+    // The reader rejects an interrupt with an ID-less 400. Other errors
+    // end the active turn, even when the duplex connection stays open.
+    if (anonymousError && event.status === 400 && takeInterrupt()) {
       return;
     }
-    if (anonymousError && unanswered.length > 0) {
-      answerError(ending);
-      return;
-    }
-    if (!active && (ending || event.type === "response.created")) {
-      active = nextResponse();
-    }
+    active ??= nextResponse(event, ending, anonymousError);
     if (!active) {
       return;
     }
-    if (id !== undefined && active.id !== undefined && id !== active.id) {
+    // HTTP fallback echoes the interrupt's target, which can differ from
+    // the active response ID. Only a matching interrupt permits that.
+    const target = id ?? active.id;
+    const acknowledged =
+      ending?.interrupted === true &&
+      target !== undefined &&
+      takeInterrupt(target);
+    if (
+      !acknowledged &&
+      id !== undefined &&
+      active.id !== undefined &&
+      id !== active.id
+    ) {
       return;
     }
     if (id !== undefined) {
@@ -196,9 +212,6 @@ export const socketTurns = (
     }
     active.firstByteMs ??= Math.round(performance.now() - active.started);
     if (ending) {
-      if (ending.interrupted) {
-        acknowledgeInterrupt(active.id);
-      }
       finish(active, outcomeOf(ending), ending);
       active = undefined;
     }

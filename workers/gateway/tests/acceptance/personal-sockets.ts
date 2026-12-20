@@ -15,14 +15,31 @@ import {
   createMessage,
   ending,
   interrupt,
+  interruptHttpTurn,
   interrupted,
+  recoverOnSocket,
   rejected,
+  rejectedDuringTurn,
   relay,
   warmup,
 } from "../responses-peer.ts";
 import { checkCanaries, marker } from "./privacy.ts";
 import { origin } from "./provider.ts";
 import { launch, scratch } from "./scratch.ts";
+
+const expectedTurns = [
+  "30/4",
+  "12/7",
+  "19/8",
+  "101 client-gone",
+  "3/1",
+  "8/5",
+  "101 client-gone",
+  "10/7",
+  "101 upstream-failed",
+  "9/6",
+  "429 upstream-failed",
+];
 
 const readEvent = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -106,8 +123,8 @@ const run = async () => {
     client.terminate();
   });
   await once(client, "open", { signal });
-  const peers: unknown[] = await connected;
-  const [peer] = peers;
+  const connection: unknown[] = await connected;
+  const [peer] = connection;
   assert.ok(peer instanceof WebSocket);
   const answer = async (
     id: string,
@@ -136,6 +153,10 @@ const run = async () => {
   await relay(peer, client, created("four"));
   await relay(client, peer, interrupt("four"));
   await relay(peer, client, interrupted("four"));
+  const peers = { client, upstream: peer };
+  await rejectedDuringTurn(peers);
+  await interruptHttpTurn(peers);
+  await recoverOnSocket(peers);
   client.close();
   await once(peer, "close", { signal });
   await assert.rejects(
@@ -147,14 +168,14 @@ const run = async () => {
       const lines = engine.read("logs");
       return lines.filter((line) =>
         line.includes('"iii.function":"gateway::turn"')
-      ).length === 5
+      ).length === expectedTurns.length
         ? lines
         : undefined;
     },
     250,
     Date.now() + 10_000
   );
-  assert.ok(records, "Expected five turn records before stopping");
+  assert.ok(records, "Expected every turn record before stopping");
   await gateway.stop();
 
   const spans = await poll(
@@ -162,22 +183,22 @@ const run = async () => {
       const lines = engine.read("spans");
       return lines.filter((line) =>
         line.includes('"name":"call gateway::turn"')
-      ).length === 5
+      ).length === expectedTurns.length
         ? lines
         : undefined;
     },
     250,
     Date.now() + 10_000
   );
-  assert.ok(spans, "Expected five turn spans");
+  assert.ok(spans, "Expected one span per turn");
   checkCanaries("engine spans", spans.join("\n"), { ...canaries, box });
   const logs = engine.read("logs");
-  // The box may occur only in the six recorded fields.
+  // The box may occur only on the turns and the preparation.
   checkCanaries("engine logs", logs.join("\n"), canaries);
   checkCanaries("worker", gateway.output(), canaries);
-  assert.equal(logs.join("\n").split(box).length - 1, 6);
+  assert.equal(logs.join("\n").split(box).length - 1, expectedTurns.length + 1);
   const events = logs.flatMap((line) => Option.toArray(readEvent(line)));
-  assert.equal(events.length, 6);
+  assert.equal(events.length, expectedTurns.length + 1);
   const usage = events
     .map(({ body: { action, gateway: event } }) => {
       const facts = action === "gateway::turn" ? event.turn : event.preparation;
@@ -197,15 +218,11 @@ const run = async () => {
     .toSorted();
   assert.deepEqual(usage, [
     "gateway.preparation 0/0",
-    "gateway::turn 101 client-gone",
-    "gateway::turn 12/7",
-    "gateway::turn 19/8",
-    "gateway::turn 30/4",
-    "gateway::turn 429 upstream-failed",
+    ...expectedTurns.toSorted().map((turn) => `gateway::turn ${turn}`),
   ]);
 };
 
 await run();
 process.stdout.write(
-  "WebSocket acceptance passed. One preparation, two creates, an append, an interruption and a 429. No private data in spans.\n"
+  `WebSocket acceptance passed. One preparation and ${expectedTurns.length} turn records including queued creates, interrupts, recovery and a 429. No private data in spans.\n`
 );
