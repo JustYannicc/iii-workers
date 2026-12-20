@@ -176,3 +176,31 @@ test.each(["refused", "bad output"])(
     );
   }
 );
+
+// iii 0.28.0 omits worker_name for an unnamed observer (engine/src/observer/builtins.rs).
+test("an unrelated unnamed observer does not hide web's active entry", async () => {
+  const visited: string[] = [];
+  const fetch = web({}, visited);
+  const world = makeWorld({ site_icon_requests: 1 }, (request, proceed) => {
+    if (request.functionId === "engine::observers::list") {
+      return Effect.succeed({
+        observers: [
+          {
+            filters: null,
+            state: "active",
+            target: { function_id: "other::changed" },
+            worker: { worker_id: "anonymous" },
+          },
+          webObserver,
+        ],
+      });
+    }
+    return fetch(request, proceed);
+  });
+  await Effect.runPromise(
+    services
+      .set(service.id, service)
+      .pipe(Effect.andThen(fresh()), Effect.provide(world.layer))
+  );
+  assert.deepEqual(visited, [site.href]);
+});

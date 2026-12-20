@@ -18,7 +18,9 @@ const observers = defineFunction({
         filters: Schema.Unknown,
         state: Schema.String,
         target: Schema.Struct({ function_id: Schema.String }),
-        worker: Schema.Struct({ worker_name: Schema.NullOr(Schema.String) }),
+        worker: Schema.Struct({
+          worker_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+        }),
       })
     ),
   }),

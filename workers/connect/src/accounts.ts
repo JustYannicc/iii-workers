@@ -50,7 +50,7 @@ import {
   sayingOf,
 } from "./said.ts";
 import type { Said } from "./said.ts";
-import { clearSiteIcon } from "./site-icon-records.ts";
+import { clearSiteIcon, storeRegistration } from "./site-icon-records.ts";
 import { atSite, placeOf, siteRefusal } from "./sites.ts";
 import type { Place } from "./sites.ts";
 import { readReason, StoredReason, writeReason } from "./stored-said.ts";
@@ -288,7 +288,7 @@ export const services = {
       )
     ),
   set: (id: string, service: Service) =>
-    registry.set(id, service).pipe(
+    storeRegistration(id, service).pipe(
       Effect.tap(() =>
         Effect.sync(() => {
           knowService(service);
