@@ -1,6 +1,4 @@
-import pathsNode from "node:path";
-
-import type { AcceptPeer } from "gateway/managed";
+import { validPeerOptions } from "unix-peer";
 
 const invalid = () => new Error("Invalid pools peer configuration");
 const id = (value: string | undefined) => {
@@ -16,25 +14,18 @@ const id = (value: string | undefined) => {
 
 export const peerOptions = (
   env: NodeJS.ProcessEnv,
-  localUid: number | undefined
+  localUid: number | undefined,
+  host?: Parameters<typeof validPeerOptions>[1]
 ) => {
   const path = env.POOLS_SOCKET;
   const expectUid = id(env.POOLS_PEER_UID);
   const expectGid = id(env.POOLS_PEER_GID);
-  if (
-    path === undefined ||
-    path === "" ||
-    !pathsNode.isAbsolute(path) ||
-    path.includes("\0") ||
-    localUid === undefined ||
-    !Number.isInteger(localUid) ||
-    localUid < 0 ||
-    localUid >= 0xff_ff_ff_ff ||
-    localUid === expectUid
-  ) {
+  if (path === undefined || localUid === undefined) {
     throw invalid();
   }
-  return { path, localUid, expectUid, expectGid };
+  const options = { path, localUid, expectUid, expectGid };
+  if (!validPeerOptions(options, host)) {
+    throw invalid();
+  }
+  return options;
 };
-
-export const refusePeer: AcceptPeer = async () => await Promise.resolve(false);

@@ -8,6 +8,6 @@ import { poolsWorker } from "../src/worker.ts";
 runMain(
   poolsWorker(
     async () => await Promise.resolve(true),
-    peerOptions(process.env, process.getuid?.())
+    peerOptions(process.env, process.geteuid?.())
   )
 );

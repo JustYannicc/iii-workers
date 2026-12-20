@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { Socket } from "node:net";
 
+import { Layer } from "effect";
 import { test } from "vitest";
 
 import { bindPeer, startPools } from "../src/start.ts";
+import { linuxPeer } from "./linux-peer.ts";
 
 const env = {
   POOLS_SOCKET: "/run/managed/worker.sock",
@@ -12,6 +14,7 @@ const env = {
 };
 
 test("invalid configuration refuses before peer support is checked", () => {
+  const host = linuxPeer(10_002, 10_004);
   let required = 0;
   const peer = {
     require: () => {
@@ -20,16 +23,24 @@ test("invalid configuration refuses before peer support is checked", () => {
     verify: async () => await Promise.resolve(true),
   };
   assert.throws(() =>
-    startPools({ ...env, POOLS_PEER_UID: "x" }, 10_002, peer)
+    startPools({ ...env, POOLS_PEER_UID: "x" }, 10_002, peer, undefined, host)
   );
-  assert.throws(() => startPools(env, 10_003, peer));
+  assert.throws(() => startPools(env, 10_003, peer, undefined, host));
   assert.throws(() =>
-    startPools({ ...env, POOLS_SOCKET: "relative" }, 10_002, peer)
+    startPools(
+      { ...env, POOLS_SOCKET: "relative" },
+      10_002,
+      peer,
+      undefined,
+      host
+    )
   );
   assert.equal(required, 0);
 });
 
 test("missing peer support stops startup before the worker is built", () => {
+  const host = linuxPeer(10_002, 10_004);
+  let built = 0;
   let verified = 0;
   const peer = {
     require: () => {
@@ -40,7 +51,21 @@ test("missing peer support stops startup before the worker is built", () => {
       return await Promise.resolve(true);
     },
   };
-  assert.throws(() => startPools(env, 10_002, peer), /unsupported/u);
+  assert.throws(
+    () =>
+      startPools(
+        env,
+        10_002,
+        peer,
+        () => {
+          built += 1;
+          return Layer.empty;
+        },
+        host
+      ),
+    /unsupported/u
+  );
+  assert.equal(built, 0);
   assert.equal(verified, 0);
 });
 

@@ -26,9 +26,11 @@ export const bindPeer =
 export const startPools = (
   env: NodeJS.ProcessEnv,
   uid: number | undefined,
-  peer: PeerSupport
+  peer: PeerSupport,
+  build: typeof poolsWorker = poolsWorker,
+  host?: Parameters<typeof peerOptions>[2]
 ): Layer.Layer<never, unknown> => {
-  const options = peerOptions(env, uid);
+  const options = peerOptions(env, uid, host);
   peer.require();
-  return poolsWorker(bindPeer(options, peer.verify), options);
+  return build(bindPeer(options, peer.verify), options);
 };
