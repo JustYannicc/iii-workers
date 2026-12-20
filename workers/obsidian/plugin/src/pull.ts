@@ -41,11 +41,15 @@ export const createPull = (core: Core) => {
     };
   };
 
-  /** Agrees with the vault that the file is `blob` (null: no file) at `revision`. */
+  /**
+   * Agrees with the vault that the file is `blob` (null: no file) at `revision`; when `thawed`, its
+   * conflict stops waiting in the same save, so the two never part.
+   */
   const agree = async (
     identity: string,
     blob: string | null,
-    revision: string
+    revision: string,
+    thawed = false
   ) => {
     const state = core.state();
     await core.save({
@@ -55,6 +59,9 @@ export const createPull = (core: Core) => {
         identity,
         blob === null ? undefined : { at: revision, blob }
       ),
+      frozen: thawed
+        ? withKey(state.frozen, identity, undefined)
+        : state.frozen,
     });
   };
 
@@ -71,7 +78,8 @@ export const createPull = (core: Core) => {
     },
     remotePath: string,
     blob: string | null,
-    revision: string
+    revision: string,
+    thawed = false
   ) => {
     const before = core.state();
     await core.save({
@@ -99,13 +107,19 @@ export const createPull = (core: Core) => {
             blob === null ? undefined : { at: revision, blob }
           )
         : after.files,
+      frozen:
+        done && thawed
+          ? withKey(after.frozen, identity, undefined)
+          : after.frozen,
     });
     return done;
   };
 
   /**
    * Writes and trashes a run cut short was making. A file that became what it was meant to is
-   * agreed on; any other keeps its baseline. Either way it is checked again on the next pull.
+   * agreed on, and when it was taking a resolved conflict's resolution (the only write made to a
+   * file whose conflict waits), the conflict stops waiting; any other keeps its baseline and its
+   * conflict. Either way it is checked again on the next pull.
    */
   const settleApplying = async (index: LocalIndex) => {
     const left = Object.entries(core.state().applying);
@@ -123,7 +137,7 @@ export const createPull = (core: Core) => {
       };
     });
     const state = core.state();
-    let { files } = state;
+    let { files, frozen } = state;
     for (const { at, became, identity, target } of found) {
       if (became) {
         files = withKey(
@@ -131,12 +145,14 @@ export const createPull = (core: Core) => {
           identity,
           target === null ? undefined : { at, blob: target }
         );
+        frozen = withKey(frozen, identity, undefined);
       }
     }
     await core.save({
       ...state,
       applying: {},
       files,
+      frozen,
       recheck: including(
         state.recheck,
         ...found.map(({ identity }) => identity)
@@ -235,25 +251,17 @@ export const createPull = (core: Core) => {
     const tree = await treeAt(remote, device.id, head);
     await inOrder(resolved, async ([identity, entry]) => {
       const here = await fileHere(index, identity);
-      if (here.blob === (entry.blob ?? undefined)) {
-        const found = tree.get(identity);
-        const blob = found?.blob ?? null;
-        const taken =
-          here.blob === (blob ?? undefined)
-            ? true
-            : await apply(identity, here, found?.path ?? identity, blob, head);
-        if (!taken) {
-          return;
-        }
-        await agree(identity, blob, head);
-      } else {
-        await agree(identity, entry.blob, entry.commit);
+      if (here.blob !== (entry.blob ?? undefined)) {
+        await agree(identity, entry.blob, entry.commit, true);
+        return;
       }
-      const state = core.state();
-      await core.save({
-        ...state,
-        frozen: withKey(state.frozen, identity, undefined),
-      });
+      const found = tree.get(identity);
+      const blob = found?.blob ?? null;
+      if (here.blob === (blob ?? undefined)) {
+        await agree(identity, blob, head, true);
+        return;
+      }
+      await apply(identity, here, found?.path ?? identity, blob, head, true);
     });
   };
 
