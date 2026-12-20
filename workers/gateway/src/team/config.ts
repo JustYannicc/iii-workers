@@ -4,7 +4,11 @@ import pathsNode from "node:path";
 
 import { Redacted, Schema } from "effect";
 
-const invalid = () => new Error("Invalid team gateway configuration");
+import { parseAccounts } from "./config-accounts.ts";
+import { TeamConfigInvalidError } from "./config-error.ts";
+
+// Every refusal names a setting, never its value or a path.
+const refuse = (what?: string) => new TeamConfigInvalidError(what);
 
 // Only settings owned by the team gateway count. A database client might
 // have its own unrelated POOL_* variables in a personal process.
@@ -44,25 +48,16 @@ export const gatewayMode = (env: NodeJS.ProcessEnv) => {
   if (env.GATEWAY_MODE === "team") {
     return "team";
   }
-  if (
-    poolSettings.some((name) => env[name] !== undefined) ||
-    (env.GATEWAY_MODE !== undefined && env.GATEWAY_MODE !== "personal")
-  ) {
-    throw invalid();
+  const stray = poolSettings.find((name) => env[name] !== undefined);
+  if (stray !== undefined) {
+    throw refuse(`${stray} is set, which needs GATEWAY_MODE=team`);
+  }
+  if (env.GATEWAY_MODE !== undefined && env.GATEWAY_MODE !== "personal") {
+    throw refuse("GATEWAY_MODE must be team or personal");
   }
   return "personal";
 };
 
-const Accounts = Schema.fromJsonString(
-  Schema.Array(
-    Schema.Struct({
-      provider: Schema.NonEmptyString,
-      service: Schema.optionalKey(Schema.Boolean),
-      inactive: Schema.optionalKey(Schema.Boolean),
-      account: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,47}$/u)),
-    })
-  )
-);
 const Egress = Schema.fromJsonString(
   Schema.Struct({
     route: Schema.NonEmptyString,
@@ -71,6 +66,16 @@ const Egress = Schema.fromJsonString(
     hosts: Schema.Array(Schema.String),
   })
 );
+const decodeEgress = Schema.decodeUnknownSync(Egress);
+const egressOf = (text: string) => {
+  try {
+    return decodeEgress(text);
+  } catch {
+    throw refuse(
+      "POOL_EGRESS_FILE must be JSON with route, port, exits and hosts"
+    );
+  }
+};
 const hex = /^[a-f0-9]{64}$/u;
 const integer = /^[1-9]\d*$/u;
 
@@ -86,17 +91,17 @@ const listener = (listen: string) => {
     !Number.isInteger(port) ||
     port > 65_535
   ) {
-    throw invalid();
+    throw refuse("POOL_LISTEN must be an IP address and port");
   }
   return { host, port };
 };
 
 // Compare the directory entries rename would replace, even when a
 // parent directory is a symlink. Also protect the targets of input links.
-const entry = (value: string) => {
+const entry = (setting: string, value: string) => {
   const base = pathsNode.basename(value);
   if (!base || base === "." || base === ".." || value.endsWith(pathsNode.sep)) {
-    throw invalid();
+    throw refuse(`${setting} must name a file, not a directory`);
   }
   return pathsNode.join(realpathSync.native(pathsNode.dirname(value)), base);
 };
@@ -131,13 +136,13 @@ const identity = (value: string) => {
 // The keys a directory entry is known by: its directory and its folded name,
 // both as written and upper-cased first, which differ for a few composed
 // characters.
-const names = (value: string) => {
+const names = (setting: string, value: string) => {
   const parent = statSync(pathsNode.dirname(value), {
     bigint: true,
     throwIfNoEntry: false,
   });
   if (parent === undefined || !parent.isDirectory()) {
-    throw invalid();
+    throw refuse(`${setting} must be inside an existing folder`);
   }
   const directory = `${parent.dev}:${parent.ino}`;
   const base = pathsNode.basename(value);
@@ -153,8 +158,8 @@ const healthReports = (
 ) => {
   const reserved = new Set<string>();
   const files = new Set<string>();
-  const reserve = (value: string) => {
-    for (const name of names(value)) {
+  const reserve = (setting: string, value: string) => {
+    for (const name of names(setting, value)) {
       reserved.add(name);
     }
     const id = identity(value);
@@ -167,18 +172,24 @@ const healthReports = (
     env.POOL_USAGE_HEALTH !== undefined
   ) {
     if (env.EVENTS_ADMIN_KEY_FILE !== undefined) {
-      reserve(entry(env.EVENTS_ADMIN_KEY_FILE));
-      reserve(realpathSync.native(env.EVENTS_ADMIN_KEY_FILE));
+      reserve(
+        "EVENTS_ADMIN_KEY_FILE",
+        entry("EVENTS_ADMIN_KEY_FILE", env.EVENTS_ADMIN_KEY_FILE)
+      );
+      reserve(
+        "EVENTS_ADMIN_KEY_FILE",
+        realpathSync.native(env.EVENTS_ADMIN_KEY_FILE)
+      );
     }
     for (const setting of poolSettings) {
       if (setting.endsWith("_FILE") || setting.endsWith("_SOCKET")) {
         const value = path(setting);
-        reserve(entry(value));
+        reserve(setting, entry(setting, value));
         // A socket may not exist yet, but a link in its place must lead to
         // something that does: a report must not become its target later.
         const link = lstatSync(value, { throwIfNoEntry: false });
         if (setting.endsWith("_FILE") || link?.isSymbolicLink() === true) {
-          reserve(realpathSync.native(value));
+          reserve(setting, realpathSync.native(value));
         }
       }
     }
@@ -187,7 +198,7 @@ const healthReports = (
     if (env[name] === undefined) {
       return;
     }
-    const value = entry(path(name));
+    const value = entry(name, path(name));
     const id = identity(value);
     // Renaming a report replaces the entry itself: if one exists it must be
     // a regular file, never a link, directory or device.
@@ -195,12 +206,14 @@ const healthReports = (
     if (
       existing?.isFile() === false ||
       !portable.test(pathsNode.basename(value)) ||
-      names(value).some((key) => reserved.has(key)) ||
+      names(name, value).some((key) => reserved.has(key)) ||
       (id !== undefined && files.has(id))
     ) {
-      throw invalid();
+      throw refuse(
+        `${name} must be a regular file of its own with a plain name (letters, digits, dot, dash, underscore), not another setting's file`
+      );
     }
-    reserve(value);
+    reserve(name, value);
     return value;
   };
   return {
@@ -211,12 +224,12 @@ const healthReports = (
 
 const readConfig = (env: NodeJS.ProcessEnv) => {
   if (gatewayMode(env) !== "team") {
-    throw invalid();
+    throw refuse("GATEWAY_MODE must be team");
   }
   const required = (name: Setting) => {
     const value = env[name];
     if (value === undefined || value.trim() === "") {
-      throw invalid();
+      throw refuse(`${name} is required`);
     }
     return value;
   };
@@ -224,23 +237,30 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     const text = env[name] ?? String(fallback);
     const value = Number(text);
     if (!integer.test(text) || !Number.isSafeInteger(value) || value > max) {
-      throw invalid();
+      throw refuse(`${name} must be a whole number from 1 to ${max}`);
     }
     return value;
   };
   const path = (name: Setting) => {
     const value = required(name);
     if (!pathsNode.isAbsolute(value)) {
-      throw invalid();
+      throw refuse(`${name} must be an absolute path`);
     }
     return value;
   };
   const reports = healthReports(env, path);
-  const file = (name: Setting) => readFileSync(path(name), "utf-8").trim();
+  const file = (name: Setting) => {
+    const at = path(name);
+    try {
+      return readFileSync(at, "utf-8").trim();
+    } catch {
+      throw refuse(`${name} cannot be read`);
+    }
+  };
   const secret = (name: Setting) => {
     const value = file(name);
     if (!hex.test(value)) {
-      throw invalid();
+      throw refuse(`${name} must hold 64 lowercase hex digits`);
     }
     return Redacted.make(value);
   };
@@ -249,37 +269,29 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
   const url = URL.parse(origin);
   const owner = file("POOL_OWNER_FILE");
   const pool = required("POOL_NAME");
-  if (
-    url?.protocol !== "https:" ||
-    url.origin !== origin ||
-    !Schema.is(Schema.String.check(Schema.isUUID()))(owner) ||
-    !/^[a-zA-Z0-9._-]{1,128}$/u.test(pool)
-  ) {
-    throw invalid();
+  if (url?.protocol !== "https:" || url.origin !== origin) {
+    throw refuse("POOL_CONSOLE_ORIGIN must be an https origin with no path");
+  }
+  if (!Schema.is(Schema.String.check(Schema.isUUID()))(owner)) {
+    throw refuse("POOL_OWNER_FILE must hold a UUID");
+  }
+  if (!/^[a-zA-Z0-9._-]{1,128}$/u.test(pool)) {
+    throw refuse(
+      "POOL_NAME must be 1 to 128 letters, digits, dots, dashes or underscores"
+    );
   }
   const expectedBackend = required("POOL_SECRETS_BACKEND");
   if (!/^[a-z][a-z0-9-]{0,47}$/u.test(expectedBackend)) {
-    throw invalid();
+    throw refuse(
+      "POOL_SECRETS_BACKEND must be a lowercase letter followed by up to 47 lowercase letters, digits or hyphens"
+    );
   }
   const credentials = secret("POOL_PROXY_KEY_FILE");
   const routing = secret("POOL_ROUTING_KEY_FILE");
   if (Redacted.value(credentials) === Redacted.value(routing)) {
-    throw invalid();
+    throw refuse("POOL_PROXY_KEY_FILE and POOL_ROUTING_KEY_FILE must differ");
   }
-  const accounts = Schema.decodeUnknownSync(Accounts)(
-    file("POOL_ACCOUNTS_FILE")
-  );
-  if (
-    accounts.length === 0 ||
-    new Set(accounts.map((a) => a.account)).size !== accounts.length ||
-    accounts.some(
-      (a) =>
-        (a.provider === "gemini-api") !== (a.service === true) ||
-        (a.inactive === true && a.service !== true)
-    )
-  ) {
-    throw invalid();
-  }
+  const accounts = parseAccounts(file("POOL_ACCOUNTS_FILE"));
   const database = file("POOL_DATABASE_URL_FILE");
   const connection = URL.parse(database);
   if (
@@ -289,7 +301,9 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     !connection.hostname ||
     connection.pathname.length <= 1
   ) {
-    throw invalid();
+    throw refuse(
+      "POOL_DATABASE_URL_FILE must hold a postgres URL with a host and a database"
+    );
   }
   return {
     host,
@@ -319,7 +333,7 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     proxySocket: path("POOL_PROXY_SOCKET"),
     vaultSocket: path("POOL_VAULT_SOCKET"),
     socksSocket: path("POOL_SOCKS_SOCKET"),
-    egress: Schema.decodeUnknownSync(Egress)(file("POOL_EGRESS_FILE")),
+    egress: egressOf(file("POOL_EGRESS_FILE")),
     ttlMs: amount("POOL_LEASE_MS", 30_000),
     renewMs: amount("POOL_RENEW_MS", 5000),
     drainMs: amount("POOL_DRAIN_MS", 90_000),
@@ -336,12 +350,14 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     },
   };
 };
-// File errors can include paths and schema errors can include raw input.
+// File errors can include paths and schema errors can include raw input, so
+// only this module's own refusals pass through; anything else is generic.
 export const teamConfig = (env: NodeJS.ProcessEnv) => {
   try {
     return readConfig(env);
-  } catch {
-    throw invalid();
+  } catch (error) {
+    throw error instanceof TeamConfigInvalidError ? error : refuse();
   }
 };
+export { TeamConfigInvalidError } from "./config-error.ts";
 export type TeamConfig = ReturnType<typeof teamConfig>;

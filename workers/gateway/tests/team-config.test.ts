@@ -15,7 +15,11 @@ import path from "node:path";
 
 import { test } from "vitest";
 
-import { gatewayMode, teamConfig } from "../src/team/config.ts";
+import {
+  gatewayMode,
+  TeamConfigInvalidError,
+  teamConfig,
+} from "../src/team/config.ts";
 
 test("personal is the default, team startup cannot silently fall back", () => {
   assert.equal(gatewayMode({}), "personal");
@@ -233,9 +237,13 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       },
       { POOL_ROUTING_KEY_FILE: linkedKey, POOL_USAGE_HEALTH: linkedKey },
     ]) {
-      assert.throws(() => teamConfig({ ...env, ...reports, ...invalid }), {
-        message: "Invalid team gateway configuration",
-      });
+      assert.throws(
+        () => teamConfig({ ...env, ...reports, ...invalid }),
+        (thrown) =>
+          thrown instanceof TeamConfigInvalidError &&
+          !thrown.message.includes(dir) &&
+          !thrown.message.includes(path.basename(dir))
+      );
     }
     for (const database of [
       "postgres://",
@@ -256,9 +264,13 @@ test("only explicit service slots can use paid capacity, with separate secrets a
       assert.throws(() => teamConfig({ ...env, POOL_LISTEN: listen }));
     }
     for (const file of [put(key), path.join(dir, key)]) {
-      assert.throws(() => teamConfig({ ...env, POOL_ACCOUNTS_FILE: file }), {
-        message: "Invalid team gateway configuration",
-      });
+      assert.throws(
+        () => teamConfig({ ...env, POOL_ACCOUNTS_FILE: file }),
+        (thrown) =>
+          thrown instanceof TeamConfigInvalidError &&
+          !thrown.message.includes(key) &&
+          !thrown.message.includes(dir)
+      );
     }
     assert.throws(() => teamConfig({ ...env, GATEWAY_MODE: "personal" }));
     assert.deepEqual(config.serviceAccounts, ["two"]);
@@ -291,6 +303,152 @@ test("only explicit service slots can use paid capacity, with separate secrets a
         ),
       })
     );
+  } finally {
+    rmSync(dir, { force: true, recursive: true });
+  }
+});
+
+test("a refused team configuration names the setting or slot, never a value or path", () => {
+  const dir = realpathSync.native(
+    mkdtempSync(path.join(tmpdir(), "team-config-named-"))
+  );
+  const put = (value: string) => {
+    const file = path.join(dir, randomUUID());
+    writeFileSync(file, value, { mode: 0o600 });
+    return file;
+  };
+  try {
+    const pasted = randomBytes(32).toString("hex");
+    const slots = (value: readonly object[]) => put(JSON.stringify(value));
+    const env = {
+      GATEWAY_MODE: "team",
+      POOL_NAME: "group",
+      POOL_SECRETS_BACKEND: "secrets-store",
+      POOL_OWNER_FILE: put(randomUUID()),
+      POOL_CONSOLE_ORIGIN: "https://example.com",
+      POOL_DATABASE_URL_FILE: put("postgres://role@127.0.0.1/db"),
+      POOL_PROXY_KEY_FILE: put(randomBytes(32).toString("hex")),
+      POOL_ROUTING_KEY_FILE: put(randomBytes(32).toString("hex")),
+      POOL_ACCOUNTS_FILE: slots([{ provider: "codex", account: "one" }]),
+      POOL_PROXY_SOCKET: path.join(dir, "proxy.sock"),
+      POOL_VAULT_SOCKET: path.join(dir, "vault.sock"),
+      POOL_SOCKS_SOCKET: path.join(dir, "socks.sock"),
+      POOL_EGRESS_FILE: put(
+        JSON.stringify({ route: "r", port: 1, hosts: [], exits: {} })
+      ),
+    };
+    assert.equal(teamConfig(env).pool, "group");
+    const cases: [Record<string, string>, string][] = [
+      [
+        { POOL_ACCOUNTS_FILE: slots([{ provider: "codex", account: pasted }]) },
+        "POOL_ACCOUNTS_FILE: slot 1: account must be",
+      ],
+      [
+        {
+          POOL_ACCOUNTS_FILE: put(
+            `[{"provider":"codex","account":"one","note":"${pasted}"`
+          ),
+        },
+        "POOL_ACCOUNTS_FILE must be a JSON array",
+      ],
+      [
+        {
+          POOL_ACCOUNTS_FILE: slots([
+            { provider: "codex", account: "one" },
+            { provider: "codex", account: "one" },
+          ]),
+        },
+        'POOL_ACCOUNTS_FILE: slot "one": account appears more than once',
+      ],
+      [
+        {
+          POOL_ACCOUNTS_FILE: slots([
+            { provider: "gemini-api", account: "two" },
+          ]),
+        },
+        'slot "two": a gemini-api slot must be a service slot, and only it',
+      ],
+      [
+        {
+          POOL_ACCOUNTS_FILE: slots([
+            { provider: "codex", account: "one", inactive: true },
+          ]),
+        },
+        'slot "one": only a service slot can be inactive',
+      ],
+      [{ POOL_ACCOUNTS_FILE: slots([]) }, "POOL_ACCOUNTS_FILE lists no slots"],
+      [
+        { POOL_PROXY_KEY_FILE: put(`${pasted}\nextra`) },
+        "POOL_PROXY_KEY_FILE must hold 64 lowercase hex digits",
+      ],
+      [
+        { POOL_ROUTING_KEY_FILE: env.POOL_PROXY_KEY_FILE },
+        "POOL_PROXY_KEY_FILE and POOL_ROUTING_KEY_FILE must differ",
+      ],
+      [
+        { POOL_OWNER_FILE: path.join(dir, "missing") },
+        "POOL_OWNER_FILE cannot be read",
+      ],
+      [
+        { POOL_VAULT_SOCKET: "relative.sock" },
+        "POOL_VAULT_SOCKET must be an absolute path",
+      ],
+      [{ POOL_NAME: "" }, "POOL_NAME is required"],
+      [
+        {
+          POOL_AUDIT_HEALTH: path.join(dir, "audit"),
+          POOL_PROXY_SOCKET: `${path.join(dir, "socket")}/`,
+        },
+        "POOL_PROXY_SOCKET must name a file, not a directory",
+      ],
+      [
+        {
+          POOL_AUDIT_HEALTH: path.join(dir, "audit"),
+          POOL_PROXY_SOCKET: path.join(put("plain"), "proxy.sock"),
+        },
+        "POOL_PROXY_SOCKET must be inside an existing folder",
+      ],
+      [
+        { POOL_LEASE_MS: "0" },
+        "POOL_LEASE_MS must be a whole number from 1 to 2147483647",
+      ],
+      [
+        { POOL_CONSOLE_ORIGIN: "https://example.com/path" },
+        "POOL_CONSOLE_ORIGIN must be an https origin with no path",
+      ],
+      [
+        {
+          POOL_DATABASE_URL_FILE: put(
+            `postgres://127.0.0.1?password=${pasted}`
+          ),
+        },
+        "POOL_DATABASE_URL_FILE must hold a postgres URL",
+      ],
+      [
+        { POOL_EGRESS_FILE: put(`{"route":"${pasted}"}`) },
+        "POOL_EGRESS_FILE must be JSON with route, port, exits and hosts",
+      ],
+    ];
+    for (const [change, want] of cases) {
+      assert.throws(
+        () => teamConfig({ ...env, ...change }),
+        (thrown) =>
+          thrown instanceof TeamConfigInvalidError &&
+          thrown.message.startsWith("Invalid team gateway configuration: ") &&
+          thrown.message.includes(want) &&
+          !thrown.message.includes(pasted) &&
+          !thrown.message.includes(dir),
+        want
+      );
+    }
+    assert.throws(
+      () => gatewayMode({ POOL_PROXY_KEY_FILE: "/key" }),
+      (thrown) =>
+        thrown instanceof TeamConfigInvalidError &&
+        thrown.message.includes("POOL_PROXY_KEY_FILE is set") &&
+        !thrown.message.includes("/key")
+    );
+    assert.equal(gatewayMode({}), "personal");
   } finally {
     rmSync(dir, { force: true, recursive: true });
   }
