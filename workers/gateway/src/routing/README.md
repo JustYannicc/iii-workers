@@ -22,6 +22,14 @@ A model may remain listed while every slot is temporarily unavailable. Mark quar
 
 A session pin stops influencing account selection at its deadline. An active turn keeps its reservation and provisional binding for settlement. A completed turn can renew the preference from the time it settles. A replacement drops expired pins and still accounts for interrupted holds.
 
+### When uncertain usage stops counting
+
+An interrupted `finish` or a new owner's `recover` frees the stream and charges the full estimate to each bucket. Watch then counts it against `remaining` like known usage. Only active holds appear in `reserved`.
+
+For provider quota, the router uses the reported balance without subtracting the adjustment once the bucket's `observedAt` is **strictly later** than its last settlement or recovery. Date readings when measured and ensure they cover earlier charges. No successful turn is needed. Without a newer reading, repeated interruptions can exhaust the balance. Store updates prune adjustments older than `maxAgeMs` because readings that old cannot authorize a turn.
+
+A new window's reading covers pre-reset settlements. An open turn still counts across reset. If it settles in the new window, it needs a later reading there. For local metered limits, polls never restore capacity. Each debit expires at the end of the period containing settlement or recovery.
+
 ### Replacing a router
 
 Holds written before dispatch checks lack the authorization binding. A replacement can recover their estimates and session pins but cannot use those tickets to send. Keep the pool key unchanged and advance the generation on replacement.
