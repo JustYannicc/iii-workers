@@ -21,6 +21,7 @@ import {
   challenge,
   chooseSignIn,
   connectAws,
+  dismissSignIn,
   region,
   signInName,
   startUrl,
@@ -151,7 +152,11 @@ export const SignInCard = ({
   readonly retry: () => void;
 }) => {
   const choose = useAtomSet(chooseSignIn);
-  const connecting = useAtomValue(connectAws).waiting;
+  const dismiss = useAtomSet(dismissSignIn);
+  const result = useAtomValue(connectAws);
+  const failed =
+    AsyncResult.isFailure(result) ||
+    (AsyncResult.isSuccess(result) && result.value.state !== "connected");
   if (prompt.kind === "choose") {
     return (
       <Card className="w-full max-w-lg">
@@ -188,7 +193,17 @@ export const SignInCard = ({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <SignInForm renew={renew} />
-        {!connecting && (
+        {!result.waiting && failed && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              dismiss(undefined);
+            }}
+          >
+            Dismiss
+          </Button>
+        )}
+        {!result.waiting && !failed && (
           <Button
             variant="outline"
             disabled={busy}

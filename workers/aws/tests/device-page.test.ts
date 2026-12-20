@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
-import { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
@@ -9,6 +9,7 @@ import {
   accounts,
   challenge,
   connectAws,
+  dismissSignIn,
   region,
   signInName,
   signInPrompt,
@@ -154,3 +155,78 @@ test("a browser ahead of Connect keeps the code and polls until Connect decides"
     ["aws::sign-in::start", "aws::sign-in::state", "aws::sign-in::state"]
   );
 });
+
+for (const state of ["failed", "over"] as const) {
+  test(`another listing cannot hide the ${state} result or change the retry for work`, async () => {
+    const renew = state === "over";
+    const named = { ...input, account: "work" };
+    const work = renew ? { ...named, again: true } : named;
+    const prompt = renew ? { kind: "renew", account: "work" } : { kind: "new" };
+    const decision = { state, reason: renew ? "Expired." : "Declined." };
+    const asked = Promise.withResolvers<boolean>();
+    const finish = Promise.withResolvers<typeof decision>();
+    let available = false;
+    const console = fakeConsole(async (id) => {
+      if (id === "aws::sign-in::start") {
+        return { ...code, account: work.account };
+      }
+      if (id === "aws::sign-in::state") {
+        asked.resolve(true);
+        return await finish.promise;
+      }
+      if (available) {
+        return listing;
+      }
+      if (renew) {
+        throw typedFailure(id, {
+          ...connection,
+          _tag: "SignInRequired",
+          account: work.account,
+          reason: "Expired.",
+        });
+      }
+      throw missing(id);
+    });
+    const registry = console.registry();
+    registry.mount(accounts);
+    registry.mount(connectAws);
+    registry.mount(signInPrompt);
+    registry.mount(startUrl);
+    registry.mount(region);
+    registry.mount(signInName);
+    await Effect.runPromise(Effect.flip(read(registry)));
+    assert.deepEqual(registry.get(signInPrompt), prompt);
+    registry.set(startUrl, work.start_url);
+    registry.set(region, work.region);
+    if (!renew) {
+      registry.set(signInName, work.account);
+    }
+    registry.set(connectAws, work);
+    await asked.promise;
+    available = true;
+    await console.fire("aws::accounts::check");
+    assert.deepEqual(await Effect.runPromise(read(registry)), listing);
+    finish.resolve(decision);
+    const answer = async () =>
+      await Effect.runPromise(
+        AtomRegistry.getResult(registry, connectAws, { suspendOnWaiting: true })
+      );
+    assert.deepEqual(await answer(), decision);
+    assert.equal(registry.get(challenge), undefined);
+    assert.deepEqual(registry.get(signInPrompt), prompt);
+    await console.fire("aws::accounts::check");
+    await Effect.runPromise(read(registry));
+    assert.deepEqual(registry.get(signInPrompt), prompt);
+    assert.equal(registry.get(startUrl), work.start_url);
+    assert.equal(registry.get(region), work.region);
+    assert.equal(registry.get(signInName), renew ? undefined : "work");
+    assert.deepEqual(await answer(), decision);
+    registry.set(connectAws, work);
+    assert.deepEqual(await answer(), decision);
+    assert.deepEqual(registry.get(signInPrompt), prompt);
+    registry.set(dismissSignIn, undefined);
+    assert.ok(AsyncResult.isInitial(registry.get(connectAws)));
+    assert.equal(registry.get(signInPrompt), undefined);
+    assert.deepEqual(await Effect.runPromise(read(registry)), listing);
+  });
+}

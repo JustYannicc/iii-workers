@@ -146,6 +146,32 @@ test("a timed-out code is over for the owner and keeps the expiry page on Connec
   assert.equal(stand.polls, 0);
 });
 
+test("AWS can expire a code before the local timeout without changing the Connect page", async () => {
+  const { aws, layer, register, stand } = await setup(service, 15);
+  assert.ok(isCenter(aws));
+  stand.answer = "expired";
+  const result = await Effect.runPromise(
+    Effect.gen(function* expiredAtAws() {
+      yield* register;
+      const { attempt } = yield* call(deviceStart, named);
+      const owner = yield* settled(attempt);
+      const page = yield* startDeviceSignIn(
+        PUBLIC_URL,
+        aws,
+        named.account,
+        { device: attempt },
+        false
+      );
+      return { owner, page };
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))))
+  );
+  assert.equal(stand.polls, 1);
+  assert.equal(result.page.status_code, 400);
+  assert.match(result.page.body, /AWS did not finish the sign-in/u);
+  assert.match(result.page.body, /Try again/u);
+  assert.equal(result.owner.state, "over");
+});
+
 test("renewal uses the exact saved 32-character label including its final dash", async () => {
   const { layer, register } = await setup(service);
   const label = `${"a".repeat(31)}-`;
