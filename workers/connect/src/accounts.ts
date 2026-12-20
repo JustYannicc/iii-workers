@@ -796,8 +796,12 @@ export const noStoreLeft = (
   offered: readonly string[] | undefined
 ) => stored !== undefined && keptSites(stored, offered).length === 0;
 
-/** The fields of an account a renewal brings, where it has them (renewalInto). */
+/**
+ * The fields of an account a renewal brings, where it has them (renewalInto). The page's mark is
+ * among them: a renewal begun anywhere but connect's page leaves the account without it.
+ */
 const RENEWAL_OWNS = [
+  "begun_on_page",
   "checked_at",
   "client_id",
   "expires_at",
@@ -826,6 +830,7 @@ export const renewalInto = (
   renewed: Renewed
 ): AccountRecord => {
   const {
+    begun_on_page: _mark,
     checked_at: _checked,
     client_id: _client,
     expires_at: _expires,

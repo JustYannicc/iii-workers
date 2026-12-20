@@ -67,10 +67,7 @@ export interface Declarations {
   readonly outcomes: Map<number, Outcome>;
   /** Declared ids a worker registered, before the declaration or since: the declaration won. */
   readonly workerRefused: Set<string>;
-  /**
-   * Services workers registered into a suite a declaration closed, by the declared id that closed
-   * it (an empty key when connect could not read which).
-   */
+  /** Services workers registered into a suite a declaration closed, by the declared id that closed it. */
   readonly suiteRefused: Map<string, Set<string>>;
 }
 
@@ -468,13 +465,12 @@ export const workerRefused = Effect.fn("connect.workerRefused")(
 
 /** Says that a worker registered a service into a suite the declaration `by` closed. */
 export const suiteRefused = Effect.fn("connect.suiteRefused")(
-  function* markSuiteRefused(by: string | null, id: string) {
+  function* markSuiteRefused(by: string, id: string) {
     const { suiteRefused: refused } = yield* Declared;
     yield* Effect.sync(() => {
-      const key = by ?? "";
-      const ids = refused.get(key) ?? new Set<string>();
+      const ids = refused.get(by) ?? new Set<string>();
       ids.add(id);
-      refused.set(key, ids);
+      refused.set(by, ids);
     });
   }
 );

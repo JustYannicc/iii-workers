@@ -4,9 +4,9 @@
 // the account, and deliverAll takes it back.
 import { Effect, Option } from "effect";
 
-import { accountFor, modifyAccount, suiteOf } from "./accounts.ts";
+import { accountFor, storedAccount, suiteOf } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { copies, nameFor } from "./declared-copy-records.ts";
+import { copies, grantOf, nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
@@ -75,21 +75,30 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
 );
 
 /**
- * Marks the account a delivery was allowed for as begun on connect's page: the person's Allow there
- * stands for it. Only while it is still the account the Allow page saw (its account_id); one
- * allowed before connect recorded that is not marked, and needs one sign-in on the page.
+ * What the person allowed, kept on that one copy: the account the Allow page saw (its account_id),
+ * the credential it holds now, the name and the reader. Never the account's own mark, so no other
+ * copy of the suite follows from it. None for a delivery allowed before connect recorded the
+ * account_id, or whose account is no longer that one.
  */
-const markAllowed = (delivery: AllowedDelivery) =>
-  delivery.account_id === undefined
-    ? Effect.void
-    : modifyAccount(
-        { account: delivery.account, service: delivery.suite },
-        (stored) =>
-          stored.account_id === delivery.account_id &&
-          stored.begun_on_page !== true
-            ? Option.some({ ...stored, begun_on_page: true as const })
-            : Option.none()
-      ).pipe(Effect.asVoid);
+const allowOf = Effect.fn("connect.declared.allowOf")(function* allowOf(
+  delivery: AllowedDelivery
+) {
+  if (delivery.account_id === undefined) {
+    return;
+  }
+  const stored = Option.getOrUndefined(
+    yield* storedAccount({ account: delivery.account, service: delivery.suite })
+  );
+  if (stored?.account_id !== delivery.account_id) {
+    return;
+  }
+  return {
+    account_id: delivery.account_id,
+    grant: grantOf(stored),
+    reader: delivery.worker,
+    secret: delivery.secret,
+  };
+});
 
 /** The deliveries handed over: each becomes the entry's copy as it stands, and nothing is written. */
 export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
@@ -100,10 +109,10 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
   ) {
     for (const delivery of handed) {
       const key = deliveryKey(id, delivery.account, perAccountCopy(handover));
-      yield* markAllowed(delivery);
+      const allowed = yield* allowOf(delivery);
       // Its readers as the secret grants them now, the allowed worker's: a declaration that names
       // fewer has it written again with only those at the next check.
-      yield* copies.set(key, {
+      const copy = {
         account: delivery.account,
         at: delivery.confirmed_at,
         key,
@@ -111,7 +120,11 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
         secret: delivery.secret,
         service: id,
         written: delivery.written,
-      });
+      };
+      yield* copies.set(
+        key,
+        allowed === undefined ? copy : { ...copy, allowed }
+      );
       yield* deliveries.remove(delivery.key);
       yield* Effect.logInfo(`delivery handed to the declaration: ${id}`);
     }

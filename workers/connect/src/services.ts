@@ -656,16 +656,23 @@ export const registerServiceLive = implement(registerService, (service) =>
       (yield* Declaring) || (yield* inFile(service.id))
         ? undefined
         : yield* closedSuite(suiteOf(service));
+    // Connect could not read what closes a suite: a hiccup, not a refusal. It fails the call as
+    // one the caller's kit tries again (a defect reaches it as CallFailed), never as
+    // ServiceRejected, which a kit takes as final and so would leave an unrelated service
+    // unregistered until its worker restarts.
+    if (closed?.by === null) {
+      return yield* Effect.die(
+        new Error("connect could not read which suites a declaration closes")
+      );
+    }
     if (closed !== undefined) {
-      log.set({ connect: { closed_by: closed.by ?? "unknown" } });
+      log.set({ connect: { closed_by: closed.by } });
       yield* suiteRefused(closed.by, service.id);
       return yield* serviceRejected(
-        closed.by === null
-          ? say("services.declared-suite-unknown", { service: nameOf(service) })
-          : say("services.declared-suite", {
-              service: nameOf(service),
-              service2: nameOf({ id: closed.by }),
-            })
+        say("services.declared-suite", {
+          service: nameOf(service),
+          service2: nameOf({ id: closed.by }),
+        })
       );
     }
     // A site's services come only from the site's own worker, so no other worker takes a site's

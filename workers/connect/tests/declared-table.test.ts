@@ -473,7 +473,8 @@ const mustCopy = (row: Row) =>
   row.file === "read" &&
   row.registration === "after" &&
   (row.entry === "keeps" ||
-    row.entry === "re-added" ||
+    // A person's allow is kept on its copy: an entry removed takes it with its copy.
+    (row.entry === "re-added" && row.start !== "allowed-delivery") ||
     row.entry === "store_as-later" ||
     (row.entry === "declared-later" && row.start !== "attempt-link"));
 

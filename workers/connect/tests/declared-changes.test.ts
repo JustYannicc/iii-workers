@@ -1,0 +1,579 @@
+// The other half of where a declared copy comes from: an account marked on connect's page stays
+// marked only while its credential came by the page, and a person's Allow covers only the one copy
+// they allowed. Every combination of how the account began (signed in on the page, or a delivery
+// the person allowed before the id was declared), each way its credential can change afterwards,
+// the entry's history around that change, and whether the suite holds a second declared service.
+// After each row both the account's mark and every copy are asserted, the row named in failures.
+import assert from "node:assert/strict";
+
+import { Effect, Exit, Option, Redacted, Schema } from "effect";
+import { CurrentInvocation, implement, serve } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import {
+  findAccount,
+  services,
+  signsInAt,
+  storedAccount,
+} from "../src/accounts.ts";
+import {
+  configurationGet,
+  configurationList,
+  workersList,
+} from "../src/callees.ts";
+import type { OAuthService, Service } from "../src/contracts.ts";
+import { Credentials } from "../src/credentials.ts";
+import { syncDeclared } from "../src/declared-copies.ts";
+import { copies } from "../src/declared-copy-records.ts";
+import { Declared, judge } from "../src/declared-entries.ts";
+import type { Declarations } from "../src/declared-entries.ts";
+import { BegunOnPage } from "../src/declared-gate.ts";
+import { registerDeclared } from "../src/declared.ts";
+import { confirmDelivery, deliverAll } from "../src/deliver.ts";
+import { renameAccountLive, setDefaultAccountLive } from "../src/functions.ts";
+import { importLive } from "../src/importer.ts";
+import { bindKey } from "../src/key-bindings-store.ts";
+import { destinationsOf } from "../src/key-bindings.ts";
+import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
+import { operatorClients } from "../src/oauth.ts";
+import { linkPageLive } from "../src/routes.ts";
+import { registerServiceLive } from "../src/services.ts";
+import { SignIns } from "../src/sign-in.ts";
+import { keyName, tokenName } from "../src/token-store.ts";
+import { asAccount, connect, makeWorld, open, POSTED } from "./harness.ts";
+import type { World } from "./harness.ts";
+import { startProvider } from "./provider.ts";
+
+const provider = await startProvider();
+provider.person = { email: "ada@example.com", id: "u-ada" };
+const base = provider.service.api.base_url;
+const PERSON = { email: "ada@example.com", id: "u-ada" };
+const FIRST_KEY = "k-change-first";
+const ROTATED_KEY = "k-change-rotated";
+provider.keys.set(FIRST_KEY, PERSON);
+provider.keys.set(ROTATED_KEY, PERSON);
+
+const suite = { id: "slack", name: "Slack" };
+const slack: OAuthService = {
+  ...provider.service,
+  auth: { ...provider.service.auth, client: { type: "operator" } },
+  id: "slack",
+  name: "Slack",
+};
+const delivering: OAuthService = {
+  ...slack,
+  deliver: { secret: "SLACK_{ACCOUNT}_USER_TOKEN", worker: "slack" },
+};
+const slackFiles: OAuthService = {
+  ...slack,
+  id: "slack-files",
+  name: "Slack files",
+  suite,
+};
+const notes: Service = {
+  api: { base_url: base },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  connecting: { key_from: { url: "https://notes.example.com/keys" } },
+  id: "notes",
+  identity: { id: "id", name: "email", path: "/api/me" },
+  name: "Notes",
+};
+const notesSuite = { id: "notes", name: "Notes" };
+const notesExtra: Service = {
+  ...notes,
+  id: "notes-extra",
+  name: "Notes extra",
+  suite: notesSuite,
+};
+
+type Begun = "page" | "allowed";
+type Change =
+  | "renew-off-page"
+  | "renew-on-page"
+  | "re-sign-off-page"
+  | "refresh"
+  | "import-over"
+  | "rename"
+  | "set-default"
+  | "key-linked-on-page"
+  | "key-linked-by-link-page"
+  | "rotated-at-source";
+type History = "keeps" | "declared-later" | "store_as-later" | "re-added";
+type Siblings = "alone" | "with-sibling";
+
+const KEY_CHANGES: ReadonlySet<Change> = new Set([
+  "key-linked-on-page",
+  "key-linked-by-link-page",
+  "rotated-at-source",
+]);
+const OFF_PAGE: ReadonlySet<Change> = new Set([
+  "renew-off-page",
+  "re-sign-off-page",
+  "key-linked-by-link-page",
+]);
+const MARKS: ReadonlySet<Change> = new Set([
+  "renew-on-page",
+  "import-over",
+  "key-linked-on-page",
+]);
+
+interface Row {
+  readonly begun: Begun;
+  readonly change: Change;
+  readonly history: History;
+  readonly siblings: Siblings;
+}
+
+const nameOf = (row: Row) =>
+  `begun ${row.begun} · change ${row.change} · entry ${row.history} · ${row.siblings}`;
+
+/** An entry of the file, as whoever runs the engine writes one. */
+interface FileEntry {
+  readonly description: Service;
+  readonly owner: string;
+  readonly store_as?: {
+    readonly readers: readonly string[];
+    readonly secret: string;
+  };
+}
+
+/** The row's entries: its service, keeping a copy or not, and its sibling in the same suite. */
+const entriesOf = (row: Row, keeps: boolean): readonly FileEntry[] => {
+  const sibling = row.siblings === "with-sibling";
+  if (KEY_CHANGES.has(row.change)) {
+    const plain: FileEntry = {
+      description: sibling ? { ...notes, suite: notesSuite } : notes,
+      owner: "notes-worker",
+    };
+    const main: FileEntry = keeps
+      ? {
+          ...plain,
+          store_as: { readers: [], secret: "NOTES_{ACCOUNT}_COPY" },
+        }
+      : plain;
+    return sibling
+      ? [
+          main,
+          {
+            description: notesExtra,
+            owner: "notes-worker",
+            store_as: { readers: [], secret: "EXTRA_{ACCOUNT}_COPY" },
+          },
+        ]
+      : [main];
+  }
+  const own = keeps ? delivering : slack;
+  const main: FileEntry = {
+    description: sibling ? { ...own, suite } : own,
+    owner: "slack",
+  };
+  return sibling
+    ? [
+        main,
+        {
+          description: slackFiles,
+          owner: "files-worker",
+          store_as: {
+            readers: ["files-worker"],
+            secret: "FILES_{ACCOUNT}_COPY",
+          },
+        },
+      ]
+    : [main];
+};
+
+const declarations = (
+  file: "read" | "unset",
+  entries: readonly FileEntry[]
+): Declarations => ({
+  entries: file === "read" ? judge(entries, true) : [],
+  file,
+  loopback: true,
+  outcomes: new Map(),
+  suiteRefused: new Map(),
+  workerRefused: new Set(),
+});
+
+const running = serve(
+  implement(workersList, () =>
+    Effect.succeed({
+      workers: ["notes-worker", "slack", "files-worker"].map((name) => ({
+        name,
+        status: "connected",
+      })),
+    })
+  ),
+  implement(configurationList, () => Effect.succeed({ configurations: [] })),
+  implement(configurationGet, ({ id }) => Effect.succeed({ id, value: null }))
+);
+
+const under =
+  (given: Declarations) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(Declared, given),
+      Effect.provide(running)
+    );
+
+const asWorker =
+  (worker: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker },
+      functionId: "connect::services::register",
+      invocationId: "changes",
+      within: undefined,
+    });
+
+const operatorApp = operatorClients.set("slack", {
+  client_id: "slack-app",
+  signs_in_at: signsInAt(slack.auth),
+});
+
+const Grant = Schema.fromJsonString(
+  Schema.Struct({ access_token: Schema.String, refresh_token: Schema.String })
+);
+
+/** A refresh token exported from somewhere else, for an import over the account. */
+const exported = async () => {
+  const made = makeWorld();
+  const { close, run } = open(made);
+  const exit = await run(
+    Effect.gen(function* elsewhere() {
+      yield* operatorApp;
+      yield* connect(provider, "work", slack);
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  return Schema.decodeUnknownSync(Grant)(
+    made.secrets.get(tokenName("slack", "work")) ?? "{}"
+  ).refresh_token;
+};
+
+/** A sign-in of work, renewing or not, on the page or not, turning on what it names. */
+const signInWork = (
+  renew: boolean,
+  onPage: boolean,
+  turnOn: readonly string[] = []
+) =>
+  Effect.gen(function* signedIn() {
+    const signIns = yield* SignIns;
+    const service = yield* services.get("slack");
+    const started = yield* signIns
+      .start(
+        Option.getOrElse(service, () => slack),
+        "work",
+        turnOn,
+        undefined,
+        true,
+        undefined,
+        renew
+      )
+      .pipe(Effect.provideService(BegunOnPage, onPage));
+    yield* signIns.finish(provider.consent(started.url));
+  });
+
+/** A new key for the notes account, kept on the page once, so a link may name it. */
+const rotatedKey = (made: World) =>
+  Effect.gen(function* keyed() {
+    made.secrets.set("NOTES_ROTATED", ROTATED_KEY);
+    yield* bindKey("NOTES_ROTATED", "notes", undefined, destinationsOf(notes));
+  });
+
+/** A change, whatever it comes to: a refusal is an answer like any other here. */
+const tried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.asVoid(Effect.exit(effect));
+
+/** Each change, as it is made. */
+const changeOf = (
+  made: World,
+  change: Change,
+  account: string,
+  refreshToken: string
+) => {
+  const changes = {
+    "import-over": tried(
+      Effect.gen(function* imported() {
+        made.secrets.set("IMPORT_SLACK_WORK", refreshToken);
+        yield* importLive.handler({
+          account: "work",
+          client_id: "slack-app",
+          refresh_token: "secret://IMPORT_SLACK_WORK",
+          service: "slack",
+        });
+      })
+    ),
+    "key-linked-by-link-page": tried(
+      Effect.gen(function* linkedByLink() {
+        yield* rotatedKey(made);
+        yield* linkPageLive.handler({
+          ...POSTED,
+          query_params: {
+            account,
+            secret: "secret://NOTES_ROTATED",
+            service: "notes",
+          },
+        });
+      })
+    ),
+    "key-linked-on-page": tried(
+      Effect.gen(function* linkedOnPage() {
+        yield* rotatedKey(made);
+        yield* linkKeyLive.handler({
+          account,
+          secret: "secret://NOTES_ROTATED",
+          service: "notes",
+        });
+      })
+    ),
+    "re-sign-off-page": tried(signInWork(false, false)),
+    refresh: tried(
+      Effect.gen(function* refreshed() {
+        const record = yield* findAccount("slack", "work");
+        const grant = Schema.decodeUnknownSync(Grant)(
+          made.secrets.get(tokenName("slack", "work")) ?? "{}"
+        );
+        yield* (yield* Credentials).token(
+          slack,
+          record,
+          Redacted.make(grant.access_token)
+        );
+      })
+    ),
+    rename: tried(
+      renameAccountLive.handler({
+        account: "work",
+        service: "slack",
+        to: "home",
+      })
+    ),
+    "renew-off-page": tried(signInWork(true, false)),
+    "renew-on-page": tried(signInWork(true, true)),
+    "rotated-at-source": tried(
+      Effect.gen(function* rotated() {
+        // Whoever may write the account's own key secret puts a new key there.
+        const record = yield* findAccount("notes", account);
+        const name = keyName(record.secret) ?? "";
+        made.secrets.set(name, ROTATED_KEY);
+        made.tell(name);
+      })
+    ),
+    "set-default": tried(
+      setDefaultAccountLive.handler({
+        account: "work",
+        service: "slack",
+      })
+    ),
+  };
+  return changes[change];
+};
+
+/** What each row must come to: the account's mark, and whether each copy holds its credential. */
+const expected = (row: Row) => {
+  // A suite the file declares during the change refuses a start from anywhere but the page.
+  const closed = row.history === "keeps" || row.history === "store_as-later";
+  const happened = !(OFF_PAGE.has(row.change) && closed);
+  const mark =
+    row.begun === "page"
+      ? !(OFF_PAGE.has(row.change) && happened)
+      : MARKS.has(row.change);
+  // The person's allow is kept on that one copy: handed over at a start whose file keeps it, lost
+  // with a copy an entry removed takes back, and never the copy of an account renamed since.
+  const allowed =
+    row.begun === "allowed" &&
+    row.history !== "re-added" &&
+    row.change !== "rename";
+  return { main: mark || allowed, mark, sibling: mark };
+};
+
+const rows: Row[] = (["page", "allowed"] as const).flatMap((begun) =>
+  (
+    [
+      "renew-off-page",
+      "renew-on-page",
+      "re-sign-off-page",
+      "refresh",
+      "import-over",
+      "rename",
+      "set-default",
+      "key-linked-on-page",
+      "key-linked-by-link-page",
+      "rotated-at-source",
+    ] as const
+  )
+    .filter((change) => begun === "page" || !KEY_CHANGES.has(change))
+    .flatMap((change) =>
+      (
+        ["keeps", "declared-later", "store_as-later", "re-added"] as const
+      ).flatMap((history) =>
+        (["alone", "with-sibling"] as const).map((siblings) => ({
+          begun,
+          change,
+          history,
+          siblings,
+        }))
+      )
+    )
+);
+
+/** What the file declares while the change is made, for the entry's history. */
+const duringOf = (row: Row) => {
+  if (row.history === "keeps") {
+    return declarations("read", entriesOf(row, true));
+  }
+  if (row.history === "store_as-later") {
+    return declarations("read", entriesOf(row, false));
+  }
+  return row.history === "re-added"
+    ? declarations("read", [])
+    : declarations("unset", []);
+};
+
+for (const row of rows) {
+  test(nameOf(row), async () => {
+    const made = makeWorld({ deliver_to: { slack: ["slack"] } });
+    const opened = open(made);
+    onTestFinished(opened.close);
+    const ok = (exit: Exit.Exit<unknown, unknown>) => {
+      assert.ok(Exit.isSuccess(exit), `${nameOf(row)}: ${String(exit)}`);
+    };
+    const keys = KEY_CHANGES.has(row.change);
+    const refreshToken = row.change === "import-over" ? await exported() : "";
+    // How the account began, before anything declared it.
+    let account = "work";
+    const sibling = row.siblings === "with-sibling";
+    // The sibling is on for the account from its first sign-in, so its copy could follow.
+    const turnOn = sibling ? [keys ? notesExtra.id : slackFiles.id] : [];
+    const begun = await opened.run(
+      Effect.gen(function* began() {
+        yield* operatorApp;
+        if (keys) {
+          // Registered by one worker, so one key turns both on.
+          yield* registerServiceLive
+            .handler(sibling ? { ...notes, suite: notesSuite } : notes)
+            .pipe(asWorker("notes-worker"));
+          if (sibling) {
+            yield* registerServiceLive
+              .handler(notesExtra)
+              .pipe(asWorker("notes-worker"));
+          }
+          const linked = yield* linkNewKeyLive
+            .handler({ key: FIRST_KEY, service: "notes" })
+            .pipe(Effect.flatMap(asAccount));
+          return linked.account;
+        }
+        if (sibling) {
+          yield* services.set(slackFiles.id, slackFiles);
+        }
+        if (row.begun === "page") {
+          yield* services.set(slack.id, sibling ? { ...slack, suite } : slack);
+          yield* signInWork(false, true, turnOn);
+          return "work";
+        }
+        const proposed = sibling ? { ...delivering, suite } : delivering;
+        yield* registerServiceLive.handler(proposed).pipe(asWorker("slack"));
+        yield* connect(provider, "work", proposed, turnOn);
+        const refused = yield* confirmDelivery(
+          proposed,
+          {
+            account: "work",
+            secret: "SLACK_WORK_USER_TOKEN",
+            suite: "slack",
+            worker: "slack",
+          },
+          []
+        );
+        assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
+        return "work";
+      }).pipe(under(declarations("unset", [])))
+    );
+    ok(begun);
+    if (Exit.isSuccess(begun)) {
+      account = begun.value;
+    }
+    const keeps = entriesOf(row, true);
+    // The entry's history before the change, each its own start of connect.
+    if (row.history === "keeps" || row.history === "re-added") {
+      ok(
+        await opened.run(
+          registerDeclared.pipe(under(declarations("read", keeps)))
+        )
+      );
+    }
+    if (row.history === "store_as-later") {
+      ok(
+        await opened.run(
+          registerDeclared.pipe(
+            under(declarations("read", entriesOf(row, false)))
+          )
+        )
+      );
+    }
+    const during = duringOf(row);
+    ok(
+      await opened.run(
+        Effect.gen(function* changed() {
+          if (row.history === "re-added") {
+            yield* registerDeclared;
+          }
+          yield* changeOf(made, row.change, account, refreshToken);
+        }).pipe(under(during))
+      )
+    );
+    // connect starts again with the entry keeping its copies, and checks.
+    const named = row.change === "rename" ? "home" : account;
+    const checked = await opened.run(
+      Effect.gen(function* finalCheck() {
+        yield* registerDeclared;
+        yield* deliverAll();
+        yield* syncDeclared();
+        const record = Option.getOrUndefined(
+          yield* storedAccount({
+            account: named,
+            service: keys ? "notes" : "slack",
+          })
+        );
+        const credential = keys
+          ? made.secrets.get(keyName(record?.secret) ?? "")
+          : Schema.decodeUnknownOption(Grant)(
+              made.secrets.get(tokenName("slack", named)) ?? ""
+            ).pipe(
+              Option.map(({ access_token: token }) => token),
+              Option.getOrUndefined
+            );
+        const holding = (service: string) =>
+          credential !== undefined &&
+          copiesNow.some(
+            (copy) =>
+              copy.service === service &&
+              made.secrets.get(copy.secret) === credential
+          );
+        const copiesNow = yield* copies.list;
+        return {
+          main: holding(keys ? "notes" : "slack"),
+          mark: record?.begun_on_page === true,
+          sibling: holding(keys ? "notes-extra" : "slack-files"),
+        };
+      }).pipe(under(declarations("read", keeps)))
+    );
+    ok(checked);
+    assert.ok(Exit.isSuccess(checked));
+    const want = expected(row);
+    const got = checked.value;
+    assert.equal(got.mark, want.mark, `${nameOf(row)}: the mark`);
+    assert.equal(got.main, want.main, `${nameOf(row)}: the copy`);
+    if (row.siblings === "with-sibling") {
+      assert.equal(
+        got.sibling,
+        want.sibling,
+        `${nameOf(row)}: the sibling's copy`
+      );
+    }
+  });
+}
+
+test("the change table covers every combination", () => {
+  assert.equal(rows.length, (10 + 7) * 4 * 2);
+  assert.equal(new Set(rows.map(nameOf)).size, rows.length);
+});
