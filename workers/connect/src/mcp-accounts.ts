@@ -244,6 +244,7 @@ export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
     const service = yield* mcpService(input.service);
     log.set({ connect: { mcp_account: input.label, service: service.id } });
     const { server, record } = yield* owned(service, input.label, "sign_in");
+    yield* guarded(service.id);
     return { authorize_url: yield* signInAddress(service, server, record) };
   })
 );
