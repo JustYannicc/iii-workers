@@ -4,7 +4,17 @@ This opt-in worker verifies team requests with Access, admits them against pool 
 
 ## Install
 
-Run `pnpm install` at the repository root and build with `pnpm pack-worker pools`. Install the Access, Ledger and Events workers from this repository before starting Pools. Use a dedicated operating system account, a private PostgreSQL database for the pool, a secrets backend with exclusive grants to this worker, and CLIProxyAPI.
+Run `pnpm install` at the repository root. Install the Access, Ledger and Events workers from this repository before starting Pools. Use a dedicated operating system account, a private PostgreSQL database for the pool and CLIProxyAPI.
+
+Pools needs stock `secrets` **0.2.6** with a **worker backend** (`backend: { provider: worker, worker: <name> }`). The vault check reads each record's `backend` and requires an exclusive grant to `pools`. A plain `pnpm engine` starts `secrets` 0.2.4, so Pools cannot become ready.
+
+Install and configure a vault worker that serves `<vault-worker>::secrets::put`, `<vault-worker>::secrets::get` and `<vault-worker>::secrets::delete`. This repository provides [`onepassword`](https://github.com/JustYannicc/iii-workers/tree/main/workers/onepassword). Replace `<vault-worker>` with the worker's name and `<dir>` with the directory containing the `secrets` master key file. Apply the override for this scratch engine before loading Pools.
+
+```sh
+pnpm engine --with '{"worker":"package://secrets","version":"0.2.6","config_override":{"backend":{"provider":"worker","worker":"<vault-worker>"},"key_file":"<dir>/master.key"}}'
+```
+
+`pnpm engine stop` removes the override. The next plain start uses the shared 0.2.4 pin again.
 
 To load the bundle on a configured scratch engine, run these commands from the repository root.
 
@@ -19,8 +29,6 @@ pnpm engine --with "$dir/pools"
 The packaged worker requires Linux peer credentials. Before binding or registering, `requirePeerSupport()` checks that `/usr/bin/python3` can read `SO_PEERCRED`. Each new connection stays paused until `verifyPeer` confirms the Gateway's identity. A failure or timeout closes it. No environment switch enables unverified traffic. The isolated test entry under `tests/` accepts any peer and must stay out of a deployment.
 
 A frozen owner can retain the `pools` name after its database lease expires. Until the engine drops the stale connection, a replacement can exit with `WORKER_NAMESPACE_CONFLICT`. In one pause test the name stayed occupied for about 52 seconds after the first replacement attempt. That delay depends on the engine connection timeout, independently of the lease. The Gateway refuses team traffic when its status poll times out. The Gateway owns that poll. See [iii pull request 2822](https://github.com/iii-hq/iii/pull/2822).
-
-Use secrets 0.2.6 with a worker backend. Each vault record must report its backend and an exclusive grant to `pools`.
 
 ## Quickstart
 
