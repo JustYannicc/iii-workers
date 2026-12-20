@@ -42,12 +42,7 @@ pnpm call configuration::set '{"id":"default-grafana","value":{"longestSilenceHo
 ### Connect a Grafana
 
 1. In Grafana, under **Administration → Users and access → Service accounts**, add a service account with the **Viewer** role and give it a token. Viewer reads dashboards, runs the queries behind them and reads alert rules and alerts. The rest needs more, and which role holds which permission differs between Grafana versions: the table below names the permission each function needs, and a function the role lacks fails with `ServiceRefused` 403. Grant what you want an agent to do.
-2. Put the token in the engine's secret store and allow `connect` to read it.
-3. Open the Connections page in iii's console, give the account a name, the Grafana's address (`your-stack.grafana.net`, or `grafana.example.com` for your own) and the token's place, such as `secret://GRAFANA_TOKEN`, and press **Link Grafana key**. The token itself is never typed on the page or into a chat.
-
-An agent can link one the same way:
-
-On the Connections page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+2. Open **Connections** in iii's console. Select **Grafana**, enter the Grafana address (for example, `your-stack.grafana.net`), paste the token in the key field and press **Connect Grafana**. Keep the token out of chat and commands.
 
 Connect checks the token by asking Grafana who it belongs to (`GET /api/user`), so a wrong address or a dead token is caught when it is linked. Every address is its own account; each takes its own token.
 

@@ -39,11 +39,7 @@ One setting, for the item event. Compose uses `default-sample-service` in its `d
 | `event_attempts` | `5` | Looks a change may stay due (its call timed out, or it was sent and its record not saved) before it is passed over with `gave_up` on the poll's wide event (1 to 100) |
 | `due_limit` | `1000` | How many item changes may wait to be sent before a look is held: the cursor stays and the poll's wide event says `due_full` until they go out (1 to 100000) |
 
-Sample Service accounts are connected through `connect`. With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open the Connections page in iii's console, give the account a name and the key's place, such as `secret://SAMPLE_SERVICE_KEY`, and press **Link Sample Service key**. The key itself is never typed on the page or into a chat.
-
-An agent can link one the same way:
-
-On the Connections page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+Open **Connections** in iii's console. Select **Sample Service**, paste the API key in the key field and press **Connect Sample Service**. Keep the API key out of chat and commands.
 
 ## Functions
 

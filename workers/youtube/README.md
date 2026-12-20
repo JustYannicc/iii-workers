@@ -4,7 +4,7 @@ A person's own YouTube as functions on the engine: their subscriptions, playlist
 
 **Where it sits in iii.** iii ships nothing for YouTube or for watching. This worker is one service behind [`watching`](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching), the layer over every watching service: it serves the ten `youtube::watching::…` functions the layer finds by id, so `watching::lists::list`, `watching::list-items::*`, `watching::subscriptions::list` and `watching::releases::list` answer from YouTube beside Plex and the rest. Its own functions are what the layer has no place for. Captions, transcripts and the video file are [`media`](https://github.com/JustYannicc/iii-workers/tree/main/workers/media)'s, from the video's link.
 
-**Two services of the Google suite.** `youtube` reads (`youtube.readonly`); `youtube-manage`, shown as YouTube (changes), changes (`youtube`). Both are ticked when a Google account is connected; untick YouTube (changes) for an account that should only be read. A change needs both: it reads first (the account's channel, what is on a playlist) through `youtube`.
+**Two services of the Google suite.** `youtube` reads (`youtube.readonly`); `youtube-manage`, shown as YouTube (changes), changes (`youtube`). For read-only access, leave YouTube (changes) off. A change needs both: it reads first (the account's channel, what is on a playlist) through `youtube`.
 
 ## Install
 
@@ -76,7 +76,7 @@ This engine counts every request against `daily_units` and `daily_searches` in i
 
 ### Connect an account
 
-Whoever runs the engine sets up one Google OAuth app ([Connecting the Google suite](https://github.com/JustYannicc/iii-workers/blob/main/docs/connecting-google.md)), turns on the **YouTube Data API v3** in its Google Cloud project, and adds the scopes `https://www.googleapis.com/auth/youtube.readonly` and `https://www.googleapis.com/auth/youtube` to its consent screen. Both are sensitive scopes: an External app needs Google's verification before people outside its test users connect without a warning. A person then opens the Connections page in iii's console, ticks YouTube (and YouTube (changes) to change things) under **Google**, presses **Connect Google** and agrees at Google.
+Whoever runs the engine sets up one Google OAuth app ([Connecting the Google suite](https://github.com/JustYannicc/iii-workers/blob/main/docs/connecting-google.md)), turns on the **YouTube Data API v3** in its Google Cloud project, and adds the scopes `https://www.googleapis.com/auth/youtube.readonly` and `https://www.googleapis.com/auth/youtube` to its consent screen. Both are sensitive scopes: an External app needs Google's verification before people outside its test users connect without a warning. Open **Connections** in iii's console. If the account is new, choose **Connect Google** and sign in. If YouTube is still off, choose **Turn on YouTube** beside the account and approve access at Google. To make changes, also turn on **YouTube (changes)**.
 
 ## Functions
 

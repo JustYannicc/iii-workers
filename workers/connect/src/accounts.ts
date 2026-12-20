@@ -362,7 +362,12 @@ export const signInUrl = (
   /** The operator's client to sign in with, by connect's ref (SignIns.start's `clientRef`). */
   client?: string
 ) => {
-  const url = new URL(`${base}/connect/start`);
+  // Keep registration and listing available. The console's whyNotOpen points
+  // the person to public_url when it receives an empty link.
+  const url = URL.parse(`${base}/connect/start`);
+  if (url === null) {
+    return "";
+  }
   url.searchParams.set("service", service);
   if (account === undefined) {
     return url.href;

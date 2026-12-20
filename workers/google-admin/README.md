@@ -2,7 +2,7 @@
 
 A Google Workspace's administration as functions on the engine, for the Google account that administers it, connected through [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect): users, groups and members, org units, domains, admin roles, custom user fields, sign-in security, the Workspace account itself, ChromeOS and mobile devices, printers, rooms and buildings, the audit log and usage reports, and data transfers. Every function goes through Google's Admin SDK (Directory, Reports and Data Transfer APIs).
 
-Google Admin is a service of the Google suite, and it is **off by default**: the worker runs only where someone adds it, and the Connections page leaves **Google Admin** unticked (`opt_in`), so a Google sign-in asks for its scopes only when a person ticks it. Google gives those scopes only to a Workspace administrator, so tick it for that one account. The worker holds no token and has no settings.
+Google Admin is an opt-in service of the Google suite (`opt_in`). Run the worker only where needed and turn on **Google Admin** only for a Workspace administrator account. The worker holds no token and has no settings.
 
 iii has no layer for a Workspace directory (no stock worker manages users or groups), so this is a service of its own.
 
