@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 
 import { Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 import { LeaseLost } from "iii-effect-adapters/generation";
 import { onTestFinished, test } from "vitest";
@@ -301,6 +302,42 @@ test("the swap needs the lease to outlast its timeout, and sends nothing without
     status: 200,
     swaps: 1,
     asked: [lease],
+    performed: ["account.sign_in:applied"],
+  });
+});
+
+const slowLease = (tookMs: number) =>
+  Effect.gen(function* writeAfterSlowCheck() {
+    const current = envelope();
+    const { ask, state } = yield* vault({
+      current,
+      holds: () => TestClock.adjust(tookMs),
+    });
+    const reply = yield* wait(
+      ask(
+        { account, expected: current, value: envelope() },
+        { "x-pool-operation": "account.sign_in" }
+      )
+    );
+    return {
+      status: reply.status,
+      swaps: state.swaps,
+      performed: state.performed,
+    };
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()));
+
+test("a lease check slower than half the margin sends nothing", async () => {
+  const margin = swapLeaseMs(ttlMs) - 10_000;
+  assert.equal(margin, 1000);
+  const budget = margin / 2;
+  assert.deepEqual(await run(slowLease(budget)), {
+    status: 403,
+    swaps: 0,
+    performed: ["account.sign_in:denied"],
+  });
+  assert.deepEqual(await run(slowLease(budget - 1)), {
+    status: 200,
+    swaps: 1,
     performed: ["account.sign_in:applied"],
   });
 });

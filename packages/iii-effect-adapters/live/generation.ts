@@ -14,6 +14,7 @@ import {
   check,
   createLeaseTable,
   fenced,
+  heldFor,
   lookup,
   release,
   renew,
@@ -50,6 +51,12 @@ const verify = Effect.gen(function* verify() {
     "LeaseLost"
   );
   yield* renew(first, ttl);
+  // A fresh lease outlasts a short act but not one longer than itself.
+  yield* heldFor(first, ttl / 2);
+  assert.equal(
+    (yield* Effect.flip(heldFor(first, ttl + 60_000)))._tag,
+    "LeaseLost"
+  );
   yield* sql`CREATE TABLE effects (id int PRIMARY KEY)`;
   yield* fenced(first, sql`INSERT INTO effects VALUES (1)`);
   // Expiry while writing rolls back the whole transaction, including the
@@ -66,9 +73,16 @@ const verify = Effect.gen(function* verify() {
   assert.equal(expired._tag, "LeaseLost");
   yield* check(first);
   yield* release(first);
+  // A released lease promises nothing more, even to its own generation.
+  assert.equal((yield* Effect.flip(heldFor(first, 0)))._tag, "LeaseLost");
   const second = yield* acquire(pool, first.owner, ttl);
   assert.equal(second.generation, 2);
-  for (const stale of [check(first), release(first), renew(first, ttl)]) {
+  for (const stale of [
+    check(first),
+    heldFor(first, 0),
+    release(first),
+    renew(first, ttl),
+  ]) {
     assert.equal((yield* Effect.flip(stale))._tag, "LeaseLost");
   }
   assert.equal(

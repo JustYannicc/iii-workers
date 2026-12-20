@@ -106,6 +106,8 @@ export const check = (token: Generation) =>
  * Refuse unless this generation holds the lease for at least `ms` more on
  * the database's clock. For an act outside the database that must finish
  * before a successor could take over, such as a call with a timeout.
+ * `release` ends the lease at once, so keep such an act inside the pool
+ * runtime's `run`, which a planned drain waits for before releasing.
  */
 export const heldFor = (token: Generation, ms: number) =>
   Effect.gen(function* readRemaining() {

@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, Server } from "node:http";
 import pathsNode from "node:path";
 
-import { Effect, Redacted, Schema } from "effect";
+import { Clock, Effect, Redacted, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
@@ -37,10 +37,17 @@ const replace = defineFunction({
 // Cap time in the SDK queue at a third of the configured lease, at most ten
 // seconds. A timeout is still uncertain and leaves the slot quarantined.
 const swapTimeout = (ttlMs: number) => Math.min(10_000, Math.floor(ttlMs / 3));
-// The lease must outlast that cap, plus a margin for the time between the
-// database's answer and the call entering the queue.
+// The lease must outlast that cap plus a margin: the time from the start of
+// the lease check until the call enters the queue. The lease was measured
+// after the check started, so a send that ends within the margin plus the
+// cap ends inside the lease. The check itself may use half the margin, on
+// the monotonic clock; the other half covers the steps from its answer to
+// the SDK starting the timeout. A slower check refuses.
+const swapMarginMs = (ttlMs: number) => Math.min(1000, swapTimeout(ttlMs));
+const checkBudgetNanos = (ttlMs: number) =>
+  BigInt(Math.floor(swapMarginMs(ttlMs) / 2)) * 1_000_000n;
 export const swapLeaseMs = (ttlMs: number) =>
-  swapTimeout(ttlMs) + Math.min(1000, swapTimeout(ttlMs));
+  swapTimeout(ttlMs) + swapMarginMs(ttlMs);
 
 interface Options extends VaultPolicy {
   readonly audit: AccountAudit;
@@ -54,6 +61,10 @@ interface Options extends VaultPolicy {
    * Refuse unless this writer holds the lease for at least `forMs` more, on
    * the lease's own clock (`heldFor` in iii-effect-adapters/generation). A
    * check that passes while the lease expires sooner is not enough here.
+   * Releasing the lease ends that promise early, so run each vault request
+   * inside the pool runtime's `run`: a planned drain then waits for a swap
+   * before it releases. With a lease under about 3 s and renewal at a third
+   * of it, swaps late in a renewal cycle refuse; nothing is sent.
    */
   readonly holds: (forMs: number) => Effect.Effect<void, unknown>;
 }
@@ -118,10 +129,16 @@ const auditedSwap = (
       // written to a stalled connection can still arrive later, which is
       // why the outcome stays uncertain. A successor quarantines an
       // unresolved intent, and a stale owner cannot resolve it.
+      const asked = yield* Clock.monotonicTimeNanos;
       const owned = yield* Effect.isSuccess(
         options.holds(swapLeaseMs(options.ttlMs))
       );
-      if (!owned || !payloadsOffTraces()) {
+      const answered = yield* Clock.monotonicTimeNanos;
+      if (
+        !owned ||
+        answered - asked >= checkBudgetNanos(options.ttlMs) ||
+        !payloadsOffTraces()
+      ) {
         return "denied" as const;
       }
       const result = yield* call(
