@@ -181,6 +181,28 @@ jobs:
           cache-dependency-glob: workers/anki/python/requirements.txt
       - if: matrix.python
         run: pnpm --filter anki python
+      - name: Check Gateway usage recovery on PostgreSQL
+        if: contains(format(' {0} ', matrix.packages), ' gateway ')
+        timeout-minutes: 5
+        working-directory: workers/gateway
+        run: |
+          set -euo pipefail
+          # Each script owns the postgres database and leaves its tables behind.
+          for script in tests/live-usage.ts tests/live-routing-usage.ts; do
+            (
+              echo "Running $script"
+              POSTGRES_PASSWORD=$(openssl rand -hex 32)
+              export POSTGRES_PASSWORD
+              pg=$(docker run -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD \
+                postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35)
+              trap 'docker rm -fv "$pg" >/dev/null' EXIT
+              address=$(docker port "$pg" 5432/tcp)
+              timeout 60 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done' _ "$pg"
+              OUTBOX_TEST_PORT="${address##*:}" OUTBOX_TEST_PASSWORD="$POSTGRES_PASSWORD" node "$script"
+              # A script that exits successfully without recording any usage must fail CI.
+              docker exec "$pg" psql -U postgres -Atc 'SELECT EXISTS (SELECT FROM ledger_attempts)' | grep -Fx t
+            )
+          done
       - name: Check Unix socket peers on Linux
         if: contains(format(' {0} ', matrix.packages), ' unix-peer ')
         run: |
