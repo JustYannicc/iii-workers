@@ -6,7 +6,7 @@ import { action, query } from "iii-effect-ui";
 import { answer, list } from "../../src/contracts.ts";
 import type { Reply } from "../../src/contracts.ts";
 
-export const queue = query(list, { includeClosed: true }, [
+export const queue = query(list, { scope: "all", includeClosed: true }, [
   "inbox::on-raised",
   "inbox::on-settled",
   "inbox::refresh",
@@ -16,11 +16,8 @@ export const queue = query(list, { includeClosed: true }, [
 /** The answer draft for each item. It is sent only after the person submits that item. */
 export const drafts = Atom.make<Record<string, readonly Reply[]>>({});
 
-/** The item currently being answered, so a refused answer has a clear place to appear. */
-export const answerTarget = Atom.make<string | null>(null);
-
 /** Show closed and expired outcomes instead of the items that still need an answer. */
 export const showHistory = Atom.make(false);
 
-/** The one answer path offered by the page. The server decides whether the item is still open. */
-export const answerItem = action(answer);
+/** A separate request state per item keeps one answer's wait or error on its own row. */
+export const answerItem = Atom.family((_id: string) => action(answer));

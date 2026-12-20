@@ -1,9 +1,11 @@
 import "iii-effect/private";
-import { Layer } from "effect";
+import { Effect, Layer, Schedule } from "effect";
 import { consolePage, layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { configuredAccess } from "./access.ts";
 import { inbox } from "./functions.ts";
+import { checkNamespace } from "./store.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -12,4 +14,14 @@ const worker = layer({
   version: manifest.version,
 });
 const page = consolePage(new URL("../ui/dist/", import.meta.url));
-runMain(Layer.mergeAll(inbox, page).pipe(Layer.provide(worker)));
+const installed = Layer.unwrap(
+  checkNamespace.pipe(
+    Effect.retry({
+      times: 4,
+      while: (error) => error.reason === "unavailable",
+      schedule: Schedule.spaced("1 second"),
+    }),
+    Effect.as(Layer.mergeAll(inbox, page))
+  )
+);
+runMain(installed.pipe(Layer.provide(configuredAccess), Layer.provide(worker)));

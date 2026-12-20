@@ -4,16 +4,19 @@ import { BlockMessage } from "console-blocks/blocks/block-state";
 import { Blocks } from "console-blocks/react";
 import { Button } from "console-blocks/ui/button";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { failureOf } from "iii-effect-ui";
 import {
   PageScroll,
   useAtom,
+  useAtomMount,
   useAtomRefresh,
   useAtomValue,
 } from "iii-effect-ui/react";
 import { AlertCircle, Inbox as InboxIcon } from "lucide-react";
 
 import { ItemList } from "./inbox-item.tsx";
-import { queue, showHistory } from "./state.ts";
+import { emptyStateFor, errorStateFor } from "./list-state.ts";
+import { drafts, queue, showHistory } from "./state.ts";
 
 type ConsoleHost = Pick<Host, "chat">;
 
@@ -31,9 +34,9 @@ const StockWarning = ({ available }: { readonly available: boolean }) => {
   return (
     <BlockMessage
       className="border-destructive/30 mb-4 rounded-lg border"
-      description="The stock harness is unavailable. Agent questions or held calls may be missing from this list."
+      description="Inbox couldn’t load all questions and held calls. Check chat for items that may be missing."
       icon={<AlertCircle />}
-      title="Agent items are unavailable"
+      title="Some agent items may be missing"
       tone="error"
     />
   );
@@ -43,6 +46,8 @@ export const Page = ({
   host,
   onRequestClose,
 }: PageRenderProps & { readonly host: ConsoleHost }) => {
+  // Keep drafts mounted while the history view hides the question forms.
+  useAtomMount(drafts);
   const result = useAtomValue(queue);
   const refresh = useAtomRefresh(queue);
   const [history, setHistory] = useAtom(showHistory);
@@ -56,6 +61,7 @@ export const Page = ({
       (item) => item.status !== "open"
     );
     const items = history ? closedItems : openItems;
+    const empty = emptyStateFor(result.value.stockAvailable, history);
     body = (
       <>
         <StockWarning available={result.value.stockAvailable} />
@@ -83,11 +89,8 @@ export const Page = ({
         </div>
         <section aria-label={history ? "Saved outcomes" : "Waiting on you"}>
           <ItemList
-            empty={
-              history
-                ? "Answers and expired questions will appear here."
-                : "Questions and held calls will appear here."
-            }
+            empty={empty.description}
+            emptyTitle={empty.title}
             host={host}
             items={items}
           />
@@ -95,6 +98,8 @@ export const Page = ({
       </>
     );
   } else if (AsyncResult.isFailure(result)) {
+    const error = failureOf(result);
+    const state = errorStateFor(error);
     body = (
       <BlockMessage
         action={
@@ -102,9 +107,9 @@ export const Page = ({
             Try again
           </Button>
         }
-        description="Check that the Inbox worker is running, then try again."
+        description={state.description}
         icon={<AlertCircle />}
-        title="Couldn’t load the Inbox"
+        title={state.title}
         tone="error"
       />
     );

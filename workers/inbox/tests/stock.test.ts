@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Effect } from "effect";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import { CallFailed, testLayer } from "iii-effect";
 import type { TestLayerOptions } from "iii-effect";
 import { test } from "vitest";
@@ -43,6 +43,7 @@ const pendingCall = {
   function_call_id: "c2",
   function_id: "mail::send",
   namespace: "default",
+  implicit_namespace: "default",
   summary: "Send a draft",
   arguments_excerpt: { to: "[redacted]", subject: "Example" },
   pending_at: 200,
@@ -52,6 +53,15 @@ const pendingCall = {
 
 type Request = Parameters<NonNullable<TestLayerOptions["intercept"]>>[0];
 type MockResponse = Schema.Json | CallFailed;
+const AskListInput = Schema.Struct({
+  session_id: Schema.String,
+  state: Schema.Literals(["expired", "open"]),
+});
+const PendingInput = Schema.Struct({ function_call_id: Schema.String });
+const askListInput = (request: Request) =>
+  Schema.decodeUnknownSync(AskListInput)(request.payload);
+const pendingInput = (request: Request) =>
+  Schema.decodeUnknownSync(PendingInput)(request.payload);
 
 const live = (respond: (request: Request) => MockResponse) =>
   testLayer({
@@ -120,8 +130,8 @@ test("stock reads show ordinary questions, approvals and special items with safe
   const result = await Effect.runPromise(
     stockItems().pipe(Effect.provide(layer))
   );
-  assert.equal(result.length, 3);
-  assert.deepEqual(result[0]?.prompts, [
+  assert.equal(result.items.length, 3);
+  assert.deepEqual(result.items[0]?.prompts, [
     {
       label: "Format",
       choices: ["Text", "Audio"],
@@ -129,19 +139,194 @@ test("stock reads show ordinary questions, approvals and special items with safe
       freeText: true,
     },
   ]);
-  assert.equal(result[0]?.kind, "agent");
-  assert.equal(result[0]?.asker, "agent-profile");
-  assert.equal(result[1]?.kind, "external");
-  assert.deepEqual(result[1]?.prompts, []);
-  assert.equal(result[2]?.kind, "approval");
-  assert.equal(result[2]?.functionId, "mail::send");
-  assert.equal(result[2]?.sessionId, "s2");
-  assert.equal(result[2]?.functionCallId, "c2");
-  assert.equal(result[2]?.namespace, "default");
-  assert.equal(result[2]?.asker, "Draft assistant");
-  assert.equal(result[2]?.title, "Send a draft");
-  assert.match(result[2]?.body ?? "", /arguments \(redacted\)/iu);
-  assert.deepEqual(result[2]?.prompts, []);
+  assert.equal(result.stockAvailable, true);
+  assert.equal(result.items[0]?.kind, "agent");
+  assert.equal(result.items[0]?.asker, "agent-profile");
+  assert.equal(result.items[1]?.kind, "external");
+  assert.deepEqual(result.items[1]?.prompts, []);
+  assert.equal(result.items[2]?.kind, "approval");
+  assert.equal(result.items[2]?.functionId, "mail::send");
+  assert.equal(result.items[2]?.sessionId, "s2");
+  assert.equal(result.items[2]?.functionCallId, "c2");
+  assert.equal(result.items[2]?.namespace, "default");
+  assert.equal(result.items[2]?.asker, "Draft assistant");
+  assert.equal(result.items[2]?.title, "Send a draft");
+  assert.match(result.items[2]?.body ?? "", /arguments \(redacted\)/iu);
+  assert.deepEqual(result.items[2]?.prompts, []);
+});
+
+test("a failed pending lookup marks stock partial without hiding healthy rows", async () => {
+  const missingApproval = {
+    ...questionSource,
+    id: "ny_a_4_s3.c3",
+    session_id: "s3",
+    kind: "approval",
+    ref: { function_call_id: "c3" },
+    summary: "Another held call",
+  };
+  const healthyApproval = {
+    ...questionSource,
+    id: "ny_a_4_s2.c2",
+    session_id: "s2",
+    kind: "approval",
+    ref: { function_call_id: "c2" },
+    summary: "Call mail::send",
+  };
+  const layer = live((request) => {
+    if (request.functionId === "harness::needs-you::list") {
+      return {
+        items: [questionSource, missingApproval, healthyApproval],
+        revision: 4,
+      };
+    }
+    if (request.functionId === "harness::ask::list") {
+      const { state } = askListInput(request);
+      return { entries: state === "open" ? [ordinaryAsk] : [] };
+    }
+    if (request.functionId === "approval::get-pending") {
+      return pendingInput(request).function_call_id === "c3"
+        ? failure("approval lookup failed", request.functionId)
+        : { pending: pendingCall };
+    }
+    throw new Error(`Unexpected call ${request.functionId}`);
+  });
+  const result = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(result.stockAvailable, false);
+  assert.deepEqual(
+    result.items.map((item) => item.kind),
+    ["agent", "external", "approval"]
+  );
+  assert.equal(result.items[2]?.functionCallId, "c2");
+});
+
+test("a failed question lookup leaves questions from other sessions visible", async () => {
+  const otherQuestion = {
+    ...questionSource,
+    id: "ny_q_4_s2.q2",
+    session_id: "s2",
+    ref: { question_id: "q2" },
+    summary: "Pick a language",
+  };
+  const otherAsk = {
+    ...ordinaryAsk,
+    session_id: "s2",
+    question_id: "q2",
+    questions: [
+      {
+        header: "Language",
+        question: "Which language?",
+        multi_select: false,
+        options: [{ label: "TypeScript" }, { label: "Rust" }],
+      },
+    ],
+  };
+  const layer = live((request) => {
+    if (request.functionId === "harness::needs-you::list") {
+      return { items: [questionSource, otherQuestion], revision: 5 };
+    }
+    if (request.functionId === "harness::ask::list") {
+      const { session_id, state } = askListInput(request);
+      if (session_id === "s1") {
+        return failure("ask lookup failed", request.functionId);
+      }
+      return {
+        entries: state === "open" ? [otherAsk] : [],
+      };
+    }
+    throw new Error(`Unexpected call ${request.functionId}`);
+  });
+  const result = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(result.stockAvailable, false);
+  assert.deepEqual(
+    result.items.map((item) => item.kind),
+    ["external", "agent"]
+  );
+  assert.equal(result.items[1]?.title, "Language");
+});
+
+test("an ask returned for another session is not exposed as an answerable row", async () => {
+  const layer = live((request) => {
+    if (request.functionId === "harness::needs-you::list") {
+      return { items: [questionSource], revision: 6 };
+    }
+    if (request.functionId === "harness::ask::list") {
+      return {
+        entries:
+          askListInput(request).state === "open"
+            ? [{ ...ordinaryAsk, session_id: "other-session" }]
+            : [],
+      };
+    }
+    throw new Error(`Unexpected call ${request.functionId}`);
+  });
+  const result = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(result.stockAvailable, false);
+  assert.equal(result.items[0]?.kind, "external");
+  assert.deepEqual(result.items[0]?.prompts, []);
+});
+
+test("a cross-namespace pending record shows its target namespace", async () => {
+  const source = {
+    ...questionSource,
+    id: "ny_a_4_s2.c2",
+    session_id: "s2",
+    kind: "approval",
+    ref: { function_call_id: "c2" },
+    summary: "Call mail::send",
+  };
+  const layer = live((request) => {
+    if (request.functionId === "harness::needs-you::list") {
+      return { items: [source], revision: 6 };
+    }
+    if (request.functionId === "approval::get-pending") {
+      return {
+        pending: {
+          ...pendingCall,
+          namespace: "other",
+          implicit_namespace: "default",
+        },
+      };
+    }
+    throw new Error(`Unexpected call ${request.functionId}`);
+  });
+  const result = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(result.stockAvailable, true);
+  assert.equal(result.items[0]?.kind, "approval");
+  assert.equal(result.items[0]?.functionId, "mail::send");
+  assert.equal(result.items[0]?.namespace, "other");
+});
+
+test("blocking expired harness asks remain open and point back to chat", async () => {
+  const layer = live((request) => {
+    if (request.functionId === "harness::needs-you::list") {
+      return { items: [questionSource], revision: 7 };
+    }
+    if (request.functionId === "harness::ask::list") {
+      const { state } = askListInput(request);
+      return {
+        entries:
+          state === "expired" ? [{ ...ordinaryAsk, state: "expired" }] : [],
+      };
+    }
+    throw new Error(`Unexpected call ${request.functionId}`);
+  });
+  const result = await Effect.runPromise(
+    stockItems().pipe(Effect.provide(layer))
+  );
+  assert.equal(result.stockAvailable, true);
+  assert.equal(result.items[0]?.kind, "external");
+  assert.equal(result.items[0]?.status, "open");
+  assert.equal(result.items[0]?.sessionId, "s1");
+  assert.deepEqual(result.items[0]?.prompts, []);
+  assert.match(result.items[0]?.body ?? "", /open in chat/iu);
 });
 
 test("an ordinary answer is translated to the current harness card", async () => {
@@ -198,8 +383,8 @@ test.each([
     const visible = await Effect.runPromise(
       stockItems().pipe(Effect.provide(layer))
     );
-    assert.equal(visible[0]?.kind, "external");
-    assert.deepEqual(visible[0]?.prompts, []);
+    assert.equal(visible.items[0]?.kind, "external");
+    assert.deepEqual(visible.items[0]?.prompts, []);
     const result = await Effect.runPromise(
       outcome(
         answerStock({

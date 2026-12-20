@@ -3,6 +3,7 @@ import { defineFunction } from "iii-effect/contract";
 
 export class InboxError extends Schema.TaggedError<InboxError>()("InboxError", {
   reason: Schema.Literals([
+    "forbidden",
     "invalid",
     "closed",
     "expired",
@@ -54,8 +55,11 @@ export type Answer = typeof AnswerSchema.Type;
 export const list = defineFunction({
   id: "inbox::list",
   description:
-    "List pending questions and calls across sessions. Include saved automation outcomes on request.",
-  input: Schema.Struct({ includeClosed: Schema.optionalKey(Schema.Boolean) }),
+    "List your own questions. Only authorized queue readers can request all workers and sessions.",
+  input: Schema.Struct({
+    scope: Schema.optionalKey(Schema.Literals(["own", "all"])),
+    includeClosed: Schema.optionalKey(Schema.Boolean),
+  }),
   output: Schema.Struct({
     items: Schema.Array(ItemSchema),
     stockAvailable: Schema.Boolean,

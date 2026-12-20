@@ -8,7 +8,7 @@ import { Check } from "lucide-react";
 
 import type { Item, Reply } from "../../src/contracts.ts";
 import { choose, ready, write } from "./answer-draft.ts";
-import { answerItem, answerTarget, drafts } from "./state.ts";
+import { answerItem, drafts } from "./state.ts";
 
 type Prompt = Item["prompts"][number];
 
@@ -77,18 +77,16 @@ const safeId = (id: string) => id.replaceAll(/[^a-zA-Z0-9_-]/gu, "-");
 
 export const AnswerForm = ({ item }: { readonly item: Item }) => {
   const [draftMap, setDraftMap] = useAtom(drafts);
-  const [target, setTarget] = useAtom(answerTarget);
-  const [answerResult, submitAnswer] = useAtom(answerItem);
+  const [answerResult, submitAnswer] = useAtom(answerItem(item.id));
   if (item.prompts.length === 0) {
     return null;
   }
 
   const answers =
     draftMap[item.id] ?? item.prompts.map(() => ({ choices: [] }));
-  const currentError =
-    target === item.id && AsyncResult.isFailure(answerResult)
-      ? failureOf(answerResult)
-      : undefined;
+  const currentError = AsyncResult.isFailure(answerResult)
+    ? failureOf(answerResult)
+    : undefined;
   const disabled = answerResult.waiting;
   const canSubmit = ready(item.prompts, answers);
   const promptHasNoAnswerField = item.prompts.some(
@@ -132,7 +130,6 @@ export const AnswerForm = ({ item }: { readonly item: Item }) => {
         if (!canSubmit || disabled) {
           return;
         }
-        setTarget(item.id);
         submitAnswer({ id: item.id, replies: answers });
       }}
     >

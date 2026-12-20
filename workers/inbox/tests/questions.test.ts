@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Result, Schema } from "effect";
+import { Effect, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { call, CallFailed, implement, serve, testLayer } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
-import { memoryState } from "iii-effect/state";
-import { notify, NowhereToTell } from "notify/contracts";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -18,108 +15,7 @@ import {
   settled,
   take,
 } from "../src/contracts.ts";
-import { handlers } from "../src/functions.ts";
-import { needsYouList } from "../src/stock-contracts.ts";
-import type { NeedYouItem } from "../src/stock-contracts.ts";
-
-const swapped = Schema.decodeUnknownSync(
-  Schema.Struct({ swapped: Schema.Boolean })
-);
-const request = {
-  requestId: "draft",
-  title: "Which draft should I keep?",
-  choices: ["First", "Last"],
-};
-const reply = (id: string, choice = "First") => ({
-  id,
-  replies: [{ choices: [choice] }],
-});
-const reconcile = call(
-  refresh,
-  {},
-  { metadata: { __test_observer: "inbox-needs-you" } }
-);
-const browser = "browser:console";
-
-const world = (items: readonly NeedYouItem[] = []) => {
-  const state = memoryState();
-  const events: unknown[] = [];
-  const notices: string[] = [];
-  const mode = { nowhere: false, lost: false, missed: false };
-  const standins = serve(
-    implement(needsYouList, () => Effect.succeed({ items, revision: 0 })),
-    implement(notify, ({ title }) => {
-      if (mode.nowhere) {
-        return Effect.fail(new NowhereToTell({ reason: "No chat" }));
-      }
-      notices.push(title);
-      return Effect.succeed({ chat: "own", message: "one" });
-    })
-  );
-  const run = async <A, E>(
-    worker: string,
-    program: Effect.Effect<A, E, IIIWorker>
-  ) =>
-    await Effect.runPromise(
-      program.pipe(
-        Effect.provide(
-          Layer.merge(handlers, standins).pipe(
-            Layer.provideMerge(
-              testLayer({
-                name: "inbox",
-                caller: { worker },
-                state: (id, payload) => {
-                  const result = state(
-                    id.replace(/^inbox::state::/u, "state::"),
-                    payload
-                  );
-                  if (
-                    id === "inbox::state::compare-and-set" &&
-                    result !== undefined
-                  ) {
-                    return {
-                      value: { ...swapped(result.value), durable: true },
-                    };
-                  }
-                  return result;
-                },
-                intercept: ({ functionId, payload, dispatch }, proceed) => {
-                  if (functionId === raised.id || functionId === settled.id) {
-                    if (mode.missed) {
-                      return Effect.fail(
-                        new CallFailed({
-                          functionId,
-                          code: "function_not_found",
-                          message: "Disconnected",
-                        })
-                      );
-                    }
-                    events.push({ functionId, payload, dispatch });
-                  }
-                  if (functionId === notify.id && mode.lost) {
-                    return proceed.pipe(
-                      Effect.andThen(
-                        Effect.fail(
-                          new CallFailed({
-                            functionId,
-                            code: "TIMEOUT",
-                            message: "Lost",
-                          })
-                        )
-                      )
-                    );
-                  }
-                  return proceed;
-                },
-              })
-            ),
-            Layer.provideMerge(TestClock.layer())
-          )
-        )
-      )
-    );
-  return { events, mode, notices, run };
-};
+import { barrier, browser, reconcile, reply, request, world } from "./world.ts";
 
 test("a request id belongs to one asker and immutable question, even after a restart", async () => {
   const { run, notices } = world();
@@ -134,13 +30,14 @@ test("a request id belongs to one asker and immutable question, even after a res
   assert.match(changed.message, /conflict/u);
   const another = await run("other", call(ask, request));
   assert.notEqual(another.id, item.id);
-  const visible = await run(browser, call(list, {}));
+  const visible = await run(browser, call(list, { scope: "all" }));
   assert.equal(visible.items.length, 2);
 });
 
 test("two answers race, only the asker can claim the one saved result, once", async () => {
-  const { run, events } = world();
+  const { run, events, mode } = world();
   const { id } = await run("drafts", call(ask, request));
+  mode.after = barrier("inbox::state::get", "inbox.questions");
   const attempts = await Promise.all(
     ["First", "Last"].map(
       async (choice) =>
@@ -151,14 +48,17 @@ test("two answers race, only the asker can claim the one saved result, once", as
   const result = await run("drafts", call(get, { id }));
   assert.equal(result.status, "answered");
   assert.deepEqual(attempts.find(Result.isSuccess)?.success, result);
-  const visible = await run(browser, call(list, {}));
+  const visible = await run(browser, call(list, { scope: "all" }));
   assert.equal(visible.items.length, 0);
-  const history = await run(browser, call(list, { includeClosed: true }));
+  const history = await run(
+    browser,
+    call(list, { scope: "all", includeClosed: true })
+  );
   assert.deepEqual(history.items, [result]);
   const closed = await run(browser, Effect.flip(call(answer, reply(id))));
   assert.match(closed.message, /closed/u);
   const other = await run("other", Effect.flip(call(take, { id })));
-  assert.match(other.message, /external/u);
+  assert.match(other.message, /missing/u);
   const claims = await Promise.all(
     [1, 2].map(
       async () => await run("drafts", Effect.result(call(take, { id })))
@@ -202,7 +102,7 @@ test("invalid replies and non-page callers leave the question open", async () =>
       assert.match(invalid.message, /invalid/u);
     })
   );
-  const current = await run(browser, call(get, { id }));
+  const current = await run("drafts", call(get, { id }));
   assert.equal(current.status, "open");
 });
 
@@ -213,7 +113,7 @@ test("deadlines close at the boundary without waiting for the next sweep", async
     Effect.gen(function* deadline() {
       const { id } = yield* call(ask, { ...request, expiresAt: 1000 });
       yield* TestClock.adjust("1 second");
-      assert.equal((yield* call(list, {})).items.length, 0);
+      assert.equal((yield* call(list, { scope: "all" })).items.length, 0);
       assert.match(
         (yield* Effect.flip(call(answer, reply(id)))).message,
         /expired/u
@@ -224,7 +124,7 @@ test("deadlines close at the boundary without waiting for the next sweep", async
       yield* reconcile;
       yield* reconcile;
       assert.deepEqual(
-        (yield* call(list, { includeClosed: true })).items.map(
+        (yield* call(list, { scope: "all", includeClosed: true })).items.map(
           (item) => item.status
         ),
         ["expired", "expired"]
@@ -279,7 +179,10 @@ test("a harness change prompts one notification without copying a session into a
   await Promise.all([run("harness", reconcile), run("harness", reconcile)]);
   assert.equal(notices.length, 1);
   assert.equal(events.length, 0);
-  const result = await run(browser, call(list, { includeClosed: true }));
+  const result = await run(
+    browser,
+    call(list, { scope: "all", includeClosed: true })
+  );
   assert.deepEqual(
     result.items.map((item) => item.kind),
     ["external"]
