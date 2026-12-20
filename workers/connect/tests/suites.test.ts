@@ -1377,7 +1377,7 @@ test("an account's link keeps its site, and one with nothing on is its suite's s
   assert.equal(linkOf(base, { ...record, on: {} }), `${base}/connect#office`);
 });
 
-test("Google's setup steps say where an existing Web client takes the redirect address, and fit the page", () => {
+test("Google's setup steps say where an existing Web client takes the redirect address and who may sign in while testing, and fit the page", () => {
   const app = google("drive", "drive.readonly").connecting?.app_from;
   assert.equal(app?.url, "https://console.cloud.google.com/apis/credentials");
   assert.ok(
@@ -1389,8 +1389,8 @@ test("Google's setup steps say where an existing Web client takes the redirect a
     "Credentials",
     "Web application",
     "Authorized redirect URIs",
-    "Add URI",
     "Save",
+    "test user",
   ]) {
     assert.ok(app?.how?.includes(step) === true, step);
   }
