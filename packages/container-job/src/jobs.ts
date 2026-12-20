@@ -47,9 +47,13 @@ const run = <A, F, P extends ProgressState, B, E, R>(
         yield* Effect.logError(cause);
       }
       job.failed = true;
+      // A stop must not release waiters halfway through closing a session or raising its final event.
       yield* options
         .failed(failure, elapsed(), stopped)
-        .pipe(Effect.ensuring(Deferred.fail(job.result, failure)));
+        .pipe(
+          Effect.ensuring(Deferred.fail(job.result, failure)),
+          Effect.uninterruptible
+        );
       return options.retain(failure);
     });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Deferred, Duration, Effect, Exit, Option, Scope } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Option, Scope } from "effect";
 import { test } from "vitest";
 
 import { makeJobs, newProgress, waitFor, working } from "../src/jobs.ts";
@@ -97,5 +97,38 @@ test("closing one worker releases its waiters without stopping another worker's 
       assert.equal(yield* Effect.flip(Deferred.await(job.result)), "stopped");
       assert.equal(yield* Deferred.await(next.job.result), "other");
     }).pipe(Effect.scoped)
+  );
+});
+
+test("shutdown finishes failure reporting before releasing waiters", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* reportingFailure() {
+      const scope = yield* Scope.make();
+      const jobs = yield* Scope.provide(registry, scope);
+      const entered = yield* Deferred.make<undefined>();
+      const release = yield* Deferred.make<undefined>();
+      const closed = yield* Deferred.make<string>();
+      const { job } = yield* jobs.start({
+        ...jobFor(Effect.fail("failed")),
+        failed: (reason) =>
+          Effect.gen(function* close() {
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(release);
+            yield* Deferred.succeed(closed, reason);
+          }),
+      });
+      yield* Deferred.await(entered);
+      const stopping = yield* Effect.forkChild(Scope.close(scope, Exit.void), {
+        startImmediately: true,
+      });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(stopping);
+      assert.ok(
+        Deferred.isDoneUnsafe(closed),
+        "failure reporting was interrupted"
+      );
+      assert.equal(yield* Deferred.await(closed), "failed");
+      assert.equal(yield* Effect.flip(Deferred.await(job.result)), "failed");
+    })
   );
 });
