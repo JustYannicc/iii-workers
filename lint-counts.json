@@ -136,7 +136,6 @@
     "workers/connect/src/kit.ts": 9,
     "workers/connect/src/oauth.ts": 1,
     "workers/connect/src/routes.ts": 2,
-    "workers/connect/src/services.ts": 2,
     "workers/connect/src/sign-in.ts": 2,
     "workers/connect/src/sites.ts": 1,
     "workers/connect/tests/suites.test.ts": 1,
