@@ -5,7 +5,7 @@
 
 import * as Schema from "effect/Schema";
 
-import { Delta, deltaBytes } from "./stream-output.ts";
+import { Delta, streamedOutput } from "./stream-output.ts";
 
 export interface Usage {
   model?: string;
@@ -72,8 +72,11 @@ const takeUsage = (into: Usage, usage: Counts, acceptOutput: boolean) => {
     count(objectAt(usage, "input_tokens_details")?.cached_tokens) ??
     count(objectAt(usage, "prompt_tokens_details")?.cached_tokens);
   const cacheWrite = cacheWriteOf(usage);
-  // Use the most recent event's figure; Anthropic's message_delta carries only output.
-  if (input !== undefined && (input > 0 || into.input === undefined)) {
+  // message_start can contain zero placeholders from a translator.
+  if (
+    input !== undefined &&
+    (input > 0 || (acceptOutput && into.input === undefined))
+  ) {
     into.input = input;
   }
   if (acceptOutput && output !== undefined) {
@@ -142,7 +145,7 @@ export const usageReader = (
 
   let event = "";
   let failed = false;
-  let visibleBytes = 0;
+  const output = streamedOutput();
   let reasoning = 0;
   const line = (text: string) => {
     if (text === "") {
@@ -171,9 +174,9 @@ export const usageReader = (
       return;
     }
     const type = Schema.is(Schema.String)(json.type) ? json.type : event;
-    failed ||= failure(type);
+    failed ||= failure(type) || objectAt(json, "error") !== undefined;
     if (countDeltas && isDelta(json)) {
-      visibleBytes += deltaBytes(type, json);
+      output.add(type, json);
     }
     // Anthropic's message_start output is a placeholder, even when non-zero.
     const acceptOutput = messages
@@ -187,9 +190,7 @@ export const usageReader = (
       return failed;
     },
     get visibleOutput() {
-      return usage.output === undefined
-        ? visibleBytes
-        : Math.max(0, usage.output - reasoning);
+      return output.count(usage.output, reasoning);
     },
     feed: (chunk: Uint8Array) => {
       if (overflow) {

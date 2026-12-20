@@ -223,25 +223,50 @@ test.each([
   }
 );
 
-test("a local connection failure or timeout before a response spends no tokens or money, even on an unpriced model", async () => {
+test("only a confirmed unsent generation failure costs zero before headers", async () => {
   await Effect.runPromise(
     Effect.gen(function* beforeAnswer() {
       const { status: _, ...request } = facts;
       const prices = yield* turnPrices;
-      for (const outcome of ["timed-out", "upstream-failed"] as const) {
-        for (const upstreamSent of [false, true]) {
-          for (const model of ["standard", "unpriced"]) {
-            const result = yield* readTurn(
-              { ...request, outcome, upstreamSent },
-              { model, candidates: 1 },
-              prices
-            );
-            assert.equal(result.tokens, 0);
-            assert.equal(dollars(result.costUsd), 0);
-            assert.equal(result.facts.usageEstimated, undefined);
-          }
+      const bound = { model: "standard", candidates: 1 };
+      for (const outcome of [
+        "timed-out",
+        "upstream-failed",
+        "client-gone",
+      ] as const) {
+        for (const model of ["standard", "unpriced"]) {
+          const result = yield* readTurn(
+            { ...request, outcome, upstreamSent: false },
+            { ...bound, model },
+            prices
+          );
+          assert.equal(result.tokens, 0);
+          assert.equal(dollars(result.costUsd), 0);
+          assert.equal(result.facts.usageEstimated, undefined);
         }
       }
+      for (const answer of [
+        { ...request, outcome: "timed-out", upstreamSent: true },
+        { ...request, outcome: "upstream-failed", upstreamSent: true },
+        { ...request, outcome: "upstream-failed" },
+        { ...measured, outcome: "upstream-failed", upstreamSent: true },
+      ] as const) {
+        const result = yield* readTurn(answer, bound, prices);
+        assert.equal(result.tokens, 110);
+        assert.equal(dollars(result.costUsd), 0.00034);
+        assert.equal(result.facts.estimateReason, "usage_unreadable");
+      }
+      const zero = yield* readTurn(
+        {
+          ...measured,
+          outcome: "client-gone",
+          streamed: true,
+          tokens: { input: 0, output: 2 },
+        },
+        { ...bound, input: 88 },
+        prices
+      );
+      assert.equal(zero.facts.chargedInput, 88);
     }).pipe(Effect.provide(layer))
   );
 });

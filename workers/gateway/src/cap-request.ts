@@ -1,13 +1,10 @@
 import { Option, Schema } from "effect";
 
-import {
-  Reasoning,
-  reasoningBudget,
-  reasoningFields,
-} from "./cap-reasoning.ts";
+import { requestFields } from "./cap-json.ts";
+import { reasoningBudget, reasoningFields } from "./cap-reasoning.ts";
+import type { ReasoningBound } from "./cap-reasoning.ts";
 
-export interface UsageBound {
-  reasoning?: number;
+export interface UsageBound extends ReasoningBound {
   streamedOutput?: number;
   input?: number;
   model?: string;
@@ -19,10 +16,9 @@ const config = Schema.Struct({
   candidateCount: Schema.optionalKey(count),
   candidate_count: Schema.optionalKey(count),
 });
-const readReasoning = Schema.decodeUnknownOption(Reasoning);
+const modelName = Schema.is(Schema.NonEmptyString);
 const parse = Schema.decodeUnknownOption(
   Schema.Struct({
-    model: Schema.optionalKey(Schema.NonEmptyString),
     n: Schema.optionalKey(count),
     ...config.fields,
     generationConfig: Schema.optionalKey(config),
@@ -56,85 +52,29 @@ const plain = Schema.decodeUnknownOption(
   { onExcessProperty: "error" }
 );
 
-// In valid JSON each colon outside strings starts one member. Compare with
-// the decoded keys (including escaped names) only in objects we inspect.
-const fields = Schema.Record(Schema.String, Schema.Unknown);
-const isObject = Schema.is(fields);
-const repeated = (json: string, value: typeof fields.Type) => {
-  const groups = [value.generationConfig, value.generation_config].filter(
-    isObject
-  );
-  let names = Object.keys(value).length;
-  for (const group of groups) {
-    names += Object.keys(group).length;
-  }
-  let depth = 0;
-  let quoted = false;
-  let start = 0;
-  let generation = false;
-  let members = 0;
-  for (let index = 0; index < json.length; index += 1) {
-    const ch = json[index];
-    if (quoted && ch === "\\") {
-      index += 1;
-    } else if (ch === '"') {
-      if (!quoted && depth === 1) {
-        start = index;
-      }
-      quoted = !quoted;
-    } else if (!quoted) {
-      if (ch === "{" || ch === "[") {
-        depth += 1;
-      } else if (ch === "}" || ch === "]") {
-        depth -= 1;
-      } else if (ch === ":" && depth === 1) {
-        members += 1;
-        if (groups.length > 0) {
-          const name: unknown = JSON.parse(json.slice(start, index));
-          generation =
-            name === "generationConfig" || name === "generation_config";
-        }
-      } else if (ch === ":" && depth === 2 && generation) {
-        members += 1;
-      }
-    }
-  }
-  return members > names;
-};
-
-const jsonValue = Schema.decodeUnknownOption(Schema.fromJsonString(fields));
 const candidates = (value: typeof config.Type | undefined) =>
   Math.max(value?.candidateCount ?? 1, value?.candidate_count ?? 1);
 
 export const requestBound = (bytes: Buffer): UsageBound | "duplicate" => {
-  const json = bytes.toString("utf-8");
-  const value = Option.getOrUndefined(jsonValue(json));
+  const value = requestFields(bytes);
   if (value === undefined) {
     return {};
   }
-  if (repeated(json, value)) {
+  if (value === "duplicate") {
     return "duplicate";
   }
-  const body = Option.getOrUndefined(parse(value));
-  if (body === undefined) {
-    return {};
+  const bound: UsageBound = reasoningBudget(value);
+  if (modelName(value.model)) {
+    bound.model = value.model;
   }
-  const bound: UsageBound = {
-    candidates: Math.max(
+  const body = Option.getOrUndefined(parse(value));
+  if (body !== undefined) {
+    bound.candidates = Math.max(
       body.n ?? 1,
       candidates(body),
       candidates(body.generationConfig),
       candidates(body.generation_config)
-    ),
-  };
-  if (body.model !== undefined) {
-    bound.model = body.model;
-  }
-  const reasoning = reasoningBudget(
-    Option.getOrUndefined(readReasoning(value))
-  );
-  if (reasoning > 0) {
-    bound.reasoning = reasoning;
+    );
   }
   const known = Option.getOrUndefined(plain(value));
   if (known?.messages !== undefined || known?.input !== undefined) {

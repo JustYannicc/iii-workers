@@ -104,3 +104,31 @@ test.each([
   assert.notEqual(bound, "duplicate");
   assert.equal(bound === "duplicate" ? -1 : (bound.reasoning ?? 0), budget);
 });
+
+test("unreadable budgets preserve independent effort, token and candidate limits", () => {
+  assert.deepEqual(
+    read(
+      JSON.stringify({
+        model: "example",
+        reasoning: { effort: "high", max_tokens: null },
+        thinking: { budget_tokens: "invalid" },
+        generationConfig: {
+          candidateCount: 3,
+          thinkingConfig: { thinkingBudget: 50, thinkingLevel: 123 },
+        },
+      })
+    ),
+    {
+      model: "example",
+      candidates: 3,
+      reasoning: 24_576,
+      unreadableReasoning: true,
+    }
+  );
+  assert.deepEqual(
+    read(
+      '{"reasoning":{"notes":{"a":1,"a":2},"effort":"none"},"thinking":{"budget_tokens":92}}'
+    ),
+    { candidates: 1, reasoning: 92 }
+  );
+});
