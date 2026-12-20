@@ -137,9 +137,10 @@ for (const template of TEMPLATES.filter((each) => each !== name)) {
 
 // Every function README.md and SKILL.md document under this worker's prefix is in its contracts:
 // the registry page and the skill describe what the worker offers, not what the template did.
-// The worker's name is its prefix (a router provider's `provider::<id>` too, stock-workers.ts). iii-effect adds two functions of its own under it: settings
-// bring `<name>::on-config-change`, views bring `<name>::ui-read`; and a worker may serve one
-// built from its name by hand (`${options.name}::on-log`), as check-worker also reads them.
+// The worker's name is its prefix, and a router provider's `provider::<id>` (stock-workers.ts).
+// iii-effect adds two functions of its own under its name: settings bring
+// `<name>::on-config-change`, views bring `<name>::ui-read`; and a worker may serve one built from
+// its name by hand (`${options.name}::on-log`), as check-worker also reads them.
 // iii-effect-adapters' changes() adds `<event>::poll` and `<event>::poll::reset` (below).
 const prefix = `${name}::`;
 const built = textFiles("src").flatMap((file) =>

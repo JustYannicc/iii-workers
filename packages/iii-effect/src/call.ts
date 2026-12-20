@@ -136,9 +136,7 @@ const failureOf =
       const resolveDetail =
         resolveReferences && canReadDetail && detailTimeout !== undefined
           ? (reference: string) => {
-              const detailSpec = failureDetail(
-                spec.id.split("::")[0] ?? spec.id
-              );
+              const detailSpec = failureDetail(ownerOfId(spec.id));
               const detailOptions: CallOptions =
                 options.namespace === undefined
                   ? {
@@ -183,6 +181,15 @@ const failureOf =
  * may hold a call while its connection is down, and a payload can carry a secret); only the
  * Effect itself does, for as long as its caller keeps it.
  */
+/**
+ * The worker serving `id`, whose failure-detail route holds its failures: a model provider's
+ * `provider::<id>::…` is served by `provider-<id>`, any other id by its first segment's worker.
+ */
+const ownerOfId = (id: string): string => {
+  const [first = id, second = ""] = id.split("::");
+  return first === "provider" && second !== "" ? `provider-${second}` : first;
+};
+
 const callInternal = <I, O, E>(
   spec: FunctionSpec<I, O, E>,
   input: I,

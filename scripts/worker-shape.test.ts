@@ -6,7 +6,12 @@ import {
   directiveProblems,
   effectSuppressionProblems,
 } from "./lint-directives.ts";
-import { isOwnId, ownPrefixes, routerPrefix } from "./stock-workers.ts";
+import {
+  isOwnId,
+  ownerOf,
+  ownPrefixes,
+  routerPrefix,
+} from "./stock-workers.ts";
 import {
   eventProblems as eventFixes,
   raiseProblems as raiseFixes,
@@ -388,6 +393,22 @@ test("a model provider behind llm-router serves provider::<id>:: under the route
     true
   );
   assert.equal(isOwnId("provider-sherpa", "provider::sherpas::speak"), false);
+  // snake_case stays refused outside the worker's own router prefix.
+  assert.deepEqual(
+    functionProblems([fn("provider::edge::refresh_models")], prefixes),
+    [
+      "provider::edge::refresh_models is not lowercase kebab-case segments joined by ::",
+      "provider::edge::refresh_models is in provider::, which a stock iii worker owns",
+      "provider::edge::refresh_models does not start with provider-sherpa:: or provider::sherpa::",
+    ]
+  );
+  assert.deepEqual(
+    functionProblems([fn("judge-noul::cancel_all")], ownPrefixes("judge-noul")),
+    ["judge-noul::cancel_all is not lowercase kebab-case segments joined by ::"]
+  );
+  assert.equal(ownerOf("provider::sherpa::speak"), "provider-sherpa");
+  assert.equal(ownerOf("greeter::greet"), "greeter");
+  assert.equal(ownerOf("provider"), "provider");
   // A judge backend of ours serves judge-<name>::…, where the judge layer finds it by id.
   assert.deepEqual(
     functionProblems([fn("judge-noul::evaluate")], ownPrefixes("judge-noul")),
