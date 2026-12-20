@@ -1,0 +1,25 @@
+# Agent permissions for the provider-sherpa worker. First match wins.
+#
+# Agents speak through router::speak, which calls provider::sherpa::speak, and list voices with
+# provider::sherpa::voices; both read only and are allowed. Models
+# are installed and removed in this worker's own folder: nobody else's things, no money.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!provider-sherpa::on-config-change"
+  # The event: observed, never called; only provider-sherpa raises it.
+  - "!provider::sherpa::on-model-progress"
+  # llm-router's own calls: an agent has no reason to make them.
+  - "!provider::sherpa::refresh_models"
+  - "!provider::sherpa::on_router_ready"
+  - provider::sherpa::speak
+  - provider::sherpa::voices
+  - provider::sherpa::models::list
+  # Downloads a model from k2-fsa's release into this worker's folder, or deletes one: disk and
+  # bandwidth on the machine it runs on, nothing of anyone else's.
+  - provider::sherpa::models::install
+  - provider::sherpa::models::remove
