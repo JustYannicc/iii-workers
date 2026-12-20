@@ -67,7 +67,10 @@ const onEngine = async <A, E>(
     Effect.result(effect).pipe(Effect.provide(worker))
   );
   if (result._tag === "Failure") {
-    throw new Error(JSON.stringify(result.failure));
+    // As a device sees it: the typed failure as JSON in the message, as iii-effect sends it.
+    throw new Error(
+      JSON.stringify({ failure: result.failure, "iii-effect": 1 })
+    );
   }
   return result.success;
 };
@@ -425,14 +428,13 @@ test("a change passed over for an edit that was then undone still arrives", asyn
     phone.disk.set("Note.md", utf8("typed\n"));
   });
   const realList = phone.vault.list;
-  let listed = 0;
+  let undone = false;
   const undoing = {
     ...phone.vault,
-    // The pull lists the files once (to match spellings), then the push's scan lists them: the
-    // undo happens just before that scan.
+    // The first time the files are listed after the typing (the push's scan), it is undone.
     list: () => {
-      listed += 1;
-      if (listed === 2) {
+      if (phone.edits.length === 0 && !undone) {
+        undone = true;
         phone.disk.set("Note.md", utf8("first\n"));
       }
       return realList();
@@ -627,4 +629,162 @@ test("text that JSON would make larger than base64 goes as base64, and arrives b
   const phone = memoryVault();
   await device(root, "phone", phone.vault).run();
   assert.deepEqual(phone.disk.get("Tabs.md"), tabs);
+});
+
+test("a note renamed here only in case stays one note: nothing is deleted, and edits still reach it", async () => {
+  const { laptop, laptopSync, phone, phoneSync } = await twoSynced({
+    "note.md": "the note\n",
+  });
+  laptop.disk.delete("note.md");
+  laptop.disk.set("Note.md", utf8("the note\n"));
+  await laptopSync.run();
+  await phoneSync.run();
+  assert.equal(phone.text("note.md"), "the note\n");
+  assert.equal(phone.trash.size, 0);
+  assert.equal(laptop.text("Note.md"), "the note\n");
+  assert.equal(laptop.trash.size, 0);
+  laptop.disk.set("Note.md", utf8("the note, edited\n"));
+  await laptopSync.run();
+  await phoneSync.run();
+  assert.equal(phone.text("note.md"), "the note, edited\n");
+  assert.deepEqual([...laptop.disk.keys()], ["Note.md"]);
+  assert.deepEqual([...phone.disk.keys()], ["note.md"]);
+});
+
+test("two files here that differ only in case are left alone by a pull, and the change arrives once one goes", async () => {
+  const { laptop, laptopSync, phone, phoneSync } = await twoSynced({
+    "a.md": "one\n",
+  });
+  phone.disk.set("A.md", utf8("other\n"));
+  laptop.disk.set("a.md", utf8("two\n"));
+  await laptopSync.run();
+  const report = await phoneSync.run();
+  assert.equal(phone.text("a.md"), "one\n");
+  assert.equal(phone.text("A.md"), "other\n");
+  assert.deepEqual(report.skipped.toSorted(), ["A.md", "a.md"]);
+  phone.disk.delete("A.md");
+  await phoneSync.run();
+  assert.equal(phone.text("a.md"), "two\n");
+});
+
+test("a pull cut short after a deletion leaves no note missing when the vault brings it back", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "A.md": "a\n",
+    "B.md": "b\n",
+  });
+  laptop.disk.delete("A.md");
+  laptop.disk.set("B.md", utf8("b, changed\n"));
+  await laptopSync.run();
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  const real = remoteOf(root);
+  const failing: Remote = {
+    ...real,
+    read: async () => {
+      await Promise.resolve();
+      throw new Error("connection lost");
+    },
+  };
+  await assert.rejects(
+    device(root, "phone", phone.vault, failing, store).run()
+  );
+  assert.equal(phone.text("A.md"), undefined);
+  laptop.disk.set("A.md", utf8("a\n"));
+  await laptopSync.run();
+  await device(root, "phone", phone.vault, real, store).run();
+  assert.equal(phone.text("A.md"), "a\n");
+  assert.equal(phone.text("B.md"), "b, changed\n");
+});
+
+const bigDevice = (
+  root: string,
+  vault: LocalVault,
+  remote: Remote,
+  store = memoryStore()
+) =>
+  createSync({
+    device: { id: "laptop", name: "laptop" },
+    // More than the vault takes (1 MB in these tests): the vault refuses what the device sends.
+    maxFileBytes: 2_000_000,
+    operation: () => `laptop-${randomUUID()}`,
+    remote,
+    store,
+    vault,
+  });
+
+test("a file the vault refuses for good waits here, named, while the rest syncs, and goes once it changes", async () => {
+  const root = await serverVault();
+  const laptop = memoryVault({ "One.md": "one\n", "Two.md": "two\n" });
+  laptop.disk.set("Big.bin", new Uint8Array(1_500_000));
+  const real = remoteOf(root);
+  const pushed: string[][] = [];
+  const counting: Remote = {
+    ...real,
+    push: async (input) => {
+      pushed.push(input.edits.map(({ path }) => path));
+      return await real.push(input);
+    },
+  };
+  const store = memoryStore();
+  const first = await bigDevice(root, laptop.vault, counting, store).run();
+  assert.deepEqual(first.skipped, ["Big.bin"]);
+  assert.equal(await onDisk(root, "One.md"), "one\n");
+  assert.equal(await onDisk(root, "Two.md"), "two\n");
+  pushed.length = 0;
+  const again = await bigDevice(root, laptop.vault, counting, store).run();
+  assert.deepEqual(again.skipped, ["Big.bin"]);
+  assert.deepEqual(pushed, []);
+  laptop.disk.set("Big.bin", Uint8Array.from([1, 2, 3]));
+  const changed = await bigDevice(root, laptop.vault, counting, store).run();
+  assert.deepEqual(changed.skipped, []);
+  assert.deepEqual(pushed, [["Big.bin"]]);
+});
+
+test("a lost push the vault then refuses for good is not sent forever: the rest lands", async () => {
+  const root = await serverVault();
+  const laptop = memoryVault({ "One.md": "one\n" });
+  laptop.disk.set("Big.bin", new Uint8Array(1_500_000));
+  const real = remoteOf(root);
+  const store = memoryStore();
+  const dropping: Remote = {
+    ...real,
+    push: async () => {
+      await Promise.resolve();
+      throw new Error("never reached the engine");
+    },
+  };
+  await assert.rejects(bigDevice(root, laptop.vault, dropping, store).run());
+  const report = await bigDevice(root, laptop.vault, real, store).run();
+  assert.deepEqual(report.skipped, ["Big.bin"]);
+  assert.equal(await onDisk(root, "One.md"), "one\n");
+  const next = await bigDevice(root, laptop.vault, real, store).run();
+  assert.deepEqual(next.skipped, ["Big.bin"]);
+});
+
+test("a file that grows past the limit between the scan and the push is named, not silently left out", async () => {
+  const root = await serverVault();
+  const laptop = memoryVault({ "Grow.md": "small\n", "Other.md": "other\n" });
+  let reads = 0;
+  const growing: LocalVault = {
+    ...laptop.vault,
+    read: async (path) => {
+      if (path === "Grow.md") {
+        reads += 1;
+        if (reads === 2) {
+          laptop.disk.set("Grow.md", new Uint8Array(5000));
+        }
+      }
+      return await laptop.vault.read(path);
+    },
+  };
+  const report = await createSync({
+    device: { id: "laptop", name: "laptop" },
+    maxFileBytes: 1000,
+    operation: () => `laptop-${randomUUID()}`,
+    remote: remoteOf(root),
+    store: memoryStore(),
+    vault: growing,
+  }).run();
+  assert.deepEqual(report.skipped, ["Grow.md"]);
+  assert.equal(await onDisk(root, "Other.md"), "other\n");
 });

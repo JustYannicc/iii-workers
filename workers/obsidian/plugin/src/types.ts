@@ -86,6 +86,11 @@ export interface SyncState {
    * changed the vault at all). Holds no blob of the vault's, so nothing in it can go stale.
    */
   readonly recheck: readonly string[];
+  /**
+   * Files the vault refused for good (too large for it, or a path it does not take), with the blob
+   * that was refused, null for a delete: they stay here, named in every report, until they change.
+   */
+  readonly refused: Readonly<Record<string, string | null>>;
 }
 
 export const emptyState: SyncState = {
@@ -94,10 +99,34 @@ export const emptyState: SyncState = {
   head: null,
   pending: null,
   recheck: [],
+  refused: {},
 };
 
 /** Where the state lives between runs (the plugin's data.json). */
 export interface StateStore {
   readonly load: () => Promise<SyncState>;
   readonly save: (state: SyncState) => Promise<void>;
+}
+
+export interface Device {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface SyncOptions {
+  readonly device: Device;
+  readonly remote: Remote;
+  readonly vault: LocalVault;
+  readonly store: StateStore;
+  /** Files above this many bytes stay on the device; never more than one push can carry. */
+  readonly maxFileBytes: number;
+  /** A fresh operation id; random in the plugin. */
+  readonly operation: () => string;
+}
+
+/** What the pull and the push share within one sync: its options, and the state as it stands. */
+export interface Core extends SyncOptions {
+  readonly state: () => SyncState;
+  /** Makes `next` the state, and keeps it before going on. */
+  readonly save: (next: SyncState) => Promise<void>;
 }

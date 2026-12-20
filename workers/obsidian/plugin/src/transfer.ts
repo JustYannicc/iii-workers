@@ -1,7 +1,10 @@
 // Moving files and answers between the device and the vault: whole files in parts, every page of a
 // pull against one revision, the vault's whole tree when a path must be checked against it, edits
 // as they go over the wire, and a push's answer settled into the device's state.
+import * as Schema from "effect/Schema";
+
 import { asText, fromBase64, toBase64, utf8 } from "./bytes.ts";
+import { same } from "./spelling.ts";
 import { withKey } from "./steps.ts";
 import type { Landing, Pending, Remote, SyncState } from "./types.ts";
 
@@ -12,10 +15,8 @@ export const PUSH_WIRE_BYTES = 12_582_912;
 /** The largest file a push carries: base64, the worst a file is sent as, keeps it inside a push. */
 export const MAX_PUSH_FILE = Math.floor((PUSH_WIRE_BYTES / 4) * 3);
 
-/** A path as the vault compares it: Unicode NFC and lowercase, as most disks do. */
-export const same = (path: string) => path.normalize("NFC").toLowerCase();
-
-interface Change {
+/** A file as the vault has it at a revision: its own spelling, and its blob (null: deleted). */
+export interface Change {
   readonly path: string;
   readonly blob: string | null;
 }
@@ -98,6 +99,10 @@ export interface WireEdit {
   readonly size: number;
 }
 
+/** What a file at most takes in a push, from its size: base64 and quotes; a delete is `null`. */
+export const worstWire = (bytes: number | null) =>
+  bytes === null ? 4 : Math.ceil(bytes / 3) * 4 + 2;
+
 /** An edit as it goes over the wire: text when that is smaller once JSON escapes it, else base64. */
 export const toWire = (path: string, bytes: Uint8Array | null): WireEdit => {
   if (bytes === null) {
@@ -139,9 +144,40 @@ export const chunks = <T extends { readonly size: number }>(
   return out;
 };
 
-/** `list` with `path` in it once. */
-export const including = (list: readonly string[], path: string) =>
-  list.includes(path) ? list : [...list, path];
+// The vault's answers to a push that no retry changes: a file too large for it, a path it does not
+// take, a revision it does not have, an operation id it knows with other edits. The vault's folder
+// being unset or away is not among them: that passes, and the same push is sent again. A typed
+// failure reaches the device as JSON in the message the call rejects with.
+const Refusal = Schema.Struct({
+  message: Schema.fromJsonString(
+    Schema.Struct({
+      failure: Schema.Struct({
+        _tag: Schema.Literals([
+          "BadPath",
+          "FileTooLarge",
+          "OperationReused",
+          "RevisionNotFound",
+        ]),
+      }),
+      "iii-effect": Schema.Literal(1),
+    })
+  ),
+});
+
+/**
+ * Reads what a call rejected with, where it is caught: the vault's refusal that no retry changes,
+ * or none for anything else (a lost connection, a timeout, the vault's folder away).
+ */
+export const decodeRefusal = Schema.decodeUnknownOption(Refusal);
+
+/** The refusal's tag, or null when what was caught is not a refusal for good. */
+export const refusalTag = (found: ReturnType<typeof decodeRefusal>) =>
+  found._tag === "Some" ? found.value.message.failure._tag : null;
+
+/** `list` with each of `paths` in it once. */
+export const including = (list: readonly string[], ...paths: string[]) => [
+  ...new Set([...list, ...paths]),
+];
 
 /**
  * Settles a push's answer into the state. What landed is agreed on at the operation's own commit,

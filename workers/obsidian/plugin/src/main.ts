@@ -17,6 +17,13 @@ import { obsidianVault } from "./vault.ts";
 
 const AFTER_TYPING_MS = 5000;
 const NOTICE_MS = 15_000;
+const NAMED = 3;
+
+/** A few paths by name, and how many more. */
+const named = (paths: readonly string[]) =>
+  paths.length <= NAMED
+    ? paths.join(", ")
+    : `${paths.slice(0, NAMED).join(", ")} and ${paths.length - NAMED} more`;
 
 /** Tells the person something, for a while. */
 const tell = (text: string, ms?: number) =>
@@ -38,6 +45,9 @@ export default class VaultSync extends Plugin {
   private timer: number | undefined;
   private running: Promise<void> | undefined;
   private again = false;
+  /** Set while the engine or the device id changes: no sync starts then. */
+  private switching = false;
+  private updating: Promise<null> = Promise.resolve(null);
 
   override async onload() {
     this.saved = savedOrFresh(decodeSaved(await this.loadData()));
@@ -86,17 +96,43 @@ export default class VaultSync extends Plugin {
     void this.engine?.close();
   }
 
+  /** Applies settings changes one at a time, in the order they were made. */
   private async update(change: Partial<Settings>) {
-    const reconnect = change.url !== undefined || change.device !== undefined;
-    if (reconnect) {
-      // A sync bound to the old engine finishes first: its state is saved under that engine's key.
-      await this.running;
+    // A change that failed does not stop the ones after it.
+    const next = this.updating
+      .catch(() => null)
+      .then(async () => {
+        await this.apply(change);
+        return null;
+      });
+    this.updating = next;
+    await next;
+  }
+
+  private async apply(change: Partial<Settings>) {
+    const reconnect =
+      (change.url !== undefined && change.url !== this.settings.url) ||
+      (change.device !== undefined && change.device !== this.settings.device);
+    if (!reconnect) {
+      this.settings = { ...this.settings, ...change };
+      await this.persist({ settings: this.settings });
+      return;
     }
-    this.settings = { ...this.settings, ...change };
-    await this.persist({ settings: this.settings });
-    if (reconnect) {
+    // A sync bound to the old engine finishes first, and none starts until the new one is
+    // connected: a sync asked for meanwhile runs after, on the new connection.
+    this.switching = true;
+    try {
+      await this.running;
+      this.settings = { ...this.settings, ...change };
+      await this.persist({ settings: this.settings });
       await this.engine?.close();
       this.connect();
+    } finally {
+      this.switching = false;
+    }
+    if (this.again) {
+      this.again = false;
+      this.syncNow();
     }
   }
 
@@ -144,7 +180,7 @@ export default class VaultSync extends Plugin {
   }
 
   private syncNow() {
-    if (this.running !== undefined) {
+    if (this.running !== undefined || this.switching) {
       this.again = true;
       return;
     }
@@ -163,8 +199,9 @@ export default class VaultSync extends Plugin {
       return;
     }
     this.show("syncing");
-    // Bound for the whole sync: a settings change waits for it to finish before it reconnects.
-    const { device, maxFileBytes, name, url } = this.settings;
+    // The identity the connection was opened with, for the whole sync: its state is kept under it.
+    const { device, url } = engine;
+    const { maxFileBytes, name } = this.settings;
     const key = `${url} ${device}`;
     const sync = createSync({
       device: { id: device, name },
@@ -191,7 +228,8 @@ export default class VaultSync extends Plugin {
       this.show(`synced${waiting}`);
       if (report.skipped.length > 0) {
         tell(
-          `${report.skipped.length} file(s) stay on this device: too large, or named like another file but for case.`
+          `these stay on this device: ${named(report.skipped)}. Each is too large, named like another file but for case, or refused by the vault until it changes.`,
+          NOTICE_MS
         );
       }
     } catch {
