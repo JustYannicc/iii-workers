@@ -241,7 +241,7 @@ export const AccountItem = ({
         )}
         {suite.readBy !== undefined && (
           <p className={QUIET}>
-            Its key is read only by the part of this server it belongs to.
+            Only the part of this server it belongs to can use it.
           </p>
         )}
         {declaredAccountLine(suite, row) !== undefined && (

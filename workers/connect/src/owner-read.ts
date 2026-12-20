@@ -81,33 +81,37 @@ const mintedFor = Effect.fnUntraced(function* mintedFor(
   record: AccountRecord
 ) {
   const credentials = yield* Credentials;
-  const minted = freshToken(service, record).pipe(
+  const asked = freshToken(service, record).pipe(
     Effect.flatMap((token) =>
       credentials
-        .machineEnds(record, token)
-        .pipe(Effect.map((ends) => ({ ends, token })))
+        .machineHeld(record, token)
+        .pipe(Effect.map((held) => ({ held, token })))
     ),
     Effect.map(Option.some),
     Effect.catchTag("SignInRequired", () =>
       Effect.succeed(
         Option.none<{
-          ends: Option.Option<number>;
+          held: Option.Option<{ readonly ends?: number }>;
           token: Redacted.Redacted;
         }>()
       )
     )
   );
-  // An end connect no longer holds (another call replaced the token meanwhile) answers nothing,
-  // as an account waiting for a person does: the owner asks again.
-  const held = yield* minted;
-  if (Option.isNone(held) || Option.isNone(held.value.ends)) {
+  // A token connect no longer holds (another call replaced it meanwhile) answers nothing, as an
+  // account waiting for a person does: the owner asks again. Its end is given only when the
+  // service gave one, never connect's own guess.
+  const minted = yield* asked;
+  if (Option.isNone(minted) || Option.isNone(minted.value.held)) {
     return null;
   }
-  const answer: Issued = {
-    access_token: Redacted.value(held.value.token),
-    expires_at: Math.floor(held.value.ends.value / 1000),
+  const { ends } = minted.value.held.value;
+  const answer: Mutable<Issued> = {
+    access_token: Redacted.value(minted.value.token),
     type: "oauth",
   };
+  if (ends !== undefined) {
+    answer.expires_at = Math.floor(ends / 1000);
+  }
   return answer;
 });
 
