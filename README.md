@@ -64,6 +64,7 @@ Layers and tools beside iii's own workers.
 | [package-updates](workers/package-updates) | Explains pending registry and engine updates from a deployment's update report. |
 | [photos](workers/photos) | One photo library for every caller, whatever library is behind it. |
 | [provider-edge](workers/provider-edge) | Microsoft Edge's online read-aloud voices as a speech provider behind llm-router's router::speak. |
+| [provider-nemo](workers/provider-nemo) | Transcribe speech with a local NeMo-Speech.cpp recognizer. |
 | [provider-sherpa](workers/provider-sherpa) | Local text-to-speech on sherpa-onnx (Supertonic, Piper, Kokoro, Kitten) behind the model router. |
 | [reader](workers/reader) | Reads a link and returns what it says as text - pages, PDFs, office files, video and audio, posts on X. |
 | [rules](workers/rules) | Rules a person can read, answering continue, deny or hold for a call about to run, as the policy of approval-gate for agents and of the guard for everyone else. |
