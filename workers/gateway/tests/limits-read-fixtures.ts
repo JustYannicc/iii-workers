@@ -66,7 +66,7 @@ const claude7d = {
 } as const;
 const claudeOi = {
   constraint: "unknown",
-  id: "iii_other",
+  id: "iii_other_1",
   kind: "other",
   provider: "claude",
   weighting: "assumed_equal",
@@ -192,6 +192,7 @@ const liveModelScoped: readonly ShownWindow[] = [
   },
   {
     ...claudeOi,
+    id: "iii_other_2",
     effectiveUsedPercent: null,
     modelIds: [FABLE],
     usedPercent: null,
