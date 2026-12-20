@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmod,
   lstat,
@@ -10,9 +12,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { ConfigProvider, Effect, Layer } from "effect";
-import { onTestFinished, test } from "vitest";
+import { beforeAll, onTestFinished, test } from "vitest";
 
 import {
   checkResponseStore,
@@ -97,4 +100,38 @@ test("the device startup check uses the configured worker folder and never syste
     responseDirectory.pipe(Effect.provide(defaults))
   );
   assert.equal(resolved, path.resolve("data/capture"));
+});
+
+let startupExit: number | null = null;
+let startupMessage = "";
+
+beforeAll(async () => {
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("../src/index.ts", import.meta.url))],
+    {
+      env: {
+        CAPTURE_ALLOWED_LOGIN: "login.example",
+        CAPTURE_DATA_DIR: import.meta.filename,
+        CAPTURE_PORT: "invalid",
+        III_URL: "ws://127.0.0.1:1",
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: 12_000,
+    }
+  );
+  child.stderr.setEncoding("utf-8");
+  child.stderr.on("data", (chunk: string) => {
+    startupMessage += chunk;
+  });
+  await once(child, "close");
+  startupExit = child.exitCode;
+});
+
+test("the worker entry point rejects bad device storage before starting the engine", () => {
+  assert.equal(startupExit, 1);
+  assert.match(
+    startupMessage.trim(),
+    /^CaptureDirectoryError: .*CAPTURE_DATA_DIR.*$/u
+  );
 });

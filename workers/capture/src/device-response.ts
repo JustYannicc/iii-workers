@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 export interface Delivery {
   readonly prepared: () => void;
   readonly idleMs: number;
+  readonly reserve?: (bytes: number) => boolean;
 }
 
 export const DEFAULT_IDLE_MS = 30_000;

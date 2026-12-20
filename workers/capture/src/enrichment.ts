@@ -98,6 +98,19 @@ export const MAX_TITLE_ATTEMPTS = 2;
 const TITLE_LEASE_MS = 60_000;
 const TITLE_BACKOFF_MS = 15 * 60_000;
 const TITLE_MAX_BACKOFF_MS = 24 * 60 * 60_000;
+export const TITLE_SETTINGS_RESET_COOLDOWN_MS = 60 * 60_000;
+
+const mayResetTitleBackoff = (
+  record: CaptureRecord,
+  now: number,
+  retryKey: string | undefined
+) =>
+  retryKey !== undefined &&
+  record.titleRetryKey !== undefined &&
+  record.titleRetryKey !== retryKey &&
+  (record.titleRetryAt ?? 0) > now &&
+  (record.titleSettingsResetAt === undefined ||
+    now >= record.titleSettingsResetAt + TITLE_SETTINGS_RESET_COOLDOWN_MS);
 
 export const needsTitle = (
   record: CaptureRecord,
@@ -108,7 +121,7 @@ export const needsTitle = (
   (record.titleAttempts ?? 0) < MAX_TITLE_ATTEMPTS &&
   (record.titleLeaseUntil ?? 0) <= now &&
   ((record.titleRetryAt ?? 0) <= now ||
-    (retryKey !== undefined && record.titleRetryKey !== retryKey)) &&
+    mayResetTitleBackoff(record, now, retryKey)) &&
   (record.text !== null || record.transcript !== undefined);
 
 export type TitleGenerationError =
@@ -141,13 +154,13 @@ const clearTitleLease = (record: CaptureRecord) => {
 const failTitleAttempt = (
   reserved: CaptureRecord,
   cause: Cause.Cause<TitleOperationError>,
-  retryKey: string | undefined
+  retryKey: string | undefined,
+  resetBackoff: boolean
 ): Effect.Effect<void, never, IIIWorker> =>
   Effect.gen(function* persistFailure() {
     const next = clearTitleLease(reserved);
     const now = yield* Clock.currentTimeMillis;
-    const previousFailures =
-      reserved.titleRetryKey === retryKey ? (reserved.titleFailures ?? 0) : 0;
+    const previousFailures = resetBackoff ? 0 : (reserved.titleFailures ?? 0);
     const failures = previousFailures + 1;
     const delay = Math.min(
       TITLE_BACKOFF_MS * 2 ** (failures - 1),
@@ -198,15 +211,19 @@ export const titleOne = <R, REnabled>(
 
     // Only the worker that wins this reservation can call the router.
     const now = yield* Clock.currentTimeMillis;
-    const reserved = {
-      ...indexed,
-      titleLeaseUntil: now + TITLE_LEASE_MS,
-    };
+    const resetBackoff = mayResetTitleBackoff(indexed, now, retryKey);
+    const reserved = resetBackoff
+      ? {
+          ...indexed,
+          titleSettingsResetAt: now,
+          titleLeaseUntil: now + TITLE_LEASE_MS,
+        }
+      : { ...indexed, titleLeaseUntil: now + TITLE_LEASE_MS };
     if (!(yield* enrich(indexed, reserved))) {
       return;
     }
     if (!(yield* isEnabled())) {
-      yield* enrich(reserved, clearTitleLease(reserved)).pipe(
+      yield* enrich(reserved, indexed).pipe(
         Effect.asVoid,
         Effect.catch(() =>
           Effect.logWarning("Could not release a disabled capture title lease.")
@@ -243,6 +260,8 @@ export const titleOne = <R, REnabled>(
         );
       }
     }).pipe(
-      Effect.catchCause((cause) => failTitleAttempt(reserved, cause, retryKey))
+      Effect.catchCause((cause) =>
+        failTitleAttempt(reserved, cause, retryKey, resetBackoff)
+      )
     );
   });

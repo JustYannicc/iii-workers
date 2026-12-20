@@ -21,7 +21,7 @@ const MEMORY_LIMIT = 2 * 1024 * 1024;
 
 // Keep small responses available when the disk fills. Spill only after the
 // actual encoded JSON crosses the memory limit, before sending any headers.
-const makeSpool = (directory: string) => {
+const makeSpool = (directory: string, reserve: Delivery["reserve"]) => {
   const parts: Buffer[] = [];
   let size = 0;
   let opening: Promise<FileHandle> | undefined;
@@ -29,6 +29,9 @@ const makeSpool = (directory: string) => {
     async append(value: string) {
       const bytes = Buffer.from(value);
       size += bytes.length;
+      if (reserve && !reserve(size)) {
+        throw unavailable;
+      }
       if (size <= MEMORY_LIMIT) {
         parts.push(bytes);
         return;
@@ -94,7 +97,7 @@ const prepareAndSend = (
 ): Effect.Effect<void, CaptureError, IIIWorker> =>
   Effect.acquireUseRelease(
     responseDirectory.pipe(
-      Effect.map(makeSpool),
+      Effect.map((directory) => makeSpool(directory, delivery?.reserve)),
       Effect.mapError(mapUnavailable)
     ),
     (spool) =>

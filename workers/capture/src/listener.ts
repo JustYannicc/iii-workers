@@ -16,6 +16,7 @@ import {
   sendBytes,
 } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
+import { downloadLimits, downloads } from "./downloads.ts";
 import { accept } from "./handlers.ts";
 import {
   audioBytes,
@@ -160,7 +161,7 @@ const route = (req: IncomingMessage, res: ServerResponse, delivery: Delivery) =>
         return;
       }
       if (req.method === "GET" && suffix === "/audio") {
-        reply(res, delivery, 200, yield* audioBytes(id));
+        reply(res, delivery, 200, yield* audioBytes(id, delivery.reserve));
         return;
       }
       if (req.method === "PUT" && suffix === undefined) {
@@ -185,6 +186,7 @@ const transferKind = (req: IncomingMessage) => {
 export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
   Effect.gen(function* makeDeviceListener() {
     const run = Effect.runForkWith(yield* Effect.context<IIIWorker>());
+    const track = downloads(yield* downloadLimits);
     const active = { upload: 0, audio: 0, history: 0, previews: 0 };
     return createServer(
       { maxHeaderSize: 65_536, requestTimeout: 600_000 },
@@ -214,8 +216,13 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
         }
         active[slot] += 1;
         acquired = true;
+        const download = req.method === "GET" ? track(res) : undefined;
         const job = run(
-          route(req, res, delivery).pipe(
+          route(
+            req,
+            res,
+            download ? { ...delivery, reserve: download.reserve } : delivery
+          ).pipe(
             Effect.match({
               onFailure: ({ reason }) => {
                 reply(res, delivery, httpStatus[reason]);
@@ -227,11 +234,17 @@ export const makeListener = (login: string, idleMs = DEFAULT_IDLE_MS) =>
                 reply(res, delivery, 503);
               })
             ),
-            Effect.ensuring(Effect.sync(release))
+            Effect.ensuring(
+              Effect.sync(() => {
+                release();
+                download?.cleaned();
+              })
+            )
           )
         );
         if (slot !== "upload") {
           res.once("close", () => {
+            download?.finish();
             if (!res.writableFinished) {
               run(Fiber.interrupt(job));
             }

@@ -178,12 +178,16 @@ export const read = (id: string): Effect.Effect<Item, StoreError, IIIWorker> =>
 
 /** The WAV kept with `id`; `missing` when there is no such capture or it has no audio. */
 export const audioBytes = (
-  id: string
+  id: string,
+  reserve?: (bytes: number) => boolean
 ): Effect.Effect<Uint8Array, StoreError, IIIWorker> =>
   Effect.gen(function* readAudio() {
     const found = yield* recordAt(id);
     if (Option.isNone(found) || found.value.wav === null) {
       return yield* missing;
+    }
+    if (reserve && !reserve(found.value.wav.bytes)) {
+      return yield* unavailable;
     }
     return yield* getObject(yield* StoreBucket, found.value.wav);
   }).pipe(Effect.catchTags({ CallFailed: fromCall, TransferFailed: fromCall }));
