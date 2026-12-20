@@ -6,7 +6,12 @@ import { call } from "iii-effect";
 
 import { workersList } from "./callees.ts";
 import type { listServices, Service } from "./contracts.ts";
-import { accountsFor, givenAt, keptElsewhere } from "./declared-copies.ts";
+import {
+  accountsFor,
+  givenAt,
+  keptElsewhere,
+  mayCopy,
+} from "./declared-copies.ts";
 import { nameFor } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Taken } from "./declared-entries.ts";
@@ -112,13 +117,17 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const perAccount = perAccountCopy(handover);
     // The row's one name, known before any account exists; a name per account has none.
     const blocked = !perAccount && (yield* held(service.id, handover.secret));
-    // Each account whose copy waits on a key connect did not write: it is not in use yet.
+    // Each account whose copy waits on a key connect did not write: it is not in use yet. And
+    // each whose credential did not begin on connect's page: it writes no copy until it does.
     const waiting: string[] = [];
+    const again: string[] = [];
     if (kind === "key") {
       for (const record of yield* accountsFor(service, handover)) {
         const key = deliveryKey(service.id, record.account, perAccount);
         const name = nameFor(handover, record.account);
-        if (perAccount ? yield* held(key, name) : blocked) {
+        if (!mayCopy(record)) {
+          again.push(record.account);
+        } else if (perAccount ? yield* held(key, name) : blocked) {
           waiting.push(record.account);
         }
       }
@@ -131,6 +140,9 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     }
     if (waiting.length > 0) {
       row.kept_elsewhere_accounts = waiting;
+    }
+    if (again.length > 0) {
+      row.sign_in_again_accounts = again;
     }
     if (Option.isSome(given)) {
       row.given_at = given.value;

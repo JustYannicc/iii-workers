@@ -40,6 +40,13 @@ export const vouched = (suite: SuiteRow): boolean =>
     suite.declared.kind === "key" &&
     suite.declared.readers !== "none");
 
+/**
+ * Whether a declared account's credential is not in use until the person acts on this page: its
+ * copy waits on a key kept elsewhere, or it was signed in somewhere other than this page.
+ */
+export const waitsOnPage = (row: AccountRow): boolean =>
+  row.keptElsewhere === true || row.signInAgain === true;
+
 /** A declared row's status, or none for a row that is not declared or reads as any other. */
 export const declaredLook = (
   suite: SuiteRow,
@@ -54,7 +61,7 @@ export const declaredLook = (
   }
   if (
     working.length === 0 &&
-    suite.accounts.some((row) => row.keptElsewhere === true && !row.needsPerson)
+    suite.accounts.some((row) => waitsOnPage(row) && !row.needsPerson)
   ) {
     return NOT_IN_USE;
   }
@@ -85,7 +92,7 @@ export const declaredAccountLook = (
   if (declared.held === true || declared.owner !== "running") {
     return CANT_CHECK;
   }
-  if (row.keptElsewhere === true) {
+  if (waitsOnPage(row)) {
     return NOT_IN_USE;
   }
   return declared.readers === "none"
@@ -97,10 +104,17 @@ export const declaredAccountLook = (
 export const declaredAccountLine = (
   suite: SuiteRow,
   row: AccountRow
-): string | undefined =>
-  suite.declared !== undefined && row.keptElsewhere === true
-    ? `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`
+): string | undefined => {
+  if (suite.declared === undefined) {
+    return undefined;
+  }
+  if (row.keptElsewhere === true) {
+    return `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`;
+  }
+  return row.signInAgain === true
+    ? `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`
     : undefined;
+};
 
 /** What a declared row says under its name, one sentence each. */
 export const declaredLines = (suite: SuiteRow): readonly string[] => {

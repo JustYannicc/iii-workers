@@ -38,13 +38,13 @@ const row = (declared: DeclaredRow): SuiteRow => ({
   canName: false,
   connect: {
     kind: "page",
-    url: "https://engine.example.com/connect#home-exit-node",
+    url: "https://engine.example.com/connect#network-join",
   },
   declared,
-  id: "home-exit-node",
-  keyHere: { service: "home-exit-node" },
-  name: "Home exit node",
-  services: [{ id: "home-exit-node", name: "Home exit node" }],
+  id: "network-join",
+  keyHere: { service: "network-join" },
+  name: "Network join",
+  services: [{ id: "network-join", name: "Network join" }],
   takes: "key",
 });
 
@@ -108,6 +108,6 @@ test("any other declared key is connected as on any key row", () => {
       readers: "none",
     })
   );
-  assert.equal(button.textContent, "Connect Home exit node");
+  assert.equal(button.textContent, "Connect Network join");
   assert.doesNotMatch(text, INTERNAL);
 });

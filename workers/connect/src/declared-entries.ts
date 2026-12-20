@@ -20,6 +20,7 @@ import type { DeclaredReason, Service } from "./contracts.ts";
 import { overlap, patternOf, reserved } from "./declared-names.ts";
 import type { NamePattern } from "./declared-names.ts";
 import { collection } from "./records.ts";
+import { IMPORT_PREFIX } from "./secret-names.ts";
 import { addressesOf } from "./sites.ts";
 import { keyName, secretRef } from "./token-store.ts";
 
@@ -66,6 +67,11 @@ export interface Declarations {
   readonly outcomes: Map<number, Outcome>;
   /** Declared ids a worker registered, before the declaration or since: the declaration won. */
   readonly workerRefused: Set<string>;
+  /**
+   * Services workers registered into a suite a declaration closed, by the declared id that closed
+   * it (an empty key when connect could not read which).
+   */
+  readonly suiteRefused: Map<string, Set<string>>;
 }
 
 /** No file named: nothing is declared. */
@@ -74,6 +80,7 @@ export const NOTHING_DECLARED: Declarations = {
   file: "unset",
   loopback: false,
   outcomes: new Map(),
+  suiteRefused: new Map(),
   workerRefused: new Set(),
 };
 
@@ -144,7 +151,7 @@ const whyNotHandover = (entry: DeclaredEntry): DeclaredReason | undefined => {
   // The same names a delivery may never take: one connect keeps for itself, or an import's.
   if (
     keyName(secretRef(storeAs.secret)) === undefined ||
-    storeAs.secret.startsWith("IMPORT_")
+    storeAs.secret.startsWith(IMPORT_PREFIX)
   ) {
     return "store_as_name";
   }
@@ -304,6 +311,7 @@ export const loadDeclarations = (
     file: Option.isSome(file) ? "read" : "unreadable",
     loopback,
     outcomes: new Map(),
+    suiteRefused: new Map(),
     workerRefused: new Set(),
   };
 };
@@ -346,21 +354,6 @@ export const declaredNames = Effect.fn("connect.declaredNames")(
       outcomes.get(judged.index)?.reason === undefined
         ? [{ id: judged.id, pattern: patternOf(judged.handover.secret) }]
         : []
-    );
-  }
-);
-
-/**
- * Whether a suite is one a declaration holds: no worker registers a service into it, as only the
- * declaration adds to it.
- */
-export const declaredSuite = Effect.fn("connect.declaredSuite")(
-  function* declaredSuite(suite: string) {
-    const { entries } = yield* Declared;
-    return entries.some(
-      ({ entry }) =>
-        entry !== undefined &&
-        (entry.description.suite?.id ?? entry.description.id) === suite
     );
   }
 );
@@ -470,6 +463,19 @@ export const workerRefused = Effect.fn("connect.workerRefused")(
   function* markWorkerRefused(id: string) {
     const declarations = yield* Declared;
     yield* Effect.sync(() => declarations.workerRefused.add(id));
+  }
+);
+
+/** Says that a worker registered a service into a suite the declaration `by` closed. */
+export const suiteRefused = Effect.fn("connect.suiteRefused")(
+  function* markSuiteRefused(by: string | null, id: string) {
+    const { suiteRefused: refused } = yield* Declared;
+    yield* Effect.sync(() => {
+      const key = by ?? "";
+      const ids = refused.get(key) ?? new Set<string>();
+      ids.add(id);
+      refused.set(key, ids);
+    });
   }
 );
 

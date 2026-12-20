@@ -15,6 +15,7 @@ import {
   now,
   onOf,
   originOf,
+  pageMarkOf,
   personConflict,
   publicUrl,
   renewalWidens,
@@ -29,7 +30,7 @@ import { isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { copyPasted } from "./declared-copies.ts";
-import { BegunOnPage, suiteKeepsCopy } from "./declared-gate.ts";
+import { BegunOnPage, closedSuite } from "./declared-gate.ts";
 import { signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
@@ -77,6 +78,8 @@ interface Attempt {
    * kept where it goes that connect did not write. This attempt's alone: it goes with it.
    */
   readonly replace: boolean;
+  /** Whether it began on connect's page: the account it makes carries the page's mark. */
+  readonly onPage: boolean;
 }
 
 /**
@@ -298,9 +301,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         }
         // What the account has on stays on: a sign-in that asked for less would take it away.
         const suite = suiteOf(given);
-        // A suite that keeps a declared copy signs in only from connect's page, whichever of its
+        // A suite a declaration closed signs in only from connect's page, whichever of its
         // services this names, turns on or already has on: every path to an attempt meets this.
-        if ((yield* suiteKeepsCopy(suite)) && !(yield* BegunOnPage)) {
+        if (
+          (yield* closedSuite(suite)) !== undefined &&
+          !(yield* BegunOnPage)
+        ) {
           return yield* signInFailed(
             "not_set_up",
             say("declared.start-in-console", { service: nameOf(given) })
@@ -399,6 +405,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           services: asked,
           renew: renew === true,
           replace: replace === true,
+          onPage: yield* BegunOnPage,
           site: chosen,
           startedOn,
           verifier,
@@ -566,6 +573,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             ...identityBinding(first),
             ...signInBinding(service),
             ...namedBy(existing, attempt.named),
+            ...pageMarkOf(attempt.onPage),
             ...(existing?.labels === undefined
               ? {}
               : { labels: existing.labels }),

@@ -26,7 +26,9 @@ export const servicesPhrases = {
   "services.declared":
     "{{service}} is declared by whoever runs the engine: no worker registers it.",
   "services.declared-suite":
-    "{{service}} would join a sign-in whoever runs the engine declared: only the declaration adds services to it.",
+    "{{service}} would join a sign-in whoever runs the engine declared for {{service2}}: only the declaration adds services to it.",
+  "services.declared-suite-unknown":
+    "{{service}} may join a sign-in whoever runs the engine declared, and connect cannot read which now: try again shortly.",
   "services.store-as-declared":
     "store_as is named only beside a description whoever runs the engine declares, never in one a worker registers.",
   "services.deliver-secret":

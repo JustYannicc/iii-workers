@@ -4,6 +4,13 @@
 // token-store.ts); declared-names.ts reserves them all, by calling these.
 
 /**
+ * The beginning of a secret made for an import (importer.ts): only one is read as a refresh token,
+ * and deleted once connect has its own; never a key, a client secret or a token another worker
+ * reads. Here, beside connect's other names, so what reserves them reads it from one place.
+ */
+export const IMPORT_PREFIX = "IMPORT_";
+
+/**
  * The name the page saved a service's key under, before connect kept keys itself: one name per
  * service id, since a service id holds only letters, digits and dashes and each dash becomes one
  * underscore.

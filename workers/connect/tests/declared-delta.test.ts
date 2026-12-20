@@ -60,6 +60,7 @@ const readOf = (...entries: readonly unknown[]): Declarations => ({
   file: "read",
   loopback: true,
   outcomes: new Map(),
+  suiteRefused: new Map(),
   workerRefused: new Set(),
 });
 
@@ -68,6 +69,7 @@ const unreadable = (): Declarations => ({
   file: "unreadable",
   loopback: true,
   outcomes: new Map(),
+  suiteRefused: new Map(),
   workerRefused: new Set(),
 });
 
@@ -181,13 +183,13 @@ const EXIT_ENTRY = {
     api: { base_url: base },
     auth: { in: "header", name: "x-api-key", type: "api_key" },
     connecting: { key_from: { url: "https://login.example.com/keys" } },
-    id: "home-exit-node",
-    name: "Home exit node",
+    id: "network-join",
+    name: "Network join",
   },
   kind: "one_time",
   owner: "connect",
-  store_as: { readers: [], secret: "EXIT_NODE_AUTH" },
-  value: { characters: "alphanumeric_dash", prefix: "exit-key-" },
+  store_as: { readers: [], secret: "NETWORK_JOIN_KEY_COPY" },
+  value: { characters: "alphanumeric_dash", prefix: "join-key-" },
 };
 
 test("a key given once that does not have its declared shape is refused before anything is kept", async () => {
@@ -196,14 +198,14 @@ test("a key given once that does not have its declared shape is refused before a
     Effect.gen(function* pasted() {
       yield* registerDeclared;
       const wrong = yield* Effect.exit(
-        linkNewKeyLive.handler({ key: "not-a-key", service: "home-exit-node" })
+        linkNewKeyLive.handler({ key: "not-a-key", service: "network-join" })
       );
       const empty = yield* Effect.exit(
-        linkNewKeyLive.handler({ key: "exit-key-", service: "home-exit-node" })
+        linkNewKeyLive.handler({ key: "join-key-", service: "network-join" })
       );
       const right = yield* linkNewKeyLive.handler({
-        key: "exit-key-abc_123",
-        service: "home-exit-node",
+        key: "join-key-abc_123",
+        service: "network-join",
       });
       return { empty, right, wrong };
     }).pipe(under(readOf(EXIT_ENTRY)))
@@ -219,11 +221,11 @@ test("a key given once that does not have its declared shape is refused before a
     assert.equal(found.error.said?.id, "declared.not-shaped");
     assert.equal(
       found.error.reason,
-      "That doesn't look like a key for Home exit node."
+      "That doesn't look like a key for Network join."
     );
   }
   assert.ok("given_at" in right);
-  assert.equal(made.secrets.get("EXIT_NODE_AUTH"), "exit-key-abc_123");
+  assert.equal(made.secrets.get("NETWORK_JOIN_KEY_COPY"), "join-key-abc_123");
 });
 
 const notesAs = (secret: string) => ({

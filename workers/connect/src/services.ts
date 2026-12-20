@@ -34,11 +34,12 @@ import {
 import type { KeyField, Service } from "./contracts.ts";
 import {
   acceptedFor,
-  declaredSuite,
   Declaring,
   heldBack,
+  suiteRefused,
   inFile,
 } from "./declared-entries.ts";
+import { closedSuite } from "./declared-gate.ts";
 import {
   declaredRow,
   heldRow,
@@ -647,16 +648,24 @@ export const registerServiceLive = implement(registerService, (service) =>
     if (reason !== undefined) {
       return yield* serviceRejected(reason);
     }
-    // A suite a declaration holds is closed: only the declaration adds to it, so no worker's
-    // service can sign an account in for it, or turn its declared service on, from anywhere else.
-    // (An id the file names is refused by its owner's claim, below.)
-    if (
-      !(yield* Declaring) &&
-      !(yield* inFile(service.id)) &&
-      (yield* declaredSuite(suiteOf(service)))
-    ) {
+    // A suite a declaration closed takes no worker's service, so none can sign an account in for
+    // it, or turn its declared service on, from anywhere else; the refusal names the declaration
+    // by its id, and connect::declared::status lists it under that declaration. (An id the file
+    // names is refused by its owner's claim, below.)
+    const closed =
+      (yield* Declaring) || (yield* inFile(service.id))
+        ? undefined
+        : yield* closedSuite(suiteOf(service));
+    if (closed !== undefined) {
+      log.set({ connect: { closed_by: closed.by ?? "unknown" } });
+      yield* suiteRefused(closed.by, service.id);
       return yield* serviceRejected(
-        say("services.declared-suite", { service: nameOf(service) })
+        closed.by === null
+          ? say("services.declared-suite-unknown", { service: nameOf(service) })
+          : say("services.declared-suite", {
+              service: nameOf(service),
+              service2: nameOf({ id: closed.by }),
+            })
       );
     }
     // A site's services come only from the site's own worker, so no other worker takes a site's

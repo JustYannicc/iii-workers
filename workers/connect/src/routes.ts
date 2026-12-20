@@ -444,7 +444,8 @@ const ATTEMPT_GONE =
  */
 const attemptStart = Effect.fnUntraced(function* attemptStart(
   base: string,
-  query: Readonly<Record<string, string>>
+  query: Readonly<Record<string, string>>,
+  fromThisPage: boolean
 ) {
   const log = yield* EvlogLogger;
   const attempts = yield* DeclaredAttempts;
@@ -485,7 +486,8 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
       undefined,
       named,
       renew,
-      query.replace === "1"
+      // Replace only from the box on this page's own form, posted from it: never from a link.
+      fromThisPage && query.replace === "1"
     )
     .pipe(
       // Begun on the page: the attempt's id is its proof.
@@ -508,10 +510,11 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
  */
 const startOf = Effect.fnUntraced(function* startOf(
   base: string,
-  query: Readonly<Record<string, string>>
+  query: Readonly<Record<string, string>>,
+  fromThisPage: boolean
 ) {
   if (query.attempt !== undefined) {
-    return { page: yield* attemptStart(base, query) };
+    return { page: yield* attemptStart(base, query, fromThisPage) };
   }
   const found = yield* findService(query.service ?? "").pipe(Effect.option);
   if (Option.isNone(found)) {
@@ -543,7 +546,7 @@ export const startPageLive = implement(startPage, (request) =>
     const query = yield* formOf(request);
     // Only a POST of this page's own form, from its own address, starts what a link may not.
     const fromThisPage = postedHere(request, base);
-    const start = yield* startOf(base, query);
+    const start = yield* startOf(base, query, fromThisPage);
     if ("page" in start) {
       return start.page;
     }

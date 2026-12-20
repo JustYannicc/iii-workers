@@ -57,6 +57,7 @@ const declarationsOf = (...entries: readonly unknown[]): Declarations => ({
   file: "read",
   loopback: true,
   outcomes: new Map(),
+  suiteRefused: new Map(),
   workerRefused: new Set(),
 });
 

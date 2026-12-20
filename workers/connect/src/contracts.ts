@@ -1306,6 +1306,12 @@ export const declaredStatus = defineFunction({
               "A worker registered this id, before the declaration or since: the declaration won and the worker's registration was refused.",
           })
         ),
+        suite_refused: Schema.optionalKey(
+          Schema.Array(Schema.String).annotate({
+            description:
+              "The ids of services workers registered into this declaration's suite since connect started, each refused because this declaration closes the suite.",
+          })
+        ),
       })
     ),
   }),
@@ -1466,6 +1472,12 @@ export const listServices = defineFunction({
               Schema.Array(AccountLabel).annotate({
                 description:
                   "The accounts whose copy waits on a key connect did not write, kept where it goes: they are connected, but nothing uses them yet. Signing one in again with replace writes the copy.",
+              })
+            ),
+            sign_in_again_accounts: Schema.optionalKey(
+              Schema.Array(AccountLabel).annotate({
+                description:
+                  "The accounts whose sign-in or key did not begin on connect's page in the console, so connect writes no copy of them: each needs signing in again from that page.",
               })
             ),
             given_at: Schema.optionalKey(

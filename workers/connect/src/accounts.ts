@@ -123,6 +123,12 @@ const RecordFields = {
   // older connect still reads the record; it ignores the mark, and drops it when it writes the
   // record back.
   identity_hashed: Schema.optionalKey(Schema.Literal(true)),
+  // Set when the sign-in or key that made this credential began on connect's own page in the
+  // console (an attempt's link, sign-in-here, the page's key functions, an import), or when a
+  // person allowed its delivery on the Allow page and the declaration took it over. Only such an
+  // account's credential becomes a declared copy. An older connect ignores it, and drops it when
+  // it writes the record back: the account then needs one sign-in from the page.
+  begun_on_page: Schema.optionalKey(Schema.Literal(true)),
 };
 
 /** A record as connect works with it: why it needs a person, and why its last check failed, as phrases. */
@@ -202,6 +208,12 @@ export const namedBy = (
   existing?.named === true || (existing === undefined && given)
     ? { named: true }
     : {};
+
+/** The page's mark for a record written now: only when what made it began on connect's page. */
+export const pageMarkOf = (
+  onPage: boolean
+): Pick<AccountRecord, "begun_on_page"> =>
+  onPage ? { begun_on_page: true } : {};
 
 /** The suite a service signs in with: the one it names, or itself. */
 export const suiteOf = (service: Service): string =>

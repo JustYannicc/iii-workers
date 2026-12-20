@@ -21,6 +21,7 @@ import { keptName } from "./kept-client-secrets.ts";
 import { bearerName } from "./mcp-clients.ts";
 import {
   formerSavedKeyName,
+  IMPORT_PREFIX,
   keptKeyName,
   savedKeyName,
 } from "./secret-names.ts";
@@ -121,7 +122,7 @@ const MADE: readonly Made[] = [
   inputSecret(MARK, MARK, MARK),
   bearerName(MARK),
   // An import's refresh token is kept by whoever runs the engine under this beginning.
-  `IMPORT_${MARK}`,
+  `${IMPORT_PREFIX}${MARK}`,
 ].map(madeOf);
 
 /** Whether a literal is a name of this kind. */

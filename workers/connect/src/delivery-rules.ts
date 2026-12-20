@@ -10,6 +10,7 @@ import { acceptedFor, declaredNames } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
 import { operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
+import { IMPORT_PREFIX } from "./secret-names.ts";
 import { keyName, secretRef } from "./token-store.ts";
 
 /** What a delivery hands over: whose sign-in, to whom, under which name. */
@@ -188,7 +189,7 @@ export const nameTaken = Effect.fn("connect.nameTaken")(function* nameTaken(
   secret: string
 ) {
   const reference = secretRef(secret);
-  if (keyName(reference) === undefined || secret.startsWith("IMPORT_")) {
+  if (keyName(reference) === undefined || secret.startsWith(IMPORT_PREFIX)) {
     return "connect" as const;
   }
   const clients = yield* operatorClients.list;

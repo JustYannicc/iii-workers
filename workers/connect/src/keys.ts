@@ -8,7 +8,6 @@ import {
   accountsOf,
   announceConnected,
   createAccount,
-  withNewAccountId,
   findAccount,
   findService,
   membersOf,
@@ -17,15 +16,17 @@ import {
   now,
   onOf,
   originOf,
+  pageMarkOf,
   personConflict,
   publicAccount,
+  publicUrl,
   services,
   setDefault,
   signInBinding,
   suiteName,
   suiteOf,
-  publicUrl,
   unnamedId,
+  withNewAccountId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
@@ -248,6 +249,11 @@ const fieldsOf = Effect.fnUntraced(function* fieldsOf(
 /** How a link names the account: as asked (the default), or for whom the service says the key is. */
 interface LinkOptions {
   readonly nameByIdentity?: boolean;
+  /**
+   * Whether the key was given on connect's page in the console (a page-only function), so the
+   * account carries the page's mark: never for connect's own HTML page, which any request reaches.
+   */
+  readonly onPage?: boolean;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
   /**
@@ -460,6 +466,7 @@ export const link = (
       },
       ...identityBinding(service),
       ...(existing?.labels === undefined ? {} : { labels: existing.labels }),
+      ...pageMarkOf(options.onPage === true),
       ...namedBy(
         existing,
         !byIdentity && (options.named ?? input.account !== undefined)
@@ -499,8 +506,51 @@ export const link = (
     return yield* publicAccount(placed.record);
   });
 
+/**
+ * Before a declared service's account is linked to a key kept by reference: refused for a one_time
+ * key, which keeps no account and is given by pasting it, and for a key whose shape the declaration
+ * states when the one named has another. A key that cannot be read is refused by the link itself.
+ */
+const declaredLinkRefused = Effect.fnUntraced(function* declaredLinkRefused(
+  serviceId: string,
+  reference: string
+) {
+  const declared = yield* acceptedFor(serviceId);
+  if (declared === undefined) {
+    return;
+  }
+  const said = nameOf({ id: serviceId });
+  if (declared.entry.kind === "one_time") {
+    return yield* signInFailed(
+      "key",
+      say("declared.one-time-link", { service: said })
+    );
+  }
+  const name = keyName(reference);
+  if (declared.entry.value === undefined || name === undefined) {
+    return;
+  }
+  const value = yield* (yield* TokenStore)
+    .read(name)
+    .pipe(
+      Effect.mapError(() => signInFailed("store", say("declared.not-kept")))
+    );
+  if (
+    Option.isSome(value) &&
+    !fitsValue(declared.entry.value, Redacted.value(value.value))
+  ) {
+    return yield* signInFailed(
+      "key",
+      say("declared.not-shaped", { service: said })
+    );
+  }
+});
+
 export const linkKeyLive = implement(linkKey, (input) =>
-  link(input).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
+  declaredLinkRefused(input.service, input.secret).pipe(
+    Effect.andThen(() => link(input, { onPage: true })),
+    Effect.tap(() => deliverAll().pipe(Effect.ignore))
+  )
 );
 
 /** What a link takes besides the key: the site, the plain fields and the user, when given. */
@@ -537,7 +587,7 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
           secret: `secret://${savedKeyName(service.id)}`,
           service: service.id,
         },
-        { nameByIdentity: true }
+        { nameByIdentity: true, onPage: true }
       );
     }
     const name = keptKeyName(suiteOf(service));
@@ -560,7 +610,7 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
     const secret = `secret://${name}`;
     return yield* link(
       { ...extras, secret, service: service.id },
-      { fresh: name, nameByIdentity: true }
+      { fresh: name, nameByIdentity: true, onPage: true }
     ).pipe(
       Effect.tapError(() =>
         Effect.gen(function* takeBack() {
