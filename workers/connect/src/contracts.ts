@@ -950,6 +950,9 @@ export type AmazonService = Service & {
 };
 export const isAmazon = (service: Service): service is AmazonService =>
   service.auth.type === "amazon_device";
+/** Whether a service's key is its own worker's alone to use (auth.read_by: owner). */
+export const readByOwner = (service: Service): boolean =>
+  service.auth.type === "api_key" && service.auth.read_by === "owner";
 /** Where an Amazon device registers and renews: api.<domain>, amazon.com unless given. */
 export const amazonDomain = (service: AmazonService): string =>
   service.auth.domain ?? "amazon.com";
@@ -1088,6 +1091,18 @@ export class UnknownService extends Schema.TaggedError<UnknownService>()(
 ) {
   override get message() {
     return `No service called ${this.service} is registered. Registered: ${this.known.join(", ") || "none"}.`;
+  }
+}
+
+/**
+ * A call that only a service's own worker may make, from another or from a caller the engine names
+ * no worker for: key material, and every use of a key only its owner reads (auth.read_by: owner).
+ */
+export class NotOwner extends Schema.TaggedError<NotOwner>()("NotOwner", {
+  service: ServiceId,
+}) {
+  override get message() {
+    return `Only the worker that registered ${this.service} may ask this of its accounts.`;
   }
 }
 
@@ -1607,8 +1622,8 @@ export const signIn = defineFunction({
 
 export const checkAccount = defineFunction({
   description:
-    "Checks one account against its service now, renewing its token when needed, and returns its state. An account whose sign-in was revoked comes back with status needs_sign_in.",
-  error: Schema.Union([UnknownService, AccountNotFound]),
+    "Checks one account against its service now, renewing its token when needed, and returns its state. An account whose sign-in was revoked comes back with status needs_sign_in. A service only its own worker reads (auth.read_by: owner) is checked only when that worker asks (NotOwner).",
+  error: Schema.Union([UnknownService, AccountNotFound, NotOwner]),
   id: "connect::accounts::check",
   // Checks the account with the service and records when; it reaches nobody.
   onBehalf: "nobody_else",
@@ -1943,15 +1958,6 @@ export const mcpClientsShown = defineFunction({
   readOnly: true,
   visibility: ["app"],
 });
-
-/** A call that only a service's own worker may make, from another. */
-export class NotOwner extends Schema.TaggedError<NotOwner>()("NotOwner", {
-  service: ServiceId,
-}) {
-  override get message() {
-    return `Only the worker that registered ${this.service} may ask this of its accounts.`;
-  }
-}
 
 /**
  * `connect::accounts::device`: the facts of the device an Amazon device sign-in registered as,
@@ -2474,8 +2480,8 @@ export const RequestFailure = Schema.Union([
 
 export const request = defineFunction({
   description:
-    "Sends one HTTP request to a service's API as one of its accounts and returns the response. The token is added here and never leaves this worker; an expired one is renewed first. Service workers build their functions on it.",
-  error: RequestFailure,
+    "Sends one HTTP request to a service's API as one of its accounts and returns the response. The token is added here and never leaves this worker; an expired one is renewed first. Service workers build their functions on it. A service only its own worker reads (auth.read_by: owner) is sent for only when that worker asks (NotOwner, before any account is read).",
+  error: Schema.Union([...RequestFailure.members, NotOwner]),
   id: "connect::request",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountLabel),

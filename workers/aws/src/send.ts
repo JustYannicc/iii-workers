@@ -73,6 +73,9 @@ const fromConnect = {
     ),
   CallFailed: ({ message }: { message: string }) =>
     Effect.fail(unavailable(`connect did not answer: ${message}`)),
+  // Connect refuses this only for a service only its own worker reads (auth.read_by: owner),
+  // which this one is not: a fault, as in connect's kit.
+  NotOwner: Effect.die,
   RequestRefused: Effect.die,
   ServiceUnavailable: ({ reason }: { readonly reason: string }) =>
     Effect.fail(unavailable(reason)),

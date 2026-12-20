@@ -214,6 +214,9 @@ const anything = (input: {
               service: service.id,
             })
           ),
+        // Connect refuses this only for a service only its own worker reads (auth.read_by: owner),
+        // which this one is not: a fault, as in connect's kit.
+        NotOwner: Effect.die,
         RequestRefused: ({ reason }) =>
           Effect.fail(
             new ServiceRefused({ reason, service: "GitLab", status: 400 })
