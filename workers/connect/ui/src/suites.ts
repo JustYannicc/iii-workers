@@ -1,8 +1,7 @@
 // What the page shows, as plain data: the services connect offers now, grouped by the sign-in they
 // share (a suite), each with its accounts, their state, the one action each offers, and what the
-// suite still needs before anyone can connect it (an OAuth app the instance has not been given). Only a
-// service connect lists is shown, and connect lists only those whose worker is connected, so an
-// account of a suite no running worker serves is not here either.
+// suite still needs before anyone can connect it (an OAuth app the instance has not been given). Stored
+// descriptions without a running worker stay separate, even in a suite that still has a sign-in.
 import { notYetOf } from "../../src/connection-status.ts";
 import type {
   Account,
@@ -18,6 +17,15 @@ export type { Account } from "../../src/contracts.ts";
 export type ServiceEntry =
   (typeof listServices.output.Type)["services"][number];
 
+export type Unserved = Pick<ServiceEntry, "id" | "name">;
+
+/** Only offered services can contribute accounts, forms or alternative sign-ins to a suite. */
+export const splitServices = (listed: readonly ServiceEntry[]) => {
+  const services = listed.filter((row) => !row.unserved);
+  const unserved = listed.filter((row) => row.unserved);
+  return unserved.length === 0 ? { services } : { services, unserved };
+};
+
 /** What connect::accounts::sign-in takes. */
 export type SignInInput = typeof signIn.input.Type;
 
@@ -26,6 +34,7 @@ export type ClientEntry = (typeof listClients.output.Type)["clients"][number];
 
 /** What the page shows: the services a person can connect now, every account, and the apps. */
 export interface Snapshot {
+  readonly unserved?: readonly Unserved[];
   readonly services: (typeof listServices.output.Type)["services"];
   readonly accounts: (typeof listAccounts.output.Type)["accounts"];
   /** Which sign-ins need an OAuth app the instance has not been given yet. */
@@ -190,7 +199,7 @@ export interface SuiteRow {
   readonly alternative?: true;
   readonly id: string;
   readonly name: string;
-  readonly takes: ServiceEntry["takes"];
+  readonly takes: NonNullable<ServiceEntry["takes"]>;
   readonly services: readonly { readonly id: string; readonly name: string }[];
   readonly accounts: readonly AccountRow[];
   /**
@@ -505,7 +514,7 @@ export const signInsOf = (
       // service another worker put in the suite is listed, never the one the row is drawn from.
       const own = ownServices(sorted, id);
       const [first] = own;
-      if (first === undefined) {
+      if (first?.takes === undefined) {
         return undefined;
       }
       const row: Mutable<SuiteRow> = {

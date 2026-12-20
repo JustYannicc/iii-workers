@@ -9,6 +9,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { AtomRegistry } from "effect/reactivity/AtomRegistry";
 import * as Stream from "effect/Stream";
 import {
+  action,
   changes,
   consoleRuntime,
   events,
@@ -82,7 +83,12 @@ import type {
   WebSignInInput,
   WebSignIns,
 } from "./sign-in-tab.ts";
-import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
+import {
+  signInServiceOf,
+  signInsOf,
+  splitServices,
+  webServiceOf,
+} from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState } from "./waiting.ts";
@@ -137,7 +143,7 @@ export const snapshot = consoleRuntime.atom((get) => {
       const shown: Snapshot = {
         accounts: accounts.accounts,
         clients: clients.clients,
-        services: services.services,
+        ...splitServices(services.services),
       };
       return services.warning === undefined
         ? shown
@@ -1394,6 +1400,10 @@ export const labelHere = consoleRuntime.fn<
 
 // A web account's session is deleted at web-sessions before the account goes: still on the engine.
 const REMOVE_TIMEOUT = "30 seconds";
+
+export const removeDescription = action(removeService, {
+  timeout: REMOVE_TIMEOUT,
+});
 
 /** Forgets one account and deletes its saved sign-in (connect::accounts::remove). */
 export const removeHere = consoleRuntime.fn<AccountAt>()(
