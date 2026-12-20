@@ -9,7 +9,7 @@ export const SuiteLogo = ({ suite }: { suite: SuiteRow }) => (
       decorative
       service={suite.id}
       declared={suite.declared?.logo}
-      member={suite.services[0]?.id}
+      member={suite.connect.input.service}
       size={24}
     />
   </span>

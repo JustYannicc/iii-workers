@@ -4,7 +4,7 @@ import type { ServiceLogoProps } from "service-logos/react";
 
 import { iconSources } from "./state.ts";
 
-// A suite may have no service of its own. Its first service supplies the fallback in that case.
+// The suite uses the service chosen for its sign-in, even if another worker sorts first.
 export const ConnectionLogo = ({
   declared,
   member,
@@ -16,9 +16,7 @@ export const ConnectionLogo = ({
 }) => {
   const sources = useAtomValue(iconSources);
   const src =
-    declared === undefined
-      ? (sources.get(service) ?? sources.get(member ?? service))
-      : undefined;
+    declared === undefined ? sources.get(member ?? service) : undefined;
   return (
     <ServiceLogo
       {...props}

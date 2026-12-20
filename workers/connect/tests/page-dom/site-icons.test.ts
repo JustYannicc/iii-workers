@@ -11,6 +11,8 @@ import { onTestFinished, test } from "vitest";
 
 import { ConnectionLogo } from "../../ui/src/connection-logo.tsx";
 import { iconSources, siteIcons } from "../../ui/src/state.ts";
+import { SuiteLogo } from "../../ui/src/suite-logo.tsx";
+import { signInsOf } from "../../ui/src/suites.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const png =
@@ -88,4 +90,48 @@ test("declared and bundled marks precede a site PNG, then initials", async () =>
   });
   assert.equal(container.querySelector("img"), null);
   assert.ok(container.children[2]?.querySelector("text"));
+});
+
+test("a suite uses its owner's sign-in service even when another worker sorts first", async () => {
+  const entry = {
+    accounts: [],
+    suite: "news",
+    suite_name: "News",
+    takes: "sign_in" as const,
+    sign_in_url: "https://example.org/connect",
+  };
+  const [suite] = signInsOf(
+    [
+      { ...entry, id: "articles", name: "Articles", owner: "other" },
+      { ...entry, id: "bulletin", name: "Bulletin", owner: "news" },
+    ],
+    []
+  );
+  assert.ok(suite);
+  assert.equal(suite.services[0]?.id, "articles");
+  const console = fakeConsole(() => ({
+    icons: [
+      { service: "articles", png_base64: "YWJj" },
+      { service: "bulletin", png_base64: png },
+    ],
+  }));
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+  });
+  act(() => {
+    root.render(
+      createElement(ConsolePage, {
+        host: console,
+        children: createElement(SuiteLogo, { suite }),
+      })
+    );
+  });
+  await act(async () => {
+    await console.fire("connect::site-icons::on-changed");
+  });
+  assert.equal(container.querySelector("img")?.getAttribute("src"), src);
 });

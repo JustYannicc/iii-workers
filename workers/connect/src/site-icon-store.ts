@@ -1,5 +1,5 @@
 // A small, per-service record alongside the description. A failed lookup never replaces it.
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 import { withLogger } from "evlog/effect";
 import { EvlogLogger, implement, raise } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
@@ -10,17 +10,10 @@ import { services } from "./accounts.ts";
 import { listSiteIcons, siteIconsChanged } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { declaredFor, heldBack } from "./declared-entries.ts";
-import { collection } from "./records.ts";
+import { registering } from "./registering.ts";
 import { settings } from "./settings.ts";
+import { icons, refreshOnce } from "./site-icon-records.ts";
 import { findIcon, vendorPage } from "./site-icons.ts";
-
-const icons = collection(
-  "connect.site-icons",
-  Schema.Struct({
-    page: Schema.String,
-    png_base64: Schema.String.check(Schema.isMaxLength(43_692)),
-  })
-);
 
 const uncovered = Effect.fnUntraced(function* uncovered(service: Service) {
   if (
@@ -36,33 +29,46 @@ export const siteIconsChangedLive = implement(siteIconsChanged, () =>
   Effect.succeed({})
 );
 
+// Compare and write under the same lock as registration, removal and suite replacement.
+// All web, resize and notification calls stay outside it.
+const save = (id: string, page: string, png: string, current: () => boolean) =>
+  Effect.gen(function* saveIfCurrent() {
+    const registered = yield* services.get(id);
+    if (
+      !current() ||
+      Option.isNone(registered) ||
+      vendorPage(registered.value)?.href !== page
+    ) {
+      return false;
+    }
+    yield* icons.set(id, { page, png_base64: png });
+    return true;
+  }).pipe(registering);
+
 const refresh = (service: Service) =>
   Effect.gen(function* refreshService() {
     const site = yield* uncovered(service);
     if (!site) {
       return;
     }
-    const log = yield* EvlogLogger;
-    log.set({ site_icon: { service: service.id } });
-    const png = yield* findIcon(site, yield* settings.get);
-    if (png === null) {
-      log.set({ site_icon: { saved: false } });
-      return;
-    }
-    // Do not put a slow answer over a different registration.
-    const current = yield* services.get(service.id);
-    if (
-      Option.isNone(current) ||
-      vendorPage(current.value)?.href !== site.href
-    ) {
-      return;
-    }
-    yield* icons.set(service.id, { page: site.href, png_base64: png });
-    log.set({ site_icon: { saved: true } });
-    yield* raise(siteIconsChanged, {}).pipe(
-      Effect.catch(() =>
-        Effect.logWarning("Could not announce a saved site icon")
-      )
+    yield* refreshOnce(service.id, site.href, (current) =>
+      Effect.gen(function* download() {
+        // Reserve the slot immediately, but let registration return before any I/O.
+        yield* Effect.yieldNow;
+        const log = yield* EvlogLogger;
+        log.set({ site_icon: { service: service.id } });
+        const png = yield* findIcon(site, yield* settings.get);
+        const saved =
+          png !== null && (yield* save(service.id, site.href, png, current));
+        log.set({ site_icon: { saved } });
+        if (saved) {
+          yield* raise(siteIconsChanged, {}).pipe(
+            Effect.catch(() =>
+              Effect.logWarning("Could not announce a saved site icon")
+            )
+          );
+        }
+      })
     );
   }).pipe(
     Effect.catchCause(() => Effect.logWarning("Could not refresh a site icon"))
@@ -70,7 +76,10 @@ const refresh = (service: Service) =>
 
 // This cache fill outlives the registration call. The next registration or cron can retry it.
 export const fetchRegisteredIcon = (service: Service) =>
-  refresh(service).pipe(withLogger("connect.site-icon"), Effect.forkDetach);
+  refresh(service).pipe(
+    withLogger("connect.site-icon"),
+    Effect.forkDetach({ startImmediately: true })
+  );
 
 export const listSiteIconsLive = implement(listSiteIcons, () =>
   Effect.gen(function* list() {
@@ -101,7 +110,11 @@ export const refreshOn = (scheduled: Date) =>
     }
     for (const service of yield* services.list) {
       if (!(yield* heldBack(service.id))) {
-        yield* refresh(service);
+        // Earlier downloads can take time. Do not queue a page since removed or replaced.
+        const current = yield* services.get(service.id);
+        if (Option.isSome(current)) {
+          yield* refresh(current.value);
+        }
       }
     }
   });

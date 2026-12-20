@@ -1,4 +1,6 @@
 // The registered description is the only starting point. No account, sign-in or API request.
+import { isIP } from "node:net";
+
 import { Effect, Option, Schema } from "effect";
 import { Parser } from "htmlparser2";
 import { call, defineFunction, EvlogLogger } from "iii-effect";
@@ -7,6 +9,7 @@ import { publicAddress } from "./addresses.ts";
 import type { Service } from "./contracts.ts";
 import type { Settings } from "./settings.ts";
 import { raster, thumbnail } from "./site-icon-image.ts";
+import { webIsRestricted } from "./site-icon-policy.ts";
 
 const address = (value: string | undefined, base?: URL) => {
   if (
@@ -18,7 +21,13 @@ const address = (value: string | undefined, base?: URL) => {
     return;
   }
   const url = URL.parse(value, base?.href);
-  if (!url || !publicAddress(url.href, false)) {
+  if (
+    !url ||
+    url.port !== "" ||
+    url.hostname.startsWith("[") ||
+    isIP(url.hostname) !== 0 ||
+    !publicAddress(url.href, false)
+  ) {
     return;
   }
   url.hash = "";
@@ -65,9 +74,14 @@ export const fetchIconPart = defineFunction({
 // Redirects consume the same budget as images. Never let a redirect downgrade to HTTP.
 const reader = (limit: number) => {
   const seen = new Set<string>();
+  let blocked = false;
   return Effect.fnUntraced(function* read(start: URL, max: number) {
-    let url: URL | undefined = start;
+    let url = address(start.href);
     while (url && seen.size < limit && !seen.has(url.href)) {
+      if (blocked || !(yield* webIsRestricted)) {
+        blocked = true;
+        return null;
+      }
       seen.add(url.href);
       (yield* EvlogLogger).set({ site_icon: { requests: seen.size } });
       const answer = yield* call(
@@ -177,7 +191,16 @@ export const findIcon = Effect.fnUntraced(function* findIcon(
     const image =
       answer && raster(answer.bytes, candidate.pathname === "/favicon.ico");
     if (image) {
-      return yield* thumbnail(image);
+      const png = yield* thumbnail(image).pipe(
+        Effect.catchCause(() =>
+          Effect.logWarning("Could not resize a site icon candidate").pipe(
+            Effect.as(null)
+          )
+        )
+      );
+      if (png !== null) {
+        return png;
+      }
     }
   }
   return null;
