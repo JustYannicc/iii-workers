@@ -9,6 +9,7 @@ import {
   announceConnected,
   findAccount,
   findService,
+  keyNeverWorked,
   needsSignIn,
   now,
   publicAccount,
@@ -17,6 +18,7 @@ import {
   suiteName,
   suiteOf,
 } from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
 import { NotOwner, reportAccount } from "./contracts.ts";
 import { callerOwns } from "./owner-only.ts";
 import { nameOf, say } from "./said.ts";
@@ -44,6 +46,10 @@ const reportSaid = (
   }
   return say("report.does-not-work", { service });
 };
+
+/** The worker's ok is a key's check: one nobody had checked is known to work from now on. */
+const workedAt = (record: AccountRecord, at: string) =>
+  keyNeverWorked(record) ? { key_worked_at: at } : {};
 
 export const reportAccountLive = implement(reportAccount, (input) =>
   Effect.gen(function* report() {
@@ -98,12 +104,18 @@ export const reportAccountLive = implement(reportAccount, (input) =>
       const working = {
         ...Struct.omit(record, ["reason", "last_error"]),
         checked_at: at,
+        ...workedAt(record, at),
         status: "connected" as const,
       };
       yield* saveAccount(working);
       yield* announceConnected(suiteName(service), working, at);
     } else {
-      yield* saveAccount({ ...record, checked_at: yield* now });
+      const at = yield* now;
+      yield* saveAccount({
+        ...record,
+        checked_at: at,
+        ...workedAt(record, at),
+      });
     }
     const after = yield* storedAccount(record);
     return yield* publicAccount(Option.getOrElse(after, () => record));

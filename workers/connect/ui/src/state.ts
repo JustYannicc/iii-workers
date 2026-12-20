@@ -218,9 +218,12 @@ const whoIn = (
   if (!AsyncResult.isSuccess(read)) {
     return undefined;
   }
-  const name = read.value.accounts
-    .find((each) => each.service === suite && each.account === account)
-    ?.identity.name.trim();
+  const found = read.value.accounts.find(
+    (each) => each.service === suite && each.account === account
+  );
+  // A key's identity the service never said is connect's placeholder: the suite's name says it.
+  const name =
+    found?.identity_unknown === true ? undefined : found?.identity.name.trim();
   return name === undefined || name === "" ? undefined : name;
 };
 
@@ -898,10 +901,11 @@ export const revokeMcpClient = consoleRuntime.fn<{
  * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for
  * the suite, and what it did said out loud. The page reads again when it lands (CHANGES).
  */
-const forSuite = <A, E extends Failure, R>(
+const forSuiteSaying = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
-  done: string,
+  /** What it did, said out loud, from its answer. */
+  doneOf: (answer: A) => string,
   /** What to do next when it fails, after why: the page's own words. */
   next?: string
 ) =>
@@ -921,15 +925,23 @@ const forSuite = <A, E extends Failure, R>(
             [suite.id]: withNext(message, next),
           });
         },
-        onSuccess: () => {
+        onSuccess: (answer) => {
           registry.set(
             announcement,
-            nextAnnouncement(registry.get(announcement), done)
+            nextAnnouncement(registry.get(announcement), doneOf(answer))
           );
         },
       })
     );
   });
+
+/** forSuiteSaying with the same words whatever the answer. */
+const forSuite = <A, E extends Failure, R>(
+  suite: SuiteRow,
+  write: Effect.Effect<A, E, R>,
+  done: string,
+  next?: string
+) => forSuiteSaying(suite, write, () => done, next);
 
 /** A web account waiting in iii's Browser panel, whose person pressed Continue on its row. */
 export interface ContinueAt {
@@ -1159,15 +1171,23 @@ export interface KeyGiven {
 
 const PASTE_KEY_AGAIN = "Paste the key again.";
 
-/** What a pasted key's row says once connect took it: given, kept, or connected. */
-const pastedWords = (suite: SuiteRow): string => {
-  if (suite.declared?.kind === "one_time") {
-    return `Given to ${suite.name}.`;
-  }
-  return suite.declared === undefined || vouched(suite)
-    ? `${suite.name} is connected.`
-    : `The ${suite.name} key is kept.`;
-};
+/**
+ * What a pasted key's row says once connect took it: given, kept, saved without a check (its
+ * service cannot check one without using it), or connected.
+ */
+export const pastedWords =
+  (suite: SuiteRow) =>
+  (answer: typeof linkNewKey.output.Type): string => {
+    if (suite.declared?.kind === "one_time") {
+      return `Given to ${suite.name}.`;
+    }
+    if (suite.declared === undefined && "key_unchecked" in answer) {
+      return `The ${suite.name} key is saved. It is checked when it is first used.`;
+    }
+    return suite.declared === undefined || vouched(suite)
+      ? `${suite.name} is connected.`
+      : `The ${suite.name} key is kept.`;
+  };
 
 /** What a refused pasted key says to do next. */
 export const TRY_KEY_AGAIN = "To try again, paste the key again.";
@@ -1205,7 +1225,7 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
     // The key was taken from the field when it was sent, so trying again means pasting it again.
     // Nobody can observe link-new-key, and a key given once makes no account, so connect raises
     // nothing CHANGES hears: the lists are read again here, which closes the sheet that sent it.
-    return forSuite(
+    return forSuiteSaying(
       suite,
       call(linkNewKey, input, { timeout: WRITE_TIMEOUT }).pipe(
         Effect.tap(() =>

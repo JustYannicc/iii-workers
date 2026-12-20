@@ -11,6 +11,7 @@ import {
   vouched,
   waitsOnPage,
 } from "./declared.ts";
+import { knownWho } from "./suites.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
 
 /** Quiet text under a row: what it needs next, where a thing comes from. */
@@ -42,12 +43,22 @@ export const accountTags = (suite: SuiteRow, row: AccountRow): AccountTags => ({
  * How an account is titled on its row: the name the person gave it, with who it is at the service
  * under it; until it has one, who it is at the service.
  */
-export const accountTitle = (
-  row: AccountRow
-): { readonly title: string; readonly who?: string } =>
-  row.named && row.account !== row.who
-    ? { title: row.account, who: row.who }
-    : { title: row.who };
+/** What an account's row is titled, and who it is at the service under that when it says. */
+export interface AccountTitle {
+  readonly title: string;
+  readonly who?: string;
+}
+
+export const accountTitle = (row: AccountRow): AccountTitle => {
+  const who = knownWho(row);
+  if (who === undefined) {
+    // Nothing true to say under it: the service never said who the key is.
+    return { title: row.account };
+  }
+  return row.named && row.account !== who
+    ? { title: row.account, who }
+    : { title: who };
+};
 
 export const accountAt = (suite: SuiteRow, row: AccountRow): string =>
   `${accountTitle(row).title} at ${suite.name}`;
@@ -71,20 +82,55 @@ export const renameStart = (
 ): { readonly initial: string; readonly placeholder: string } =>
   row.named
     ? { initial: row.account, placeholder: "work" }
-    : { initial: "", placeholder: row.who };
+    : { initial: "", placeholder: accountTitle(row).title };
 
-/** An account's status: never connected on a declared row connect cannot vouch for. */
-export const accountLook = (suite: SuiteRow, row: AccountRow): Look =>
-  declaredAccountLook(suite, row) ??
-  (row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" });
+const KEY_UNCHECKED: Look = {
+  label: "Key saved, not checked",
+  status: "disconnected",
+};
 
-/** Whether an account of the suite works now, as connect can vouch for it. */
+/**
+ * A key nobody has checked yet: saved, but nothing has shown it works. A declared row's key is read
+ * by its own worker, never through a request connect sees, so it says what its declaration says.
+ */
+const uncheckedHere = (suite: SuiteRow, row: AccountRow): boolean =>
+  row.unchecked === true && !row.needsPerson && suite.declared === undefined;
+
+/** What an unchecked key's row says under it: why it is not checked, and when it will be. */
+export const uncheckedLine = (
+  suite: SuiteRow,
+  row: AccountRow
+): string | undefined =>
+  uncheckedHere(suite, row)
+    ? `${suite.name} has no way to check a key without using it, so it is checked when it is first used.`
+    : undefined;
+
+/**
+ * An account's status: never connected on a declared row connect cannot vouch for, nor for a key
+ * nobody has checked.
+ */
+export const accountLook = (suite: SuiteRow, row: AccountRow): Look => {
+  const declared = declaredAccountLook(suite, row);
+  if (declared !== undefined) {
+    return declared;
+  }
+  if (row.needsPerson) {
+    return NEEDS_SIGN_IN;
+  }
+  return uncheckedHere(suite, row) ? KEY_UNCHECKED : { status: "connected" };
+};
+
 /** An account that works and whose credential is in use: not one whose copy waits on another key. */
 const inUse = (row: AccountRow): boolean =>
   !row.needsPerson && !waitsOnPage(row);
 
+/**
+ * Whether an account of the suite works now, as connect can vouch for it: a key nobody has checked
+ * is not yet known to.
+ */
 const works = (suite: SuiteRow): boolean =>
-  vouched(suite) && suite.accounts.some(inUse);
+  vouched(suite) &&
+  suite.accounts.some((row) => inUse(row) && !uncheckedHere(suite, row));
 
 /**
  * A suite's status: Connected while any account works, even when new sign-ins wait for an app;
@@ -101,6 +147,13 @@ export const suiteLook = (suite: SuiteRow): Look => {
   }
   if (works(suite)) {
     return { status: "connected" };
+  }
+  // Keys saved and not checked, with nothing else waiting on the person: neither working nor broken.
+  if (
+    suite.accounts.some((row) => uncheckedHere(suite, row)) &&
+    !suite.accounts.some((row) => row.needsPerson || waitsOnPage(row))
+  ) {
+    return KEY_UNCHECKED;
   }
   if (suite.accounts.length > 0) {
     return NEEDS_SIGN_IN;
@@ -170,7 +223,11 @@ export const needsAttention = (suite: SuiteRow): boolean => {
   );
 };
 
-/** Whether a suite is done: an account works; a declared row's key Kept, Given or Connected. */
+/**
+ * Whether a suite is done: an account works; a declared row's key Kept, Given or Connected. A suite
+ * whose only keys nobody has checked is not done, nor needs the person: it is under All alone, and
+ * the Services line does not count it connected, until a first use says which it is.
+ */
 export const done = (suite: SuiteRow): boolean => {
   const standing = declaredStanding(suite);
   return standing === undefined ? works(suite) : standing === "done";

@@ -184,7 +184,7 @@ export const KeyForm = ({
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
         <SendButton disabled={busy || pending} type="submit">
-          {pasteWords(suite, replacing).button}
+          {replacing ? "Replace key" : pasteWords(suite).button}
         </SendButton>
       </div>
     </form>

@@ -120,7 +120,7 @@ const draw = (suite: SuiteRow, label: KeyButtonLabel, answer?: string) => {
         open: sheet.open,
         pending: false,
         problem,
-        replacing: label === "replace",
+        replacing: label === "replace" ? ACCOUNT.who : undefined,
         suite,
       })
     );

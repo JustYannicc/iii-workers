@@ -1,0 +1,152 @@
+// How a key service's account reads on the Connections page, from what connect's lists answer: an
+// account whose service says nobody's name shows the name it has and nothing under it, and a key
+// nobody has checked reads Key saved, not checked (never Connected) until its first use says
+// whether it works, counted neither connected nor needing the person until then.
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import {
+  accountLook,
+  accountTitle,
+  done,
+  needsAttention,
+  renameStart,
+  suiteLook,
+  uncheckedLine,
+} from "../ui/src/look.ts";
+import { suitesOf } from "../ui/src/suites.ts";
+import type { Account, ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
+import { countsOf, servicesLine } from "../ui/src/tally.ts";
+
+const BASE = "https://engine.example.com:3111";
+
+const EXA: ServiceEntry = {
+  accounts: [],
+  id: "exa",
+  name: "Exa",
+  sign_in_url: `${BASE}/connect#exa`,
+  suite: "exa",
+  suite_name: "Exa",
+  takes: "key",
+};
+
+/** An Exa key nobody has checked, as connect::accounts::list answers it. */
+const exaAccount = (account: string, more: Partial<Account> = {}): Account => ({
+  account,
+  connected_at: "2026-12-20T09:00:00Z",
+  default: true,
+  identity: { id: "key:0123456789abcdef", name: account },
+  identity_unknown: true,
+  key_unchecked: true,
+  labels: [],
+  named: false,
+  scopes: [],
+  service: "exa",
+  services: ["exa"],
+  sign_in_url: `${BASE}/connect/start?service=exa&account=${account}`,
+  status: "connected",
+  ...more,
+});
+
+/** The same account once a request with its key went through: no longer unchecked. */
+const workedOnce = (account: Account): Account => {
+  const { key_unchecked: _unchecked, ...rest } = account;
+  return rest;
+};
+
+/** The same account with an identity its service said. */
+const knownAs = (account: Account, name: string): Account => {
+  const { identity_unknown: _unknown, ...rest } = account;
+  return { ...rest, identity: { id: "u7", name } };
+};
+
+const exaSuite = (...accounts: readonly Account[]): SuiteRow => {
+  const [suite] = suitesOf([EXA], accounts);
+  assert.ok(suite, "Exa is a row");
+  return suite;
+};
+
+const only = (suite: SuiteRow) => {
+  const [row] = suite.accounts;
+  assert.ok(row, "the suite has an account");
+  return row;
+};
+
+const UNCHECKED_LINE =
+  "Exa has no way to check a key without using it, so it is checked when it is first used.";
+
+test("an account whose service says nobody's name is titled by its name, with nothing under it", () => {
+  // Named by connect from the provisional name a link starts with, as connect from before kept it.
+  const unnamed = only(
+    exaSuite(
+      exaAccount("exa", {
+        identity: { id: "key:0123456789abcdef", name: "new-1a2b3c4d" },
+      })
+    )
+  );
+  assert.deepEqual(accountTitle(unnamed), { title: "exa" });
+  assert.deepEqual(renameStart(unnamed), { initial: "", placeholder: "exa" });
+  const named = only(exaSuite(exaAccount("work", { named: true })));
+  assert.deepEqual(accountTitle(named), { title: "work" });
+  assert.deepEqual(renameStart(named), {
+    initial: "work",
+    placeholder: "work",
+  });
+  // A service that said who the key is keeps its who under the name the person gave.
+  const known = only(
+    exaSuite(knownAs(exaAccount("work", { named: true }), "ada@example.com"))
+  );
+  assert.deepEqual(accountTitle(known), {
+    title: "work",
+    who: "ada@example.com",
+  });
+});
+
+test("a key nobody has checked reads Key saved, not checked, with when it will be, and is not counted connected", () => {
+  const suite = exaSuite(exaAccount("exa"));
+  const row = only(suite);
+  const unchecked = { label: "Key saved, not checked", status: "disconnected" };
+  assert.deepEqual(accountLook(suite, row), unchecked);
+  assert.deepEqual(suiteLook(suite), unchecked);
+  assert.equal(uncheckedLine(suite, row), UNCHECKED_LINE);
+  assert.equal(done(suite), false, "not connected until it is used");
+  assert.equal(needsAttention(suite), false, "nothing for the person to do");
+  assert.equal(servicesLine(countsOf([suite], [])), "0 of 1 connected.");
+});
+
+test("after its first use a key reads Connected when it worked, or Needs sign-in with why it was refused", () => {
+  const worked = exaSuite(workedOnce(exaAccount("exa")));
+  assert.deepEqual(accountLook(worked, only(worked)), { status: "connected" });
+  assert.deepEqual(suiteLook(worked), { status: "connected" });
+  assert.equal(uncheckedLine(worked, only(worked)), undefined);
+  assert.equal(servicesLine(countsOf([worked], [])), "1 of 1 connected.");
+  const why =
+    "Exa refused the key on its first use (HTTP 401). Paste a new one.";
+  const refused = exaSuite(
+    workedOnce(exaAccount("exa", { reason: why, status: "needs_sign_in" }))
+  );
+  const row = only(refused);
+  assert.deepEqual(accountLook(refused, row), {
+    label: "Needs sign-in",
+    status: "error",
+  });
+  assert.equal(row.note, why);
+  assert.equal(uncheckedLine(refused, row), undefined);
+  assert.equal(
+    servicesLine(countsOf([refused], [])),
+    "0 of 1 connected, 1 needs attention."
+  );
+});
+
+test("one checked account beside an unchecked one keeps the suite connected; each says its own", () => {
+  const suite = exaSuite(
+    workedOnce(exaAccount("exa")),
+    exaAccount("exa-2", { default: false })
+  );
+  const [checked, unchecked] = suite.accounts;
+  assert.ok(checked && unchecked);
+  assert.deepEqual(suiteLook(suite), { status: "connected" });
+  assert.deepEqual(accountLook(suite, checked), { status: "connected" });
+  assert.equal(accountLook(suite, unchecked).label, "Key saved, not checked");
+});

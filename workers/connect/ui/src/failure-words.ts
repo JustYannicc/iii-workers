@@ -83,11 +83,11 @@ const PLAIN = new Map<string, string>([
   // A key given on the page (link-new-key, link).
   [
     "keys.not-found",
-    "This key isn't kept on this server any more. Paste it again.",
+    "This key isn't kept on this server any more. Paste the key again.",
   ],
   [
     "keys.unreadable",
-    "This key couldn't be read just now. Try again in a moment.",
+    "This key couldn't be read just now. In a moment, paste the key again.",
   ],
   ["keys.user-colon", "A user cannot hold a colon."],
   ["keys.client-secret", "This is an OAuth app's client secret, not a key."],
@@ -109,9 +109,12 @@ const PLAIN = new Map<string, string>([
   ],
   [
     "keys.meanwhile",
-    "This account was connected or changed while the key was checked. Look at it, then try again.",
+    "This account was connected or changed while the key was checked. Look at it, then paste the key again.",
   ],
-  ["keys.not-kept", "The key could not be kept. Try again in a moment."],
+  [
+    "keys.not-kept",
+    "The key could not be kept. In a moment, paste the key again.",
+  ],
   // A declared service's copy (declared-copies.ts): never the name it is kept under.
   ["declared.kept-elsewhere", "A key for this is already kept on this server."],
   [
@@ -121,7 +124,7 @@ const PLAIN = new Map<string, string>([
   ["declared.not-kept", "The key could not be kept. Try again in a moment."],
   [
     "keys.store-refused",
-    "The key couldn't be kept on this server. Try again in a moment.",
+    "The key couldn't be kept on this server. In a moment, paste the key again.",
   ],
   [
     "key-bindings.nowhere",
@@ -280,12 +283,13 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "keys.unreachable",
     (name) =>
-      `${name} could not be reached to ask whose the key is. Try again in a moment.`,
+      // One way to try again, not two: the row adds nothing after a sentence that ends with it.
+      `${name} could not be reached to ask whose the key is. In a moment, paste the key again.`,
   ],
   [
     "keys.withheld",
     (name) =>
-      `${name} said who the key is for in a form this page can't keep. Try once more.`,
+      `${name} said who the key is for in a form this page can't keep. Paste the key again.`,
   ],
   [
     "keys.stored-owner-only",

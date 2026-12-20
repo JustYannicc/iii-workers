@@ -223,7 +223,7 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
   const shown = suite.services.length > 1 ? ` · ${names.join(", ")}` : "";
   const state = needs
     ? `Needs you. ${account.reason ?? "The saved sign-in stopped working."}`
-    : `Connected · ${account.identity.name}${account.default ? " · default" : ""}${shown}`;
+    : `${account.key_unchecked === true ? "Key saved, not checked" : "Connected"}${account.identity_unknown === true ? "" : ` · ${account.identity.name}`}${account.default ? " · default" : ""}${shown}`;
   const again =
     needs && (suite.takes === "sign_in" || suite.takes === "web")
       ? `<a class="button again" href="${escape(account.sign_in_url)}">Sign in again</a>`
@@ -410,6 +410,12 @@ const renewal = (isKey: boolean, renews: boolean) => {
     : "When it stops working, sign in again here. ";
 };
 
+/** What the connected page is titled: a key nobody could check is saved, not known to work. */
+const connectedTitle = (serviceName: string, account: Account) =>
+  account.key_unchecked === true
+    ? `The ${serviceName} key is saved, not checked`
+    : `${serviceName} is connected`;
+
 export const connectedPage = (
   base: string,
   serviceName: string,
@@ -423,8 +429,8 @@ export const connectedPage = (
 ): PageResponse =>
   page(
     200,
-    `${serviceName} is connected`,
-    `<h1>${escape(serviceName)} is connected</h1><p>${isKey ? "Linked" : "Signed in"} as ${escape(account.identity.name)} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the accounts page when you want.</p>`}<p class="muted">${renewal(isKey, renews)}You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
+    connectedTitle(serviceName, account),
+    `<h1>${escape(connectedTitle(serviceName, account))}</h1><p>${isKey ? "Linked" : "Signed in"}${account.identity_unknown === true ? "" : ` as ${escape(account.identity.name)}`} and saved as <code>${escape(account.account)}</code>.${account.default ? ` It is the default ${escape(serviceName)} account.` : ` Say "${escape(account.account)}" when you mean this account.`}</p>${withheld.length === 0 ? "" : `<p class="note">${escape(withheld.join(" and "))} ${withheld.length === 1 ? "was" : "were"} not turned on: the access ${withheld.length === 1 ? "it needs" : "they need"} was not given. Turn ${withheld.length === 1 ? "it" : "them"} on from the accounts page when you want.</p>`}<p class="muted">${renewal(isKey, renews)}You can close this tab.</p><p><a class="button" href="${escape(base)}/connect">All accounts</a></p>`
   );
 
 /**

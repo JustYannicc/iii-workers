@@ -985,6 +985,18 @@ export const Account = Schema.Struct({
     })
   ),
   identity: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  identity_unknown: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The service says nobody's name for this key: identity is connect's own placeholder, never who it is at the service, so show the account's name alone. Absent when the service said who it is.",
+    })
+  ),
+  key_unchecked: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "A key saved without a check, since its service has no way to check a key without using it, and no request with it has gone through yet: it is not known to work. Absent once one has, and for every other account.",
+    })
+  ),
   last_error: Schema.optionalKey(
     Schema.String.annotate({
       description:

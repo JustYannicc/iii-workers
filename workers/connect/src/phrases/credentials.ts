@@ -9,6 +9,8 @@ export const credentialsPhrases = {
   "credentials.key-moved":
     "{{service}} moved to another address since this key was linked. Link it again only if the new address is {{service}}.",
   "credentials.key-refused": "{{service}} refused the key.",
+  "credentials.key-refused-first-use":
+    "{{service}} refused the key on its first use (HTTP 401). Paste a new one.",
   "credentials.no-key": "No usable key is linked to it.",
   "credentials.key-missing": "The key it points to is not in the secret store.",
   "credentials.key-issuer-moved":

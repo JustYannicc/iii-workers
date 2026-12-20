@@ -172,6 +172,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "credentials.key-issuer-moved",
       "credentials.key-moved",
       "credentials.key-refused",
+      "credentials.key-refused-first-use",
       "credentials.no-client-id",
       "credentials.no-key",
       "credentials.no-user",

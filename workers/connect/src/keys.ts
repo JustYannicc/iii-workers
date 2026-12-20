@@ -26,6 +26,7 @@ import {
   suiteName,
   suiteOf,
   unnamedId,
+  unnamedIdentity,
   withNewAccountId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
@@ -390,7 +391,15 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
       personConflict(current, label, trial.identity.id, site),
       given
     );
-    const record = { ...trial, account: label };
+    // A key nobody named keeps connect's placeholder for who it is, named as the account is
+    // rather than with the provisional name a link starts with.
+    const record = {
+      ...trial,
+      account: label,
+      identity: unnamedIdentity(trial)
+        ? { ...trial.identity, name: label }
+        : trial.identity,
+    };
     const stored = current.find((one) => one.account === label);
     const relinked = existing?.account === label;
     // Another account under this name, or the account linked again removed meanwhile.

@@ -69,6 +69,7 @@ export const KeyButton = ({
 }: {
   suite: SuiteRow;
   label: KeyButtonLabel;
+  /** The account's title, as its row shows it. */
   account?: string | undefined;
   onClick: () => void;
 }) => {
@@ -147,6 +148,8 @@ export interface KeyAdderProps {
   readonly label: KeyButtonLabel | "another";
   /** The account the paste is for, when it is one account's: its copy's name binds the consent. */
   readonly account?: string | undefined;
+  /** That account's title, as its row shows it: what its button and sheet name. */
+  readonly title?: string | undefined;
 }
 
 /**
@@ -170,8 +173,10 @@ export const KeyAdderView = ({
   problem,
   label,
   account,
+  title,
   ask,
 }: KeyAdderProps & { readonly ask: AskReplace }) => {
+  const named = title ?? account;
   const sheet = useKeySheet(suite, problem);
   const onLink = async (key: KeyInput) => {
     await pasteKey(
@@ -191,7 +196,7 @@ export const KeyAdderView = ({
       <AddButton onClick={sheet.handleOpen} suite={suite} />
     ) : (
       <KeyButton
-        account={account}
+        account={named}
         label={label}
         onClick={sheet.handleOpen}
         suite={suite}
@@ -206,7 +211,7 @@ export const KeyAdderView = ({
         open={sheet.open}
         pending={give.pending(keySend(suite))}
         problem={problem}
-        replacing={label === "replace"}
+        replacing={label === "replace" ? (named ?? suite.name) : undefined}
         suite={suite}
       />
     </>

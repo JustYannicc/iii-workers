@@ -85,6 +85,9 @@ const RecordFields = {
     "last_error",
     "reason",
     "named",
+    // Worked out for each answer (keyShown), never stored.
+    "identity_unknown",
+    "key_unchecked",
   ]),
   // Set once the person chose the account's name; a record from before, or one under the name
   // connect gave it, has none.
@@ -129,6 +132,11 @@ const RecordFields = {
   // account's credential becomes a declared copy. An older connect ignores it, and drops it when
   // it writes the record back: the account then needs one sign-in from the page.
   begun_on_page: Schema.optionalKey(Schema.Literal(true)),
+  // For a key whose service says nobody's name (its identity is connect's own, unnamedIdentity):
+  // when a request with it first went through, the only sign such a key works. Absent, nothing has
+  // shown it works yet. A key pasted again starts without it. An older connect ignores it, and
+  // drops it when it writes the record back: the key then reads as not checked until it is used.
+  key_worked_at: Schema.optionalKey(Schema.String),
 };
 
 /** A record as connect works with it: why it needs a person, and why its last check failed, as phrases. */
@@ -1163,6 +1171,44 @@ export const deleteAccount = Effect.fnUntraced(function* deleteAccount(
 export const unnamedId = (secret: string) =>
   `key:${createHash("sha256").update(secret).digest("hex").slice(0, 16)}`;
 
+const UNNAMED_ID = /^key:[0-9a-f]{16}$/u;
+
+/**
+ * Whether an account's identity is connect's own placeholder, not who the service says it is: an
+ * unnamedId, or, from before those, the key's reference itself. Its name is the account's name at
+ * the time, never the service's word for anyone.
+ */
+export const unnamedIdentity = (record: Pick<AccountRecord, "identity">) =>
+  UNNAMED_ID.test(record.identity.id) ||
+  record.identity.id.startsWith("secret://");
+
+/** A key nobody has checked: its service says nobody's name, and no request with it went through yet. */
+export const keyNeverWorked = (
+  record: Pick<AccountRecord, "identity" | "key_worked_at">
+) => unnamedIdentity(record) && record.key_worked_at === undefined;
+
+/**
+ * Records that a request with a key nobody had checked went through: from now on its account is
+ * connected as far as anyone can tell. Written once, and only while the key is still the one used.
+ * A write that fails is said and leaves the request's answer as it is: the next request tries again.
+ */
+export const keyWorked = (record: AccountRecord) =>
+  keyNeverWorked(record)
+    ? Effect.gen(function* keyWorkedAt() {
+        const at = yield* now;
+        yield* modifyAccount(record, (current) =>
+          current.secret === record.secret && keyNeverWorked(current)
+            ? Option.some({ ...current, key_worked_at: at })
+            : Option.none()
+        );
+      }).pipe(
+        Effect.tapCause(() =>
+          Effect.logWarning("a key's first working request was not recorded")
+        ),
+        Effect.ignore
+      )
+    : Effect.void;
+
 /**
  * Whether an account is an Amazon device one, whose identity id is Amazon's account number and
  * which never shows a name of Amazon's. Told by the suite's registered sign-in, or, with the
@@ -1229,6 +1275,22 @@ const reasonsShown = (record: AccountRecord) => {
   return reasons;
 };
 
+/**
+ * What an answer says of a key nobody named: that its identity is connect's placeholder, and, while
+ * it is connected and no request with it went through (nor its worker's report, for a key only its
+ * worker can check), that nothing has checked it.
+ */
+const keyShown = (
+  record: AccountRecord
+): Pick<Account, "identity_unknown" | "key_unchecked"> => {
+  if (!unnamedIdentity(record)) {
+    return {};
+  }
+  return record.status === "connected" && keyNeverWorked(record)
+    ? { identity_unknown: true, key_unchecked: true }
+    : { identity_unknown: true };
+};
+
 const shown = (
   record: AccountRecord,
   base: string,
@@ -1246,6 +1308,7 @@ const shown = (
       "grant_generation",
       "identity_hashed",
       "identity_origin",
+      "key_worked_at",
       "last_error",
       "origin",
       "on",
@@ -1254,6 +1317,7 @@ const shown = (
       "signed_in_at",
     ]),
     ...reasonsShown(record),
+    ...keyShown(record),
     default: isDefault,
     identity: shownIdentity(record, isVendorNumbered(record, registered)),
     labels: record.labels ?? [],
