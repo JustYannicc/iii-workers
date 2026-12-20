@@ -168,7 +168,9 @@ export const issuer = async () => {
     grants.delete(code);
     res.end(JSON.stringify({ id_token: await issue(grant) }));
   };
+  let requests = 0;
   server.on("request", (req, res) => {
+    requests += 1;
     respond(req, res).catch(() => res.destroy());
   });
   return {
@@ -182,6 +184,7 @@ export const issuer = async () => {
       verificationOrigin: origin,
     },
     caFile,
+    requests: () => requests,
     setUnavailable: (value: boolean) => {
       unavailable = value;
     },
