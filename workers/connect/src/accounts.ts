@@ -1379,7 +1379,10 @@ const shown = (
     (!idIsName && other.identity.name === other.identity.id) ||
     other.identity_hashed === true ||
     isVendorNumbered(other, registered) ||
-    member?.auth.type === "web_session";
+    member?.auth.type === "web_session" ||
+    // A sign-in named by the address it was given (an Identity Center portal's host) is named by
+    // where it is, which can hold a directory id: not a name for the person to read.
+    (other.site !== undefined && other.identity.name === other.site);
   const turnedOn = Object.keys(onOf(record)).toSorted();
   const refusal = blockedSite(record, place, registered);
   const status = refusal === undefined ? record.status : "needs_sign_in";
