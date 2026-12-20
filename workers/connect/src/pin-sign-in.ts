@@ -23,7 +23,7 @@ import {
   namedBy,
   now,
   onOf,
-  originOf,
+  boundOf,
   personConflict,
   publicUrl,
   renewalWidens,
@@ -90,7 +90,7 @@ const turnedOn = (
       !renew ||
       existing === undefined ||
       Object.hasOwn(onOf(existing), member.id)
-        ? [[member.id, originOf(member.api.base_url)]]
+        ? [[member.id, boundOf(member)]]
         : []
     )
   );

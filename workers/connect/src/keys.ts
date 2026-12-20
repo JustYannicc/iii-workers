@@ -15,7 +15,7 @@ import {
   namedBy,
   now,
   onOf,
-  originOf,
+  boundOf,
   pageMarkOf,
   personConflict,
   publicAccount,
@@ -532,9 +532,9 @@ export const link = (
       on: {
         ...(existing === undefined ? {} : onOf(existing)),
         ...Object.fromEntries(
-          together.map((member) => [member.id, originOf(member.api.base_url)])
+          together.map((member) => [member.id, boundOf(member)])
         ),
-        [service.id]: originOf(service.api.base_url),
+        [service.id]: boundOf(service),
       },
       scopes: [],
       secret: input.secret,

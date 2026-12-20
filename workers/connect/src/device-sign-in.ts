@@ -11,7 +11,7 @@ import {
   announceConnected,
   namedBy,
   now,
-  originOf,
+  boundOf,
   personConflict,
   renewalWidens,
   setDefault,
@@ -193,7 +193,7 @@ export const deviceSignInsLive: Layer.Layer<
         identity: { id: startUrl, name: site },
         ...namedBy(existing, named),
         on: {
-          [service.id]: originOf(atSite(service, site, region).api.base_url),
+          [service.id]: boundOf(atSite(service, site, region)),
         },
         region,
         renewed_at: at,

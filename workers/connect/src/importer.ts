@@ -15,7 +15,7 @@ import {
   membersOf,
   namedBy,
   now,
-  originOf,
+  boundOf,
   pageMarkOf,
   personConflict,
   publicAccount,
@@ -348,7 +348,7 @@ export const importLive = implement(importAccount, (input) =>
         // An import is the page's alone (callers: "app"): what it brings in carries its mark.
         ...pageMarkOf(true),
         on: Object.fromEntries(
-          on.map((member) => [member.id, originOf(member.api.base_url)])
+          on.map((member) => [member.id, boundOf(member)])
         ),
         renewed_at: at,
         scopes: granted ?? first.auth.scopes,

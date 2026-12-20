@@ -9,7 +9,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { Effect, Exit, Schema, Struct } from "effect";
 import { onTestFinished, test } from "vitest";
 
-import { findAccount } from "../src/accounts.ts";
+import { findAccount, services } from "../src/accounts.ts";
 import { sendAs } from "../src/api.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
@@ -92,7 +92,8 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
 const fetchPicked = async (
   reply: Reply,
   input: Parameters<typeof requestLive.handler>[0] = picked(),
-  most?: number
+  most?: number,
+  before: () => void = () => {}
 ) => {
   media.state.reply = reply;
   const { close, run } = open(
@@ -106,6 +107,7 @@ const fetchPicked = async (
       const reachedBefore = media.reached.length;
       const apiBefore = provider.apiCalls.length;
       const refreshes = provider.refreshRequests;
+      before();
       const used = yield* Effect.exit(
         requestLive.handler(input).pipe(Effect.withTracer(tracer))
       );
@@ -137,6 +139,7 @@ test("a picked item's bytes come back with the account's own token, and nothing 
   assert.equal(one?.path, `/lr/${ITEM}`);
   assert.equal(one.headers.authorization, `Bearer ${provider.accessToken}`);
   assert.equal(one.headers["x-api-version"], undefined);
+  assert.equal(one.headers.accept, "*/*", "bytes of any type, not JSON");
 });
 
 test("a span names the template, never the item's path", async () => {
@@ -166,6 +169,59 @@ test("a 401 from the media origin with a healthy identity answer leaves the acco
     ["GET /api/me"],
     "confirmed at the identity endpoint once"
   );
+});
+
+test("a 401 from the media origin with an expired token renews it and asks the media origin again with the new one", async () => {
+  const { reached, refreshes, used } = await fetchPicked(
+    { body: "{}", status: 401 },
+    picked(),
+    undefined,
+    provider.expireAccessToken
+  );
+  assert.ok(Exit.isSuccess(used), String(used));
+  assert.equal(refreshes, 1);
+  assert.equal(reached.length, 2, "once with each token");
+  const [first, again] = reached;
+  assert.notEqual(first?.headers.authorization, again?.headers.authorization);
+  assert.equal(again?.headers.authorization, `Bearer ${provider.accessToken}`);
+  assert.equal(again.path, `/lr/${ITEM}`, "at the media origin, not the API");
+});
+
+test("a 401 from the media origin once the app was removed signs the account out", async () => {
+  const { account, reached, used } = await fetchPicked(
+    { body: "{}", status: 401 },
+    picked(),
+    undefined,
+    () => {
+      provider.expireAccessToken();
+      provider.revoked = true;
+    }
+  );
+  provider.revoked = false;
+  assert.equal(failure(used)._tag, "SignInRequired");
+  assert.equal(account, "needs_sign_in");
+  assert.equal(reached.length, 1);
+});
+
+test("a media origin added after the account turned the service on asks it to sign in again before the token goes there", async () => {
+  const { close, run } = open(makeWorld());
+  onTestFinished(close);
+  const before: OAuthService = {
+    ...service,
+    api: { ...service.api, media_origins: [closed.origin] },
+  };
+  const exit = await run(
+    Effect.gen(function* added() {
+      yield* connect(provider, "main", before);
+      yield* services.set(service.id, service);
+      const reached = media.reached.length;
+      const used = yield* Effect.exit(requestLive.handler(picked()));
+      return { reached: media.reached.length - reached, used };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(failure(exit.value.used)._tag, "SignInRequired");
+  assert.equal(exit.value.reached, 0);
 });
 
 test("a body naming the token refused is content there, never a refusal", async () => {
@@ -229,6 +285,11 @@ const refusedRequests = {
   bytes: { ...picked(), body_base64: "AA==", content_type: "image/png" },
   "a query": { ...picked(), query: { size: "w100" } },
   "a plain path": { ...Struct.omit(picked(), ["params"]), path: `/lr/${ITEM}` },
+  "a plain path and empty params": {
+    ...picked(),
+    params: {},
+    path: `/lr/${ITEM}`,
+  },
   "a target": { ...picked(), target: "server-1" },
 } as const;
 

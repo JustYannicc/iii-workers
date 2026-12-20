@@ -25,7 +25,7 @@ import {
   signedInAt,
   signInBinding,
   onOf,
-  originOf,
+  boundOf,
   publicUrl,
   signInUrl,
   membersOf,
@@ -427,7 +427,7 @@ const credentialsOnly: Layer.Layer<
     ) {
       const origin = onOf(record)[service.id];
       if (origin !== undefined) {
-        return origin === originOf(service.api.base_url);
+        return origin === boundOf(service);
       }
       return yield* signInRequired({
         account: record.account,
