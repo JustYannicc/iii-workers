@@ -1,0 +1,7 @@
+# The engine behind provider-sherpa: sherpa-onnx's Python binding. 1.13.8 is the last release with
+# espeak-ng, which Piper, Kitten and Kokoro's other languages read text through; 2.0 removed it.
+sherpa-onnx==1.13.8
+# Its wheels name sherpa-onnx-core on some platforms only, so uv's universal lock misses it.
+sherpa-onnx-core==1.13.8
+# Generating with a progress callback hands samples over as numpy arrays.
+numpy==2.3.5

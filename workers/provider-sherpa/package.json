@@ -1,0 +1,29 @@
+{
+  "name": "provider-sherpa",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts.ts"
+  },
+  "scripts": {
+    "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "sh -c 'command -v uv >/dev/null 2>&1 || exit 0; python/.venv/bin/python -c \"import sherpa_onnx\" >/dev/null 2>&1 || pnpm run --silent python >/dev/null 2>&1 || echo \"provider-sherpa: python/.venv could not be made (pnpm --filter provider-sherpa python says why); the tests that need it are skipped, or fail in CI\"' && vitest run --config ../../vitest.config.ts",
+    "python": "uv venv --allow-existing --python 3.12 python/.venv && uv pip sync --python python/.venv/bin/python --require-hashes python/requirements.txt",
+    "catalog": "node scripts/catalog.ts"
+  },
+  "dependencies": {
+    "effect": "4.2.1",
+    "evlog": "2.39.0",
+    "iii-effect": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "7.0.2"
+  },
+  "connections": {
+    "needs": []
+  }
+}

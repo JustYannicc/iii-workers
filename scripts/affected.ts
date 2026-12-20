@@ -23,8 +23,9 @@ const MAX_SHARDS = 6;
 const DEFAULT_SECONDS = 3;
 const SCRIPTS_SECONDS = 5;
 const SECONDS: Readonly<Record<string, number>> = weights;
-// Packages whose tests need Python, installed by `pnpm --filter anki python`.
-const PYTHON_PACKAGES = new Set(["anki"]);
+// Packages whose tests need Python: their shard gets uv. Anki's environment is made by CI's own
+// step (`pnpm --filter anki python`); provider-sherpa's test script makes its own.
+const PYTHON_PACKAGES = new Set(["anki", "provider-sherpa"]);
 const INSIDE_A_PACKAGE = /^(?:workers|packages)\/[^/]+\//u;
 
 export interface Package {
