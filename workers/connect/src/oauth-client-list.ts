@@ -19,8 +19,11 @@ import { serviceRejected } from "./failures.ts";
 import { boundTo, clientServes, clientsOf, pickFor } from "./oauth-clients.ts";
 import type { Client, Clients } from "./oauth-clients.ts";
 import { Operator } from "./operator.ts";
+import { ownPlace } from "./place.ts";
 import { say, suiteNameOf } from "./said.ts";
 import { settings } from "./settings.ts";
+import { atSite, isSite } from "./sites.ts";
+import type { Place } from "./sites.ts";
 
 type Row = (typeof listClients.output.Type.clients)[number];
 
@@ -62,6 +65,31 @@ export const boundAccounts = (
     boundTo(view, client, record) ? [record.account] : []
   );
 
+/** Recover only the site's value, including for clients saved before they had names. */
+const clientSite = (
+  service: OAuthService | undefined,
+  binding: string | undefined,
+  place: Place
+) => {
+  if (service?.site === undefined || binding === undefined) {
+    return {};
+  }
+  const template = signsInAt(service.auth);
+  const marker = "{site}";
+  const start = template.indexOf(marker);
+  if (start === -1) {
+    return {};
+  }
+  // The issuer and token endpoint can both contain the same placeholder.
+  const copies = template.split(marker).length - 1;
+  const width = marker.length + (binding.length - template.length) / copies;
+  const site = binding.slice(start, start + width);
+  return isSite(service, site, place) &&
+    signsInAt(atSite(service, site).auth) === binding
+    ? { site }
+    : {};
+};
+
 /** A suite's rows: one per client, the default first, or the suite's own when it has none. */
 const suiteRows = Effect.fnUntraced(function* suiteRows(
   members: readonly OAuthService[],
@@ -94,6 +122,7 @@ const suiteRows = Effect.fnUntraced(function* suiteRows(
   // Set only where it would be used: where the suite signs in now, or, for a suite whose sign-in
   // is each account's own, at some site.
   const sited = first?.site !== undefined;
+  const place = sited ? yield* ownPlace : {};
   const chosen = (client: Client) =>
     pickFor(view, client.signs_in_at ?? at)?.client_ref === client.client_ref;
   return view.clients
@@ -103,6 +132,7 @@ const suiteRows = Effect.fnUntraced(function* suiteRows(
     )
     .map((client): Row => ({
       ...base,
+      ...clientSite(first, client.signs_in_at, place),
       accounts_bound: boundAccounts(view, client, records),
       ...recordedRedirect(
         redirect.redirect_uri,

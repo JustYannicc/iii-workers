@@ -2956,6 +2956,12 @@ const ClientName = Schema.String.check(
 });
 
 const ClientState = Schema.Struct({
+  site: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The site label or host this client belongs to, when its saved sign-in still matches the service's site template.",
+    })
+  ),
   client_id: Schema.optionalKey(Schema.String),
   client_ref: Schema.optionalKey(
     ClientRef.annotate({
