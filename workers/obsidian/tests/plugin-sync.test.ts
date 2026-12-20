@@ -13,6 +13,7 @@ import { test } from "vitest";
 import manifest from "../package.json" with { type: "json" };
 import { blobId, utf8 } from "../plugin/src/bytes.ts";
 import { decodeSaved, savedOrFresh } from "../plugin/src/saved.ts";
+import { byIdentity } from "../plugin/src/spelling.ts";
 import { createSync } from "../plugin/src/sync.ts";
 import { MAX_PUSH_FILE, PUSH_WIRE_BYTES } from "../plugin/src/transfer.ts";
 import { emptyState } from "../plugin/src/types.ts";
@@ -1035,4 +1036,43 @@ test("files that grow between the scan and the push are sent a push at a time, n
   const report = await device(root, "laptop", growing, counting).run();
   assert.equal(report.pushed, 20);
   assert.ok(most <= PUSH_WIRE_BYTES, `${most} bytes were read before a push`);
+});
+
+test("state an earlier version kept by spelling still syncs: the note follows the vault, nothing conflicts", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "the note\n",
+  });
+  const kept = phoneSync.state();
+  const store = memoryStore();
+  // As the earlier version kept it: by the device's spelling.
+  await store.save({
+    ...kept,
+    files: Object.fromEntries(
+      Object.entries(kept.files).map(([, baseline]) => ["Note.md", baseline])
+    ),
+  });
+  laptop.disk.set("Note.md", utf8("the note, edited\n"));
+  await laptopSync.run();
+  const report = await device(
+    root,
+    "phone",
+    phone.vault,
+    remoteOf(root),
+    store
+  ).run();
+  assert.deepEqual(report.conflicts, []);
+  assert.equal(report.pushed, 0);
+  assert.equal(phone.text("Note.md"), "the note, edited\n");
+  assert.equal(phone.trash.size, 0);
+});
+
+test("baselines an earlier version kept under two spellings of one file are dropped and checked again", () => {
+  const baseline = { at: "1".repeat(40), blob: "2".repeat(40) };
+  const state = byIdentity({
+    ...emptyState,
+    files: { "A.md": baseline, "a.md": baseline, "Other.md": baseline },
+    recheck: ["Waiting.md"],
+  });
+  assert.deepEqual(state.files, { "other.md": baseline });
+  assert.deepEqual(state.recheck.toSorted(), ["a.md", "waiting.md"]);
 });
