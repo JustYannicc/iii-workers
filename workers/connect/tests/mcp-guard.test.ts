@@ -11,7 +11,10 @@ test("the guard covers a service only with its exact entry in the deny list", ()
   assert.equal(guardGlob("cloudflare"), "mcp::cloudflare-*::*");
   assert.ok(
     Option.isNone(
-      guardCovers({ deny: ["other::*", "mcp::cloudflare-*::*"] }, "cloudflare")
+      guardCovers(
+        { hooked: true, deny: ["other::*", "mcp::cloudflare-*::*"] },
+        "cloudflare"
+      )
     )
   );
   for (const deny of [
@@ -25,7 +28,7 @@ test("the guard covers a service only with its exact entry in the deny list", ()
     ["!mcp::cloudflare-*::*"],
   ]) {
     assert.deepEqual(
-      guardCovers({ deny }, "cloudflare"),
+      guardCovers({ deny, hooked: true }, "cloudflare"),
       Option.some({ code: "guard_missing", glob: "mcp::cloudflare-*::*" }),
       deny.join(",")
     );
@@ -33,7 +36,7 @@ test("the guard covers a service only with its exact entry in the deny list", ()
 });
 
 test("one service's entry covers no other service", () => {
-  const status = { deny: ["mcp::cloudflare-*::*"] };
+  const status = { hooked: true, deny: ["mcp::cloudflare-*::*"] };
   assert.ok(Option.isSome(guardCovers(status, "cloudflare-team")));
   assert.ok(Option.isSome(guardCovers(status, "linear")));
 });

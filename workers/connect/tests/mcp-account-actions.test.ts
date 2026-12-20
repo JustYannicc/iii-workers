@@ -120,6 +120,41 @@ test.each([
   }
 );
 
+test.each(["add", "sign in again"])(
+  "%s clears a previous removal warning only after sign-in starts",
+  async (action) => {
+    const { mcp, run } = mcpWorld();
+    assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));
+    mcp.breaks.set("mcp-client::managed::remove", "UNAVAILABLE");
+    assert.equal(
+      refusalOf(await run(mcpAccountsRemoveLive.handler(work))).step,
+      "remove"
+    );
+    const resume = () =>
+      action === "add"
+        ? mcpAccountsAddLive.handler(work)
+        : mcpAccountsSignInLive.handler(work);
+    mcp.breaks.set("mcp-client::login::start", "down");
+    assert.ok(Exit.isFailure(await run(resume())));
+    const before = await run(mcpAccountsListLive.handler({}));
+    assert.ok(Exit.isSuccess(before));
+    assert.equal(
+      before.value.services[0]?.accounts[0]?.removal_incomplete,
+      "remove"
+    );
+    mcp.breaks.clear();
+    assert.ok(Exit.isSuccess(await run(resume())));
+    const kept = mcp.servers.get("cloudflare-work");
+    assert.ok(kept);
+    kept.state = "ready";
+    const after = await run(mcpAccountsListLive.handler({}));
+    assert.ok(Exit.isSuccess(after));
+    const row = after.value.services[0]?.accounts[0];
+    assert.equal(row?.state, "connected");
+    assert.equal(row?.removal_incomplete, undefined);
+  }
+);
+
 test("an entry still listed after its removal is a removal not confirmed: the account is kept", async () => {
   const { mcp, run } = mcpWorld();
   assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));

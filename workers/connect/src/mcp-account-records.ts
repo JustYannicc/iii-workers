@@ -2,7 +2,7 @@
 // added an entry to mcp-client, and exactly which (its service, name, address and fingerprint),
 // with the step a removal stopped at. Never a credential: mcp-client keeps those. And which
 // services these are: declared by whoever runs the engine, taken, of that auth type.
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 
 import { services } from "./accounts.ts";
 import type { McpEntry } from "./callees.ts";
@@ -27,6 +27,20 @@ export type KeptMcpAccountRecord = typeof KeptMcpAccount.Type;
 
 /** The accounts connect added, by their entry's name in mcp-client. */
 export const mcpAccounts = collection("connect.mcp-accounts", KeptMcpAccount);
+
+/** A new sign-in supersedes only the unfinished removal seen when it started. */
+export const resumeAccount = (before: KeptMcpAccountRecord | undefined) =>
+  before?.removing === undefined
+    ? Effect.void
+    : mcpAccounts
+        .modify(before.server, (current) =>
+          current.written_at === before.written_at &&
+          current.fingerprint === before.fingerprint &&
+          current.removing === before.removing
+            ? Option.some(Struct.omit(current, ["removing"]))
+            : Option.none()
+        )
+        .pipe(Effect.asVoid);
 
 /** A service whose accounts are mcp-client entries. */
 export type McpService = Service & {

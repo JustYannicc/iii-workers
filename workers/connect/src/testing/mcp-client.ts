@@ -53,6 +53,7 @@ export interface McpClientWorld {
   readonly conflicts: Set<string>;
   /** agent-guard's deny list. */
   deny: string[];
+  hooked: boolean;
   /** Whether mcp-client runs: when not, every mcp-client::* call finds no function. */
   running: boolean;
   /** Whether mcp-client keeps entries for workers: when not, managed::* find no function. */
@@ -244,9 +245,9 @@ const handlers = (world: McpClientWorld) =>
     implement(guardStatus, () =>
       Effect.succeed({
         deny: world.deny,
-        hooked: true,
+        hooked: world.hooked,
         mode: "list" as const,
-        observers: 1,
+        observers: world.hooked ? 1 : 0,
         ownSessionReads: [],
         readOnlyOnly: [],
         registry_loaded: true,
@@ -273,6 +274,7 @@ export const mcpClientStandIn = (
     calls: [],
     conflicts: new Set(),
     deny: start.deny ?? [],
+    hooked: true,
     keepOnRemove: false,
     managed: start.managed ?? true,
     running: start.running ?? true,

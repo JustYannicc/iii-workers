@@ -68,7 +68,7 @@ export const waitingFor = (row: McpRow): string | null => {
     return "This server's mcp-client can't add or remove accounts yet.";
   }
   if (row.guard === "missing") {
-    return `Waiting for the guard: add ${row.guard_glob} to agent-guard's deny list, then add an account.`;
+    return `Waiting for the guard. Check that agent-guard is active and its deny list includes ${row.guard_glob}.`;
   }
   return row.guard === "unknown"
     ? "Waiting for the guard: agent-guard didn't answer, so accounts can't be added right now."
