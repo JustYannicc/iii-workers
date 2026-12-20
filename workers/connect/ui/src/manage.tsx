@@ -165,7 +165,9 @@ export const AccountMenu = ({
                 manage.makeDefault(suite, row);
               }}
             >
-              Make default
+              {suite.declared?.oneCopy === true
+                ? "Make active"
+                : "Make default"}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem

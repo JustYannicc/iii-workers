@@ -1,8 +1,8 @@
 // Where a declared row stands for the person, and what it says: the Services card counts Kept,
 // Given and Connected as connected and files every row under exactly one tab by whether it still
 // needs the person, in every state; each sentence says what its badge does not; a day from another
-// year says its year; a key given once reads the lists again; and a copy of one name offers no
-// second account, only to replace its key.
+// year says its year; a key given once reads the lists again; and a copy of one name offers both
+// another account and a replacement key.
 import assert from "node:assert/strict";
 
 import * as Effect from "effect/Effect";
@@ -293,9 +293,9 @@ test("a key given once reads the lists again: connect raises nothing the page he
   assert.equal(reads(), 2);
 });
 
-test("a copy of one name offers no other account: its account's row offers Replace key, as every working key's account does", () => {
+test("a copy of one name offers another account and keeps Replace key on each account", () => {
   const kept = row(KEPT, [ACCOUNT]);
-  assert.equal(rowOffers(kept), "none");
+  assert.equal(rowOffers(kept), "another");
   assert.deepEqual(reconnectPlace(kept, ACCOUNT), {
     byKey: false,
     inMenu: false,

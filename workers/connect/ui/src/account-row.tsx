@@ -7,19 +7,17 @@ import { statusToneClasses } from "console-blocks/blocks/status-label";
 import { Tag } from "console-blocks/blocks/tag";
 import { Button } from "console-blocks/ui/button";
 
-import { AccountServices, InputLabel } from "./account-services.tsx";
+import {
+  AccountLabels,
+  AccountServices,
+  InputLabel,
+} from "./account-services.tsx";
 import { inputSend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
 import { declaredAccountLine } from "./declared.ts";
 import { InputForm } from "./give.tsx";
-import {
-  QUIET,
-  accountLook,
-  accountTags,
-  accountTitle,
-  reconnectPlace,
-} from "./look.ts";
+import { QUIET, accountLook, accountTitle, reconnectPlace } from "./look.ts";
 import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
@@ -208,7 +206,6 @@ export const AccountItem = ({
   problem: string | null;
 }) => {
   const look = accountLook(suite, row);
-  const tags = accountTags(suite, row);
   const { title, who } = accountTitle(row);
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
@@ -223,14 +220,7 @@ export const AccountItem = ({
         {who !== undefined && (
           <span className={`${QUIET} [overflow-wrap:anywhere]`}>{who}</span>
         )}
-        {(tags.isDefault || tags.labels.length > 0) && (
-          <span className="flex flex-wrap items-center gap-1">
-            {tags.isDefault && <Tag tone="info">Default</Tag>}
-            {tags.labels.map((label) => (
-              <Tag key={label}>{label}</Tag>
-            ))}
-          </span>
-        )}
+        <AccountLabels row={row} suite={suite} />
         <AccountServices row={row} suite={suite} />
         {row.details.length > 0 && (
           <p className={QUIET}>

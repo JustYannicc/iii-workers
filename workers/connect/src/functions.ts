@@ -53,8 +53,9 @@ import {
 } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { defaultCopies, withDelivery } from "./declared-active.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
-import { syncDeclared } from "./declared-copies.ts";
+import { moveDefaultCopies, syncDeclared } from "./declared-copies.ts";
 import { startsOnPageOnly } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
@@ -123,7 +124,7 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         input.needs_person !== true || record.status === "needs_sign_in"
     );
     log.set({ connect: { accounts: wanted.length, service: input.service } });
-    return { accounts: wanted };
+    return { accounts: yield* withDelivery(wanted) };
   })
 );
 
@@ -213,6 +214,7 @@ export const setDefaultAccountLive = implement(setDefaultAccount, (input) =>
   Effect.gen(function* setDefaultHandler() {
     const { record, suite } = yield* resolveAccount(input);
     yield* setDefault(suite, record.account);
+    yield* moveDefaultCopies(suite);
     return { account: record.account, service: suite };
   })
 );
@@ -281,7 +283,7 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     // Then the record: an account without a saved sign-in asks for a new one, while a saved
     // sign-in without an account would be a token nothing lists. A key the account pointed at is
     // the person's and stays where it is.
-    yield* deleteAccount(record);
+    yield* deleteAccount(record, (yield* defaultCopies(suite)).length > 0);
     // A keeper that asked for the session between the two (a sign-in saving just then) made it
     // again. One asking from now on finds no record, and deletes what it wrote itself. A delete
     // that fails leaves the session to be deleted when the name is connected again.
@@ -363,6 +365,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
     yield* saveAccount({ ...record, account: input.to, named: true });
     if (wasDefault) {
       yield* setDefault(suite, input.to);
+      yield* moveDefaultCopies(suite);
     }
     yield* forgetAccount(record);
     yield* removed(name, suite, record.account);

@@ -14,6 +14,7 @@ import { Effect, Option } from "effect";
 import { accountFor, accountsOf, now, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
+import { defaultCopies } from "./declared-active.ts";
 import {
   allowCovers,
   copies,
@@ -98,6 +99,7 @@ const put = Effect.fn("connect.declared.put")(function* put(
   if (
     Option.isSome(before) &&
     !moved &&
+    before.value.account === account &&
     sameReaders(before.value.readers, handover.readers) &&
     Option.isSome(ours) &&
     before.value.written === next
@@ -254,9 +256,27 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
       return;
     }
     const token = yield* freshToken(service, record);
-    yield* put(service, handover, record.account, token, false);
+    return yield* put(service, handover, record.account, token, false);
   }
 );
+
+/** A default change concerns only the copies of that suite that follow its default. */
+export const moveDefaultCopies = Effect.fn(
+  "connect.declared.moveDefaultCopies"
+)(function* moveDefaultCopies(suite: string) {
+  for (const { service, handover } of yield* defaultCopies(suite)) {
+    for (const record of yield* accountsFor(service, handover)) {
+      yield* keepCurrent(service, handover, record).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            `could not switch ${service.id}'s declared copy`,
+            cause
+          )
+        )
+      );
+    }
+  }
+});
 
 /**
  * Keep every declared copy current, or take it back: one whose entry or description is gone,
@@ -282,7 +302,7 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
     }
     const known = yield* services.list;
     // What each kept copy should be: its name and its readers, by its key.
-    const wanted = new Map<string, Handover & { readonly name: string }>();
+    const wanted = new Map<string, Wanted>();
     for (const { entry, handover, id } of entries) {
       const service = known.find((each) => each.id === id);
       if (handover === undefined || service === undefined) {
@@ -294,15 +314,20 @@ export const syncDeclared = Effect.fn("connect.syncDeclared")(
       }
       const records = yield* accountsFor(service, handover);
       for (const record of records) {
+        const result = yield* keepCurrent(service, handover, record).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              `could not keep ${id}'s declared copy`,
+              cause
+            ).pipe(Effect.as("failed" as const))
+          )
+        );
         wanted.set(deliveryKey(id, record.account, perAccountCopy(handover)), {
           ...handover,
           name: nameFor(handover, record.account),
+          retry:
+            result !== undefined && result !== "same" && result !== "written",
         });
-        yield* keepCurrent(service, handover, record).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning(`could not keep ${id}'s declared copy`, cause)
-          )
-        );
       }
     }
     const readable = yield* fileReadable();
@@ -341,6 +366,11 @@ const accountGone = Effect.fn("connect.declared.accountGone")(
   }
 );
 
+interface Wanted extends Handover {
+  readonly name: string;
+  readonly retry?: boolean;
+}
+
 /**
  * Whether a copy connect wrote goes: its account is gone, or a file that read cleanly no longer
  * names its entry, or its accepted entry no longer keeps a copy for that account. A copy of an
@@ -350,7 +380,7 @@ const accountGone = Effect.fn("connect.declared.accountGone")(
 const mayTakeBack = Effect.fn("connect.declared.mayTakeBack")(
   function* mayTakeBack(
     copy: Copy,
-    wanted: ReadonlyMap<string, unknown>,
+    wanted: ReadonlyMap<string, Wanted>,
     accepted: ReadonlySet<string>,
     readable: boolean
   ) {
@@ -360,7 +390,15 @@ const mayTakeBack = Effect.fn("connect.declared.mayTakeBack")(
       return false;
     }
     if (yield* accountGone(copy)) {
-      return true;
+      // A failed switch still needs the old value for the next compare-and-set.
+      const target = wanted.get(copy.key);
+      return (
+        target?.retry !== true ||
+        target.account !== undefined ||
+        perAccountCopy(target) ||
+        !sameName(target.name, copy.secret) ||
+        !sameReaders(target.readers, copy.readers)
+      );
     }
     if (!(yield* inFile(copy.service))) {
       return true;

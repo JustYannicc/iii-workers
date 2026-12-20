@@ -1732,7 +1732,7 @@ export const listServices = defineFunction({
             one_copy: Schema.optionalKey(
               Schema.Literal(true).annotate({
                 description:
-                  "For a key: its copy has one name, whatever the account, and holds the suite's default account alone. A second account would never be read, so the page offers to replace the key instead.",
+                  "One fixed name holds the suite's default account. Choose another default to switch the copy.",
               })
             ),
             logo: Schema.optionalKey(
@@ -1786,6 +1786,22 @@ export const listServices = defineFunction({
   readOnly: true,
 });
 
+const ListedAccount = Schema.Struct({
+  ...Account.fields,
+  delivers: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "Only on the default account when connect has confirmed its credential in every declared copy that follows the suite's default. The page marks that account Active.",
+    })
+  ),
+  delivery_pending: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The default is chosen but connect has not confirmed the switch for every fixed-name copy. The next check tries again.",
+    })
+  ),
+});
+
 export const listAccounts = defineFunction({
   description:
     "Lists connected accounts with their state, never their tokens. needs_person: true returns only those waiting for someone to sign in again.",
@@ -1794,7 +1810,7 @@ export const listAccounts = defineFunction({
     needs_person: Schema.optionalKey(Schema.Boolean),
     service: Schema.optionalKey(ServiceId),
   }),
-  output: Schema.Struct({ accounts: Schema.Array(Account) }),
+  output: Schema.Struct({ accounts: Schema.Array(ListedAccount) }),
   readOnly: true,
 });
 
@@ -1898,7 +1914,7 @@ export const checkAccounts = defineFunction({
 
 export const setDefaultAccount = defineFunction({
   description:
-    "Makes one account the service's default: the one calls use when they name no account.",
+    "Makes one account the default for calls that name none and immediately tries to move the suite's fixed-name copies. A failed move leaves the new default in place for the next check.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::set-default",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.

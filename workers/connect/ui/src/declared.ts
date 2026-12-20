@@ -143,7 +143,7 @@ export const declaredAccountLook = (
   if (declared.held === true || declared.owner !== "running") {
     return CANT_CHECK;
   }
-  if (waitsOnPage(row)) {
+  if (waitsOnPage(row) || row.deliveryPending === true) {
     return NOT_IN_USE;
   }
   return declared.readers === "none"
@@ -151,7 +151,7 @@ export const declaredAccountLook = (
     : undefined;
 };
 
-/** What an account says under it when its copy waits on a key kept elsewhere; none otherwise. */
+/** Why an account is not in use yet, and what happens next. */
 export const declaredAccountLine = (
   suite: SuiteRow,
   row: AccountRow
@@ -162,8 +162,11 @@ export const declaredAccountLine = (
   if (row.keptElsewhere === true) {
     return `Another ${suite.name} key for this account is already on this server. Reconnect to replace it.`;
   }
-  return row.signInAgain === true
-    ? `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`
+  if (row.signInAgain === true) {
+    return `This ${suite.name} account was connected somewhere other than this page. Sign it in again here before it can be used.`;
+  }
+  return row.deliveryPending === true
+    ? "The switch didn't complete. Your new default is saved. The previous account stays in use until the switch succeeds. We'll try again at the next check."
     : undefined;
 };
 

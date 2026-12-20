@@ -38,6 +38,7 @@ import {
   listAccountsLive,
   removeAccountLive,
   requestLive,
+  setDefaultAccountLive,
   signInLive,
 } from "../src/functions.ts";
 import { bindings } from "../src/key-bindings-store.ts";
@@ -1028,7 +1029,7 @@ test("a declared row says when its copy has one name, and wears the logo its dec
   assert.ok(Exit.isSuccess(exit), String(exit));
   const declared = (id: string) =>
     exit.value.services.find((service) => service.id === id)?.declared;
-  // DNS_API_TOKEN is one name: a second account would never be read.
+  // DNS_API_TOKEN is one name and follows the default account.
   assert.equal(declared("dns")?.one_copy, true);
   assert.equal(declared("dns")?.logo, "cloudflare");
   // A copy per account is read for each, and a mark the page lacks is left out, not refused.
@@ -1041,6 +1042,43 @@ test("a declared row says when its copy has one name, and wears the logo its dec
   const row = rowOf(exit.value, [], "dns");
   assert.equal(row.declared?.oneCopy, true);
   assert.equal(row.declared?.logo, "cloudflare");
+});
+
+test("pasting a second key leaves the first active until the person chooses the second", async () => {
+  const { made, run, within } = world(declarationsOf(DNS_ENTRY));
+  for (const zone of ["first", "second"]) {
+    provider.keys.set(`k-${zone}-zone`, {
+      email: "unused@example.com",
+      id: zone,
+    });
+    provider.zonesOf.set(`k-${zone}-zone`, [
+      { id: zone, name: `${zone}.example.com` },
+    ]);
+  }
+  const exit = await run(
+    Effect.gen(function* switchKeys() {
+      yield* registerDeclared;
+      yield* linkNewKeyLive.handler({ key: "k-first-zone", service: "dns" });
+      const second = yield* linkNewKeyLive
+        .handler({ key: "k-second-zone", service: "dns" })
+        .pipe(Effect.flatMap(asAccount));
+      assert.equal(made.secrets.get("DNS_API_TOKEN"), "k-first-zone");
+      assert.equal(second.default, false);
+      yield* setDefaultAccountLive.handler({
+        service: "dns",
+        account: second.account,
+      });
+      assert.equal(made.secrets.get("DNS_API_TOKEN"), "k-second-zone");
+      assert.deepEqual(made.readersOf.get("DNS_API_TOKEN"), []);
+      const { accounts } = yield* listAccountsLive.handler({});
+      assert.equal(accounts.length, 2);
+      assert.equal(
+        accounts.find((row) => row.delivers)?.account,
+        second.account
+      );
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
 test("Replace key keeps a new key under its account and in its copy; without the account the same person's key is refused, and another person's always", async () => {

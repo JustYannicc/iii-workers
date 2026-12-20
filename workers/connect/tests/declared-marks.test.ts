@@ -40,7 +40,12 @@ import {
   deliveries,
   deliveryStates,
 } from "../src/deliver.ts";
-import { listAccountsLive, setDefaultAccountLive } from "../src/functions.ts";
+import {
+  checkAccountsLive,
+  listAccountsLive,
+  removeAccountLive,
+  setDefaultAccountLive,
+} from "../src/functions.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
@@ -892,6 +897,163 @@ const declaredAs = (owner: string, secret: string) =>
     owner,
     store_as: { readers: [owner], secret },
   });
+
+const TEAM = "SLACK_TEAM_COPY";
+const chooseHome = setDefaultAccountLive.handler({
+  account: "home",
+  service: "slack",
+});
+
+const twoSignIns = Effect.gen(function* twoSignIns() {
+  yield* operatorApp;
+  yield* registerDeclared;
+  provider.person = { email: "work@example.com", id: "u-work" };
+  yield* signInOnPage("work");
+  provider.person = { email: "home@example.com", id: "u-home" };
+  yield* signInOnPage("home");
+});
+
+const expectActive = (name: string) =>
+  Effect.gen(function* checkActive() {
+    const { accounts } = yield* listAccountsLive.handler({});
+    assert.deepEqual(
+      accounts.filter((row) => row.default).map((row) => row.account),
+      [name]
+    );
+    assert.deepEqual(
+      accounts.filter((row) => row.delivers).map((row) => row.account),
+      [name]
+    );
+    assert.ok(accounts.every((row) => row.delivery_pending === undefined));
+  });
+
+test("one copy follows the chosen account immediately and the other sign-in still renews", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* switchAccount() {
+      yield* twoSignIns;
+      const first = accessOf(made, "work");
+      assert.ok(first !== undefined);
+      assert.equal(made.secrets.get(TEAM), first);
+      yield* expectActive("work");
+      yield* chooseHome;
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "home"));
+      assert.notEqual(made.secrets.get(TEAM), first);
+      yield* expectActive("home");
+      yield* refreshWork(made);
+      assert.notEqual(accessOf(made, "work"), first);
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "home"));
+      assert.deepEqual(made.readersOf.get(TEAM), ["slack"]);
+    }).pipe(under(declaredAs("slack", TEAM)))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a failed switch keeps the previous copy until the next check", async () => {
+  const { made, run } = world();
+  const entry = readOf({
+    description: { ...slack, deliver: { secret: TEAM, worker: "slack" } },
+    owner: "slack",
+  });
+  const exit = await run(
+    Effect.gen(function* retrySwitch() {
+      yield* twoSignIns;
+      made.failNextWrite = true;
+      yield* chooseHome;
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "work"));
+      const { accounts } = yield* listAccountsLive.handler({});
+      const home = accounts.find((row) => row.default);
+      assert.equal(home?.account, "home");
+      assert.equal(home?.delivery_pending, true);
+      assert.ok(accounts.every((row) => row.delivers === undefined));
+      yield* checkAccountsLive.handler({});
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "home"));
+      yield* expectActive("home");
+    }).pipe(under(entry))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a switch never replaces a value changed during the write", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* changedMeanwhile() {
+      yield* twoSignIns;
+      made.beforeWrite = (name) => {
+        if (name === TEAM) {
+          made.secrets.set(name, "kept-elsewhere");
+        }
+      };
+      yield* chooseHome;
+      made.beforeWrite = undefined;
+      assert.equal(made.secrets.get(TEAM), "kept-elsewhere");
+      yield* syncDeclared();
+      assert.equal(made.secrets.get(TEAM), "kept-elsewhere");
+      const { accounts } = yield* listAccountsLive.handler({});
+      assert.ok(accounts.every((row) => row.delivers === undefined));
+    }).pipe(under(declaredAs("slack", TEAM)))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+const remove = (account: string) =>
+  removeAccountLive.handler({ account, service: "slack" });
+
+test("removal promotes the oldest remaining account and takes back only the last copy", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* removeActive() {
+      yield* twoSignIns;
+      yield* chooseHome;
+      provider.person = { email: "extra@example.com", id: "u-extra" };
+      yield* signInOnPage("extra");
+      made.changeAccount("slack", "work", (record) => ({
+        ...record,
+        connected_at: "2020-01-01T00:00:00.000Z",
+      }));
+      yield* remove("home");
+      yield* expectActive("work");
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "work"));
+      const previous = made.secrets.get(TEAM);
+      made.afterWrite = (name) => {
+        if (name === tokenName("slack", "work")) {
+          made.failNextWrite = true;
+        }
+      };
+      yield* remove("work");
+      made.afterWrite = undefined;
+      assert.equal(made.secrets.get(TEAM), previous);
+      yield* syncDeclared();
+      yield* expectActive("extra");
+      assert.equal(made.secrets.get(TEAM), accessOf(made, "extra"));
+      yield* remove("extra");
+      assert.equal(made.secrets.has(TEAM), false);
+    }).pipe(under(declaredAs("slack", TEAM)))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("choosing a default leaves both per-account copies alone", async () => {
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* perAccount() {
+      yield* twoSignIns;
+      const before = made.writes;
+      yield* chooseHome;
+      assert.equal(made.writes, before);
+      const { accounts } = yield* listAccountsLive.handler({});
+      for (const row of accounts) {
+        assert.equal(row.delivers, undefined);
+        assert.equal(row.delivery_pending, undefined);
+        assert.equal(
+          made.secrets.get(`SLACK_${row.account.toUpperCase()}_COPY`),
+          accessOf(made, row.account)
+        );
+      }
+    }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_COPY")))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
 
 const LATER_FILES = [
   ["another name", declaredAs("slack", "SLACK_{ACCOUNT}_MOVED")],
