@@ -13,7 +13,7 @@ import { playFromStorage, PLAYS_FROM_OWN_STORAGE } from "../contracts/media.ts";
 import { settings } from "../settings.ts";
 import { signedForPlayer } from "../storage.ts";
 import { guardSensitive, runAction } from "./home.ts";
-import { readPlayers, requirePlayers } from "./media.ts";
+import { requirePlayers } from "./media.ts";
 
 const PLAY_MEDIA = "media_player.play_media";
 const VOLUME_SET = "media_player.volume_set";
@@ -55,7 +55,6 @@ export const playFromStorageLive = implement(playFromStorage, (input) =>
         announce,
         allowedBy: verdict?.rule ?? null,
         players: input.players.length,
-        type,
       },
     });
     if (
@@ -126,7 +125,8 @@ export const playFromStorageLive = implement(playFromStorage, (input) =>
     );
     return {
       linkMinutes: media.storedLinkMinutes,
-      players: yield* readPlayers(input.players),
+      // Player state can echo the signed link in contentId or other metadata.
+      players: input.players,
     };
   })
 );

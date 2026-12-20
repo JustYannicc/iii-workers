@@ -3,6 +3,7 @@
 // and keeps the key and the link off its wide event.
 import assert from "node:assert/strict";
 
+import { Schema } from "effect";
 import type { Types } from "effect";
 import { call, CallFailed } from "iii-effect";
 import type { decide } from "iii-effect";
@@ -62,8 +63,26 @@ const BY_DEFAULT: Decision = {
   reason: "a default",
 };
 
+test("neither bucket nor key can be a URL", () => {
+  const accepts = Schema.is(playFromStorage.input);
+  const object = {
+    bucket: BUCKET,
+    key: "news/morning.mp3",
+    players: [SPEAKER],
+  };
+  assert.ok(accepts(object));
+  for (const address of [
+    "https://example.org/clip",
+    "//example.org/a",
+    " file:///clip",
+  ]) {
+    assert.equal(accepts({ ...object, bucket: address }), false);
+    assert.equal(accepts({ ...object, key: address }), false);
+  }
+});
+
 test("without the guard it refuses: no rule was asked, so nothing is let through", async () => {
-  const { fake, run } = home();
+  const { fake, presigns, run } = home();
   const result = await run(playing());
   assert.ok(
     result._tag === "Failure" && result.failure._tag === "NotAllowed",
@@ -71,6 +90,7 @@ test("without the guard it refuses: no rule was asked, so nothing is let through
   );
   assert.equal(result.failure.rule, "plays-from-own-storage");
   assert.match(result.failure.reason, /not asked/u);
+  assert.deepEqual(presigns, []);
   assert.equal(fake.acted.length, 0);
 });
 
@@ -103,20 +123,21 @@ test("the rule's deny: the guard refuses before the handler runs", async () => {
   const result = await run(playing([KITCHEN]));
   assert.ok(result._tag === "Failure" && result.failure instanceof CallFailed);
   assert.equal(result.failure.code, "denied");
+  assert.match(result.failure.message, /rules\.plays-from-own-storage/u);
   assert.equal(fake.acted.length, 0);
 });
 
 test("the rule's continue: home signs a GET link with storage and plays it on exactly those players", async () => {
-  const { asked, events, fake, run } = home(THE_RULE, {
+  const { asked, events, fake, presigns, run } = home(THE_RULE, {
     settings: { media: { storedLinkMinutes: 90 } },
   });
   const result = await run(playing());
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.linkMinutes, 90);
-  assert.deepEqual(
-    result.success.players.map((player) => player.entity),
-    [SPEAKER]
-  );
+  assert.deepEqual(result.success.players, [SPEAKER]);
+  assert.deepEqual(presigns, [
+    { bucket: BUCKET, expires_in_seconds: 5400, key: KEY, method: "GET" },
+  ]);
   // The rules were asked with the call as it came: the bucket and the players they check.
   assert.equal(asked.length, 1);
   assert.equal(asked[0]?.function, "home::media::play-from-storage");
@@ -145,6 +166,23 @@ test("the rule's continue: home signs a GET link with storage and plays it on ex
       `${String(event.action)}: link`
     );
   }
+});
+
+test("an arbitrary media type is judged before signing or changing volume and stays off the event", async () => {
+  const { events, fake, presigns, run } = home(THE_RULE);
+  const result = await run(
+    call(playFromStorage, {
+      bucket: BUCKET,
+      key: KEY,
+      players: [SPEAKER],
+      type: KEY,
+      volume: 0.3,
+    })
+  );
+  assert.ok(result._tag === "Failure" && result.failure._tag === "Sensitive");
+  assert.deepEqual(presigns, []);
+  assert.deepEqual(fake.acted, []);
+  assert.equal(JSON.stringify(events).includes(KEY), false);
 });
 
 test("a volume is set first, judged as an everyday volume", async () => {

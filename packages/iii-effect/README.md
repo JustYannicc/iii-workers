@@ -334,7 +334,7 @@ if (verdict?.decision !== "continue" || verdict.rule !== "plays-from-own-storage
 }
 ```
 
-It is set per call and never travels with one: a function the handler calls sees its own verdict.
+A function the handler calls sees its own verdict. A guard refusal stops the call before the handler runs. A guarded contract can add a fixed `guard.refusalHint` to the refusal message so the caller knows which rule or setting to check even when the rules are unavailable.
 
 **What leaves for the rules.** The function id; the caller as the engine named it (`worker`, `function`, and `observer` when the call is an observer's delivery: a cron tick, a queue message, a web request); the facts; the input as the function's own schema encodes it; and the per-call metadata (the agent harness puts its session there, `{"__harness_session": "<id>"}`). Before they leave, the input and the metadata pass through `src/guard-view.ts`, and a value becomes `[REDACTED]`:
 

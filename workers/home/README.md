@@ -203,7 +203,11 @@ Put `home::actions::call-sensitive` in approval-gate's `always_ask`, so the gate
 
 ### Playing a stored file without a person
 
-`home::media::play-from-storage` plays a file from the person's own iii `storage` (a `bucket` and a `key`, never an address) on media players, so a scheduled briefing or an agent can play it without a person each time. It runs only where the person said so: the guard's decision must be `continue` by the rule [`plays-from-own-storage`](https://github.com/JustYannicc/iii-workers/tree/main/workers/rules) in the `rules` worker's settings, which lists the players and the buckets. Anything else fails with `NotAllowed`, naming that rule and the setting a person changes: no guard, the rules away or off, the rule off or its lists empty, and a continue by any other rule or by a default (a schedule's calls otherwise go ahead by default; here they do not). A call the rule does not match is refused by the rule itself, with a `deny`, so a call made through the agent harness, whose holds the rules lift, cannot pass it either.
+A schedule, worker or agent can call `home::media::play-from-storage` with a storage `bucket`, object `key` and list of `players`. It rejects addresses. Only a `continue` from [`plays-from-own-storage`](https://github.com/JustYannicc/iii-workers/tree/main/workers/rules) allows playback. The rule denies the call unless the bucket and every player are listed. A deny applies even to the agent harness, which can skip a hold.
+
+The guard can refuse before the handler runs, including when the rules are unavailable. The handler returns `NotAllowed` if it sees no verdict or a continue from any other source, including a schedule's default or `runWhenRulesAway`. Both refusals point to the rule's settings.
+
+Both lists start empty. Add the rule to the existing `rules` configuration, preserving the other settings. Choose a bucket that supports signed GET links and make sure the players can reach the storage endpoint.
 
 ```json
 {
@@ -219,7 +223,9 @@ Put `home::actions::call-sensitive` in approval-gate's `always_ask`, so the gate
 }
 ```
 
-The rule stands in for one judgement only, that an address on a player needs a person. Everything else is judged as `home::media::play` judges it, with the action `media_player.play_media`: the players must be media players, every one of them is judged by the sensitive setting and the floor, the type and the queue mode must be everyday values, and an announcement still needs a person. All of it is judged before anything runs; only then does home ask `storage::presignUrl` itself for a GET link good for `media.storedLinkMinutes` and play it on exactly those players, after setting `volume` when given. The link is never returned, and its wide event holds kinds and counts, never the key or the link. Whoever holds the link can fetch the file until it expires: the players and the home's backend hold it.
+Home applies the same entity checks and safety floor as `home::media::play` for `media_player.play_media`. The rule covers only the address. The media type and queue mode must still pass the usual data checks. An announcement needs a person by default. Home checks playback and any volume change before asking `storage::presignUrl` for a GET link, setting the volume and sending the link to the named players.
+
+The result gives their ids and the link lifetime in minutes. It means the backend accepted the action. The wide event omits object names, player ids and the link. Anyone with the link can fetch the file until it expires. The backend and players receive it and may report it in their state.
 
 ## Functions
 
@@ -238,7 +244,7 @@ The rule stands in for one judgement only, that an address on a player needs a p
 | `home::scenes::list`, `home::scenes::activate` | Scenes and what each sets |
 | `home::automations::list`, `home::automations::run`, `home::automations::enable` | Automations and scripts kept in a backend; they run with their conditions unless told to skip them |
 | `home::media::players`, `home::media::play`, `home::media::control` | What plays where; play a name, URI or address, or announce a clip; transport, volume, groups |
-| `home::media::play-from-storage` | Play a file from the person's own storage (bucket and key) on players, only where the rule `plays-from-own-storage` lists those players and that bucket; else `NotAllowed` |
+| `home::media::play-from-storage` | Play a file from the person's own storage (bucket and key) on players, only where the rule `plays-from-own-storage` lists those players and that bucket |
 | `home::media::search`, `home::media::browse` | Find what to play |
 | `home::vacuums::list`, `home::vacuums::clean`, `home::vacuums::command` | Vacuums and mowers: rooms, map, start, dock |
 | `home::appliances::list` | Programme, phase, minutes left and end time of washers, dryers, ovens |

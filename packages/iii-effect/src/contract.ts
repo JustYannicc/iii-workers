@@ -45,6 +45,8 @@ export type GuardDeclaration<I> =
   | {
       /** Facts about this call, from its decoded input. Must not throw. */
       readonly facts: (input: I) => GuardFacts;
+      /** What a person can check when the guard refuses before the handler runs. */
+      readonly refusalHint?: string;
     }
   | {
       /** Why this function runs without asking the rules. Required, never blank. */
@@ -187,6 +189,7 @@ const declaredCallers = (
  * still is an `AnySpec`.
  */
 export interface GuardSpec<I> {
+  readonly refusalHint?: string;
   readonly unguarded: string | undefined;
   // oxlint-disable-next-line typescript/method-signature-style -- a method's parameter is bivariant, which keeps a contract of any input an `AnySpec`.
   facts(input: I): GuardFacts;
@@ -216,7 +219,7 @@ const guardSpec = <I>(
     }
     return { facts: noFacts, unguarded: declared.unguarded };
   }
-  return { facts: declared.facts, unguarded: undefined };
+  return { ...declared, unguarded: undefined };
 };
 
 /** A contract of any input, output and failure, for code that only needs its id or formats. */
