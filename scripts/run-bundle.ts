@@ -9,32 +9,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { Option, Schema } from "effect";
 import { registerWorker } from "iii-sdk";
 
+import {
+  assertAvailable,
+  decodeWorkers,
+  decodeListing,
+  registrationCheck,
+} from "./registration.ts";
+
 type Client = ReturnType<typeof registerWorker>;
-
-const decodeListing = Schema.decodeUnknownOption(
-  Schema.Struct({
-    functions: Schema.Array(Schema.Struct({ function_id: Schema.String })),
-  })
-);
-
-/** The function ids the engine lists, from any worker; empty when it cannot be asked. */
-const registered = async (client: Client): Promise<Set<string>> => {
-  try {
-    const answer: unknown = await client.call({
-      function_id: "engine::functions::list",
-      // Observer targets and reload hooks are marked internal, which default listings leave out.
-      payload: { include_internal: true },
-      timeoutMs: 10_000,
-    });
-    const listed = Option.getOrUndefined(decodeListing(answer));
-    return new Set(listed?.functions.map((entry) => entry.function_id));
-  } catch {
-    return new Set();
-  }
-};
 
 export interface Running {
   readonly stop: () => Promise<void>;
@@ -67,36 +51,64 @@ export const runBundle = async (options: {
   };
 
   const deadline = Date.now() + options.seconds * 1000;
-  // The ids still missing once the engine lists them all, the deadline passes or the worker ends.
-  const waitFor = async (client: Client): Promise<string[]> => {
-    const listed = await registered(client);
-    const missing = options.expected.filter((id) => !listed.has(id));
-    if (missing.length === 0 || Date.now() >= deadline || !running()) {
-      return missing;
+  const check = registrationCheck(options.name, options.expected);
+  const waitFor = async (client: Client): Promise<void> => {
+    const answer = await client
+      .call({
+        function_id: "engine::functions::list",
+        payload: { include_internal: true },
+        timeoutMs: 10_000,
+      })
+      .then(decodeListing)
+      .catch(() => null);
+    const { missing, ready } = check(answer);
+    if (!running()) {
+      throw new Error(
+        `${options.name} exited (${child?.exitCode ?? child?.signalCode}) before registration completed`
+      );
     }
-    await sleep(1000);
-    return await waitFor(client);
+    if (ready) {
+      return;
+    }
+    if (Date.now() >= deadline) {
+      const reason =
+        missing.length === 0
+          ? "registrations did not stabilize"
+          : `missing ${missing.join(", ")}`;
+      throw new Error(`${options.name} after ${options.seconds}s: ${reason}`);
+    }
+    await sleep(500);
+    await waitFor(client);
   };
 
-  let missing: string[] = [...options.expected];
   try {
     execFileSync("tar", ["-xzf", options.tarball, "-C", folder]);
-    child = spawn(process.execPath, ["dist/index.js"], {
-      cwd: folder,
-      env: {
-        ...process.env,
-        III_URL: options.engine,
-        III_WORKER_NAME: options.name,
-      },
-      stdio: ["ignore", "ignore", "inherit"],
-    });
     const client = registerWorker(options.engine, {
       enableMetricsReporting: false,
       otel: { enabled: false },
       workerName: `publish-worker-${process.pid}`,
     });
     try {
-      missing = await waitFor(client);
+      assertAvailable(
+        options.name,
+        await client
+          .call({
+            function_id: "engine::workers::list",
+            payload: {},
+            timeoutMs: 10_000,
+          })
+          .then(decodeWorkers)
+      );
+      child = spawn(process.execPath, ["dist/index.js"], {
+        cwd: folder,
+        env: {
+          ...process.env,
+          III_URL: options.engine,
+          III_WORKER_NAME: options.name,
+        },
+        stdio: ["ignore", "ignore", "inherit"],
+      });
+      await waitFor(client);
     } finally {
       await client.shutdown().catch(() => null);
     }
@@ -104,14 +116,5 @@ export const runBundle = async (options: {
     await stop();
     throw error;
   }
-  if (missing.length === 0) {
-    return { stop };
-  }
-  const ended = running() ? undefined : (child?.exitCode ?? child?.signalCode);
-  await stop();
-  throw new Error(
-    ended === undefined
-      ? `${options.name} did not register ${missing.join(", ")} within ${options.seconds}s`
-      : `${options.name} exited (${ended}) before registering ${missing.join(", ")}`
-  );
+  return { stop };
 };

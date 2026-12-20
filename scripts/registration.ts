@@ -1,0 +1,88 @@
+// A bundle is ready only when the engine attributes its contracts to this worker.
+// The exported contracts include stock slots such as Connect's auth::get_token.
+import { existsSync } from "node:fs";
+import path from "node:path";
+
+import { Schema } from "effect";
+
+import {
+  configChangeId,
+  connectionsId,
+  settingsContentId,
+  settingsStatusId,
+  uiContentId,
+} from "../packages/iii-effect/src/ids.ts";
+import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
+import { namedContracts } from "./worker-contracts.ts";
+
+export const expectedRegistrations = async (name: string, dir: string) => {
+  const contracts = await namedContracts(dir);
+  return [
+    ...contracts.map(({ spec }) => spec.id),
+    connectionsId(name),
+    ...(existsSync(path.join(dir, "src/settings.ts"))
+      ? [configChangeId(name), settingsContentId(name), settingsStatusId(name)]
+      : []),
+    ...(existsSync(path.join(dir, "ui")) ? [uiContentId(name)] : []),
+    ...(contracts.some(({ spec }) => spec.view !== undefined)
+      ? [viewReaderId(name)]
+      : []),
+  ];
+};
+
+export const decodeListing = Schema.decodeUnknownSync(
+  Schema.Struct({
+    functions: Schema.Array(
+      Schema.Struct({
+        function_id: Schema.String,
+        worker_name: Schema.optional(Schema.NullOr(Schema.String)),
+      })
+    ),
+  })
+);
+
+export const decodeWorkers = Schema.decodeUnknownSync(
+  Schema.Struct({
+    workers: Schema.Array(Schema.Struct({ name: Schema.String })),
+  })
+);
+
+// The function listing identifies owners by name. A running copy would be indistinguishable.
+export const assertAvailable = (
+  name: string,
+  answer: ReturnType<typeof decodeWorkers>
+) => {
+  if (answer.workers.some((worker) => worker.name === name)) {
+    throw new Error(
+      `${name} is already connected. Stop it before starting the bundle.`
+    );
+  }
+};
+
+// Like iii's interface capture, require three unchanged, nonempty samples. A failed read,
+// a missing id or a late registration resets the count.
+export const registrationCheck = (
+  name: string,
+  expected: readonly string[]
+) => {
+  let previous = new Set<string>();
+  let samples = 0;
+  return (answer: ReturnType<typeof decodeListing> | null) => {
+    const rows = answer?.functions ?? [];
+    const ids = new Set(
+      rows
+        .filter((row) => row.worker_name === name)
+        .map((row) => row.function_id)
+    );
+    const missing = expected.filter((id) => !ids.has(id));
+    const unchanged =
+      ids.size === previous.size && [...ids].every((id) => previous.has(id));
+    if (ids.size === 0 || missing.length > 0) {
+      samples = 0;
+    } else {
+      samples = unchanged ? samples + 1 : 1;
+    }
+    previous = ids;
+    return { missing, ready: samples >= 3 };
+  };
+};
