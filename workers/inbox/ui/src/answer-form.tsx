@@ -7,7 +7,7 @@ import { useAtom } from "iii-effect-ui/react";
 import { Check } from "lucide-react";
 
 import type { Item, Reply } from "../../src/contracts.ts";
-import { choose, ready, write } from "./answer-draft.ts";
+import { answerErrorMessage, choose, ready, write } from "./answer-draft.ts";
 import { answerItem, drafts } from "./state.ts";
 
 type Prompt = Item["prompts"][number];
@@ -96,8 +96,7 @@ export const AnswerForm = ({ item }: { readonly item: Item }) => {
   if (currentError !== undefined) {
     feedback = (
       <p className="text-destructive text-sm" role="alert">
-        Couldn’t save this answer. It may have expired or already been answered.
-        Refresh the page and check its status.
+        {answerErrorMessage(currentError)}
       </p>
     );
   } else if (
