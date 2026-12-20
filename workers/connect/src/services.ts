@@ -56,7 +56,7 @@ import { keptName } from "./kept-client-secrets.ts";
 import { whyNotKept } from "./kept-declared.ts";
 import { bindClientSecret } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
-import { operatorClients, operatorSet } from "./oauth.ts";
+import { listedOperator, operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { ownPlace } from "./place.ts";
 import { registering } from "./registering.ts";
@@ -1063,10 +1063,10 @@ const clientStates = Effect.fnUntraced(function* clientStates() {
     suitesOf((yield* services.list).filter(isOAuth)),
     Effect.fnUntraced(function* stateOf({ members, name, suite }) {
       const [first] = members;
-      const operator = yield* operatorClients.get(suite);
-      // Set only when it would be used: at where the suite signs in now.
-      const used =
-        first !== undefined && isOAuth(first) && (yield* operatorSet(first));
+      const operator =
+        first !== undefined && isOAuth(first)
+          ? yield* listedOperator(first)
+          : Option.none();
       const registers =
         first?.auth.type === "oauth2" && first.auth.client.type === "dynamic";
       return {
@@ -1082,7 +1082,7 @@ const clientStates = Effect.fnUntraced(function* clientStates() {
         name,
         ...active,
         services: members.map((member) => member.id),
-        state: clientState(used, registers),
+        state: clientState(Option.isSome(operator), registers),
         suite,
       };
     }),

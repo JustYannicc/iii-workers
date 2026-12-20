@@ -119,3 +119,34 @@ test("dynamic registration follows the actual move once and ignores a planned ad
   assert.notEqual(first, second);
   assert.equal(second, third);
 });
+
+test("a new token endpoint does not inherit the previous app's callback or move warning", async () => {
+  const { close, run } = open(makeWorld({ next_public_url: MOVED }));
+  const exit = await run(
+    Effect.gen(function* replaceEndpoint() {
+      yield* services.set(service.id, service);
+      yield* setClientLive.handler({
+        client_id: "old-app",
+        service: service.id,
+      });
+      yield* services.set(service.id, {
+        ...service,
+        auth: {
+          ...service.auth,
+          client: { type: "operator" },
+          token_endpoint: `${service.auth.issuer}/other-token`,
+        },
+      });
+      return yield* listClientsLive.handler({}).pipe(moved);
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [row] = exit.value.clients;
+  assert.ok(row);
+  assert.equal(row.state, "needed");
+  assert.equal(row.redirect_uri, THERE);
+  assert.ok(!("client_id" in row));
+  assert.ok(!("registered_redirect_uri" in row));
+  assert.ok(!("redirect_changed" in row));
+});
