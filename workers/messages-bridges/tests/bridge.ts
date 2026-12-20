@@ -219,6 +219,7 @@ export const bridge = (secret: string) => {
 
   /** While `now`, the bridge's list of logins answers 503, as a provisioning API that is down. */
   const whoamiFails = { now: false };
+  const whoamiWait = { until: Promise.resolve(undefined) };
   /** While `status` is set, a logout answers it and ends nothing, as a bridge in trouble. */
   const logoutFails: LogoutFailure = { status: undefined };
   /** While `on`, a logout waits until the test lets it go (`letLogoutsGo`). */
@@ -303,10 +304,12 @@ export const bridge = (secret: string) => {
     [
       "GET",
       /^\/whoami$/u,
-      () =>
-        whoamiFails.now
+      async () => {
+        await whoamiWait.until;
+        return whoamiFails.now
           ? { body: { errcode: "M_UNKNOWN", error: "not now" }, status: 503 }
-          : ok(whoami()),
+          : ok(whoami());
+      },
     ],
     ["GET", /^\/login\/flows$/u, () => flows],
     [
@@ -388,6 +391,7 @@ export const bridge = (secret: string) => {
     letLogoutsGo,
     letStopsGo,
     whoamiFails,
+    whoamiWait,
     logins,
     logoutFails,
     pairingFailure,

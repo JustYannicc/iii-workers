@@ -91,7 +91,7 @@ export const settings = defineSettings({
       600,
       15,
       "Wait before retrying (seconds)",
-      "How long the worker waits before looking again after a look that did not end cleanly, or while passing on is off."
+      "How long to wait before retrying a held network, after a failed look, or while passing on is off."
     ),
     stepWaitSeconds: between(
       1,

@@ -3,7 +3,7 @@
 // (`approvedBy`). The sign-in steps answer only connect (`fromConnect`); the look is this worker's
 // own timer. The account check is for the machine's verify.
 import { accountCheckLive } from "./account.ts";
-import { lookLive } from "./events.ts";
+import { lookLive } from "./look.ts";
 import {
   accountsLive,
   attachmentLive,

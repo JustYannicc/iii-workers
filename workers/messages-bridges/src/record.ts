@@ -1,5 +1,5 @@
 // What the worker keeps in iii's state to pass every new message on at least once, and how a look
-// changes it. Pure: events.ts syncs and raises, raising.ts writes.
+// changes it. Pure: look.ts syncs and raises, raising.ts writes.
 //
 // The main token moves with a successful sync. Networks with a partial batch retain their
 // earlier tokens in held. A retry skips event ids already waiting or seen. Each attempt
@@ -37,7 +37,11 @@ export const Followed = Schema.Struct({
   // Earlier sync positions for networks that could not take their whole batch.
   held: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({ network: Schema.String, since: Schema.String })
+      Schema.Struct({
+        network: Schema.String,
+        retry_at: Schema.optionalKey(Schema.Int),
+        since: Schema.String,
+      })
     )
   ),
   seen: Schema.Array(Schema.String),

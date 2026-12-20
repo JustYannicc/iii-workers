@@ -105,7 +105,7 @@ export const LookCode = Schema.Literals([
     "state_unavailable: iii's state could not be read, so nothing was taken or raised; record_unreadable: the record is not one this worker wrote, so a new one starts from now and nothing that waited in it is raised; record_failed: a write of the record failed, so the look ended there and the next one carries on from the record as stored; record_conflict: another copy wrote the record first, so the look ended without raising more; homeserver_unavailable: the homeserver did not answer the sync, so nothing new was taken and what waited was raised; not_raised: the engine did not take an event, which stays waiting with its try given back; gave_up: events tried raiseAttempts times without the engine taking them are raised no more; full: a network keeps its earlier sync token until there is room for the rest of its events; cut_short: a room had more new messages than one sync answers (100), and the homeserver left the older ones out; accounts_unread: which accounts are kept here could not be read, so nothing new was taken and the sync token stays where it is (a found login's messages are never taken); logins_unread: a room without a receiver could not be assigned to one kept login. Only its network keeps the earlier sync token.",
 });
 
-/** One look for new messages; the worker calls it itself, one after another. */
+/** One look for new messages. The worker schedules main and held looks independently. */
 export const look = defineFunction({
   description:
     "Asks the homeserver for messages since the last look, retrying held networks from their own sync tokens, records them in iii's state and hands each to the messages hub, which raises messages::on-message. The worker calls it itself. Each event is raised at least once.",
@@ -115,7 +115,12 @@ export const look = defineFunction({
       "Called only by this worker's own timer; it reads, records and hands on what arrived.",
   },
   id: "messages-bridges::events::look",
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    only: Schema.optionalKey(Schema.Literals(["main", "held"])).annotate({
+      description:
+        "Poll the main token or retry due holds. Omit to do both in one look.",
+    }),
+  }),
   internal: true,
   // It records what arrived in this worker's own state and hands it to the hub: nobody else.
   onBehalf: "nobody_else",
