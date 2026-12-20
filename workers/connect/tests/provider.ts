@@ -371,6 +371,10 @@ export const startProvider = async (): Promise<Provider> => {
       ) => Promise<void> | void
     >
   > = {
+    // Slack's api.test can repeat the caller's error in its own JSON.
+    "/api/api.test": (_request, response, url) => {
+      json(response, 200, { error: url.searchParams.get("error"), ok: false });
+    },
     // An API that hands the caller's own credential back, as some profiles and links do.
     "/api/echo": (_request, response, _url, bearer) => {
       json(response, 200, {

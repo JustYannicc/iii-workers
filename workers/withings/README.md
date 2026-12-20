@@ -157,7 +157,7 @@ And on the requests the worker sends:
 Nothing in this worker has run against Withings' live service; the tests answer with shapes taken from Withings' API reference. What only a live call settles is unverified:
 
 - **`GET` with query parameters in place of a form `POST`.** Withings' reference sends every action as a form `POST`; whether it answers the same action sent as `GET` is unverified. That holds for `withings::measures::confirm` too, the one write: whether Withings accepts Confirmuser sent as `GET` is unverified.
-- **Refusals as JSON.** Connect reads a refused token from a 200 on the worker's requests only when the answer's content type says JSON; that Withings sends its answers as `application/json` is unverified.
+- **Refusals as JSON.** Before registering Withings, verify the `Content-Type` of a real HTTP 200 token refusal. Tests assume `application/json`. If Withings sends JSON as `text/plain`, connect will miss the refusal. Withings has no identity request to confirm a body refusal, so even a JSON refusal can reach the worker as a 401 while the account still looks connected. Only an HTTP 401 on the request can trigger renewal or end the sign-in. Settle how to detect an expired sign-in before enabling registration.
 - **Connect's PKCE parameters.** Whether Withings accepts or refuses `code_challenge` on its consent page and `code_verifier` on the token request is unverified.
 
 ## Failures

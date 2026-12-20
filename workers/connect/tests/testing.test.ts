@@ -599,3 +599,33 @@ test("a service only its own worker reads is answered for that worker alone, as 
   assert.equal(nobody.failure._tag, "NotOwner");
   assert.equal(own.sent.length, 1);
 });
+
+test.each([
+  ["application/json", "json", 401],
+  ["Application/Vnd.Notes+JSON; Charset=UTF-8", "json", 401],
+  ["text/plain", "json", 200],
+  [null, "json", 200],
+  ["application/json", "base64", 200],
+] as const)(
+  "the stand-in judges a token refusal in %s requested as %s",
+  async (content_type, answer, expected) => {
+    const { run } = withConnect(
+      functions,
+      { body: { error: "invalid_auth" }, content_type, status: 200 },
+      {
+        service: {
+          ...notes.service,
+          api: {
+            ...notes.service.api,
+            token_refused: { field: "error", values: ["invalid_auth"] },
+          },
+        },
+      }
+    );
+    const result = await run(
+      call(request, { answer, method: "GET", path: "/notes", service: "notes" })
+    );
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.status, expected);
+  }
+);

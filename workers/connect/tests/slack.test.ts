@@ -2,10 +2,11 @@
 // asked for as user_scope, and a refused token answered with 200 and ok: false.
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Struct } from "effect";
 import { test } from "vitest";
 
 import { findAccount } from "../src/accounts.ts";
+import { sendAs } from "../src/api.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
 import { connect, makeWorld, open } from "./harness.ts";
@@ -151,4 +152,94 @@ test("a sign-in the service ended surfaces as one that needs a person", async ()
   assert.ok(Exit.isFailure(exit.value));
   const [reason] = exit.value.cause.reasons;
   assert.ok(reason?._tag === "Fail" && reason.error._tag === "SignInRequired");
+});
+
+const echo = {
+  method: "GET",
+  path: "/api/api.test",
+  query: { error: "invalid_auth" },
+  service: "chat",
+} as const;
+
+test.each([false, true])(
+  "an echoed error leaves the account connected (expired first token: %s)",
+  async (expired) => {
+    const { close, run } = open(makeWorld());
+    const exit = await run(
+      Effect.gen(function* echoed() {
+        yield* connect(provider, "main", chat);
+        const { refreshes, apiCalls } = provider;
+        const before = apiCalls.length;
+        if (expired) {
+          provider.expireAccessToken();
+        }
+        const answer = yield* requestLive.handler(echo);
+        return {
+          account: (yield* findAccount("chat", "main")).status,
+          calls: apiCalls.slice(before),
+          refreshes: provider.refreshes - refreshes,
+          status: answer.status,
+        };
+      })
+    );
+    await close();
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    const pair = ["GET /api/api.test?error=invalid_auth", "GET /api/me"];
+    assert.deepEqual(exit.value, {
+      account: "connected",
+      calls: expired ? [...pair, ...pair] : pair,
+      refreshes: expired ? 1 : 0,
+      status: 401,
+    });
+  }
+);
+
+test("without an identity request a body refusal reaches the caller but only HTTP 401 renews", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* unconfirmed() {
+      const { record } = yield* connect(provider, "main", chat);
+      const service = Struct.omit(chat, ["identity"]);
+      const { refreshes } = provider;
+      const answer = yield* sendAs(service, record, echo);
+      const before = provider.refreshes - refreshes;
+      provider.slack = false;
+      provider.expireAccessToken();
+      const renewed = yield* sendAs(service, record, {
+        method: "GET",
+        path: "/api/items",
+      });
+      return {
+        before,
+        after: provider.refreshes - refreshes,
+        statuses: [answer.status, renewed.status],
+      };
+    })
+  );
+  provider.slack = true;
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, { before: 0, after: 1, statuses: [401, 200] });
+});
+
+test("a changed identity origin gets no confirmation request", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* moved() {
+      const { record } = yield* connect(provider, "main", chat);
+      const before = provider.apiCalls.length;
+      const answer = yield* sendAs(
+        chat,
+        { ...record, identity_origin: "https://previous.example.com" },
+        echo
+      );
+      return { calls: provider.apiCalls.slice(before), status: answer.status };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    calls: ["GET /api/api.test?error=invalid_auth"],
+    status: 401,
+  });
 });

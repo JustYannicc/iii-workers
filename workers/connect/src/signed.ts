@@ -21,6 +21,7 @@ import { AnswerNamesTrusted } from "./answer-json.ts";
 import {
   answerOf,
   contentTypeOf,
+  judgeRequest,
   kindOf,
   passedOn,
   protocolHeaders,
@@ -376,7 +377,12 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
           : read.body,
       content_type: type,
       headers: passedOn(service, response.headers, secrets),
-      status: statusOf(service, read.judged, response.status),
+      status: statusOf(
+        service,
+        read.judged,
+        response.status,
+        judgeRequest(request, type)
+      ),
     } satisfies ApiResponse;
   }).pipe(
     Effect.timeout(sign.wait_seconds * SECOND),

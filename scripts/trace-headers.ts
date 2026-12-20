@@ -13,10 +13,12 @@ import type { Node } from "@babel/types";
 
 import {
   UnparsedError,
+  bare,
   nodesWithin,
   parseFile,
   pathOf,
   placeOf,
+  stringOf,
 } from "./source-tree.ts";
 import type { SourceFile } from "./trace-payloads.ts";
 
@@ -39,8 +41,59 @@ const PROPAGATION_WRITES = new Set(["inject", "setGlobalPropagator"]);
 /** The trace headers' names, in any case. */
 const HEADER = /^(?:traceparent|tracestate|baggage|b3|x-b3-[a-z]+)$/iu;
 
-/** A string the code spells out whole: a literal, a template or a `+` of them, else undefined. */
-const spelled = (node: Node): string | undefined => {
+/** A key or property written as a name: `{ baggage: b }`, `{ baggage }`, `headers.baggage`. */
+const keyName = (node: Node): string | undefined => {
+  if (
+    (node.type === "ObjectProperty" || node.type === "ObjectMethod") &&
+    !node.computed &&
+    node.key.type === "Identifier"
+  ) {
+    return node.key.name;
+  }
+  if (
+    (node.type === "MemberExpression" ||
+      node.type === "OptionalMemberExpression") &&
+    !node.computed &&
+    node.property.type === "Identifier"
+  ) {
+    return node.property.name;
+  }
+  return undefined;
+};
+
+/** Read only literal character codes. Never execute a worker's expressions. */
+const characters = (args: readonly Node[]): string | undefined => {
+  let text = "";
+  for (const arg of args) {
+    const code = bare(arg);
+    if (code.type !== "NumericLiteral" || !Number.isFinite(code.value)) {
+      return undefined;
+    }
+    text += String.fromCodePoint(Math.trunc(code.value) % 65_536);
+  }
+  return text;
+};
+
+/** A string the code spells out whole, including pieces joined at the call site. */
+const spelled = (expression: Node): string | undefined => {
+  const node = bare(expression);
+  if (node.type === "CallExpression") {
+    const callee = bare(node.callee);
+    if (pathOf(callee)?.join(".") === "String.fromCharCode") {
+      return characters(node.arguments);
+    }
+    if (callee.type === "MemberExpression" && keyName(callee) === "join") {
+      const array = bare(callee.object);
+      const [separator] = node.arguments;
+      const glue = separator === undefined ? "," : spelled(separator);
+      if (array.type === "ArrayExpression" && glue !== undefined) {
+        const parts = array.elements.map((part) =>
+          part === null ? "" : spelled(part)
+        );
+        return parts.includes(undefined) ? undefined : parts.join(glue);
+      }
+    }
+  }
   if (node.type === "StringLiteral") {
     return node.value;
   }
@@ -63,22 +116,54 @@ const spelled = (node: Node): string | undefined => {
   return undefined;
 };
 
-/** A key or property written as a name: `{ baggage: b }`, `{ baggage }`, `headers.baggage`. */
-const keyName = (node: Node): string | undefined => {
+const propagationWrite = (
+  source: Node,
+  method: string | undefined
+): string | undefined => {
+  if (method === undefined || !PROPAGATION_WRITES.has(method)) {
+    return undefined;
+  }
+  const path = pathOf(source);
+  if (path?.includes("propagation") === true) {
+    return [...path, method].join(".");
+  }
+  const object = bare(source);
   if (
-    (node.type === "ObjectProperty" || node.type === "ObjectMethod") &&
-    !node.computed &&
-    node.key.type === "Identifier"
+    object.type === "NewExpression" &&
+    pathOf(object.callee)?.at(-1) === "W3CTraceContextPropagator"
   ) {
-    return node.key.name;
+    return `W3CTraceContextPropagator.${method}`;
+  }
+  return undefined;
+};
+
+const propagationOf = (node: Node): string | undefined => {
+  if (
+    node.type === "MemberExpression" ||
+    node.type === "OptionalMemberExpression"
+  ) {
+    return propagationWrite(
+      node.object,
+      keyName(node) ?? stringOf(node.property)
+    );
   }
   if (
-    (node.type === "MemberExpression" ||
-      node.type === "OptionalMemberExpression") &&
-    !node.computed &&
-    node.property.type === "Identifier"
+    node.type === "VariableDeclarator" &&
+    node.id.type === "ObjectPattern" &&
+    node.init !== undefined &&
+    node.init !== null
   ) {
-    return node.property.name;
+    for (const property of node.id.properties) {
+      if (property.type === "ObjectProperty") {
+        const name = propagationWrite(
+          node.init,
+          keyName(property) ?? stringOf(property.key)
+        );
+        if (name !== undefined) {
+          return name;
+        }
+      }
+    }
   }
   return undefined;
 };
@@ -95,16 +180,9 @@ const named = (node: Node): string | undefined => {
   ) {
     return "propagation";
   }
-  if (node.type === "MemberExpression") {
-    const path = pathOf(node) ?? [];
-    const last = path.at(-1);
-    if (
-      path.includes("propagation") &&
-      last !== undefined &&
-      PROPAGATION_WRITES.has(last)
-    ) {
-      return path.join(".");
-    }
+  const write = propagationOf(node);
+  if (write !== undefined) {
+    return write;
   }
   const key = keyName(node);
   if (key !== undefined && HEADER.test(key)) {

@@ -136,7 +136,7 @@ export const placeOf = (node: Node): Place => ({
 });
 
 /** The node with type assertions, `!` and `(0, x)` taken off. */
-const bare = (node: Node): Node => {
+export const bare = (node: Node): Node => {
   if (node.type === "SequenceExpression") {
     return bare(node.expressions.at(-1) ?? node);
   }
