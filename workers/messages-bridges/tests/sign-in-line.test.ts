@@ -1,9 +1,9 @@
 // What a sign-in does to new messages, on the test clock: the bridge copies a chat's recent history
 // into the homeserver as it signs in (backfill), and the look raises only messages sent from the
-// time the account was kept on. The line moves only with the login: a sign-in again as the same
-// login keeps it, another login draws a new one. A record from before keep times were recorded has
-// none: everything after the stored sync token is raised. What is passed over never waits, and the
-// sync token moves past it.
+// time the account was kept on. While the account stays kept, a sign-in again as the same login
+// keeps the line, and another login draws a new one. A record from before keep times were recorded
+// gets its line at the first look that sees it, taken before that look's sync and written into the
+// record. What is passed over never waits, and the sync token moves past it.
 import assert from "node:assert/strict";
 
 import { Effect, Layer, Schema } from "effect";
@@ -221,21 +221,7 @@ const keptBeforeKeepTimes = async () => {
   return w;
 };
 
-test("an account kept before keep times were recorded has no line: what was sent after the stored token, while the worker was down, is raised", async () => {
-  const w = await keptBeforeKeepTimes();
-  await lookAt(w, KEPT - 60 * MINUTE);
-  // The worker stops and starts again; meanwhile two messages arrive.
-  const first = w.hs.arriveAt(KEPT - 30 * MINUTE, ROOM, ALICE, text("one"));
-  const second = w.hs.arriveAt(KEPT - 10 * MINUTE, ROOM, ALICE, text("two"));
-  const looked = await lookAt(w, KEPT);
-  assert.deepEqual([looked.new, looked.older, looked.raised], [2, 0, 2]);
-  assert.deepEqual(
-    w.handed.map((each) => each.message_id),
-    [first.event_id, second.event_id]
-  );
-});
-
-test("an account kept before keep times were recorded: a message that arrives during the first long-poll is raised", async () => {
+test("an account kept before keep times were recorded gets its line at the first look that sees it, taken before the sync and written into its record; a message arriving during that long-poll is raised", async () => {
   const w = await keptBeforeKeepTimes();
   await lookAt(w, KEPT - 60 * MINUTE);
   // The first look after the start waits at the homeserver, and a message arrives meanwhile.
@@ -246,13 +232,77 @@ test("an account kept before keep times were recorded: a message that arrives du
     },
     { timeout: 10_000 }
   );
-  const live = w.hs.arriveAt(KEPT - MINUTE, ROOM, ALICE, text("live"));
+  const live = w.hs.arriveAt(KEPT + 1000, ROOM, ALICE, text("live"));
   const looked = await looking;
   assert.deepEqual([looked.new, looked.older, looked.raised], [1, 0, 1]);
   assert.deepEqual(
     w.handed.map((each) => each.message_id),
     [live.event_id]
   );
+  assert.deepEqual(await stored(w), {
+    kept_at: new Date(KEPT).toISOString(),
+    login: LOGIN,
+    network: "whatsapp",
+  });
+});
+
+test("the known cost: on the start that draws such an account's line, what was sent while the worker was down before it is passed over, once", async () => {
+  const w = await keptBeforeKeepTimes();
+  await lookAt(w, KEPT - 60 * MINUTE);
+  // The worker stops and starts again; meanwhile two messages arrive.
+  w.hs.arriveAt(KEPT - 30 * MINUTE, ROOM, ALICE, text("one"));
+  w.hs.arriveAt(KEPT - 10 * MINUTE, ROOM, ALICE, text("two"));
+  const looked = await lookAt(w, KEPT);
+  assert.deepEqual([looked.new, looked.older, looked.raised], [0, 2, 0]);
+  assert.deepEqual(w.handed, []);
+});
+
+test("once such an account has its line, a later backfill of history from before it is passed over", async () => {
+  const w = await keptBeforeKeepTimes();
+  await lookAt(w, KEPT - 60 * MINUTE);
+  await lookAt(w, KEPT);
+  // Its bridge copies older history in again (a sign-in again of the same login, say).
+  w.hs.arriveAt(KEPT - 30 * MINUTE, ROOM, ALICE, text("copied in again"));
+  const looked = await lookAt(w, KEPT + 10 * MINUTE);
+  assert.deepEqual([looked.new, looked.older, looked.raised], [0, 1, 0]);
+  assert.deepEqual(w.handed, []);
+});
+
+test("after that start, a restart loses nothing: what was sent while the worker was down is raised, and the line never moves", async () => {
+  const w = await keptBeforeKeepTimes();
+  await lookAt(w, KEPT - 60 * MINUTE);
+  await lookAt(w, KEPT);
+  // The worker stops and starts again; meanwhile two messages arrive.
+  const first = w.hs.arriveAt(KEPT + 20 * MINUTE, ROOM, ALICE, text("one"));
+  const second = w.hs.arriveAt(KEPT + 30 * MINUTE, ROOM, ALICE, text("two"));
+  const looked = await lookAt(w, KEPT + 40 * MINUTE);
+  assert.deepEqual([looked.new, looked.older, looked.raised], [2, 0, 2]);
+  assert.deepEqual(
+    w.handed.map((each) => each.message_id),
+    [first.event_id, second.event_id]
+  );
+  assert.deepEqual(await stored(w), {
+    kept_at: new Date(KEPT).toISOString(),
+    login: LOGIN,
+    network: "whatsapp",
+  });
+});
+
+test("a line whose write fails holds for that pass, and the next look writes the same time", async () => {
+  const w = await keptBeforeKeepTimes();
+  await lookAt(w, KEPT - 60 * MINUTE);
+  w.hs.arriveAt(KEPT - 30 * MINUTE, ROOM, ALICE, text("from before"));
+  w.stateDown.add("state::compare-and-set");
+  const first = await lookAt(w, KEPT);
+  assert.deepEqual([first.new, first.older], [0, 1]);
+  assert.deepEqual(await stored(w), { login: LOGIN, network: "whatsapp" });
+  w.stateDown.delete("state::compare-and-set");
+  await lookAt(w, KEPT + 10 * MINUTE);
+  assert.deepEqual(await stored(w), {
+    kept_at: new Date(KEPT).toISOString(),
+    login: LOGIN,
+    network: "whatsapp",
+  });
 });
 
 test("the keep records when the account was kept, beside which login it is", async () => {
