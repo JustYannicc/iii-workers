@@ -72,6 +72,17 @@ export const Ref = Schema.NonEmptyString.check(
 export const Iid = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 export const NumericId = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
+export const dateOrder = {
+  order_by: optional(
+    Schema.Literals(["created_at", "updated_at"]),
+    "Order by creation time (the default) or last update."
+  ),
+  sort: optional(
+    Schema.Literals(["asc", "desc"]),
+    "Oldest first (asc) or newest first (desc, the default)."
+  ),
+};
+
 export const paging = {
   page: optional(Iid, "Which page, 1 unless given."),
   per_page: optional(
@@ -114,13 +125,28 @@ export type Commit = typeof Commit.Type;
 
 /** One file's change, as a unified diff. */
 export const Diff = Schema.Struct({
+  a_mode: optional(
+    Schema.NullOr(Schema.String),
+    "Git file mode before the change."
+  ),
+  b_mode: optional(
+    Schema.NullOr(Schema.String),
+    "Git file mode after the change."
+  ),
+  collapsed: optional(
+    Schema.NullOr(Schema.Boolean),
+    "When true, GitLab collapsed this file's diff, leaving it empty or incomplete."
+  ),
   deleted_file: Schema.Boolean,
   diff: Schema.String,
   new_file: Schema.Boolean,
   new_path: Schema.String,
   old_path: Schema.String,
   renamed_file: Schema.Boolean,
-  too_large: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  too_large: optional(
+    Schema.NullOr(Schema.Boolean),
+    "When true, this file's diff is empty or incomplete because it exceeded GitLab's size limit."
+  ),
 });
 export type Diff = typeof Diff.Type;
 

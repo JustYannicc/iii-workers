@@ -16,6 +16,7 @@ import {
   mergeMr,
   PipelineSummary,
   Project,
+  UnexpectedAnswer,
   User,
   viewMr,
 } from "./contracts.ts";
@@ -47,8 +48,16 @@ export const listMrsLive = implement(
     ...rest
   }) =>
     Effect.gen(function* list() {
-      const { page, per_page, search, source_branch, state, target_branch } =
-        rest;
+      const {
+        order_by,
+        page,
+        per_page,
+        search,
+        sort,
+        source_branch,
+        state,
+        target_branch,
+      } = rest;
       yield* note({ group, project, scope, state });
       const paging = yield* pageOf({ page, per_page });
       const someone = [assignee, author, reviewer].some(
@@ -64,9 +73,11 @@ export const listMrsLive = implement(
         assignee_username: assignee,
         author_username: author,
         labels: joined(labels),
+        order_by,
         reviewer_username: reviewer,
         scope: whose,
         search,
+        sort,
         source_branch,
         state: state ?? "opened",
         target_branch,
@@ -93,6 +104,7 @@ export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
           at,
           Schema.Struct({
             ...MergeRequest.fields,
+            changes_count: maybe(Schema.String),
             head_pipeline: maybe(PipelineSummary),
           })
         ),
@@ -100,14 +112,18 @@ export const viewMrLive = implement(viewMr, ({ account, iid, project }) =>
       ],
       { concurrency: 2 }
     );
-    return {
-      ...found,
+    const { changes_count, ...details } = found;
+    const result = {
+      ...details,
       approved_by: approvals.approved_by.map(({ user }) => user),
       ...(approvals.approvals_left === undefined
         ? {}
         : { approvals_left: approvals.approvals_left }),
       head_pipeline: found.head_pipeline ?? null,
     };
+    return changes_count === null || changes_count === undefined
+      ? result
+      : { ...result, changes_count };
   })
 );
 
@@ -127,19 +143,38 @@ export const diffMrLive = implement(
     })
 );
 
+const commitFromGitLab = Schema.Struct({
+  ...Commit.fields,
+  committed_date: maybe(Schema.String),
+  created_at: maybe(Schema.String),
+});
+
 export const listMrCommitsLive = implement(
   listMrCommits,
   ({ account, iid, project, ...paging }) =>
-    Effect.gen(function* commits() {
+    Effect.gen(function* readCommits() {
       yield* note({ iid, project });
       const page = yield* pageOf(paging);
       const found = yield* getPage(
         account,
         below(mrAt(project, iid), "/commits"),
-        Commit,
+        commitFromGitLab,
         page
       );
-      return { commits: found.items, next_page: found.next_page };
+      const commits = [];
+      for (const { committed_date, created_at, ...commit } of found.items) {
+        const primary = committed_date?.trim() ?? "";
+        const date = primary === "" ? (created_at?.trim() ?? "") : primary;
+        if (date === "") {
+          return yield* new UnexpectedAnswer({
+            reason:
+              "GitLab returned a merge request commit without a commit date",
+            service: "GitLab",
+          });
+        }
+        commits.push({ ...commit, committed_date: date });
+      }
+      return { commits, next_page: found.next_page };
     })
 );
 

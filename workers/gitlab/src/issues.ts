@@ -33,7 +33,7 @@ export const listIssuesLive = implement(
   listIssues,
   ({ account, assignee, author, group, labels, project, scope, ...rest }) =>
     Effect.gen(function* list() {
-      const { milestone, page, per_page, search, state } = rest;
+      const { milestone, order_by, page, per_page, search, sort, state } = rest;
       yield* note({ group, project, scope, state });
       const paging = yield* pageOf({ page, per_page });
       const someone = assignee !== undefined || author !== undefined;
@@ -51,8 +51,10 @@ export const listIssuesLive = implement(
           author_username: author,
           labels: joined(labels),
           milestone,
+          order_by,
           scope: whose,
           search,
+          sort,
           state: state ?? "opened",
           ...paging,
         }
@@ -70,7 +72,7 @@ export const viewIssueLive = implement(viewIssue, ({ account, iid, project }) =>
 
 export const listIssueNotesLive = implement(
   listIssueNotes,
-  ({ account, iid, project, ...paging }) =>
+  ({ account, activity_filter, iid, project, sort, ...paging }) =>
     Effect.gen(function* notes() {
       yield* note({ iid, project });
       const page = yield* pageOf(paging);
@@ -79,8 +81,9 @@ export const listIssueNotesLive = implement(
         below(issueAt(project, iid), "/notes"),
         Note,
         {
+          activity_filter,
           order_by: "created_at",
-          sort: "asc",
+          sort: sort ?? "asc",
           ...page,
         }
       );
