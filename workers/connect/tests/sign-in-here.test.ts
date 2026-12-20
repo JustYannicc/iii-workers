@@ -636,6 +636,7 @@ test("a start that is given up answers a waiting callback at once and forgets th
 
 /** A sign-in here whose consent comes back with `back` changed as given, from its own tab. */
 const endsWith = async (
+  expected: Parameters<typeof expectEnded>[2],
   change: (back: Record<string, string>) => Record<string, string>
 ) => {
   const seen = browser();
@@ -658,15 +659,11 @@ const endsWith = async (
       assert.notEqual(started.attempt, back.state);
       const page = yield* cameBack(back, "tab-1");
       const account = yield* work;
-      const failure =
-        back.error === "access_denied"
-          ? "sign-in.declined"
-          : "sign-in.not-completed";
-      yield* expectEnded(
-        started.attempt,
-        tasks.id,
-        account === undefined ? { key: failure } : { account: "work" }
-      );
+      const result = yield* expectEnded(started.attempt, tasks.id, expected);
+      if (result.state === "failed") {
+        assert.ok(!result.reason.text.includes(HUB));
+        assert.ok(!result.reason.text.includes(PLANTED));
+      }
       yield* waitFor(
         "the sign-in's tab to close",
         () => seen.stopped.length > 0,
@@ -683,11 +680,14 @@ const endsWith = async (
 };
 
 test("a redirect mismatch shows the active callback and none of the provider's words", async () => {
-  const { account, page, seen } = await endsWith(({ state }) => ({
-    error: "redirect_uri_mismatch",
-    error_description: PLANTED,
-    state: state ?? "",
-  }));
+  const { account, page, seen } = await endsWith(
+    { key: "sign-in.redirect-mismatch" },
+    ({ state }) => ({
+      error: "redirect_uri_mismatch",
+      error_description: PLANTED,
+      state: state ?? "",
+    })
+  );
   assert.equal(page.status_code, 400);
   assert.equal(account, undefined);
   assert.match(page.body, /Add this address/u);
@@ -696,21 +696,27 @@ test("a redirect mismatch shows the active callback and none of the provider's w
 });
 
 test("only a validated error code can trigger the redirect instructions", async () => {
-  const { page } = await endsWith(({ state }) => ({
-    error: "invalid_request",
-    error_description: "redirect_uri_mismatch",
-    state: state ?? "",
-  }));
+  const { page } = await endsWith(
+    { key: "sign-in.not-completed" },
+    ({ state }) => ({
+      error: "invalid_request",
+      error_description: "redirect_uri_mismatch",
+      state: state ?? "",
+    })
+  );
   assert.equal(page.status_code, 400);
   assert.ok(!page.body.includes(`${HUB}/connect/callback`));
   assert.doesNotMatch(page.body, /redirect_uri_mismatch/u);
 });
 
 test("a sign-in here the person declines tells the page it ended, declined, and closes its tab", async () => {
-  const { account, page, seen } = await endsWith(({ state }) => ({
-    error: "access_denied",
-    state: state ?? "",
-  }));
+  const { account, page, seen } = await endsWith(
+    { key: "sign-in.declined" },
+    ({ state }) => ({
+      error: "access_denied",
+      state: state ?? "",
+    })
+  );
   assert.equal(page.status_code, 400);
   assert.equal(account, undefined);
   assert.deepEqual(seen.ended, [
@@ -720,10 +726,13 @@ test("a sign-in here the person declines tells the page it ended, declined, and 
 });
 
 test("a sign-in here that does not complete tells the page it ended, failed, and says nothing in words", async () => {
-  const { page, seen } = await endsWith((back) => ({
-    ...back,
-    code: "not-a-code-the-service-gave",
-  }));
+  const { page, seen } = await endsWith(
+    { key: "sign-in.not-completed" },
+    (back) => ({
+      ...back,
+      code: "not-a-code-the-service-gave",
+    })
+  );
   assert.equal(page.status_code, 400);
   assert.deepEqual(seen.ended, [
     { account: "work", outcome: "failed", service: tasks.id, tab: "tab-1" },
@@ -731,7 +740,7 @@ test("a sign-in here that does not complete tells the page it ended, failed, and
 });
 
 test("a sign-in here that connects raises no ending", async () => {
-  const { account, seen } = await endsWith((back) => back);
+  const { account, seen } = await endsWith({ account: "work" }, (back) => back);
   assert.equal(account?.status, "connected");
   assert.deepEqual(seen.ended, []);
 });
