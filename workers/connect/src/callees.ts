@@ -24,16 +24,159 @@ export const mcpLoginComplete = defineFunction({
   output: Schema.Unknown,
 });
 
-/** mcp-client: its servers and the state of each. */
+/**
+ * mcp-client: its servers and the state of each (disabled, config_error, unapproved, connecting,
+ * ready, unavailable, auth_failed, needs_login, as mcp-client's README lists them). `state` is
+ * read as any text, and `stage` and `error` leniently, so a state a later mcp-client adds reads as
+ * unknown rather than failing the list; `error` is mcp-client's words and is never shown.
+ */
 export const mcpServersList = defineFunction({
   description: "Lists mcp-client's servers.",
   id: "mcp-client::servers::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
     servers: Schema.Array(
-      Schema.Struct({ name: Schema.String, state: Schema.String })
+      Schema.Struct({
+        error: Schema.optionalKey(Schema.Unknown),
+        name: Schema.String,
+        stage: Schema.optionalKey(Schema.Unknown),
+        state: Schema.String,
+      })
     ),
   }),
+});
+
+/** One mcp-client entry for an account connect adds: always exactly this shape. */
+export const McpEntry = Schema.Struct({
+  auth: Schema.Struct({ type: Schema.Literal("oauth") }),
+  type: Schema.Literal("http"),
+  url: Schema.String,
+});
+
+/**
+ * mcp-client: checks entries without keeping them, and answers each one's fingerprint, the
+ * value approve binds. Shaped from mcp-client's README; `errors`, `warnings` and `effects` are
+ * mcp-client's words and are only decoded leniently, never shown.
+ */
+export const mcpConfigValidate = defineFunction({
+  description: "Checks mcp-client entries without keeping them.",
+  id: "mcp-client::config::validate",
+  input: Schema.Struct({
+    mcpServers: Schema.Record(Schema.String, McpEntry),
+  }),
+  output: Schema.Struct({
+    servers: Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        effects: Schema.optionalKey(Schema.Unknown),
+        errors: Schema.optionalKey(Schema.Unknown),
+        fingerprint: Schema.optionalKey(Schema.String),
+        ok: Schema.Boolean,
+        warnings: Schema.optionalKey(Schema.Unknown),
+      })
+    ),
+  }),
+});
+
+/** mcp-client: approves exactly one entry, by its name and the fingerprint validate gave. */
+export const mcpServersApprove = defineFunction({
+  description: "Approves one mcp-client entry by name and fingerprint.",
+  id: "mcp-client::servers::approve",
+  input: Schema.Struct({ fingerprint: Schema.String, server: Schema.String }),
+  output: Schema.Struct({ approved: Schema.Boolean }),
+});
+
+/**
+ * mcp-client: signs one entry out: its session goes, nothing is deleted (credentials: null). The
+ * state after is read as any text, as servers::list's is.
+ */
+export const mcpLoginSignOut = defineFunction({
+  description: "Signs one mcp-client entry out.",
+  id: "mcp-client::login::sign-out",
+  input: Schema.Struct({ server: Schema.String }),
+  output: Schema.Struct({ state: Schema.String }),
+});
+
+// The managed entries below are the interface agreed with the mcp-client side (a fork of stock
+// mcp-client 0.2.5, not yet released); their final names and codes may still be adjusted there.
+// A managed::* call that fails still answers over the wire, with { error: { code } }: each output
+// is the success shape or that. A code not listed here fails decoding, which connect treats as a
+// refusal that changes nothing. A mcp-client without them answers function_not_found.
+
+/** Why mcp-client did not do what a managed::* call asked. */
+export const McpManagedCode = Schema.Literals([
+  // An entry set up by hand has that name.
+  "MANUAL_CONFLICT",
+  // The fingerprint is not the entry's, or not the one kept under the name.
+  "FINGERPRINT_MISMATCH",
+  // The name is kept for another worker.
+  "NOT_OWNER",
+  // The entry is not one mcp-client takes.
+  "INVALID_ENTRY",
+  // mcp-client's storage cannot be read or kept now.
+  "UNAVAILABLE",
+]);
+
+const ManagedError = Schema.Struct({
+  error: Schema.Struct({ code: McpManagedCode }),
+});
+
+/**
+ * mcp-client: keeps one entry for the calling worker. The same caller, name, entry and fingerprint
+ * again answers created: false; it never replaces an entry or changes its url.
+ */
+export const mcpManagedPut = defineFunction({
+  description: "Keeps one mcp-client entry for the calling worker.",
+  id: "mcp-client::managed::put",
+  input: Schema.Struct({
+    entry: McpEntry,
+    fingerprint: Schema.String,
+    server: Schema.String,
+  }),
+  output: Schema.Union([
+    Schema.Struct({
+      created: Schema.Boolean,
+      fingerprint: Schema.String,
+      server: Schema.String,
+    }),
+    ManagedError,
+  ]),
+});
+
+/**
+ * mcp-client: signs out and removes one entry the calling worker keeps. A name with no entry, and
+ * none set up by hand, answers removed: false.
+ */
+export const mcpManagedRemove = defineFunction({
+  description: "Removes one mcp-client entry the calling worker keeps.",
+  id: "mcp-client::managed::remove",
+  input: Schema.Struct({ fingerprint: Schema.String, server: Schema.String }),
+  output: Schema.Union([
+    Schema.Struct({ removed: Schema.Boolean }),
+    ManagedError,
+  ]),
+});
+
+/**
+ * mcp-client: the entries the calling worker keeps. conflict: an entry set up by hand has the
+ * same name.
+ */
+export const mcpManagedList = defineFunction({
+  description: "Lists the mcp-client entries the calling worker keeps.",
+  id: "mcp-client::managed::list",
+  input: Schema.Struct({}),
+  output: Schema.Union([
+    Schema.Struct({
+      servers: Schema.Array(
+        Schema.Struct({
+          conflict: Schema.Boolean,
+          fingerprint: Schema.String,
+          server: Schema.String,
+        })
+      ),
+    }),
+    ManagedError,
+  ]),
 });
 
 /** The secrets layer's pick page, where a person chooses an item from their vault for a service. */

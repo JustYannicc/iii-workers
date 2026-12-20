@@ -214,6 +214,30 @@ const whyNotOneTime = (
   return handover.secret.includes(ACCOUNT) ? "one_time_per_account" : undefined;
 };
 
+/** The worker that keeps an MCP server's accounts as entries of its own. */
+export const MCP_CLIENT = "mcp-client";
+
+/**
+ * Why an MCP server whose accounts are mcp-client entries cannot be declared as given: it belongs
+ * to mcp-client, which keeps its sessions, and a client metadata document is not taken yet. A copy
+ * (store_as, deliver) is refused as for any sign-in that does not begin on connect's page.
+ */
+const whyNotMcpClient = ({
+  description,
+  owner,
+}: DeclaredEntry): DeclaredReason | undefined => {
+  const { auth } = description;
+  if (auth.type !== "mcp_client") {
+    return undefined;
+  }
+  if (owner !== MCP_CLIENT) {
+    return "mcp_client_owner";
+  }
+  return auth.client_metadata_url === undefined
+    ? undefined
+    : "client_metadata_url_later";
+};
+
 /** Every address a declared description names that connect would send to. */
 const declaredAddresses = (service: Service): readonly string[] => {
   const { auth } = service;
@@ -231,6 +255,9 @@ const declaredAddresses = (service: Service): readonly string[] => {
     ...addressesOf(service),
     ...(auth.type === "mcp" ? (auth.sign_in_origins ?? []) : []),
     ...(service.api.media_origins ?? []),
+    ...(auth.type === "mcp_client"
+      ? [auth.url, ...(auth.sign_in_origins ?? [])]
+      : []),
     ...pin,
   ];
 };
@@ -307,6 +334,7 @@ export const judge = (
     seen.add(entry.description.id);
     const handover = handoverOf(entry);
     const reason =
+      whyNotMcpClient(entry) ??
       whyNotHandover(entry) ??
       whyNotOneTime(entry, handover) ??
       whyNotAddresses(entry, loopback) ??

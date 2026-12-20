@@ -261,7 +261,9 @@ const whyNotDelivery = ({ auth, deliver }: Service): Said | undefined => {
   if (auth.type === "web_session") {
     return say("services.deliver-web");
   }
-  return auth.type === "mcp" ? say("services.deliver-mcp") : undefined;
+  return auth.type === "mcp" || auth.type === "mcp_client"
+    ? say("services.deliver-mcp")
+    : undefined;
 };
 
 /** Every address a description names, each of which must be https. */
@@ -279,11 +281,14 @@ const addressesOf = ({ api, auth }: Service): readonly string[] =>
     ...(auth.type === "client_credentials" ? [auth.token_endpoint] : []),
     ...(auth.type === "mcp" ? (auth.sign_in_origins ?? []) : []),
     ...(api.media_origins ?? []),
+    ...(auth.type === "mcp_client"
+      ? [auth.url, ...(auth.sign_in_origins ?? [])]
+      : []),
   ].filter((address) => address !== undefined);
 
 /** Why an MCP server's declared sign-in origins cannot be taken: each must be a bare origin. */
 const whyNotSignInOrigins = (auth: Service["auth"]): Said | undefined => {
-  if (auth.type !== "mcp") {
+  if (auth.type !== "mcp" && auth.type !== "mcp_client") {
     return undefined;
   }
   const notOrigin = (auth.sign_in_origins ?? []).find(
@@ -770,6 +775,13 @@ export const registerServiceLive = implement(registerService, (service) =>
     const reason = whyNot(service);
     if (reason !== undefined) {
       return yield* serviceRejected(reason);
+    }
+    // An MCP server whose accounts are mcp-client entries is declared by whoever runs the engine,
+    // never registered by a worker, for now.
+    if (service.auth.type === "mcp_client" && !(yield* Declaring)) {
+      return yield* serviceRejected(
+        say("services.mcp-client-declared", { service: nameOf(service) })
+      );
     }
     // A suite a declaration closed takes no worker's service, so none can sign an account in for
     // it, or turn its declared service on, from anywhere else; the refusal names the declaration

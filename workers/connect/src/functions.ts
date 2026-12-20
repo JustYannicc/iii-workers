@@ -480,7 +480,7 @@ const whyNotSent = (
   input: typeof request.input.Type
 ): Said | undefined => {
   const service = nameOf(carried);
-  if (carried.auth.type === "mcp") {
+  if (carried.auth.type === "mcp" || carried.auth.type === "mcp_client") {
     return say("functions.mcp", { service });
   }
   if (carried.auth.type === "web_session") {

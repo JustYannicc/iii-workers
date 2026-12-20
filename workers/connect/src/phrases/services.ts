@@ -43,6 +43,8 @@ export const servicesPhrases = {
     "a site's session stays in web-sessions; nothing is delivered",
   "services.deliver-mcp":
     "an MCP server keeps its own session in mcp-client; nothing is delivered",
+  "services.mcp-client-declared":
+    "{{service}}'s accounts are entries mcp-client keeps for connect: whoever runs the engine declares it; no worker registers it.",
   "services.sign-in-origins":
     "sign_in_origins takes origins only (scheme and host), and one it lists is not one",
   "services.center-host":

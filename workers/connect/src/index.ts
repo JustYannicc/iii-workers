@@ -86,6 +86,13 @@ import {
   secretsEntry,
 } from "./keeper.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
+import { mcpAccountsListLive } from "./mcp-account-rows.ts";
+import {
+  mcpAccountsAddLive,
+  mcpAccountsRemoveLive,
+  mcpAccountsSignInLive,
+  mcpAccountsSignOutLive,
+} from "./mcp-accounts.ts";
 import {
   mcpClientsCreateLive,
   mcpClientsListLive,
@@ -245,6 +252,11 @@ const functions = serve(
   engineClientsListLive,
   engineClientsCreateLive,
   engineClientsRevokeLive,
+  mcpAccountsListLive,
+  mcpAccountsAddLive,
+  mcpAccountsSignInLive,
+  mcpAccountsSignOutLive,
+  mcpAccountsRemoveLive,
   keeperStatusLive,
   keeperSettingsChangedLive,
   reportAccountLive,

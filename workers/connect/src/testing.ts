@@ -386,3 +386,10 @@ export const refusedWith = (failure: {
   isRefusal(failure)
     ? { code: failure.code ?? "other", status: failure.status }
     : undefined;
+
+export {
+  fingerprintOf,
+  mcpClientStandIn,
+  setUpByHand,
+} from "./testing/mcp-client.ts";
+export type { McpClientWorld, StandInServer } from "./testing/mcp-client.ts";
