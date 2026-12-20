@@ -1,0 +1,131 @@
+// Every sentence a sign-in ends with, as connect's row shows it to the person, in one place so a
+// test reads them all. Plain words: no address, nothing of how the sign-in is built (a bridge,
+// Matrix), no worker's name, and no machine code (an HTTP status, an error code, a field's id),
+// which go on the wide event instead. Each takes the network's name as the person knows it.
+
+/** How a sign-in ends, by what happened. */
+export const ENDS = {
+  // A row this worker cannot sign in, or a sign-in it no longer holds.
+  ended: () => "this sign-in ended; start again.",
+  noNetwork: () => "This network can't be signed in on this machine.",
+  // The account itself (sign-in.ts).
+  anotherAccount: (label: string) =>
+    `${label} keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.`,
+  changed: (label: string) =>
+    `this ${label} account was signed in another way while this sign-in went on; start again.`,
+  live: (label: string) =>
+    `this ${label} account is signed in and working; it needs no new sign-in.`,
+  noWay: (label: string) => `${label} offers no way to sign in here.`,
+  noCode: (label: string) => `${label} offers no code to sign in here.`,
+  goneBefore: (label: string) =>
+    `${label} did not take the sign-in: it ran out of time or was stopped.`,
+  stoppedWaiting: (label: string) =>
+    `The ${label} sign-in stopped before it finished; start again.`,
+  // A step connect cannot draw (sign-in-show.ts).
+  confirmUnseen: (label: string) =>
+    `${label} wants the person to confirm in a way this page cannot show; sign in again with a QR code or a code.`,
+  asksTooMuch: (label: string) =>
+    `${label} asks for more than this page can ask at once.`,
+  browserNotCarried: (label: string) =>
+    `${label} signs in with a browser here, which this page does not carry.`,
+  // A browser sign-in that cannot start (sign-in-browser.ts).
+  noPage: (label: string) =>
+    `${label} named no page to sign in on; start again.`,
+  asksScript: (label: string) =>
+    `${label} asks for a script run on its sign-in page, which this sign-in cannot do yet.`,
+  asksHidden: (label: string) =>
+    `${label} asks for a sign-in page nobody sees, which this sign-in cannot do yet.`,
+  asksPattern: (label: string) =>
+    `${label} asks for the browser to wait for an address of its own pattern, which this sign-in cannot do yet.`,
+  asksAgent: (label: string) =>
+    `${label} asks for a browser that names itself its own way, which this sign-in cannot do yet.`,
+  needsMore: (label: string) =>
+    `${label} needs something from the browser this sign-in cannot take yet; start again later.`,
+  offSite: (label: string) =>
+    `${label} asks to sign in on a page off its own site, which this sign-in does not open.`,
+  nothingToTake: (label: string) =>
+    `${label} named nothing to take from the browser; start again.`,
+  tabNotNow: (label: string) =>
+    `${label}'s sign-in page could not be opened in iii's browser just now; try again.`,
+  notSetUp: (label: string) =>
+    `${label}'s browser sign-in is not set up on this machine yet.`,
+  // A browser sign-in that ended in the tab (sign-in-browser.ts).
+  tabUnseen: (label: string) =>
+    `The ${label} sign-in in the browser wasn't seen to finish; start again.`,
+  tabStopped: (label: string) =>
+    `The ${label} sign-in in the browser was stopped; start again.`,
+  tabClosed: (label: string) =>
+    `The ${label} sign-in tab was closed, or iii's browser stopped, before ${label} finished signing in; start again.`,
+  tabLeft: (label: string) =>
+    `The ${label} sign-in in the browser ended before ${label} had finished signing in; start again.`,
+  tabLost: (label: string) =>
+    `The ${label} sign-in in the browser was lost when iii restarted; start again.`,
+  unreachable: (label: string) =>
+    `${label} could not be reached on this machine to finish the sign-in; try again.`,
+  // What came after the browser (sign-in.ts).
+  noNext: (label: string) =>
+    `${label} took the sign-in from the browser but did not say what comes next; start again.`,
+  whichAccount: (label: string) =>
+    `${label} signed in, but which account it was could not be told; start again.`,
+  unexpected: (label: string) =>
+    `${label} went on in a way this sign-in did not expect; start again.`,
+} as const satisfies Readonly<Record<string, (label: string) => string>>;
+
+/** Why a sign-in cannot start, as the row says it, in the network's name. */
+export const CANNOT_START = {
+  bridge: (label: string) =>
+    `${label} can't be signed in on this machine right now; try again in a moment.`,
+  browser: (label: string) =>
+    `iii's browser isn't running on this machine right now, so ${label} can't be signed in.`,
+  handOver: (label: string) =>
+    `${label}'s browser sign-in isn't available on this machine right now.`,
+  site: (label: string) =>
+    `${label}'s browser sign-in isn't set up on this machine yet.`,
+  tab: (label: string) =>
+    `${label}'s sign-in page can't be opened in iii's browser right now.`,
+} as const;
+
+/**
+ * What a network that refused the sign-in says, by the HTTP status it answered with: what
+ * mautrix-twitter v0.2609.0 answers each with (pkg/connector/login.go L276-L344, the cookies
+ * step's at L316-L366) and bridgev2's own (mautrix-go v0.31.0 bridgev2/matrix/provisioninglogin.go
+ * L80-L83). The status and the error code go on the wide event, never in the words.
+ */
+const BY_STATUS = new Map<number, (label: string) => string>([
+  // FI.MAU.TWITTER.BAD_COOKIES: the cookies the browser handed over were not taken.
+  [
+    401,
+    (label) =>
+      `${label} did not take the sign-in from the browser; sign in to ${label} there again and start again.`,
+  ],
+  // ACCOUNT_SUSPENDED, ACCOUNT_LOCKED, JUICEBOX_LOCKED, TOO_MANY_LOGINS.
+  [
+    403,
+    (label) =>
+      `${label} refused this account's sign-in; it may be locked or suspended. Open ${label} to check, then start again.`,
+  ],
+  // LOGIN_CANCELLED, LOGIN_TIMED_OUT, LOGIN_ALREADY_FINISHED.
+  [410, ENDS.goneBefore],
+  // RATE_LIMITED, JUICEBOX_RATE_LIMITED.
+  [
+    429,
+    (label) =>
+      `${label} is holding back sign-ins right now; wait a few minutes, then start again.`,
+  ],
+  // LOGIN_FAILED, and JUICEBOX_TRANSIENT.
+  ...[502, 503].map(
+    (status) =>
+      [
+        status,
+        (label: string) =>
+          `${label} could not finish the sign-in just now; start again in a moment.`,
+      ] as const
+  ),
+]);
+
+/** The statuses a refusal has words of its own for; any other is said generally. */
+export const STATUSES_SAID = [...BY_STATUS.keys()];
+
+export const refusedWith = (label: string, status: number | undefined) =>
+  (status === undefined ? undefined : BY_STATUS.get(status))?.(label) ??
+  `${label} did not take the sign-in; start again.`;

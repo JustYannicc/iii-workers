@@ -190,7 +190,7 @@ test("the bridge giving up is refused in plain words, and the sign-in is gone", 
   assert.ok("refused" in refused);
   assert.match(
     refused.refused.why,
-    /^WhatsApp did not take the sign-in: it ran out of time or was stopped at the bridge\.$/u
+    /^WhatsApp did not take the sign-in: it ran out of time or was stopped\.$/u
   );
   const gone = await fromConnect(w, {
     account: "personal",
@@ -276,7 +276,7 @@ test("each row's service picks its own network's bridge; a service with none is 
     service: "messages-bridges-telegram",
   });
   assert.deepEqual(refused, {
-    refused: { why: "no bridge here signs this network in." },
+    refused: { why: "This network can't be signed in on this machine." },
   });
   assert.deepEqual(w.wa.recorded, []);
   const shown = await fromConnect(w, {

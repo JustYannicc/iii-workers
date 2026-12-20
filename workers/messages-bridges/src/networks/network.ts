@@ -82,7 +82,11 @@ export interface BrowserSignIn {
    * pattern on one of the origins): there the tab's cookies are read and sent.
    */
   readonly done: string;
-  /** The paths the sign-in passes through, from its sign-in page to `done`, as web-sessions lists a site's pages. */
+  /**
+   * The site's pages, as web-sessions lists them in the site's description. They fence nothing: the
+   * hand-over's tab goes wherever the person takes it, and only `done`, on one of the origins,
+   * decides when the cookies are read.
+   */
   readonly pages: readonly string[];
   /**
    * How web-sessions tells the site's page is signed in: an element on a page. Required of every

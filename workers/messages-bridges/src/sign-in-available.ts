@@ -18,6 +18,7 @@ import { Machine } from "./machine.ts";
 import { networkOf } from "./networks/index.ts";
 import type { BrowserSignIn } from "./networks/network.ts";
 import { note } from "./shared.ts";
+import { CANNOT_START, ENDS } from "./sign-in-words.ts";
 import { bridgeForRow } from "./sign-in.ts";
 
 /** How long the bridge's read may take: connect waits 3 seconds for the whole answer. */
@@ -66,20 +67,7 @@ export const workersList = defineFunction({
   }),
 });
 
-/** Why a sign-in cannot start, as the row says it, in the network's name. */
-const WHY = {
-  bridge: (label: string) =>
-    `${label} can't be signed in on this machine right now; try again in a moment.`,
-  browser: (label: string) =>
-    `iii's browser isn't running on this machine right now, so ${label} can't be signed in.`,
-  handOver: (label: string) =>
-    `${label}'s browser sign-in isn't available on this machine right now.`,
-  site: (label: string) =>
-    `${label}'s browser sign-in isn't set up on this machine yet.`,
-  tab: (label: string) =>
-    `${label}'s sign-in page can't be opened in iii's browser right now.`,
-} as const;
-type Cannot = keyof typeof WHY;
+type Cannot = keyof typeof CANNOT_START;
 
 /** A read's answer, or none when it failed or took longer than READ_BOUND. */
 const bounded = <A, E, R>(read: Effect.Effect<A, E, R>) =>
@@ -149,7 +137,7 @@ export const availableLive = implement(available, ({ service }) =>
       yield* note({ available: false, cannot: "no_bridge" });
       return {
         available: false,
-        why: "This network can't be signed in on this machine.",
+        why: ENDS.noNetwork(),
       } as const;
     }
     const network = networkOf(bridge.network);
@@ -176,6 +164,9 @@ export const availableLive = implement(available, ({ service }) =>
     });
     return cannot === undefined
       ? ({ available: true } as const)
-      : ({ available: false, why: WHY[cannot](network.label) } as const);
+      : ({
+          available: false,
+          why: CANNOT_START[cannot](network.label),
+        } as const);
   })
 );

@@ -27,7 +27,12 @@ export interface MachineEnvironment {
   readonly unset?: string;
 }
 
-const SECRET = /^secret:\/\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/u;
+/**
+ * A `secret://NAME` reference as web-sessions takes one for a hand-over's bearer (a letter or `_`
+ * first, then up to 127 of letters, digits, `_`, `.` and `-`; workers/web-sessions/src/hand-over.ts,
+ * `secretValue`), so a bridge whose secret it would refuse is refused here, where it is named.
+ */
+const SECRET = /^secret:\/\/[A-Za-z_][A-Za-z0-9_.-]{0,127}$/u;
 const USER = /^@[a-z0-9._=/+-]+:[A-Za-z0-9.-]+(?::\d+)?$/u;
 const NETWORK = /^[a-z][a-z0-9-]{0,30}$/u;
 const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
