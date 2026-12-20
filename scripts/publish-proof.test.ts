@@ -6,6 +6,7 @@ import { optOf, recordsProof } from "./publish-proof.ts";
 import {
   bumpMessage,
   INCOMPATIBLE,
+  publishArgs,
   publishedSha256,
   standing,
 } from "./registry.ts";
@@ -204,4 +205,27 @@ test("a published version with other bytes asks for a bump", () => {
   assert.equal(standing("a", undefined), "new");
   assert.equal(standing("a", "a"), "published");
   assert.equal(standing("a", "b"), "bump");
+});
+
+test("publish-worker only accepts its documented switches and defaults to dry runs", () => {
+  assert.deepEqual(publishArgs(["reader"]), {
+    folder: "reader",
+    real: false,
+    start: false,
+  });
+  assert.deepEqual(publishArgs(["reader", "--start", "--publish"]), {
+    folder: "reader",
+    real: true,
+    start: true,
+  });
+  for (const args of [
+    [],
+    ["--publish"],
+    ["reader", "--publish", "--tag", "next"],
+    ["reader", "--tag=next"],
+    ["reader", "--strat"],
+    ["reader", "other"],
+  ]) {
+    assert.equal(publishArgs(args), null);
+  }
 });
