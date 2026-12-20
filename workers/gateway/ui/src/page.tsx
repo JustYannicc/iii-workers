@@ -31,6 +31,8 @@ import { SummaryOverview } from "./pool/summary-view.tsx";
 import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
 import * as State from "./state.ts";
+import { HealthPanel } from "./team/health-panel.tsx";
+import { pageFor } from "./team/mount.ts";
 import { OperatorPage } from "./team/page.tsx";
 import type { AccountList, BalanceExplain, SignInProvider } from "./types.ts";
 
@@ -254,7 +256,8 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
 export const GatewayPage = (props: PageRenderProps) => {
   const mode = useAtomValue(State.mode);
   const refresh = useAtomRefresh(State.mode);
-  if (AsyncResult.isSuccess(mode) && mode.value.mode === "personal") {
+  const page = pageFor(mode);
+  if (page === "personal") {
     return <PersonalPage {...props} />;
   }
   return (
@@ -266,8 +269,11 @@ export const GatewayPage = (props: PageRenderProps) => {
       />
       <PageMain className="gateway-ui-main">
         <div className="gateway-ui-content">
-          {AsyncResult.isSuccess(mode) ? (
-            <OperatorPage />
+          {page === "team" ? (
+            <>
+              <HealthPanel />
+              <OperatorPage />
+            </>
           ) : (
             <Freshness
               failed={AsyncResult.isFailure(mode)}
