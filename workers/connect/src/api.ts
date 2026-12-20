@@ -594,19 +594,28 @@ export const withhold = (body: unknown, fields: readonly string[]): unknown => {
 };
 
 /**
+ * How an answer is judged: on connect's own identity check ("identity-check": a key's check when it
+ * is linked, a sign-in's, and the scheduled check), on the API's own JSON answer to a request a
+ * caller made ("request"), or on what a caller fetched that is not the API's own JSON ("content":
+ * an answer whose type is not JSON, or one asked for as bytes).
+ */
+export type JudgedAs = "request" | "identity-check" | "content";
+
+/**
  * The status an answer stands for. An API that answers everything with 200 (Slack) says in the
  * body that the token was refused (401) or that the request failed (400). For a request as an
  * account (`from` "request", the default) any other status is what it is: a 4xx whose body names
  * the token refused stays that 4xx, so no request a caller chooses can make connect take an account
- * for signed out. Only connect's own identity check (`from` "identity-check": a key's check when it
- * is linked, a sign-in's, and the scheduled check) reads such a 4xx (Cloudflare's 403 saying
- * "Invalid access token") as a 401 too.
+ * for signed out. A 2xx is read as the token refused only where the body is the API's own JSON:
+ * never for "content", so a document, a file or a page a caller fetched cannot either. Only
+ * connect's own identity check reads such a 4xx (Cloudflare's 403 saying "Invalid access token")
+ * as a 401 too.
  */
 export const statusOf = (
   service: Service,
   body: unknown,
   status: number,
-  from: "request" | "identity-check" = "request"
+  from: JudgedAs = "request"
 ): number => {
   const success = status >= 200 && status < 300;
   const readsRefusal =
@@ -615,17 +624,18 @@ export const statusOf = (
     return status;
   }
   const { failed, token_refused: refused } = service.api;
-  if (refused !== undefined) {
-    const said = valueAt(body, refused.field);
-    // Booleans and numbers count as they read: ok: false matches "false".
-    if (
-      (typeof said === "string" ||
-        typeof said === "number" ||
-        typeof said === "boolean") &&
-      refused.values.includes(String(said))
-    ) {
-      return 401;
-    }
+  // From "content", only a 2xx's failure is read below.
+  const said = refused === undefined ? undefined : valueAt(body, refused.field);
+  // Booleans and numbers count as they read: ok: false matches "false".
+  if (
+    from !== "content" &&
+    refused !== undefined &&
+    (typeof said === "string" ||
+      typeof said === "number" ||
+      typeof said === "boolean") &&
+    refused.values.includes(String(said))
+  ) {
+    return 401;
   }
   return success &&
     failed !== undefined &&
@@ -1089,6 +1099,16 @@ export const readCapped = Effect.fnUntraced(function* readCapped(
   return Buffer.concat(chunks);
 });
 
+// A content type that says JSON: application/json, or a type of its own ending in +json.
+const JSON_TYPE = /^application\/(?:[\w.+-]*\+)?json(?:;|$)/u;
+
+/**
+ * Whether an answer is the API's own JSON: its content type says JSON and the caller did not ask
+ * for it as bytes, as a download is.
+ */
+const apiJson = (request: ApiRequest, type: string | null) =>
+  request.answer !== "base64" && JSON_TYPE.test(type ?? "");
+
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
   service: Service,
@@ -1163,7 +1183,10 @@ export const send = Effect.fn("connect.send")(function* send(
     if (read.untrusted === true) {
       return yield* untrustedAnswer(service);
     }
-    const status = statusOf(service, read.judged, response.status, from);
+    // What a caller fetched that is not the API's own JSON is never read as the token refused.
+    const judgedAs =
+      from === "request" && !apiJson(request, type) ? "content" : from;
+    const status = statusOf(service, read.judged, response.status, judgedAs);
     // A refusal the body says: the body read as a 4xx would be is a 401 all the same.
     const refusedInBody =
       from === "identity-check" &&

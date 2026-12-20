@@ -67,6 +67,39 @@ test("a refused token answered with 200 and ok: false is renewed like a 401", as
   assert.equal(exit.value.response.status, 200);
 });
 
+test("a file a caller fetches whose text names the token refused is its answer, and renews nothing: as text, or as bytes", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* fetched() {
+      yield* connect(provider, "main", chat);
+      const { refreshes } = provider;
+      const text = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/file-says-no-token",
+        service: "chat",
+      });
+      const bytes = yield* requestLive.handler({
+        answer: "base64",
+        method: "GET",
+        path: "/api/file-says-no-token.json",
+        service: "chat",
+      });
+      return {
+        account: (yield* findAccount("chat", "main")).status,
+        refreshes: provider.refreshes - refreshes,
+        statuses: [text.status, bytes.status],
+      };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    account: "connected",
+    refreshes: 0,
+    statuses: [200, 200],
+  });
+});
+
 test("a renewal answered as a user token at the top is taken, with the person's refresh token", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(

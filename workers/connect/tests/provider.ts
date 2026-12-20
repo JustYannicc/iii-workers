@@ -409,6 +409,18 @@ export const startProvider = async (): Promise<Provider> => {
         })
         .end(CLOUDFLARE.zones_made_up_token.body);
     },
+    // A file a caller fetches whose text is a refusal of the token, as Slack's: served as text,
+    // and the same served as JSON, for a caller who asks for it as bytes.
+    "/api/file-says-no-token": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "text/plain" })
+        .end('{"ok":false,"error":"invalid_auth"}');
+    },
+    "/api/file-says-no-token.json": (_request, response) => {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end('{"ok":false,"error":"invalid_auth"}');
+    },
     "/api/gone": (_request, response) => {
       response.writeHead(204).end();
     },

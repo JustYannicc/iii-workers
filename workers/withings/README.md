@@ -157,6 +157,7 @@ And on the requests the worker sends:
 Nothing in this worker has run against Withings' live service; the tests answer with shapes taken from Withings' API reference. What only a live call settles is unverified:
 
 - **`GET` with query parameters in place of a form `POST`.** Withings' reference sends every action as a form `POST`; whether it answers the same action sent as `GET` is unverified. That holds for `withings::measures::confirm` too, the one write: whether Withings accepts Confirmuser sent as `GET` is unverified.
+- **Refusals as JSON.** Connect reads a refused token from a 200 on the worker's requests only when the answer's content type says JSON; that Withings sends its answers as `application/json` is unverified.
 - **Connect's PKCE parameters.** Whether Withings accepts or refuses `code_challenge` on its consent page and `code_verifier` on the token request is unverified.
 
 ## Failures
