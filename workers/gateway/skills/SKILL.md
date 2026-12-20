@@ -6,7 +6,7 @@ description: >-
 
 # gateway
 
-The front door listens on its own address and passes model requests to a CLIProxyAPI instance unchanged, streams and WebSockets included, so agents on the engine and coding tools use the proxy's pooled subscriptions without signing in anywhere themselves. iii's `llm-router` reaches it by pointing a provider's `api_url` at it. Every request it relays becomes one call of `gateway::turn`, with caller, model, outcome, timings and tokens and never the text.
+The front door listens on its own address and passes model requests to a CLIProxyAPI instance unchanged, including HTTP streams and WebSockets for uncapped keys, so agents on the engine and coding tools use the proxy's pooled subscriptions without signing in anywhere themselves. iii's `llm-router` reaches it by pointing a provider's `api_url` at it. Every request it relays becomes one call of `gateway::turn`, with caller, model, outcome, timings and tokens and never the text.
 
 CLIProxyAPI pools model subscriptions (Claude, Codex, xAI and others) behind one address. This worker reads what such a proxy knows, through its own management API, and gives it typed functions on the engine: the accounts with their state, cooldowns and the vendor's limit figures (percent used, reset time, per window), the models on offer, and request counts per account. Its accounts page in iii's console (Models) also turns accounts on and off, removes them and signs new ones in, through the proxy's own management calls.
 
@@ -31,7 +31,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 
 ## Boundaries
 
-- For a front-door `429 cap_reached` or `503 cap_unavailable`, respect `Retry-After`. These are daily client key caps, independent of the vendor's quota. WebSockets are checked only at upgrade and count as one turn on close.
+- For a front-door `429 cap_reached` or `503 cap_unavailable`, respect `Retry-After`. These are daily client key caps, independent of the vendor's quota. A `403 cap_websocket_unsupported` means the key is capped. Switch to HTTP streaming because the door cannot count individual WebSocket turns.
 - Use the Models page for account changes and sign-in. A `DestinationNotAllowed` failure names the instance and the field to check against the worker's `GATEWAY_INSTANCES`.
 - Limit figures are what the vendor said on the last answer an account gave. An account that has not served a request since the proxy started has none, and the worker does not send requests to find out.
 - The proxy's request counters reset on restart. Historical totals depend on the configured CPA Manager Plus source. Sync runs at startup and when its timer says the history is stale. Reads return the retained rows. Reconciliation checks completed days in the configured time zone.

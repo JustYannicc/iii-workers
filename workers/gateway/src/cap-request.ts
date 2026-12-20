@@ -6,7 +6,6 @@ import { Option, Schema } from "effect";
 
 export interface UsageBound {
   input?: number;
-  output?: number;
   model?: string;
   candidates?: number;
 }

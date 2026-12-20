@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createServer } from "node:http";
 
 import { Effect, Schema } from "effect";
 import { memoryState, waitFor } from "iii-effect";
@@ -7,8 +8,11 @@ import type { MemoryState } from "iii-effect";
 import { test } from "vitest";
 import { WebSocket } from "ws";
 
+import { capDoor } from "../src/cap-door.ts";
 import { CAP_SCOPE } from "../src/cap-state.ts";
 import { cap, identity, key, withDoor } from "./cap-door-fixture.ts";
+import { doorBeside, listenOn } from "./door-fixture.ts";
+import type { Answer } from "./limits-door-fixture.ts";
 import { bearer, KEYS, raw } from "./limits-door-fixture.ts";
 import { SSE } from "./relay-fixtures.ts";
 
@@ -23,7 +27,19 @@ const handshake = [
 ];
 const inScope = Schema.is(Schema.Struct({ scope: Schema.Literal(CAP_SCOPE) }));
 
-test("the crossing stream finishes unchanged, then HTTP and upgrades stop before the proxy, including after restart", async () => {
+const expectUnsupported = (answer: Answer) => {
+  assert.equal(answer.status, 403);
+  assert.equal(answer.headers["retry-after"], undefined);
+  assert.deepEqual(JSON.parse(answer.text), {
+    error: {
+      code: "cap_websocket_unsupported",
+      message:
+        "This key has a spending cap; the door cannot count WebSocket turns yet. Use HTTP streaming.",
+    },
+  });
+};
+
+test("the crossing stream finishes unchanged, then HTTP stops before the proxy, including after restart", async () => {
   const state = memoryState();
   const calls: unknown[] = [];
   const observe: MemoryState = (id, payload) => {
@@ -42,9 +58,7 @@ test("the crossing stream finishes unchanged, then HTTP and upgrades stop before
     const delay = Number(refused.headers["retry-after"]);
     assert.ok(delay > 0 && delay <= 86_400);
     const upgrade = await raw(port, "/v1/responses", handshake);
-    assert.equal(upgrade.status, 429);
-    assert.equal(upgrade.text, refused.text);
-    assert.ok(Number(upgrade.headers["retry-after"]) > 0);
+    expectUnsupported(upgrade);
     const before = calls.length;
     const reserved = await raw(port, "/v1/iii", headers);
     const reservedUpgrade = await raw(port, "/v1/iii/limits", handshake);
@@ -93,16 +107,15 @@ test("a state outage fails closed only for capped callers and leaves the reserve
   await withDoor(unavailable, async (port, _events, reached) => {
     const http = await raw(port, path, headers, "POST");
     const upgrade = await raw(port, "/v1/responses", handshake);
-    for (const answer of [http, upgrade]) {
-      assert.equal(answer.status, 503);
-      assert.equal(answer.headers["retry-after"], "10");
-      assert.equal(answer.text, '{"error":{"code":"cap_unavailable"}}');
-    }
+    assert.equal(http.status, 503);
+    assert.equal(http.headers["retry-after"], "10");
+    assert.equal(http.text, '{"error":{"code":"cap_unavailable"}}');
+    expectUnsupported(upgrade);
     const reserved = await raw(port, "/v1/iii/limits", headers, "POST");
     assert.equal(reserved.status, 405);
     const uncapped = await raw(port, path, bearer(KEYS.wide), "POST");
     assert.equal(uncapped.status, 200);
-    assert.equal(reads, 2);
+    assert.equal(reads, 1);
     assert.deepEqual(reached, ["POST"]);
   });
 });
@@ -112,65 +125,75 @@ const expectStatus = (status: number) => async (port: number) => {
   assert.equal(result.status, status);
 };
 
-test("an open socket relays past the cap and spends one request on close", async () => {
-  const state = memoryState();
-  const requests = { ...identity, requests: 1 };
-  await withDoor(
-    state,
-    async (port, events, reached) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`, {
-        headers: { "x-api-key": key },
-      });
-      try {
-        await once(ws, "open");
-        const crossing = await raw(port, path, headers, "POST");
-        assert.equal(ws.extensions, "");
-        assert.equal(crossing.status, 429);
-        const refused = await raw(port, "/v1/responses", handshake);
-        assert.equal(refused.status, 429);
-        const reply = once(ws, "message");
-        const data = Buffer.from("still open");
-        ws.send(data);
-        const received: unknown[] = await reply;
-        assert.deepEqual(received[0], data);
-        ws.close();
-        await once(ws, "close");
-        await Effect.runPromise(
-          waitFor(
-            "the closed socket",
-            () =>
-              events.filter((event) => event.action === "gateway::turn")
-                .length === 1
-          )
-        );
-        assert.deepEqual(reached, ["upgrade"]);
-        // The opaque socket did not identify its model.
-        const turns = events.filter(
-          (event) => event.action === "gateway::turn"
-        );
-        assert.partialDeepStrictEqual(turns.at(-1), {
-          gateway: {
-            turn: {
-              websocket: true,
-              usageEstimated: true,
-              estimateReason: "socket_without_usage",
-              chargedInput: null,
-              chargedOutput: null,
-              estimatedUsd: null,
-            },
-          },
+test.each([{ requests: 1 }, { tokens: 20 }, { costUsd: 1 }])(
+  "a %j cap refuses upgrades before proxy dispatch or charging a turn",
+  async (limit) => {
+    await withDoor(
+      memoryState(),
+      async (port, events, reached) => {
+        expectUnsupported(await raw(port, "/v1/responses", handshake));
+        assert.deepEqual(reached, []);
+        assert.ok(!events.some((event) => event.action === "gateway::turn"));
+        const stream = await raw(port, path, headers, "POST");
+        assert.equal(stream.status, 200);
+        assert.equal(stream.text, SSE.join(""));
+        assert.deepEqual(reached, ["POST"]);
+      },
+      [{ ...identity, ...limit }]
+    );
+  }
+);
+
+test("an uncapped key can upgrade and exchange frames while another key has a cap", async () => {
+  await withDoor(memoryState(), async (port, _events, reached) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`, {
+      headers: { "x-api-key": KEYS.wide },
+    });
+    try {
+      await once(ws, "open");
+      assert.equal(ws.extensions, "permessage-deflate");
+      const reply = once(ws, "message");
+      const data = Buffer.from("still open");
+      ws.send(data);
+      const received: unknown[] = await reply;
+      assert.deepEqual(received[0], data);
+      assert.deepEqual(reached, ["upgrade"]);
+    } finally {
+      ws.terminate();
+    }
+  });
+});
+
+test("a live cap change takes effect on the same key's next upgrade", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* live() {
+      const gate = yield* capDoor(() =>
+        assert.fail("a refused upgrade recorded a turn")
+      );
+      const listener = createServer();
+      let dispatched = 0;
+      listener.on("upgrade", (req, socket) => {
+        gate.relay(req, socket, () => {
+          dispatched += 1;
+          socket.end("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
         });
+      });
+      const port = yield* Effect.promise(async () => await listenOn(listener));
+      const upgrade = Effect.promise(
+        async () => await raw(port, "/v1/responses", handshake)
+      );
+      try {
+        assert.equal((yield* upgrade).status, 204);
+        gate.configure([cap]);
+        expectUnsupported(yield* upgrade);
+        assert.equal(dispatched, 1);
+        gate.configure([]);
+        assert.equal((yield* upgrade).status, 204);
       } finally {
-        ws.terminate();
+        listener.close();
       }
-    },
-    [requests]
+    }).pipe(Effect.scoped, Effect.provide(doorBeside(0, 0)))
   );
-  await withDoor(state, expectStatus(429), [requests]);
-  await withDoor(state, expectStatus(429), [
-    { ...identity, tokens: 1_000_000 },
-  ]);
-  await withDoor(state, expectStatus(200), [{ ...identity, requests: 2 }]);
 });
 
 test("a capped HTTP turn without usage records the byte bound and model output limit and leaves the balance usable", async () => {

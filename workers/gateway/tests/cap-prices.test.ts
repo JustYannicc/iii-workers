@@ -127,7 +127,7 @@ test("OpenAI reasoning ids use their own vendor, ambiguous ids use the dearest q
   );
 });
 
-test("unreadable generation and errors can spend a full context and several outputs, while reads and refused upgrades cost zero", async () => {
+test("unreadable generation and errors can spend a full context and several outputs, while model and token count reads cost zero", async () => {
   await Effect.runPromise(
     Effect.gen(function* estimate() {
       const prices = yield* turnPrices;
@@ -151,21 +151,12 @@ test("unreadable generation and errors can spend a full context and several outp
         { path: "/v1/messages/count_tokens" },
         { method: "GET", path: "/v1/models/id" },
         { method: "GET", path: "/v1beta/models/id" },
-        { websocket: true, status: 403 },
       ]) {
         const result = yield* readTurn({ ...facts, ...free }, {}, prices);
         assert.equal(result.tokens, 0);
         assert.equal(dollars(result.costUsd), 0);
         assert.equal(result.facts.usageEstimated, undefined);
       }
-      const socket = yield* readTurn(
-        { ...facts, websocket: true },
-        { input: 4, output: 250 },
-        prices
-      );
-      assert.equal(socket.tokens, 300_250);
-      assert.equal(socket.facts.estimateReason, "socket_without_usage");
-      assert.equal(socket.facts.estimatedUsd, 3.002);
       for (const model of ["partial", "absent"]) {
         const result = yield* readTurn(
           { ...facts, model },

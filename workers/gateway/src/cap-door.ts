@@ -7,7 +7,6 @@ import type { IIIWorker } from "iii-effect";
 
 import { matchCap } from "./cap-keys.ts";
 import { countRequest } from "./cap-request.ts";
-import type { UsageBound } from "./cap-request.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import { makeCaps } from "./cap-state.ts";
 import { refuseSocket } from "./model-routes.ts";
@@ -16,6 +15,14 @@ import type { TurnFacts } from "./turn-contract.ts";
 
 type RecordTurn = (facts: TurnFacts) => void;
 type Reply = ServerResponse | Duplex;
+
+const unsupported = JSON.stringify({
+  error: {
+    code: "cap_websocket_unsupported",
+    message:
+      "This key has a spending cap; the door cannot count WebSocket turns yet. Use HTTP streaming.",
+  },
+});
 
 const refuse = (
   reply: Reply,
@@ -37,7 +44,7 @@ const refuse = (
     reply.end(body);
     return;
   }
-  refuseSocket(reply, `${status} ${STATUS_CODES[status]}`, body, retryAfter);
+  refuseSocket(reply, `${status} ${STATUS_CODES[status]}`, body);
 };
 
 export const capDoor = (record: RecordTurn) =>
@@ -60,7 +67,7 @@ export const capDoor = (record: RecordTurn) =>
       relay: (
         req: IncomingMessage,
         reply: Reply,
-        start: (done: RecordTurn, wire?: UsageBound) => void
+        start: (done: RecordTurn) => void
       ) => {
         const cap = caps.size === 0 ? undefined : matchCap(req, caps);
         if (cap === undefined) {
@@ -72,10 +79,9 @@ export const capDoor = (record: RecordTurn) =>
           return;
         }
         if (!("writeHead" in reply)) {
-          reply.pause();
-          reply.once("error", () => {
-            reply.destroy();
-          });
+          // One socket may carry many turns. Refuse before reserving a request slot.
+          refuseSocket(reply, "403 Forbidden", unsupported);
+          return;
         }
         run(
           Effect.gen(function* check() {
@@ -90,15 +96,11 @@ export const capDoor = (record: RecordTurn) =>
               refuse(reply, result.status, result.code, result.retryAfter);
               return;
             }
-            const http = "writeHead" in reply;
-            const bound = http ? countRequest(req) : { input: 0, output: 0 };
+            const bound = countRequest(req);
             const turn = yield* Effect.callback<TurnFacts>((resume) => {
-              start(
-                (facts) => {
-                  resume(Effect.succeed(facts));
-                },
-                http ? undefined : bound
-              );
+              start((facts) => {
+                resume(Effect.succeed(facts));
+              });
             });
             yield* result.finish(turn, bound, record);
           })
