@@ -36,14 +36,14 @@ interface VaultState {
   afterRead?: () => void;
 }
 
-const fixture = () => {
+const fixture = (worker = "gateway") => {
   const records = new Map<string, unknown>();
   const resolved: string[] = [];
   const checked: string[] = [];
   const value = randomBytes(32).toString("hex");
   const state: VaultState = { healthy: true };
   const layer = testLayer({
-    name: "gateway",
+    name: worker,
     intercept: ({ functionId, payload }) => {
       switch (functionId) {
         case "secrets::status": {
@@ -215,5 +215,28 @@ test("inactive and subscription slots never request a service grant", async () =
       );
       assert.deepEqual(f.resolved, [`secret://pool.${name}`]);
     })
+  );
+});
+
+test("a managed vault requires an exclusive grant to its configured consumer", async () => {
+  await Promise.all(
+    (["pools", "gateway"] as const).flatMap((worker) =>
+      [["gateway"], ["pools"], ["gateway", "pools"], ["other"]].map(
+        async (consumers) => {
+          const f = fixture(worker);
+          for (const name of [envelope, key]) {
+            f.records.set(name, { ...metadata(name), consumers });
+          }
+          const verify = verifySlot(
+            { ...policy, consumer: worker },
+            account
+          ).pipe(Effect.isSuccess, Effect.provide(f.layer));
+          assert.equal(
+            await Effect.runPromise(verify),
+            consumers.length === 1 && consumers[0] === worker
+          );
+        }
+      )
+    )
   );
 });
