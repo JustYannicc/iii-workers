@@ -1,0 +1,6 @@
+version: 1
+
+# Clients use router::transcribe. These two functions are for the router.
+rules:
+  - "!provider::nemo::transcribe"
+  - "!provider::nemo::on_router_ready"
