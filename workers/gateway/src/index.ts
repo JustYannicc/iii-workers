@@ -41,6 +41,8 @@ import { ManagementKeys } from "./management.ts";
 import { poolModeLive } from "./pool-handlers.ts";
 import { settings } from "./settings.ts";
 import { gatewayMode } from "./team/config.ts";
+import { teamHealthLive } from "./team/panel-health.ts";
+import { notConfigured } from "./team/pending-sources.ts";
 import { conversation, turnLive } from "./turns.ts";
 import {
   historyStatusLive,
@@ -102,7 +104,8 @@ if (isMainThread) {
             usageOverviewLive,
             usageSeriesLive,
             capacityRunwayLive,
-            capacitySampleLive
+            capacitySampleLive,
+            teamHealthLive
           )
         )
       ),
@@ -117,6 +120,7 @@ if (isMainThread) {
       Layer.provide(balanceStoreLayer),
       Layer.provide(capacityStoreLayer),
       Layer.provide(conversation.layer),
+      Layer.provide(notConfigured),
       Layer.provide(ManagementKeys.layer),
       Layer.provide(AccountEmails.layer),
       Layer.provide(http),

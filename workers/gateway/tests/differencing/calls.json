@@ -1,0 +1,1530 @@
+[
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 1
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 1,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 1,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t",
+    "input": {
+      "days": 1
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 7
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 7,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 7,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t",
+    "input": {
+      "days": 7
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 30
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 30,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 30,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t",
+    "input": {
+      "days": 30
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 90
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 90,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t",
+    "input": {
+      "days": 90,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t",
+    "input": {
+      "days": 90
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "watch::status",
+    "clock": "t",
+    "input": {}
+  },
+  {
+    "fn": "pools::status",
+    "clock": "t",
+    "input": {}
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t",
+    "input": {
+      "teamSizes": []
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t",
+    "input": {
+      "teamSizes": [1]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t",
+    "input": {
+      "teamSizes": [2]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t",
+    "input": {
+      "teamSizes": [3]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t",
+    "input": {
+      "teamSizes": [5]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t",
+    "input": {
+      "teamSizes": [1, 2]
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 1
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 1,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 1,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 1
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 7
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 7,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 7,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 7
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 30
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 30,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 30,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 30
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 90
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 90,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 90,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+5m",
+    "input": {
+      "days": 90
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "watch::status",
+    "clock": "t+5m",
+    "input": {}
+  },
+  {
+    "fn": "pools::status",
+    "clock": "t+5m",
+    "input": {}
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+5m",
+    "input": {
+      "teamSizes": []
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+5m",
+    "input": {
+      "teamSizes": [1]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+5m",
+    "input": {
+      "teamSizes": [2]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+5m",
+    "input": {
+      "teamSizes": [3]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+5m",
+    "input": {
+      "teamSizes": [5]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+5m",
+    "input": {
+      "teamSizes": [1, 2]
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 1
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 1,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 1,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 1
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 7
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 7,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 7,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 7
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 30
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 30,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 30,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 30
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 90
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 90,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 90,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+15m",
+    "input": {
+      "days": 90
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "watch::status",
+    "clock": "t+15m",
+    "input": {}
+  },
+  {
+    "fn": "pools::status",
+    "clock": "t+15m",
+    "input": {}
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+15m",
+    "input": {
+      "teamSizes": []
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+15m",
+    "input": {
+      "teamSizes": [1]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+15m",
+    "input": {
+      "teamSizes": [2]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+15m",
+    "input": {
+      "teamSizes": [3]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+15m",
+    "input": {
+      "teamSizes": [5]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+15m",
+    "input": {
+      "teamSizes": [1, 2]
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 1
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 1,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 1,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 1
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 7
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 7,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 7,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 7
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 30
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 30,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 30,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 30
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 90
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 90,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 90,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+1h",
+    "input": {
+      "days": 90
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "watch::status",
+    "clock": "t+1h",
+    "input": {}
+  },
+  {
+    "fn": "pools::status",
+    "clock": "t+1h",
+    "input": {}
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1h",
+    "input": {
+      "teamSizes": []
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1h",
+    "input": {
+      "teamSizes": [1]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1h",
+    "input": {
+      "teamSizes": [2]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1h",
+    "input": {
+      "teamSizes": [3]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1h",
+    "input": {
+      "teamSizes": [5]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1h",
+    "input": {
+      "teamSizes": [1, 2]
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 1
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 1,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 1,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 1
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 7
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 7,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 7,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 7
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 30
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 30,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 30,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 30
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 90
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 90,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 90,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t+1d",
+    "input": {
+      "days": 90
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "watch::status",
+    "clock": "t+1d",
+    "input": {}
+  },
+  {
+    "fn": "pools::status",
+    "clock": "t+1d",
+    "input": {}
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1d",
+    "input": {
+      "teamSizes": []
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1d",
+    "input": {
+      "teamSizes": [1]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1d",
+    "input": {
+      "teamSizes": [2]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1d",
+    "input": {
+      "teamSizes": [3]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1d",
+    "input": {
+      "teamSizes": [5]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t+1d",
+    "input": {
+      "teamSizes": [1, 2]
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 1
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 1,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 1,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07",
+    "input": {
+      "days": 1
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 7
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 7,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 7,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07",
+    "input": {
+      "days": 7
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 30
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 30,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 30,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07",
+    "input": {
+      "days": 30
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 90
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 90,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07",
+    "input": {
+      "days": 90,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07",
+    "input": {
+      "days": 90
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "watch::status",
+    "clock": "t:07",
+    "input": {}
+  },
+  {
+    "fn": "pools::status",
+    "clock": "t:07",
+    "input": {}
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07",
+    "input": {
+      "teamSizes": []
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07",
+    "input": {
+      "teamSizes": [1]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07",
+    "input": {
+      "teamSizes": [2]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07",
+    "input": {
+      "teamSizes": [3]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07",
+    "input": {
+      "teamSizes": [5]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07",
+    "input": {
+      "teamSizes": [1, 2]
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 1
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 1,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 1,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 1
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 7
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 7,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 7,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 7
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 30
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 30,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 30,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 30
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 90
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 90,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 90,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07+15m",
+    "input": {
+      "days": 90
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "watch::status",
+    "clock": "t:07+15m",
+    "input": {}
+  },
+  {
+    "fn": "pools::status",
+    "clock": "t:07+15m",
+    "input": {}
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+15m",
+    "input": {
+      "teamSizes": []
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+15m",
+    "input": {
+      "teamSizes": [1]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+15m",
+    "input": {
+      "teamSizes": [2]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+15m",
+    "input": {
+      "teamSizes": [3]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+15m",
+    "input": {
+      "teamSizes": [5]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+15m",
+    "input": {
+      "teamSizes": [1, 2]
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 1
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 1,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 1,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 1
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 7
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 7,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 7,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 7
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 30
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 30,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 30,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 30
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 90
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 90,
+      "groupBy": "model"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 90,
+      "groupBy": "provider"
+    },
+    "note": "grouping if offered"
+  },
+  {
+    "fn": "tools::report",
+    "clock": "t:07+1h",
+    "input": {
+      "days": 90
+    },
+    "note": "tools ignores days and clock; completed UTC weeks"
+  },
+  {
+    "fn": "watch::status",
+    "clock": "t:07+1h",
+    "input": {}
+  },
+  {
+    "fn": "pools::status",
+    "clock": "t:07+1h",
+    "input": {}
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+1h",
+    "input": {
+      "teamSizes": []
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+1h",
+    "input": {
+      "teamSizes": [1]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+1h",
+    "input": {
+      "teamSizes": [2]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+1h",
+    "input": {
+      "teamSizes": [3]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+1h",
+    "input": {
+      "teamSizes": [5]
+    }
+  },
+  {
+    "fn": "watch::forecast",
+    "clock": "t:07+1h",
+    "input": {
+      "teamSizes": [1, 2]
+    }
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "membership-change-before",
+    "input": {
+      "days": 7
+    },
+    "cases": [7, 8]
+  },
+  {
+    "fn": "pools::status",
+    "clock": "membership-change-before",
+    "input": {},
+    "cases": [7, 8]
+  },
+  {
+    "fn": "tools::report",
+    "clock": "membership-change-before",
+    "input": {
+      "days": 7
+    },
+    "cases": [7, 8]
+  },
+  {
+    "fn": "ledger::usage::report",
+    "clock": "membership-change-after",
+    "input": {
+      "days": 7
+    },
+    "cases": [7, 8]
+  },
+  {
+    "fn": "pools::status",
+    "clock": "membership-change-after",
+    "input": {},
+    "cases": [7, 8]
+  },
+  {
+    "fn": "tools::report",
+    "clock": "membership-change-after",
+    "input": {
+      "days": 7
+    },
+    "cases": [7, 8]
+  },
+  {
+    "fn": "tools::report",
+    "clock": "week-boundary-before",
+    "input": {},
+    "cases": [10]
+  },
+  {
+    "fn": "tools::report",
+    "clock": "week-boundary-after",
+    "input": {},
+    "cases": [10]
+  }
+]

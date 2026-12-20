@@ -27,6 +27,11 @@ export {
   usageSeries,
 } from "./history-contract.ts";
 export { poolMode } from "./pool-contracts.ts";
+export {
+  TeamNotConfigured,
+  teamHealth,
+  UnexpectedTeamAnswer,
+} from "./team/panels-contract.ts";
 export { Turn, turn } from "./turn-contract.ts";
 export {
   CapacityReadFailure,
