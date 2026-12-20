@@ -56,6 +56,11 @@ export interface Provider {
   /** Cloudflare's recorded answers for a key the stand-in does not know. */
   cloudflare: boolean;
   /**
+   * The content type those answers, and refusesInBody's, come with: JSON, or text/plain for a
+   * service that sends JSON under a type that is not JSON.
+   */
+  refusalType: string;
+  /**
    * A token or key the stand-in does not know (an access token expired included) answered as
    * Cloudflare answers a token that is no token: its 403 saying "Invalid access token".
    */
@@ -150,6 +155,7 @@ export const startProvider = async (): Promise<Provider> => {
      * made-up tokens) for a key it does not know; and the keys it knows that may not list zones.
      */
     cloudflare: false,
+    refusalType: "application/json",
     refusesInBody: false,
     zonesDenied: new Set<string>(),
     zonesOf: new Map<string, readonly { id: string; name: string }[]>(),
@@ -609,7 +615,7 @@ export const startProvider = async (): Promise<Provider> => {
     if (person === undefined && state.refusesInBody) {
       response
         .writeHead(CLOUDFLARE.zones_made_up_token.status, {
-          "content-type": "application/json",
+          "content-type": state.refusalType,
         })
         .end(CLOUDFLARE.zones_made_up_token.body);
       return;
@@ -623,7 +629,7 @@ export const startProvider = async (): Promise<Provider> => {
         answer = CLOUDFLARE.zones_three_characters;
       }
       response
-        .writeHead(answer.status, { "content-type": "application/json" })
+        .writeHead(answer.status, { "content-type": state.refusalType })
         .end(answer.body);
       return;
     }

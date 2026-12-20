@@ -663,6 +663,24 @@ test("the scheduled check says a 403 whose body names the token refused is refus
   assert.equal(reason, REFUSED_AT_CHECK);
 });
 
+test("JSON sent as text/plain names the token refused all the same: a linked key is refused as one, and the scheduled check needs a sign-in", async () => {
+  provider.refusalType = "text/plain";
+  onTestFinished(() => {
+    provider.refusalType = "application/json";
+  });
+  provider.cloudflare = true;
+  const linked = await refusalOf(true, "made-up-token-of-the-right-shape-0003");
+  provider.cloudflare = false;
+  const checked = await checkedAfterRevoking(
+    "k-cf-revoked-text-of-the-right-shape",
+    ["Invalid access token"]
+  );
+  assert.deepEqual(
+    { checked: checked.status, linked, reason: checked.reason },
+    { checked: "needs_sign_in", linked: REFUSED, reason: REFUSED_AT_CHECK }
+  );
+});
+
 test("a logo that is not text, or not a key service-logos knows, is left out and refuses nothing", async () => {
   const { run, within } = world(
     declarationsOf(
