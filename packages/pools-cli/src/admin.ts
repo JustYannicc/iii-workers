@@ -192,11 +192,14 @@ export const connectAccount = async (
         await admin.post("status", { account })
       );
       const guidance = {
-        uncertain: "Reconcile the account journal before retrying.",
-        pending: "Check status again later. Do not start another sign-in.",
+        uncertain:
+          "Stop and reconcile the account journal. Do not start another sign-in.",
+        pending:
+          "Wait for completion or expiry, then check status again on the same gateway.",
         connected:
-          "This describes the slot now. It does not confirm a particular attempt.",
-        disconnected: "Check the private audit log before trying again.",
+          "No further action is needed unless switching accounts. Verify the account separately with the operator. This state cannot confirm a specific attempt.",
+        disconnected:
+          "Start a new sign-in with pools sign-in <account> --url <same-origin>.",
       };
       rt.tell(`Account ${result.state}. ${guidance[result.state]}`);
       return;
