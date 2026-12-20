@@ -20,7 +20,7 @@ import { fenced } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
-import { freshSnapshots } from "../routing/store.ts";
+import { snapshotPerStatement } from "../routing/drain.ts";
 import { anyProvider } from "../routing/types.ts";
 import type { RouterOptions, Slot } from "../routing/types.ts";
 
@@ -102,17 +102,17 @@ const initialize = (token: Generation) =>
  * the router's own options, so it reads that pool. The journal records no
  * provider, so each row excludes its account on every provider. It reads
  * inside the router's transaction, after the pool row lock, and refuses a
- * missing journal, row security on it and REPEATABLE READ, any of which
- * would hide a row. A refusal closes admission and sends; settlement goes on.
+ * missing journal, row security on it and any isolation but READ COMMITTED,
+ * any of which would hide a row. A refusal closes admission and sends; settlement goes on.
  */
 export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
   Effect.gen(function* readUnresolved() {
     const sql = yield* SqlClient.SqlClient;
-    yield* freshSnapshots;
-    const [journal] = yield* sql<{ ready: boolean }>`SELECT
+    const [journal] = yield* sql<{ level: string; ready: boolean }>`SELECT
+      current_setting('transaction_isolation') AS level,
       to_regclass('pool_account_audit') IS NOT NULL
       AND NOT row_security_active('pool_account_audit') AS ready`;
-    if (journal?.ready !== true) {
+    if (journal?.ready !== true || !snapshotPerStatement(journal.level)) {
       return yield* blocked;
     }
     const rows = yield* sql<{

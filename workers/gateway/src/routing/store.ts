@@ -75,7 +75,9 @@ export const guarded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     )
   );
 
-const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(StateSchema));
+export const decode = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(StateSchema)
+);
 type Work<A> = Effect.Effect<A, unknown, SqlClient.SqlClient>;
 
 export const prune = (state: State, now: number, maxAgeMs: number): State => ({
@@ -91,71 +93,6 @@ export const prune = (state: State, now: number, maxAgeMs: number): State => ({
     c.metered ? c.resetAt > now : c.settledAt >= now - maxAgeMs
   ),
 });
-
-/** Live holds on one account, on every provider, from state this generation
- * owns. A replacement must recover the previous owner's holds first. */
-export const holdsOn = (state: State, generation: number, account: string) =>
-  state.generation === generation
-    ? Effect.succeed(state.active.filter((h) => h.account === account).length)
-    : Effect.fail(refusal("unavailable"));
-
-/**
- * Reading another table after the pool row lock only sees a writer that
- * committed while we waited if each statement takes a new snapshot. Under
- * REPEATABLE READ the snapshot predates the wait, so refuse it.
- */
-export const freshSnapshots = Effect.gen(function* freshSnapshots() {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    level: string;
-  }>`SELECT current_setting('transaction_isolation') AS level`;
-  if (row?.level === "repeatable read") {
-    return yield* refusal("unavailable");
-  }
-});
-
-/**
- * Count the live holds on one account, on every provider, from inside the
- * caller's transaction, and take the pool row lock for it. This is the one
- * sanctioned way for another writer to lock route state: call it first after
- * the lease check, then write your own row. The lock holds to commit whatever
- * the count, so an admission either committed before (and is counted) or
- * waits and then sees your row. Keep the order lease, route state, your
- * table, and make no network call under it. It refuses a pool whose routers
- * do not read grant exclusions, since they would never see your row.
- */
-export const liveHolds = (
-  { pool, generation }: Pick<RouterOptions, "pool" | "generation">,
-  account: string
-) =>
-  Effect.gen(function* countHolds() {
-    const sql = yield* SqlClient.SqlClient;
-    if (Option.isNone(yield* Effect.serviceOption(sql.transactionService))) {
-      return yield* refusal("unavailable");
-    }
-    yield* freshSnapshots;
-    const [row] = yield* sql<{
-      body: string;
-    }>`SELECT body FROM gateway_route_state WHERE pool = ${pool} FOR UPDATE`;
-    if (!row) {
-      return yield* refusal("unavailable");
-    }
-    const state = yield* decode(row.body);
-    if (!state.keyId.startsWith("grants:v1:")) {
-      return yield* refusal("unavailable");
-    }
-    return yield* holdsOn(state, generation, account);
-  }).pipe(
-    Effect.withTracerEnabled(false),
-    // A serialization conflict stays retryable in the caller's transaction.
-    Effect.mapError((failure) =>
-      failure instanceof RoutingError ||
-      (SqlError.isSqlError(failure) &&
-        failure.reason._tag === "SerializationError")
-        ? failure
-        : refusal("unavailable")
-    )
-  );
 
 export const makeStore = (options: RouterOptions) => {
   const { check, pool, generation, admissionCheck, grantExclusions } = options;

@@ -20,9 +20,9 @@ import type { Generation } from "iii-effect-adapters/generation";
 import type { Route } from "pool-routing";
 
 import { accountAudit, journalExclusions } from "../src/proxy/account-audit.ts";
+import { liveHolds } from "../src/routing/drain.ts";
 import { RoutingError, makeRouter } from "../src/routing/router.ts";
 import type { Principal, Request } from "../src/routing/router.ts";
-import { liveHolds } from "../src/routing/store.ts";
 
 const url = new URL(process.env.ROUTING_PG_URL ?? "");
 assert.equal(url.hostname, "127.0.0.1", "loopback PostgreSQL only");
@@ -311,30 +311,33 @@ const main = Effect.scoped(
       );
     }
 
-    // REPEATABLE READ would read the journal from a snapshot taken before the
-    // lock wait, so both the feed and the count refuse it. So does a pool
-    // whose routers never read exclusions.
+    // REPEATABLE READ and SERIALIZABLE take their snapshot before the lock
+    // wait and would read the journal without a row committed meanwhile, so
+    // both the feed and the count refuse them. So does a pool whose routers
+    // never read exclusions.
     {
-      const stale = on(
-        yield* Layer.build(
-          pool("router-rr", {
-            default_transaction_isolation: "repeatable read",
-          })
-        )
-      );
-      const { token, routing } = yield* start(router, [route("one")]);
-      const refused = yield* Effect.flip(stale(routing.admit(request, open)));
-      assert.equal(reason(refused), "unavailable");
-      const counted = yield* Effect.flip(
-        stale(
-          Effect.gen(function* countUnderSnapshot() {
-            const sql = yield* SqlClient.SqlClient;
-            return yield* sql.withTransaction(liveHolds(token, "one"));
-          })
-        )
-      );
-      assert.equal(reason(counted), "unavailable");
-      assert.deepEqual((yield* router(routing.snapshot)).streams, []);
+      for (const level of ["repeatable read", "serializable"]) {
+        const stale = on(
+          yield* Layer.build(
+            pool(`router-${level.replace(" ", "-")}`, {
+              default_transaction_isolation: level,
+            })
+          )
+        );
+        const { token, routing } = yield* start(router, [route("one")]);
+        const refused = yield* Effect.flip(stale(routing.admit(request, open)));
+        assert.equal(reason(refused), "unavailable", level);
+        const counted = yield* Effect.flip(
+          stale(
+            Effect.gen(function* countUnderSnapshot() {
+              const sql = yield* SqlClient.SqlClient;
+              return yield* sql.withTransaction(liveHolds(token, "one"));
+            })
+          )
+        );
+        assert.equal(reason(counted), "unavailable", level);
+        assert.deepEqual((yield* router(routing.snapshot)).streams, []);
+      }
       const plain = yield* start(router, [route("one")], false);
       const unmarked = yield* Effect.flip(
         vault(
@@ -346,7 +349,7 @@ const main = Effect.scoped(
       );
       assert.equal(reason(unmarked), "unavailable");
       console.log(
-        "PASS REPEATABLE READ and a pool without exclusions are refused"
+        "PASS REPEATABLE READ, SERIALIZABLE and a pool without exclusions are refused"
       );
     }
   })
