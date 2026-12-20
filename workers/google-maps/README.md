@@ -12,7 +12,7 @@ iii call compose::add worker=google-maps worker=connect
 
 ## Quickstart
 
-With a key linked (see Configuration):
+[Link a key](#link-a-key) first. These examples can incur charges. Run only the call you need.
 
 ```sh
 iii call google-maps::places::search query='art museum' near='{"latitude":48.86,"longitude":2.34}'
@@ -41,11 +41,21 @@ Entry `default-google-maps` in the default Compose namespace (`google-maps` when
 ### Link a key
 
 1. In Google Cloud, set up a project with billing. Enable **Places API (New)**, **Geocoding API**, **Routes API**, **Weather API** and **Air Quality API**, and create an API key restricted to them. Set quotas on the project to cap what calls can cost.
-2. On the Accounts page in iii's console, give it for each of the worker's five services under one account name, `main`: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+2. In iii's console, open **Connections** and find **Google Maps**. Choose **Connect the saved key** if offered, or **Connect Google Maps** to enter the key once. Keep the key out of chat and commands.
 
-Each Maps API answers on its own host, and connect sends a credential to one host per service. So the worker registers five services in one suite, `google-maps`, that share the key. Connect's page links a key for the suite's first service only; the others need the calls above.
+Connect saves the key in the secret store with Connect as its only reader. One account covers all five services in the `google-maps` suite. Each API has its own host and Google checks access to each separately.
 
-Google has no request that says whose a key is, so the page shows “Key saved, not checked” until a request confirms it. Places can identify an invalid key by its `API_KEY_INVALID` reason or an explicit invalid key message. Geocoding must return both `REQUEST_DENIED` and an invalid key message. Those replies require a new key. A bad query or a disabled API can also produce HTTP 400 or 403, so those statuses alone leave the account unchanged.
+The first account is the default. For a different key, choose **Add another Google Maps account**. Pass the account name as `account` to select it for one call. Omit it to use the suite default, which you can change with **Make default** in the account's menu.
+
+### How Connect checks the key
+
+Linking makes no request to Google. **Key saved, not checked** means Connect has yet to see Google accept this key. The account can have `status: "connected"` with `key_unchecked: true`.
+
+Wait for a Maps request you need. For example, when Geocoding returns `OK` or `ZERO_RESULTS`, Connect clears `key_unchecked` and the account shows **Connected**. This confirms the key worked for that request. Other APIs may still be disabled or restricted, and other accounts keep their own status.
+
+A bad query, disabled API or permission denial leaves the key's status unchanged. HTTP 400 or 403 alone cannot identify a bad key. Places can reject a key with `API_KEY_INVALID` or an explicit invalid key message. Geocoding can reject it even in HTTP 200, but only when `REQUEST_DENIED` comes with an invalid key message.
+
+If Google rejects the key, choose **Reconnect** on that account in **Connections**. To rotate a working key, choose **Replace key** on its row. The replacement starts unchecked and keeps the same account and default selection.
 
 ## What a person can do in Google Maps
 
@@ -120,8 +130,6 @@ The other 16 depend on the person's own Google account, on what Maps shows only 
 
 ## Functions
 
-Every function takes `account`, the name a key was linked under, and uses the default without it.
-
 | Function | Does | Google API |
 | --- | --- | --- |
 | `google-maps::places::search` | Places matching words, optionally near a point or open now | Text Search (New), Pro |
@@ -143,8 +151,8 @@ The 18 planned and 6 not-possible functions are listed above. Places and Routes 
 
 | Failure | Means | What helps |
 | --- | --- | --- |
-| `AccountNotFound` | No key is linked, or none under that name | Link a key |
-| `SignInRequired` | Google rejected the key, the store lost it, or this service was not linked for the account | `connect::accounts::link` for that service |
+| `AccountNotFound` | No default account exists or the name is unknown | Check the account name in Connections or [link a key](#link-a-key) |
+| `SignInRequired` | Google rejected the key, the store lost it, or this service was not linked for the account | Check the reason on that account in Connections and reconnect it if needed |
 | `ServiceUnavailable` | Google or connect could not be reached, or Geocoding answered `UNKNOWN_ERROR` | Try again later |
 | `ServiceRefused` | Google refused: an API not enabled, a key restriction, a quota, a bad argument. Geocoding refuses inside HTTP 200 (`REQUEST_DENIED`, `OVER_QUERY_LIMIT`) | Read its `status` and `code`: Google's status (`PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, …), or Geocoding's (`REQUEST_DENIED`, `OVER_QUERY_LIMIT`, `OVER_DAILY_LIMIT`, `INVALID_REQUEST`); Google's message is not passed on |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | Report it |
@@ -155,7 +163,7 @@ The 18 planned and 6 not-possible functions are listed above. Places and Routes 
 
 ## Permissions
 
-Agents may call the functions that only read public map data without approval: places, reviews, photos, addresses, routes, the matrix, Street View, weather, air quality, and the planned popular times, departures and map picture. Each call is billed to the key's Google Cloud project, so cap spending there with quotas. The planned functions need approval too: those that read the person's own data (saved places, labels, contributions, history, Timeline, shared locations), and those that would change something in the person's name (saving, lists, labels, reviews, photos, edits, bookings). `google-maps::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
+Agents may call the functions that only read public map data without approval: places, reviews, photos, addresses, routes, the matrix, Street View, weather, air quality, and the planned popular times, departures and map picture. Maps Platform requests can incur charges on the key's Google Cloud project, so set quotas there. The planned functions need approval too: those that read the person's own data (saved places, labels, contributions, history, Timeline, shared locations), and those that would change something in the person's name (saving, lists, labels, reviews, photos, edits, bookings). `google-maps::on-config-change` re-reads the settings when the configuration worker reports a change; agents may not call it.
 
 ## Observability
 
