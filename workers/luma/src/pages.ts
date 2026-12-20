@@ -107,6 +107,7 @@ export const CHECKOUT = "checkout";
 export const AFTER = "after";
 /** SEEN: what a calendar's button says when the person does not follow it. */
 export const FOLLOW = "Follow";
+const FOLLOWING = "Following";
 
 /** Answering the host's questions only fills in the form the person alone sees. */
 const answerSteps = (plan: Plan, marks: { readonly prepares: true }): Step[] =>
@@ -131,13 +132,46 @@ const afterFields = {
  * says how the person stands. A dialog that stays (a question left unanswered, a payment that
  * waits) fails the wait, and nothing is reported as done.
  */
+const dialogClosed: Step = {
+  do: "wait",
+  gone: true,
+  target: { css: DIALOG },
+  timeout_ms: 45_000,
+};
 const after: Step[] = [
-  { do: "wait", gone: true, target: { css: DIALOG }, timeout_ms: 45_000 },
+  dialogClosed,
   { as: AFTER, do: "read", fields: afterFields },
 ];
 
 /** SEEN: the first button on a calendar's page is its Follow button; INFERRED: following, it says so. */
-const CALENDAR_BUTTON = "button.lux-button";
+const CALENDAR_BUTTON = "button.lux-button:has(.label)";
+const unsettled = `${DIALOG}, [role='alert']:not(:empty), [aria-busy='true']`;
+// A field reads the first match. Count all candidates as well, without copying their content.
+// A second result, an open dialog or an error alongside it leaves the outcome uncertain.
+const resultSteps = (
+  selector: string,
+  fields: Readonly<Record<string, Field>>
+): Step[] => [
+  {
+    as: "outcomes",
+    do: "read",
+    each: selector,
+    fields: {},
+  },
+  {
+    as: AFTER,
+    do: "read",
+    fields: {
+      ...fields,
+      title: { css: `body:not(:has(${unsettled})) ${TITLE}` },
+    },
+  },
+];
+const calendarResult = resultSteps(CALENDAR_BUTTON, {
+  button: { css: CALENDAR_BUTTON },
+  text: { css: `${CALENDAR_BUTTON} .label` },
+});
+const purchaseResult = resultSteps(STANDING, afterFields);
 
 /** The chosen ticket's card, and the clicks that pick it and set how many: they only build the form. */
 const ticketPicks = (plan: Plan, card: string | undefined): Step[] =>
@@ -254,7 +288,8 @@ const buySteps = (plan: Plan): Step[] => {
       total: { amount: "total", currency: "total" },
     },
     { commits: true, do: "click", target: { css: SUBMIT } },
-    ...after,
+    dialogClosed,
+    ...purchaseResult,
   ];
 };
 
@@ -294,18 +329,14 @@ export const actionSteps = (plan: Plan): Step[] => {
           as: PREVIEW,
           do: "preview",
           fields: {
-            button: { css: `${CALENDAR_BUTTON} .label` },
+            button: { css: CALENDAR_BUTTON },
             calendar: { css: TITLE },
           },
           recipient: "calendar",
         },
         // The button whose label the person approved; prepare checks it says what the action needs.
         { commits: true, do: "click", target: { css: CALENDAR_BUTTON } },
-        {
-          as: AFTER,
-          do: "read",
-          fields: { text: { css: `${CALENDAR_BUTTON} .label` } },
-        },
+        ...calendarResult,
       ];
     }
     case "check-in": {
@@ -351,18 +382,19 @@ export const readBackSteps = (plan: Plan): Step[] | undefined => {
     case "unfollow": {
       return [
         { do: "go", path: calendarPage(plan.calendar_id ?? "") },
-        {
-          as: AFTER,
-          do: "read",
-          fields: { text: { css: `${CALENDAR_BUTTON} .label` } },
-        },
+        ...calendarResult,
       ];
     }
     case "check-in": {
       return undefined;
     }
+    case "buy": {
+      return [
+        { do: "go", path: eventPage(plan.event_id ?? "") },
+        ...purchaseResult,
+      ];
+    }
     case "register":
-    case "buy":
     case "cancel": {
       return [
         { do: "go", path: eventPage(plan.event_id ?? "") },
@@ -407,6 +439,8 @@ export const fieldsOf = (
 
 /** What the page says afterwards: of the person (or the calendar's button), and the event's button. */
 export interface After {
+  readonly single: boolean;
+  readonly title: string | null;
   readonly text: string | null;
   readonly button: string | null;
   readonly status: string | null;
@@ -432,6 +466,29 @@ const joined =
 const left =
   /^(?:register|get ticket|request to join|join waitlist|one-click RSVP|not going|registration cancelled|registration canceled)$/iu;
 
+// A checkout must leave a confirmed ticket. A waitlist or a pending request is not a purchase.
+// Match the whole card so a retry alongside an old success label cannot confirm payment.
+const admitted = /^you['’]re in$/iu;
+const bought = (shows: Shows, { single, title, text, button }: After) =>
+  single &&
+  title !== null &&
+  title === shows.event &&
+  button !== shows.button &&
+  !admitted.test(shows.button ?? "") &&
+  (admitted.test(text ?? "") ||
+    (button === "Add to Calendar" &&
+      /^you['’]re in add to calendar$/iu.test(text ?? "")));
+
+const calendarChanged =
+  (from: string, to: string) =>
+  (shows: Shows, { single, title, text, button }: After) =>
+    single &&
+    title !== null &&
+    title === shows.calendar &&
+    shows.button === from &&
+    text === to &&
+    button === to;
+
 export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
   buy: {
     refuses: ({ price, total }) => {
@@ -442,7 +499,7 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
     },
     sentence: (shows) =>
       `Buy ${shows.ticket ?? "a ticket"} for ${named(shows)}, paying ${shows.total ?? ""}`,
-    took: (shows, { button }) => button !== null && button !== shows.button,
+    took: bought,
   },
   cancel: {
     sentence: (shows) =>
@@ -464,7 +521,7 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
         ? undefined
         : "the calendar's Follow button (already following?)",
     sentence: (shows) => `Follow the calendar ${named(shows)}`,
-    took: (_shows, { text }) => text !== null && text !== FOLLOW,
+    took: calendarChanged(FOLLOW, FOLLOWING),
   },
   register: {
     refuses: ({ price }) =>
@@ -480,10 +537,8 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
   },
   unfollow: {
     refuses: ({ button }) =>
-      button !== undefined && button !== null && button !== FOLLOW
-        ? undefined
-        : "a calendar the person follows",
+      button === FOLLOWING ? undefined : "a calendar the person follows",
     sentence: (shows) => `Unfollow the calendar ${named(shows)}`,
-    took: (_shows, { text }) => text === FOLLOW,
+    took: calendarChanged(FOLLOWING, FOLLOW),
   },
 };
