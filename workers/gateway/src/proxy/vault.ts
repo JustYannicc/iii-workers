@@ -1,5 +1,7 @@
 // The proxy holds the envelope key. OAuth records cross iii sealed, and the
 // gateway never creates a secret or changes the operator's consumer grants.
+// Parsing, answering, swapping and retiring stay in one file: each step's
+// checks depend on the one before it, and splitting them would hide that.
 import { timingSafeEqual } from "node:crypto";
 import { chmodSync } from "node:fs";
 import { createServer } from "node:http";
@@ -32,10 +34,13 @@ const replace = defineFunction({
   output: Schema.Struct({ swapped: Schema.Boolean }),
 });
 
-// Only the remaining lease at dispatch is unknown. Cap time in the
-// SDK queue at a third of the configured lease, at most ten seconds.
-// A timeout is still uncertain and leaves the slot quarantined.
+// Cap time in the SDK queue at a third of the configured lease, at most ten
+// seconds. A timeout is still uncertain and leaves the slot quarantined.
 const swapTimeout = (ttlMs: number) => Math.min(10_000, Math.floor(ttlMs / 3));
+// The lease must outlast that cap, plus a margin for the time between the
+// database's answer and the call entering the queue.
+export const swapLeaseMs = (ttlMs: number) =>
+  swapTimeout(ttlMs) + Math.min(1000, swapTimeout(ttlMs));
 
 interface Options extends VaultPolicy {
   readonly audit: AccountAudit;
@@ -45,6 +50,12 @@ interface Options extends VaultPolicy {
   readonly key: string;
   readonly socket: string;
   readonly check: Effect.Effect<void, unknown>;
+  /**
+   * Refuse unless this writer holds the lease for at least `forMs` more, on
+   * the lease's own clock (`heldFor` in iii-effect-adapters/generation). A
+   * check that passes while the lease expires sooner is not enough here.
+   */
+  readonly holds: (forMs: number) => Effect.Effect<void, unknown>;
 }
 
 const isEnvelope = (text: string) =>
@@ -101,11 +112,15 @@ const auditedSwap = (
       }
       // The metadata reads above are asynchronous. A replacement may have
       // taken the lease, or payloads may be traced, by the time they answer,
-      // so check both again right before the call. The SDK can still hold the
-      // call through an engine outage; the timeout bounds that hold, and a
-      // call held past it is never sent. A successor quarantines an
+      // so check both again right before the call, and require the lease to
+      // outlast the call's timeout. The SDK can hold the call through an
+      // engine outage; the timeout drops it from that queue. A frame already
+      // written to a stalled connection can still arrive later, which is
+      // why the outcome stays uncertain. A successor quarantines an
       // unresolved intent, and a stale owner cannot resolve it.
-      const owned = yield* Effect.isSuccess(options.check);
+      const owned = yield* Effect.isSuccess(
+        options.holds(swapLeaseMs(options.ttlMs))
+      );
       if (!owned || !payloadsOffTraces()) {
         return "denied" as const;
       }

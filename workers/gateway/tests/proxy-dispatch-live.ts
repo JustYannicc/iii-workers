@@ -18,6 +18,7 @@ import {
   acquire,
   check,
   createLeaseTable,
+  heldFor,
   release,
 } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
@@ -197,20 +198,24 @@ const scenario = (dir: string, operation: VaultOperation, fault: Fault) =>
     const open = (token: Generation, path: string) =>
       Effect.gen(function* openWriter() {
         const audit = yield* accountAudit(token);
-        const guard = Effect.gen(function* confirmOwner() {
-          if (!checked && waiting && token === first && swaps === 0) {
-            checked = true;
-            // Flip after admission, while the last ownership read is pending.
-            if (fault === "tracing") {
-              process.env.III_DISABLE_TRACE_PAYLOADS = "0";
+        const guard = (
+          lease: Effect.Effect<void, unknown, SqlClient.SqlClient>
+        ) =>
+          Effect.gen(function* confirmOwner() {
+            if (!checked && waiting && token === first && swaps === 0) {
+              checked = true;
+              // Flip after admission, while the last ownership read is pending.
+              if (fault === "tracing") {
+                process.env.III_DISABLE_TRACE_PAYLOADS = "0";
+              }
             }
-          }
-          yield* check(token);
-        }).pipe(Effect.provideService(SqlClient.SqlClient, sql), privateSql);
+            yield* lease;
+          }).pipe(Effect.provideService(SqlClient.SqlClient, sql), privateSql);
         yield* serveVault({
           ttlMs: 60_000,
           audit,
-          check: guard,
+          check: guard(check(token)),
+          holds: (ms) => guard(heldFor(token, ms)),
           socket: path,
           key,
           accounts: [target, sibling],

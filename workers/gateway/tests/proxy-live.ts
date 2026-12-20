@@ -102,6 +102,8 @@ const program = Effect.gen(function* checkBridge() {
     key,
     socket,
     check: Effect.suspend(() => (current ? Effect.void : Effect.fail("lost"))),
+    holds: () =>
+      Effect.suspend(() => (current ? Effect.void : Effect.fail("lost"))),
   });
   yield* call(set, { consumers: [], name, value: "empty" });
   assert.equal(yield* Effect.promise(async () => await ask()), "denied");
@@ -155,6 +157,7 @@ const program = Effect.gen(function* checkBridge() {
       key,
       socket: `${dir}/inactive`,
       check: Effect.void,
+      holds: () => Effect.void,
       matchesSlots: async () => verified && (await ask()) === previous,
     });
   assert.equal(yield* Effect.isFailure(retire(false)), true);
