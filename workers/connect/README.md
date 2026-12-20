@@ -265,7 +265,12 @@ Cloudflare appears once under **Connections → Services**. Choose **Add account
 
 Whoever runs the engine enables this for Cloudflare as follows.
 
-1. Use a build of mcp-client with `mcp-client::managed::put`, `managed::remove` and `managed::list`. Stock 0.2.5 alone lacks these functions. In **mcp-client's environment**, set `III_MCP_CLIENT_MANAGERS` to allow worker `connect` to manage the prefix `cloudflare-`. For a browser on another machine, set `III_MCP_CLIENT_PUBLIC_URL` to the public origin of the http worker for the OAuth callback.
+1. Use a build of mcp-client with `mcp-client::managed::put`, `managed::remove` and `managed::list`. Stock 0.2.5 lacks these functions. Set the following in **mcp-client's environment** and restart mcp-client. If other managers are already configured, add the mapping to the existing JSON object. For a browser on another machine, set `III_MCP_CLIENT_PUBLIC_URL` to the public origin of the http worker for the OAuth callback.
+
+   ```sh
+   III_MCP_CLIENT_MANAGERS='{"connect":{"cloudflare-":"https://mcp.cloudflare.com/mcp"}}'
+   ```
+
 2. Include the literal `mcp::cloudflare-*::*` in agent-guard's deny list. Connect checks `agent-guard::status` before putting an entry. A broader pattern or an unavailable guard leaves Add disabled.
 3. Put this entry in the `services` array of the file named by Connect's `CONNECT_DESCRIPTIONS_FILE`. Restart Connect to read it.
 
