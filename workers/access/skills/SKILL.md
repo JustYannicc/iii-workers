@@ -20,4 +20,4 @@ Never put a key, device code, identity token or session in a function call. Prov
 ## Functions
 
 - `access::status` — Read `ready` to check the current database lease and directory.
-- `access::enrollment::daily` — Internal closing headcounts for Ledger. Agents cannot call it.
+- `access::enrollment::daily` — Internal closing pool headcounts for Ledger. Agents cannot call it.
