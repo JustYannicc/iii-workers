@@ -20,6 +20,7 @@ export { implement, serve } from "./serve.ts";
 export type { Implementation } from "./serve.ts";
 export {
   call,
+  enqueue,
   isObserved,
   neverLanded,
   observe,

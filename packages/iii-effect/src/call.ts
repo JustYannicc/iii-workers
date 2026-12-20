@@ -40,7 +40,8 @@ const handOver = <I, O, E>(
   spec: FunctionSpec<I, O, E>,
   input: I,
   options: CallOptions,
-  deadline: CallDeadline | undefined
+  deadline: CallDeadline | undefined,
+  queue?: string
 ) =>
   Effect.gen(function* encodeAndHandOver() {
     if (deadline !== undefined) {
@@ -50,6 +51,7 @@ const handOver = <I, O, E>(
     const worker = yield* IIIWorker;
     const payload = yield* encodeInput(spec, input);
     return worker.invoke({
+      action: queue === undefined ? undefined : { queue, type: "enqueue" },
       dispatch: options.dispatch,
       functionId: spec.id,
       metadata: options.metadata,
@@ -215,6 +217,35 @@ export const call = <I, O, E>(
   options: CallOptions = {}
 ): Effect.Effect<O, E | CallFailed, IIIWorker> =>
   callInternal(spec, input, options, true);
+
+const receipt = Schema.decodeUnknownEffect(
+  Schema.Struct({ messageReceiptId: Schema.NonEmptyString })
+);
+
+/** The engine acknowledges storage. The consumer's output and failures belong to delivery. */
+export const enqueue = <I, O, E>(
+  spec: FunctionSpec<I, O, E>,
+  input: I,
+  queue: string,
+  options: Omit<CallOptions, "dispatch"> = {}
+): Effect.Effect<string, CallFailed, IIIWorker> =>
+  handOver(spec, input, options, undefined, queue).pipe(
+    Effect.flatten,
+    Effect.flatMap((answer) =>
+      receipt(answer).pipe(
+        Effect.mapError(
+          (issue) =>
+            new CallFailed({
+              code: "invalid_output",
+              functionId: spec.id,
+              message: issue.message,
+            })
+        )
+      )
+    ),
+    Effect.map(({ messageReceiptId }) => messageReceiptId),
+    Effect.withSpan(`enqueue ${spec.id}`)
+  );
 
 type FunctionRef = string | AnySpec;
 

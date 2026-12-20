@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { context as otelContext, trace } from "@opentelemetry/api";
 import { Clock, Duration, Effect } from "effect";
 import type { Stream } from "effect";
+import { CallAction } from "iii-sdk";
 
 import type { NameGate } from "./connection-name.ts";
 import { codeOf, messageOf } from "./errors.ts";
@@ -32,7 +33,7 @@ export interface SdkClient {
     metadata?: unknown;
     namespace?: string;
     dispatch?: "auto" | "remote";
-    action?: { type: "void" };
+    action?: { type: "enqueue"; queue: string } | { type: "void" };
   }) => Promise<unknown>;
   readonly observe: (
     source: {
@@ -174,6 +175,10 @@ export const fromClient = (
                     function_id: request.functionId,
                     payload: request.payload,
                     ...definedOnly({
+                      action:
+                        request.action === undefined
+                          ? undefined
+                          : CallAction.Enqueue({ queue: request.action.queue }),
                       dispatch: request.dispatch,
                       metadata: request.metadata,
                       namespace: request.namespace,

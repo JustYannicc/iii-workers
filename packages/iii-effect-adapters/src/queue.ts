@@ -1,8 +1,8 @@
 // A durable work queue on iii's named function queues: `queue::define` sets the delivery policy,
-// `engine::queue::enqueue` stores a message, and the consumer is an ordinary served function.
-import { Effect, Layer, Option, Schema } from "effect";
+// an enqueue action stores a message, and the consumer is an ordinary served function.
+import { Effect, Layer, Schema } from "effect";
 import type { Scope } from "effect";
-import { call, defineFunction, implement, serve } from "iii-effect";
+import { call, defineFunction, enqueue, implement, serve } from "iii-effect";
 import type {
   CallFailed,
   EvlogLogger,
@@ -44,36 +44,6 @@ export const define = defineFunction({
   }),
   output: Schema.Struct({ changed: Schema.Boolean, queue: Schema.String }),
 });
-
-/** iii's queue worker: store one message for a function on a defined queue. */
-const enqueueContract = <I>(data: WireSchema<I>) =>
-  defineFunction({
-    description: "Store a message on a named function queue.",
-    id: "engine::queue::enqueue",
-    input: Schema.Struct({
-      data,
-      function_id: Schema.String,
-      messageReceiptId: Schema.String,
-      queue: Schema.String,
-      traceparent: Schema.optionalKey(Schema.String),
-    }),
-    output: Schema.Struct({ messageReceiptId: Schema.String }),
-  });
-
-const TRACE_ID = /^(?!0+$)[0-9a-f]{32}$/u;
-const SPAN_ID = /^(?!0+$)[0-9a-f]{16}$/u;
-
-// The queue restores this context on delivery, so the consumer's run joins the producer's trace.
-const traceparent = Effect.currentSpan.pipe(
-  Effect.option,
-  Effect.map((span) =>
-    Option.isSome(span) &&
-    TRACE_ID.test(span.value.traceId) &&
-    SPAN_ID.test(span.value.spanId)
-      ? { traceparent: `00-${span.value.traceId}-${span.value.spanId}-01` }
-      : {}
-  )
-);
 
 /** A durable queue of messages for one function. */
 export interface WorkQueue<I, O, E> {
@@ -134,7 +104,6 @@ const make = <I, O, E>(
     queue: name,
     ...(base.config === undefined ? {} : { config: base.config }),
   }).pipe(Effect.asVoid);
-  const enqueue = enqueueContract(contract.input);
   return {
     consume: (handler) =>
       // Served first, so messages already held start flowing as soon as the definition is applied.
@@ -143,18 +112,7 @@ const make = <I, O, E>(
       ),
     contract,
     define: defineNow,
-    enqueue: (message) =>
-      Effect.gen(function* enqueueMessage() {
-        const receipt = yield* Effect.sync(() => crypto.randomUUID());
-        const result = yield* call(enqueue, {
-          data: message,
-          function_id: contract.id,
-          messageReceiptId: receipt,
-          queue: name,
-          ...(yield* traceparent),
-        });
-        return result.messageReceiptId;
-      }),
+    enqueue: (message) => enqueue(contract, message, name),
     name,
   };
 };

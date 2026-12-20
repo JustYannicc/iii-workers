@@ -26,17 +26,15 @@ const orders = defineQueue({
   payload: Order,
 });
 
-const EnqueueInput = Schema.Struct({
-  data: Schema.Json,
-  function_id: Schema.String,
-  messageReceiptId: Schema.String,
-  queue: Schema.String,
-});
-
-// The queue worker's functions, recording their input.
+// Queue definitions are ordinary calls; enqueue is an engine action, not a queue-worker call.
 interface Sent {
   readonly define: (typeof define.input.Type)[];
-  readonly enqueue: (typeof EnqueueInput.Type)[];
+  readonly enqueue: {
+    readonly data: unknown;
+    readonly function_id: string;
+    readonly messageReceiptId: string;
+    readonly queue: string;
+  }[];
 }
 
 const queueWorker = (sent: Sent) =>
@@ -46,19 +44,6 @@ const queueWorker = (sent: Sent) =>
         sent.define.push(input);
         return { changed: true, queue: input.queue };
       })
-    ),
-    implement(
-      defineFunction({
-        description: "Stand-in.",
-        id: "engine::queue::enqueue",
-        input: EnqueueInput,
-        output: Schema.Struct({ messageReceiptId: Schema.String }),
-      }),
-      (input) =>
-        Effect.sync(() => {
-          sent.enqueue.push(input);
-          return { messageReceiptId: input.messageReceiptId };
-        })
     )
   );
 
@@ -76,9 +61,29 @@ const run = async <A, E>(
   intercept?: TestLayerOptions["intercept"]
 ) => {
   const sent: Sent = { define: [], enqueue: [] };
+  const record: NonNullable<TestLayerOptions["intercept"]> = (
+    made,
+    proceed
+  ) => {
+    const { action } = made;
+    const recorded =
+      action === undefined
+        ? proceed
+        : Effect.sync(() => {
+            const messageReceiptId = crypto.randomUUID();
+            sent.enqueue.push({
+              data: made.payload,
+              function_id: made.functionId,
+              messageReceiptId,
+              queue: action.queue,
+            });
+            return { messageReceiptId };
+          });
+    return intercept === undefined ? recorded : intercept(made, recorded);
+  };
   const live = layer.pipe(
     Layer.provideMerge(queueWorker(sent)),
-    Layer.provideMerge(testWorker(intercept === undefined ? {} : { intercept }))
+    Layer.provideMerge(testWorker({ intercept: record }))
   );
   const result = await Effect.runPromise(
     Effect.result(effect).pipe(Effect.provide(live))
@@ -86,7 +91,7 @@ const run = async <A, E>(
   return { result, sent };
 };
 
-test("enqueue encodes the message and stores it for the consumer function", async () => {
+test("enqueue encodes the consumer input and sends a named queue action", async () => {
   const { result, sent } = await run(
     Layer.empty,
     orders.enqueue({ at: new Date("2026-12-04T10:00:00Z"), n: 7 })
@@ -101,10 +106,10 @@ test("enqueue encodes the message and stores it for the consumer function", asyn
   assert.match(result.success, /^[0-9a-f-]{36}$/u);
 });
 
-// The queue worker stores the message, then its answer is lost: the caller is told TIMEOUT and
+// The engine stores the message, then its answer is lost: the caller is told TIMEOUT and
 // gets no receipt, nothing sends it again, and the queue holds it once.
 test("an enqueue or define whose answer was lost fails with TIMEOUT, sent once, and stays applied", async () => {
-  const enqueued = loseAnswer("engine::queue::enqueue");
+  const enqueued = loseAnswer(orders.contract.id);
   const lost = await run(
     Layer.empty,
     orders.enqueue({ at: new Date("2026-12-04T10:00:00Z"), n: 7 }),
@@ -123,6 +128,32 @@ test("an enqueue or define whose answer was lost fails with TIMEOUT, sent once, 
   assert.ok(unanswered.result._tag === "Failure");
   assert.equal(unanswered.result.failure.code, "TIMEOUT");
   assert.equal(unanswered.sent.define.length, 1);
+});
+
+test("a malformed enqueue receipt is a typed failure", async () => {
+  const { result } = await run(
+    Layer.empty,
+    orders.enqueue({ at: new Date("2026-12-04T10:00:00Z"), n: 7 }),
+    () => Effect.succeed({ messageReceiptId: "" })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.equal(result.failure.code, "invalid_output");
+});
+
+test("enqueue returns a receipt without running the consumer inline", async () => {
+  const handled: (typeof Order.Type)[] = [];
+  const consumer = orders.consume((order) =>
+    Effect.sync(() => {
+      handled.push(order);
+    })
+  );
+  const { result } = await run(
+    consumer,
+    orders.enqueue({ at: new Date("2026-12-04T10:00:00Z"), n: 7 })
+  );
+
+  assert.ok(result._tag === "Success");
+  assert.equal(handled.length, 0);
 });
 
 test("consume defines the queue with its config and hands the handler a decoded message", async () => {
