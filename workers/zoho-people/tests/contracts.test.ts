@@ -11,10 +11,22 @@ import { dayOf, formatDate, hoursOf, timeOf } from "../src/dates.ts";
 import { service } from "../src/service.ts";
 
 test("Zoho People explains why sign-in is unavailable instead of asking for an app", () => {
-  const { connecting } = service.service;
-  assert.match(connecting?.not_yet ?? "", /account ID and email/u);
+  const { auth, connecting, name, suite } = service.service;
+  assert.equal(name, "Zoho People");
+  assert.deepEqual(suite, { id: "zoho", name: "Zoho" });
+  assert.match(connecting?.not_yet ?? "", /oauth\/user\/info.*ZUID and Email/u);
   assert.equal(connecting?.app_from, undefined);
   assert.equal(connecting?.site_from, undefined);
+  // https://www.zoho.com/people/api/scopes.html
+  // https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html
+  assert.equal(auth.type, "oauth2");
+  assert.deepEqual(auth.scopes, [
+    "AaaServer.profile.Read",
+    "ZOHOPEOPLE.attendance.ALL",
+    "ZOHOPEOPLE.timetracker.ALL",
+    "ZOHOPEOPLE.leave.ALL",
+    "ZOHOPEOPLE.forms.READ",
+  ]);
 });
 
 const WRITES = new Set([

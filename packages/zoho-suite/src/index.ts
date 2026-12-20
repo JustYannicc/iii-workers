@@ -21,11 +21,9 @@ export const DATA_CENTRES = [
   "zoho.sg",
 ] as const;
 
-/**
- * Who signed in, asked of Zoho's accounts server: the same for every Zoho product, so a product
- * needs no who-am-I of its own. It answers ZUID, Email and the person's names.
- */
-const IDENTITY_SCOPES = ["AaaServer.profile.READ"];
+// Zoho's server-based authorization example uses this spelling.
+// https://www.zoho.com/accounts/protocol/oauth/web-apps/authorization.html
+const IDENTITY_SCOPES = ["AaaServer.profile.Read"];
 
 const SITE = {
   example: "zoho.eu",
@@ -57,8 +55,7 @@ export const zoho = (product: {
       access_type: "offline",
       prompt: "consent",
     },
-    // Zoho has no self-registration: whoever runs the engine registers one server-based client
-    // with Multi-DC turned on, and gives it once per data centre (connect::clients::set with site).
+    // Connect binds the suite’s operator app to one regional issuer and token endpoint.
     client: { type: "operator" },
     issuer: "https://accounts.{site}",
     scope_separator: ",",
@@ -70,14 +67,16 @@ export const zoho = (product: {
   // is found, for connect's Connections page.
   connecting: {
     app_from: {
-      how: "On the API console of your data centre (api-console.zoho.eu for Europe): Add Client, Server-based Applications, with the address shown here as redirect URI, then Settings, Multi-DC.",
+      how: "In your data centre’s Zoho API Console, add a Server-based Application. Copy the redirect URI shown here exactly. Use the client ID and secret for that data centre.",
       url: "https://api-console.zoho.com/",
     },
     site_from: {
-      how: "The Zoho domain you sign in at: zoho.com in the US, zoho.eu in Europe, zoho.in in India, and so on.",
+      how: "Use your Zoho Accounts domain without the accounts prefix, for example zoho.eu in Europe or zohocloud.ca in Canada.",
+      url: "https://help.zoho.com/portal/en/kb/accounts/manage-your-zoho-account/articles/data-center-for-zoho-account",
     },
   },
   id: product.id,
+  // Existing account mapping. Zoho documents the GET but omits its response fields.
   identity: {
     id: "ZUID",
     name: "Email",

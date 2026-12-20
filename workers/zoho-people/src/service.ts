@@ -20,6 +20,6 @@ export const service = defineService({
   }),
   connecting: {
     not_yet:
-      "We need to confirm which fields in Zoho’s reply give the account ID and email before you can sign in.",
+      "Zoho’s guide for GET /oauth/user/info leaves out the required permission and response fields. We need to confirm that profile access returns ZUID and Email for the signed-in account.",
   },
 });
