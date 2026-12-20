@@ -3,6 +3,7 @@
 // each, so the rules can be tested without a worker on disk. check-worker.ts reads the workers.
 import { readFileSync } from "node:fs";
 
+import { Predicate } from "effect";
 import { parse } from "yaml";
 
 import { routerPrefix, SLOTS, STOCK_NAMESPACES } from "./stock-workers.ts";
@@ -440,7 +441,7 @@ export const ruleOf = (
     ) &&
     (rule.rule_id === undefined ||
       rule.rule_id === null ||
-      typeof rule.rule_id === "string") &&
+      Predicate.isString(rule.rule_id)) &&
     typeof rule.function === "string" &&
     (rule.action === "allow" || rule.action === "deny")
   ) {
