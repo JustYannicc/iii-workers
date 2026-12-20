@@ -9,7 +9,12 @@ import { EvlogLogger, testLayer } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { PublicUrl, saveAccount, services } from "../src/accounts.ts";
+import {
+  PublicUrl,
+  publicAccount,
+  saveAccount,
+  services,
+} from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { ownPlace } from "../src/place.ts";
@@ -169,9 +174,12 @@ const linkedAt = async (tailnetUrl: string) => {
         status: "connected" as const,
       };
       yield* saveAccount(record);
-      return yield* (yield* Credentials)
+      // The listing judges the site by the same place before the token is asked for.
+      const listed = yield* publicAccount(record);
+      const token = yield* (yield* Credentials)
         .token(atSite(server, DEVICE), record)
         .pipe(Effect.exit);
+      return { listed, token };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -179,11 +187,15 @@ const linkedAt = async (tailnetUrl: string) => {
 };
 
 test("an account linked at a device of the tailnet still resolves after public_url leaves it", async () => {
-  const resolved = await linkedAt(HUB);
+  const { listed: shown, token: resolved } = await linkedAt(HUB);
   assert.ok(Exit.isSuccess(resolved), String(resolved));
   assert.equal(Redacted.value(resolved.value), "k-home");
+  assert.equal("site_blocked" in shown, false);
+  assert.equal(shown.status, "connected");
   // Without tailnet_url, connect no longer knows its tailnet, and the account is refused.
-  const refused = await linkedAt("");
+  const { listed: blocked, token: refused } = await linkedAt("");
+  assert.ok("site_blocked" in blocked && blocked.site_blocked);
+  assert.equal(blocked.status, "needs_sign_in");
   assert.ok(Exit.isFailure(refused));
   const [reason] = refused.cause.reasons;
   assert.ok(reason?._tag === "Fail");
