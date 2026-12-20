@@ -6,9 +6,11 @@ description: >-
 
 # google-maps
 
-This worker turns Google Maps into functions. Places, reviews, photos, addresses, routes, travel-time comparisons, weather and air quality go through the Google Maps Platform API, using an API key a person linked through `connect`. A person can link several keys under names such as `personal` and `work`; every function takes that name as `account` and uses the default one without it.
+In **Connections**, the person links one key under **Google Maps** for all five services. The Google Cloud project needs billing. Enable Places API (New), Geocoding API, Routes API, Weather API and Air Quality API and restrict the key to those APIs. Keep keys out of chat and commands. Pass the account name as `account` for a specific key or omit it for the suite default. The person can change the default with **Make default** in the account's menu.
 
-Every call is billed to the Google Cloud project behind the key, so prefer one good call over several speculative ones. A person's own Maps data (saved places, lists, labels, their reviews, history, Timeline) is not reachable with a key. Those functions exist and fail with `NeedsAnotherRoute`, which says which route will do them; tell the person rather than retrying.
+Maps Platform requests can incur charges. Never make one just to test a key. **Key saved, not checked** means the key is linked and awaits first successful use. A successful check confirms that account's key only. Other APIs may still be disabled or restricted.
+
+A key cannot reach a person's own Maps data (saved places, lists, labels, their reviews, history, Timeline). Those functions fail with `NeedsAnotherRoute`. Tell the person which route is needed.
 
 ## When to Use
 
@@ -19,7 +21,8 @@ Every call is billed to the Google Cloud project behind the key, so prefer one g
 - A person asks how to get somewhere or how long it takes: `google-maps::routes::compute`. Set `traffic` for today's traffic, `tolls` for toll prices. Hand them `google_maps_url` to follow it. Arriving by a time works by transit only; for other modes it fails with `NeedsAnotherRoute`.
 - A person wants the closest of several places, or who lives nearest: `google-maps::routes::matrix`.
 - A person asks about the weather or air somewhere: `google-maps::weather::current`, `google-maps::air-quality::current`, with a point from geocoding.
-- `AccountNotFound` or `SignInRequired`: no key is linked for that part of Google Maps. Tell the person. A person links the key once per service on the Accounts page.
+- On `AccountNotFound`, check the account name or ask the person to link a key in **Connections**.
+- On `SignInRequired`, direct the person to the affected account in **Connections**. If Google rejected the key, ask them to choose **Reconnect** there. The replacement starts unchecked.
 
 ## Boundaries
 
@@ -27,7 +30,7 @@ Every call is billed to the Google Cloud project behind the key, so prefer one g
 - Navigation, offline maps, sharing one's own location, saving parking, Live View and road incident reports happen on the person's phone: their functions always fail with `NotPossible`, whose `reason` says what to use instead. Give directions and the Maps link.
 - Search results with `near` lean towards the point; `google-maps::places::nearby` stays inside the circle.
 - Reviews are at most five per place: that is all Google's API gives.
-- A Geocoding refusal arrives as `ServiceRefused` with HTTP 200, because Google answers that way, and its `code` says which (`REQUEST_DENIED`, `OVER_QUERY_LIMIT`).
+- On `ServiceRefused`, check `status` and `code`. Geocoding can return `REQUEST_DENIED` or `OVER_QUERY_LIMIT` inside HTTP 200. A permission denial alone tells you nothing about key validity. Check API access and quotas.
 - Turn-by-turn steps come only with `steps`; a long route has hundreds.
 
 ## Functions
