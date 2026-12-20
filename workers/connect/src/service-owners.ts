@@ -19,7 +19,14 @@
 // stop another worker registering a new id in the same suite: what a person turns on for an
 // account is theirs to check on the page.
 import { Context, Effect, Layer, Option, Schema } from "effect";
-import { call, CurrentInvocation, EvlogLogger, implement } from "iii-effect";
+import {
+  appCaller,
+  call,
+  callerIs,
+  CurrentInvocation,
+  EvlogLogger,
+  implement,
+} from "iii-effect";
 
 import { accountsOf, onOf, services, suiteOf } from "./accounts.ts";
 import { workersList } from "./callees.ts";
@@ -34,11 +41,12 @@ import {
   workerRefused,
 } from "./declared-entries.ts";
 import { takeBackService } from "./deliver.ts";
-import { serviceKept, serviceRejected } from "./failures.ts";
+import { notOwner, serviceKept, serviceRejected } from "./failures.ts";
 import { collection } from "./records.ts";
 import { registering } from "./registering.ts";
 import { nameOf, say } from "./said.ts";
 import type { RegisteredName } from "./said.ts";
+import { WORKER } from "./token-store.ts";
 
 const Owner = Schema.Struct({ service: Schema.String, worker: Schema.String });
 const owners = collection("connect.service-owners", Owner);
@@ -371,11 +379,25 @@ export const liveServices = Effect.fn("connect.liveServices")(
   }
 );
 
-/** Forgets a description. Its owner stays: the id is still that worker's to register again. */
+/**
+ * Forgets a description, for connect's page or the service's own worker. Its owner stays: the id
+ * is still that worker's to register again.
+ */
 export const removeServiceLive = implement(removeService, ({ service }) =>
   Effect.gen(function* removeServiceHandler() {
     const log = yield* EvlogLogger;
     log.set({ connect: { removed: service } });
+    // Without its description its worker's calls stop until it registers again: only connect's
+    // page (appCaller: connect itself or a console page) and the service's owner may forget it,
+    // before its description is read. A call that names no worker is refused.
+    const owner = yield* ownerOf(service);
+    const allowed = yield* callerIs(
+      (worker) => appCaller(WORKER)(worker) || Option.contains(owner, worker)
+    );
+    if (!allowed) {
+      log.set({ connect: { refused: "not_owner" } });
+      return yield* notOwner(service);
+    }
     const found = yield* services.get(service);
     if (Option.isNone(found)) {
       const known = yield* services.list;

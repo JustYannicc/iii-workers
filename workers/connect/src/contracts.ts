@@ -1351,8 +1351,8 @@ export class ServiceKept extends Schema.TaggedError<ServiceKept>()(
 
 export const removeService = defineFunction({
   description:
-    "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay, and what it delivered is taken back. An id with no stored owner whose suite has accounts is kept (ServiceKept) until its worker has registered it; a pin does not count. For whoever runs the engine; not for agents.",
-  error: Schema.Union([UnknownService, ServiceKept]),
+    "Forgets a registered service's description, to clear one no worker serves any more. The id stays with the worker it belongs to, which may register it again; accounts stay, and what it delivered is taken back. An id with no stored owner whose suite has accounts is kept (ServiceKept) until its worker has registered it; a pin does not count. Only connect's page and the service's own worker may (NotOwner for any other caller); not for agents.",
+  error: Schema.Union([UnknownService, ServiceKept, NotOwner]),
   id: "connect::services::remove",
   onBehalf: "nobody_else",
   input: Schema.Struct({ service: ServiceId }),
@@ -1633,7 +1633,7 @@ export const checkAccount = defineFunction({
 
 export const checkAccounts = defineFunction({
   description:
-    "Checks every account that has not been checked for a while. Runs on a schedule; call it to check now with force: true.",
+    "Checks every account that has not been checked for a while. Runs on a schedule; call it to check now with force: true. A forced check reaches an account of a service only its own worker reads (auth.read_by: owner) only when that worker forced it; otherwise that account is checked when it is due.",
   id: "connect::accounts::check-all",
   onBehalf: "nobody_else",
   input: Schema.Struct({ force: Schema.optionalKey(Schema.Boolean) }),

@@ -30,12 +30,13 @@ import {
   sendAs,
   whoIs,
 } from "./api.ts";
-import { isAmazon, isOAuth } from "./contracts.ts";
+import { isAmazon, isOAuth, readByOwner } from "./contracts.ts";
 import type { AccountStatus, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { fromSaid } from "./failures.ts";
 import { PENDING_SETTLES_AFTER_MS } from "./grant.ts";
 import { markIfOrphaned } from "./keep-renewal.ts";
+import { callerOwns } from "./owner-only.ts";
 import {
   kindSaid,
   nameOf,
@@ -288,7 +289,13 @@ const attempt = Effect.fnUntraced(function* attempt(
     { concurrency: "unbounded" }
   );
   const known = all.find((record) => record.account === owner.account);
-  if (members.length === 0 || known?.status === "connected") {
+  // A store change can come from any worker: an account of a service only its owner reads is
+  // not tried for one, and waits for a person or its owner.
+  if (
+    members.length === 0 ||
+    members.some(readByOwner) ||
+    known?.status === "connected"
+  ) {
     return;
   }
   const credentials = yield* Credentials;
@@ -379,12 +386,15 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
     yield* Effect.forEach(
       waiting,
       Effect.fnUntraced(function* retry(record) {
-        const service = pickService(
-          known.filter(
-            (member) => (member.suite?.id ?? member.id) === record.service
-          ),
-          record
+        const members = known.filter(
+          (member) => (member.suite?.id ?? member.id) === record.service
         );
+        // A store change can come from any worker: a key only its owner reads is not sent for
+        // one, and its account waits for a person or its owner.
+        if (members.some(readByOwner)) {
+          return;
+        }
+        const service = pickService(members, record);
         if (Option.isNone(service) || !identityBound(service.value, record)) {
           return;
         }
@@ -504,7 +514,21 @@ export const settlePending = Effect.fn("connect.settlePending")(
   }
 );
 
-/** Check every connected account that is due, or all of them with `force`. */
+/**
+ * Whether a forced check reaches a suite's accounts: those of a service only its owner reads only
+ * when its owner forced it, since any worker can ask for a forced check.
+ */
+const mayForce = (members: readonly Service[]) => {
+  const ownerOnly = members.find(readByOwner);
+  return ownerOnly === undefined
+    ? Effect.succeed(true)
+    : callerOwns(ownerOnly.id);
+};
+
+/**
+ * Check every connected account that is due, or all of them with `force`; an account of a service
+ * only its owner reads is forced only by its owner, and is otherwise checked when due.
+ */
 export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
   force: boolean
 ) {
@@ -517,7 +541,6 @@ export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
   const { check_every_hours: hours } = yield* settings.get;
   const at = yield* Clock.currentTimeMillis;
   const due = (record: AccountRecord) =>
-    force ||
     record.checked_at === undefined ||
     at - Date.parse(record.checked_at) >= hours * 3_600_000;
   const [records, known] = yield* Effect.all([accountsOf(), services.list], {
@@ -532,31 +555,29 @@ export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
   // A few at a time: each account has its own lock, so no renewal runs twice.
   const results = yield* Effect.forEach(
     records.filter(
-      (record) =>
-        record.status === "connected" && due(record) && !web.has(record.service)
+      (record) => record.status === "connected" && !web.has(record.service)
     ),
-    (record) => {
+    Effect.fnUntraced(function* checkDue(record) {
+      const members = known.filter(
+        (member) => (member.suite?.id ?? member.id) === record.service
+      );
+      if (!(due(record) || (force && (yield* mayForce(members))))) {
+        return [];
+      }
       // Any service the account has on can say whether its sign-in still works.
-      const service = pickService(
-        known.filter(
-          (member) => (member.suite?.id ?? member.id) === record.service
-        ),
-        record
-      );
-      return (
-        Option.isNone(service)
-          ? Effect.succeed<Checked>("unreachable")
-          : checkAccount(service.value, record)
-      ).pipe(
-        Effect.map(
-          (result) => [keyOf(record.service, record.account), result] as const
-        )
-      );
-    },
+      const service = pickService(members, record);
+      const result: Checked = Option.isNone(service)
+        ? "unreachable"
+        : yield* checkAccount(service.value, record);
+      return [[keyOf(record.service, record.account), result] as const];
+    }),
     { concurrency: 4 }
   );
   const listed = (wanted: Checked) =>
-    results.filter(([, result]) => result === wanted).map(([name]) => name);
+    results
+      .flat()
+      .filter(([, result]) => result === wanted)
+      .map(([name]) => name);
   return {
     checked: listed("connected"),
     needs_sign_in: listed("needs_sign_in"),
