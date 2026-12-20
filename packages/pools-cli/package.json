@@ -21,7 +21,8 @@
     "build": "node build.ts",
     "prepack": "pnpm build",
     "test": "vitest run --config ../../vitest.config.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "verify:pack": "node verify-pack.ts"
   },
   "dependencies": {
     "@napi-rs/keyring": "2.1.3",
