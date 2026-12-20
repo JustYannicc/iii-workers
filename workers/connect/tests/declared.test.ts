@@ -933,7 +933,7 @@ test("a copy nobody in iii reads says Kept and what the key can see, never Conne
       status: "disconnected",
     });
     assert.deepEqual(declaredLines(row), [
-      "Kept for the server's own setup to use; no worker inside iii uses it.",
+      "Kept for the server's own setup to use; nothing on this page uses it.",
     ]);
   }
   // A failed check says so in plain words, as for any key.

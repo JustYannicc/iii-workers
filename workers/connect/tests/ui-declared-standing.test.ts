@@ -219,7 +219,7 @@ test("each sentence says what its badge does not: Not given yet and Can't check 
 
 test("a copy nothing in iii reads says it is kept for the server's own setup, never where", () => {
   assert.deepEqual(declaredLines(row(KEPT, [ACCOUNT])), [
-    "Kept for the server's own setup to use; no worker inside iii uses it.",
+    "Kept for the server's own setup to use; nothing on this page uses it.",
   ]);
   for (const line of declaredLines(row(KEPT, [ACCOUNT]))) {
     assert.doesNotMatch(line, /on this server|outside iii|1Password|store/iu);

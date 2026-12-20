@@ -1,6 +1,6 @@
 // Every phrase connect can say is one the page says in its own words (ui/src/failure-words.ts), or
 // is written down below with why it never reaches the page, so no refusal the page shows falls back
-// to the generic "cannot repeat here" sentence. The phrases are read from every table in
+// to the generic "the reason can't be shown here" sentence. The phrases are read from every table in
 // src/phrases/, so a phrase added to any of them fails this test until it has page words or a
 // reason here. A table is excepted whole only where none of its phrases can reach the page by the
 // way it is built; a new phrase in such a table passes, so a table that starts reaching the page
@@ -8,26 +8,11 @@
 // ui/src/steps-state.ts call; a phrase reaches the page only as the `said` of a failure of one of
 // them (implement lets a handler fail only with its contract's error union).
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
 
-import { Schema } from "effect";
 import { test } from "vitest";
 
-import {
-  NotHere,
-  SignInFailed,
-  WebNotReady,
-  WebRouteState,
-} from "../src/contracts.ts";
-import {
-  GENERIC,
-  NOT_CONNECTED,
-  notHereWords,
-  notReadyWords,
-  signInEndedWords,
-  signInExpired,
-  wordsFor,
-} from "../ui/src/failure-words.ts";
+import { GENERIC } from "../ui/src/failure-words.ts";
+import { pageWords, phraseIds, tableOf } from "./page-phrases.ts";
 
 /** Whole tables none of whose phrases can reach the page, each with why. */
 const TABLES_OFF_THE_PAGE = new Map<string, string>([
@@ -360,34 +345,6 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
 
 const EXCEPTED = new Set(OFF_THE_PAGE.flatMap(([, ids]) => ids));
 
-/** A phrase module as it is: each export a table of phrase ids and their texts. */
-const decodeTables = Schema.decodeUnknownSync(
-  Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.String))
-);
-
-/** Every phrase id of every table in src/phrases/. */
-const phraseIds = async (): Promise<readonly string[]> => {
-  const folder = new URL("../src/phrases/", import.meta.url);
-  const tables = await Promise.all(
-    readdirSync(folder)
-      .filter((file) => file.endsWith(".ts"))
-      .map(async (file): Promise<readonly string[]> => {
-        const loaded = decodeTables(await import(new URL(file, folder).href));
-        return Object.values(loaded).flatMap((table) => Object.keys(table));
-      })
-  );
-  return tables.flat().toSorted();
-};
-
-const tableOf = (id: string) => id.slice(0, id.indexOf("."));
-
-/** What the page says for a failure carrying this phrase, on a row named Cloudflare DNS. */
-const pageWords = (id: string) =>
-  wordsFor(
-    new SignInFailed({ kind: "key", reason: "-", said: { args: {}, id } }),
-    "Cloudflare DNS"
-  );
-
 test("every phrase that can reach the page has page words of its own, never the generic sentence", async () => {
   const ids = await phraseIds();
   const generic = ids.filter(
@@ -410,38 +367,4 @@ test("every exception names a phrase or a table there is, and one the page has n
   for (const table of TABLES_OFF_THE_PAGE.keys()) {
     assert.ok(tables.has(table), `${table} is no table`);
   }
-});
-
-/**
- * Words the page's sentences never hold: the reader is the person, not whoever runs the server, so
- * no worker's name and nothing of how the server keeps things. "connect" stays as the verb
- * ("connect it again"); connect the worker is caught where it is the subject or an owner.
- */
-const NOT_FOR_THE_PERSON =
-  /\b(?:engine|readme|tokens?|stores?|cop(?:y|ies)|registered|web-sessions|workers?)\b|\bconnect's\b|\bconnect (?:asks|asked|can|cannot|could|has|keeps|sends|takes|will)\b/iu;
-
-test("no sentence the page says names a worker or how the server keeps things", async () => {
-  const ids = await phraseIds();
-  const sentences = [
-    GENERIC,
-    NOT_CONNECTED,
-    signInEndedWords("Cloudflare DNS", "declined"),
-    signInEndedWords("Cloudflare DNS", "failed"),
-    signInExpired("Cloudflare DNS"),
-    ...ids.map(pageWords),
-    ...WebNotReady.literals.map((why) =>
-      notReadyWords({ why }, "Cloudflare DNS")
-    ),
-    ...WebRouteState.literals.map((state) =>
-      notReadyWords(
-        { route: "home", route_state: state, why: "route_unavailable" },
-        "Cloudflare DNS"
-      )
-    ),
-    ...NotHere.literals.flatMap((why) => notHereWords(why) ?? []),
-  ];
-  assert.deepEqual(
-    sentences.filter((sentence) => NOT_FOR_THE_PERSON.test(sentence)),
-    []
-  );
 });

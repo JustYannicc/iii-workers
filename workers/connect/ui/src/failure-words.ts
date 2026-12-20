@@ -85,7 +85,10 @@ const PLAIN = new Map<string, string>([
     "keys.not-found",
     "This key isn't kept on this server any more. Paste it again.",
   ],
-  ["keys.unreadable", "This key couldn't be read here. Paste it again."],
+  [
+    "keys.unreadable",
+    "This key couldn't be read just now. Try again in a moment.",
+  ],
   ["keys.user-colon", "A user cannot hold a colon."],
   ["keys.client-secret", "This is an OAuth app's client secret, not a key."],
   [
@@ -122,7 +125,7 @@ const PLAIN = new Map<string, string>([
   ],
   [
     "key-bindings.nowhere",
-    "There's no record that this key was given on this page, so it isn't used. Paste the key again.",
+    "There's no record that this key was given here for this site, so it isn't sent. Paste the key again.",
   ],
   // An OAuth app given on the page (keep-secret, clients::set).
   [
@@ -145,7 +148,7 @@ const PLAIN = new Map<string, string>([
   // An account's inputs (inputs::set, inputs::remove).
   [
     "input-functions.store-silent",
-    "This server didn't answer when asked for the input. Try again in a moment.",
+    "Something on this server didn't answer just now. Try again in a moment.",
   ],
   ["input-functions.not-kept", "The file could not be kept. Give it again."],
   ["input-functions.file-needed", "This input is a file: choose one."],
@@ -161,7 +164,7 @@ const PLAIN = new Map<string, string>([
   // An account brought in (import, import-check).
   [
     "importer.not-export",
-    "This is not an export: name it IMPORT_ and something, a secret made for this import.",
+    "This isn't an export: an export's name starts with IMPORT_. Give the name of a secret made for this import.",
   ],
   [
     "importer.shared",
@@ -181,7 +184,7 @@ const PLAIN = new Map<string, string>([
   ],
   [
     "importer.parked",
-    "The renewed sign-in is kept beside the export, under its name followed by _RENEWED: bring it in from there.",
+    "The renewed sign-in is kept beside the export, under its name with _RENEWED at the end. Bring it in under that name.",
   ],
   [
     "importer.other-site",
@@ -206,7 +209,7 @@ const PLAIN = new Map<string, string>([
   ],
   [
     "credentials.store-silent",
-    "This server didn't answer when asked for the sign-in. Try again in a moment.",
+    "Something on this server didn't answer just now. Try again in a moment.",
   ],
   // A file given for an account's input (inputs::set).
   ["inputs.not-base64", "That file didn't arrive whole. Choose it again."],
@@ -226,7 +229,7 @@ const PLAIN = new Map<string, string>([
   // Removing an account deletes the web sessions kept for it.
   [
     "web-session-custody.store-silent",
-    "This server didn't answer when asked for the account's sign-in. Try again in a moment.",
+    "Something on this server didn't answer just now. Try again in a moment.",
   ],
   // The MCP door's clients.
   [
@@ -313,7 +316,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "sign-in.not-set-up",
     (name) =>
-      `Nobody can sign in to ${name} here yet: its app has to be set up once. Set it up from its row.`,
+      `Nobody can sign in to ${name} here yet: its app has to be set up once. Set it up from its row; reload the page if it isn't there.`,
   ],
   [
     "sign-in.renewal-lost-kept",
@@ -405,7 +408,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "importer.no-new-token",
     (name) =>
-      `${name} renewed the sign-in without what keeps it going, and the old one is spent. Sign in again.`,
+      `${name} renewed the sign-in but gave nothing to renew it with next time, so it can't be kept. Sign in again.`,
   ],
   [
     "importer.takes-key",
@@ -449,9 +452,12 @@ const NOT_READY = new Map<typeof WebNotReady.Type, string>([
   ["other", "This sign-in cannot start right now. Try again in a moment."],
   [
     "route_unavailable",
-    "This site goes out through an exit node, and the server's connection to it isn't up.",
+    "This site goes out through an exit node, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.",
   ],
-  ["unknown_site", "Signing in to this site isn't set up on this machine yet."],
+  [
+    "unknown_site",
+    "Signing in to this site isn't set up on this server yet. Ask whoever runs this server to set it up.",
+  ],
 ]);
 
 /** The exit node a site goes out through, as the person named its route: "your home exit node". */
@@ -472,7 +478,7 @@ const ROUTE_NOT_UP: Record<
   down: (name, node) =>
     `${name} goes out through ${node}, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.`,
   elsewhere: (name) =>
-    `${name} is set to sign in from another device, which iii can't do yet.`,
+    `${name} is set to sign in from another device, which iii can't do yet. Ask whoever runs this server to change where it signs in from.`,
   exit_offline: (_name, node) =>
     `${node.charAt(0).toUpperCase()}${node.slice(1)} is offline. This comes back when it does.`,
   no_tailscale: (name, node) =>
@@ -536,7 +542,7 @@ const NOT_HERE = new Map<typeof NotHere.Type, string>([
   ],
   [
     "no_pkce",
-    "This service does not say it protects its sign-in code with PKCE, so it opens in a new tab.",
+    "This service doesn't say its sign-in is safe to finish in iii's browser, so it opens in a new tab.",
   ],
   [
     "not_allowed",

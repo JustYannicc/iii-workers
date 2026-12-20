@@ -176,7 +176,7 @@ const OWNER_UNKNOWN =
 
 /** What a copy nothing in iii reads is for, without naming where it is kept. */
 const KEPT_FOR_SETUP =
-  "Kept for the server's own setup to use; no worker inside iii uses it.";
+  "Kept for the server's own setup to use; nothing on this page uses it.";
 
 /**
  * A key's refusal with what to do next, said once: a refusal that already says to paste the key
