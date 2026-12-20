@@ -32,7 +32,9 @@ const dispatch = (key: string) =>
     const begin = (t: Ticket) =>
       writer.begin(t, principal.team, principal.caller, 0);
     const send = (t: Ticket) =>
-      router.checkDispatch(t, principal, request.model);
+      Effect.tap(router.checkDispatch(t, principal, request.model), () =>
+        Effect.sync(() => writeSync(1, `${t.id} `))
+      );
 
     // A definite rejection before output allows one retry. Its usage is unknown.
     const first = yield* router.admit(request, begin);
@@ -82,7 +84,6 @@ const dispatch = (key: string) =>
         [lost.account, 7, true],
       ]
     );
-    writeSync(1, [first.id, second.id, lost.id].join(" "));
     yield* router.finish(
       lost,
       { kind: "interrupted" },
@@ -195,7 +196,7 @@ const streamAcrossTakeover = (
     })
   );
 
-const recover = (key: string) =>
+export const recover = (key: string) =>
   Effect.gen(function* recoverTurns() {
     const sql = yield* SqlClient.SqlClient;
     const child = spawnSync(
@@ -209,7 +210,9 @@ const recover = (key: string) =>
       }
     );
     assert.equal(child.status, crashCode);
-    const [first, second, lost] = child.stdout.split(" ");
+    const dispatched = child.stdout.trim().split(" ");
+    assert.equal(dispatched.length, 3);
+    const [first, second, lost] = dispatched;
     assert.ok(
       first !== undefined && second !== undefined && lost !== undefined
     );
@@ -255,34 +258,42 @@ const recover = (key: string) =>
       { delivery: second, estimate: (13 * 2 + 5 + 2 * 3 + 7 * 4) / 1_000_000 },
     ];
 
-    // Fail the delete after Ledger's insert. Both must roll back together.
-    yield* sql`CREATE TABLE stop_delete(delivery uuid REFERENCES gateway_outbox)`;
-    yield* sql`INSERT INTO stop_delete SELECT delivery FROM gateway_outbox`;
-    assert.equal((yield* Effect.flip(writer.flush))._tag, "PrivateSqlError");
-    assert.deepEqual(yield* recorded, []);
-    assert.deepEqual(
-      yield* pending,
-      expected.map((row) => ({ ...row, ready: true }))
-    );
-    yield* sql`DROP TABLE stop_delete`;
+    return {
+      key,
+      writer,
+      token,
+      first,
+      second,
+      lost,
+      pending,
+      recorded,
+      expected,
+      priced,
+      estimates,
+      snapshot,
+    };
+  });
 
-    assert.equal(yield* writer.flush, 3);
-    assert.deepEqual(yield* pending, []);
-    assert.deepEqual(yield* recorded, expected);
-
-    assert.deepEqual(yield* priced, estimates);
-
-    // Replay the same receipt directly, then simulate a redelivery after takeover.
-    const completed = expected.find((row) => row.delivery === second);
-    assert.ok(completed);
-    const receipt = { deliveryId: second, turn: completed.turn };
-    assert.equal((yield* fenced(token, record(receipt))).duplicate, true);
-    yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn,ready)
-      SELECT delivery,bucket,turn,true FROM ledger_attempts WHERE delivery=${second}`;
-    yield* release(token);
+type Recovery = Effect.Success<ReturnType<typeof recover>>;
+export const verifyTakeover = (recovery: Recovery, redeliveries: 0 | 1) =>
+  Effect.gen(function* verifyReplacement() {
+    const {
+      key,
+      writer,
+      first,
+      second,
+      lost,
+      pending,
+      recorded,
+      expected,
+      priced,
+      estimates,
+      snapshot,
+    } = recovery;
     const next = yield* open(key);
+    assert.equal(next.token.generation, 3);
     assert.equal((yield* Effect.flip(writer.flush))._tag, "LeaseLost");
-    assert.equal(yield* next.writer.flush, 1);
+    assert.equal(yield* next.writer.flush, redeliveries);
     assert.equal(yield* next.writer.flush, 0);
     assert.deepEqual(yield* pending, []);
     assert.deepEqual(yield* priced, estimates);
@@ -307,12 +318,56 @@ const recover = (key: string) =>
     const final = yield* next.router.snapshot;
     assert.deepEqual(final.charges, snapshot.charges);
     assert.ok(final.streams.every((s) => s.count === 0));
-    yield* streamAcrossTakeover(key, next);
+    return next;
   });
 
-const childKey = process.env.OUTBOX_TEST_KEY;
-const test =
-  process.argv[2] === "dispatch" && childKey !== undefined
-    ? dispatch(childKey)
-    : recover(randomUUID());
-await Effect.runPromise(test.pipe(Effect.provide(pg())));
+const replay = Effect.gen(function* replayDelivery() {
+  const sql = yield* SqlClient.SqlClient;
+  const recovery = yield* recover(randomUUID());
+  const {
+    writer,
+    token,
+    second,
+    pending,
+    recorded,
+    expected,
+    priced,
+    estimates,
+  } = recovery;
+  // Fail the delete after Ledger's insert. Both must roll back together.
+  yield* sql`CREATE TABLE stop_delete(delivery uuid REFERENCES gateway_outbox)`;
+  yield* sql`INSERT INTO stop_delete SELECT delivery FROM gateway_outbox`;
+  assert.equal((yield* Effect.flip(writer.flush))._tag, "PrivateSqlError");
+  assert.deepEqual(yield* recorded, []);
+  assert.deepEqual(
+    yield* pending,
+    expected.map((row) => ({ ...row, ready: true }))
+  );
+  yield* sql`DROP TABLE stop_delete`;
+
+  assert.equal(yield* writer.flush, 3);
+  assert.deepEqual(yield* pending, []);
+  assert.deepEqual(yield* recorded, expected);
+
+  assert.deepEqual(yield* priced, estimates);
+
+  // Replay the same receipt directly, then simulate a redelivery after takeover.
+  const completed = expected.find((row) => row.delivery === second);
+  assert.ok(completed);
+  const receipt = { deliveryId: second, turn: completed.turn };
+  assert.equal((yield* fenced(token, record(receipt))).duplicate, true);
+  yield* sql`INSERT INTO gateway_outbox(delivery,bucket,turn,ready)
+      SELECT delivery,bucket,turn,true FROM ledger_attempts WHERE delivery=${second}`;
+  yield* release(token);
+  const next = yield* verifyTakeover(recovery, 1);
+  yield* streamAcrossTakeover(recovery.key, next);
+});
+
+if (import.meta.main) {
+  const childKey = process.env.OUTBOX_TEST_KEY;
+  const test =
+    process.argv[2] === "dispatch" && childKey !== undefined
+      ? dispatch(childKey)
+      : replay;
+  await Effect.runPromise(test.pipe(Effect.provide(pg())));
+}
