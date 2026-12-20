@@ -13,7 +13,9 @@ import {
   stepsRename,
   stepsStep,
 } from "../src/contracts.ts";
+import { defineService } from "../src/kit.ts";
 import { accountKey, stepAccounts } from "../src/steps-records.ts";
+import { PUBLIC_URL } from "./harness.ts";
 import {
   IDENTITY,
   OWN_WORDS,
@@ -378,42 +380,94 @@ test("two labels across stores need a name when no default was chosen", async ()
   assert.match(ambiguous.message, /name one: main, old/u);
 });
 
-test("a suite member uses the saved steps default even with one ordinary account", async () => {
+const mail = (suite: string) =>
+  ({
+    api: { base_url: "https://api.example.com" },
+    auth: { in: "header", name: "x-api-key", type: "api_key" },
+    id: "chat-mail",
+    name: "Mail",
+    suite: { id: suite, name: "Chat" },
+  }) as const;
+
+test("an ordinary suite still lists by the stored suite id alone", async () => {
   const steps = opened();
-  const member = "chat-mail";
-  await signIn(steps);
-  success(
-    await steps.run(
-      Effect.gen(function* seed() {
-        yield* services.set(member, {
-          api: { base_url: "https://api.example.com" },
-          auth: { in: "header", name: "x-api-key", type: "api_key" },
-          id: member,
-          name: "Mail",
-          suite: { id: SERVICE, name: "Chat" },
-        });
-        yield* ordinary(SERVICE, "old");
-        yield* setDefault(SERVICE, "main");
-      })
-    )
+  const member = mail("office");
+  success(await steps.run(services.set(member.id, member)));
+  success(await steps.run(ordinary("office")));
+  assert.deepEqual(await listed(steps, { service: member.id }), []);
+  const rows = await listed(steps, { service: "office" });
+  assert.deepEqual(
+    rows.map((row) => [row.account, row.default]),
+    [["main", true]]
   );
-  const [main, old] = await listed(steps, { service: SERVICE });
-  assert.deepEqual(main, phone);
-  assert.equal(old?.account, "old");
-  assert.equal(old.default, false);
-  assert.deepEqual(await get(steps), main);
-  assert.deepEqual(await get(steps, undefined, member), main);
-  const named = await get(steps, "old", member);
-  assert.equal(named.default, old.default);
+  const chosen = await get(steps, undefined, member.id);
+  assert.equal(chosen.account, "main");
+});
+
+test("a member and its suite list the same worker sign-in that get selects", async () => {
+  const steps = opened();
+  const member = mail(SERVICE);
+  success(await steps.run(services.set(member.id, member)));
+  await signIn(steps);
+  const check = async (service: string) => {
+    assert.deepEqual(await listed(steps, { service }), [phone]);
+    assert.deepEqual(await get(steps, undefined, service), phone);
+  };
+  await check(SERVICE);
+  await check(member.id);
+});
+
+test("a missing ordinary account through a member keeps its sign-in link in get and the service kit", async () => {
+  const steps = opened();
+  const member = mail(SERVICE);
+  success(await steps.run(services.set(member.id, member)));
+  const kit = defineService(member);
+  const check = async (account?: string) => {
+    const missing = success(
+      await steps.run(Effect.flip(call(getAccount, ref(account, member.id))))
+    );
+    const throughKit = success(await steps.run(Effect.flip(kit.find(account))));
+    for (const failure of [missing, throughKit]) {
+      assert.equal(failure._tag, "AccountNotFound");
+      assert.ok("sign_in_url" in failure);
+      assert.equal(failure.service, SERVICE);
+      assert.deepEqual(failure.available, []);
+      assert.equal(
+        failure.sign_in_url,
+        `${PUBLIC_URL}/connect/start?service=${member.id}&account=${account ?? "main"}`
+      );
+    }
+  };
+  await check();
+  await check("work");
+});
+
+test("a member with two different labels across stores still needs a name", async () => {
+  const steps = opened();
+  const member = mail(SERVICE);
+  success(await steps.run(services.set(member.id, member)));
+  await signIn(steps);
+  success(await steps.run(ordinary(SERVICE, "old")));
+  const failure = success(
+    await steps.run(Effect.flip(defineService(member).find()))
+  );
+  assert.equal(failure._tag, "AccountNotFound");
+  assert.deepEqual(failure.available, ["main", "old"]);
+  assert.equal(failure.sign_in_url, `${PUBLIC_URL}/connect#${member.id}`);
 });
 
 test("a saved default selects exactly one label across both stores for list and get", async () => {
   const steps = opened();
   await signIn(steps);
   success(await steps.run(ordinary(SERVICE, "old")));
+  const member = mail(SERVICE);
+  success(await steps.run(services.set(member.id, member)));
   const choose = async (chosen: string) => {
     success(await steps.run(setDefault(SERVICE, chosen)));
     const rows = await listed(steps, { service: SERVICE });
+    assert.deepEqual(await listed(steps, { service: member.id }), rows);
+    assert.deepEqual(rows[0], phone);
+    assert.equal(rows.length, 2);
     assert.equal(
       rows.find((row) => row.account === "old")?.default,
       chosen === "old"
@@ -421,8 +475,10 @@ test("a saved default selects exactly one label across both stores for list and 
     const named = await get(steps, chosen);
     assert.equal(named.account, chosen);
     assert.deepEqual(await get(steps), named);
+    assert.deepEqual(await get(steps, undefined, member.id), named);
     const old = await get(steps, "old");
     assert.equal(old.default, chosen === "old");
+    assert.deepEqual(await get(steps, "old", member.id), old);
   };
   await choose("old");
   await choose("main");
