@@ -50,6 +50,12 @@ assert.ok(
     port !== 5432 &&
     port <= 65_535
 );
+// The disposable server's statement log (log_statement=all, no parameter values).
+const statementLog = process.env.ACCESS_TEST_STATEMENT_LOG;
+assert.ok(statementLog !== undefined && path.isAbsolute(statementLog));
+// The log_statement line itself, never a duration or bind line repeating it.
+const lockedRead =
+  /LOG: {2}(?:statement|execute [^:]*): SELECT document,issuer,fingerprint FROM access_directory WHERE singleton FOR UPDATE$/u;
 const databaseUrl = `postgresql://postgres:${encodeURIComponent(password)}@127.0.0.1:${port}/postgres`;
 const pg = PgClient.layer({ url: Redacted.make(databaseUrl) });
 const owner = randomUUID();
@@ -60,12 +66,52 @@ const initialize = Effect.gen(function* initialize() {
     yield* sql`SELECT tablename FROM pg_tables WHERE schemaname='public'`,
     []
   );
+  // The read count and the secret sweep rely on statement logging without values.
+  const [settings] = yield* sql<{
+    statements: string;
+    parameters: string;
+  }>`SELECT current_setting('log_statement') AS statements, current_setting('log_parameter_max_length') AS parameters`;
+  assert.deepEqual(settings, { statements: "all", parameters: "0" });
   yield* createLeaseTable;
   return yield* acquire(pool, owner, 180_000);
 });
 const token = await Effect.runPromise(
   initialize.pipe(Effect.provide(pg), privateSql)
 );
+// Counts the locked directory reads `during` causes, between two marker
+// statements, once the closing marker is in the log.
+const mark = async (marker: string) => {
+  await Effect.runPromise(
+    Effect.gen(function* markLog() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql.unsafe(`SELECT '${marker}' AS marker`);
+    }).pipe(Effect.provide(pg), privateSql)
+  );
+};
+const logWindow = async (
+  open: string,
+  close: string,
+  deadline = Date.now() + 5000
+): Promise<string> => {
+  const log = readFileSync(statementLog, "utf-8");
+  const start = log.indexOf(open);
+  const end = log.indexOf(close, start);
+  if (start !== -1 && end !== -1) {
+    return log.slice(start, end);
+  }
+  assert.ok(Date.now() < deadline, "statement log did not catch up");
+  await delay(50);
+  return await logWindow(open, close, deadline);
+};
+const storeReads = async (during: () => Promise<void>) => {
+  const open = `access-window-open-${randomUUID()}`;
+  const close = `access-window-close-${randomUUID()}`;
+  await mark(open);
+  await during();
+  await mark(close);
+  const window = await logWindow(open, close);
+  return window.split("\n").filter((line) => lockedRead.test(line)).length;
+};
 const folder = mkdtempSync(path.join(tmpdir(), "access-test-"));
 const idp = await issuer();
 const scim = secret();
@@ -347,9 +393,16 @@ try {
   };
   const selected = await referenced();
   const sibling = await referenced();
-  const peers = await Promise.all(
-    Array.from({ length: 61 }, async () => await issue("short"))
-  );
+  // Enough keys to fill a page. Issued one after another: the paging is what is
+  // tested here, and a burst would race each exchange's one-second readiness proof.
+  const issueMany = async (
+    left: number,
+    done: string[] = []
+  ): Promise<string[]> =>
+    left === 0
+      ? done
+      : await issueMany(left - 1, [...done, await issue("short")]);
+  const peers = await issueMany(61);
   const full = await list(0);
   assert.equal(full.keys.length, 64);
   assert.equal(full.next, 64);
@@ -565,6 +618,7 @@ try {
       records,
       yield* sql`SELECT * FROM access_directory`,
     ]);
+    const statements = readFileSync(statementLog, "utf-8");
     for (const value of [
       session,
       key,
@@ -580,14 +634,19 @@ try {
       removed,
       marker,
     ]) {
-      assert.ok(!data.includes(value) && !Buffer.concat(logs).includes(value));
+      assert.ok(
+        !data.includes(value) &&
+          !Buffer.concat(logs).includes(value) &&
+          !statements.includes(value)
+      );
     }
   });
   await Effect.runPromise(check.pipe(Effect.provide(pg), privateSql));
-  await provisioning({
+  const provisioned = await provisioning({
     associate,
     client,
     idp,
+    storeReads,
     staff: field(group.value, "id"),
     provision: async (resource, body, method) =>
       await request(`${base}/${resource}`, body, scim, method),
@@ -597,6 +656,11 @@ try {
       }),
     exchange,
   });
+  const afterwards = readFileSync(statementLog, "utf-8");
+  const workerLog = Buffer.concat(logs).toString("utf-8");
+  for (const value of provisioned) {
+    assert.ok(!afterwards.includes(value) && !workerLog.includes(value));
+  }
   await Effect.runPromise(release(token).pipe(Effect.provide(pg), privateSql));
   await assert.rejects(
     client.verify(next),

@@ -26,6 +26,8 @@ interface DirectoryTest {
   client: ReturnType<typeof boundAccessClient>;
   idp: Awaited<ReturnType<typeof issuer>>;
   staff: string;
+  // Locked directory reads Access makes while `during` runs, from the statement log.
+  storeReads: (during: () => Promise<void>) => Promise<number>;
   provision: (
     path: string,
     body: Schema.JsonObject,
@@ -48,8 +50,11 @@ export const provisioning = async ({
   provision,
   signIn,
   exchange,
+  storeReads,
 }: DirectoryTest) => {
   const subject = randomUUID();
+  // Every bearer this sequence creates, for the caller's secret sweep.
+  const created: string[] = [];
   const core = "urn:ietf:params:scim:schemas:core:2.0:";
   const user = await provision("Users", {
     schemas: [`${core}User`],
@@ -89,6 +94,8 @@ export const provisioning = async ({
     const login = await signIn(subject);
     assert.equal(login.status, 200);
     const session = field(login.value, "session");
+    created.push(session);
+    const sessionExpires = login.value.expiresAt;
     const before = idp.requests();
     assert.ok(before > atStart);
     const issued = await exchange(
@@ -98,6 +105,11 @@ export const provisioning = async ({
     );
     assert.equal(issued.status, 200);
     const key = field(issued.value, "key");
+    created.push(key);
+    const keyExpires = issued.value.expiresAt;
+    assert.ok(
+      Schema.is(Schema.Int)(sessionExpires) && Schema.is(Schema.Int)(keyExpires)
+    );
     const signedIn = await client.verifySession(session);
     const principal = await client.verify(key);
     assert.ok(signedIn.caller === id && principal.caller === id);
@@ -113,12 +125,40 @@ export const provisioning = async ({
       await assert.rejects(client.verify(key), isAccessDenied);
       await assert.rejects(client.verifySession(session), isAccessDenied);
       assert.equal(idp.requests(), count);
+      // The refusal came from the committed change, never from expiry.
+      assert.ok(Date.now() < Math.min(sessionExpires, keyExpires));
     };
   };
 
   await denied();
   await patch(`Groups/${staff}`, add);
   const staffRevoked = await access("team");
+  // With no membership change, verification reads only Access's own locked
+  // directory row, once per call, and never the external directory.
+  const steady = await signIn(subject);
+  assert.equal(steady.status, 200);
+  const steadyIssued = await exchange(
+    "/access/v1/keys/issue",
+    { kind: "short" },
+    field(steady.value, "session")
+  );
+  const steadyKey = field(steadyIssued.value, "key");
+  created.push(field(steady.value, "session"), steadyKey);
+  const external = idp.requests();
+  // Twenty turns, one after another, each in its own counted window.
+  const verifyTurns = async (left: number): Promise<void> => {
+    if (left === 0) {
+      return;
+    }
+    const reads = await storeReads(async () => {
+      const checked = await client.verify(steadyKey);
+      assert.equal(checked.team, "team");
+    });
+    assert.equal(reads, 1);
+    await verifyTurns(left - 1);
+  };
+  await verifyTurns(20);
+  assert.equal(idp.requests(), external);
   // A push can add the new group before removing the old one.
   await patch(`Groups/${support}`, add);
   await staffRevoked();
@@ -138,4 +178,5 @@ export const provisioning = async ({
   await patch(`Users/${id}`, { op: "replace", path: "active", value: true });
   await deactivated();
   await access("service");
+  return created;
 };

@@ -10,14 +10,12 @@ import type { Generation } from "iii-effect-adapters/generation";
 
 import { validKey } from "./client.ts";
 import { devices } from "./device.ts";
-import { scim } from "./directory.ts";
 import type { Reply } from "./directory.ts";
 import { DeniedError, requireValue } from "./error.ts";
 import { keyId, kind as KindSchema } from "./key-page.ts";
 import {
   consumeTools,
   digest,
-  invalidate,
   issue,
   login,
   logout,
@@ -26,6 +24,7 @@ import {
   verify,
 } from "./keys.ts";
 import type { Transaction } from "./keys.ts";
+import { provision as applyProvisioning } from "./provision.ts";
 import { challengeHeader, proofFor } from "./ready.ts";
 import { store as createStore } from "./store.ts";
 import type { Settings } from "./trust.ts";
@@ -87,18 +86,7 @@ const provisioning =
     const method = req.method ?? "";
     const url = new URL(req.url ?? "", "http://127.0.0.1");
     const input = await read(req, 1024 * 1024);
-    return await transact((tx) => {
-      const before = {
-        users: tx.state.users,
-        groups: structuredClone(tx.state.groups),
-      };
-      const { reply, target } = scim(tx.state, method, url, input);
-      if (target !== undefined) {
-        invalidate(tx, before);
-        tx.audit.push({ actor: "directory", action: `scim.${method}`, target });
-      }
-      return reply;
-    });
+    return await transact((tx) => applyProvisioning(tx, method, url, input));
   };
 
 const ok = <T>(body: T) => ({ status: 200, body });
