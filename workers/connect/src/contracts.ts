@@ -1842,6 +1842,20 @@ export const McpClient = Schema.Struct({
   ).annotate({ description: "What the person calls it, such as laptop." }),
 });
 
+/** When a client of the MCP door was made, as an ISO 8601 instant; clients made before it was kept have none. */
+const madeAt = Schema.optional(
+  Schema.String.annotate({
+    description:
+      "When the client was made, as an ISO 8601 instant; absent for clients made before this was kept.",
+  })
+);
+
+/** One client of the MCP door as connect stores it: the door's fields and when it was made. */
+export const KeptMcpClient = Schema.Struct({
+  ...McpClient.fields,
+  made: madeAt,
+});
+
 /**
  * `connect::mcp-clients::list`: the active clients of iii's MCP door, by id, label and digest, for
  * the door to check a bearer against. Only the worker mcp-server is answered; no bearer is in it.
@@ -1897,11 +1911,11 @@ export const mcpClientsRevoke = defineFunction({
   visibility: ["app"],
 });
 
-/** `connect::mcp-clients::shown`: the clients the page shows, by id and label. */
+/** `connect::mcp-clients::shown`: the clients the page shows, by id, label and when each was made. */
 export const mcpClientsShown = defineFunction({
   callers: "app",
   description:
-    "The clients of iii's MCP door as the Connections page shows them: id and label, never a secret or its name. For connect's own page.",
+    "The clients of iii's MCP door as the Connections page shows them: id, label and when each was made, never a secret or its name. For connect's own page.",
   id: "connect::mcp-clients::shown",
   input: Schema.Struct({}),
   internal: true,
@@ -1910,6 +1924,7 @@ export const mcpClientsShown = defineFunction({
       Schema.Struct({
         id: slug("The client's id."),
         label: Schema.String,
+        made: madeAt,
       })
     ),
   }),
