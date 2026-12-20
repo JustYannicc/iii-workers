@@ -4,14 +4,29 @@ Use an existing private model gateway from Codex, Claude Code or T3 Code. The ga
 
 ## Install and sign in
 
-Use Node 24.22.1 or later in the 24 line, or Node 26.12.1 or newer. From this package directory, run `pnpm pack`, then install the resulting archive with `pnpm add --global ./justyannicc-pools-0.1.0.tgz`. Keep the installation in place while using a profile.
+Use Node 24.22.1 or later in the 24 line, or Node 26.12.1 or newer. Install a verified archive with `pnpm add --global ./justyannicc-pools-0.1.0.tgz`. Keep the installation in place while using a profile.
+
+The archive needs registry access or a populated package cache for Effect, jsonc-parser and @napi-rs/keyring. Keep optional dependencies enabled. The CLI loads the native keyring binding at startup. Install on the target machine so the package manager selects the right OS, CPU and Linux libc. Linux needs an unlocked Secret Service on the session bus.
+
+### Build and verify an archive
+
+From this package directory in a workspace with dependencies installed, run the following with Node 26.15 and tar available.
+
+```sh
+pnpm pack
+pnpm verify:pack ./justyannicc-pools-0.1.0.tgz
+```
+
+The check reads the packed manifest, executable modes, shebangs, licenses and generated imports. It compares runtime dependencies and the keyring platform packages with the workspace lockfile. It runs neither executable and cannot confirm registry reachability or native loading. The workspace helper is bundled. The hook and counter only import Node built-ins.
+
+### Sign in
 
 ```sh
 pools login --url https://models.example.com --client codex
 codex --profile pools
 ```
 
-Supply the origin your operator gave you without `/v1`. Check the sign-in site before entering the displayed device code. The access service handles the OIDC exchange. The CLI keeps one session and its origin together in the OS keychain. Linux needs an unlocked Secret Service. There is no file fallback. Omit `--client` to sign in without changing client files.
+Supply the origin your operator gave you without `/v1`. Check the sign-in site before entering the displayed device code. The access service handles the OIDC exchange. The CLI keeps one session and its origin together in the OS keychain. There is no file fallback. Omit `--client` to sign in without changing client files.
 
 ## Clients
 
