@@ -19,6 +19,7 @@ import {
 } from "./accounts.ts";
 import type { AccountRecord, AccountsEnv } from "./accounts.ts";
 import { isRegion } from "./addresses.ts";
+import { regionOfHost, startUrlOf } from "./aws-portal.ts";
 import { isCenter } from "./contracts.ts";
 import type { CenterService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -129,6 +130,9 @@ export const deviceSignInsLive: Layer.Layer<
       /** The account id of the account under the name when it started, if one was. */
       startedOn: string | undefined
     ) {
+      // The account's identity: https://<portal>/start for every form, as it always was, so an
+      // account saved before regional start URLs were read renews and conflicts as before. Only
+      // the device authorization starts with the start URL in its own form (begin).
       const startUrl = `https://${site}/start`;
       const others = yield* accountsOf(service.id);
       const existing = others.find((record) => record.account === account);
@@ -310,7 +314,15 @@ export const deviceSignInsLive: Layer.Layer<
           site,
           yield* ownPlace
         );
-        const where = existing?.region ?? region?.trim().toLowerCase();
+        // A dual-stack or IPv4 regional portal names its Region; another typed beside it is refused.
+        const inUrl = chosen === undefined ? undefined : regionOfHost(chosen);
+        const asked = region?.trim().toLowerCase() ?? "";
+        const typed = asked === "" ? undefined : asked;
+        if (inUrl !== undefined && typed !== undefined && typed !== inUrl) {
+          return yield* refused("site", say("device-sign-in.region-differs"));
+        }
+        // A regional portal's host is its Region, whatever an account saved before says.
+        const where = inUrl ?? existing?.region ?? typed;
         if (chosen === undefined || where === undefined || !isRegion(where)) {
           return yield* refused("site", say("device-sign-in.which-region"));
         }
@@ -321,7 +333,7 @@ export const deviceSignInsLive: Layer.Layer<
             clientName: appName,
             region: where,
             scopes: given.auth.scopes,
-            startUrl: `https://${chosen}/start`,
+            startUrl: startUrlOf(chosen),
           })
           .pipe(
             Effect.tapError((failure) =>

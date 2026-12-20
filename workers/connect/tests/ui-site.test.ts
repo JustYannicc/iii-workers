@@ -13,7 +13,7 @@ const gitlab = {
   example: "gitlab.com",
 } as const;
 const aws = {
-  name: "SSO Start URL host from Access keys in the AWS access portal",
+  name: "SSO Start URL from Access keys in the AWS access portal",
   kind: "host",
   example: "example.awsapps.com",
   region: "SSO Region from IAM Identity Center credentials",
@@ -59,11 +59,32 @@ test("Zendesk asks for one part of the host name before sign-in", () => {
   assert.equal(whyNotSite(asks, "our-team", ""), null);
 });
 
-test("AWS needs both the portal host and a region", () => {
+test("AWS takes the portal's start URL as pasted, and a region unless the URL names one", () => {
+  for (const site of [
+    "https://d-0123456789.awsapps.com/start",
+    "https://d-0123456789.awsapps.com/start/#/",
+    "d-0123456789.awsapps.com",
+  ]) {
+    assert.equal(whyNotSite(aws, site, "us-east-1"), null, site);
+  }
+  for (const site of [
+    "http://d-0123456789.awsapps.com/start",
+    "https://d-0123456789.awsapps.com/other",
+    "https://127.0.0.1/start",
+    "https://example.com/start",
+    "https://d-0123456789.awsapps.com:443/start",
+  ]) {
+    const problem = whyNotSite(aws, site, "us-east-1");
+    assert.equal(problem?.field, "site", site);
+    assert.match(problem.message, /start URL/u, site);
+  }
+  // A synthetic dual-stack portal, its address built from its parts.
+  const dual = `https://${["ssoins-1234567890abcdef", "portal", "eu-west-1", "app", "aws"].join(".")}`;
+  assert.equal(whyNotSite(aws, dual, ""), null);
+  assert.equal(whyNotSite(aws, dual, "eu-west-1"), null);
   assert.match(
-    whyNotSite(aws, "https://example.awsapps.com/start", "us-east-1")
-      ?.message ?? "",
-    /host name/u
+    whyNotSite(aws, dual, "us-east-1")?.message ?? "",
+    /is in eu-west-1/u
   );
   for (const region of ["", "us east 1", "moon-1", "us-east-1.example.com"]) {
     const problem = whyNotSite(aws, aws.example, region);

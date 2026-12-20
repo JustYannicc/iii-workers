@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
+import { portalOf } from "./aws-portal.ts";
 import type { CenterService } from "./contracts.ts";
 import { DeviceSignIns } from "./device-sign-in.ts";
 import type { DeviceState } from "./device-sign-in.ts";
@@ -95,11 +96,14 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
     return yield* stateOf(base, service, account, query.device, named, renew);
   }
   const site = filled(query.site);
-  // Only from this page's own form; a link, with or without an address, is shown first.
+  // Only from this page's own form; a link, with or without an address, is shown first: the
+  // portal by its host, also when the link carries its start URL.
   if (!fromThisPage) {
+    const host =
+      site === undefined ? undefined : (portalOf(site)?.host ?? site);
     const where =
-      site !== undefined && isSite(service, site, yield* ownPlace)
-        ? `https://${site}`
+      host !== undefined && isSite(service, host, yield* ownPlace)
+        ? `https://${host}`
         : "AWS";
     return pages.confirmPage(base, service.name, where, query);
   }
@@ -123,8 +127,14 @@ export const startDeviceSignIn = Effect.fnUntraced(function* startDeviceSignIn(
       Effect.catch((error) =>
         Effect.sync(() => {
           log.set({ connect: { refused: error.kind } });
+          // A portal or region that needs another go is typed again on connect's form: a link
+          // carries no field for it.
+          const href =
+            error.kind === "site"
+              ? signInUrl(base, service.id)
+              : signInUrl(base, service.id, account, site, named, renew);
           return pages.failedPage(base, 502, error.reason, {
-            href: signInUrl(base, service.id, account, site, named, renew),
+            href,
             label: "Try again",
           });
         })

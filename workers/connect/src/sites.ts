@@ -5,6 +5,7 @@ import { Effect } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import { isLoopbackHttp, isRegion, safeAddress } from "./addresses.ts";
+import { portalOf } from "./aws-portal.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
@@ -375,7 +376,12 @@ export const siteOf = (
   if (service.site === undefined) {
     return Effect.succeed(undefined);
   }
-  const site = given?.trim().toLowerCase();
+  // An access portal may be pasted as its start URL: it is kept by its host.
+  const typed = given?.trim().toLowerCase();
+  const site =
+    service.auth.type === "aws_identity_center" && typed !== undefined
+      ? (portalOf(typed)?.host ?? typed)
+      : typed;
   const kept = existing?.site;
   // The kind of site, its example and the site given are words connect did not write: only the
   // name the service registered under is said.

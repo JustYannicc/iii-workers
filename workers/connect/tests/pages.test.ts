@@ -299,3 +299,28 @@ test("a linked key says it is linked and promises no renewal; a sign-in says it 
   assert.match(signedIn, /Signed in as ada@example\.com/u);
   assert.match(signedIn, /renews by itself/u);
 });
+
+test("an Identity Center sign-in's region is not required on the form: a regional start URL names it", () => {
+  const { body } = homePage(
+    BASE,
+    [
+      {
+        accounts: [],
+        id: "aws",
+        name: "AWS",
+        needsSetUp: false,
+        services: [{ id: "aws", name: "AWS" }],
+        site: {
+          example: "example.awsapps.com",
+          name: "SSO Start URL from Access keys in the AWS access portal",
+          region: "SSO Region",
+        },
+        takes: "sign_in",
+      },
+    ],
+    false
+  );
+  const region = /<input id="region-aws"[^>]*>/u.exec(body)?.[0] ?? "";
+  assert.ok(region !== "", "the form asks for the region");
+  assert.doesNotMatch(region, /required/u);
+});

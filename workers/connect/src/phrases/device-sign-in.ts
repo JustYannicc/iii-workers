@@ -13,6 +13,8 @@ export const deviceSignInPhrases = {
   "device-sign-in.busy":
     "Too many sign-ins were started and not finished. Wait a few minutes and try again.",
   "device-sign-in.which-region": "Say which region to use, such as us-east-1.",
+  "device-sign-in.region-differs":
+    "This access portal's address names its own region, and the region given is another. Leave the region empty, or give the one in the address.",
   "device-sign-in.not-started":
     "AWS did not start the sign-in for the access portal and region given. Check both and try again.",
   "device-sign-in.expired":

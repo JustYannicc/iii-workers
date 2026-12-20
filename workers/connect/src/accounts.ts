@@ -895,6 +895,11 @@ export const renewalInto = (
   if (stored.sites !== undefined) {
     merged.sites = keptSites(stored.sites, record.sites);
   }
+  // An Identity Center renewal brings the region it signed in at: a regional portal's host names
+  // it, and the account's later renewals and portal requests go there.
+  if (record.region !== undefined) {
+    merged.region = record.region;
+  }
   return merged;
 };
 

@@ -193,8 +193,11 @@ const failed = (status: number, text: string): Failure => {
 const unreadable = (what: Said) =>
   oauthUnavailable(say("identity-center.unreadable", { what }));
 
-/** The hosts AWS shows its sign-in pages at: its own domains, over https. */
-const AWS_HOSTS = [".amazonaws.com", ".awsapps.com"];
+/**
+ * The hosts AWS shows its sign-in pages at: its own domains, over https. A dual-stack portal's
+ * pages are at <instance>.portal.<region>.app.aws, its device pages at device.sso.<region>.api.aws.
+ */
+const AWS_HOSTS = [".amazonaws.com", ".awsapps.com", ".app.aws", ".api.aws"];
 
 /** Whether a link AWS handed back is one of AWS's pages: https, at a host of AWS's own domains. */
 export const isAwsLink = (link: string): boolean => {
