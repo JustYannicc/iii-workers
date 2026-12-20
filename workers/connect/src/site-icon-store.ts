@@ -1,5 +1,6 @@
 // A small, per-service record alongside the description. A failed lookup never replaces it.
 import { Effect, Option } from "effect";
+import { createLogger } from "evlog";
 import { withLogger } from "evlog/effect";
 import { EvlogLogger, implement, raise } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
@@ -81,7 +82,7 @@ const refresh = (id: string) =>
   refreshOnce(id, targetOf(id), (target, current) =>
     Effect.gen(function* download() {
       const log = yield* EvlogLogger;
-      log.set({ site_icon: { service: id } });
+      log.set({ site_icon: { service: id, requests: 0 } });
       const png = yield* findIcon(target.site, yield* settings.get);
       const saved = png !== null && (yield* save(id, target, png, current));
       log.set({ site_icon: { saved } });
@@ -132,11 +133,22 @@ export const refreshOn = (scheduled: Date) =>
     if (days % (yield* settings.get).site_icon_every_days !== 0) {
       return;
     }
+    // evlog merges nested fields. Collect each download separately so a refusal
+    // cannot become part of the next service's result on the same cron tick.
+    const outcomes: unknown[] = [];
     for (const service of yield* services.list) {
       if (!(yield* heldBack(service.id))) {
-        yield* refresh(service.id);
+        const log = createLogger();
+        yield* refresh(service.id).pipe(
+          Effect.provideService(EvlogLogger, log)
+        );
+        const outcome = log.getContext().site_icon;
+        if (outcome !== undefined) {
+          outcomes.push(outcome);
+        }
       }
     }
+    (yield* EvlogLogger).set({ site_icons: outcomes });
   });
 
 export const iconSchedule = schedule(

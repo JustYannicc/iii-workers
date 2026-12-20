@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { crc32 } from "node:zlib";
 
 import { Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { call, CallFailed, serve } from "iii-effect";
@@ -77,6 +78,21 @@ test("only the registered vendor page, setup origin or API origin can supply the
     const invalid = { ...service, vendor_site: bad };
     assert.equal(vendorPage(invalid), undefined);
     assert.ok(whyNot(invalid));
+  }
+});
+
+test("the resize fixtures are distinct PNGs with valid chunk checksums", () => {
+  const resizedBytes = Buffer.from(output, "base64");
+  assert.notDeepEqual(input, resizedBytes);
+  for (const image of [input, resizedBytes]) {
+    for (let start = 8; start < image.length;) {
+      const end = start + 8 + image.readUInt32BE(start);
+      assert.equal(
+        crc32(image.subarray(start + 4, end)),
+        image.readUInt32BE(end)
+      );
+      start = end + 4;
+    }
   }
 });
 

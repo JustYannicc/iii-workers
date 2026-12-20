@@ -78,7 +78,7 @@ test("every refresh checks the current web schema before sending a URL and keeps
         assert.deepEqual(yield* icons.get(service.id), before);
         const event = (yield* EvlogLogger).getContext();
         assert.match(
-          JSON.stringify(event.site_icon),
+          JSON.stringify(event.site_icons),
           mode === "failed"
             ? /web_schema_unreadable/u
             : /public_only_unsupported/u
@@ -153,16 +153,72 @@ test.each([
         assert.equal(resizes, 0);
         assert.ok(Option.isNone(yield* icons.get(service.id)));
         const event = (yield* EvlogLogger).getContext();
-        assert.deepEqual(event.site_icon, {
-          service: service.id,
-          requests: hop + 1,
-          saved: false,
-          ...(response === "not_public"
-            ? { skipped: "not_public", hop: 0 }
-            : { skipped: "public_only_unconfirmed" }),
-        });
+        assert.deepEqual(event.site_icons, [
+          {
+            service: service.id,
+            requests: hop + 1,
+            saved: false,
+            ...(response === "not_public"
+              ? { skipped: "not_public", hop: 0 }
+              : { skipped: "public_only_unconfirmed" }),
+          },
+        ]);
         assert.ok(!JSON.stringify([event, messages]).includes(site.hostname));
       }).pipe(Effect.provide(world.layer))
     );
   }
 );
+
+test("scheduled refreshes keep a refusal separate from the next service's saved icon", async () => {
+  const visited: string[] = [];
+  const fetch = web(
+    { "/": '<link rel=icon href="/icon">', "/icon": input },
+    visited
+  );
+  const world = makeWorld({}, (request, proceed) => {
+    if (request.functionId === resizeIcon.id) {
+      return resized(request);
+    }
+    const answer = fetch(request, proceed);
+    return request.functionId === fetchIconPart.id && visited.length === 1
+      ? Effect.succeed(notPublic)
+      : answer;
+  });
+  await Effect.runPromise(
+    Effect.gen(function* sweep() {
+      yield* services.set(service.id, service);
+      const second = {
+        ...service,
+        id: "daily",
+        vendor_site: "https://daily.example.org/",
+      };
+      yield* services.set(second.id, second);
+      yield* refreshOn(sunday);
+      assert.ok(Option.isNone(yield* icons.get(service.id)));
+      assert.equal(
+        Option.getOrThrow(yield* icons.get(second.id)).png_base64,
+        output
+      );
+      const event = (yield* EvlogLogger).getContext();
+      assert.equal(event.site_icon, undefined);
+      assert.deepEqual(event.site_icons, [
+        {
+          service: service.id,
+          requests: 1,
+          saved: false,
+          skipped: "not_public",
+          hop: 0,
+        },
+        {
+          service: second.id,
+          requests: 2,
+          saved: true,
+          input_bytes: input.length,
+          png_bytes: Buffer.byteLength(output, "base64"),
+          width: 1,
+          height: 1,
+        },
+      ]);
+    }).pipe(Effect.provide(world.layer))
+  );
+});
