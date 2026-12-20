@@ -1,6 +1,5 @@
 // What connect keeps of who a service says signed in: only an identity in a shape it knows, holding
-// no piece of any credential it came with and nothing that reads as a key. It imports nothing, so
-// every sign-in path can use it.
+// no piece of any credential it came with even when an id can look like a key.
 
 /** The shortest piece of a key that, found in an answer, counts as the key echoed back. */
 const ECHO = 8;
@@ -42,21 +41,18 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/u;
 /** A name a person goes by: letters and digits with spaces and the punctuation names have. */
 const PLAIN_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._'\u2019@+-]{0,63}$/u;
 
-/** Whether a text holds a piece of any credential, or anything that reads as a key. */
-const leaks = (text: string, secrets: readonly string[]) =>
-  looksLikeKey(text) || secrets.some((secret) => echoes(text, secret));
+/** Only a declared opaque id may look like a key. Neither field may echo a credential. */
+const leaks = (text: string, secrets: readonly string[], opaqueId = false) =>
+  (!opaqueId && looksLikeKey(text)) ||
+  secrets.some((secret) => echoes(text, secret));
 
-/**
- * An identity connect keeps only in a form it knows: an id of id characters, and a name that is an
- * email or a plain name, neither holding a piece of any credential it came with nor anything that
- * reads as a key. A name that fails is dropped for the id; an id that fails refuses the identity,
- * since a key may be hidden in it and nothing is trimmed out of it.
- */
+/** A name that fails is dropped for the id. An id that fails refuses the whole identity. */
 export const safeIdentity = (
   identity: { readonly id: string; readonly name: string },
-  secrets: readonly string[]
+  secrets: readonly string[],
+  opaqueId = false
 ): { readonly id: string; readonly name: string } | undefined => {
-  if (!ID.test(identity.id) || leaks(identity.id, secrets)) {
+  if (!ID.test(identity.id) || leaks(identity.id, secrets, opaqueId)) {
     return undefined;
   }
   const named =

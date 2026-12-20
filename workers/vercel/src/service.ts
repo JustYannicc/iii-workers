@@ -36,6 +36,13 @@ export const vercel = defineService({
   },
   id: "vercel",
   // Whose the key is, and the health check. Vercel answers a bad or expired token with 403.
-  identity: { id: "user.id", name: "user.email", path: "/v2/user" },
+  // Vercel user ids mix upper and lower case letters and digits over 24 characters.
+  // https://vercel.com/docs/rest-api/reference/endpoints/user/get-the-user
+  identity: {
+    id: "user.id",
+    name: "user.email",
+    opaque_id: true,
+    path: "/v2/user",
+  },
   name: "Vercel",
 });

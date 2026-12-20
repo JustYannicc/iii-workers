@@ -30,6 +30,16 @@ import {
   listProjectsLive,
   listTeamsLive,
 } from "../src/functions.ts";
+import { vercel } from "../src/service.ts";
+
+test("Vercel declares opaque user ids for the token check", () => {
+  assert.deepEqual(vercel.service.identity, {
+    id: "user.id",
+    name: "user.email",
+    opaque_id: true,
+    path: "/v2/user",
+  });
+});
 
 const withConnect = (answer: Answer | ((sent: Sent) => Answer)) =>
   connectStandIn(

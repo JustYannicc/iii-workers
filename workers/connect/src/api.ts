@@ -404,16 +404,17 @@ const secretPart = (service: Service, token: string) =>
     ? token.slice(token.indexOf(":") + 1)
     : token;
 
-/**
- * The identity a service named, only when it holds nothing of the key and nothing that reads as
- * one: an answer that echoes the key back, whole or in pieces, is never kept or shown.
- */
+/** An opaque id may look like a key. It must still hold no piece of the actual key. */
 export const keptIdentity = (
   service: Service,
   identity: { readonly id: string; readonly name: string },
   token: Redacted.Redacted
 ): { readonly id: string; readonly name: string } | undefined =>
-  safeIdentity(identity, [secretPart(service, Redacted.value(token))]);
+  safeIdentity(
+    identity,
+    [secretPart(service, Redacted.value(token))],
+    service.identity?.opaque_id
+  );
 
 /** The token as the service wants it: a bearer token, or a key in a header or the query. */
 export const credential = (

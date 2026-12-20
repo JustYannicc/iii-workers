@@ -3,13 +3,15 @@
 // which may echo the key. A name the service gives that holds the key, or reads as one, is not kept.
 import assert from "node:assert/strict";
 
-import { Redacted } from "effect";
+import { Effect, Option, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { test } from "vitest";
 
-import { keptIdentity } from "../src/api.ts";
+import { keptIdentity, whoIs } from "../src/api.ts";
 import type { Service } from "../src/contracts.ts";
 import { keyCheckRefusal } from "../src/keys.ts";
 import { knowService } from "../src/said.ts";
+import { makeWorld } from "./harness.ts";
 
 const EXA = { id: "exa", name: "Exa" };
 // The registry holds it, as connect's would once it registered.
@@ -98,4 +100,53 @@ test("a key shorter than a piece is caught when echoed whole", () => {
   assert.deepEqual(kept("1", "your key is ab12x", "ab12x"), idOnly);
   assert.equal(kept("ab12x", "Ada", "ab12x"), undefined);
   assert.deepEqual(kept("1", "Ada", "ab12x"), { id: "1", name: "Ada" });
+});
+
+// GET /v2/user, fields from https://vercel.com/docs/rest-api/reference/endpoints/user/get-the-user
+const user = { email: "ada@example.com", id: "aB7kP2sT9xY4mN8qR6vW3zH5" };
+const fields = { id: "user.id", name: "user.email", path: "/v2/user" };
+const opaque: Service = { ...bearer, identity: { ...fields, opaque_id: true } };
+
+test("only an opaque id may look like a key in the user answer", async () => {
+  const check = async (on: Service) =>
+    await whoIs(on, Redacted.make(KEY)).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, async () => {
+        await Promise.resolve();
+        return Response.json({ user });
+      }),
+      Effect.provide(makeWorld().layer),
+      Effect.runPromise
+    );
+  assert.deepEqual(
+    await check({ ...bearer, identity: fields }),
+    Option.some({
+      identity: undefined,
+      status: 200,
+      withheld: true,
+    })
+  );
+  assert.deepEqual(
+    await check(opaque),
+    Option.some({
+      identity: { id: user.id, name: user.email },
+      status: 200,
+    })
+  );
+});
+
+test("opaque ids still have to be ids and cannot echo the key", () => {
+  assert.equal(kept("bad id", user.email, KEY, opaque), undefined);
+  assert.equal(
+    kept(`user-${KEY.slice(9, 17)}`, user.email, KEY, opaque),
+    undefined
+  );
+});
+
+test("an opaque id changes no name check", () => {
+  for (const name of ["<b>Ada</b>", KEY.slice(9, 17), `other${user.id}`]) {
+    assert.deepEqual(kept(user.id, name, KEY, opaque), {
+      id: user.id,
+      name: user.id,
+    });
+  }
 });
