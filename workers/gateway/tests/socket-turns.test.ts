@@ -9,8 +9,11 @@ import {
   createMessage,
   ending,
   interrupt,
+  interruptHttpTurn,
   interrupted,
+  recoverOnSocket,
   rejected,
+  rejectedDuringTurn,
   relay,
 } from "./responses-peer.ts";
 import { sockets } from "./socket-fixture.ts";
@@ -102,6 +105,71 @@ test("an interrupt targeting an unknown ID leaves the active response running", 
   );
   await relay(upstream, client, ending("r1", 12, 3));
   assert.equal(facts[0]?.tokens?.input, 12);
+});
+
+test("a rejected interrupt bypasses a queued create and preserves both turns", async (ctx) => {
+  const { open, facts } = await sockets(ctx);
+  await rejectedDuringTurn(await open());
+  assert.deepEqual(
+    facts.map(({ outcome, tokens }) => [
+      outcome,
+      tokens?.input,
+      tokens?.output,
+    ]),
+    [
+      ["completed", 3, 1],
+      ["completed", 8, 5],
+    ]
+  );
+});
+
+test.for([
+  rejected("bad request"),
+  '{"type":"error","status":429,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"rate limit exceeded"}}',
+])(
+  "a recoverable duplex error %# ends the active response before the queued one",
+  async (frame, ctx) => {
+    const { open, facts } = await sockets(ctx);
+    await recoverOnSocket(await open(), frame);
+    assert.deepEqual(
+      facts.map(({ outcome, tokens }) => [outcome, tokens]),
+      [
+        ["upstream-failed", undefined],
+        ["completed", { input: 9, output: 6, cacheRead: 0 }],
+      ]
+    );
+  }
+);
+
+test("an HTTP fallback interrupt echoes a stale target and the next turn completes", async (ctx) => {
+  const { open, facts } = await sockets(ctx);
+  await interruptHttpTurn(await open());
+  assert.deepEqual(
+    facts.map(({ outcome, tokens }) => [outcome, tokens]),
+    [
+      ["client-gone", undefined],
+      ["completed", { input: 10, output: 7, cacheRead: 0 }],
+    ]
+  );
+});
+
+test("an unrelated incomplete response cannot cancel the running turn", async (ctx) => {
+  const { open, facts } = await sockets(ctx);
+  const { client, upstream } = await open();
+  await relay(client, upstream, create);
+  await relay(upstream, client, created("current"));
+  await relay(client, upstream, interrupt("unknown"));
+  await relay(upstream, client, interrupted("another"));
+  await relay(
+    upstream,
+    client,
+    rejected("response.interrupt does not target the active upstream response")
+  );
+  await relay(upstream, client, ending("current", 16, 4));
+  assert.deepEqual(
+    facts.map((fact) => fact.tokens?.input),
+    [16]
+  );
 });
 
 test("the proxy's response.done alias settles the turn", async (ctx) => {
