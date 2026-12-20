@@ -4,6 +4,7 @@
 // was found is kept in iii's state per account for `reachHours`, then asked again; none reached
 // is `us`. A failure of connect's own (a sign-in the person must renew, connect away) is the
 // caller's, and nothing is kept.
+import type { AccountWithId } from "connect/contracts";
 import { Clock, Effect, Option, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
@@ -22,7 +23,7 @@ const Reach = Schema.Struct({
 const ReachJson = Schema.fromJsonString(Reach);
 
 /** Whether the account's library in one marketplace holds a book. */
-const holdsBooks = (account: string | undefined, marketplace: Marketplace) =>
+const holdsBooks = (account: string, marketplace: Marketplace) =>
   service
     .send({
       account,
@@ -74,13 +75,13 @@ const keepReach = (key: string, reach: typeof Reach.Type) =>
 const PROBES_AT_ONCE = 4;
 
 /** The marketplaces the account reaches: as kept, or asked again now. */
-export const reached = (account: string | undefined) =>
+export const reached = ({ account, account_id: id }: AccountWithId) =>
   Effect.gen(function* findReach() {
-    const found = yield* service.find(account);
-    const key = `reach/${found.account}`;
+    // A name can be reused. Older versions of Connect give no ID, so skip the cache.
+    const key = id === undefined || id === "" ? undefined : `reach/id/${id}`;
     const { reachHours } = yield* settings.get;
     const now = yield* Clock.currentTimeMillis;
-    const kept = yield* keptReach(key);
+    const kept = key === undefined ? Option.none() : yield* keptReach(key);
     if (
       Option.isSome(kept) &&
       now - kept.value.checked_at < reachHours * 3_600_000
@@ -98,7 +99,9 @@ export const reached = (account: string | undefined) =>
     const holding = answers.flat();
     const marketplaces: readonly Marketplace[] =
       holding.length === 0 ? ["us"] : holding;
-    yield* keepReach(key, { checked_at: now, marketplaces });
+    if (key !== undefined) {
+      yield* keepReach(key, { checked_at: now, marketplaces });
+    }
     yield* note({ reached: marketplaces.join(",") });
     return marketplaces;
   }).pipe(Effect.provide(keyValueStore({ scope: REACH_SCOPE })));

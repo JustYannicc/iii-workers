@@ -4,6 +4,7 @@
 // check of a marketplace only records what is there, so turning the worker on, or an account
 // reaching a marketplace it did not before, raises nothing for books bought long ago. A raise that fails stays due in
 // that record and is raised again at the next check (src/raises.ts says how far).
+import { ServiceUnavailable } from "connect/service";
 import { Clock, Effect, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { EvlogLogger, implement, raise } from "iii-effect";
@@ -151,11 +152,11 @@ const salesToRaise = (
  * earlier check could not raise. What it saw is recorded whatever the raises answer; a raise that
  * failed stays in `due`.
  */
-const checkMarketplace = (account: string | undefined, where: Where) =>
+const checkMarketplace = (accountId: string, where: Where) =>
   Effect.gen(function* check() {
     const { label, marketplace } = where;
     const store = yield* KeyValueStore.KeyValueStore;
-    const key = `seen/${label}/${marketplace}`;
+    const key = `seen/id/${accountId}/${marketplace}`;
     const before = yield* store
       .get(key)
       .pipe(
@@ -165,7 +166,7 @@ const checkMarketplace = (account: string | undefined, where: Where) =>
             : Schema.decodeUnknownSync(SeenJson)(value)
         )
       );
-    const { items, preorders, wished } = yield* look(account, marketplace);
+    const { items, preorders, wished } = yield* look(label, marketplace);
     const now: Seen = {
       checked_at: new Date().toISOString(),
       library: items.map((item) => item.asin),
@@ -217,11 +218,17 @@ export const checkAccount = (name: string) =>
   Effect.gen(function* check() {
     const account = name === "" ? undefined : name;
     const found = yield* service.find(account);
-    const label = found.account;
-    const marketplaces = yield* reached(account);
+    const { account: label, account_id: id } = found;
+    if (id === undefined || id === "") {
+      return yield* new ServiceUnavailable({
+        reason: "Connect gave no account ID for the library check",
+        service: service.id,
+      });
+    }
+    const marketplaces = yield* reached(found);
     const counts = yield* Effect.forEach(
       marketplaces,
-      (marketplace) => checkMarketplace(account, { label, marketplace }),
+      (marketplace) => checkMarketplace(id, { label, marketplace }),
       { concurrency: 1 }
     );
     const raised = sum(counts);

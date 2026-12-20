@@ -237,6 +237,36 @@ test("each marketplace the account reaches is checked on its own, and its events
   assert.equal(probes.length, 11);
 });
 
+test("a renamed account keeps its watch history and a replacement starts with none", async () => {
+  const account = { account: "main", account_id: "original" };
+  const state: Account = {
+    library: ["B000000001"],
+    preorders: [],
+    wishlist: {},
+  };
+  const { run } = withConnect(
+    Layer.mergeAll(recording, serve(runCheckLive)).pipe(
+      Layer.provide(settings.of(defaults))
+    ),
+    audible(state),
+    { account, service: service.service }
+  );
+  const result = await run(
+    Effect.gen(function* checks() {
+      yield* call(runCheck, {});
+      account.account = "renamed";
+      state.library.push("B000000002");
+      const renamed = yield* call(runCheck, {});
+      account.account_id = "replacement";
+      state.library = ["B000000003"];
+      const replacement = yield* call(runCheck, {});
+      return [renamed.purchases, replacement.purchases];
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, [1, 0]);
+});
+
 const EVENT_KINDS = new Map([
   [onPreorderArrived.id, "arrived"],
   [onPurchase.id, "purchase"],
@@ -275,6 +305,7 @@ const watchingWhile = (
     implement(getAccount, (input) =>
       Effect.succeed({
         account: input.account ?? "us",
+        account_id: "original",
         connected_at: "2026-01-01T00:00:00.000Z",
         default: input.account === undefined,
         identity: { id: "1", name: "someone" },
