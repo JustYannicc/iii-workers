@@ -220,8 +220,8 @@ The router and each provider copy whole requests into trace spans by default: ev
 
 1. `llm-router`: audio, video and file parts, a file part that carries bytes or names a stored object, and the catalog fields above.
 2. Providers: mappings for each part, and filling `inputs` from the vendor's model listing where it has one.
-3. Discovery: no model dropped for the word `audio` or `video` in its id.
-4. The declaration and its check against the serving provider, as for `tool_choice`.
+3. Discovery decides by what a vendor publishes: a model is listed when its documented route support and its listed input and output modalities say the provider's route can serve it, where the vendor's model listing carries them. Where it does not, the conservative name filters stay: today they keep transcription, speech, realtime and image or video generation models out of a chat catalog, and an audio-input chat model is not caught by them, since no such word is in its id.
+4. The declaration and its check against the serving provider, as for `tool_choice`, land with the first approved mapping of a kind, together with lifting that kind's refusal at the router, and are shown refusing a build whose declaration does not match what it serves.
 
 ## `unknown`, and what settles it
 
