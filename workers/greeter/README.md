@@ -4,8 +4,14 @@ Greets a name, directly or through a second function, and shows the greeting in 
 
 ## Install
 
+After `pnpm install` at the repository root, pack this worker and start the bundle on the scratch engine.
+
 ```sh
-iii call compose::add worker=greeter
+bundle="$(pnpm pack-worker greeter)"
+dir="$(mktemp -d)"
+mkdir "$dir/greeter"
+tar -xzf "$bundle" -C "$dir/greeter"
+pnpm engine --with "$dir/greeter"
 ```
 
 `greeter::compose` also needs iii's `llm-router` with a provider behind it; the other functions need nothing else.
@@ -13,10 +19,10 @@ iii call compose::add worker=greeter
 ## Quickstart
 
 ```sh
-iii call greeter::greet name=Ada
+pnpm call greeter::greet '{"name":"Ada"}'
 # { "message": "Hello, Ada" }
 
-iii call greeter::welcome name=Ada
+pnpm call greeter::welcome '{"name":"Ada"}'
 # { "message": "Hello, Ada, welcome aboard" }
 ```
 
