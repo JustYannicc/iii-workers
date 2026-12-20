@@ -3,6 +3,8 @@ import { blockedSiteWords } from "../connection-status.ts";
 import type { Phrases } from "../said-spec.ts";
 
 export const credentialsPhrases = {
+  "credentials.invalid-id-token":
+    "The renewed ID token could not confirm this account. Sign in again.",
   "credentials.store-silent": "the token store did not answer",
   "credentials.stopped-working": "The saved sign-in stopped working.",
   "credentials.not-turned-on":

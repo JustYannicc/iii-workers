@@ -2,6 +2,7 @@
 // OAuth 2 against a service's authorization server: discovery, client registration, the
 // authorization link, the code exchange and renewal. The protocol itself is oauth4webapi's.
 import {
+  Clock,
   Context,
   Effect,
   Layer,
@@ -19,6 +20,7 @@ import { readAnswerJson } from "./answer-json.ts";
 import { clientSecretMayGo } from "./client-secrets.ts";
 import type { MachineService, OAuthService as Service } from "./contracts.ts";
 import { oauthRejected, oauthUnavailable } from "./failures.ts";
+import { tokenIdentity } from "./id-token.ts";
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
 import { collection } from "./records.ts";
@@ -40,6 +42,8 @@ export class OAuthNotSetUp extends Schema.TaggedError<OAuthNotSetUp>()(
 
 /** What a token endpoint hands out. */
 export interface Tokens {
+  /** Only the filtered claims. Absent when omitted on refresh, null when validation failed. */
+  readonly identity?: { readonly id: string; readonly name: string } | null;
   readonly accessToken: Redacted.Redacted;
   readonly refreshToken: Option.Option<Redacted.Redacted>;
   /** Seconds the access token lasts, when the server says. */
@@ -260,24 +264,70 @@ const unreadTokenAnswer = (
         { status: 400 }
       );
 
+type TokenRequest = (
+  url: string,
+  options: oauth.CustomFetchOptions<"POST", URLSearchParams>
+) => Promise<Response>;
+export const TokenFetch = Context.Reference<TokenRequest>(
+  "connect/TokenFetch",
+  {
+    defaultValue: () => fetch,
+  }
+);
+
+const isTokenObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
+
+// oauth4webapi expects iss to equal the discovery URL. For a declared claim issuer
+// validate it separately, leaving the rest of the token response to the library.
+const separateIdentity = (
+  answer: typeof Schema.Json.Type,
+  take: ((value: string | null) => void) | undefined,
+  url: string,
+  response: Response
+) => {
+  const parsed: unknown = answer;
+  if (
+    take === undefined ||
+    !isTokenObject(parsed) ||
+    !Object.hasOwn(parsed, "id_token")
+  ) {
+    return parsed;
+  }
+  const { id_token: idToken, ...rest } = parsed;
+  take(
+    new URL(url).protocol === "https:" &&
+      !response.redirected &&
+      Predicate.isString(idToken) &&
+      idToken !== rest.access_token &&
+      idToken !== rest.refresh_token
+      ? idToken
+      : null
+  );
+  return rest;
+};
+
 const tokenAnswer =
-  (path: string | undefined) =>
+  (
+    send: TokenRequest,
+    path: string | undefined,
+    takeIdentity?: (value: string | null) => void
+  ) =>
   async (
     url: string,
     options: oauth.CustomFetchOptions<"POST", URLSearchParams>
   ) => {
-    const response = await fetch(url, options);
+    const response = await send(url, options);
     const read = await response.text();
     const answer = readAnswerJson(read);
     if ("unread" in answer) {
       return unreadTokenAnswer(answer.unread, read, response);
     }
-    const parsed = answer.json;
+    const parsed = separateIdentity(answer.json, takeIdentity, url, response);
     if (typeof parsed !== "object" || parsed === null) {
       return new Response(read, response);
     }
     const body = spacedScope(parsed);
-    const text = body === parsed ? read : JSON.stringify(body);
+    const text = body === answer.json ? read : JSON.stringify(body);
     const inside: unknown =
       path === undefined ? undefined : Reflect.get(body, path);
     const nested: unknown =
@@ -325,15 +375,46 @@ const tokenAnswer =
     return new Response(text, answered);
   };
 
-/** How a token request is sent for a service: over loopback HTTP only to this machine. */
+/** A reader per request. Only the filtered identity leaves the token exchange. */
 const tokenTransport = (
+  send: TokenRequest,
   service: Service,
-  issuer: string,
-  signal: AbortSignal
-) => ({
-  ...transport(issuer, signal),
-  [oauth.customFetch]: tokenAnswer(service.auth.token_path),
-});
+  clientId: string,
+  previous?: Redacted.Redacted
+) => {
+  const { identity } = service;
+  let received: Redacted.Redacted | null | undefined;
+  const take = (value: string | null) => {
+    received = value === null ? null : Redacted.make(value);
+  };
+  return {
+    options: (issuer: string, signal: AbortSignal) => ({
+      ...transport(issuer, signal),
+      [oauth.customFetch]: tokenAnswer(
+        send,
+        service.auth.token_path,
+        identity?.from === "id_token" ? take : undefined
+      ),
+    }),
+    finish: (tokens: Tokens, now: number): Tokens => {
+      if (identity?.from !== "id_token" || received === undefined) {
+        return tokens;
+      }
+      const found =
+        received === null
+          ? undefined
+          : tokenIdentity(
+              identity,
+              Redacted.value(received),
+              clientId,
+              now,
+              tokens,
+              previous
+            );
+      return { ...tokens, identity: found ?? null };
+    },
+  };
+};
 
 /** The HTTP status of a token-endpoint answer oauth4webapi could not read as an OAuth error. */
 const refusedStatus = (error: unknown): number | undefined => {
@@ -406,6 +487,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
   OAuth,
   Effect.gen(function* oauthService() {
     const store = yield* TokenStore;
+    const send = yield* TokenFetch;
     const servers = new Map<string, oauth.AuthorizationServer>();
 
     const server = Effect.fnUntraced(function* server(service: Service) {
@@ -554,7 +636,7 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
             parameters,
             {
               ...transport(as.issuer, signal),
-              [oauth.customFetch]: tokenAnswer(undefined),
+              [oauth.customFetch]: tokenAnswer(send, undefined),
             }
           );
           return tokensOf(
@@ -610,7 +692,8 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
         const as = yield* server(input.service);
         const client = { client_id: input.clientId };
         const auth = yield* proof(input.service, input.clientId);
-        return yield* ask(async (signal) => {
+        const reader = tokenTransport(send, input.service, input.clientId);
+        const tokens = yield* ask(async (signal) => {
           const params = oauth.validateAuthResponse(
             as,
             client,
@@ -624,29 +707,37 @@ export const oauthLive: Layer.Layer<OAuth, never, TokenStore> = Layer.effect(
             params,
             input.redirectUri,
             input.verifier,
-            tokenTransport(input.service, as.issuer, signal)
+            reader.options(as.issuer, signal)
           );
           return tokensOf(
             await oauth.processAuthorizationCodeResponse(as, client, response)
           );
         });
+        return reader.finish(tokens, yield* Clock.currentTimeMillis);
       }),
       refresh: Effect.fn("oauth.refresh")(function* refresh(input) {
         const as = yield* server(input.service);
         const client = { client_id: input.clientId };
         const auth = yield* proof(input.service, input.clientId);
-        return yield* ask(async (signal) => {
+        const reader = tokenTransport(
+          send,
+          input.service,
+          input.clientId,
+          input.refreshToken
+        );
+        const tokens = yield* ask(async (signal) => {
           const response = await oauth.refreshTokenGrantRequest(
             as,
             client,
             auth,
             Redacted.value(input.refreshToken),
-            tokenTransport(input.service, as.issuer, signal)
+            reader.options(as.issuer, signal)
           );
           return tokensOf(
             await oauth.processRefreshTokenResponse(as, client, response)
           );
         });
+        return reader.finish(tokens, yield* Clock.currentTimeMillis);
       }),
     });
   })

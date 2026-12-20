@@ -6,6 +6,10 @@ export const servicesPhrases = {
     "name is 1 to 48 letters, digits, spaces and .&'+()-, so connect can say it",
   "services.bad-suite-name":
     "suite.name is 1 to 48 letters, digits, spaces and .&'+()-, so connect can say it",
+  "services.id-token-openid":
+    "ID token identity requires OAuth and the openid scope.",
+  "services.id-token-description":
+    "Use identity.from id_token with id, name and issuer, HTTPS and a top-level token response. Leave out path and url.",
   "services.identity-path-or-url": "identity needs either path or url",
   "services.identity-path": "identity.path must be a path under api.base_url",
   "services.identity-url": "identity.url is not an HTTPS address",

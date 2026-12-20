@@ -33,6 +33,7 @@ import { askedOnly } from "./grant.ts";
 import { keepSignIn } from "./keep-renewal.ts";
 import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
+import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
 import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -186,6 +187,20 @@ const labelsOf = (
   return current?.labels === undefined ? {} : { labels: [...current.labels] };
 };
 
+const importedIdentity = (
+  service: OAuthService,
+  tokens: Tokens,
+  clientId: string
+) =>
+  service.identity?.from === "id_token"
+    ? Effect.succeed(tokens.identity ?? undefined)
+    : whoIs(service, tokens.accessToken, clientId).pipe(
+        Effect.option,
+        Effect.map(
+          (answer) => Option.getOrUndefined(Option.flatten(answer))?.identity
+        )
+      );
+
 export const importLive = implement(importAccount, (input) =>
   Effect.gen(function* importHandler() {
     const log = yield* EvlogLogger;
@@ -270,19 +285,7 @@ export const importLive = implement(importAccount, (input) =>
           say("importer.nothing-granted", { suite: suiteNameOf(given) })
         );
       }
-      const answer = yield* whoIs(
-        first,
-        tokens.accessToken,
-        input.client_id
-      ).pipe(
-        Effect.mapError(() =>
-          refused(
-            "service",
-            say("importer.no-identity", { suite: suiteNameOf(given) })
-          )
-        )
-      );
-      const identity = Option.getOrUndefined(answer)?.identity;
+      const identity = yield* importedIdentity(first, tokens, input.client_id);
       if (identity === undefined) {
         return yield* refused(
           "service",
