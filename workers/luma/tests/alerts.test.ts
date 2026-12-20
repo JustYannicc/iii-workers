@@ -148,11 +148,13 @@ test("updates require an acknowledged addition and a new time or place", async (
       assert.equal(notices.length, 1);
       yield* deliver(moved);
       yield* deliver({ ...moved, source: city });
+      // A later look: one look raises one change per event.
       yield* deliver({
         ...moved,
         before: moved.event,
         fields: ["place"],
         event: { ...moved.event, place: "Room B" },
+        seen_at: "1970-01-01T01:00:00.000Z",
       });
     })
   );
@@ -369,4 +371,71 @@ test("a full history makes room by dropping a capped receipt, never a sent one",
   await sent.run(deliver(added()));
   assert.deepEqual(sent.notices, []);
   assert.match(JSON.stringify(sent.events), /"outcome":"full"/u);
+});
+
+const at = (hour: number) =>
+  `1970-01-01T${String(hour).padStart(2, "0")}:00:00.000Z`;
+const move = (from: string, to: string, hour: number): Change => ({
+  ...moved,
+  before: { ...event, start_at: from },
+  event: { ...event, start_at: to },
+  seen_at: at(hour),
+});
+const DAY3 = "1970-01-03T12:00:00.000Z";
+const DAY4 = "1970-01-04T12:00:00.000Z";
+const DAY5 = "1970-01-05T12:00:00.000Z";
+
+test("a late copy of an older move, from either feed, never leaves the person on a stale time", async () => {
+  const { run, notices } = worker({ ...enabled, updates: true });
+  await run(
+    Effect.gen(function* lateCopies() {
+      yield* deliver(added());
+      yield* deliver(move(DAY3, DAY4, 1));
+      yield* deliver(move(DAY4, DAY5, 3));
+      // The Discover feed's look at 02:00 saw the first move only.
+      yield* deliver({ ...move(DAY3, DAY4, 2), source: city });
+    })
+  );
+  assert.deepEqual(
+    notices.map((notice) => notice.body.slice(0, 10)),
+    ["1970-01-03", "1970-01-04", "1970-01-05"]
+  );
+});
+
+test("an older move arriving after a newer one is dropped", async () => {
+  const { run, notices } = worker({ ...enabled, updates: true });
+  await run(
+    Effect.gen(function* outOfOrder() {
+      yield* deliver(added());
+      yield* deliver(move(DAY4, DAY5, 2));
+      yield* deliver(move(DAY3, DAY4, 1));
+    })
+  );
+  assert.deepEqual(
+    notices.map((notice) => notice.body.slice(0, 10)),
+    ["1970-01-03", "1970-01-05"]
+  );
+});
+
+test("a capped move is not what was told: moving back to the told time is no news", async () => {
+  const { run, notices } = worker({
+    ...enabled,
+    updates: true,
+    mostPerDay: 2,
+  });
+  await run(
+    Effect.gen(function* cappedThenBack() {
+      yield* deliver(added());
+      yield* deliver(move(DAY3, DAY4, 1));
+      yield* TestClock.adjust("12 hours");
+      yield* deliver(move(DAY4, DAY5, 13));
+      yield* TestClock.adjust("13 hours");
+      // Seen the next day, after the capped move: not stale, and not news either.
+      yield* deliver({
+        ...move(DAY5, DAY4, 2),
+        seen_at: "1970-01-02T02:00:00.000Z",
+      });
+    })
+  );
+  assert.equal(notices.length, 2);
 });

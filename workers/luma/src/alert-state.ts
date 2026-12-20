@@ -128,21 +128,22 @@ const sameEvent = (a: Key, b: Key) =>
     : a.link !== null && a.link === b.link;
 
 /**
- * The update already told for these values: the last one told, or an earlier one with the same
- * values seen no earlier than this change, which is then a redelivery. A move back is not one.
+ * Why an update is not news: it repeats what was last told (a capped one was never told), or it
+ * was seen no later than an update already recorded for this event, from either feed, so it is a
+ * redelivery or a late copy of an older move. A move back seen later is news.
  */
 const toldAlready = (related: History, revision: string, seen: number) => {
   const updates = related.filter((row) => row.revision !== "added");
-  const last = updates.at(-1);
+  const told = updates.filter((row) => row.status !== "capped");
+  const last = told.at(-1);
   if (last?.revision === revision) {
-    return last;
+    return last.status === "intent" ? "ambiguous" : "duplicate";
   }
-  return updates.find(
-    (row) =>
-      row.revision === revision &&
-      Number.isFinite(seen) &&
-      (row.seen ?? Number.POSITIVE_INFINITY) >= seen
+  const newest = Math.max(
+    Number.NEGATIVE_INFINITY,
+    ...updates.map((row) => row.seen ?? Number.NEGATIVE_INFINITY)
   );
+  return Number.isFinite(seen) && seen <= newest ? "stale" : undefined;
 };
 
 /** The history with room for one more: when full, less its oldest dropped receipt, or none. */
@@ -157,6 +158,7 @@ const roomIn = (rows: History) => {
 type Reservation =
   | "expired"
   | "duplicate"
+  | "stale"
   | "ambiguous"
   | "unannounced"
   | "capped"
@@ -175,15 +177,19 @@ export const reserve = (change: Change, limit: number) => {
     // An addition is told once. An update is new unless it repeats what was told last, or is a
     // redelivery of a change no later than one already told with the same values; so a move back
     // to an earlier time or place is told again.
-    const prior =
-      key.revision === "added"
-        ? related.find((row) => row.revision === "added")
-        : toldAlready(related, key.revision, seen);
-    if (prior !== undefined) {
-      return {
-        rows,
-        result: prior.status === "intent" ? "ambiguous" : "duplicate",
-      };
+    if (key.revision === "added") {
+      const prior = related.find((row) => row.revision === "added");
+      if (prior !== undefined) {
+        return {
+          rows,
+          result: prior.status === "intent" ? "ambiguous" : "duplicate",
+        };
+      }
+    } else {
+      const repeated = toldAlready(related, key.revision, seen);
+      if (repeated !== undefined) {
+        return { rows, result: repeated };
+      }
     }
     if (
       key.revision !== "added" &&
@@ -227,6 +233,7 @@ export const finish = (receipt: Receipt, sent: boolean) =>
       (row) =>
         row.status === "intent" &&
         row.at === receipt.at &&
+        row.seen === receipt.seen &&
         row.revision === receipt.revision &&
         sameEvent(row, receipt)
     );

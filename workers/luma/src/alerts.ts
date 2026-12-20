@@ -107,8 +107,13 @@ export const alertLive = implement(alert, ({ input }) =>
         log.set({ alerts: { failure: causeOf(error) } });
         return undelivered(error)
           ? finish(reservation.receipt, false).pipe(
-              Effect.as("undelivered" as const),
-              Effect.orElseSucceed(() => "undelivered" as const)
+              // A release that was not recorded keeps its intent: the slot stays spent a day.
+              Effect.map((released) =>
+                released
+                  ? ("undelivered" as const)
+                  : ("undelivered_unrecorded" as const)
+              ),
+              Effect.orElseSucceed(() => "undelivered_unrecorded" as const)
             )
           : Effect.succeed("ambiguous" as const);
       })
