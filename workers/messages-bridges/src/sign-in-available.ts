@@ -1,11 +1,7 @@
-// Whether a network's sign-in can start on this machine now, for connect's row: connect asks as
-// its page reads the list, within a few seconds, and only false hides the row's start, showing
-// why in its place. False, in plain words, for what this worker can tell beforehand: the network's
-// bridge does not answer a quick read, or, for a network that signs in in iii's browser (X),
-// web-sessions' hand-over is not registered, iii's browser is not connected, or the network's site
-// is not registered with web-sessions (or its sign-in page cannot open there now). A check that got
-// no answer in time counts as available: an engine that did not say is never read as "cannot".
-// Every read stays on this machine: the engine, web-sessions and the bridge on loopback.
+// Readiness for Connect's sign-in row. A bridge that does not list its sign-in methods
+// within 1.5 seconds is unavailable. For a browser sign-in, a missing hand-over function,
+// disconnected browser or unusable site also blocks the start. Only these extra checks
+// leave availability unchanged on timeout. All reads stay on this machine.
 import { fromConnect } from "connect/worker-steps";
 import { Effect, Option, Schema } from "effect";
 import { call, implement } from "iii-effect";

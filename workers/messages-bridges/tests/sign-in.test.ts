@@ -17,9 +17,10 @@ import { onTestFinished, test, vi } from "vitest";
 
 import { accountCheck, cancel, forget, step } from "../src/contracts.ts";
 import { resolved } from "../src/networks/network.ts";
+import { sweeping } from "../src/sign-in-registry.ts";
 import { shownFor } from "../src/sign-in-show.ts";
 import type { SignIn } from "../src/sign-in-show.ts";
-import { bridgeForRow, sweeping } from "../src/sign-in.ts";
+import { bridgeForRow } from "../src/sign-in.ts";
 import { LOGIN, PAIRING, PHONE } from "./bridge.ts";
 import { BRIDGE_SECRET, MATRIX_TOKEN, world } from "./world.ts";
 import type { World } from "./world.ts";

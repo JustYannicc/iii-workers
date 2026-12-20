@@ -300,8 +300,15 @@ const secretValue = (site: Site, account: string, ref: string) => {
     yield* loginAllowed(site, account, { password: ref, username: ref }, true);
     const bearer = yield* resolveSecret(ref).pipe(
       Effect.mapError(
-        () =>
+        ({ code }) =>
           new SiteUnavailable({
+            kind: [
+              "SECRET_NOT_FOUND",
+              "SECRET_FORBIDDEN",
+              "INVALID_REFERENCE",
+            ].includes(code)
+              ? "setup"
+              : "temporary",
             reason: "the bridge credential could not be resolved",
             site: site.id,
           })
@@ -466,6 +473,7 @@ const matchesDone = (tab: Tab, pattern: Pattern, site: string) =>
     Effect.mapError(
       () =>
         new SiteUnavailable({
+          kind: "temporary",
           reason: "the tab's address could not be checked",
           site,
         })
@@ -590,6 +598,7 @@ const readSelectedCookies = (args: SubmissionArgs, before: DoneLocation) =>
       Effect.mapError(
         () =>
           new SiteUnavailable({
+            kind: "temporary",
             reason: "the tab's cookies could not be read",
             site: args.site.id,
           })
@@ -599,6 +608,7 @@ const readSelectedCookies = (args: SubmissionArgs, before: DoneLocation) =>
       Effect.mapError(
         () =>
           new SiteUnavailable({
+            kind: "temporary",
             reason: "the tab's address could not be checked",
             site: args.site.id,
           })
@@ -685,6 +695,7 @@ const receiveBridgeAnswer = (
       decoded.value.type,
       decoded.value.step_id,
       decoded.value.user_login_id,
+      decoded.value.complete?.user_login_id,
     ].filter((value): value is string => value !== undefined);
     if (nextValues.some((value) => containsSecret(value, secrets))) {
       yield* transition(record, {
@@ -700,8 +711,11 @@ const receiveBridgeAnswer = (
     if (decoded.value.step_id !== undefined) {
       safeNext.step_id = decoded.value.step_id;
     }
-    if (decoded.value.user_login_id !== undefined) {
-      safeNext.user_login_id = decoded.value.user_login_id;
+    // bridgev2 removes a completed process before a caller can read its step again.
+    const login =
+      decoded.value.complete?.user_login_id ?? decoded.value.user_login_id;
+    if (login !== undefined) {
+      safeNext.user_login_id = login;
     }
     yield* transition(record, {
       next: safeNext,
@@ -762,6 +776,7 @@ const runHandOver = (args: HandOverArgs) =>
         Effect.mapError((failure) =>
           failure instanceof BrowserFailed
             ? new SiteUnavailable({
+                kind: "temporary",
                 reason: "the private tab could not be opened",
                 site: args.site.id,
               })
@@ -776,6 +791,7 @@ const runHandOver = (args: HandOverArgs) =>
         Effect.mapError(
           () =>
             new SiteUnavailable({
+              kind: "temporary",
               reason: "the sign-in page could not be opened",
               site: args.site.id,
             })
@@ -863,6 +879,7 @@ export const startHandOver = (input: typeof handOverStart.input.Type) =>
     const bearer = yield* secretValue(site, account, input.auth);
     if (bearer === "") {
       return yield* new SiteUnavailable({
+        kind: "setup",
         reason: "the bridge credential is empty",
         site: site.id,
       });
@@ -910,6 +927,7 @@ export const startHandOver = (input: typeof handOverStart.input.Type) =>
         Effect.gen(function* defect() {
           yield* Deferred.succeed(ready, {
             failure: new SiteUnavailable({
+              kind: "temporary",
               reason: "the private tab could not be opened",
               site: site.id,
             }),

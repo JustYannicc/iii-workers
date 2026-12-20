@@ -3,11 +3,9 @@
 // which connect's page opens in iii's Browser panel. Once the tab reaches the network's signed-in
 // page, it sends only the cookies the bridge named straight to the bridge's own submit for that
 // step, with the bridge's shared secret as the bearer. Neither this worker nor connect ever holds
-// a cookie or the secret: the worker passes the secret's reference, never its value. What the
-// bridge went on to is read again from the bridge by the submitted step's transaction id
-// (bridges.ts), since web-sessions hands back only the next step's type and top-level ids: the
-// login a complete step finished is nested in it (`complete.user_login_id`), and never reaches us
-// through web-sessions. Each hand-over is kept in iii's state by its sign-in
+// a cookie or the secret: the worker passes the secret's reference, never its value.
+// Only an unfinished step is read again by transaction id. A completed login's id comes
+// directly from web-sessions. Each hand-over is kept in iii's state by its sign-in
 // (sign-in-hand-overs.ts), so a worker that restarts lets go of the ones it left.
 import { Effect, Option, Schedule } from "effect";
 import { call } from "iii-effect";
@@ -18,9 +16,8 @@ import {
 } from "web-sessions/contracts";
 
 import type { CookieField, Step } from "./bridges.ts";
-import { stepAfter, stepPath } from "./bridges.ts";
+import { stepPath } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
-import { Machine, provisioning } from "./machine.ts";
 import type { Network } from "./networks/network.ts";
 import { note } from "./shared.ts";
 import { forgetHandOver, keepHandOver } from "./sign-in-hand-overs.ts";
@@ -134,14 +131,6 @@ export const planFor = (
   };
 };
 
-/**
- * What web-sessions refuses at the start because this machine is not set up for it, and stays so
- * until someone sets it up: its SiteUnavailable for the bridge's secret it cannot read or that is
- * empty (workers/web-sessions/src/hand-over.ts, `secretValue` and `startHandOver`). Its other
- * SiteUnavailable is a tab or page iii's browser did not open, which may open next time.
- */
-const SET_UP_REASON = /\bbridge credential\b/u;
-
 /** The words a tab that did not open ends the sign-in with, its failure's kind on the wide event. */
 const notOpened = (network: Network, failure: string, soon: boolean) =>
   note({
@@ -157,8 +146,7 @@ const notOpened = (network: Network, failure: string, soon: boolean) =>
 /**
  * Starts the hand-over and keeps it by its sign-in; its tab, or why it did not open: "just now; try
  * again" for what may pass, "not set up on this machine yet" for what waits for whoever runs it
- * (a site web-sessions does not know or refuses this worker, a bridge it may not send to, a secret
- * it cannot read). The failure's kind goes on the wide event.
+ * (a site web-sessions does not know or refuses this worker, a bridge it may not send to, a missing or empty secret). The failure's kind goes on the wide event.
  */
 export const startHandOver = (
   signIn: string,
@@ -180,8 +168,8 @@ export const startHandOver = (
       // web-sessions not answering, or the person's route down for now: may pass on its own.
       CallFailed: () => notOpened(network, "CallFailed", true),
       RouteUnavailable: () => notOpened(network, "RouteUnavailable", true),
-      SiteUnavailable: ({ reason }) =>
-        notOpened(network, "SiteUnavailable", !SET_UP_REASON.test(reason)),
+      SiteUnavailable: ({ kind }) =>
+        notOpened(network, "SiteUnavailable", kind !== "setup"),
     }),
     // Anything else waits for whoever runs this machine: an unknown site, one refused this worker.
     Effect.catch(({ _tag }) => notOpened(network, _tag, false))
@@ -236,6 +224,13 @@ export const endedAs = (label: string, status: Status) => {
   if (status.state === "cancelled") {
     return ENDS.tabStopped(label);
   }
+  if (
+    status.errcode === "M_UNKNOWN_TOKEN" ||
+    status.errcode === "M_MISSING_TOKEN" ||
+    status.errcode === "M_FORBIDDEN"
+  ) {
+    return ENDS.setup(label);
+  }
   if (status.status !== undefined) {
     return refusedWith(label, status.status);
   }
@@ -249,38 +244,6 @@ export const endedAs = (label: string, status: Status) => {
     ? ENDS.tabLeft(label)
     : refusedWith(label, undefined);
 };
-
-/**
- * The login a hand-over finished at the bridge: none unless the bridge went on to its complete
- * step, whose login web-sessions does not pass on, so it is read again from the bridge by the
- * cookies step's transaction id (bridges.ts, `stepAfter`). A bridge that does not answer leaves it
- * to the sweep, which finds it.
- */
-export const loginFinished = (bridge: Bridge, cookies: Step, status: Status) =>
-  Effect.gen(function* finishedLogin() {
-    if (status.state !== "submitted" || status.next?.type !== "complete") {
-      return;
-    }
-    if (status.next.user_login_id !== undefined) {
-      return status.next.user_login_id;
-    }
-    const { txn_id } = cookies;
-    if (txn_id === undefined) {
-      return;
-    }
-    const { user } = yield* Machine;
-    const where = yield* provisioning(bridge);
-    const after = yield* stepAfter(
-      bridge,
-      { user, where },
-      { ...cookies, txn_id }
-    );
-    return after.complete?.user_login_id;
-  }).pipe(
-    Effect.map(Option.fromUndefinedOr),
-    // Swallowed on purpose: a login not read here is found by the sweep, which lists it.
-    Effect.orElseSucceed(() => Option.none<string>())
-  );
 
 /**
  * Lets go of the sign-in's hand-over, if it has one: cancelled, which closes its tab, unless its
@@ -324,8 +287,12 @@ export const letGoOfHandOver = (sign: SignIn) =>
     if ("gone" in settled.value || bridge === undefined || step === undefined) {
       return;
     }
-    const login = yield* loginFinished(bridge, step, settled.value.status);
-    if (Option.isSome(login)) {
-      sign.made.add(login.value);
+    const { state, next } = settled.value.status;
+    if (
+      state === "submitted" &&
+      next?.type === "complete" &&
+      next.user_login_id !== undefined
+    ) {
+      sign.made.add(next.user_login_id);
     }
   });

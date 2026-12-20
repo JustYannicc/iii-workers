@@ -202,7 +202,7 @@ export const stepPath = (step: Step) =>
 
 /**
  * The step after one submitted elsewhere (a cookies step web-sessions handed over), asked again by
- * the submitted step's transaction id: the bridge answers the step it went on to, and does not run
+ * the submitted step's transaction id while the process is live: the bridge answers the step it went on to, and does not run
  * the submitted one again.
  * https://github.com/mautrix/go/blob/v0.31.0/bridgev2/matrix/provisioninglogin.go#L372-L376
  */

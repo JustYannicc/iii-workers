@@ -64,7 +64,7 @@ export const { step, cancel, forget } = workerSteps("messages-bridges");
  */
 export const available = defineFunction({
   description:
-    "Whether a sign-in of the service can start on this machine now, for connect alone, asked when its page reads the list: available, or why not in a sentence for the person (no address, no name of the worker or of how it is built). Quick, and reaching nothing outside the machine; connect waits 3 seconds and treats no answer as available. False when the network's bridge does not answer a quick read, or, for a network that signs in in iii's browser, when web-sessions' hand-over, iii's browser or the network's site there is missing; a check that got no answer in time counts as available.",
+    "Whether Connect can start a sign-in for this service. A bridge that does not list its sign-in methods in time is unavailable. Browser sign-ins also need a hand-over function, a connected browser and a usable site. Timeouts on those extra checks leave availability unchanged.",
   error: Schema.Union([NotConnect, StepUnavailable]),
   id: "messages-bridges::sign-in::available",
   input: Schema.Struct({

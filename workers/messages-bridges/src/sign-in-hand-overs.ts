@@ -1,9 +1,9 @@
 // The browser sign-ins web-sessions holds for this worker, kept in iii's state by sign-in, so a
 // worker that restarts mid-sign-in finds each one it left and lets go of it: cancelled at
 // web-sessions, which closes its tab before it can send cookies to a login nobody holds any more,
-// and that login stopped and ended by its id (sign-in.ts). Ids only: which hand-over, which
+// and that login stopped and ended by its id (sign-in.ts). The start time and ids only: which hand-over, which
 // network, and the bridge's login process and cookies step, never a cookie or an answer.
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import { stateList, stateSet, stateTake } from "iii-effect/state";
 
@@ -14,6 +14,7 @@ const SCOPE = "messages-bridges-hand-overs";
 /** One hand-over this worker started, and the bridge's step it hands cookies to. */
 const Held = Schema.Struct({
   hand_over: Schema.String,
+  kept_at: Schema.optionalKey(Schema.Int),
   login_id: Schema.String,
   network: Schema.String,
   sign_in: Schema.String,
@@ -59,11 +60,14 @@ export const keepHandOver = (
   handOver: string,
   step: Step
 ) =>
-  call(stateSet, {
-    key: signIn,
-    scope: SCOPE,
-    value: heldOf(signIn, network, handOver, step),
-  }).pipe(
+  Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) =>
+      call(stateSet, {
+        key: signIn,
+        scope: SCOPE,
+        value: { ...heldOf(signIn, network, handOver, step), kept_at: now },
+      })
+    ),
     Effect.asVoid,
     Effect.tapError(() =>
       Effect.logWarning(

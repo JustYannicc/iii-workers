@@ -4,18 +4,20 @@
 //   L462-L490, `makePINStep` at L643-L670, the complete step at L1694-L1701), served as bridgev2
 //   v0.31.0's provisioning answers them (bridgev2/matrix/provisioninglogin.go: `RespSubmitLogin`,
 //   a `txn_id` on every step at L527, a step asked again by the submitted step's `txn_id` answering
-//   the step after at L372-L376);
+//   the step after while live at L372-L380, deletion on error or completion at L521-L532,
+//   L552-L560 and L599, then M_NOT_FOUND at L158-L160);
 // - the bridge's refusal of the cookies is mautrix-twitter's FI.MAU.TWITTER.BAD_COOKIES (login.go
 //   L321-L324, 401) as bridgev2 answers a RespError ({ errcode, error });
 // - web-sessions' answers are its hand-over contracts' (workers/web-sessions/src/hand-over-contracts.ts),
 //   and its submit is what workers/web-sessions/src/hand-over.ts does at done (`receiveBridgeAnswer`):
 //   the named cookies as a JSON object, the bearer resolved from `auth`, to `to`; a refusal kept as
 //   its status, with its errcode only when it matches `^[A-Z][A-Z0-9_]{0,63}$` (so no dotted
-//   mautrix code); an answer decoded with web-sessions' own `NextStep`, which keeps only the top
-//   level's `type`, `step_id` and `user_login_id`. A gone hand-over (web-sessions restarted) answers
+//   mautrix code); an answer decoded with web-sessions' own `NextStep`, which also reads
+//   `complete.user_login_id` (bridgev2/login.go:150,421). A gone hand-over (web-sessions restarted) answers
 //   NotAllowed, as `ownerOnly` does for a record it no longer holds; a closed tab ends refused with
 //   the reason `runHandOver` gives a tab it can no longer read, and no status.
 import assert from "node:assert/strict";
+import { randomInt, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
@@ -50,13 +52,13 @@ export const LOGIN = "12345";
 export const USER = "@owner:example.org";
 export const SECRET = "bridge-secret-never-logged";
 /** A marker in each cookie's value: it may reach only the bridge's cookies submit. */
-export const COOKIE_MARKER = "MARKERCOOKIE";
+export const COOKIE_MARKER = randomUUID().replaceAll("-", "");
 export const COOKIES = {
   auth_token: `auth_token=${COOKIE_MARKER}`,
   ct0: `ct0=${COOKIE_MARKER}`,
 };
 /** The X Chat PIN, a marker too: it may reach only the bridge's PIN submit. */
-export const PIN = "7391";
+export const PIN = String(randomInt(6000, 10_000));
 export const row = { account: "main", service: "messages-bridges-twitter" };
 
 /** mautrix-twitter's first cookies step (login.go L462-L490), as the bridge answers it. */
@@ -139,6 +141,12 @@ const badCookies = {
     "X rejected those cookies. Please log in again and export a fresh set.",
 };
 
+// mautrix-twitter v0.2609.0 pkg/connector/login.go:276-280.
+const locked = {
+  errcode: "FI.MAU.TWITTER.JUICEBOX_LOCKED",
+  error: "Too many incorrect passcode attempts. X Chat is locked.",
+};
+
 type Status = typeof handOverStatus.output.Type;
 
 /** X's bridge and web-sessions, stood in, with the worker's step and cancel over them. */
@@ -170,15 +178,19 @@ const COOKIE_VALUES = new Map<string, string>(Object.entries(COOKIES));
 
 /**
  * How web-sessions answers the hand-over's start: the tab, or the failure it opened none with,
- * a SiteUnavailable with the reason web-sessions gives it (hand-over.ts).
+ * a SiteUnavailable whose kind alone tells whether to try again (hand-over.ts).
  */
 export type Opens =
   | "tab"
   | "UnknownSite"
   | "NotAllowed"
-  | { readonly SiteUnavailable: string };
+  | { readonly SiteUnavailable: SiteUnavailable["kind"] };
 
 export interface XBrowser {
+  /** A direct refusal before the first step, on either network. */
+  readonly pinFailure?: { readonly status: number; readonly errcode: string };
+  readonly flowsFailure?: { readonly status: number; readonly errcode: string };
+  readonly network?: "whatsapp" | "twitter";
   /** The bridge's first step: mautrix-twitter's cookies step, or one a test changed. */
   readonly first?: CookiesStep;
   readonly opens?: Opens;
@@ -190,6 +202,9 @@ export interface XBrowser {
 
 export const xBrowser = async ({
   first = enterCookies,
+  flowsFailure,
+  pinFailure,
+  network = "twitter",
   opens = "tab",
   wrongPins = 0,
   afterCookies = "pin",
@@ -199,6 +214,8 @@ export const xBrowser = async ({
   const cookiesSent: Record<string, string>[] = [];
   /** What reached the bridge's PIN submit, in order. */
   const pinsSent: Record<string, string>[] = [];
+  let active = false;
+  let connected = false;
   let pinAsked = false;
   const answer = (
     path: string,
@@ -217,7 +234,29 @@ export const xBrowser = async ({
       };
     }
     if (path === "/login/start/cookies") {
+      active = true;
+      pinAsked = false;
       return first;
+    }
+    if (path === "/whoami") {
+      return {
+        logins: connected
+          ? [
+              {
+                id: LOGIN,
+                name: "example",
+                state: { state_event: "CONNECTED" },
+              },
+            ]
+          : [],
+      };
+    }
+    if (path === `/logout/${LOGIN}` && connected) {
+      connected = false;
+      return {};
+    }
+    if (!active) {
+      return null;
     }
     if (
       path === `/login/step/attempt/${PREFIX}enter_cookies/cookies` &&
@@ -233,22 +272,19 @@ export const xBrowser = async ({
       }
       return afterCookies === "complete" ? completeStep : pinStep;
     }
-    if (path === `/login/step/attempt/${PREFIX}juicebox_pin/user_input`) {
+    if (
+      pinAsked &&
+      path === `/login/step/attempt/${PREFIX}juicebox_pin/user_input`
+    ) {
       pinsSent.push(body);
       if (pinsSent.length <= wrongPins) {
         return wrongPinStep;
       }
-      return body.pin === PIN ? completeStep : null;
+      return body.pin === PIN ? completeStep : locked;
     }
-    if (path === "/login/cancel/attempt" || path === `/logout/${LOGIN}`) {
+    if (path === "/login/cancel/attempt") {
+      active = false;
       return {};
-    }
-    if (path === "/whoami") {
-      return {
-        logins: [
-          { id: LOGIN, name: "example", state: { state_event: "CONNECTED" } },
-        ],
-      };
     }
     return null;
   };
@@ -266,10 +302,33 @@ export const xBrowser = async ({
       const allowed =
         request.headers.authorization === `Bearer ${SECRET}` &&
         url.searchParams.get("user_id") === USER;
+      let failure = path === "/login/flows" ? flowsFailure : undefined;
+      if (
+        active &&
+        pinAsked &&
+        path === `/login/step/attempt/${PREFIX}juicebox_pin/user_input`
+      ) {
+        failure = pinFailure;
+      }
+      if (failure !== undefined) {
+        active = false;
+        response.writeHead(failure.status, {
+          "content-type": "application/json",
+        });
+        response.end(JSON.stringify({ errcode: failure.errcode, error: "" }));
+        return;
+      }
       const reply = allowed
         ? answer(path, url.searchParams.get("txn_id"), body)
         : null;
-      let code = reply === null ? 403 : 200;
+      if (reply === completeStep || reply === badCookies || reply === locked) {
+        active = false;
+        connected = reply === completeStep;
+      }
+      let code = reply === locked ? 403 : 200;
+      if (reply === null) {
+        code = allowed ? 404 : 401;
+      }
       if (reply === badCookies) {
         code = 401;
       }
@@ -277,7 +336,12 @@ export const xBrowser = async ({
         "content-type": "application/json",
       });
       response.end(
-        JSON.stringify(reply ?? { errcode: "M_FORBIDDEN", error: "no" })
+        JSON.stringify(
+          reply ??
+            (allowed
+              ? { errcode: "M_NOT_FOUND", error: "Login not found" }
+              : { errcode: "M_UNKNOWN_TOKEN", error: "Invalid auth token" })
+        )
       );
     });
   });
@@ -344,7 +408,12 @@ export const xBrowser = async ({
           : refused;
         return;
       }
-      const next = Schema.decodeUnknownSync(NextStep)(answered);
+      const { complete, ...details } =
+        Schema.decodeUnknownSync(NextStep)(answered);
+      const next =
+        complete === undefined
+          ? details
+          : { ...details, user_login_id: complete.user_login_id };
       status = { id: status.id, next, state: "submitted", status: sent.status };
     },
     statusRead,
@@ -362,10 +431,12 @@ export const xBrowser = async ({
           opens !== "UnknownSite" &&
           opens !== "NotAllowed"
         ) {
-          return yield* new SiteUnavailable({
-            reason: opens.SiteUnavailable,
-            site: input.site,
-          });
+          const failure = { reason: "unavailable", site: input.site };
+          return yield* new SiteUnavailable(
+            opens.SiteUnavailable === undefined
+              ? failure
+              : { ...failure, kind: opens.SiteUnavailable }
+          );
         }
         if (opens === "UnknownSite") {
           return yield* new UnknownSite({ site: input.site });
@@ -430,9 +501,7 @@ export const xBrowser = async ({
   ).pipe(
     Layer.provideMerge(
       Layer.succeed(Machine, {
-        bridges: [
-          { network: "twitter", secret: "secret://BRIDGE", url: bridgeUrl },
-        ],
+        bridges: [{ network, secret: "secret://BRIDGE", url: bridgeUrl }],
         homeserver: bridgeUrl,
         token: "secret://MATRIX",
         user: USER,
@@ -451,6 +520,7 @@ export const xBrowser = async ({
         reportMinutes: 60,
         retrySeconds: 15,
         stepWaitSeconds: 1,
+        handOverHours: 24,
         sweepMinutes: 30,
         syncSeconds: 1,
       })
@@ -486,6 +556,7 @@ export const xBrowser = async ({
     advance,
     bridgeUrl,
     closeBridge,
+    connected: () => connected,
     cookiesSent,
     events,
     paths,
