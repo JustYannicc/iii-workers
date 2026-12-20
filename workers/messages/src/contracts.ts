@@ -61,11 +61,21 @@ export const Failure = Schema.Union([
 export const WriteFailure = Schema.Union([Failure, NeedsPersonApproval]);
 
 /**
+ * Which of the person's accounts a write is sent from, as the approval names it: the account's own
+ * number or handle as its backend gives it in messages::accounts::list, else the account's id.
+ */
+const From = said(
+  "Which of the person's accounts sends it, exactly as messages::chats::get gives it in shown.from: the account's own number or handle as messages::accounts::list names it, else the account's id. Checked before anything is sent."
+);
+
+/**
  * What a write in a chat shows the person who approves it, besides its text: the chat's title, the
- * network, and who receives it. The hub checks each against the chat before anything is sent, so
- * what was approved is what happens. messages::chats::get gives all three as `shown`.
+ * network, which of their accounts sends it, and who receives it. The hub checks each against the
+ * chat before anything is sent, so what was approved is what happens. messages::chats::get gives
+ * all four as `shown`.
  */
 export const Shown = {
+  from: From,
   network: said(
     "The network, as chats::list shows it (WhatsApp, Signal…). Checked before anything is sent."
   ),
@@ -81,7 +91,7 @@ export const Shown = {
 const shown = <F extends Schema.Struct.Fields>(fields: F) =>
   Schema.Struct({ ...fields, ...Shown });
 const onNetwork = <F extends Schema.Struct.Fields>(fields: F) =>
-  Schema.Struct({ ...fields, network: Shown.network });
+  Schema.Struct({ ...fields, from: From, network: Shown.network });
 
 const write = { guard: { facts: () => ({ effect: "write" as const }) } };
 
@@ -185,7 +195,7 @@ export const chatsGet = defineFunction({
     chat: Chat,
     shown: Schema.Struct(Shown).annotate({
       description:
-        "The to, network and recipients every write in this chat names, as the hub checks them.",
+        "The to, network, from and recipients every write in this chat names, as the hub checks them.",
     }),
   }),
 });

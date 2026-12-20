@@ -302,7 +302,7 @@ export const logOutUnkept = (
     return yield* logoutAt(bridge, kept.login);
   });
 
-/** Whether a name other than this one keeps that login of the network. */
+/** The name other than this one that keeps that login of the network, if any (connect's label). */
 const keptByAnother = (row: Row, kept: typeof Kept.Type) =>
   Effect.gen(function* another() {
     const { keys } = yield* call(stateKeys, { scope: SCOPE }).pipe(
@@ -321,11 +321,11 @@ const keptByAnother = (row: Row, kept: typeof Kept.Type) =>
             (each) => each.login === kept.login && each.network === kept.network
           )
         ) {
-          return true;
+          return Option.some(key.slice(key.indexOf("/") + 1));
         }
       }
     }
-    return false;
+    return Option.none<string>();
   });
 
 /**
@@ -338,8 +338,10 @@ export type Keeping =
   | { readonly kept: true; readonly replaced: boolean }
   | {
       readonly kept: false;
-      readonly why: "same_login" | "changed" | "live";
-    };
+      readonly why: "same_login";
+      readonly holder: string;
+    }
+  | { readonly kept: false; readonly why: "changed" | "live" };
 
 /**
  * Keeps which login a name is; the caller runs it under its bridge's lock, so two names finishing
@@ -360,8 +362,13 @@ export const keepAccount = (
   alone: () => boolean
 ) =>
   Effect.gen(function* keeping() {
-    if (yield* keptByAnother(row, kept)) {
-      return { kept: false, why: "same_login" } satisfies Keeping;
+    const holder = yield* keptByAnother(row, kept);
+    if (Option.isSome(holder)) {
+      return {
+        holder: holder.value,
+        kept: false,
+        why: "same_login",
+      } satisfies Keeping;
     }
     const now = yield* keptUnder(row);
     if (!sameRecord(now.kept, atStart)) {

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 
 import type { Effect } from "effect";
-import { call } from "iii-effect";
+import { call, eventText } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
@@ -159,4 +159,21 @@ test("each account of a network keeps its own line: a message sent between two k
     w.handed.map((each) => each.account),
     [`whatsapp:${work.login}`]
   );
+});
+
+test("each account names its own number, as the hub's approval line says which one a write is sent from", async () => {
+  const { numbers, w } = await keptSideBySide(2);
+  const { accounts } = await ok(w, call(c.accounts, {}));
+  assert.deepEqual(
+    accounts
+      .map((each) => `${each.id} ${each.self?.name ?? "none"}`)
+      .toSorted(byText),
+    numbers
+      .map((each) => `whatsapp:${each.login} ${each.phone}`)
+      .toSorted(byText)
+  );
+  // The numbers stay off the wide events.
+  for (const each of numbers) {
+    assert.ok(!eventText(w.events).includes(each.phone));
+  }
 });

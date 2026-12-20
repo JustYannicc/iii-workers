@@ -571,13 +571,13 @@ test("removing one of a network's accounts ends its login alone; the others stay
   );
 });
 
-test("a number another account already keeps, signed in under a second name, is refused in plain words and never logged out", async () => {
+test("a number another account already keeps, signed in under a second name, is refused naming that account, and never logged out", async () => {
   const w = await world();
   await signIn(w, "work");
   const before = await keptAccounts(w);
   assert.deepEqual(await signIn(w, "home"), {
     refused: {
-      why: "That WhatsApp number is already connected here as another account.",
+      why: "That WhatsApp number is already connected here as work.",
     },
   });
   // The same login: it stays as it is, kept by its first name and signed in at the bridge.
@@ -894,7 +894,7 @@ test("two names finishing a sign-in of the same number at once: the first is kep
   });
   assert.deepEqual(await stepOf(w, "other", other.id), {
     refused: {
-      why: "That WhatsApp number is already connected here as another account.",
+      why: "That WhatsApp number is already connected here as main.",
     },
   });
   assert.deepEqual(await keptAccounts(w), {
