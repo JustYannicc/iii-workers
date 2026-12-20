@@ -4,14 +4,19 @@
 // web-sessions writes in words (its `how`, its `reason`) reaches an answer or a failure.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Schema } from "effect";
-import type { Layer } from "effect";
-import { defineFunction, implement, serve } from "iii-effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { CallFailed, defineFunction, implement, serve } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { test } from "vitest";
 
 import { services } from "../src/accounts.ts";
-import { functionsList, workersList } from "../src/callees.ts";
+import {
+  functionsList,
+  tailscaleConfigurationId,
+  workersList,
+} from "../src/callees.ts";
+import { webCanSignInFn } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { knowService } from "../src/said.ts";
@@ -378,7 +383,7 @@ test("a route that is not up: why as connect's code, and the route's name only w
       yield* services.set(network.id, network);
       return {
         down: yield* routeAs("down", "home"),
-        // A state connect does not know reads as down; a route's name that is no plain word is left out.
+        // An unfamiliar state stays distinct from down. A name that is no plain word is left out.
         later: yield* routeAs("probe_failed", `home.${PLANTED}`),
         offline: yield* routeAs("exit_offline", "home"),
         // With another why, a route state means nothing.
@@ -408,8 +413,8 @@ test("a route that is not up: why as connect's code, and the route's name only w
     later: {
       ready: false,
       reason:
-        "This site goes out through an exit node, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.",
-      route_state: "down",
+        "This site can't sign in through its exit node right now. Try again in a moment.",
+      route_state: "unknown",
       why: "route_unavailable",
     },
     offline: {
@@ -436,6 +441,143 @@ test("a route that is not up: why as connect's code, and the route's name only w
     },
   });
   assert.ok(!seen(exit).includes(PLANTED));
+});
+
+test("an unfamiliar state keeps the route and the page, with one settings read per minute", async ({
+  onTestFinished,
+}) => {
+  const asked: unknown[] = [];
+  const { close, run } = open(
+    makeWorld({}, ({ functionId, payload }, proceed) => {
+      if (functionId !== "tailscale::configuration-id") {
+        return proceed;
+      }
+      asked.push(payload);
+      return Effect.succeed({ id: `settings-${asked.length}` });
+    })
+  );
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* readRows() {
+      yield* services.set(network.id, network);
+      yield* ask("web-sessions", {});
+      assert.equal(asked.length, 0);
+      const first = yield* routeAs("probe_failed", "home");
+      yield* TestClock.adjust("59 seconds");
+      const second = yield* routeAs("starting", "office");
+      yield* TestClock.adjust("1 second");
+      const fresh = yield* routeAs("down", "home");
+      return { first, second, fresh };
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { first, second, fresh } = exit.value;
+  assert.deepEqual(Schema.decodeUnknownSync(webCanSignInFn.output)(first), {
+    ready: false,
+    reason:
+      "This site can't sign in through its exit node right now. Try again in a moment.",
+    route: "home",
+    route_state: "unknown",
+    tailscale: { configuration_id: "settings-1", page: true },
+    why: "route_unavailable",
+  });
+  assert.equal(second.route, "office");
+  assert.equal(second.route_state, "starting");
+  assert.deepEqual(second.tailscale, first.tailscale);
+  assert.deepEqual(fresh.tailscale, {
+    configuration_id: "settings-2",
+    page: true,
+  });
+  assert.deepEqual(asked, [{}, {}]);
+});
+
+test("missing, failed and malformed settings reads leave the row intact and allow a later read", async ({
+  onTestFinished,
+}) => {
+  const replies = [
+    // Let the engine report the unregistered function.
+    undefined,
+    Effect.fail(
+      new CallFailed({
+        code: "invocation_failed",
+        functionId: tailscaleConfigurationId.id,
+        message: PLANTED,
+      })
+    ),
+    Effect.succeed({ id: 42 }),
+    Effect.succeed({ id: " " }),
+    Effect.succeed({ id: "default-tailscale" }),
+  ];
+  const { close, run } = open(
+    makeWorld({}, ({ functionId }, proceed) =>
+      functionId === tailscaleConfigurationId.id
+        ? (replies.shift() ?? proceed)
+        : proceed
+    )
+  );
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* readRows() {
+      yield* services.set(network.id, network);
+      return yield* Effect.replicateEffect(
+        routeAs("starting", "home"),
+        replies.length
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const row = {
+    ready: false,
+    reason:
+      "The connection to the exit node this site goes out through is starting. Try again in a moment.",
+    route: "home",
+    route_state: "starting",
+    why: "route_unavailable",
+  };
+  assert.deepEqual(exit.value, [
+    row,
+    row,
+    row,
+    row,
+    {
+      ...row,
+      tailscale: { configuration_id: "default-tailscale", page: true },
+    },
+  ]);
+});
+
+test("a settings read that takes more than a second leaves the route without a page", async ({
+  onTestFinished,
+}) => {
+  const { close, run } = open(makeWorld());
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* slowSettings() {
+      yield* services.set(network.id, network);
+      const asked = yield* Deferred.make<undefined>();
+      const release = yield* Deferred.make<undefined>();
+      const slow = implement(tailscaleConfigurationId, () =>
+        Deferred.succeed(asked, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.as({ id: "too-late" })
+        )
+      );
+      return yield* Effect.gen(function* readRow() {
+        const pending = yield* Effect.forkChild(routeAs("down", "home"));
+        yield* Deferred.await(asked);
+        yield* TestClock.adjust("1 second");
+        yield* Deferred.succeed(release, undefined);
+        return yield* Fiber.join(pending);
+      }).pipe(
+        // Advance the caller's deadline without freezing the stand-in's shutdown clock.
+        Effect.provide(Layer.merge(TestClock.layer(), serve(slow)))
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.route, "home");
+  assert.equal(exit.value.route_state, "down");
+  assert.ok(!("tailscale" in exit.value));
 });
 
 test("Continue on the row is passed to web-sessions, which says whether a sign-in was waiting", async () => {

@@ -181,6 +181,17 @@ export const webCanSignIn = defineFunction({
   }),
 });
 
+/** Only a tailscale worker with a console page serves this read. */
+export const tailscaleConfigurationId = defineFunction({
+  description: "The id of the tailscale worker's settings entry.",
+  id: "tailscale::configuration-id",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    id: Schema.NonEmptyString.check(Schema.isTrimmed()),
+  }),
+  readOnly: true,
+});
+
 /** web-sessions: press Continue on an account's waiting sign-in tab, as the tab's banner does. */
 export const webContinue = defineFunction({
   description: "Presses Continue on a waiting sign-in in web-sessions.",

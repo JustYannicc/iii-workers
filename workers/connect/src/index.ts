@@ -137,6 +137,7 @@ import {
 } from "./web-reconcile.ts";
 import { webSessionLive } from "./web-session-custody.ts";
 import {
+  tailscaleConfigurationLayer,
   webCanSignInLive,
   webContinueLive,
   webSignInLive,
@@ -424,6 +425,7 @@ const services = amazonSignInsLive.pipe(
       publicUrl,
       operatorLayer(),
       stepSignInsLayer,
+      tailscaleConfigurationLayer,
       declaredAttemptsLive,
       // CONNECT_DESCRIPTIONS_FILE, read once, now.
       Layer.succeed(Declared, loadDeclarations(process.env))
