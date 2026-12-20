@@ -4,12 +4,43 @@ import type { Socket } from "node:net";
 import pathsNode from "node:path";
 
 import { Deferred, Effect } from "effect";
+import { handoverRoute } from "managed-contract/routes";
 
 import { DOOR_LIMITS } from "../model-routes.ts";
 import { managedConfig } from "./config.ts";
-import { managedLayer, statusHolder, TeamUnavailable } from "./runtime.ts";
+import {
+  managedLayer,
+  statusHolder,
+  TeamUnavailable,
+  notFound,
+} from "./runtime.ts";
 import type { ManagedReason, Opener, StatusHolder } from "./runtime.ts";
 import { teamDoor } from "./transport.ts";
+import type { DoorOptions } from "./transport.ts";
+
+// Only workers/pools may import the gateway/managed entry point.
+// A reserved path describes framing. It does not enable a control handler.
+const closedControl: DoorOptions["access"] = async (req, res) => {
+  const row = req.method === "POST" ? handoverRoute(req.url) : undefined;
+  if (row) {
+    const length = req.headers["content-length"];
+    if (
+      req.headers["sec-fetch-site"] !== undefined ||
+      length === undefined ||
+      req.headers["transfer-encoding"] !== undefined
+    ) {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+    if (Number(length) > row.maxBodyBytes) {
+      res.writeHead(413);
+      res.end();
+      return;
+    }
+  }
+  await notFound(req, res);
+};
 
 export { statusHolder } from "./runtime.ts";
 export type { ManagedReason, StatusHolder } from "./runtime.ts";
@@ -45,6 +76,8 @@ export const socketDoor =
     Effect.gen(function* openSocket() {
       if (
         !pathsNode.isAbsolute(path) ||
+        pathsNode.normalize(path) !== path ||
+        path.endsWith("/") ||
         path.includes("\0") ||
         Buffer.byteLength(path) > (process.platform === "linux" ? 107 : 103) ||
         lstatSync(path, { throwIfNoEntry: false }) !== undefined
@@ -52,7 +85,11 @@ export const socketDoor =
         return yield* Effect.fail(new TeamUnavailable());
       }
       const connections = new Set<Socket>();
-      const door = teamDoor(options);
+      const door = teamDoor({
+        ...options,
+        access: closedControl,
+        console: closedControl,
+      });
       door.server.maxRequestsPerSocket = 1;
       door.server.prependListener("request", (_req, res) => {
         res.setHeader("connection", "close");

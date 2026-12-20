@@ -24,7 +24,7 @@ import { authorization } from "../src/team/dispatch.ts";
 import { readStatus, socketDoor } from "../src/team/managed.ts";
 import type { AcceptPeer } from "../src/team/managed.ts";
 import { openOutbox } from "../src/team/outbox.ts";
-import { statusHolder, notFound } from "../src/team/runtime.ts";
+import { statusHolder } from "../src/team/runtime.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
 import { postgres } from "./team-postgres.ts";
 
@@ -37,8 +37,14 @@ const recorder = () => {
       reached.push("authorize");
       return await Promise.reject(new Error("not in this test"));
     },
-    access: notFound,
-    console: notFound,
+    access: async () => {
+      reached.push("access");
+      await Promise.reject(new Error("unexpected access route"));
+    },
+    console: async () => {
+      reached.push("console");
+      await Promise.reject(new Error("unexpected console route"));
+    },
     health: async (probe) => {
       reached.push(probe);
       return await Promise.resolve(true);
@@ -120,13 +126,19 @@ test("a peer the check refuses is closed before anything is read", async () => {
   const path = pathsNode.join(directory(), "worker.sock");
   const { reached, options } = recorder();
   let asked = 0;
-  const refusing: AcceptPeer = async () => {
+  let paused = false;
+  let bytes = -1;
+  const refusing: AcceptPeer = async (socket) => {
+    paused = socket.isPaused();
+    bytes = socket.bytesRead;
     asked += 1;
     return await Promise.resolve(false);
   };
   await open(path, refusing, options);
   assert.equal(await get(path, "/livez"), "closed");
   assert.equal(asked, 1);
+  assert.equal(paused, true);
+  assert.equal(bytes, 0);
   assert.deepEqual(reached, []);
 });
 
@@ -193,7 +205,13 @@ test("the status is the closed shape: ready, a reason, or starting when the prob
   });
 });
 
-const post = async (path: string, url: string, key?: string) => {
+const post = async (
+  path: string,
+  url: string,
+  key?: string,
+  bytes?: number,
+  headers: Record<string, string> = {}
+) => {
   const { promise, resolve, reject } = Promise.withResolvers<{
     status: number;
     body: string;
@@ -204,7 +222,7 @@ const post = async (path: string, url: string, key?: string) => {
       path: url,
       agent: false,
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...headers },
     },
     (res) => {
       const chunks: Buffer[] = [];
@@ -223,7 +241,13 @@ const post = async (path: string, url: string, key?: string) => {
     req.setHeader("authorization", `Bearer ${key}`);
   }
   req.on("error", reject);
-  req.end(JSON.stringify({ model: "fixture" }));
+  if (bytes === undefined) {
+    req.end(JSON.stringify({ model: "fixture" }));
+  } else {
+    // The listener decides from the declared length before reading any body.
+    req.setHeader("content-length", bytes);
+    req.flushHeaders();
+  }
   return await promise;
 };
 
@@ -240,9 +264,64 @@ test("every reserved handover POST stays closed even for an accepted peer", asyn
       );
       assert.equal(answer.status, 404, row.path);
       assert.equal(answer.body, "");
+      assert.ok(Buffer.byteLength(answer.body) <= row.maxReplyBytes);
     })
   );
   assert.deepEqual(reached, []);
+});
+
+test("the listener refuses Sec-Fetch-Site but accepts Sec-Fetch-Mode on closed routes", async () => {
+  const path = pathsNode.join(directory(), "worker.sock");
+  const { options, reached } = recorder();
+  await open(path, accepting, options);
+  const url = "/access/v1/device/start";
+  const browser = await post(path, url, undefined, 2, {
+    "Sec-Fetch-Site": "same-origin",
+  });
+  assert.equal(browser.status, 400);
+  const node = await post(path, url, undefined, 2, {
+    "Sec-Fetch-Mode": "cors",
+  });
+  assert.equal(node.status, 404);
+  assert.deepEqual(reached, []);
+});
+
+test("the listener checks the declared body cap of each closed row before routing", async () => {
+  const path = pathsNode.join(directory(), "worker.sock");
+  const { options, reached } = recorder();
+  await open(path, accepting, options);
+  await Promise.all(
+    handoverRoutes.map(async (row) => {
+      const key = row.bearer === "none" ? undefined : "s".repeat(43);
+      const limit = await post(path, row.path, key, row.maxBodyBytes);
+      assert.equal(limit.status, 404, row.path);
+      assert.deepEqual(
+        await post(path, row.path, key, row.maxBodyBytes + 1),
+        { status: 413, body: "" },
+        row.path
+      );
+    })
+  );
+  assert.deepEqual(reached, []);
+});
+
+test("malformed and noncanonical socket paths refuse before binding", async () => {
+  const { options } = recorder();
+  const dir = directory();
+  await Promise.all(
+    [
+      "relative",
+      `${dir}//a`,
+      `${dir}/./b`,
+      `${dir}/../c`,
+      `${dir}/`,
+      `/${"a".repeat(108)}`,
+      `${dir}/bad\0socket`,
+    ].map(async (path) => {
+      const { exit } = await open(path, accepting, options);
+      assert.ok(Exit.isFailure(exit), path);
+    })
+  );
 });
 
 test("a hanging peer check closes the socket without reading a request", async () => {
