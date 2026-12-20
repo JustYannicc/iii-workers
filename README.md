@@ -45,6 +45,7 @@ Layers and tools beside iii's own workers.
 | [chat-history](workers/chat-history) | Searches and reads your past conversations with AI assistants, starting with ChatGPT. |
 | [chat-history-chatgpt](workers/chat-history-chatgpt) | Brings your ChatGPT conversations into chat-history from ChatGPT's data export. |
 | [connect](workers/connect) | Connects accounts of outside services by sign-in, keeps them renewed, and sends requests as them. |
+| [dictionary](workers/dictionary) | One list of a person's own words - spellings, the mishearings they replace and how to say them - shared by dictation, spelling checks and speech. |
 | [dropout](workers/dropout) | Dropout behind the watching layer, where every function that reads or changes something in Dropout refuses with NotOffered and names the web sessions route it needs, or with NotPossible where Dropout has no control for it. |
 | [events](workers/events) | Makes the engine's wide events searchable by any field. |
 | [gateway](workers/gateway) | The model front door in front of CLIProxyAPI. Relays model traffic and records each turn, and reads accounts with their limits, models and usage. |
