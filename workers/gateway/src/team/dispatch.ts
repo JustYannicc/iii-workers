@@ -1,0 +1,424 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
+import { AccessVerificationError } from "access/client";
+import { Effect, Result as Attempt } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { RoutingError } from "../routing/router.ts";
+import type { Outcome, Principal, Request, Ticket } from "../routing/router.ts";
+import type { DirectoryEvidence } from "./contributions.ts";
+import {
+  interrupted,
+  leaseCheck,
+  routingFailure,
+  send,
+  unavailable,
+  unsent,
+} from "./dispatch-attempt.ts";
+import type { Services, Verify } from "./dispatch-attempt.ts";
+import type { Inference } from "./request.ts";
+import type { DoorOptions, Output } from "./transport.ts";
+import { arm, close, phase, watched } from "./unresolved.ts";
+import type { Phase } from "./unresolved.ts";
+import { verificationFailure } from "./verification.ts";
+
+// How far a retry got: its first settlement unknown, or committed.
+interface RetryProgress {
+  stage: "settling" | "settled";
+}
+
+const paidProvider = "gemini-api";
+const paidModel = "gemini-3.6-flash";
+const qualified = `${paidProvider}/${paidModel}`;
+const models = (rows: readonly { provider: string; model: string }[]) =>
+  rows.flatMap((row) => {
+    if (row.provider === paidProvider) {
+      return row.model === paidModel
+        ? [{ provider: paidProvider, model: qualified }]
+        : [];
+    }
+    return row.model.startsWith(`${paidProvider}/`) ? [] : [row];
+  });
+
+// Keep witness evidence off the principal passed to routing. Only the exact
+// object from the fresh admission check can retrieve its evidence.
+const evidence = new WeakMap<Principal, DirectoryEvidence>();
+
+const recordDenial = (
+  services: Services,
+  request: Request,
+  queued: number,
+  error: RoutingError
+) => {
+  if (error.reason !== "capacity" && error.reason !== "queue_full") {
+    return Effect.void;
+  }
+  return Effect.gen(function* denied() {
+    const { router, outbox } = services;
+    const check = leaseCheck(services);
+    const principal = yield* request.verify;
+    const target = yield* router.resolveAuthorized(principal, request.model);
+    if ((target.provider === paidProvider) !== (request.metered === true)) {
+      return;
+    }
+    // An owner stopped while the target was resolved opens no transaction.
+    if (services.stopped()) {
+      return yield* Effect.fail(unavailable());
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const id = randomUUID();
+    // The denial's delivery may commit without this process knowing, as a
+    // settlement may: it is watched the same way.
+    yield* watched(
+      services.fault,
+      "settlement_deadline",
+      "settlement_failed",
+      sql.withTransaction(
+        Effect.gen(function* writeDenial() {
+          yield* check;
+          // Checked after the lease check too, which can wait.
+          if (services.stopped()) {
+            return yield* Effect.fail(unavailable());
+          }
+          yield* outbox.begin(
+            { ...target, id, peakStreams: 0 },
+            principal.team,
+            principal.caller,
+            performance.now() - queued,
+            evidence.get(principal)
+          );
+          // A fault while the delivery began rolls the denial back.
+          if (services.stopped()) {
+            return yield* Effect.fail(unavailable());
+          }
+          yield* outbox.finish(id, "denied");
+          yield* check;
+          // A stop during the write or the last lease check rolls it back.
+          if (services.stopped()) {
+            return yield* Effect.fail(unavailable());
+          }
+        })
+      )
+    );
+  }).pipe(
+    Effect.mapError(
+      () => new RoutingError({ reason: "unavailable", retryAfterSeconds: 1 })
+    )
+  );
+};
+
+const dispatch = (
+  services: Services,
+  principal: Principal,
+  verify: Verify,
+  input: Inference,
+  output: Output
+) => {
+  const { router, outbox, reserve, fault } = services;
+  const check = leaseCheck(services);
+  const queued = performance.now();
+  const metered = input.model === qualified;
+  const request: Request = {
+    metered,
+    provider: metered ? paidProvider : undefined,
+    principal,
+    // A stopped owner admits nothing more, a retry's re-admission included,
+    // and does not ask Access first.
+    verify: Effect.suspend(() =>
+      services.stopped()
+        ? Effect.fail(unavailable())
+        : verify.pipe(
+            // Nor does it check readiness once Access has answered.
+            Effect.tap(() =>
+              services.stopped()
+                ? Effect.fail(unavailable())
+                : services.restored.pipe(
+                    Effect.flatMap((ok) =>
+                      ok && !services.stopped()
+                        ? Effect.void
+                        : Effect.fail(unavailable())
+                    )
+                  )
+            )
+          )
+    ),
+    model: metered ? paidModel : input.model,
+    sessionId: input.affinity,
+    estimate: {
+      requests: 1,
+      tokens: metered
+        ? Math.max(1_048_576, input.bytes + reserve.tokens)
+        : input.bytes + reserve.tokens,
+      micros: metered ? Math.max(2_064_384, reserve.micros) : reserve.micros,
+      basis_points: reserve.basisPoints,
+    },
+  };
+  // Each possibly-writing phase has its own deadline and outcome. Once
+  // begin is entered, admission may have committed whatever Routing answers,
+  // a typed "unavailable" included.
+  // An owner stopped while admission waited writes nothing.
+  const begin = (state: Phase) => (ticket: Ticket, verified: Principal) =>
+    Effect.gen(function* beginAdmission() {
+      if (services.stopped()) {
+        return yield* Effect.fail(unavailable());
+      }
+      yield* arm(fault, state, "admission_deadline");
+      return yield* outbox.begin(
+        ticket,
+        verified.team,
+        verified.caller,
+        performance.now() - queued,
+        evidence.get(verified)
+      );
+    });
+  // A settlement that fails or never returns leaves a hold this owner
+  // cannot resolve. A stopped owner still settles a ticket it admitted whose
+  // outcome it knows, fenced by its generation; it starts no new work.
+  const settle = (
+    ticket: Ticket,
+    outcome: Outcome,
+    onFinish: Effect.Effect<void, unknown, SqlClient.SqlClient>
+  ) =>
+    watched(
+      fault,
+      "settlement_deadline",
+      "settlement_failed",
+      router.finish(ticket, outcome, onFinish)
+    );
+  // Admission owns the durable interrupted placeholder. Settlement is
+  // uninterruptible even when the client leaves or the runtime starts draining.
+  return Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* dispatchAttempt() {
+      // An attempt that ends before its provider request could leave,
+      // cancelled, interrupted or stopped, is known unsent. Once it may have
+      // left, any interruption stays conservative.
+      const attempt = (target: Ticket) =>
+        Effect.suspend(() => {
+          if (services.stopped()) {
+            return Effect.succeed(unsent);
+          }
+          const sending = { started: false };
+          return restore(
+            send(
+              services,
+              target,
+              request.model,
+              verify,
+              input,
+              output,
+              sending
+            )
+          ).pipe(
+            Effect.catchCause(() =>
+              Effect.succeed(sending.started ? interrupted : unsent)
+            )
+          );
+        });
+      const admission = phase();
+      let ticket = yield* router.admit(request, begin(admission)).pipe(
+        close(fault, admission, "admission_unknown", () => admission.started),
+        Effect.tapError((error) =>
+          admission.started
+            ? Effect.void
+            : recordDenial(services, request, queued, error)
+        )
+      );
+      let result = yield* attempt(ticket);
+      if (
+        !metered &&
+        result.outcome.kind === "rejected" &&
+        !output.signal.aborted
+      ) {
+        const previous = ticket;
+        // A retry's outcome is unknown from its start until its first
+        // settlement has committed: a failure before then, a refusal
+        // included, stops this owner.
+        const progress: RetryProgress = { stage: "settling" };
+        const retry = phase();
+        const readmission = phase();
+        yield* arm(fault, retry, "retry_deadline");
+        // Hold the first delivery until the new admission commits. A crash
+        // before that leaves a terminal throttle, never a missing client call.
+        const retried = yield* Effect.result(
+          router
+            .retry(
+              previous,
+              result.outcome,
+              request,
+              (next, verified) => {
+                if (services.stopped()) {
+                  // Stopped while the retry waited: write nothing more.
+                  return Effect.fail(unavailable());
+                }
+                if (next.account === previous.account) {
+                  return Effect.fail(
+                    new RoutingError({
+                      reason: "capacity",
+                      retryAfterSeconds: 1,
+                    })
+                  );
+                }
+                // The new admission's first write is its own, so its
+                // deadline starts before it.
+                return arm(fault, readmission, "admission_deadline").pipe(
+                  Effect.andThen(
+                    outbox.finish(
+                      previous.id,
+                      "throttled",
+                      undefined,
+                      "retried"
+                    )
+                  ),
+                  Effect.andThen(begin(readmission)(next, verified))
+                );
+              },
+              outbox.finish(previous.id, "throttled", undefined, "reselecting"),
+              // The first settlement has committed: its deadline ends here,
+              // and the new admission runs on its own. A stopped owner does
+              // not queue that admission.
+              Effect.suspend(() => {
+                progress.stage = "settled";
+                retry.done = true;
+                return services.stopped()
+                  ? Effect.fail(unavailable())
+                  : Effect.void;
+              })
+            )
+            .pipe(
+              close(
+                fault,
+                readmission,
+                "admission_unknown",
+                () => readmission.started
+              ),
+              close(
+                fault,
+                retry,
+                "retry_unknown",
+                () => progress.stage === "settling" && !readmission.started
+              )
+            )
+        );
+        if (Attempt.isFailure(retried)) {
+          // Either write's outcome is unknown and has stopped this owner.
+          if (readmission.started || progress.stage === "settling") {
+            return routingFailure(retried.failure);
+          }
+          // The first settlement committed and the new admission was refused
+          // before it began: record the throttle. A stopped owner writes
+          // nothing more; its successor makes the delivery ready on startup.
+          // It opens no transaction for it either.
+          if (services.stopped()) {
+            return yield* Effect.fail(unavailable());
+          }
+          const sql = yield* SqlClient.SqlClient;
+          yield* watched(
+            fault,
+            "retry_deadline",
+            "retry_unknown",
+            sql.withTransaction(
+              Effect.gen(function* recordThrottle() {
+                yield* check;
+                // Checked after the lease check too, which can wait.
+                if (services.stopped()) {
+                  return yield* Effect.fail(unavailable());
+                }
+                yield* outbox.finish(previous.id, "throttled");
+                // A fault while the throttle was written rolls it back.
+                if (services.stopped()) {
+                  return yield* Effect.fail(unavailable());
+                }
+              })
+            )
+          ).pipe(Effect.mapError(unavailable));
+          return retried.failure.reason === "capacity"
+            ? result.failure
+            : routingFailure(retried.failure);
+        }
+        ticket = retried.success;
+        result = yield* attempt(ticket);
+      }
+      const complete =
+        result.usage !== undefined &&
+        result.usage.input !== null &&
+        result.usage.output !== null;
+      const status =
+        metered && !complete && result.status === "ok"
+          ? "interrupted"
+          : result.status;
+      yield* settle(
+        ticket,
+        metered && result.outcome.kind !== "never_dispatched"
+          ? { kind: "interrupted" }
+          : result.outcome,
+        outbox.finish(ticket.id, status, result.usage)
+      ).pipe(Effect.mapError(unavailable));
+      return result.failure;
+    })
+  ).pipe(
+    Effect.match({ onFailure: routingFailure, onSuccess: (value) => value })
+  );
+};
+
+export const authorization =
+  (services: Services): DoorOptions["authorize"] =>
+  async (key, signal) => {
+    const inspect = async (abort: AbortSignal) => {
+      // A stopped owner asks Access nothing more, on any path.
+      if (services.stopped()) {
+        throw new Error("Pool owner stopped");
+      }
+      const { directoryHistory, directoryRevision, ...principal } =
+        await services.access.verify(key, abort);
+      return { principal, directoryHistory, directoryRevision };
+    };
+    const { principal } = await inspect(signal);
+    const refresh = async (abort: AbortSignal) => {
+      const {
+        principal: current,
+        directoryHistory,
+        directoryRevision,
+      } = await inspect(abort);
+      if (!isDeepStrictEqual(principal, current)) {
+        throw new AccessVerificationError("forbidden");
+      }
+      if (directoryHistory !== undefined && directoryRevision !== undefined) {
+        evidence.set(current, { directoryHistory, directoryRevision });
+      }
+      return current;
+    };
+    return {
+      recheck: async (abort) => {
+        await refresh(abort);
+      },
+      // A stopped owner reads no catalog; the door answers unavailable.
+      discover: async (abort) => {
+        if (services.stopped()) {
+          throw new Error("This owner has stopped.");
+        }
+        return models(await services.readCatalog(principal, abort));
+      },
+      dispatch: async (input, output) => {
+        if (
+          input.model.startsWith(`${paidProvider}/`) &&
+          !(input.model === qualified)
+        ) {
+          return { code: "model_unavailable", status: 404 };
+        }
+        const verify = Effect.tryPromise({
+          try: async (abort) =>
+            await refresh(AbortSignal.any([abort, output.signal])),
+          catch: (cause) =>
+            new RoutingError({
+              reason: verificationFailure(cause).reason,
+              retryAfterSeconds: 1,
+            }),
+        });
+        return await services.run(
+          dispatch(services, principal, verify, input, output),
+          output.signal
+        );
+      },
+    };
+  };

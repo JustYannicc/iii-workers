@@ -1,0 +1,237 @@
+import { AccessVerificationError } from "access/client";
+import type { boundAccessClient } from "access/client";
+import { Effect, Result as Attempt } from "effect";
+import type { SqlClient } from "effect/sql";
+import type { Turn } from "ledger/contracts";
+
+import type { proxyClient } from "../proxy/client.ts";
+import { RoutingError } from "../routing/router.ts";
+import type { Outcome, Principal, Router, Ticket } from "../routing/router.ts";
+import { observeAnswer } from "./answer.ts";
+import type { AnswerUsage } from "./answer.ts";
+import type { openOutbox } from "./outbox.ts";
+import type { Inference } from "./request.ts";
+import { retryDelay } from "./retry.ts";
+import type { Output, Refusal } from "./transport.ts";
+import type { Fault } from "./unresolved.ts";
+import { verificationFailure } from "./verification.ts";
+
+export interface Services {
+  readonly access: Pick<ReturnType<typeof boundAccessClient>, "verify">;
+  readonly proxy: Pick<ReturnType<typeof proxyClient>, "dispatch">;
+  readonly router: Router;
+  // The managed runtime tracks catalog reads separately from dispatch.
+  readonly readCatalog: (
+    principal: Principal,
+    signal: AbortSignal
+  ) => Promise<Effect.Success<ReturnType<Router["discover"]>>>;
+  readonly outbox: Pick<
+    Effect.Success<ReturnType<typeof openOutbox>>,
+    "begin" | "finish"
+  >;
+  readonly restored: Effect.Effect<boolean>;
+  readonly check: Effect.Effect<void, unknown, SqlClient.SqlClient>;
+  readonly run: <A, E>(
+    task: Effect.Effect<A, E, SqlClient.SqlClient>,
+    signal: AbortSignal
+  ) => Promise<A>;
+  // Stops this owner after a write it cannot resolve. Recovery belongs to
+  // the next generation; nothing here retries or replays it.
+  readonly fault: Fault;
+  readonly stopped: () => boolean;
+  readonly reserve: {
+    readonly tokens: number;
+    readonly micros: number;
+    readonly basisPoints: number;
+  };
+}
+
+interface Result {
+  readonly outcome: Outcome;
+  readonly status: Turn["status"];
+  readonly failure?: Refusal;
+  readonly usage?: AnswerUsage;
+}
+
+export const routingFailure = (error: RoutingError): Refusal => {
+  if (error.reason === "model_unavailable") {
+    return { status: 404, code: "model_unavailable" };
+  }
+  if (error.reason === "capacity" || error.reason === "queue_full") {
+    return {
+      status: 429,
+      code: "capacity",
+      retryAfterSeconds: error.retryAfterSeconds,
+    };
+  }
+  if (
+    error.reason === "denied" ||
+    error.reason === "forbidden" ||
+    error.reason === "rate_limited"
+  ) {
+    const { code, status } = verificationFailure(
+      new AccessVerificationError(error.reason)
+    );
+    return { code, status };
+  }
+  return { status: 503, code: "unavailable" };
+};
+
+export const interrupted: Result = {
+  status: "interrupted",
+  outcome: { kind: "interrupted" },
+  failure: { code: "upstream_failed", status: 502 },
+};
+
+// Only these explicit refusals prove the relay was never entered. An
+// interrupted fiber or a lost response can still represent billable work.
+export const unsent: Result = {
+  status: "denied",
+  outcome: { kind: "never_dispatched" },
+  failure: { code: "unavailable", status: 503 },
+};
+
+const upstreamFailure = async (response: Response): Promise<Result> => {
+  await response.body?.cancel();
+  if (response.status === 429) {
+    const retryAfterSeconds = retryDelay(
+      response.headers.get("retry-after"),
+      Date.now()
+    );
+    return {
+      status: "throttled",
+      outcome: { kind: "rejected", retryAfterSeconds },
+      failure: { code: "capacity", status: 429, retryAfterSeconds },
+    };
+  }
+  return { ...interrupted, status: "failed" };
+};
+
+const resultFor = (usage: AnswerUsage): Result => {
+  if (usage.failed) {
+    return { ...interrupted, status: "failed", usage };
+  }
+  const actual: Readonly<Record<string, number>> =
+    usage.input !== null && usage.output !== null
+      ? { requests: 1, tokens: usage.input + usage.output }
+      : { requests: 1 };
+  return { usage, status: "ok", outcome: { kind: "completed", actual } };
+};
+
+// Set the moment a provider request may leave. Until then an attempt is
+// known unsent, whatever stopped it.
+interface Sending {
+  started: boolean;
+}
+
+const relay = async (
+  proxy: Services["proxy"],
+  ticket: Ticket,
+  request: Inference,
+  output: Output,
+  signal: AbortSignal,
+  sending: Sending
+): Promise<Result> => {
+  const start = performance.now();
+  // Encode first: a body that cannot be built has not been sent.
+  const body = request.body(ticket.model);
+  signal.throwIfAborted();
+  sending.started = true;
+  const response = await proxy.dispatch(ticket, request.path, body, signal);
+  const media = response.headers
+    .get("content-type")
+    ?.split(";")[0]
+    ?.trim()
+    .toLowerCase();
+  const streamed = media === "text/event-stream";
+  if (
+    response.status !== 200 ||
+    !response.body ||
+    (!streamed &&
+      (media !== "application/json" || output.sendEvent !== undefined))
+  ) {
+    return await upstreamFailure(response);
+  }
+  const reader = observeAnswer(request.path, streamed, start, output.sendEvent);
+  for await (const chunk of response.body) {
+    signal.throwIfAborted();
+    if (!(chunk instanceof Uint8Array)) {
+      return interrupted;
+    }
+    reader.feed(chunk, performance.now());
+    if (output.write) {
+      await output.write(chunk, streamed);
+    }
+  }
+  return resultFor(reader.done(performance.now()));
+};
+
+export type Verify = Effect.Effect<Principal, RoutingError>;
+
+export const unavailable = () =>
+  new RoutingError({ reason: "unavailable", retryAfterSeconds: 1 });
+
+// A stopped owner starts no further lease read: the check refuses first.
+// A read already started may finish; the checks after it still apply.
+export const leaseCheck = (services: Services) =>
+  Effect.suspend(() =>
+    services.stopped() ? Effect.fail(unavailable()) : services.check
+  );
+
+export const send = (
+  services: Services,
+  ticket: Ticket,
+  requestedModel: string,
+  verify: Verify,
+  input: Inference,
+  output: Output,
+  sending: Sending
+) =>
+  Effect.gen(function* dispatchAfterWait() {
+    if (!(yield* services.restored)) {
+      return unsent;
+    }
+    // The queue check predates the readiness wait. Verify Access again
+    // before Routing reads the inventory and locks the original hold.
+    const permit = yield* Effect.result(
+      leaseCheck(services).pipe(
+        Effect.mapError(unavailable),
+        // A stopped owner does not ask Access again before the relay.
+        Effect.andThen(
+          Effect.suspend(() =>
+            services.stopped() ? Effect.fail(unavailable()) : verify
+          )
+        ),
+        // Nor does it read the inventory once Access has answered.
+        Effect.flatMap((current) =>
+          services.stopped()
+            ? Effect.fail(unavailable())
+            : services.router.checkDispatch(ticket, current, requestedModel)
+        ),
+        Effect.timeoutOrElse({
+          duration: 5000,
+          orElse: () => Effect.fail(unavailable()),
+        })
+      )
+    );
+    if (Attempt.isFailure(permit)) {
+      return { ...unsent, failure: routingFailure(permit.failure) };
+    }
+    // A stopped owner sends nothing more, even for an admission that
+    // committed after its fault.
+    if (services.stopped()) {
+      return unsent;
+    }
+    return yield* Effect.tryPromise({
+      try: async (signal) =>
+        await relay(
+          services.proxy,
+          ticket,
+          input,
+          output,
+          AbortSignal.any([signal, output.signal]),
+          sending
+        ),
+      catch: () => (sending.started ? interrupted : unsent),
+    });
+  });
