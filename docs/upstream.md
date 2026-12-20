@@ -217,13 +217,13 @@ Part of #2697. `engine::logs::list` takes `attributes` (`[key, value]` pairs, al
 
 ### Allow `null` in the `observability::on-log` schema
 
-Status: **filed** [iii-hq/iii#2737](https://github.com/iii-hq/iii/pull/2737), open.
+Status: **filed** [iii-hq/iii#2737](https://github.com/iii-hq/iii/pull/2737), merged as `275108f2a`.
 
 Part of #2697. The schema declared `trace_id`, `span_id` and the instrumentation scope's name and version as required strings; the engine sends `null` for them on records without a trace or scope.
 
 ### Say what `engine::logs::list` no longer holds
 
-Status: **filed** [iii-hq/iii#2762](https://github.com/iii-hq/iii/pull/2762), open.
+Status: **filed** [iii-hq/iii#2762](https://github.com/iii-hq/iii/pull/2762), merged as `712db80fb`.
 
 Part of #2697. The response counts the records the store evicted or cleared (`evicted`) and gives the newest timestamp among them (`newest_evicted_unix_nano`): an answer whose `start_time` is after it lost nothing the store received, whatever order records arrived in. The oldest record still held would not show that, since capacity evicts by arrival order.
 
@@ -565,11 +565,11 @@ Status: **pr** to iii-hq/workers (`database`), on the SDK's switch in [Keep a fu
 
 `database::query`, `execute` and the transaction functions keep trace payloads on: only the connection functions are `observable: false` (`main.rs:383-426`), and `III_DISABLE_TRACE_PAYLOADS` turns capture off for every database the worker serves and every caller. A worker that keeps a person's own text in a database (`chat-history`'s index of their conversations with assistants) would put every row it writes and every row a search returns into the engine's traces, so `chat-history` keeps a SQLite file of its own instead. A setting on a connection entry (`trace_payloads: false`) that the worker honours for every call on that connection, through the SDK's per-function or per-call switch.
 
-### A `tool_choice` on `router::complete` and `router::chat`
+### Tool choice on the router
 
-Status: **pr** to iii-hq/workers (`llm-router` and the providers).
+Status: **filed** [iii-hq/workers#2411](https://github.com/iii-hq/workers/pull/2411), open.
 
-`ChatRequest` has no `tool_choice` (`llm-router/src/types/router.rs:45-80`), and `provider-gemini` notes it does not send one, so Effect's `toolChoice: "required"` or a named tool cannot be honoured. `auto | none | required | { function_id }`, passed to each provider.
+The optional `tool_choice` on `router::chat`, `router::complete` and `router::count_tokens` lets a caller leave tool use to the model, forbid it, require it or name a function. The router rejects a choice other than `auto` when the provider has not declared support.
 
 ### `harness`: keep a queued message until the transcript append succeeds
 
@@ -815,9 +815,13 @@ Status: **pr** to iii-hq/workers (`github`).
 
 Status: **filed** [iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111), merged as `2a419786a`.
 
-Review (11 December): one maintainer comment (reconnect Socket Mode when a reload changes the default workspace's app token) and four CodeRabbit comments, none answered since 8 December; the branch conflicts with `main`.
-
 `as_user` on every typed function and `user_token` on its own, token fields that take `secret://`, named workspaces, `users::conversations` and `files::download`.
+
+### `slack`: Socket Mode, bridge identity and configuration status after a reload
+
+Status: **filed** [iii-hq/workers#2356](https://github.com/iii-hq/workers/pull/2356), merged as `ddc84a435`.
+
+A Socket Mode connection being replaced stops acknowledging new work. The bridge keeps the identity fetched for the current bot, and the status check tests the same configuration it reports.
 
 ### `email`: log in with OAuth
 
@@ -843,9 +847,15 @@ A `provider: worker` bucket forwards `getObject` and the rest to `<worker>::stor
 
 ### `web`: a worker that reads pages for `web::fetch`
 
-Status: **pr** to iii-hq/workers (`web`). Not filed: the change is ready on the `web/page-reader` branch of our fork.
+Status: **filed** [iii-hq/workers#2383](https://github.com/iii-hq/workers/pull/2383), open.
 
 `web::fetch` is the one way an agent or a registry worker reads a link, and it reads HTML only: a PDF or an office file comes back as bytes, a page drawn in script as an empty shell, a video as its player page. An optional `page_reader` setting names a worker; for a plain page-reading request (`format` `markdown` or `text`, a GET with no body that follows redirects, without the DOM options or credentials) `web` checks the link against its guard and asks `<worker>::web::fetch` with the link, the format, the method, the caller's content-negotiation headers, `offset` when the caller pages, `fresh: true` on a first window (the key takes any value, as `web` always accepted it; only `true` acts), the resolved `max_bytes` and its share of `timeout_ms`, and nothing else. The reader answers with a `web::fetch` envelope (with what it read under `reader`: kind, site, author, date, length, whether complete or paywalled, warnings, passed on field by field, taking what the body leaves of `max_bytes`), a `timeout` while it is still reading, a failure with its own code, or `{ "pass": true }`; a pass, a reader that is not running, a failure, a failed or late call and a reply of another shape fall back to the plain fetch in the time left, all but a pass and a reader not running with `reader_error: { error, message }` beside its answer, and a request whose caller is the reader is never forwarded. Unset, `web` is unchanged. The same change adds an optional `offset` to page reads, so a long text is read in `max_bytes` windows with `next_offset`, counted in bytes of UTF-8 and cut on character boundaries; it goes to the reader too, whose answers are marked `page_reader: true`, since its offsets count in its own text. Past `offset` 0, a reader that fails, runs late or answers with no envelope leaves an error rather than the plain fetch, whose window would come from another text; a pass still leaves the plain fetch. Same shape as `storage`'s `provider: worker` (#2114). Our `reader` is the backend, behind a `web` built from the fork's branch.
+
+### Choose which gateway tools `mcp-server` offers
+
+Status: **filed** [iii-hq/workers#2254](https://github.com/iii-hq/workers/issues/2254), open.
+
+The issue asks for a list of gateway tools to offer and an `allow_void` switch to disable fire-and-forget calls. Discovery and dispatch should honour the same settings.
 
 ### `mcp-client`: keep MCP Apps views and typed results
 
@@ -877,9 +887,15 @@ Merged on 8 December 2026 as `12cf669`; released in `provider-anthropic` 1.4.0.
 
 Status: **filed** [iii-hq/workers#2120](https://github.com/iii-hq/workers/pull/2120), merged as `df20e5202`.
 
-Review (11 December): one maintainer comment, not yet answered: keep the `submit_result` fallback for schema-less harness turns, refuse schema-less JSON only on direct provider calls, and a regression test at the harness/provider boundary.
+Harness turns without a JSON schema keep the `submit_result` fallback.
 
 `provider-anthropic` ignored `response_format` and declared no structured output for any model, so the router refused it for every Claude model. The Messages API's `output_config.format` constrains the reply to a JSON schema; the pull request sends it, counts it in `count_tokens`, and reads the capability from `/v1/models`. Lets Effect's structured generation run through the router on Claude.
+
+### Word timings and voice settings in `provider-elevenlabs`
+
+Status: **filed** [iii-hq/workers#2412](https://github.com/iii-hq/workers/pull/2412), open.
+
+A reader can highlight each word as it plays. The change adds optional word timings and per-request voice settings to `provider::elevenlabs::speak`, reports audio duration and billed characters, lists available voices through `provider::elevenlabs::voices` and adds Eleven v4.
 
 ### Let a provider's upstream request carry its trace
 
@@ -901,9 +917,9 @@ Status: **pr** to iii-hq/workers: the contract written into the docs where its c
 
 ### `browser`: a proxy per private tab
 
-Status: **filed** [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2179), open. `proxy` and `proxy_bypass` on `sessions::start` for incognito tabs, refused unless listed in a new `allowed_proxies` setting (empty by default). Needed by [`web-sessions`](../workers/web-sessions) for an egress route per account.
+Status: **filed** [iii-hq/workers#2179](https://github.com/iii-hq/workers/pull/2179), merged as `20994871c`.
 
-`browser::sessions::start { incognito: true }` creates its own CDP browser context (`CreateBrowserContextParams` in `browser/src/session.rs`), and CDP's `Target.createBrowserContext` takes `proxyServer` and `proxyBypassList`. Nothing passes them through, so every tab leaves through the host's own network, and one site can't be reached from a region or an exit node while the others aren't. With an optional `proxy` on `sessions::start` for incognito tabs (and an operator allowlist, since it's an egress control), `web-sessions` can give an account a route of its own. Until then such an account fails closed with `RouteUnavailable`.
+`browser::sessions::start` accepts `proxy` and an optional `proxy_bypass` for incognito tabs. The proxy must appear in `allowed_proxies`, which defaults to an empty list. This lets [`web-sessions`](../workers/web-sessions) route one account's traffic through its own proxy while other tabs keep their usual network route.
 
 ### `browser`: the cookies of a tab's context, not only its page
 
@@ -919,9 +935,9 @@ To sign in, `web-sessions` types a password through `browser::act { action: "typ
 
 ### `validate_worker`: warn on skill docs and READMEs that depart from the guidelines
 
-Status: **filed** [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178), open.
+Status: **filed** [iii-hq/workers#2178](https://github.com/iii-hq/workers/pull/2178), closed without merging.
 
-iii has no worker linter: `validate_worker.py` checks a changed worker's manifest, README presence and tests, and `collect_worker_interface.py` its schemas, but nothing reads `skills/SKILL.md` against `DOCUMENTATION_GUIDELINES.md` or `README.md` against `worker-readme.md`. The pull request adds `.github/scripts/worker_docs.py` and has `validate_worker.py` print each departure as a `::warning::`, never a failure: on its base, 139 warnings on 67 of the 94 workers. Our `pnpm check:worker` keeps the same rules as errors, since iii's check runs only in iii's repository ([iii-way.md](iii-way.md#pnpm-checkworker-against-iiis-own-checks)).
+The proposed check would have warned about departures from the worker skill and README guidelines. [`pnpm check:worker`](iii-way.md) still checks worker documentation in this repository.
 
 ### `sandbox-libkrun`: accept `repo` in a local worker's manifest
 
@@ -1140,12 +1156,6 @@ Status: **withdrawn**. Never true: `web` and `browser` block `100.64.0.0/10` (`w
 ### `template/` reads as a worker template
 
 Status: **withdrawn**. Its README now says it downloads templates for local development.
-
-### `slack`: reload windows in Socket Mode, bridge identity and config status
-
-Status: **filed** [iii-hq/workers#2356](https://github.com/iii-hq/workers/pull/2356), open.
-
-Follow-ups to the merged multi-workspace change: Socket Mode picks up reloaded windows, the bridge's identity, and the configuration status.
 
 ### A login per call in `slack` and `github`
 
