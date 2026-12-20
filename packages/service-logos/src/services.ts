@@ -4,8 +4,9 @@
 // it out of this package (Anki's is AGPL-3.0-only), the brand's rules keep others from using its
 // mark (Apple's), or the product has no mark of its own and another product's would misname it
 // (Google Admin under Google's G). A more specific id Connect uses (`luma-api`, `plex-tv`,
-// `google-maps-routes`) takes the entry of the longest id here it starts with. `scripts/generate.ts`
-// copies only the icons named here into `icons.ts`.
+// `google-maps-routes`) takes the entry of the longest id here it starts with. `cloudflare` and
+// `tailscale` are here for the rows a declaration names them on (Connect's declared `logo`), with no
+// worker of ours behind them. `scripts/generate.ts` copies only the icons named here into `icons.ts`.
 
 export interface Service {
   readonly title: string;
@@ -23,6 +24,7 @@ export const SERVICES = {
   aws: { letters: "AWS", title: "AWS" },
   beeper: { title: "Beeper" },
   chatgpt: { title: "ChatGPT" },
+  cloudflare: { icon: "cloudflare", title: "Cloudflare" },
   confluence: { icon: "confluence", title: "Confluence" },
   dropout: { title: "Dropout" },
   exa: { title: "Exa" },
@@ -62,6 +64,7 @@ export const SERVICES = {
   sbb: { letters: "SBB", title: "SBB" },
   simplelogin: { icon: "simplelogin", title: "SimpleLogin" },
   spotify: { icon: "spotify", title: "Spotify" },
+  tailscale: { icon: "tailscale", title: "Tailscale" },
   todoist: { icon: "todoist", title: "Todoist" },
   trello: { icon: "trello", title: "Trello" },
   twitch: { icon: "twitch", title: "Twitch" },
