@@ -2,17 +2,21 @@ import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { finished } from "node:stream/promises";
 
+import { isAccessOutcomeUnknown } from "access/client";
+import type { AccessExchange } from "access/client";
 import * as Schema from "effect/Schema";
 
 import { verificationFailure } from "./verification.ts";
 
-const ACCESS_PATHS = new Set([
-  "/access/v1/device/start",
-  "/access/v1/device/poll",
-  "/access/v1/keys/issue",
-  "/access/v1/keys/rotate",
-  "/access/v1/logout",
-]);
+const isAccessPath = Schema.is(
+  Schema.Literals([
+    "/access/v1/device/start",
+    "/access/v1/device/poll",
+    "/access/v1/keys/issue",
+    "/access/v1/keys/rotate",
+    "/access/v1/logout",
+  ])
+);
 const TOOLS_PATH = "/access/v1/tools";
 const MAX_ACCESS_REQUEST_BYTES = 4 * 1024;
 const MAX_TOOLS_REQUEST_BYTES = 16 * 1024;
@@ -119,7 +123,7 @@ interface InvalidRequest {
   readonly status: 400 | 413;
 }
 
-const readJson = async (
+export const readJson = async (
   req: IncomingMessage,
   limit: number,
   signal?: AbortSignal
@@ -480,7 +484,7 @@ export const accessRoute = async (
     return;
   }
   const path = req.url;
-  if (path === undefined || (!ACCESS_PATHS.has(path) && path !== TOOLS_PATH)) {
+  if (path === undefined || (!isAccessPath(path) && path !== TOOLS_PATH)) {
     sendJson(res, 404, { error: "not_found" });
     return;
   }
@@ -499,4 +503,111 @@ export const accessRoute = async (
     return;
   }
   await relayAccess(req, res, port, path);
+};
+
+// Count duplicate headers before Node combines or discards their values.
+export const managedBearer = (req: IncomingMessage, required: boolean) => {
+  const auth = headersFor(req, "authorization");
+  if (
+    headersFor(req, "content-type")?.length !== 1 ||
+    req.headers["content-type"] !== "application/json" ||
+    headersFor(req, "content-length")?.length !== 1 ||
+    Object.keys(req.headers).some(
+      (name) =>
+        name.startsWith("sec-fetch-") ||
+        [
+          "transfer-encoding",
+          "content-encoding",
+          "upgrade",
+          "cookie",
+          "origin",
+          "x-api-key",
+        ].includes(name)
+    ) ||
+    auth?.length !== (required ? 1 : 0)
+  ) {
+    return;
+  }
+  if (!required) {
+    return "";
+  }
+  return /^Bearer (?<session>[A-Za-z0-9_-]{43})$/u.exec(auth[0] ?? "")?.groups
+    ?.session;
+};
+
+// A managed request is sent only through the exchange bound to the
+// worker's lease. Never fall back to a loopback address after a lost reply.
+export const boundAccessRoute = async (
+  req: IncomingMessage,
+  res: ServerResponse,
+  exchange: AccessExchange
+) => {
+  res.setHeader("connection", "close");
+  const path = req.url;
+  if (req.method !== "POST" || !isAccessPath(path)) {
+    sendJson(res, 404, { error: "not_found" });
+    return;
+  }
+  const session = managedBearer(req, !path.startsWith("/access/v1/device/"));
+  if (session === undefined) {
+    sendJson(res, 400, { error: "invalid_request" });
+    return;
+  }
+  const closed = new AbortController();
+  res.once("close", () => {
+    closed.abort();
+  });
+  const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(10_000)]);
+  const parsed = await readJson(req, MAX_ACCESS_REQUEST_BYTES, signal);
+  if ("status" in parsed) {
+    sendJson(res, parsed.status, { error: "invalid_request" });
+    return;
+  }
+  let answered = false;
+  try {
+    const response = await exchange(
+      path,
+      parsed.body,
+      session === "" ? undefined : session,
+      signal
+    );
+    answered = true;
+    if (clientClosed(res)) {
+      return;
+    }
+    if (response.status === 204) {
+      res.writeHead(204, { "cache-control": "no-store" });
+      res.end();
+      return;
+    }
+    const body = await responseBody(response, MAX_RESPONSE_BYTES);
+    if (
+      body === null ||
+      response.status === 500 ||
+      (response.status >= 300 && response.status < 400) ||
+      !Schema.is(Schema.JsonObject)(
+        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body))
+      )
+    ) {
+      sendJson(res, 502, { error: "outcome_unknown" });
+      return;
+    }
+    res.writeHead(response.status, {
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      pragma: "no-cache",
+      "x-content-type-options": "nosniff",
+    });
+    res.end(body);
+  } catch (error) {
+    if (clientClosed(res)) {
+      return;
+    }
+    if (answered || isAccessOutcomeUnknown(error)) {
+      sendJson(res, 502, { error: "outcome_unknown" });
+    } else {
+      res.setHeader("retry-after", 1);
+      sendJson(res, 503, { error: "managed_unavailable" });
+    }
+  }
 };

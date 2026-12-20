@@ -3,10 +3,15 @@ import { once } from "node:events";
 import { createServer, request } from "node:http";
 import type { Server } from "node:http";
 
+import { AccessExchangeError } from "access/client";
 import * as Schema from "effect/Schema";
 import { test } from "vitest";
 
-import { accessRoute, inferenceKey } from "../src/team/identity.ts";
+import {
+  accessRoute,
+  inferenceKey,
+  boundAccessRoute,
+} from "../src/team/identity.ts";
 
 const listenOn = async (server: Server) => {
   server.listen(0, "127.0.0.1");
@@ -324,5 +329,83 @@ test("access relay stops waiting when the private service exceeds its deadline",
     assert.equal(response.status, 502);
   } finally {
     await close(relay, upstream);
+  }
+});
+
+test("managed Access uses only the bound exchange and refuses unknown routes", async () => {
+  const calls: string[] = [];
+  const server = createServer((req, res) => {
+    void boundAccessRoute(req, res, async (path, bytes, session) => {
+      calls.push(path);
+      assert.equal(session, "x".repeat(43));
+      assert.equal(Buffer.from(bytes).toString(), body);
+      if (path === "/access/v1/logout") {
+        return new Response("malformed");
+      }
+      return await Promise.reject(new AccessExchangeError("outcome_unknown"));
+    });
+  });
+  const port = await listenOn(server);
+  try {
+    const post = async (path: string, extra: Record<string, string> = {}) => {
+      const { promise, resolve, reject } = Promise.withResolvers<{
+        status: number | undefined;
+        body: string;
+      }>();
+      const outgoing = request(
+        {
+          host: "127.0.0.1",
+          port,
+          path: `/access/v1/${path}`,
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${"x".repeat(43)}`,
+            "content-type": "application/json",
+            ...extra,
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (data: Buffer) => {
+            chunks.push(data);
+          });
+          res.on("end", () => {
+            resolve({
+              status: res.statusCode,
+              body: Buffer.concat(chunks).toString(),
+            });
+          });
+        }
+      );
+      outgoing.on("error", reject);
+      outgoing.end(body);
+      return await promise;
+    };
+    const response = await post("keys/rotate");
+    assert.equal(response.status, 502);
+    assert.deepEqual(JSON.parse(response.body), { error: "outcome_unknown" });
+    await Promise.all(
+      [
+        "origin",
+        "cookie",
+        "sec-fetch-mode",
+        "x-api-key",
+        "content-encoding",
+      ].map(async (name) => {
+        const bad = await post("keys/rotate", { [name]: "invalid" });
+        assert.equal(bad.status, 400);
+      })
+    );
+    await Promise.all(
+      ["keys/list", "keys/revoke", "tools"].map(async (path) => {
+        const unknown = await post(path);
+        assert.equal(unknown.status, 404);
+      })
+    );
+    const malformed = await post("logout");
+    assert.deepEqual(malformed, response);
+    assert.deepEqual(calls, ["/access/v1/keys/rotate", "/access/v1/logout"]);
+  } finally {
+    await close(server);
   }
 });
