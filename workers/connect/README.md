@@ -271,7 +271,7 @@ Whoever runs the engine enables this for Cloudflare as follows.
    III_MCP_CLIENT_MANAGERS='{"connect":{"cloudflare-":"https://mcp.cloudflare.com/mcp"}}'
    ```
 
-2. Include the literal `mcp::cloudflare-*::*` in agent-guard's deny list. Connect checks `agent-guard::status` before putting an entry. A broader pattern or an unavailable guard leaves Add disabled.
+2. Include the literal `mcp::cloudflare-*::*` in agent-guard's deny list. Connect checks `agent-guard::status` before putting an entry. Add stays disabled unless the guard reports `hooked: true` and the exact deny entry is present.
 3. Put this entry in the `services` array of the file named by Connect's `CONNECT_DESCRIPTIONS_FILE`. Restart Connect to read it.
 
 ```json
@@ -294,7 +294,7 @@ The page calls `connect::mcp-accounts::*` with `service` and `label` for writes.
 - **Add account** checks for name collisions and calls `mcp-client::config::validate` on exactly `{"type":"http","url":"https://mcp.cloudflare.com/mcp","auth":{"type":"oauth"}}`. After the guard check, `managed::put` keeps that entry. Connect verifies ownership, calls `servers::approve` with the server name and validated fingerprint, then opens the link from `login::start`. If approval stopped, add the same label again to resume.
 - **List** joins `servers::list` with `managed::list` and Connect's local records. Entries set up by hand and names in conflict are read-only. If the managed functions are absent, Connect refuses changes with `unsupported`.
 - **Sign in again** and **Sign out** call `login::start` and `login::sign-out` respectively. Connect checks current ownership and the fingerprint before either action.
-- **Remove** signs out first, then calls `managed::remove` with the name and fingerprint. Connect forgets the record once both lists confirm the entry is gone. A partial removal records the step that stopped so the person can retry.
+- **Remove** signs out first, then calls `managed::remove` with the name and fingerprint. Connect forgets the record once both lists confirm the entry is gone. A partial removal records the step that stopped so the person can retry. Starting a new sign-in for the same account clears that warning.
 
 Managed functions return errors as `{ error: { code } }`. Connect reports `McpAccountRefused` with `set_up_by_hand` for `MANUAL_CONFLICT`, `changed` for `FINGERPRINT_MISMATCH`, `not_managing` for `NOT_OWNER`, `refused` for `INVALID_ENTRY` and `cant_check` for `UNAVAILABLE`.
 

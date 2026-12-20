@@ -183,6 +183,10 @@ test("the row waits for the guard, can't check a stopped mcp-client, and says on
   const missing = await read();
   assert.equal(missing.guard, "missing");
   mcp.deny = [GLOB];
+  mcp.hooked = false;
+  const inactive = await read();
+  assert.equal(inactive.guard, "missing");
+  mcp.hooked = true;
   const ready = await read();
   assert.equal(ready.guard, "ready");
   mcp.breaks.set("agent-guard::status", "down");

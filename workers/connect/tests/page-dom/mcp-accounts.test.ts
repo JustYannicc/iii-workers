@@ -272,7 +272,7 @@ test("waiting for the guard names the deny entry, and Add is off until it is the
   const page = draw({ ...ROW, guard: "missing" }, () => ({}));
   assert.match(
     page.container.textContent,
-    /Waiting for the guard: add mcp::cloudflare-\*::\* to agent-guard's deny list, then add an account\./u
+    /Waiting for the guard\. Check that agent-guard is active and its deny list includes mcp::cloudflare-\*::\*\./u
   );
   assert.equal(page.button("Add account").disabled, true);
 });

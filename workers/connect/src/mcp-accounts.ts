@@ -25,6 +25,7 @@ import {
   findManaged,
   mcpAccounts,
   mcpService,
+  resumeAccount,
   serviceIds,
 } from "./mcp-account-records.ts";
 import type {
@@ -49,16 +50,22 @@ import { mayRedirect, originOf } from "./redirects.ts";
 
 /** The address the person signs an entry in at: only at the server's own origin or one declared. */
 const signInAddress = Effect.fn("connect.mcpSignInAddress")(
-  function* signInAddress(service: McpService, server: string) {
+  function* signInAddress(
+    service: McpService,
+    server: string,
+    record: KeptMcpAccountRecord | undefined
+  ) {
     const url = yield* loginStart(server);
     const base = yield* (yield* PublicUrl).get;
     const allowed = [
       originOf(service.auth.url),
       ...(service.auth.sign_in_origins ?? []),
     ].filter((origin) => origin !== undefined);
-    return mayRedirect(url, allowed, base)
-      ? url
-      : yield* refused("sign_in_unavailable");
+    if (!mayRedirect(url, allowed, base)) {
+      return yield* refused("sign_in_unavailable");
+    }
+    yield* resumeAccount(record);
+    return url;
   }
 );
 
@@ -185,7 +192,7 @@ export const mcpAccountsAddLive = implement(mcpAccountsAdd, (input) =>
     yield* stillKept(server, fingerprint);
     yield* approve(server, fingerprint);
     log.set({ connect: { mcp_step: "approved" } });
-    const url = yield* signInAddress(service, server);
+    const url = yield* signInAddress(service, server, record);
     return { authorize_url: url, label: input.label };
   })
 );
@@ -228,7 +235,7 @@ const owned = Effect.fn("connect.mcpOwned")(function* owned(
   if (mine.fingerprint !== fingerprint) {
     return yield* refused("changed");
   }
-  return { server, mine };
+  return { server, mine, record };
 });
 
 export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
@@ -236,8 +243,8 @@ export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
     const log = yield* EvlogLogger;
     const service = yield* mcpService(input.service);
     log.set({ connect: { mcp_account: input.label, service: service.id } });
-    const record = yield* owned(service, input.label, "sign_in");
-    return { authorize_url: yield* signInAddress(service, record.server) };
+    const { server, record } = yield* owned(service, input.label, "sign_in");
+    return { authorize_url: yield* signInAddress(service, server, record) };
   })
 );
 

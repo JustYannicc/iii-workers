@@ -73,6 +73,14 @@ test("an account is put, approved by name and its checked fingerprint, and its s
   assertNothingElse(mcp);
 });
 
+test("an inactive guard cannot authorize an account even with the exact deny rule", async () => {
+  const { mcp, run } = mcpWorld();
+  mcp.hooked = false;
+  assert.equal(refusalOf(await run(add("work"))).code, "guard_missing");
+  assert.ok(!mcp.calls.includes("mcp-client::managed::put"));
+  assert.deepEqual(mcp.approvals, []);
+});
+
 test("without the guard's deny entry nothing is put or approved, and the refusal names the glob", async () => {
   const { mcp, run } = mcpWorld({ deny: ["mcp::*::delete_*"] });
   const refusal = refusalOf(await run(add("work")));
