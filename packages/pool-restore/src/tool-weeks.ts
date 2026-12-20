@@ -56,14 +56,13 @@ export const compareWeeks = (
   actual: Releases,
   now: number
 ) => {
-  const issues = new Set<(typeof weekReasons)[number]>();
+  const issues = new Set<(typeof weekReasons)[number] | "expired_missing">();
   const remaining = new Map(actual.rows.map((row) => [row.week, row]));
   for (const row of expected.rows) {
     const found = remaining.get(row.week);
     if (!found) {
-      if (start(row.week) + week + retention >= now) {
-        issues.add("week_missing");
-      }
+      const expired = start(row.week) + week + retention < now;
+      issues.add(expired ? "expired_missing" : "week_missing");
     } else if (
       found.digest !== row.digest ||
       found.recordedAt !== row.recordedAt
