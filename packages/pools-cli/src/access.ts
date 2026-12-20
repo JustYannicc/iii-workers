@@ -3,6 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { Schema } from "effect";
 
 export class NoticeError extends Error {
+  readonly _tag = "NoticeError";
   override name = "NoticeError";
 }
 export const malformed = () =>
