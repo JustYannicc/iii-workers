@@ -57,7 +57,7 @@ import {
   inBrowserOf,
 } from "./here.ts";
 import { InstalledView } from "./installed-view.tsx";
-import { installedOf } from "./installed.ts";
+import { installedOf, rowsAbove } from "./installed.ts";
 import { KeeperView } from "./keeper-view.tsx";
 import { suitesUnder } from "./look.ts";
 import type { Tab } from "./look.ts";
@@ -674,11 +674,14 @@ export const AccountsPage = ({
                   />
                 </ReadinessContext>
                 <McpClientsView />
-                {declared !== undefined && (
+                {declared !== undefined && data !== null && (
                   <InstalledView
                     installed={installedOf(
                       declared,
-                      new Set(steps.rows.map((row) => row.worker))
+                      rowsAbove(
+                        data.services,
+                        steps.rows.map((row) => row.worker)
+                      )
                     )}
                   />
                 )}
