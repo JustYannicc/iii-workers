@@ -25,7 +25,7 @@ await buildConsoleBlocksPage({ root, scope: "<worker>" });
 
 1. Add `"console-blocks": "workspace:*"` to the worker's `devDependencies`.
 2. In `ui/build.mjs`, build with `buildConsoleBlocksPage({ root, scope })` from `console-blocks/build` in place of iii's `buildWorkerUi`.
-3. Inside iii's `PageMain`, in `<PageScroll label={title}>` from `iii-effect-ui/react` (`PageMain` clips what overflows the pane, so the page scrolls only in a column of its own), draw with `console-blocks/blocks/*` and `console-blocks/ui/*` inside `<Blocks>` from `console-blocks/react`, and pass a read's state to a block with `blockState` from `console-blocks/state`. Click anywhere in the column or press Tab to reach one of its controls. Once focus is inside, the scroll keys work. A page never takes focus by itself.
+3. Inside iii's `PageMain`, in `<PageScroll label={title}>` from `iii-effect-ui/react` (`PageMain` clips what overflows the pane, so the page scrolls only in a column of its own), draw with `console-blocks/blocks/*` and `console-blocks/ui/*` inside `<Blocks>` from `console-blocks/react`, and pass a read's state to a block with `blockState` from `console-blocks/state`. When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself.
 
 ## What is here
 

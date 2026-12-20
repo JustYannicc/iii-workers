@@ -75,7 +75,7 @@ Only greeter calls it, and only while something observes it. iii hands each gree
 
 A **Greeter** page in iii's console: type a name, see the greeting `greeter::greet` gives it (read again whenever the greeting word changes in iii's settings, wherever it was changed), and welcome the name through `greeter::welcome`. iii's frame holds it (`PageShell`, its header with split and close), and inside it is drawn with Dashboard Blocks from [`console-blocks`](https://github.com/JustYannicc/iii-workers/tree/main/packages/console-blocks): settings sections for the name and the greeting, and the welcome as a form in a sheet. Its state, reads and calls are Effect atoms over the worker's own contracts ([`iii-effect-ui`](https://github.com/JustYannicc/iii-workers/tree/main/packages/iii-effect-ui)). `pnpm --filter greeter build:ui` builds it into `ui/dist`, which `greeter::ui-content` hands to the console. Its id is `greeter-greeting`, the console's `<worker>-<name>`; a console tab that had it open under its earlier id, `greeter`, shows "Waiting for worker page" until the page is opened again from the list.
 
-Click anywhere in the column or press Tab to reach one of its controls. Once focus is inside, the scroll keys work. The page never takes focus by itself.
+When the console moves focus into the active pane, it focuses the column marked `data-autofocus` if the column has mounted. Clicking anywhere in the column also puts focus inside it, so the keys scroll unless a control handles them. A page never takes focus by itself.
 
 ## Permissions
 
