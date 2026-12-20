@@ -29,7 +29,6 @@ import {
 import { Cloud } from "lucide-react";
 import { useId, useState } from "react";
 
-import { AccountNotFound } from "../../src/contracts.ts";
 import type { Accounts, AwsAccount, checkAccess } from "../../src/contracts.ts";
 import { SignInCard } from "./sign-in.tsx";
 import {
@@ -38,7 +37,8 @@ import {
   markProduction,
   refreshNow,
   saveDefault,
-  signInNeeded,
+  shownAccounts,
+  signInPrompt,
   requiresPerson,
 } from "./state.ts";
 
@@ -87,11 +87,13 @@ const CheckLine = ({
 
 const AccountRow = ({
   account,
+  signIn,
   saved,
   busy,
   started,
 }: {
   account: AwsAccount;
+  signIn: string;
   /** The default role, when the default is in this account. */
   saved: string | undefined;
   busy: boolean;
@@ -116,7 +118,9 @@ const AccountRow = ({
       : account.roles[0];
   const [, setDefault] = useAtom(saveDefault);
   const [, mark] = useAtom(markProduction);
-  const [checked, check] = useAtom(checkRole(account.account_id));
+  const [checked, check] = useAtom(
+    checkRole(`${signIn}/${account.account_id}`)
+  );
   return (
     <li className="aws-ui-row">
       <div className="aws-ui-name">
@@ -157,7 +161,11 @@ const AccountRow = ({
             onClick={() => {
               if (role !== undefined) {
                 started("default");
-                setDefault({ aws_account: account.account_id, role });
+                setDefault({
+                  account: signIn,
+                  aws_account: account.account_id,
+                  role,
+                });
               }
             }}
             size="sm"
@@ -170,7 +178,7 @@ const AccountRow = ({
           disabled={busy || checked.waiting || role === undefined}
           onClick={() => {
             if (role !== undefined) {
-              check({ aws_account: account.account_id, role });
+              check({ account: signIn, aws_account: account.account_id, role });
             }
           }}
           size="sm"
@@ -186,6 +194,7 @@ const AccountRow = ({
             onCheckedChange={(checkedNow) => {
               started("production");
               mark({
+                account: signIn,
                 aws_account_id: account.account_id,
                 production: checkedNow,
               });
@@ -215,7 +224,7 @@ const Listing = ({
       disabled={busy}
       onClick={() => {
         started("refresh");
-        refresh({});
+        refresh({ account: data.sign_in });
       }}
       size="sm"
       variant="secondary"
@@ -251,7 +260,7 @@ const Listing = ({
             disabled={busy}
             onClick={() => {
               started("default");
-              setDefault({});
+              setDefault({ account: data.sign_in });
             }}
             size="sm"
             variant="ghost"
@@ -265,6 +274,7 @@ const Listing = ({
         {data.accounts.map((account) => (
           <AccountRow
             account={account}
+            signIn={data.sign_in}
             busy={busy}
             key={account.account_id}
             saved={
@@ -317,23 +327,18 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
   };
   const [last, setLast] = useState<Write | undefined>(undefined);
   const busy = Object.values(writes).some((each) => each.waiting);
-  const listed = AsyncResult.value(result);
-  const data = Option.getOrUndefined(listed);
-  const issue = useAtomValue(signInNeeded) ?? failureOf(result);
-  const needsSignIn = requiresPerson(issue);
-  const firstAccount =
-    issue instanceof AccountNotFound && issue.available.length === 0;
+  const data = useAtomValue(shownAccounts);
+  const prompt = useAtomValue(signInPrompt);
   const { status, errorMessage } = blockState(
     result,
-    () => issue?.message ?? "Couldn't read your AWS accounts."
+    () => failureOf(result)?.message ?? "Couldn't read your AWS accounts."
   );
   return (
     <PageShell className="aws-ui-shell">
       <PageHeader
-        description={Option.match(listed, {
-          onNone: () => "Accounts and roles",
-          onSome: (shown) => `Sign-in ${shown.sign_in}`,
-        })}
+        description={
+          data === undefined ? "Accounts and roles" : `Sign-in ${data.sign_in}`
+        }
         icon={<Cloud />}
         onClose={onRequestClose}
         title="AWS"
@@ -343,18 +348,19 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
           <Blocks>
             <div className="aws-ui-content">
               <WriteStatus last={last} writes={writes} />
-              {(needsSignIn || data?.accounts.length === 0) && (
+              {prompt !== undefined && (
                 <SignInCard
-                  account={needsSignIn ? issue.account : undefined}
-                  first={firstAccount}
+                  prompt={prompt}
+                  busy={result.waiting}
+                  retry={readAgain}
                 />
               )}
-              {!needsSignIn && (
+              {prompt === undefined && (
                 <BlockStateProvider state={status} errorMessage={errorMessage}>
                   <BlockStateRows rows={2} />
                 </BlockStateProvider>
               )}
-              {AsyncResult.isFailure(result) && !needsSignIn && (
+              {AsyncResult.isFailure(result) && prompt === undefined && (
                 <Button
                   className="self-start"
                   disabled={result.waiting}
@@ -365,8 +371,9 @@ export const AwsPage = ({ onRequestClose }: PageRenderProps) => {
                   {result.waiting ? "Trying…" : "Try again"}
                 </Button>
               )}
-              {data !== undefined && !needsSignIn && (
+              {data !== undefined && prompt === undefined && (
                 <Listing
+                  key={data.sign_in}
                   busy={busy || result.waiting}
                   data={data}
                   started={setLast}

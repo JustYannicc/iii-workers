@@ -9,8 +9,9 @@ import {
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import { failureOf } from "iii-effect-ui";
-import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { useAtom, useAtomSet, useAtomValue } from "iii-effect-ui/react";
 import { ExternalLink } from "lucide-react";
 import { useId } from "react";
 
@@ -18,11 +19,13 @@ import { portalSite, ServiceUnavailable } from "../../src/contracts.ts";
 import type { startSignIn } from "../../src/contracts.ts";
 import {
   challenge,
+  chooseSignIn,
   connectAws,
   region,
   signInName,
   startUrl,
 } from "./state.ts";
+import type { signInPrompt } from "./state.ts";
 
 const Verification = ({ code, link }: typeof startSignIn.output.Type) => (
   <div aria-live="polite" className="flex flex-col items-start gap-3">
@@ -44,12 +47,9 @@ const Verification = ({ code, link }: typeof startSignIn.output.Type) => (
   </div>
 );
 
-interface SignInProps {
-  readonly account: string | undefined;
-  readonly first: boolean;
-}
+type Prompt = NonNullable<Atom.Type<typeof signInPrompt>>;
 
-const SignInForm = ({ account, first }: SignInProps) => {
+const SignInForm = ({ renew }: { readonly renew: string | undefined }) => {
   const [url, setUrl] = useAtom(startUrl);
   const [where, setRegion] = useAtom(region);
   const [typed, setName] = useAtom(signInName);
@@ -59,7 +59,7 @@ const SignInForm = ({ account, first }: SignInProps) => {
   if (waiting !== undefined) {
     return <Verification {...waiting} />;
   }
-  const name = typed ?? account ?? (first ? "main" : "");
+  const name = renew ?? typed ?? "main";
   const error = failureOf(result);
   let reason =
     error instanceof ServiceUnavailable ? error.reason : error?.message;
@@ -75,6 +75,10 @@ const SignInForm = ({ account, first }: SignInProps) => {
           where.trim() === ""
             ? { start_url: url }
             : { start_url: url, region: where };
+        if (renew !== undefined) {
+          start({ ...input, account: renew, again: true });
+          return;
+        }
         start(name.trim() === "" ? input : { ...input, account: name });
       }}
     >
@@ -113,6 +117,7 @@ const SignInForm = ({ account, first }: SignInProps) => {
           id={`${id}-name`}
           autoComplete="off"
           maxLength={32}
+          readOnly={renew !== undefined}
           placeholder="Leave empty for the next free name"
           value={name}
           onChange={(event) => {
@@ -136,16 +141,69 @@ const SignInForm = ({ account, first }: SignInProps) => {
   );
 };
 
-export const SignInCard = (props: SignInProps) => (
-  <Card className="w-full max-w-lg">
-    <CardHeader>
-      <CardTitle>Sign in to AWS</CardTitle>
-      <CardDescription>
-        Use your organization&apos;s IAM Identity Center access portal.
-      </CardDescription>
-    </CardHeader>
-    <CardContent>
-      <SignInForm {...props} />
-    </CardContent>
-  </Card>
-);
+export const SignInCard = ({
+  prompt,
+  busy,
+  retry,
+}: {
+  readonly prompt: Prompt;
+  readonly busy: boolean;
+  readonly retry: () => void;
+}) => {
+  const choose = useAtomSet(chooseSignIn);
+  const connecting = useAtomValue(connectAws).waiting;
+  if (prompt.kind === "choose") {
+    return (
+      <Card className="w-full max-w-lg">
+        <CardHeader>
+          <CardTitle>Choose an AWS sign-in</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          {prompt.names.map((name) => (
+            <Button
+              key={name}
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                choose(name);
+              }}
+            >
+              {name}
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
+    );
+  }
+  const renew = prompt.kind === "renew" ? prompt.account : undefined;
+  return (
+    <Card className="w-full max-w-lg">
+      <CardHeader>
+        <CardTitle>
+          {renew === undefined ? "Sign in to AWS" : `Sign in again as ${renew}`}
+        </CardTitle>
+        <CardDescription>
+          Use your organization&apos;s IAM Identity Center access portal.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <SignInForm renew={renew} />
+        {!connecting && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              if (renew === undefined) {
+                retry();
+              } else {
+                choose(renew);
+              }
+            }}
+          >
+            {busy ? "Checking…" : "Check sign-in again"}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
+};

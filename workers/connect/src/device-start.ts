@@ -3,7 +3,13 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { accountsOf, findService, namedIn, suiteOf } from "./accounts.ts";
+import {
+  accountsOf,
+  findService,
+  namedIn,
+  renewalWidens,
+  suiteOf,
+} from "./accounts.ts";
 import {
   AccountLabel,
   deviceStart,
@@ -15,7 +21,7 @@ import { DeviceSignIns } from "./device-sign-in.ts";
 import { signInFailed } from "./failures.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { freeName, tidyName } from "./pages.ts";
-import { nameOf, say } from "./said.ts";
+import { nameOf, say, suiteNameOf } from "./said.ts";
 
 const ownedCenter = Effect.fnUntraced(function* ownedCenter(id: string) {
   const service = yield* findService(id);
@@ -46,18 +52,30 @@ export const deviceStartLive = implement(deviceStart, (input) =>
       );
     }
     const existing = records.find((record) => record.account === account);
-    if (existing?.status === "connected") {
-      return yield* new NameTaken({ account, service: suite });
+    const renew = input.again === true;
+    if (renew && renewalWidens(existing, [service.id])) {
+      return yield* signInFailed(
+        "not_set_up",
+        say("sign-in.renew-widens", { suite: suiteNameOf(service) })
+      );
     }
     const signIns = yield* DeviceSignIns;
-    const attempt = yield* signIns.begin(
-      service,
-      account,
-      input.site,
-      input.region,
-      namedIn({ suggested }, account),
-      existing !== undefined
-    );
+    const attempt = yield* signIns
+      .begin(
+        service,
+        account,
+        input.site,
+        input.region,
+        namedIn({ suggested }, account),
+        renew
+      )
+      .pipe(
+        Effect.mapError((failure) =>
+          !renew && failure.said?.id === "sites.kept-elsewhere"
+            ? new NameTaken({ account, service: suite })
+            : failure
+        )
+      );
     const first = yield* signIns.state(attempt, service.id);
     if (first?._tag !== "Waiting") {
       return yield* signInFailed("expired", say("device-sign-in.over"));

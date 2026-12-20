@@ -209,10 +209,17 @@ export const signInOf = (account: string | undefined) =>
     getAccount,
     account === undefined ? { service: "aws" } : { account, service: "aws" }
   ).pipe(
-    Effect.map((found) => ({
-      identity: `${found.identity.id} ${found.connected_at}`,
-      name: found.account,
-    })),
+    Effect.flatMap((found) =>
+      found.status === "needs_sign_in"
+        ? fromConnect.SignInRequired({
+            ...found,
+            reason: found.reason ?? "Sign in to AWS again.",
+          })
+        : Effect.succeed({
+            identity: `${found.identity.id} ${found.connected_at}`,
+            name: found.account,
+          })
+    ),
     Effect.catchTags({
       AccountNotFound: fromConnect.AccountNotFound,
       CallFailed: fromConnect.CallFailed,

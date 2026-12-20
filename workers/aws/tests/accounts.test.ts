@@ -256,3 +256,18 @@ test("a sign-in connect needs again says so, with credentials in its reason with
   assert.doesNotMatch(result.failure.reason, /EXAMPLETOKENVALUE/u);
   assert.match(result.failure.reason, /\[withheld\]/u);
 });
+
+test("a cached listing respects the current sign-in status and recovers after renewal elsewhere", async () => {
+  const { fake, run } = standIn();
+  const list = call(listAccounts, { account: "work" });
+  const before = await run(list);
+  assert.equal(before._tag, "Success");
+  fake.needsSignIn = true;
+  const expired = await run(list);
+  assert.ok(
+    expired._tag === "Failure" && expired.failure instanceof SignInRequired
+  );
+  fake.needsSignIn = false;
+  const after = await run(list);
+  assert.equal(after._tag, "Success");
+});

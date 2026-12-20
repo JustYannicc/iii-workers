@@ -81,3 +81,18 @@ test("another worker cannot start or follow the AWS page's sign-in", async () =>
   }
   assert.deepEqual(world.devices, []);
 });
+
+test("the AWS page forwards explicit renewal intent to connect", async () => {
+  const world = standIn({}, page);
+  const result = await world.run(call(startSignIn, { ...start, again: true }));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(world.devices, [
+    {
+      account: start.account,
+      again: true,
+      region: start.region,
+      service: "aws",
+      site: start.start_url,
+    },
+  ]);
+});

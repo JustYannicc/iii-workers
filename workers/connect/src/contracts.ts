@@ -2465,6 +2465,12 @@ export const deviceStart = defineFunction({
   id: "connect::accounts::device-start",
   input: Schema.Struct({
     account: Schema.optionalKey(Schema.String),
+    again: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Renew the named sign-in only. Refuse if the account is gone or no longer uses this service.",
+      })
+    ),
     region: Schema.optionalKey(Schema.String),
     service: ServiceId,
     site: Schema.String,

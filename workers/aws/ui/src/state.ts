@@ -4,8 +4,9 @@
 // several requests to AWS's MCP server.
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { changes, consoleRuntime } from "iii-effect-ui";
+import { changes, consoleRuntime, failureOf } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 import type { FunctionSpec } from "iii-effect/contract";
 
@@ -72,7 +73,44 @@ const listingChanged = consoleRuntime.atom(
  */
 export const accounts = consoleRuntime.atom((get) => {
   get(listingChanged);
-  return call(listAccounts, get(selected), { timeout: TIMEOUT });
+  return call(listAccounts, get(selected), { timeout: TIMEOUT }).pipe(
+    Effect.tap(() =>
+      Effect.sync(() => {
+        get.set(signInNeeded, undefined);
+      })
+    )
+  );
+});
+
+/** Never show the previous sign-in's controls during a switch or after a failed read. */
+export const shownAccounts = Atom.make((get) => {
+  const result = get(accounts);
+  const { account } = get(selected);
+  if (
+    !AsyncResult.isSuccess(result) ||
+    (account !== undefined && result.value.sign_in !== account)
+  ) {
+    return;
+  }
+  return result.value;
+});
+
+export const signInPrompt = Atom.make((get) => {
+  const issue = failureOf(get(accounts)) ?? get(signInNeeded);
+  if (issue instanceof SignInRequired) {
+    return { kind: "renew", account: issue.account } as const;
+  }
+  if (!(issue instanceof AccountNotFound)) {
+    return;
+  }
+  return issue.available.length > 0
+    ? ({ kind: "choose", names: issue.available } as const)
+    : ({ kind: "new" } as const);
+});
+
+export const chooseSignIn = Atom.fnSync<string>()((account, get) => {
+  get.set(signInNeeded, undefined);
+  get.set(selected, { account });
 });
 
 /** Read the accounts and roles again from AWS. */

@@ -65,6 +65,8 @@ export interface Fake {
   unavailableAt: string | undefined;
   /** The reason connect gives when it answers ServiceUnavailable. */
   unavailableReason: string;
+  /** The status Connect reports even when the listing is cached. */
+  needsSignIn: boolean;
   /** The reason connect gives when every request needs the person to sign in again, if it does. */
   signInAgain: string | undefined;
   /** The engine's failure code for the call that carries tools/call, as if connect never answered. */
@@ -264,6 +266,7 @@ export const standIn = (
     unavailableAt: undefined,
     unavailableReason: "aws did not answer in time",
     signInAgain: undefined,
+    needsSignIn: false,
     toolCallFails: undefined,
     toolCallStatus: undefined,
     ...setup,
@@ -360,7 +363,9 @@ export const standIn = (
             service: "aws",
             services: ["aws"],
             sign_in_url: "http://127.0.0.1:3111/connect",
-            status: "connected" as const,
+            status: fake.needsSignIn
+              ? ("needs_sign_in" as const)
+              : ("connected" as const),
           })
     )
   );

@@ -2,59 +2,22 @@ import assert from "node:assert/strict";
 
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import type { WideEvent } from "evlog";
-import { call, eventText, serve } from "iii-effect";
-import { onTestFinished, test } from "vitest";
+import { call, eventText } from "iii-effect";
+import { test } from "vitest";
 
 import { deviceStart, deviceState } from "../src/contracts.ts";
-import { deviceStartLive, deviceStateLive } from "../src/device-start.ts";
 import { getAccountLive, removeAccountLive } from "../src/functions.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { as } from "./amazon-world.ts";
+import { CLIENT_SECRET, DEVICE_CODE, REFRESH_TOKEN } from "./aws-stand-in.ts";
 import {
-  CLIENT_SECRET,
-  describeAws,
-  DEVICE_CODE,
-  REFRESH_TOKEN,
-  startAwsStandIn,
-} from "./aws-stand-in.ts";
-import { makeWorld } from "./harness.ts";
-
-const service = "aws";
-const site = "https://example.eu-west-1.portal.amazonaws.com";
-const classic = "https://example.awsapps.com/start";
-const begin = { service, site };
-
-const setup = async (worker?: string) => {
-  const stand = await startAwsStandIn();
-  onTestFinished(stand.close);
-  const events: WideEvent[] = [];
-  const options = {
-    oidc: () => stand.url,
-    onEvent: (event: WideEvent) => {
-      events.push(event);
-    },
-  };
-  const world = makeWorld(
-    worker === undefined ? options : { ...options, caller: { worker } }
-  );
-  const aws = describeAws(stand);
-  const register = registerServiceLive.handler(aws).pipe(as(service));
-  const layer = serve(deviceStartLive, deviceStateLive).pipe(
-    Layer.provideMerge(world.layer)
-  );
-  return { aws, events, layer, register, stand, world };
-};
-
-const settled = (attempt: string) =>
-  Effect.gen(function* settle() {
-    let answer = yield* call(deviceState, { attempt, service });
-    while (answer.state === "waiting") {
-      yield* Effect.yieldNow;
-      answer = yield* call(deviceState, { attempt, service });
-    }
-    return answer;
-  });
+  begin,
+  classic,
+  service,
+  setup,
+  settled,
+  site,
+} from "./device-world.ts";
 
 test("only the owner gets AWS's public code and link, then a saved, removable account", async () => {
   const { events, layer, register, stand } = await setup(service);
@@ -234,7 +197,7 @@ test("a sign-in needing the person renews under its name, and the next new one g
         ...record,
         status: "needs_sign_in",
       }));
-      const renewed = yield* call(deviceStart, { ...name, site });
+      const renewed = yield* call(deviceStart, { ...name, site, again: true });
       yield* settled(renewed.attempt);
       const after = yield* getAccountLive.handler(name);
       const next = yield* call(deviceStart, {
