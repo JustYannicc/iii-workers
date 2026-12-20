@@ -45,7 +45,7 @@ const VALUES = new Map([
   ["secret://MATRIX_TOKEN", MATRIX_TOKEN],
   ["secret://WA_PROVISIONING", BRIDGE_SECRET],
 ]);
-const secrets = implement(resolve, ({ ref }) =>
+export const secrets = implement(resolve, ({ ref }) =>
   Effect.succeed({ name: ref, value: VALUES.get(ref) ?? "" })
 );
 

@@ -147,7 +147,17 @@ export const bridge = (secret: string) => {
     script.set("first", first);
   };
 
+  const permissions = { maxLogins: 0 };
   const start = (flow: string): Answered => {
+    if (permissions.maxLogins > 0 && logins.length >= permissions.maxLogins) {
+      return {
+        body: {
+          errcode: "FI.MAU.BRIDGE.TOO_MANY_LOGINS",
+          error: "Maximum number of logins exceeded",
+        },
+        status: 403,
+      };
+    }
     counter += 1;
     const process = `proc${counter}`;
     processes.set(process, { release: undefined });
@@ -395,6 +405,7 @@ export const bridge = (secret: string) => {
     logins,
     logoutFails,
     pairingFailure,
+    permissions,
     processes,
     recorded,
     rotate,

@@ -417,10 +417,10 @@ const settingsOnly = ({
 export const makeWorld = (
   changed: WorldOptions = {},
   /** Stands in front of the engine's functions, to make them answer as a busy engine might. */
-  intercept?: Intercept
+  intercept?: Intercept,
+  state = memoryState()
 ): World => {
   const secrets = new Map<string, string>();
-  const state = memoryState();
   const events: AccountEvent[] = [];
   const world: StoreWorld = {
     afterRemove: undefined,
