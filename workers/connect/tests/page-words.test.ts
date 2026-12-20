@@ -11,8 +11,10 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { connectionsListPhrases } from "../src/phrases/connections-list.ts";
 import { GENERIC } from "../ui/src/failure-words.ts";
 import { pageWords, phraseIds, tableOf } from "./page-phrases.ts";
+import { brokenRule } from "./sentence-rule.ts";
 
 /** Whole tables none of whose phrases can reach the page, each with why. */
 const TABLES_OFF_THE_PAGE = new Map<string, string>([
@@ -44,6 +46,10 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
   [
     "connecting",
     "Description checks at registration by workers, or nested in them.",
+  ],
+  [
+    "connections-list",
+    "Availability text in a successful list answer. The page displays it directly, outside failure-words.",
   ],
   [
     "device-sign-in",
@@ -381,4 +387,10 @@ test("a blocked address calls for a change to the server settings", () => {
     pageWords("credentials.site-not-sent-to"),
     /server's address settings.*Cloudflare DNS.*Signing in again won't help/u
   );
+});
+
+test("all connection status messages meet the page's sentence rules as written", () => {
+  for (const text of Object.values(connectionsListPhrases)) {
+    assert.equal(brokenRule(text), undefined, text);
+  }
 });
