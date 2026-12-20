@@ -91,15 +91,19 @@ const draw = (suite: SuiteRow, label: KeyButtonLabel, answer?: string) => {
   const Harness = () => {
     const [problem, setProblem] = useState<string | null>(null);
     const sheet = useKeySheet(suite, problem);
+    const button: Parameters<typeof KeyButton>[0] = {
+      label,
+      onClick: sheet.handleOpen,
+      suite,
+    };
+    const [first] = suite.accounts;
+    if (first !== undefined) {
+      button.account = first.account;
+    }
     return createElement(
       Fragment,
       null,
-      createElement(KeyButton, {
-        account: suite.accounts[0]?.account,
-        label,
-        onClick: sheet.handleOpen,
-        suite,
-      }),
+      createElement(KeyButton, button),
       createElement(KeySheet, {
         onLink: async (key: KeyInput) => {
           sent.push(key);
