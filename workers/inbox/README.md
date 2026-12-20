@@ -36,7 +36,17 @@ No settings. Notifications use the destination configured for `notify::send`. Ea
 
 Each minute a cron job records expirations and recovers pending events and notifications. A question stays open until answered or its deadline passes. Reads and answers check the deadline even between ticks. The state worker stores questions and delivery receipts in the private scopes `inbox.questions` and `inbox.delivery`. Both outlive a restart. Outcomes stay available even if the asker is offline. A claim never removes the answer. If a claim's response is lost, check the destination before acting. Use the item id as its idempotency key. Inbox cannot confirm what happened in another system.
 
-For sessions the source is `harness::needs-you::list`. Ordinary questions go back through `harness::ask::answer`. Permission requests and other special cards stay in chat. Calls show the gate's redacted excerpt where available. The stock gate omits the deciding rule and reason. Open the conversation to use its approval card, subject to the gate's decision policy. Inbox never releases or changes a call.
+### Automation requests
+
+The intended upstream home for `inbox::raise` is a keyed `approval::request` in [approval-gate](https://github.com/iii-hq/workers/tree/main/approval-gate). Stock iii does not offer that function today. The worker name and `requestId` identify a question across attempts. Keep its title, body, choices and deadline stable. A flow can use its question key as `requestId`, keep the returned id and claim the outcome when it can resume. An answer can never release a call or replace an approval receipt.
+
+### Session items
+
+`harness::needs-you::list` supplies session items. Inbox answers ordinary model questions through `harness::ask::answer`. When `acp-client` opens a question or permission card, it appears through the same index. Open the original conversation for the card's controls. A failed relay stays visible there and in Inbox.
+
+For a pending call, use the session and call ID shown in Inbox to match the record in your configured approval client. On engines that restrict decisions to the command line, use the existing approval helper to retrieve the current request and check its namespace and arguments before deciding. The chat link provides context. Inbox shows a redacted excerpt, never releases or edits the call, and cannot supply the rule or reason omitted by the stock gate.
+
+An MCP endpoint that refuses a call without parking a harness turn creates no pending item. A client that needs a decision must hand the action to a supported harness session and follow that session's result. Retrying the refused call or asking an Inbox question cannot create an approval.
 
 ## Events
 

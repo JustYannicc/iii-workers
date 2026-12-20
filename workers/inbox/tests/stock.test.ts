@@ -135,6 +135,9 @@ test("stock reads show ordinary questions, approvals and special items with safe
   assert.deepEqual(result[1]?.prompts, []);
   assert.equal(result[2]?.kind, "approval");
   assert.equal(result[2]?.functionId, "mail::send");
+  assert.equal(result[2]?.sessionId, "s2");
+  assert.equal(result[2]?.functionCallId, "c2");
+  assert.equal(result[2]?.namespace, "default");
   assert.equal(result[2]?.asker, "Draft assistant");
   assert.equal(result[2]?.title, "Send a draft");
   assert.match(result[2]?.body ?? "", /arguments \(redacted\)/iu);
@@ -173,33 +176,43 @@ test("an ordinary answer is translated to the current harness card", async () =>
   assert.deepEqual(result.replies, [{ choices: ["Audio"] }]);
 });
 
-test("special cards and invalid choices never reach the harness answer function", async () => {
-  let answerCalls = 0;
-  const specialAsk = { ...ordinaryAsk, permission: { kind: "permission" } };
-  const layer = live((request) => {
-    if (request.functionId === "harness::needs-you::list") {
-      return { items: [questionSource], revision: 5 };
-    }
-    if (request.functionId === "harness::ask::list") {
-      return { entries: [specialAsk] };
-    }
-    if (request.functionId === "harness::ask::answer") {
-      answerCalls += 1;
-    }
-    return failure("already answered", request.functionId);
-  });
-  const result = await Effect.runPromise(
-    outcome(
-      answerStock({
-        id: questionSource.id,
-        replies: [{ choices: ["Audio"] }],
-      }).pipe(Effect.provide(layer))
-    )
-  );
-  assert.equal(result.tag, "failure");
-  assert.ok(result.tag === "failure" && result.error instanceof InboxError);
-  assert.equal(answerCalls, 0);
-});
+test.each([
+  { ...ordinaryAsk, permission: { kind: "permission" } },
+  { ...ordinaryAsk, deliver_to: "acp-example" },
+])(
+  "special and worker-owned cards stay in the original conversation",
+  async (specialAsk) => {
+    let answerCalls = 0;
+    const layer = live((request) => {
+      if (request.functionId === "harness::needs-you::list") {
+        return { items: [questionSource], revision: 5 };
+      }
+      if (request.functionId === "harness::ask::list") {
+        return { entries: [specialAsk] };
+      }
+      if (request.functionId === "harness::ask::answer") {
+        answerCalls += 1;
+      }
+      return failure("already answered", request.functionId);
+    });
+    const visible = await Effect.runPromise(
+      stockItems().pipe(Effect.provide(layer))
+    );
+    assert.equal(visible[0]?.kind, "external");
+    assert.deepEqual(visible[0]?.prompts, []);
+    const result = await Effect.runPromise(
+      outcome(
+        answerStock({
+          id: questionSource.id,
+          replies: [{ choices: ["Audio"] }],
+        }).pipe(Effect.provide(layer))
+      )
+    );
+    assert.equal(result.tag, "failure");
+    assert.ok(result.tag === "failure" && result.error instanceof InboxError);
+    assert.equal(answerCalls, 0);
+  }
+);
 
 test("expired questions refuse an answer before contacting the harness", async () => {
   let answerCalls = 0;

@@ -15,7 +15,7 @@ Inbox saves automation questions and shows them beside the harness's questions a
 
 ## Boundaries
 
-- Never answer for the person. Call decisions stay in their original chat.
+- Never answer for the person. Direct the person to their configured approval client with the session and call ID. Chat provides context. A refused MCP call with no pending item has no decision to collect.
 - Only a successful claim lets the asking worker act. After an uncertain claim, check the destination before doing anything. Reuse the item id as its idempotency key.
 - No answer by the deadline means expired. An answer is never approval to send or spend.
 
