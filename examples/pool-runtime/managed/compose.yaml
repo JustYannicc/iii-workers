@@ -3,13 +3,15 @@ services:
   gateway:
     user: "10003:10004"
     read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    # Keep cap_drop and security_opt in the base. Compose can append duplicate entries.
     network_mode: service:engine
     environment:
       III_URL: ws://127.0.0.1:39869
       GATEWAY_MODE: managed
-      POOLS_SOCKET: /run/managed/worker.sock
+      GATEWAY_MANAGED_LOCAL_UID: "10003"
+      GATEWAY_MANAGED_PEER_UID: "10002"
+      GATEWAY_MANAGED_PEER_GID: "10004"
+      GATEWAY_MANAGED_SOCKET: /run/managed/worker.sock
     volumes:
       - type: volume
         source: managed-socket
@@ -26,6 +28,8 @@ services:
     environment:
       III_URL: ws://127.0.0.1:39869
       III_DISABLE_TRACE_PAYLOADS: "1"
+      POOLS_PEER_UID: "10003"
+      POOLS_PEER_GID: "10004"
       POOLS_SOCKET: /run/managed/worker.sock
     volumes:
       - type: volume

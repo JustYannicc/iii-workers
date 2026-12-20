@@ -25,9 +25,14 @@ def run(*args, timeout=45):
 
 def bundle(folder):
     releases = json.loads((REPO / "scripts/iii-release.json").read_bytes())
+    nodes = {
+        "0a641ff36b2298049753e28ff4b53a89d94d2047eff914307920861278f21ce3": "linux-arm64",
+        "8d6c23efd53826dd23137d83c44b504c0909357067947bfc3245513ad42027c6": "linux-x64",
+    }
+    node = sha256(Path(os.environ["LINUX_NODE"]).read_bytes()).hexdigest()
     for name, pin in [
-        ("iii", releases["0.28.0"]["platforms"]["linux-arm64"]["binarySha256"]),
-        ("node", "0a641ff36b2298049753e28ff4b53a89d94d2047eff914307920861278f21ce3"),
+        ("iii", releases["0.28.0"]["platforms"][nodes[node]]["binarySha256"]),
+        ("node", node),
     ]:
         target = folder / name
         shutil.copyfile(os.environ["LINUX_" + name.upper()], target)
@@ -44,6 +49,39 @@ def bundle(folder):
     output.chmod(0o444)
     folder.chmod(0o755)
     return sha256(output.read_bytes()).hexdigest()
+
+
+def helper_faults(folder):
+    # Only these isolated containers see the substitute /usr/bin directory.
+    script = folder / "faults.mjs"
+    run(REPO / "node_modules/.bin/esbuild", HERE / "faults.mjs", "--platform=node", "--bundle",
+        "--format=esm", "--outfile=" + str(script))
+    script.chmod(0o444)
+    for fault in ("missing", "other-path", "other-platform", "nonzero", "malformed", "timeout", "closed"):
+        directory = folder / fault
+        directory.mkdir()
+        directory.chmod(0o755)
+        (folder / "fault").write_text(fault)
+        (folder / "fault").chmod(0o644)
+        if fault != "missing":
+            target = directory / ("elsewhere" if fault == "other-path" else "python3")
+            shutil.copyfile(HERE / "helper.mjs", target)
+            target.chmod(0o555)
+        name = "peer-fault-" + uuid.uuid4().hex
+        label = "managed-fixture=" + name
+        owned = ["docker", "container", "ls", "-aq", "--filter", "label=" + label]
+        try:
+            result = run("docker", "run", "--rm", "--pull", "never", "--label", label,
+                         "--network", "none", "--read-only", "--cap-drop", "ALL", "--user", "10002:10004",
+                         "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp:nosuid,nodev,noexec",
+                         "-v", str(folder) + ":/proof:ro", "-v", str(directory) + ":/usr/bin:ro",
+                         IMAGE, "/proof/node", "/proof/faults.mjs", fault, timeout=12)
+            assert result == fault + " refused", result
+            print(result)
+        finally:
+            for ident in run(*owned).splitlines():
+                run("docker", "rm", "-f", ident)
+            assert not run(*owned)
 
 
 def registration(dc, managed):
@@ -132,16 +170,19 @@ def exercise(managed, digest):
     if managed:
         validator = [sys.executable, "-IBS", HERE.parent / "check_layout.py"]
         subprocess.run(validator, input=json.dumps(spec), text=True, check=True)
-        spec["services"]["other"]["group_add"] = ["10004"]
-        denied = subprocess.run(validator, input=json.dumps(spec), capture_output=True, text=True)
-        assert denied.returncode == 1 and denied.stderr.strip() == "Invalid managed socket layout"
-        del spec["services"]["other"]["group_add"]
-        print("rejected shared group")
+        for role, key, value in (("other", "group_add", ["10004"]),
+                                 ("gateway", "cap_drop", []), ("gateway", "security_opt", [])):
+            invalid = json.loads(json.dumps(spec))
+            invalid["services"][role][key] = value
+            denied = subprocess.run(validator, input=json.dumps(invalid), capture_output=True, text=True)
+            assert denied.returncode == 1 and denied.stderr.strip() == "Invalid managed socket layout"
+            print("rejected invalid", role, key)
     for role, service in spec["services"].items():
         assert not service.get("ports") and service["image"] == IMAGE
         assert service["network_mode"] == ("none" if role in ("engine", "proxy") else "service:engine")
         assert not service.get("group_add") and not service.get("cap_add") and service["cap_drop"] == ["ALL"]
         assert service["read_only"] and not service.get("privileged")
+        assert service["security_opt"] == ["no-new-privileges:true"]
         mounts = [m for m in service["volumes"] if m["source"] == "managed-socket"]
         if managed and role in ("gateway", "pools"):
             assert len(mounts) == 1 and mounts[0].get("read_only", False) == (role == "gateway")
@@ -183,11 +224,14 @@ def exercise(managed, digest):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("run with assertions enabled")
+    if sys.argv[1:] == ["--pull"]:
+        run("docker", "pull", IMAGE, timeout=180)
     os.environ.update(POOLS_IMAGE=IMAGE, TEST_IMAGE=IMAGE, STARTUP_CASE="normal")
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
         os.environ["TEST_BIN"] = str(folder)
         digest = bundle(folder)
+        helper_faults(folder)
         for enabled in (False, True):
             assert sha256((folder / "dist/stub.mjs").read_bytes()).hexdigest() == digest
             exercise(enabled, digest)

@@ -181,6 +181,17 @@ jobs:
           cache-dependency-glob: workers/anki/python/requirements.txt
       - if: matrix.python
         run: pnpm --filter anki python
+      - name: Check Unix socket peers on Linux
+        if: contains(format(' {0} ', matrix.packages), ' unix-peer ')
+        run: |
+          LINUX_III=$(node --input-type=module -e '
+            import { prepareIii, iiiBin } from "./scripts/engine-iii.ts";
+            await prepareIii();
+            console.log(iiiBin());
+          ')
+          export LINUX_III
+          export LINUX_NODE="$PWD/node_modules/.bin/node"
+          python3 -IBSu examples/pool-runtime/managed/tests/check.py --pull
       - if: matrix.packages != ''
         env:
           PACKAGES: ${{ matrix.packages }}

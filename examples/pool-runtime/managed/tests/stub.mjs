@@ -6,12 +6,24 @@ import { createServer } from "node:net";
 
 import { registerWorker } from "iii-sdk";
 
-import { verifyPeer, connectManaged } from "../peer.mjs";
+import {
+  verifyPeer,
+  connectManaged,
+  requirePeerSupport,
+} from "../../../../packages/unix-peer/src/index.ts";
 
 const name = process.argv[2];
-const path = process.env.POOLS_SOCKET;
+const env = process.env;
 
 async function service() {
+  requirePeerSupport();
+  const path = env.POOLS_SOCKET;
+  const options = {
+    path,
+    localUid: process.getuid(),
+    expectUid: Number(env.POOLS_PEER_UID),
+    expectGid: Number(env.POOLS_PEER_GID),
+  };
   assert.equal(process.getuid(), 10002);
   assert.equal(path, "/run/managed/worker.sock");
   assert.deepEqual(readdirSync("/run/managed"), []);
@@ -19,7 +31,7 @@ async function service() {
   const server = createServer({ pauseOnConnect: true }, async (socket) => {
     socket.on("error", () => socket.destroy());
     const start = performance.now();
-    if (!(await verifyPeer(socket))) return;
+    if (!(await verifyPeer(socket, options))) return;
     const elapsed = performance.now() - start;
     let received = "";
     socket.on("data", (body) => {
@@ -40,6 +52,14 @@ async function service() {
 
 async function gateway() {
   const managed = process.env.GATEWAY_MODE === "managed";
+  const path = env.GATEWAY_MANAGED_SOCKET;
+  const options = {
+    path,
+    localUid: Number(env.GATEWAY_MANAGED_LOCAL_UID),
+    expectUid: Number(env.GATEWAY_MANAGED_PEER_UID),
+    expectGid: Number(env.GATEWAY_MANAGED_PEER_GID),
+  };
+  if (managed) requirePeerSupport();
   assert.equal(process.getuid(), managed ? 10003 : 10001);
   assert.equal(path, managed ? "/run/managed/worker.sock" : undefined);
   const server = httpServer(async (req, res) => {
@@ -50,7 +70,7 @@ async function gateway() {
     }
     try {
       const start = performance.now();
-      const stream = await connectManaged();
+      const stream = await connectManaged(options);
       const clientMs = performance.now() - start;
       stream.setTimeout(3000, () => stream.destroy(new Error("stub timeout")));
       stream.write("ping");
