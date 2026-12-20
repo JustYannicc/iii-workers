@@ -194,6 +194,8 @@ export const fakeBrowser = (
   through: {
     readonly send?: Send;
     readonly hideNavigationStatus?: boolean;
+    /** A browser can take time to open the next tab after sign-in has started. */
+    readonly beforeOpen?: (number: number) => Effect.Effect<void>;
     /** Called after each read, with how many reads the tab has made: what the page does on its own. */
     readonly onRead?: ((reads: number, page: LivePage) => void) | undefined;
   } = {}
@@ -633,7 +635,10 @@ export const fakeBrowser = (
         takesProxy: Effect.sync(() => state.takesProxy),
         open: ({ proxy, ttlMs, visible }) =>
           Effect.acquireRelease(
-            Effect.sync(() => {
+            Effect.gen(function* opening() {
+              yield* (
+                through.beforeOpen?.(state.opened.count + 1) ?? Effect.void
+              );
               state.proxies.push(proxy);
               state.opened.count += 1;
               state.opened.open += 1;

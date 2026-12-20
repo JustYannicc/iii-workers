@@ -94,3 +94,28 @@ for (const [why, sentence] of [
     assert.equal(result.success.swapped, true);
   });
 }
+
+test("the previous worker can replace a pending sign-in and the current list hides its reference", async () => {
+  const result = await harness().run(
+    Effect.gen(function* pending() {
+      yield* saveAccount({ ...who, state: "signing_in", attempt: "pending" });
+      const listed = yield* call(listAccounts, {});
+      const expected = decode(yield* call(stateGet, slot));
+      const { swapped } = yield* call(stateSwap, {
+        ...slot,
+        expected,
+        value: { ...who, state: "connected" },
+      });
+      return { listed, expected, swapped };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.listed.accounts, [
+    { ...who, state: "signing_in" },
+  ]);
+  assert.equal(
+    result.success.expected.fix,
+    "Sign-in in progress. Reference pending"
+  );
+  assert.equal(result.success.swapped, true);
+});

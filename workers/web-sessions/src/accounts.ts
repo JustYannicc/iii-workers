@@ -5,12 +5,14 @@ import { Cause, Effect, Exit, Option, Predicate, Semaphore } from "effect";
 
 import { markConnected, turnOf } from "./account-of.ts";
 import type { Tab } from "./browser.ts";
+import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { openTab } from "./gate.ts";
 import { loginAllowed } from "./logins.ts";
 import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
-import type { Account } from "./records.ts";
+import { stillCurrent } from "./records.ts";
+import type { Account, SignInFinished } from "./records.ts";
 import { boundTo, differs, empty, rebased, strayHosts } from "./saved.ts";
 import { capture, needsPerson, restore } from "./session.ts";
 import { settings } from "./settings.ts";
@@ -31,7 +33,7 @@ export const asAccount = <A, E, R>(
   rec: Account,
   saved: Saved,
   use: (tab: Tab) => Effect.Effect<A, E, R>,
-  everywhere = false
+  checking = false
 ) =>
   Effect.scoped(
     Effect.gen(function* signedIn() {
@@ -61,13 +63,15 @@ export const asAccount = <A, E, R>(
         );
       const after = ended
         ? Option.none<Saved>()
-        : yield* capture(tab, saved, site, everywhere, take).pipe(
+        : yield* capture(tab, saved, site, checking, take).pipe(
             // Swallowed on purpose: the run's own result is returned below, failure included; a
             // session that cannot be read back after it is simply not saved.
             Effect.option
           );
       if (Option.isSome(after) && differs(saved, after.value)) {
-        const written = saveChanges(site, rec.account, saved, after.value);
+        const written = checking
+          ? saveIfCurrent(site, rec, saved, after.value, false)
+          : saveChanges(site, rec.account, saved, after.value);
         // Swallowed on purpose: after a failed run its failure is what the caller gets; a save that
         // fails on top of it changes nothing it needs to know.
         yield* Exit.isSuccess(result) ? written : Effect.ignore(written);
@@ -84,15 +88,18 @@ const saving = (key: string): Semaphore.Semaphore => {
   return held;
 };
 
-/** Reads and writes one account's session under its lock, rebasing any captured changes. */
-const save = (
+export const withSessionLock = (site: string, account: string) =>
+  Semaphore.withPermit(saving(`${site}/${account}`));
+
+/** Called under the account's lock, rebasing any captured changes. */
+const persist = (
   site: Site,
   account: string,
   before: Saved,
   after: Saved,
   fresh: boolean
 ) =>
-  Effect.gen(function* persist() {
+  Effect.gen(function* writeSession() {
     const sessions = yield* Sessions;
     const stored = yield* sessions.read(site.id, account);
     yield* sessions.write(
@@ -104,7 +111,7 @@ const save = (
       }),
       fresh && Option.isNone(stored) ? { fresh: true } : undefined
     );
-  }).pipe(Semaphore.withPermit(saving(`${site.id}/${account}`)));
+  });
 
 /**
  * Saves what a call changed in a session onto what is stored now (see `rebased`): calls that
@@ -115,7 +122,10 @@ export const saveChanges = (
   account: string,
   before: Saved,
   after: Saved
-) => save(site, account, before, after, false);
+) =>
+  persist(site, account, before, after, false).pipe(
+    withSessionLock(site.id, account)
+  );
 
 /** Saves a sign-in onto the latest session, keeping concurrent origin and cookie changes. */
 export const saveSignIn = (
@@ -123,7 +133,41 @@ export const saveSignIn = (
   account: string,
   before: Saved,
   after: Saved
-) => save(site, account, before, after, true);
+) =>
+  persist(site, account, before, after, true).pipe(
+    withSessionLock(site.id, account)
+  );
+
+/** Checks and renewals can outlive their account. A new start takes the same lock. */
+const saveIfCurrent = (
+  site: Site,
+  rec: Account,
+  before: Saved,
+  saved: Saved,
+  signIn: boolean,
+  finished?: SignInFinished
+) =>
+  Effect.gen(function* finish() {
+    if (!(yield* stillCurrent(rec))) {
+      return yield* new SiteUnavailable({
+        site: site.id,
+        reason: "The account changed during sign-in.",
+      });
+    }
+    yield* persist(site, rec.account, before, saved, signIn);
+    if (signIn) {
+      forgetTokens(site.id, rec.account);
+      yield* markConnected(rec, finished);
+    }
+  }).pipe(withSessionLock(site.id, rec.account));
+
+export const finishSignIn = (
+  site: Site,
+  rec: Account,
+  before: Saved,
+  saved: Saved,
+  finished?: SignInFinished
+) => saveIfCurrent(site, rec, before, saved, true, finished);
 
 /** Signs in from the vault in a tab of its own and saves the session. */
 export const renew = (site: Site, rec: Account, turn: Turn) =>
@@ -165,9 +209,7 @@ export const renew = (site: Site, rec: Account, turn: Turn) =>
         return signedInHere(site, base, captured);
       })
     );
-    yield* saveSignIn(site, rec.account, before, saved);
-    forgetTokens(site.id, rec.account);
-    yield* markConnected(rec);
+    yield* finishSignIn(site, rec, before, saved);
     return saved;
   }).pipe(
     Effect.catchTag("SecretUnavailable", () =>

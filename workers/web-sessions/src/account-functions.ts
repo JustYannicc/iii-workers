@@ -1,6 +1,6 @@
 // The account functions: list, sign in (from the vault, else by the person in a tab), check,
 // forget, and the job that keeps every connected session alive.
-import { Clock, Deferred, Effect, Option } from "effect";
+import { Clock, Deferred, Effect, Exit, Option } from "effect";
 import { EvlogLogger, implement, sayOnChange, sayingChanges } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
@@ -14,7 +14,7 @@ import {
   siteOf,
   turnOf,
 } from "./account-of.ts";
-import { asAccount, renew, saveSignIn } from "./accounts.ts";
+import { asAccount, finishSignIn, renew, withSessionLock } from "./accounts.ts";
 import { freshUntil } from "./auth.ts";
 import { BrowserFailed } from "./browser.ts";
 import {
@@ -25,14 +25,9 @@ import {
   signIn,
   signOut,
 } from "./contracts.ts";
-import type {
-  AccountState,
-  Login,
-  RouteUnavailable,
-  Site,
-} from "./contracts.ts";
+import type { AccountState, RouteUnavailable, Site } from "./contracts.ts";
 import { openTab } from "./gate.ts";
-import { loginAllowed, releaseLogin } from "./logins.ts";
+import { releaseLogin } from "./logins.ts";
 import {
   atOrigin,
   atSignedIn,
@@ -44,7 +39,6 @@ import { callerName, isManager, visibleTo } from "./owners.ts";
 import { Pace } from "./pace.ts";
 import {
   accountKey,
-  announceAccount,
   findAccount,
   findSite,
   listAccounts as allAccounts,
@@ -58,7 +52,13 @@ import { noteAccount } from "./registry.ts";
 import { empty } from "./saved.ts";
 import { capture, checkStatus, FIX } from "./session.ts";
 import { settings } from "./settings.ts";
-import { waitsForPerson } from "./sign-in-ready.ts";
+import {
+  activeSignIn,
+  beginSignIn,
+  newAttempt,
+  putBack,
+} from "./sign-in-attempt.ts";
+import { retireWait, waitsForPerson } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
 import { isSignedIn, signInPage } from "./signing.ts";
 import { Sessions } from "./store.ts";
@@ -153,7 +153,7 @@ const needs = (
           why,
           ...checkStatus(status),
         },
-        undefined,
+        Option.some(rec),
         finished
       )
     ),
@@ -230,6 +230,9 @@ export const checkLive = implement(check, ({ account, site: id }) =>
       };
     }
     const base: Account = rec.value;
+    if (activeSignIn(base)) {
+      return publicState(base);
+    }
     yield* checkOne(site, base);
     const after = yield* findAccount(id, account);
     const sessions = yield* Sessions;
@@ -264,34 +267,6 @@ export const checkLive = implement(check, ({ account, site: id }) =>
   )
 );
 
-/**
- * Undoes what a sign-in wrote before the gate refused it (its route was changed during the call,
- * so the site was never reached): the account record as it was, for an account that was not there
- * its place among the site's accounts, and a login only this sign-in bound.
- */
-const putBack = (
-  site: string,
-  account: string,
-  before: Option.Option<Account>,
-  login: Login | undefined
-) =>
-  Effect.gen(function* undo() {
-    yield* Option.match(before, {
-      onNone: () =>
-        removeAccount(site, account).pipe(
-          Effect.andThen(noteAccount(site, account, false))
-        ),
-      onSome: saveAccount,
-    }).pipe(Effect.ignore);
-    const same = before.pipe(
-      Option.flatMap((b) => Option.fromUndefinedOr(b.login)),
-      Option.exists((h) => JSON.stringify(h) === JSON.stringify(login))
-    );
-    if (login !== undefined && !same) {
-      yield* releaseLogin(site, account, login);
-    }
-  });
-
 /** The person signs in in a visible tab; the call that started it has returned long before. */
 const byPerson = (
   site: Site,
@@ -304,83 +279,65 @@ const byPerson = (
     fix?: string,
     status?: number
   ) => needs(rec, why, fix, status, finished);
-  return Effect.scoped(
-    Effect.gen(function* person() {
-      const s = yield* settings.get;
-      const turn = turnOf(site, s);
-      const pace = yield* Pace;
-      const minutes = s.sign_in_minutes * 60_000;
-      const tab = yield* openTab(site, rec.account, {
-        ttlMs: minutes + 120_000,
-        visible: true,
-      });
-      yield* Deferred.succeed(opened, tab.id);
-      // Continue can be pressed from the account manager's page too, while the tab waits.
-      yield* waitsForPerson(site.id, rec.account, tab.confirm);
-      yield* pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs);
-      // The sign-in page of the origin it is for, on that origin's provider where it has one.
-      yield* tab.go(signInPage(site));
-      const where =
-        site.origins[0] === firstOrigin(site) ? "" : ` on ${site.origins[0]}`;
-      const confirmed = yield* tab.handoff(
+  return Effect.gen(function* person() {
+    const s = yield* settings.get;
+    const turn = turnOf(site, s);
+    const pace = yield* Pace;
+    const minutes = s.sign_in_minutes * 60_000;
+    const tab = yield* openTab(site, rec.account, {
+      ttlMs: minutes + 120_000,
+      visible: true,
+    });
+    const replaced = yield* waitsForPerson(
+      rec,
+      tab.confirm,
+      finished({
+        account: rec.account,
+        site: rec.site,
+        state: "needs_person",
+        why: "sign_in_incomplete",
+      })
+    );
+    if (replaced === undefined) {
+      return;
+    }
+    yield* Deferred.succeed(opened, tab.id);
+    yield* pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs);
+    // The sign-in page of the origin it is for, on that origin's provider where it has one.
+    yield* tab.go(signInPage(site));
+    const where =
+      site.origins[0] === firstOrigin(site) ? "" : ` on ${site.origins[0]}`;
+    const confirmed = yield* tab
+      .handoff(
         `Sign in to ${site.name}${where} as the account "${rec.account}", then press Continue.`,
         minutes
-      );
-      // A late timeout ends its own tab. Announce the account as it is now, without
-      // writing over the result that another tab already saved.
-      const stillSigningIn = Effect.gen(function* checkWait() {
-        const current = yield* findAccount(site.id, rec.account);
-        if (Option.isNone(current)) {
-          return false;
-        }
-        if (current.value.state === "signing_in") {
-          return true;
-        }
-        yield* finished({
-          account: rec.account,
-          site: rec.site,
-          state: "needs_person",
-          why: "sign_in_incomplete",
-        });
-        yield* announceAccount(current.value);
-        return false;
-      });
-      if (!confirmed && !(yield* stillSigningIn)) {
-        return;
-      }
-      const checked = yield* (
-        confirmed || (yield* tab.probe({}).pipe(Effect.isSuccess))
-          ? isSignedIn(tab, site, rec.account, turn)
-          : Effect.succeed(false)
-      ).pipe(Effect.result);
-      if (!confirmed && !(yield* stillSigningIn)) {
-        return;
-      }
-      const ok = yield* Effect.fromResult(checked);
-      if (!ok) {
-        return yield* failed(confirmed ? "signed_out" : "sign_in_incomplete");
-      }
-      const sessions = yield* Sessions;
-      // A site whose origins sign in on their own keeps the others' sessions beside this one.
-      const stored = yield* sessions.read(site.id, rec.account);
-      const before = Option.getOrElse(stored, () => empty);
-      const base = signInBase(site, Option.getOrUndefined(stored), empty);
-      const captured = yield* capture(
-        tab,
-        base,
-        site,
-        true,
-        pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs)
-      );
-      if (!confirmed && !(yield* stillSigningIn)) {
-        return;
-      }
-      const saved = signedInHere(site, base, captured);
-      yield* saveSignIn(site, rec.account, before, saved);
-      forgetTokens(site.id, rec.account);
-      return yield* markConnected(rec, finished);
-    })
-  ).pipe(
+      )
+      .pipe(Effect.raceFirst(replaced));
+    if (confirmed === "replaced") {
+      return;
+    }
+    if (!confirmed && !(yield* tab.probe({}).pipe(Effect.isSuccess))) {
+      return yield* failed("sign_in_incomplete");
+    }
+    const ok = yield* isSignedIn(tab, site, rec.account, turn);
+    if (!ok) {
+      return yield* failed(confirmed ? "signed_out" : "sign_in_incomplete");
+    }
+    const sessions = yield* Sessions;
+    // A site whose origins sign in on their own keeps the others' sessions beside this one.
+    const stored = yield* sessions.read(site.id, rec.account);
+    const before = Option.getOrElse(stored, () => empty);
+    const base = signInBase(site, Option.getOrUndefined(stored), empty);
+    const captured = yield* capture(
+      tab,
+      base,
+      site,
+      true,
+      pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs)
+    );
+    const saved = signedInHere(site, base, captured);
+    return yield* finishSignIn(site, rec, before, saved, finished);
+  }).pipe(
     // Refused by the gate before the tab opened: the caller hears why and puts the record back.
     // After the tab opened the sign-in has started, and fails as any other would.
     Effect.catchTag("RouteUnavailable", (refused) =>
@@ -398,14 +355,17 @@ const byPerson = (
       failed(failure.code ?? "sign_in_unavailable")
     ),
     Effect.catch(() => failed("sign_in_unavailable")),
+    Effect.scoped,
     Effect.ensuring(Deferred.fail(opened, "closed").pipe(Effect.ignore))
   );
 };
 
 export const signInLive = implement(
   signIn,
-  ({ account, again, login, origin, site: id }) =>
-    Effect.gen(function* handle() {
+  ({ account, again, login, origin, site: id }) => {
+    const { attempt, finished } = newAttempt();
+    let handed = false;
+    return Effect.gen(function* handle() {
       const log = yield* EvlogLogger;
       log.set({ web: { account, site: id, vault: login !== undefined } });
       // Signed in for the origin it names, one of the site's, or for its first.
@@ -420,44 +380,29 @@ export const signInLive = implement(
           site: id,
         });
       }
-      const before = yield* findAccount(id, account);
-      if (
-        again !== true &&
-        Option.exists(before, (current) => current.state === "connected")
-      ) {
-        return yield* new NotAllowed({
-          site: id,
-          reason:
-            "This account is already connected. Choose Reconnect to sign in again.",
-        });
-      }
-      if (login !== undefined) {
-        yield* loginAllowed(site, account, login, true);
-      }
-      // The account counts for the site from now on: its hosts stay while it is signed in.
-      yield* noteAccount(id, account, true);
-      const rec: Account = {
-        ...withoutReason(
-          Option.getOrElse(before, () => ({
-            account,
-            site: id,
-            state: "signing_in" as const,
-          }))
-        ),
-        ...(login === undefined ? {} : { login }),
-        state: "signing_in",
-      };
-      yield* saveAccount(rec, before);
+      const { rec, before } = yield* beginSignIn(
+        site,
+        account,
+        again,
+        login,
+        attempt
+      );
       const undo = (refused: RouteUnavailable) =>
-        putBack(id, account, before, login).pipe(
-          Effect.andThen(Effect.fail(refused))
-        );
+        putBack(rec, before, login).pipe(Effect.andThen(Effect.fail(refused)));
       if (rec.login !== undefined) {
         const fromVault = yield* renew(site, rec, turnOf(site, s)).pipe(
-          // A session that cannot be kept leaves the account needing its person, with why.
-          Effect.tapErrorTag("StoreFailed", (failure) =>
-            needs(rec, failure.code ?? "sign_in_unavailable")
-          ),
+          // Keep the error for the caller. Only the current attempt may change the row.
+          Effect.tapError((failure) => {
+            if (
+              failure._tag === "NeedsPerson" ||
+              failure._tag === "RouteUnavailable"
+            ) {
+              return Effect.void;
+            }
+            const reason =
+              failure._tag === "StoreFailed" ? failure.code : undefined;
+            return needs(rec, reason ?? "sign_in_unavailable");
+          }),
           Effect.as(true),
           Effect.catchTag("NeedsPerson", (f) => {
             log.set({ web: { vault_failed: f.why } });
@@ -477,8 +422,13 @@ export const signInLive = implement(
         RouteUnavailable | "closed"
       >();
       const signInId = crypto.randomUUID();
-      const finished = (yield* SignInResults).finish(signInId);
-      yield* Effect.forkDetach(byPerson(site, rec, opened, finished));
+      const recordResult = (yield* SignInResults).finish(signInId);
+      handed = true;
+      yield* Effect.forkDetach(
+        byPerson(site, rec, opened, recordResult).pipe(
+          Effect.ensuring(finished)
+        )
+      );
       const tab = yield* Deferred.await(opened).pipe(
         Effect.mapError((why) =>
           why === "closed"
@@ -503,8 +453,15 @@ export const signInLive = implement(
       Effect.catchTags({
         BrowserFailed: (e) => Effect.fail(asUnavailable(id)(e)),
         StoreFailed: (e) => Effect.fail(asUnavailable(id)(e)),
-      })
-    )
+      }),
+      // Once the person's tab is forked it owns the attempt, even if this call is interrupted.
+      Effect.onExit((exit) =>
+        handed || (Exit.isSuccess(exit) && exit.value.state === "signing_in")
+          ? Effect.void
+          : finished
+      )
+    );
+  }
 );
 
 export const forgetLive = implement(signOut, ({ account, site }) =>
@@ -517,6 +474,7 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
     const before = yield* findAccount(site, account).pipe(
       Effect.orElseSucceed(() => Option.none<Account>())
     );
+    yield* retireWait(before, "forgotten");
     if (Option.isSome(before) && before.value.login !== undefined) {
       yield* releaseLogin(site, account, before.value.login);
     }
@@ -528,7 +486,7 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
     );
     yield* (yield* SignInResults).forget(accountKey(site, account));
     return { forgotten: had || rec };
-  })
+  }).pipe(withSessionLock(site, account))
 );
 
 /**

@@ -4,38 +4,69 @@
 // A sign-in can start when the site is described to web-sessions, the route it needs (if any) is
 // the account's, and the browser answers with a Chromium to run. Each "no" carries its reason in
 // words, so a row says what is missing instead of offering a sign-in that fails.
-import { Effect, Option } from "effect";
+import { Deferred, Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { canSignIn, continueSignIn } from "./account-contracts.ts";
 import { siteFor } from "./account-of.ts";
+import { withSessionLock } from "./accounts.ts";
 import type { BrowserFailed } from "./browser.ts";
 import type { UnknownSite } from "./contracts.ts";
 import { browserAnswers, tabRoute } from "./gate.ts";
 import { atOrigin } from "./origin.ts";
 import { isManager } from "./owners.ts";
+import { findAccount, stillCurrent } from "./records.ts";
+import type { Account } from "./records.ts";
 
-/** The sign-in tabs that wait for their person, by site and account: what Continue presses. */
-const waiting = new Map<string, Effect.Effect<boolean, BrowserFailed>>();
+// A tab may open after a later call has already started or even finished.
+// Look up Continue by the persisted attempt, never by tab opening order.
+interface Wait {
+  readonly onReplace: Effect.Effect<void>;
+  readonly confirm: Effect.Effect<boolean, BrowserFailed>;
+  readonly replaced: Deferred.Deferred<"replaced">;
+}
+const waiting = new Map<string, Wait>();
 
-const keyOf = (site: string, account: string) => `${site}/${account}`;
+/** Called under the account lock after replacing or removing the record. */
+export const retireWait = (
+  before: Option.Option<Account>,
+  reason: "replaced" | "forgotten"
+) =>
+  Effect.gen(function* retire() {
+    const attempt = Option.getOrUndefined(before)?.attempt;
+    if (attempt !== undefined) {
+      const old = waiting.get(attempt);
+      if (old !== undefined) {
+        waiting.delete(attempt);
+        if (reason === "replaced") {
+          yield* old.onReplace;
+        }
+        yield* Deferred.succeed(old.replaced, "replaced");
+      }
+    }
+  });
 
-/** A sign-in tab waits for its person: Continue presses `confirm` while the tab's scope is open. */
 export const waitsForPerson = (
-  site: string,
-  account: string,
-  confirm: Effect.Effect<boolean, BrowserFailed>
+  rec: Account,
+  confirm: Effect.Effect<boolean, BrowserFailed>,
+  onReplace: Effect.Effect<void> = Effect.void
 ) =>
   Effect.acquireRelease(
-    Effect.sync(() => {
-      waiting.set(keyOf(site, account), confirm);
-    }),
+    Effect.gen(function* register() {
+      if (rec.attempt === undefined || !(yield* stillCurrent(rec))) {
+        return;
+      }
+      const replaced = yield* Deferred.make<"replaced">();
+      waiting.set(rec.attempt, { confirm, onReplace, replaced });
+      return Deferred.await(replaced);
+    }).pipe(withSessionLock(rec.site, rec.account)),
     () =>
       Effect.sync(() => {
-        // Undo can reopen the same account before the previous tab finishes closing.
-        const key = keyOf(site, account);
-        if (waiting.get(key) === confirm) {
-          waiting.delete(key);
+        if (
+          rec.attempt !== undefined &&
+          waiting.get(rec.attempt)?.confirm === confirm
+        ) {
+          waiting.delete(rec.attempt);
         }
       })
   );
@@ -109,12 +140,14 @@ export const continueSignInLive = implement(
       const log = yield* EvlogLogger;
       log.set({ web: { account, site: id } });
       yield* siteFor(id, "account");
-      const confirm = waiting.get(keyOf(id, account));
-      if (confirm === undefined) {
-        log.set({ web: { continued: false } });
-        return { continued: false };
-      }
-      const continued = yield* confirm.pipe(Effect.orElseSucceed(() => false));
+      const continued = yield* Effect.gen(function* press() {
+        const rec = yield* findAccount(id, account);
+        const attempt = Option.getOrUndefined(rec)?.attempt;
+        const tab = attempt === undefined ? undefined : waiting.get(attempt);
+        return tab === undefined
+          ? false
+          : yield* tab.confirm.pipe(Effect.orElseSucceed(() => false));
+      }).pipe(withSessionLock(id, account));
       log.set({ web: { continued } });
       return { continued };
     })
