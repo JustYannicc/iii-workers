@@ -527,11 +527,8 @@ test("an app whose state cannot be read back once it is written stays set, its s
 });
 
 test("a save cut short once its app is written leaves the app set and its secret kept", async () => {
-  const written = Effect.runSync(Deferred.make<true>());
-  // Once the app record is written, the next call of state waits until the save is cut short.
-  const made = afterTheWrite(() =>
-    Deferred.succeed(written, true).pipe(Effect.andThen(Effect.never))
-  );
+  // Interrupt after state has written the app, before the save sees its acknowledgement.
+  const { made, reached: written } = heldAfter(stateSwap.id);
   const opened = open(made);
   onTestFinished(opened.close);
   const exit = await opened.run(

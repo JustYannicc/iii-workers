@@ -24,19 +24,13 @@ import {
 import { serviceRejected } from "./failures.ts";
 import { notKept, secretFor, secretShared } from "./kept-client-secrets.ts";
 import type { GivenSecret } from "./kept-client-secrets.ts";
-import {
-  boundAccounts,
-  recordedRedirect,
-  redirects,
-  rowOf,
-} from "./oauth-client-list.ts";
+import { boundAccounts, prepareAnswer } from "./oauth-client-list.ts";
 import {
   byClientId,
   byRef,
   changeClients,
   withClientBindings,
   clientsOf,
-  pickFor,
   putClient,
   freeName,
   freshRef,
@@ -119,12 +113,7 @@ const withSecret = (client: Client, reference: string | undefined): Client => {
   return rest;
 };
 
-/**
- * Sets a suite's default client, as connect::clients::set always has: the client with this id
- * where the app signs in gets the secret, when one is given, and becomes the default; else an
- * unused default changes its id; else a new client is added as the default. A client an account
- * signed in with is never replaced: its id stays, and so does its secret unless a new one is given.
- */
+/** A new ID gets its own client. The old default may still have a sign-in in progress. */
 const setDefault = Effect.fnUntraced(function* setDefault(
   app: App,
   clientId: string,
@@ -134,9 +123,7 @@ const setDefault = Effect.fnUntraced(function* setDefault(
   const at = signsInAt(service.auth);
   const sited = service.site !== undefined;
   const view = yield* clientsOf(suite);
-  const sameId = byClientId(view, clientId, at);
-  const candidate = pickFor(view, at);
-  const before = sameId ?? candidate;
+  const before = byClientId(view, clientId, at);
   const reference =
     given === undefined
       ? undefined
@@ -144,16 +131,10 @@ const setDefault = Effect.fnUntraced(function* setDefault(
   const stamp = yield* now;
   const registered = callbackUri(yield* publicUrl);
   const addedRef = freshRef();
-  const change = (current: Clients, records: readonly AccountRecord[]) => {
+  const answer = yield* prepareAnswer(suite);
+  const after = yield* commit(suite, (current) => {
     const same = byClientId(current, clientId, at);
-    const old = pickFor(current, at);
-    const replace =
-      sameId === undefined &&
-      candidate !== undefined &&
-      old?.client_ref === candidate.client_ref &&
-      old.client_id === candidate.client_id &&
-      boundAccounts(current, old, records).length === 0;
-    const ref = same?.client_ref ?? (replace ? old.client_ref : addedRef);
+    const ref = same?.client_ref ?? addedRef;
     if (reference !== undefined && secretShared(current, reference, ref)) {
       return {
         refused: say("oauth-clients.secret-shared", {
@@ -176,19 +157,6 @@ const setDefault = Effect.fnUntraced(function* setDefault(
         ),
       };
     }
-    if (replace) {
-      const moved = withSecret(
-        {
-          ...old,
-          client_id: clientId,
-          registered_redirect_uri: registered,
-          signs_in_at: at,
-          updated_at: stamp,
-        },
-        reference
-      );
-      return { ok: putClient(current, moved, true) };
-    }
     const added = withSecret(
       {
         client_id: clientId,
@@ -204,18 +172,14 @@ const setDefault = Effect.fnUntraced(function* setDefault(
     return {
       ok: putClient(current, added, true),
     };
-  };
-  const after =
-    sameId === undefined && candidate !== undefined
-      ? yield* commitWithAccounts(suite, change)
-      : yield* commit(suite, (current) => change(current, []));
+  });
   const [chosen] = after.clients;
   if (chosen === undefined) {
     return yield* serviceRejected(
       say("oauth-clients.raced", { suite: suiteNameOf(service) })
     );
   }
-  return chosen;
+  return yield* answer(after, chosen.client_ref);
 });
 
 export const setClientLive = implement(setClient, (input) =>
@@ -223,36 +187,11 @@ export const setClientLive = implement(setClient, (input) =>
     const log = yield* EvlogLogger;
     const app = yield* appAt(input);
     log.set({ connect: { client_change: "set", suite: app.suite } });
-    const { client_ref: ref } = yield* setDefault(
-      app,
-      input.client_id,
-      input.client_secret
-    );
-    log.set({ connect: { client_ref: ref } });
-    return yield* rowOf(app.suite, ref);
+    const saved = yield* setDefault(app, input.client_id, input.client_secret);
+    log.set({ connect: { client_ref: saved.client_ref } });
+    return saved;
   })
 );
-
-/** What the page is told of a client just set when its row cannot be read back. */
-const setAnswer = Effect.fnUntraced(function* setAnswer(
-  { service, suite }: App,
-  client: Client
-) {
-  const active = yield* redirects;
-  const answer: typeof keepClientSecretFn.output.Type = {
-    client_id: client.client_id,
-    client_ref: client.client_ref,
-    name: client.name,
-    default: true,
-    secret_set: true,
-    ...active,
-    ...recordedRedirect(active.redirect_uri, client.registered_redirect_uri),
-    services: [service.id],
-    state: "set",
-    suite,
-  };
-  return answer;
-});
 
 export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
   Effect.gen(function* keepClientSecretHandler() {
@@ -265,13 +204,7 @@ export const keepClientSecretLive = implement(keepClientSecretFn, (input) =>
       pasted: input.secret,
     }).pipe(Effect.catchDefect(() => notKept()));
     log.set({ connect: { client_ref: saved.client_ref } });
-    return yield* rowOf(app.suite, saved.client_ref).pipe(
-      Effect.catchCause(() =>
-        Effect.logWarning("the client was set; its row could not be read").pipe(
-          Effect.andThen(setAnswer(app, saved))
-        )
-      )
-    );
+    return saved;
   })
 );
 
@@ -308,7 +241,8 @@ export const addClientLive = implement(addClient, (input) =>
     const stamp = yield* now;
     const registered = callbackUri(yield* publicUrl);
     const ref = freshRef();
-    yield* commit(suite, (current) => {
+    const answer = yield* prepareAnswer(suite);
+    const after = yield* commit(suite, (current) => {
       const why =
         whyNot(current) ??
         (reference !== undefined && secretShared(current, reference)
@@ -332,7 +266,7 @@ export const addClientLive = implement(addClient, (input) =>
       return { ok: putClient(current, added, input.make_default === true) };
     });
     log.set({ connect: { client_ref: ref } });
-    return yield* rowOf(suite, ref);
+    return yield* answer(after, ref);
   })
 );
 
@@ -374,7 +308,7 @@ export const updateClientLive = implement(updateClient, (input) =>
       }
       // A client id is the client's identity at the service: an account's refresh token works
       // only with the one it was issued to, so it never changes under an account.
-      const bound = boundAccounts(current, client, records).length;
+      const bound = boundAccounts(current, client, records, service).length;
       if (bound > 0) {
         return say(
           bound === 1 ? "oauth-clients.id-bound-one" : "oauth-clients.id-bound",
@@ -423,7 +357,8 @@ export const updateClientLive = implement(updateClient, (input) =>
           );
     const stamp = yield* now;
     const active = callbackUri(yield* publicUrl);
-    yield* commitWithAccounts(suite, (current, records) => {
+    const answer = yield* prepareAnswer(suite);
+    const after = yield* commitWithAccounts(suite, (current, records) => {
       const why =
         whyNot(current, records) ??
         (reference !== undefined && secretShared(current, reference, ref)
@@ -451,7 +386,7 @@ export const updateClientLive = implement(updateClient, (input) =>
       }
       return { ok: putClient(current, changed, input.make_default === true) };
     });
-    return yield* rowOf(suite, ref);
+    return yield* answer(after, ref);
   })
 );
 
@@ -468,7 +403,7 @@ export const removeClientLive = implement(removeClient, (input) =>
         return { refused: say("oauth-clients.unknown", { suite: said }) };
       }
       // Every account bound to it would lose the only client its refresh token works with.
-      const bound = boundAccounts(current, client, records).length;
+      const bound = boundAccounts(current, client, records, service).length;
       if (bound > 0) {
         return {
           refused: say(

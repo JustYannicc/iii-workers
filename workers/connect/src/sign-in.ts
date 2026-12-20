@@ -19,6 +19,7 @@ import {
   publicUrl,
   renewalWidens,
   setDefault,
+  signedInAt,
   signInBinding,
   suiteName,
   suiteOf,
@@ -262,7 +263,11 @@ const clientToStart = Effect.fnUntraced(function* clientToStart(
   if (given !== undefined || existing === undefined) {
     return given;
   }
-  const bound = boundClient(yield* clientsOf(suiteOf(service)), existing);
+  const bound = boundClient(
+    yield* clientsOf(suiteOf(service)),
+    existing,
+    signedInAt(service)
+  );
   if (bound._tag === "missing") {
     return yield* signInFailed(
       "not_set_up",
