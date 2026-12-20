@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 
 import { Effect, Exit, Layer, Option, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, CurrentInvocation, serve } from "iii-effect";
-import { stateSet } from "iii-effect/state";
+import { call, CallFailed, CurrentInvocation, serve } from "iii-effect";
+import { stateGet, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { engineClientsList } from "../src/contracts.ts";
@@ -301,4 +301,48 @@ test("a record that no longer decodes can still be taken back, with its bearer",
   assert.equal(exit.value.revoked.revoked, true);
   assert.equal(exit.value.again.revoked, false);
   assert.equal(made.secrets.has(engineBearerName("old")), false);
+});
+
+test("a failed read takes nothing back: the record and its bearer stay until a read succeeds", async () => {
+  let failReads = false;
+  const made = makeWorld({}, (asked, proceed) =>
+    failReads && asked.functionId === stateGet.id
+      ? Effect.fail(
+          new CallFailed({
+            code: "TIMEOUT",
+            functionId: stateGet.id,
+            message: "state did not answer",
+          })
+        )
+      : proceed
+  );
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const created = await opened.run(
+    engineClientsCreateLive.handler({
+      functions: ["secrets::lend::ask"],
+      label: "Phone",
+    })
+  );
+  assert.ok(Exit.isSuccess(created), String(created));
+  const { id } = created.value;
+  failReads = true;
+  const failed = await opened.run(engineClientsRevokeLive.handler({ id }));
+  assert.ok(Exit.isFailure(failed));
+  assert.equal(made.secrets.has(engineBearerName(id)), true);
+  failReads = false;
+  const listed = await opened.run(
+    engineClientsListLive
+      .handler({ supports_functions: true })
+      .pipe(asWorker("client-auth"))
+  );
+  assert.ok(Exit.isSuccess(listed));
+  assert.deepEqual(
+    listed.value.clients.map((client) => client.id),
+    [id]
+  );
+  const revoked = await opened.run(engineClientsRevokeLive.handler({ id }));
+  assert.ok(Exit.isSuccess(revoked));
+  assert.equal(revoked.value.revoked, true);
+  assert.equal(made.secrets.has(engineBearerName(id)), false);
 });
