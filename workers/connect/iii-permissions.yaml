@@ -74,6 +74,9 @@ rules:
   - "!connect::steps::*"
   # The MCP door's clients: made and taken back on the page, read by mcp-server alone.
   - "!connect::mcp-clients::*"
+  # Where new keys are kept and whether that works: the Connections page's first row. It can ask
+  # 1Password again now, which spends one of its requests, so it is the page's alone.
+  - "!connect::keeper::status"
   - "!connect::accounts::label"
   - "!connect::accounts::check-all"
   # A person's secrets a service's requests carry: given and forgotten on the Accounts page only.

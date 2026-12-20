@@ -25,6 +25,7 @@ import type { IIIWorker } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
 import manifest from "../package.json" with { type: "json" };
+import { secretsList } from "./callees.ts";
 import { storeChanged } from "./contracts.ts";
 import { tokenStoreFailed } from "./failures.ts";
 import { say } from "./said.ts";
@@ -184,19 +185,6 @@ const access = defineFunction({
   }),
   output: Schema.Struct({ consumers: Schema.Array(Schema.String) }),
 });
-const listSecrets = defineFunction({
-  description: "List secrets, metadata only.",
-  id: "secrets::list",
-  input: Schema.Struct({}),
-  output: Schema.Struct({
-    secrets: Schema.Array(
-      Schema.Struct({
-        consumers: Schema.Array(Schema.String),
-        name: Schema.String,
-      })
-    ),
-  }),
-});
 /** Who besides connect may read a secret, from its consumers. */
 const othersThan = (consumers: readonly string[]) =>
   consumers.filter((consumer) => consumer !== WORKER);
@@ -274,7 +262,7 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             provide
           ),
         readersUnder: (prefix) =>
-          call(listSecrets, {}).pipe(
+          call(secretsList, {}).pipe(
             Effect.map(({ secrets }) =>
               secrets.flatMap(({ consumers, name }) =>
                 name.startsWith(prefix)

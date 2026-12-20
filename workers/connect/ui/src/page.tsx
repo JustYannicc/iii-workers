@@ -1,4 +1,4 @@
-// The "Accounts" page: every service a running worker offers, by the sign-in it shares, with each
+// The "Accounts" page: first where the person's keys are kept (keeper-view.tsx), then every service a running worker offers, by the sign-in it shares, with each
 // account and its state. Connect, Reconnect and Turn on open connect's published sign-in in iii's
 // browser where connect says it can (here.ts), else in a new tab, or a web account's in iii's
 // Browser panel, with Continue on its row; the page reads again when connect says an account
@@ -58,6 +58,7 @@ import {
 } from "./here.ts";
 import { InstalledView } from "./installed-view.tsx";
 import { installedOf } from "./installed.ts";
+import { KeeperView } from "./keeper-view.tsx";
 import { suitesUnder } from "./look.ts";
 import type { Tab } from "./look.ts";
 import type { Manage } from "./manage.tsx";
@@ -651,6 +652,7 @@ export const AccountsPage = ({
               ref={rootRef}
             >
               <PaneContext value={pane}>
+                <KeeperView />
                 <ReadinessContext value={readiness}>
                   <Body
                     clickedHere={clickedHere}

@@ -72,6 +72,7 @@ import { checkImportLive } from "./import-check.ts";
 import { importLive } from "./importer.ts";
 import { removeInputLive, setInputLive } from "./input-functions.ts";
 import { dropStaleInputs } from "./inputs.ts";
+import { keeperStatusLive } from "./keeper.ts";
 import { linkKeyLive, linkNewKeyLive } from "./keys.ts";
 import {
   mcpClientsCreateLive,
@@ -214,6 +215,7 @@ const functions = serve(
   mcpClientsShownLive,
   mcpClientsCreateLive,
   mcpClientsRevokeLive,
+  keeperStatusLive,
   reportAccountLive,
   accountDeviceLive,
   setInputLive,
