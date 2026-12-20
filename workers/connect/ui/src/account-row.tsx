@@ -6,20 +6,14 @@ import { ConnectionStatusLabel } from "console-blocks/blocks/settings";
 import { statusToneClasses } from "console-blocks/blocks/status-label";
 import { Tag } from "console-blocks/blocks/tag";
 import { Button } from "console-blocks/ui/button";
-import { ServiceLogo } from "service-logos/react";
 
+import { AccountServices, InputLabel } from "./account-services.tsx";
 import { inputSend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
 import { declaredAccountLine } from "./declared.ts";
 import { InputForm } from "./give.tsx";
-import {
-  QUIET,
-  accountLook,
-  accountTags,
-  reconnectPlace,
-  servicesOn,
-} from "./look.ts";
+import { QUIET, accountLook, accountTags, reconnectPlace } from "./look.ts";
 import { AccountMenu } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
@@ -57,13 +51,7 @@ const Inputs = ({
             key={`${input.service}:${input.name}`}
           >
             <div className="flex flex-wrap items-center gap-2">
-              {suite.services.length > 1 && (
-                <ServiceLogo decorative service={input.service} size={16} />
-              )}
-              <span className="min-w-0 text-sm font-medium">
-                {input.label}
-                {suite.services.length > 1 ? ` · ${input.serviceName}` : ""}
-              </span>
+              <InputLabel input={input} suite={suite} />
               <Tag tone={input.given ? "good" : "warning"}>
                 {input.given ? "Given" : "Not given"}
               </Tag>
@@ -205,7 +193,6 @@ export const AccountItem = ({
   problem: string | null;
 }) => {
   const look = accountLook(suite, row);
-  const on = servicesOn(suite, row);
   const tags = accountTags(suite, row);
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
@@ -229,19 +216,7 @@ export const AccountItem = ({
             ))}
           </span>
         )}
-        {suite.services.length > 1 && on.length > 0 && (
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {on.map((service) => (
-              <span
-                className="text-muted-foreground inline-flex items-center gap-1.5 text-sm"
-                key={service.id}
-              >
-                <ServiceLogo decorative service={service.id} size={16} />
-                {service.name}
-              </span>
-            ))}
-          </span>
-        )}
+        <AccountServices row={row} suite={suite} />
         {row.details.length > 0 && (
           <p className={QUIET}>
             {row.details

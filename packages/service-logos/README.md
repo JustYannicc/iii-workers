@@ -43,13 +43,24 @@ Atlassian, Gmail, Google, Google Calendar, Drive, Meet, Sheets, Slides, Grafana,
 - Obsidian uses `obsidian.svg` from svgl. It preserves the original shapes, gradients and colours, in keeping with [Obsidian’s guidelines](https://obsidian.md/brand) to leave the artwork unaltered. Obsidian asks commercial users to contact them.
 - The [gilbarbara catalogue](https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/logos.json) names `lumalabs.ai`, a different product from Luma events. Apple Health and ChatGPT likewise do not borrow their vendors' logos.
 
+The following sources do not grant permission to redistribute the marks in this package:
+
+- [ASVZ](https://www.asvz.ch/59397-impressum) requires express consent for electronic reproduction of imagery.
+- [Luma’s style guide](https://luma.com/style-guide/icons) includes the events service’s marks. Its [terms](https://luma.com/terms) prohibit standalone image reuse and require written permission outside supported uses of the service.
+- [Migros’s media library](https://corporate.migros.ch/de/unsere-news/mediathek) offers logos for reporting. Its [legal notice](https://www.migros.ch/de/content/rechtliche-hinweise) says downloads grant no rights and public reproduction requires prior written consent.
+- [SBB](https://digital.sbb.ch/de/foundation/brand/copyrights/) requires agreement with brand management and prohibits alterations. The [standalone signet](https://digital.sbb.ch/de/foundation/brand/logo/) requires approval even when the full logo will not fit.
+
 ## Connections coverage
 
-Of the 79 rows, 26 use svgl, 26 use an already bundled mark from Simple Icons or gilbarbara, and 27 have neither. The 26 svgl rows share 25 distinct marks because `youtube` and `youtube-manage` use the same file.
+Of the 82 IDs, 26 use svgl, 26 use an already bundled mark from Simple Icons or gilbarbara, and 30 have neither. The 26 svgl rows share 25 distinct marks because `youtube` and `youtube-manage` use the same file.
 
-These are the service IDs registered by workers, including the sample worker, and every suite or service in `src/services.ts`. The running page shows only connected workers. The second column lists the bundled svgl files. Firecrawl uses its orange variant in both themes. The third lists the existing source even when svgl wins. Only **Neither** rows can use a supplied site icon, with letters as the final fallback.
+The table covers the services registered by workers, including the sample worker, all IDs in `src/services.ts` and installed workers with connection needs. The page uses the suite ID (or a declared logo ID) for the sign-in, the service ID for each enabled service and input, and the network service ID for each step row. The installed list uses the worker name. It omits a worker already shown in a step row, so `messages-bridges` appears there only when no network row is shown.
 
-| Service or suite ID | Selected svgl file (light / dark) | Already bundled (fallback) | Neither |
+Luma has three separate sign-ins. “Luma” uses `luma-api`, “Luma account” uses `luma`, and “Luma calendar feed” uses `luma-feed`. All three resolve to the same entry. A product with its own entry, such as `google-admin`, keeps that entry even when only the parent brand has a mark.
+
+The second column lists the bundled svgl files. Firecrawl uses its orange variant in both themes. The third lists the existing source even when svgl wins. Only **Neither** rows can use a supplied site icon, with letters as the final fallback.
+
+| Service, suite or worker ID | Selected svgl file (light / dark) | Already bundled (fallback) | Neither |
 | --- | --- | --- | --- |
 | `anki` | — | — | Yes |
 | `apple-health` | — | — | Yes |
@@ -65,6 +76,7 @@ These are the service IDs registered by workers, including the sample worker, an
 | `dropout` | — | — | Yes |
 | `exa` | — | gilbarbara | — |
 | `firecrawl` | `firecrawl.svg` / `firecrawl-dark.svg` | gilbarbara | — |
+| `gateway` | — | — | Yes |
 | `gitlab` | `gitlab.svg` | Simple Icons | — |
 | `gmail` | `gmail.svg` | Simple Icons | — |
 | `google` | `google.svg` | Simple Icons | — |
@@ -101,6 +113,8 @@ These are the service IDs registered by workers, including the sample worker, an
 | `luma` | — | — | Yes |
 | `luma-api` | — | — | Yes |
 | `luma-feed` | — | — | Yes |
+| `messages-beeper` | — | — | Yes |
+| `messages-bridges` | — | — | Yes |
 | `messages-bridges-twitter` | `x.svg` / `x_dark.svg` | Simple Icons | — |
 | `messages-bridges-whatsapp` | `whatsapp-icon.svg` | Simple Icons | — |
 | `migros` | — | — | Yes |
