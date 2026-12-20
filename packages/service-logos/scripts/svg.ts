@@ -4,42 +4,40 @@ import { parseExpression } from "@babel/parser";
 import type { JSXElement } from "@babel/types";
 
 import type { Gradient } from "../src/drawing.ts";
+import { checkSize } from "./blob.ts";
 import { gradientColours, gradientOf } from "./gradients.ts";
-
-const ELEMENTS = new Set([
-  "svg",
-  "g",
-  "path",
-  "desc",
-  "defs",
-  "clipPath",
-  "mask",
-  "circle",
-  "rect",
-  "linearGradient",
-  "radialGradient",
-  "stop",
-  "filter",
-  "feFlood",
-  "feBlend",
-  "feGaussianBlur",
-]);
+import { checkAttribute, checkChild } from "./svg-structure.ts";
 
 const localPaint = /^url\(#(?<id>[\w-]+)\)$/u;
 export const gradientId = (value: string) => localPaint.exec(value)?.groups?.id;
 
-const attributes = (node: JSXElement) => {
+const tagName = (node: JSXElement) => {
+  const { name } = node.openingElement;
+  if (name.type === "JSXNamespacedName") {
+    return `${name.namespace.name}:${name.name.name}`;
+  }
+  if (name.type === "JSXMemberExpression") {
+    throw new Error(`Unsupported SVG member element .${name.property.name}`);
+  }
+  return name.name;
+};
+
+const attributes = (node: JSXElement, tag: string) => {
   const values = new Map<string, string>();
   for (const attr of node.openingElement.attributes) {
-    if (attr.type !== "JSXAttribute" || attr.value?.type !== "StringLiteral") {
-      throw new Error("Only literal SVG attributes are allowed");
+    if (attr.type !== "JSXAttribute") {
+      throw new Error(`Unsupported SVG spread on <${tag}>`);
     }
     const name =
       attr.name.type === "JSXIdentifier"
         ? attr.name.name
         : `${attr.name.namespace.name}:${attr.name.name.name}`;
+    if (attr.value?.type !== "StringLiteral") {
+      throw new Error(`Expected a literal SVG attribute ${name} on <${tag}>`);
+    }
     const { value } = attr.value;
-    if (name === "style" && /url\s*\(/iu.test(value)) {
+    checkAttribute(tag, name, value);
+    if (name === "style") {
       // Convert a single local paint declaration. Never copy CSS.
       const match =
         /^\s*(?<property>fill|stroke)\s*:\s*(?<paint>url\(#[\w-]+\))\s*;?\s*$/u.exec(
@@ -118,14 +116,31 @@ const pathOf = (
 ): SourcePath => {
   const path = attrs.get("d")?.trim();
   const stroke = attrs.get("stroke");
+  if (
+    attrs.has("clip-rule") &&
+    attrs.get("fill-rule") !== attrs.get("clip-rule")
+  ) {
+    throw new Error("Unsupported SVG clip-rule");
+  }
+  if (stroke === undefined || stroke === "none") {
+    if (fill === "none") {
+      throw new Error("SVG path has neither fill nor stroke");
+    }
+    if (attrs.has("stroke-width") || attrs.has("stroke-linecap")) {
+      throw new Error("SVG stroke-width or stroke-linecap without a stroke");
+    }
+  } else if (fill !== "none" || attrs.get("stroke-linecap") !== "round") {
+    throw new Error("Only a round SVG stroke without fill is supported");
+  }
   const strokeWidth = Number(attrs.get("stroke-width") ?? "1");
   if (
     path === undefined ||
-    !/^[Mm][MmZzLlHhVvCcSsQqTtAaEe\d.,+\s-]+$/u.test(path) ||
-    !Number.isFinite(strokeWidth) ||
-    strokeWidth <= 0
+    !/^[Mm][MmZzLlHhVvCcSsQqTtAaEe\d.,+\s-]+$/u.test(path)
   ) {
-    throw new Error("Invalid SVG path data");
+    throw new Error("Invalid SVG path data in d");
+  }
+  if (!Number.isFinite(strokeWidth) || strokeWidth <= 0) {
+    throw new Error("Invalid SVG stroke-width");
   }
   return {
     path,
@@ -135,37 +150,45 @@ const pathOf = (
   };
 };
 
-const collect = (node: JSXElement, inherited: string, source: Source) => {
-  const { name } = node.openingElement;
-  if (name.type !== "JSXIdentifier" || !ELEMENTS.has(name.name)) {
-    throw new Error("Refused SVG element");
+const collect = (
+  node: JSXElement,
+  tag: string,
+  inherited: string,
+  source: Source,
+  depth: number
+) => {
+  if (depth > 32) {
+    throw new Error("SVG nesting exceeds 32 levels");
   }
-  const attrs = attributes(node);
+  const attrs = attributes(node, tag);
   const fill = attrs.get("fill") ?? inherited;
-  const gradient =
-    name.name === "linearGradient" || name.name === "radialGradient";
+  const gradient = tag === "linearGradient" || tag === "radialGradient";
   references(source, attrs, gradient);
-  if (name.name === "path") {
+  if (tag === "path") {
     source.paths.push(pathOf(attrs, fill));
   }
   const stops = [];
   for (const child of node.children) {
-    if (child.type === "JSXElement") {
-      if (gradient) {
-        const tag = child.openingElement.name;
-        if (tag.type !== "JSXIdentifier" || tag.name !== "stop") {
-          throw new Error("Expected an SVG gradient stop");
-        }
-        stops.push(attributes(child));
-      }
-      collect(child, fill, source);
-    } else if (child.type !== "JSXText") {
-      throw new Error("Refused non-static SVG content");
+    if (
+      child.type === "JSXText" &&
+      (child.value.trim() === "" || tag === "desc")
+    ) {
+      continue;
+    }
+    if (child.type !== "JSXElement") {
+      throw new Error(`Unsupported SVG content in <${tag}>`);
+    }
+    const childTag = tagName(child);
+    checkChild(tag, childTag);
+    const childAttrs = collect(child, childTag, fill, source, depth + 1);
+    if (gradient) {
+      stops.push(childAttrs);
     }
   }
-  if (name.name === "linearGradient" || name.name === "radialGradient") {
-    source.gradients.push(gradientOf(name.name, attrs, stops));
+  if (gradient) {
+    source.gradients.push(gradientOf(tag, attrs, stops));
   }
+  return attrs;
 };
 
 // Todoist has the SVG 1.1 public doctype. Discard that fixed preamble
@@ -173,23 +196,16 @@ const collect = (node: JSXElement, inherited: string, source: Source) => {
 const PREAMBLE =
   /^<\?xml version="1\.0" encoding="UTF-8" standalone="no" \?>\s*<!DOCTYPE svg PUBLIC "-\/\/W3C\/\/DTD SVG 1\.1\/\/EN" "http:\/\/www\.w3\.org\/Graphics\/SVG\/1\.1\/DTD\/svg11\.dtd">\s*/u;
 
-export const readSvg = (text: string) => {
+const parseSvg = (text: string) => {
   const root = parseExpression(text.trim().replace(PREAMBLE, ""), {
     plugins: ["jsx"],
   });
-  if (
-    root.type !== "JSXElement" ||
-    root.openingElement.name.type !== "JSXIdentifier" ||
-    root.openingElement.name.name !== "svg"
-  ) {
+  if (root.type !== "JSXElement") {
     throw new Error("Expected an SVG");
   }
-  const viewBox = attributes(root).get("viewBox");
-  if (
-    viewBox === undefined ||
-    !/^0 0 \d+(?:\.\d+)? \d+(?:\.\d+)?$/u.test(viewBox)
-  ) {
-    throw new Error("Invalid SVG viewBox");
+  const tag = tagName(root);
+  if (tag !== "svg") {
+    throw new Error(`Expected SVG root, found <${tag}>`);
   }
   const source: Source = {
     paths: [],
@@ -197,12 +213,30 @@ export const readSvg = (text: string) => {
     ids: new Set(),
     paints: new Set(),
   };
-  collect(root, "black", source);
+  const viewBox = collect(root, "svg", "black", source, 1).get("viewBox");
+  if (
+    viewBox === undefined ||
+    !/^0 0 \d+(?:\.\d+)? \d+(?:\.\d+)?$/u.test(viewBox)
+  ) {
+    throw new Error("Invalid SVG viewBox");
+  }
   const colours = gradientColours(source.gradients);
   for (const id of source.paints) {
     if (!colours.has(id)) {
-      throw new Error("Missing SVG gradient for paint");
+      throw new Error(`Missing SVG gradient #${id} for paint`);
     }
   }
   return { viewBox, paths: source.paths, gradients: source.gradients, colours };
+};
+
+export const readSvg = (text: string, file = "logo.svg") => {
+  checkSize(text, file);
+  try {
+    return parseSvg(text);
+  } catch (error) {
+    throw new Error(
+      `${file}: ${error instanceof Error ? error.message : "Invalid SVG"}`,
+      { cause: error }
+    );
+  }
 };

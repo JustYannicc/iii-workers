@@ -1,5 +1,5 @@
-import pin from "../vendor/logos-pin.json" with { type: "json" };
-import { pinnedText } from "./blob.ts";
+import { checkSize, pinnedText } from "./blob.ts";
+import { logos as pin } from "./pins.ts";
 
 // Accept only the complete layout of these two upstream files. No other elements,
 // attributes, references or paint servers can enter the generated data.
@@ -19,14 +19,55 @@ const SVG = new RegExp(
 );
 const POINT = /(?<x>-?\d+(?:\.\d+)?),(?<y>-?\d+(?:\.\d+)?)/gu;
 
+// Give the offending name when a new source adds an element or attribute.
+// The complete expression above remains the only acceptance check.
+const unexpectedPart = (svg: string) => {
+  const allowed = new Map([
+    [
+      "svg",
+      [
+        "width",
+        "height",
+        "viewBox",
+        "version",
+        "xmlns",
+        "xmlns:xlink",
+        "preserveAspectRatio",
+      ],
+    ],
+    ["title", []],
+    ["g", []],
+    ["path", ["d", "fill"]],
+  ]);
+  const seen = new Set<string>();
+  for (const match of svg.matchAll(/<(?<tag>[\w:-]+)(?<attrs>[^>]*)>/gu)) {
+    const { tag = "", attrs = "" } = match.groups ?? {};
+    const names = allowed.get(tag);
+    if (!names || seen.has(tag)) {
+      return `<${tag}>`;
+    }
+    seen.add(tag);
+    for (const attribute of attrs.matchAll(/(?<key>[\w:-]+)\s*=/gu)) {
+      const key = attribute.groups?.key ?? "";
+      if (!names.includes(key)) {
+        return `${key} on <${tag}>`;
+      }
+    }
+  }
+  return "unexpected structure or geometry";
+};
+
 // Only absolute moves, lines and cubic curves occur here. Every coordinate
 // is an x,y pair, so the same scale and offset apply to control points too.
-export const iconData = (svg: string) => {
+export const iconData = (svg: string, file = "logo.svg") => {
+  checkSize(svg, file);
   const { width: w, height: h, data, hex } = SVG.exec(svg.trim())?.groups ?? {};
   const width = Number(w);
   const height = Number(h);
   if (data === undefined || hex === undefined || !(width > 0 && height > 0)) {
-    throw new Error("Expected a plain single-path SVG");
+    throw new Error(
+      `${file}: expected a plain single-path SVG, found ${unexpectedPart(svg)}`
+    );
   }
   const scale = 24 / Math.max(width, height);
   const fit = (value: string, extent: number) =>
@@ -40,7 +81,7 @@ export const iconData = (svg: string) => {
 
 export const vendoredIcons = () =>
   Object.entries(pin.files).map(([file, { blob, license, slug, title }]) => ({
-    ...iconData(pinnedText("logos", { file, blob })),
+    ...iconData(pinnedText("logos", { file, blob }), file),
     license: { type: license },
     slug,
     title,

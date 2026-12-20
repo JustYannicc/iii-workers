@@ -101,6 +101,17 @@ test("a monogram takes the first letters of the first two words, or the first tw
   assert.equal(logoOf("").title, "Unknown service");
 });
 
+test("an oversized library path stops generation before bundling", () => {
+  const icons = new Map(installedIcons());
+  icons.set("todoist", {
+    slug: "todoist",
+    title: "Todoist",
+    hex: "000000",
+    path: `M0 0${"L1 1".repeat(16_384)}`,
+  });
+  assert.throws(() => render(icons, "test"), /todoist.*65536/u);
+});
+
 test("an icon whose data names a licence other than CC0-1.0 is refused", () => {
   const agpl: SimpleIcon = {
     hex: "80C2EE",

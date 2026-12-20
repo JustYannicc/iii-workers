@@ -6,6 +6,7 @@ import { test } from "vitest";
 
 import { readSvg } from "../scripts/svg.ts";
 import { SERVICES } from "../src/index.ts";
+import { Paint } from "../src/paint.tsx";
 import { ServiceLogo } from "../src/react.tsx";
 
 const svg = (contents: string) =>
@@ -15,10 +16,10 @@ const base =
 
 test("local gradient paints and references resolve in either order", () => {
   const source = svg(
-    `<path style="fill:url(#b)" stroke="url(#a)" d="M1 1Z"/><radialGradient id="b" href="#a" gradientUnits="userSpaceOnUse" gradientTransform="scale(2)" spreadMethod="reflect"/>${base}`
+    `<path style="fill:url(#b)" d="M1 1Z"/><path fill="none" stroke="url(#a)" stroke-linecap="round" d="M2 2Z"/><radialGradient id="b" href="#a" gradientUnits="userSpaceOnUse" gradientTransform="scale(2)" spreadMethod="reflect"/>${base}`
   );
   assert.equal(source.paths[0]?.fill, "url(#b)");
-  assert.equal(source.paths[0]?.stroke, "url(#a)");
+  assert.equal(source.paths[1]?.stroke, "url(#a)");
   assert.equal(source.colours.get("b"), "AABBCC");
   assert.deepEqual(source.gradients[0], {
     id: "b",
@@ -133,5 +134,25 @@ test("each bundled mark fits its full viewBox into the centre of a square", () =
     if (service === "cloudflare") {
       assert.match(html, /viewBox="0 0 256 116"/u);
     }
+  }
+});
+
+test("solid paths can use a clip or a blur without gradients", () => {
+  const ink = { path: "M0 0h2v2Z", hex: "FF0000" };
+  for (const [drawing, tag, attribute] of [
+    [
+      { ...ink, clip: { path: ink.path, start: 0, count: 1 } },
+      "clipPath",
+      "clip-path",
+    ],
+    [{ ...ink, blur: 2 }, "filter", "filter"],
+  ] as const) {
+    const html = renderToStaticMarkup(
+      createElement("svg", null, createElement(Paint, { drawing, tint: false }))
+    );
+    const id = / id="(?<id>[^"]+)"/u.exec(html)?.groups?.id;
+    assert.ok(id !== undefined);
+    assert.ok(html.includes(`<defs><${tag}`));
+    assert.ok(html.includes(`${attribute}="url(#${id})"`));
   }
 });

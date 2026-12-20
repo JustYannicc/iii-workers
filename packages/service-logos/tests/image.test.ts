@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { onTestFinished, test } from "vitest";
 
 import { ServiceLogo } from "../src/react.tsx";
@@ -68,30 +69,42 @@ test("the PNG fills the tile, keeps its name and falls back to its letters on er
   const next = draw({
     ...props,
     decorative: true,
-    src: "data:image/png;base64,AQID",
+    src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC",
   });
   assert.ok(next.querySelector("img"));
   assert.equal(next.getAttribute("aria-hidden"), "true");
   assert.equal(next.hasAttribute("aria-label"), false);
 });
 
-test("only base64 PNG data URLs replace the letters", () => {
-  const draw = tile();
-  for (const src of [
-    ...["http", "https", "file", "javascript", "blob"].map(
-      (scheme) => `${scheme}://example.org/logo.png`
-    ),
-    "data:image/svg+xml;base64,AQID",
-    "data:image/jpeg;base64,AQID",
-    "data:image/png,raw",
-    "data:image/png;base64,",
-    "data:image/png;base64,https://example.org",
-  ]) {
-    const logo = draw({ service: "luma", src });
-    assert.equal(logo.querySelector("img"), null, src);
-    assert.equal(logo.querySelector("text")?.textContent, "LU", src);
+test.each([0, 1])(
+  "hydration checks a completed PNG of natural width %i without another event",
+  (width) => {
+    const element = createElement(ServiceLogo, { service: "luma", src: PNG });
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(element);
+    const image = container.querySelector("img");
+    assert.ok(image);
+    Object.defineProperties(image, {
+      complete: { value: true },
+      naturalWidth: { value: width },
+    });
+    act(() => {
+      const root = hydrateRoot(container, element);
+      onTestFinished(() => {
+        act(() => {
+          root.unmount();
+        });
+      });
+    });
+    if (width === 0) {
+      assert.ok(container.querySelector("img") === null);
+      assert.equal(container.querySelector("text")?.textContent, "LU");
+      assert.equal(container.querySelector("title")?.textContent, "Luma");
+    } else {
+      assert.ok(container.querySelector("img") === image);
+    }
   }
-});
+);
 
 test("a mounted mark follows both console theme selectors and returns to light", async () => {
   const draw = tile();

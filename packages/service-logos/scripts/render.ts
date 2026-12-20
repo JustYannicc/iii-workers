@@ -4,8 +4,8 @@ import * as simpleIcons from "simple-icons";
 
 import type { Icon } from "../src/drawing.ts";
 import { SERVICES } from "../src/services.ts";
-import pin from "../vendor/logos-pin.json" with { type: "json" };
-import svgl from "../vendor/svgl-pin.json" with { type: "json" };
+import { checkSize } from "./blob.ts";
+import { logos as pin, svgl } from "./pins.ts";
 import { notice, svglIcons } from "./svgl.ts";
 import { vendoredIcons } from "./vendor.ts";
 
@@ -38,6 +38,7 @@ export const render = (
         `No source has an icon "${slug}": fix its slug in src/services.ts, or drop "icon" for a monogram`
       );
     }
+    checkSize(icon.path, slug);
     const licence = icon.license?.type;
     if (
       icon.collection === "svgl"
