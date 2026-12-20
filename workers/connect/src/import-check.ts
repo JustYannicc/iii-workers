@@ -6,6 +6,7 @@ import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { accountFor, accountsOf, findSuite, signedInAt } from "./accounts.ts";
+import { canConnect } from "./connection-status.ts";
 import { checkImport, isOAuth } from "./contracts.ts";
 import { exported, importNeedsSignIn } from "./importer.ts";
 import { appServes, operatorClients } from "./oauth.ts";
@@ -29,7 +30,10 @@ const failed = (check: Check["check"], detail: string): Check => ({
 export const checkImportLive = implement(checkImport, (input) =>
   Effect.gen(function* importCheck() {
     const log = yield* EvlogLogger;
-    const { service: given, suite } = yield* findSuite(input.service);
+    const { service: given, suite } = yield* findSuite(
+      input.service,
+      canConnect
+    );
     const account = yield* accountFor(suite, input.account);
     log.set({ connect: { account, dry_run: true, service: given.id } });
     const plan = {

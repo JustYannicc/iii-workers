@@ -44,7 +44,7 @@ import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { atSite, siteOf } from "./sites.ts";
-import { canConnect, mayStart } from "./start-service.ts";
+import { mayStart } from "./start-service.ts";
 import { TokenStore } from "./token-store.ts";
 
 /** The services named one after another: `Gmail`, `Gmail and Drive`, `Gmail and Drive and Docs`. */
@@ -337,43 +337,29 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           yield* ownPlace
         );
         const service = atSite(given, chosen);
-        // Signing in again renews what the account has, and asks for nothing it does not have.
-        if (renew === true) {
-          const widens = renewalWidens(existing, [
-            service.id,
-            ...(turnOn ?? []),
-          ]);
-          if (widens) {
-            return yield* signInFailed(
-              "not_set_up",
-              say("sign-in.renew-widens", { suite: suiteNameOf(service) })
-            );
-          }
-        }
+        // Only services explicitly requested must allow a start. A member already on
+        // still needs its scopes in the replacement grant, even when it cannot start.
+        const explicit = [service.id, ...(turnOn ?? [])];
         const wanted = new Set([
-          service.id,
-          ...(turnOn ?? []),
+          ...explicit,
           ...Object.keys(existing === undefined ? {} : onOf(existing)),
         ]);
-        // Asked for now: the service and what the person turns on. A service the account already
-        // has on that cannot connect yet is left out of this sign-in, as the other sign-ins leave
-        // it out, rather than blocking the account's renewal.
-        const explicit = new Set([service.id, ...(turnOn ?? [])]);
-        const members = (yield* membersOf(suite))
-          .map((member) => atSite(member, chosen))
-          .filter(
-            (member): member is OAuthService =>
-              wanted.has(member.id) &&
-              isOAuth(member) &&
-              (explicit.has(member.id) || canConnect(member))
+        const asked = [service];
+        for (const member of yield* membersOf(suite)) {
+          if (wanted.has(member.id) && isOAuth(member)) {
+            if (explicit.includes(member.id)) {
+              yield* mayStart(member);
+            }
+            if (member.id !== service.id) {
+              asked.push(atSite(member, chosen));
+            }
+          }
+        }
+        if (renew === true && renewalWidens(existing, explicit)) {
+          return yield* signInFailed(
+            "not_set_up",
+            say("sign-in.renew-widens", { suite: suiteNameOf(service) })
           );
-        // The service itself, even when the description given has not been registered yet.
-        const asked = [
-          service,
-          ...members.filter((member) => member.id !== service.id),
-        ];
-        for (const member of members) {
-          yield* mayStart(member);
         }
         // Only a start that can go ahead gives an old account its id.
         const startedOn =

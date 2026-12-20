@@ -28,6 +28,7 @@ import {
   personMatcher,
 } from "./amazon-identity.ts";
 import type { Customer } from "./amazon-identity.ts";
+import { canConnect, notYetOf } from "./connection-status.ts";
 import {
   Account,
   AccountLabel,
@@ -395,15 +396,37 @@ export const renewalWidens = (
 /**
  * The link that signs an account in again: a renewal (`again`) through a service it has on, at its
  * site, so it asks for nothing more than the account holds and makes no account once it is gone.
- * An account with nothing on has nothing to renew: its link is its suite's section of the page,
+ * Without a registered service on that can start, the link is the suite's section of the page,
  * where turning a service on is a choice of its own.
  */
-export const linkOf = (base: string, record: AccountRecord): string => {
-  const [renewed] = Object.keys(onOf(record)).toSorted();
-  return renewed === undefined
-    ? signInUrl(base, record.service)
-    : signInUrl(base, renewed, record.account, record.site, false, true);
+export const renewalFor = (
+  base: string,
+  record: AccountRecord,
+  registered: readonly Service[]
+) => {
+  const on = onOf(record);
+  const members = registered.filter(
+    (member) =>
+      suiteOf(member) === record.service && Object.hasOwn(on, member.id)
+  );
+  const [renewed] = members
+    .flatMap((member) => (canConnect(member) ? [member.id] : []))
+    .toSorted();
+  const reason = renewed === undefined ? notYetOf(members) : undefined;
+  return {
+    ...(reason === undefined ? {} : { reason }),
+    sign_in_url:
+      renewed === undefined
+        ? signInUrl(base, record.service)
+        : signInUrl(base, renewed, record.account, record.site, false, true),
+  };
 };
+
+export const linkOf = Effect.fnUntraced(function* linkOf(
+  record: AccountRecord
+) {
+  return renewalFor(yield* publicUrl, record, yield* services.list).sign_in_url;
+});
 
 /** Where a service signs in: its issuer and token endpoint, as the description gives them. */
 export const signedInAt = (service: Service): string | undefined => {
@@ -562,13 +585,17 @@ export const membersOf = Effect.fnUntraced(function* membersOf(suite: string) {
  * The suite an id means, for functions that take either: a suite such as google, or any service,
  * which means its suite. Answers the suite and a service of it to name it by.
  */
-export const findSuite = Effect.fnUntraced(function* findSuite(id: string) {
+export const findSuite = Effect.fnUntraced(function* findSuite(
+  id: string,
+  prefer?: (member: Service) => boolean
+) {
   const named = yield* services.get(id);
   if (Option.isSome(named)) {
     return { service: named.value, suite: suiteOf(named.value) };
   }
-  const [member] = yield* membersOf(id);
-  const service = member ?? (yield* findService(id));
+  const members = yield* membersOf(id);
+  const preferred = prefer === undefined ? undefined : members.find(prefer);
+  const service = preferred ?? members[0] ?? (yield* findService(id));
   return { service, suite: suiteOf(service) };
 });
 
@@ -1415,7 +1442,7 @@ const shown = (
     named: record.named === true,
     services: turnedOn,
     // The link signs the account in again for what it has on.
-    sign_in_url: linkOf(base, record),
+    ...renewalFor(base, record, registered),
   } satisfies Account;
   return refusal === undefined
     ? visible
@@ -1484,7 +1511,7 @@ export const needsSignIn = Effect.fnUntraced(function* needsSignIn(
   onlyIf?: (current: AccountRecord) => boolean
 ) {
   const at = yield* now;
-  const url = linkOf(yield* publicUrl, record);
+  const url = yield* linkOf(record);
   // Built on the record as it is stored when it is written, so nothing written meanwhile (an
   // Amazon record's customer id moved out, an account id given) is put back as it was.
   const marked = yield* modifyAccount(record, (current) =>
@@ -1561,7 +1588,7 @@ export const announceConnected = Effect.fnUntraced(function* announceConnected(
     at,
     message: `${name} (${record.account}) is connected${detail}.`,
     service: record.service,
-    sign_in_url: linkOf(yield* publicUrl, record),
+    sign_in_url: yield* linkOf(record),
     status: "connected",
   });
 });

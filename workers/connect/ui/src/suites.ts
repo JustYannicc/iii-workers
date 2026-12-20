@@ -3,7 +3,7 @@
 // suite still needs before anyone can connect it (an OAuth app the instance has not been given). Stored
 // descriptions without a running worker stay separate, even in a suite that still has a sign-in.
 import { GOOGLE_REDIRECT } from "../../src/callback-words.ts";
-import { notYetOf } from "../../src/connection-status.ts";
+import { canConnect, notYetOf } from "../../src/connection-status.ts";
 import type {
   Account,
   listAccounts,
@@ -97,6 +97,8 @@ export interface AccountRow {
   readonly isDefault: boolean;
   readonly needsPerson: boolean;
   readonly siteBlocked?: boolean;
+  /** Every service this account has on is waiting to allow sign-in. */
+  readonly renewalBlocked?: true;
   /** Why it needs a person, or why the last check did not go through. */
   readonly note?: string;
   /** The names of the suite's services it has on. */
@@ -317,9 +319,6 @@ const againOf = (
   return { ...action, input: { ...action.input, again: true } };
 };
 
-const startableMember = (member: ServiceEntry) =>
-  member.connecting?.not_yet === undefined;
-
 /** A saved sign-in to retry, only while its service is still listed and may start. */
 export const retryable = (
   retry: Action | undefined,
@@ -327,7 +326,7 @@ export const retryable = (
 ): Action | undefined =>
   retry !== undefined &&
   services.some(
-    (member) => member.id === retry.input.service && startableMember(member)
+    (member) => member.id === retry.input.service && canConnect(member)
   )
     ? retry
     : undefined;
@@ -338,11 +337,13 @@ const accountRow = (
   peers: readonly Account[]
 ): AccountRow => {
   const on = members.filter((member) => account.services.includes(member.id));
-  const firstOn = on.find(startableMember);
-  const note = notYetOf(on) ?? account.reason ?? account.last_error;
+  const firstOn = on.find(canConnect);
+  const waiting = notYetOf(on);
+  const note = account.reason ?? waiting ?? account.last_error;
   return {
     account: account.account,
     again: againOf(account, firstOn),
+    ...(waiting === undefined ? {} : { renewalBlocked: true as const }),
     isDefault: account.default,
     labels: account.labels,
     ...accountNames(
@@ -358,8 +359,8 @@ const accountRow = (
     turnOn: members
       .filter(
         (member) =>
-          startableMember(member) &&
           account.site_blocked !== true &&
+          canConnect(member) &&
           !account.services.includes(member.id)
       )
       .map((member) => ({
@@ -571,7 +572,7 @@ export const signInsOf = (
       // The row's forms, links and sign-in come from the suite's own worker's services only: a
       // service another worker put in the suite is listed, never the one the row is drawn from.
       const own = ownServices(sorted, id);
-      const first = own.find(startableMember) ?? own[0];
+      const first = own.find(canConnect) ?? own[0];
       if (first === undefined) {
         return undefined;
       }

@@ -6,6 +6,7 @@ import { call, EvlogLogger, implement, raise } from "iii-effect";
 import {
   accountsOf,
   confirmationOf,
+  membersOf,
   movedAmong,
   renewalWidens,
   namedIn,
@@ -29,7 +30,7 @@ import {
   mcpServersList,
   vaultPickOffer,
 } from "./callees.ts";
-import { notYetOf } from "./connection-status.ts";
+import { canConnect, notYetOf } from "./connection-status.ts";
 import {
   AccountLabel,
   callbackPage,
@@ -71,7 +72,7 @@ import { settings } from "./settings.ts";
 import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
-import { findForStart } from "./start-service.ts";
+import { findForStart, mayStart } from "./start-service.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
 
@@ -132,10 +133,11 @@ export const homePageLive = implement(homePage, ({ headers }) =>
           name,
           needsSetUp,
           notYet: notYetOf(members),
-          services: members.map(({ id, name: called, opt_in: optIn }) => ({
-            id,
-            name: called,
-            ...(optIn === true ? { optIn } : {}),
+          services: members.map((member) => ({
+            waiting: !canConnect(member),
+            id: member.id,
+            name: member.name,
+            ...(member.opt_in === true ? { optIn: true } : {}),
           })),
           ...(yield* deliveriesOf(members, read)),
           ...keyUserOf(first),
@@ -344,8 +346,19 @@ const renewalRefused = Effect.fnUntraced(function* renewalRefused(
   const had = (yield* accountsOf(suiteOf(service))).find(
     (record) => record.account === account
   );
-  const asking = [service.id, ...(fromThisPage ? ticked(query) : [])];
-  return renewalWidens(had, asking)
+  const turnOn = fromThisPage ? ticked(query) : [];
+  if (turnOn.length > 0 && isOAuth(service)) {
+    const requested = (yield* membersOf(suiteOf(service))).filter((member) =>
+      turnOn.includes(member.id)
+    );
+    const allowed = yield* Effect.forEach(requested, mayStart, {
+      discard: true,
+    }).pipe(Effect.result);
+    if (Result.isFailure(allowed)) {
+      return Option.some(pages.failedPage(base, 409, allowed.failure.reason));
+    }
+  }
+  return renewalWidens(had, [service.id, ...turnOn])
     ? Option.some(
         pages.failedPage(
           base,

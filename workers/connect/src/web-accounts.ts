@@ -12,9 +12,10 @@ import {
   Announce,
   announceConnected,
   chosenDefault,
-  linkOf,
+  renewalFor,
   modifyAccount,
   now,
+  onOf,
   boundOf,
   publicUrl,
   services,
@@ -26,11 +27,11 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { Attempts } from "./attempts.ts";
 import type { WebState } from "./callees.ts";
+import { canConnect } from "./connection-status.ts";
 import { AccountLabel } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
-import { canConnect } from "./start-service.ts";
 
 // What web-sessions' reasons mean to a person, each with the code as connect keeps it. A payment
 // to confirm is about one order, not the account: connect never shows it as a sign-in.
@@ -155,13 +156,14 @@ export const webRecord = (
   suite: string,
   at: string
 ): AccountRecord => {
+  const on = existing === undefined ? {} : onOf(existing);
   const described: AccountRecord = {
     account: state.account,
     checked_at: state.checked_at ?? at,
     connected_at: existing?.connected_at ?? at,
     identity: existing?.identity ?? webIdentityOf(state.site, state.account),
     on: {
-      ...existing?.on,
+      ...on,
       ...Object.fromEntries(
         members.flatMap((member) =>
           canConnect(member) ? [[member.id, boundOf(member)]] : []
@@ -337,7 +339,8 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
         message: `${suiteName(first)} (${state.account}) needs you to sign in again. ${reason.text}`,
         reason: reason.text,
         service: suite,
-        sign_in_url: linkOf(yield* publicUrl, written.value.after),
+        sign_in_url: renewalFor(yield* publicUrl, written.value.after, members)
+          .sign_in_url,
         status: "needs_sign_in",
       });
     }

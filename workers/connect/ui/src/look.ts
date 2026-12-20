@@ -206,6 +206,7 @@ export const reconnectPlace = (
     row.again !== undefined &&
     suite.notYet === undefined &&
     row.siteBlocked !== true &&
+    row.renewalBlocked !== true &&
     suite.cannotStart === undefined &&
     suite.declared?.held !== true &&
     suite.declared?.keptUnreadable !== true;

@@ -10,7 +10,7 @@ import {
   deleteAccount,
   findAccount,
   findService,
-  linkOf,
+  renewalFor,
   needsSignIn,
   onOf,
   services,
@@ -1371,10 +1371,13 @@ test("an account's link keeps its site, and one with nothing on is its suite's s
     status: "connected" as const,
   };
   assert.equal(
-    linkOf(base, record),
+    renewalFor(base, record, [files]).sign_in_url,
     `${base}/connect/start?service=files&account=work&site=team&again=1`
   );
-  assert.equal(linkOf(base, { ...record, on: {} }), `${base}/connect#office`);
+  assert.equal(
+    renewalFor(base, { ...record, on: {} }, [files]).sign_in_url,
+    `${base}/connect#office`
+  );
 });
 
 test("Google's setup steps say where an existing Web client takes the redirect address and who may sign in while testing, and fit the page", () => {

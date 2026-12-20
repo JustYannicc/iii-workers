@@ -375,7 +375,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
           : `${name} (${input.to}) needs you to sign in again. ${record.reason === undefined ? "" : fromSaying(record.reason).text}`.trim(),
       service: suite,
       // Signing the renamed account in again renews what it has on, whichever service named it.
-      sign_in_url: linkOf(yield* publicUrl, {
+      sign_in_url: yield* linkOf({
         ...record,
         account: input.to,
       }),

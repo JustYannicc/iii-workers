@@ -1,5 +1,9 @@
 import type { Service } from "./contracts.ts";
 
+/** Whether this service may start a sign-in or be added to an account. */
+export const canConnect = (service: Pick<Service, "connecting">) =>
+  service.connecting?.not_yet === undefined;
+
 /** Why nobody can connect a suite yet: only when every service of it waits for something. */
 export const notYetOf = (
   members: readonly Pick<Service, "connecting" | "name">[]

@@ -5,13 +5,7 @@
 import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import {
-  findAccount,
-  findService,
-  linkOf,
-  publicUrl,
-  suiteOf,
-} from "./accounts.ts";
+import { findAccount, findService, linkOf, suiteOf } from "./accounts.ts";
 import { accountDevice, isAmazon } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { requestRefused, signInRequired } from "./failures.ts";
@@ -44,7 +38,7 @@ export const accountDeviceLive = implement(accountDevice, (input) =>
         account: record.account,
         reason: say("account-device.none-saved"),
         service: record.service,
-        sign_in_url: linkOf(yield* publicUrl, record),
+        sign_in_url: yield* linkOf(record),
       });
     }
     return {

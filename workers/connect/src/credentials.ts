@@ -428,7 +428,7 @@ const credentialsOnly: Layer.Layer<
             ? say("credentials.stopped-working")
             : fromSaying(record.reason),
         service: record.service,
-        sign_in_url: linkOf(yield* publicUrl, record),
+        sign_in_url: yield* linkOf(record),
       });
     });
 
@@ -459,7 +459,7 @@ const credentialsOnly: Layer.Layer<
     ) {
       const fail = Effect.fnUntraced(function* fail(reason: Said) {
         const url = quiet
-          ? linkOf(yield* publicUrl, record)
+          ? yield* linkOf(record)
           : yield* needsSignIn(
               record,
               service.name,
@@ -685,7 +685,7 @@ const credentialsOnly: Layer.Layer<
         const url =
           assumed === undefined
             ? yield* needsSignIn(record, service.name, reason, detail)
-            : linkOf(yield* publicUrl, record);
+            : yield* linkOf(record);
         return yield* signInRequired({
           account: record.account,
           reason,
@@ -1312,7 +1312,7 @@ const credentialsOnly: Layer.Layer<
             account: record.account,
             reason: say("credentials.removed"),
             service: record.service,
-            sign_in_url: linkOf(yield* publicUrl, record),
+            sign_in_url: yield* linkOf(record),
           });
         }
         // Already waiting for a person: asking the service again changes nothing.
@@ -1322,14 +1322,13 @@ const credentialsOnly: Layer.Layer<
         // The account's address is judged again at every use, by today's rules and where connect
         // is today: a device of connect's tailnet named with a port stops being one when connect
         // moves, and no address may be connect's own. The account is left as it is.
-        const base = yield* publicUrl;
         const refusal = siteRefusal(service, record.site, yield* ownPlace);
         if (refusal !== undefined) {
           return yield* signInRequired({
             account: record.account,
             reason: refusal,
             service: record.service,
-            sign_in_url: linkOf(base, record),
+            sign_in_url: yield* linkOf(record),
           });
         }
         if (!signsIn(service)) {

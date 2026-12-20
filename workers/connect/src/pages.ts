@@ -159,6 +159,7 @@ export interface SuiteView {
   readonly services: readonly {
     readonly id: string;
     readonly name: string;
+    readonly waiting?: boolean;
     /** Left unticked: asked for only when the person ticks it. */
     readonly optIn?: boolean;
   }[];
@@ -227,6 +228,7 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
     : `${account.key_unchecked === true ? "Key saved, not checked" : "Connected"}${account.identity_unknown === true ? "" : ` · ${account.identity.name}`}${account.default ? " · default" : ""}${shown}`;
   const again =
     suite.notYet === undefined &&
+    account.sign_in_url !== `${base}/connect#${suite.id}` &&
     needs &&
     account.site_blocked !== true &&
     (suite.takes === "sign_in" || suite.takes === "web")
@@ -237,7 +239,10 @@ const accountRow = (base: string, suite: SuiteView) => (account: Account) => {
     suite.notYet !== undefined || needs || suite.takes === "key"
       ? ""
       : suite.services
-          .filter((service) => !account.services.includes(service.id))
+          .filter(
+            (service) =>
+              service.waiting !== true && !account.services.includes(service.id)
+          )
           .map((service) => {
             const url = new URL(`${base}/connect/start`);
             url.searchParams.set("service", service.id);
@@ -324,8 +329,12 @@ const pickLink = (base: string, suite: SuiteView) => {
   return `<p class="actions"><a class="button" href="${escape(url.href)}">Pick it from your vault</a></p>`;
 };
 
-const suiteSection = (base: string, suite: SuiteView): string => {
-  const rows = suite.accounts.map(accountRow(base, suite));
+const suiteSection = (base: string, listed: SuiteView): string => {
+  const rows = listed.accounts.map(accountRow(base, listed));
+  const suite = {
+    ...listed,
+    services: listed.services.filter((service) => service.waiting !== true),
+  };
   const more = suite.accounts.length > 0;
   let action = signInForm(base, suite, more);
   if (suite.notYet !== undefined) {

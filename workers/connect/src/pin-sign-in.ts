@@ -29,6 +29,7 @@ import {
   renewalWidens,
   setDefault,
   signInUrl,
+  storedAccount,
   suiteName,
   suiteOf,
 } from "./accounts.ts";
@@ -45,6 +46,7 @@ import {
 } from "./api.ts";
 import { Attempts } from "./attempts.ts";
 import type { Progress } from "./attempts.ts";
+import { canConnect } from "./connection-status.ts";
 import { AnswerTooLarge, isPin } from "./contracts.ts";
 import type { PinService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
@@ -57,7 +59,7 @@ import { nameOf, say, suiteNameOf } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
-import { canConnect, mayStart } from "./start-service.ts";
+import { mayStart } from "./start-service.ts";
 import { traceWithoutUrl } from "./traced.ts";
 
 /** Where a sign-in by code is: waiting for the person, finished, or given up. */
@@ -90,13 +92,32 @@ const turnedOn = (
 ) =>
   Object.fromEntries(
     members.flatMap((member) =>
-      !renew ||
-      existing === undefined ||
-      Object.hasOwn(onOf(existing), member.id)
+      (!renew && canConnect(member)) ||
+      (existing !== undefined && Object.hasOwn(onOf(existing), member.id))
         ? [[member.id, boundOf(member)]]
         : []
     )
   );
+
+// A waiting member may be the only one that knows who signed in. Ask it only
+// for an account that already has it on.
+const identityService = Effect.fnUntraced(function* identityService(
+  members: readonly PinService[],
+  suite: string,
+  account: string
+) {
+  const identities = members.filter((member) => member.identity !== undefined);
+  const ready = identities.find(canConnect);
+  if (ready !== undefined || identities.length === 0) {
+    return ready;
+  }
+  const held = yield* storedAccount({ account, service: suite });
+  if (Option.isNone(held)) {
+    return;
+  }
+  const on = onOf(held.value);
+  return identities.find((member) => Object.hasOwn(on, member.id));
+});
 
 /** Whether a renewal finds the account gone or the service off: nothing it may save. */
 const renewalGone = (
@@ -295,7 +316,7 @@ export const pinSignInsLive: Layer.Layer<
       // worker put in the suite stays off: nobody chose to give it the token.
       const owner = yield* ownerOf(service.id);
       const members: PinService[] = [service];
-      for (const member of (yield* membersOf(suite)).filter(canConnect)) {
+      for (const member of yield* membersOf(suite)) {
         if (
           isPin(member) &&
           member.id !== service.id &&
@@ -305,7 +326,7 @@ export const pinSignInsLive: Layer.Layer<
           members.push(member);
         }
       }
-      const asked = members.find((member) => member.identity !== undefined);
+      const asked = yield* identityService(members, suite, account);
       const answer =
         asked === undefined
           ? Option.none()
