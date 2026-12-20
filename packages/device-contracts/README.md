@@ -16,7 +16,7 @@ An unbound result identifies a dependency. It grants no permission, opens no con
 
 ## Presence
 
-Each device namespace has a `presence::status` read and a `presence::on-changed` event with the same complete snapshot. Times are Unix milliseconds. Unknown input times and unknown home network presence are null. A collector supplies one current snapshot per authenticated namespace and the connection state. It must discard delayed events from earlier connections and refresh snapshots independently of input.
+Each device namespace has a `presence::status` read. Its `presence::on-changed` event carries only an increasing revision in `event_id`. Deduplicate by namespace and revision, then read the latest snapshot through an authorized collector. Times are Unix milliseconds. Unknown input times and unknown home network presence are null. A collector supplies one current snapshot per authenticated namespace and the connection state. It must discard delayed events from earlier connections and refresh snapshots independently of input.
 
 The hub's `presence::where` read takes an empty object. `locate` evaluates the collector's observations with an explicit clock and policy. Only a connected source with a fresh snapshot and recent **human** input can win. Both age limits include their boundary. Home network presence and agent input never select a device. Invalid observations, duplicate namespaces, a missing policy or disabled sharing return `unknown` with no device. Two leading inputs within the ambiguity window return `ambiguous` with no device. Only `active` names a device.
 
