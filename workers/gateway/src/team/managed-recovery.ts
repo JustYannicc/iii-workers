@@ -1,0 +1,156 @@
+import { boundAccessClient } from "access/client";
+import { Data, Effect, Redacted } from "effect";
+import { SqlClient } from "effect/sql";
+import { check, heldFor } from "iii-effect-adapters/generation";
+import type { Generation } from "iii-effect-adapters/generation";
+import { serveEgress } from "iii-effect-adapters/pool-egress";
+import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
+import { privateSql } from "iii-effect-adapters/private-sql";
+
+import {
+  accountAudit,
+  journalExclusions,
+  requireReadCommitted,
+} from "../proxy/account-audit.ts";
+import { proxyClient } from "../proxy/client.ts";
+import { serveVault } from "../proxy/vault.ts";
+import { liveHolds } from "../routing/drain.ts";
+import { makeRouter } from "../routing/router.ts";
+import type { RouterOptions } from "../routing/router.ts";
+import type { TeamConfig } from "./config.ts";
+import { requireNoGrantStore } from "./grant-recovery.ts";
+import { usageReporter } from "./health-file.ts";
+import { openOutbox } from "./outbox.ts";
+import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
+
+export class TeamUnavailable extends Data.TaggedError("TeamUnavailable") {}
+const unavailable = () => new TeamUnavailable();
+
+// The journal uses the lease pool. The router must read that same pool
+// and own the generation whose active turns the vault waits for.
+export const managedExclusions = (
+  token: Generation,
+  options: Pick<RouterOptions, "pool" | "generation">
+) =>
+  token.pool === options.pool && token.generation === options.generation
+    ? Effect.succeed(
+        requireReadCommitted.pipe(Effect.andThen(journalExclusions(options)))
+      )
+    : Effect.fail(unavailable());
+
+export const recover = (config: TeamConfig, token: Generation) =>
+  Effect.gen(function* restoreState() {
+    const sql = yield* SqlClient.SqlClient;
+    const key = Redacted.value(config.credentials);
+    const guard = check(token);
+    const local = guard.pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      privateSql
+    );
+    const proxy = proxyClient(config.proxySocket, key, config.slots);
+    const inventory = Effect.tryPromise({
+      try: async (signal) => {
+        const routes = await proxy.inventory(signal);
+        if (!matchesInventory(config.slots, routes, false)) {
+          throw unavailable();
+        }
+        return routes;
+      },
+      catch: unavailable,
+    }).pipe(Effect.timeout(10_000));
+    const routerOptions = { pool: config.pool, generation: token.generation };
+    const grantExclusions = yield* managedExclusions(token, routerOptions);
+    yield* requireNoGrantStore;
+    // accountAudit runs initializeAdminAuditInTransaction under this lease
+    // before either the router or the vault can record a change.
+    const audit = yield* accountAudit(token, {
+      liveHolds,
+      accounts: config.accounts,
+      drainMs: config.drainMs,
+    });
+    const router = makeRouter({
+      admissionCheck: requireNoGrantStore,
+      grantExclusions,
+      inactiveAccounts: config.inactiveAccounts,
+      ...routerOptions,
+      check: guard,
+      key: config.routing,
+      inventory,
+      maxAgeMs: config.maxAgeMs,
+      maxQueue: config.maxQueue,
+      maxWaitMs: config.maxWaitMs,
+      pinMs: config.pinMs,
+    });
+    yield* router.initialize;
+    yield* router.recover;
+    const egress = yield* serveEgress({
+      ...config.egress,
+      check: local,
+      socket: config.socksSocket,
+    });
+    const access = boundAccessClient(config.accessPort, token);
+    // Opening and maintenance own their commits. Only begin and finish
+    // participate in the router's transactions.
+    const outbox = yield* openOutbox(token);
+    const ledger = { healthy: false };
+    const report = usageReporter(outbox.expiredPending, config.usageHealth);
+    const tick = outbox.flush.pipe(
+      Effect.andThen(report),
+      Effect.andThen(outbox.certify),
+      privateSql,
+      Effect.matchCause({ onSuccess: () => true, onFailure: () => false }),
+      Effect.flatMap((ok) => {
+        ledger.healthy = ok;
+        return Effect.sleep(ok ? 1000 : 5000);
+      }),
+      Effect.forever
+    );
+    const probe = Effect.suspend(() =>
+      ledger.healthy ? egress.ready : Effect.succeed(false)
+    );
+    // Bind the vault only after recovery has returned a runtime. Its
+    // requests must share the same admission and drain as model traffic.
+    const activate = (runtime: StartedPoolRuntime) =>
+      Effect.gen(function* startVault() {
+        const { verify } = yield* serveVault({
+          consumer: "pools",
+          ttlMs: config.ttlMs,
+          expectedBackend: config.expectedBackend,
+          readiness: proxy.vaultReady,
+          audit,
+          matchesSlots: proxy.matchesSlots,
+          inactiveAccounts: config.inactiveAccounts,
+          key,
+          accounts: config.accounts,
+          serviceAccounts: config.serviceAccounts,
+          socket: config.vaultSocket,
+          check: local,
+          holds: (ms) =>
+            heldFor(token, ms).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              privateSql
+            ),
+          run: runtime.run,
+        });
+        const restored = requireNoGrantStore.pipe(
+          Effect.timeout(1000),
+          Effect.andThen(vaultProbe(config.slots, proxy, router, verify)),
+          Effect.orElseSucceed(() => false)
+        );
+        return {
+          restored,
+          available: serviceProbe(restored, access, runtime.isStopped),
+        };
+      });
+    return {
+      token,
+      proxy,
+      router,
+      outbox,
+      activate,
+      access,
+      probe,
+      tick,
+      ledger,
+    };
+  });

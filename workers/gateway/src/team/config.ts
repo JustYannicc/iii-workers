@@ -154,7 +154,8 @@ const names = (setting: string, value: string) => {
 
 const healthReports = (
   env: NodeJS.ProcessEnv,
-  path: (name: Setting) => string
+  path: (name: Setting) => string,
+  socket?: string
 ) => {
   const reserved = new Set<string>();
   const files = new Set<string>();
@@ -171,6 +172,9 @@ const healthReports = (
     env.POOL_AUDIT_HEALTH !== undefined ||
     env.POOL_USAGE_HEALTH !== undefined
   ) {
+    if (socket !== undefined) {
+      reserve("POOLS_SOCKET", entry("POOLS_SOCKET", socket));
+    }
     if (env.EVENTS_ADMIN_KEY_FILE !== undefined) {
       reserve(
         "EVENTS_ADMIN_KEY_FILE",
@@ -222,7 +226,7 @@ const healthReports = (
   };
 };
 
-const readConfig = (env: NodeJS.ProcessEnv) => {
+const readConfig = (env: NodeJS.ProcessEnv, socket?: string) => {
   if (gatewayMode(env) !== "team") {
     throw refuse("GATEWAY_MODE must be team");
   }
@@ -248,7 +252,7 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     }
     return value;
   };
-  const reports = healthReports(env, path);
+  const reports = healthReports(env, path, socket);
   const file = (name: Setting) => {
     const at = path(name);
     try {
@@ -361,3 +365,36 @@ export const teamConfig = (env: NodeJS.ProcessEnv) => {
 };
 export { TeamConfigInvalidError } from "./config-error.ts";
 export type TeamConfig = ReturnType<typeof teamConfig>;
+
+// A managed process has no personal mode or TCP listener. Reserve its
+// socket path before any health report can replace a directory entry.
+export const managedConfig = (env: NodeJS.ProcessEnv) => {
+  try {
+    const socket = env.POOLS_SOCKET;
+    if (
+      socket === undefined ||
+      socket === "" ||
+      !pathsNode.isAbsolute(socket) ||
+      socket.includes("\0") ||
+      env.GATEWAY_MODE !== undefined ||
+      env.POOL_LISTEN !== undefined ||
+      lstatSync(socket, { throwIfNoEntry: false }) !== undefined
+    ) {
+      throw refuse();
+    }
+    const config = readConfig({ ...env, GATEWAY_MODE: "team" }, socket);
+    const reserved = new Set(
+      names("POOLS_SOCKET", entry("POOLS_SOCKET", socket))
+    );
+    if (
+      [config.vaultSocket, config.socksSocket, config.proxySocket].some(
+        (path) => names("POOLS_SOCKET", path).some((name) => reserved.has(name))
+      )
+    ) {
+      throw refuse();
+    }
+    return { ...config, socket };
+  } catch {
+    throw refuse();
+  }
+};
