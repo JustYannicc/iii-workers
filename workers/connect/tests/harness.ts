@@ -42,6 +42,7 @@ import { identityCenterLayer } from "../src/identity-center.ts";
 import { oauthLive } from "../src/oauth.ts";
 import { Operator } from "../src/operator.ts";
 import { pinSignInsLive } from "../src/pin-sign-in.ts";
+import { refusalsLive } from "../src/refused-registrations.ts";
 import { SelfFetch } from "../src/self-fetch.ts";
 import { defaults, settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
@@ -79,6 +80,7 @@ const Keys = Schema.Struct({ keys: Schema.Array(Schema.String) });
 /** The state scopes connect writes. */
 export const SCOPES = [
   "connect.services",
+  "connect.refused-registrations",
   "connect.accounts",
   "connect.defaults",
   "connect.clients",
@@ -333,6 +335,7 @@ const makeLayer = (
     settings.of({ ...defaults, ...settingsOnly(changed) }),
     stepSignInsLayer,
     declaredAttemptsLive,
+    refusalsLive,
     FetchHttpClient.layer,
     Layer.sync(EvlogLogger, () => createLogger()),
     changed.onLog === undefined

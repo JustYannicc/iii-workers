@@ -30,6 +30,7 @@ export type ClientEntry = (typeof listClients.output.Type)["clients"][number];
 
 /** What the page shows: the services a person can connect now, every account, and the apps. */
 export interface Snapshot {
+  readonly refused_registrations?: (typeof listServices.output.Type)["refused_registrations"];
   readonly unserved?: readonly Unserved[];
   readonly services: (typeof listServices.output.Type)["services"];
   readonly accounts: (typeof listAccounts.output.Type)["accounts"];

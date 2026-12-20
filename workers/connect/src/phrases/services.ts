@@ -2,6 +2,8 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const servicesPhrases = {
+  "services.bad-id":
+    "a service id needs 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit",
   "services.bad-name":
     "name is 1 to 48 letters, digits, spaces and .&'+()-, so connect can say it",
   "services.bad-suite-name":

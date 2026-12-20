@@ -28,6 +28,7 @@ import {
   listClients,
   listServices,
   registerService,
+  ServiceId,
   keepClientSecretFn,
   setClient,
   MOST_KEY_FIELDS,
@@ -59,6 +60,7 @@ import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { listedOperator, operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { ownPlace } from "./place.ts";
+import { noteRegistration, refusedForPage } from "./refused-registrations.ts";
 import { registering } from "./registering.ts";
 import { whyNotHeaderLists } from "./request-headers.ts";
 import { NAME_PATTERN } from "./said-spec.ts";
@@ -752,6 +754,9 @@ const whyNotOwnerRead = Effect.fnUntraced(function* whyNotOwnerRead(
 
 export const registerServiceLive = implement(registerService, (service) =>
   Effect.gen(function* registerServiceHandler() {
+    if (!Schema.is(ServiceId)(service.id)) {
+      return yield* serviceRejected(say("services.bad-id"));
+    }
     const log = yield* EvlogLogger;
     if (isStepsDescription(service)) {
       log.set({ connect: { service: service.id, signs_in: "worker_steps" } });
@@ -814,10 +819,17 @@ export const registerServiceLive = implement(registerService, (service) =>
         return yield* serviceRejected(why);
       }
     }
-    const registered = yield* stored(service);
-    yield* fetchRegisteredIcon(service);
-    return registered;
-  })
+    return yield* stored(service);
+  }).pipe(
+    Effect.tapError((failure) => noteRegistration(service.id, failure)),
+    Effect.tap(() => noteRegistration(service.id)),
+    registering,
+    Effect.tap(() =>
+      isStepsDescription(service)
+        ? Effect.void
+        : fetchRegisteredIcon(service).pipe(Effect.asVoid)
+    )
+  )
 );
 
 /**
@@ -867,7 +879,7 @@ const stored = (service: Service) =>
       service: service.id,
       sign_in_url: signInUrl(yield* publicUrl, service.id),
     };
-  }).pipe(registering);
+  });
 
 /** A key saved on the page for a service and never connected: offered, or said to be unusable. */
 interface SavedShown {
@@ -994,6 +1006,7 @@ export const listServicesLive = implement(listServices, () =>
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
     const offeredRows = {
+      ...(yield* refusedForPage),
       services: known
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((service) => ({
