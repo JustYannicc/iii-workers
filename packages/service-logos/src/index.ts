@@ -91,16 +91,17 @@ const LIGHT = 1;
 
 /**
  * Whether a brand colour would all but vanish on one of the two themes: under 1.5:1 against a
- * near-black or a white background, as black and near-black marks are on a dark page. Such a mark
- * is drawn in the text colour instead. The service's name always stands beside its logo, so a
- * mark is never the only way to read it.
+ * near-black or a white background. Pass "dark" when choosing between two variants on a dark tile.
  */
-export const vanishes = (hex: string): boolean => {
+export const vanishes = (hex: string, theme?: "dark"): boolean => {
   if (!/^[0-9a-f]{6}$/iu.test(hex)) {
     return true;
   }
   const own = luminanceOf(hex);
-  return contrast(own, DARK) < 1.5 || contrast(own, LIGHT) < 1.5;
+  return (
+    contrast(own, DARK) < 1.5 ||
+    (theme !== "dark" && contrast(own, LIGHT) < 1.5)
+  );
 };
 
 export { SERVICES } from "./services.ts";

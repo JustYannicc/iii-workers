@@ -98,7 +98,7 @@ test("refuse active SVG, external references and non-path content in path data",
   }
 });
 
-test("single-variant marks keep contrasting details and render only paths", () => {
+test("single-variant marks keep contrasting details without embedding the source SVG", () => {
   const youtube = renderToStaticMarkup(
     createElement(ServiceLogo, { service: "youtube" })
   );
@@ -120,7 +120,7 @@ test("single-variant marks keep contrasting details and render only paths", () =
     assert.match(html, /<path d="[Mm]/u, service);
     assert.doesNotMatch(
       html,
-      /url\(|<defs|<mask|<filter|<script|<g\b|style=|href=/u,
+      /<mask|<script|<foreignObject|<image|style=|https?:/u,
       service
     );
   }

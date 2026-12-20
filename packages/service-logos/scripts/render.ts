@@ -48,11 +48,31 @@ export const render = (
         `"${slug}" is under ${licence}, which this package does not carry: drop "icon" for a monogram`
       );
     }
-    const { hex, path, evenOdd, strokeWidth, viewBox, layers, dark, title } =
-      icon;
+    const {
+      hex,
+      path,
+      evenOdd,
+      strokeWidth,
+      viewBox,
+      layers,
+      dark,
+      title,
+      gradient,
+      gradients,
+      clip,
+      blur,
+      transform,
+      opacity,
+    } = icon;
     const fields = Object.entries({
       hex,
       path,
+      gradient,
+      gradients,
+      clip,
+      blur,
+      transform,
+      opacity,
       evenOdd,
       strokeWidth,
       viewBox,
