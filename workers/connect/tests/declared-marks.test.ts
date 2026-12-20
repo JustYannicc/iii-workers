@@ -1293,7 +1293,10 @@ test("the Allow page offers no delivery its confirm would refuse: none for a dec
   assert.equal(listedBefore.length, 1);
   for (const page of [unread, blind]) {
     assert.equal(page.status_code, 404);
-    assert.match(page.body, /That service hands nothing to another worker\./u);
+    assert.match(
+      page.body,
+      /Slack is kept where whoever runs this server declared it, so it is not allowed here\./u
+    );
   }
   assert.deepEqual(listedUnread, []);
 });
@@ -1712,4 +1715,161 @@ test("a delivery that followed a new credential while its entry was refused keep
   assert.ok(
     accepted.value.copied.every(({ allowed }) => allowed === undefined)
   );
+});
+
+test("a copy record for another account, under a fixed name, hands no delivery over: the entry is refused and the delivery goes on", async () => {
+  provider.person = { email: "jo.e1@example.com", id: "u-jo-e1" };
+  const { made, run } = world();
+  const fixed: OAuthService = {
+    ...slack,
+    deliver: { secret: "SLACK_TEAM", worker: "slack" },
+  };
+  const first = await run(
+    Effect.gen(function* allowedFixed() {
+      yield* operatorApp;
+      yield* registerServiceLive.handler(fixed).pipe(as("slack"));
+      yield* connect(provider, "work", fixed);
+      const refused = yield* confirmDelivery(
+        fixed,
+        { ...SHOWN, secret: "SLACK_TEAM" },
+        []
+      );
+      assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
+      // A record for another account, written after the Allow: only its account tells it apart.
+      yield* copies.set("slack", {
+        account: "home",
+        at: new Date(Date.now() + 86_400_000).toISOString(),
+        key: "slack",
+        readers: ["slack-two"],
+        secret: "SLACK_TEAM",
+        service: "slack",
+        written: "stale",
+      });
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(first), String(first));
+  const exit = await run(
+    Effect.gen(function* declared() {
+      yield* registerDeclared;
+      const status = yield* declaredStatusLive.handler({});
+      yield* refreshWork(made);
+      yield* deliverAll();
+      return { delivered: yield* deliveries.list, status };
+    }).pipe(under(declaredAs("slack-two", "SLACK_TEAM")))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status.services[0]?.reason, "delivery_elsewhere");
+  assert.equal(exit.value.delivered.length, 1);
+  assert.equal(made.secrets.get("SLACK_TEAM"), accessOf(made, "work"));
+});
+
+test("a copy record older than the Allow hands no delivery over: the entry is refused and the delivery goes on", async () => {
+  provider.person = { email: "jo.e2@example.com", id: "u-jo-e2" };
+  const { made, run } = world();
+  const first = await run(
+    Effect.gen(function* stale() {
+      yield* allowedFirst;
+      yield* copies.set("slack:work", {
+        account: "work",
+        at: "2026-01-01T00:00:00.000Z",
+        key: "slack:work",
+        readers: [],
+        secret: "SLACK_WORK_USER_TOKEN",
+        service: "slack",
+        written: "stale",
+      });
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(first), String(first));
+  const exit = await run(
+    Effect.gen(function* declared() {
+      yield* registerDeclared;
+      const status = yield* declaredStatusLive.handler({});
+      yield* refreshWork(made);
+      yield* deliverAll();
+      return { delivered: yield* deliveries.list, status };
+    }).pipe(under(declaredAs("slack-two", "SLACK_{ACCOUNT}_USER_TOKEN")))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status.services[0]?.reason, "delivery_elsewhere");
+  assert.equal(exit.value.delivered.length, 1);
+  assert.equal(
+    made.secrets.get("SLACK_WORK_USER_TOKEN"),
+    accessOf(made, "work")
+  );
+});
+
+test("a dead delivery is taken back when the only declared copy is under a name differing in case: the store keeps the two apart", async () => {
+  provider.person = { email: "jo.g1@example.com", id: "u-jo-g1" };
+  const { made, run } = world();
+  const first = await run(
+    Effect.gen(function* allowedThenPage() {
+      yield* allowedFirst;
+      // Signed in again on the page since: the allow is dead once declared, the account marked.
+      yield* signInOnPage("work");
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(first), String(first));
+  const exit = await run(
+    Effect.gen(function* declared() {
+      yield* registerDeclared;
+      yield* deliverAll();
+      yield* syncDeclared();
+      return yield* deliveries.list;
+    }).pipe(
+      under(
+        readOf({
+          description: slack,
+          owner: "slack",
+          store_as: {
+            readers: ["slack"],
+            secret: "Slack_{ACCOUNT}_User_Token",
+          },
+        })
+      )
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, []);
+  assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
+  assert.equal(
+    made.secrets.get("Slack_WORK_User_Token"),
+    accessOf(made, "work")
+  );
+});
+
+test("the Allow page answers a declared id in the confirm's own words, a delivery of it running or not", async () => {
+  provider.person = { email: "jo.h1@example.com", id: "u-jo-h1" };
+  const made = makeWorld({
+    allow_logins: ["op@example.com"],
+    deliver_to: { slack: ["slack"] },
+  });
+  const opened = open(made);
+  onTestFinished(opened.close);
+  const first = await opened.run(allowedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(first), String(first));
+  const exit = await opened.run(
+    Effect.gen(function* refusedEntry() {
+      yield* registerDeclared;
+      return yield* deliverPageLive.handler({
+        headers: OPERATOR_LOGIN,
+        query_params: { account: "work", service: "slack" },
+      });
+    }).pipe(
+      under(
+        readOf({
+          description: slack,
+          owner: "slack",
+          store_as: { readers: [], secret: "SLACK_{ACCOUNT}_OTHER" },
+        })
+      )
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status_code, 404);
+  assert.match(
+    exit.value.body,
+    /Slack is kept where whoever runs this server declared it, so it is not allowed here\./u
+  );
+  assert.doesNotMatch(exit.value.body, /hands nothing/u);
 });
