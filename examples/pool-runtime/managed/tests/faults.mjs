@@ -20,14 +20,22 @@ const options = {
 };
 
 async function exercise() {
+  let closedByFixture = false;
   if (fault === "other-platform") {
     Object.defineProperty(process, "platform", { value: "darwin" });
   }
   if (fault === "closed") {
-    // The test helper would answer yes. Neither case can rely on that.
+    // Close while verification is in flight, before the successful helper can reply.
     requirePeerSupport();
     subscribe("net.client.socket", ({ socket }) => {
-      socket.once("connect", () => setImmediate(() => socket.destroy()));
+      socket.once("connect", () => {
+        subscribe("child_process", ({ process: child }) => {
+          child.once("spawn", () => {
+            socket.destroy();
+            closedByFixture = true;
+          });
+        });
+      });
     });
   } else {
     assert.throws(requirePeerSupport, /verification unavailable/u);
@@ -48,13 +56,9 @@ async function exercise() {
     assert.equal(result, false);
     assert.equal(stream.destroyed, true);
     assert.equal(stream.bytesWritten, 0);
-    if (fault !== "closed") {
-      const calls = readFileSync("/tmp/calls", "utf8")
-        .trim()
-        .split("\n")
-        .sort();
-      assert.deepEqual(calls, ["client", "server", "startup"]);
-    }
+    if (fault === "closed") assert.equal(closedByFixture, true);
+    const calls = readFileSync("/tmp/calls", "utf8").trim().split("\n").sort();
+    assert.deepEqual(calls, ["client", "server", "startup"]);
   } finally {
     server.close();
   }
