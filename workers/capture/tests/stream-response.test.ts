@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { Effect, Predicate } from "effect";
+import { ConfigProvider, Effect, Predicate } from "effect";
 import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -200,4 +200,92 @@ test("legacy history strips one initial BOM for streamed and batched rows", asyn
     String(Buffer.byteLength(expected))
   );
   assert.equal(await endpoint.response.text(), expected);
+});
+
+test("small history and detail survive a lost spool directory, large answers fail before headers", async () => {
+  const storage = await storageServer();
+  onTestFinished(storage.close);
+  const world = storeWorld(storage.base, storage.objects);
+  const config = ConfigProvider.layer(
+    ConfigProvider.fromEnv({ env: { CAPTURE_DATA_DIR: import.meta.filename } })
+  );
+  const recordFor = (size: number) => {
+    const bytes = Buffer.alloc(size, 97);
+    const ref = refOf("one", "text", bytes);
+    storage.objects.set(ref.key, bytes);
+    return makeRecord("one", ref);
+  };
+  const small = recordFor(1024 * 1024);
+  const large = recordFor(3 * 1024 * 1024);
+  const endpoints = await Promise.all([
+    serve(
+      (res) =>
+        sendOriginals(res, "files", [small]).pipe(Effect.provide(config)),
+      world.layer
+    ),
+    serve(
+      (res) => sendDetail(res, "files", small).pipe(Effect.provide(config)),
+      world.layer
+    ),
+    serve(
+      (res) =>
+        sendOriginals(res, "files", [large]).pipe(Effect.provide(config)),
+      world.layer
+    ),
+    serve(
+      (res) => sendDetail(res, "files", large).pipe(Effect.provide(config)),
+      world.layer
+    ),
+  ]);
+  for (const endpoint of endpoints) {
+    onTestFinished(endpoint.close);
+  }
+  assert.deepEqual(
+    endpoints.map(({ response }) => response.status),
+    [200, 200, 503, 503]
+  );
+  assert.equal(endpoints[2].headersSentAtFailure(), false);
+  assert.equal(endpoints[3].headersSentAtFailure(), false);
+  const bodies = await Promise.all(
+    endpoints.map(async ({ response }) => await response.text())
+  );
+  assert.ok(bodies[0] !== undefined && bodies[0].length > 1024 * 1024);
+  assert.ok(bodies[1] !== undefined && bodies[1].length > 1024 * 1024);
+});
+
+test("legacy history starts eight small object reads before waiting for any of them", async () => {
+  const pending: (() => void)[] = [];
+  const bytes = Buffer.from("short note");
+  const storage = createServer((_request, response) => {
+    pending.push(() => {
+      response.end(bytes);
+    });
+    if (pending.length === 8) {
+      for (const send of pending.splice(0)) {
+        send();
+      }
+    }
+  });
+  // A serial reader cannot complete the batch. Refuse partial batches instead of hanging.
+  storage.setTimeout(5000);
+  storage.listen(0, "127.0.0.1");
+  await once(storage, "listening");
+  onTestFinished(() => {
+    storage.close();
+    storage.closeAllConnections();
+  });
+  const address = storage.address();
+  assert.ok(address !== null && !Predicate.isString(address));
+  const world = storeWorld(`http://127.0.0.1:${address.port}/`, new Map());
+  const items = Array.from({ length: 16 }, (_, index) =>
+    makeRecord(String(index), refOf(String(index), "text", bytes))
+  );
+  const result = await serve(
+    (res) => sendOriginals(res, "files", items),
+    world.layer
+  );
+  onTestFinished(result.close);
+  assert.equal(result.response.status, 200);
+  const body = await result.response.text();
+  assert.equal(body.match(/short note/gu)?.length, 16);
 });

@@ -14,6 +14,8 @@ import { save } from "../src/store.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
 const id = "a663f77c-e6e2-4c33-8e19-a11b82168c99";
+const timeoutFailure = () => Effect.fail(new Cause.TimeoutError());
+
 const item: Item = {
   audio: "",
   createdAt: 1,
@@ -32,9 +34,10 @@ const setup = async () => {
   const one = async (
     current: CaptureRecord,
     generate: (context: string) => Effect.Effect<string, TitleGenerationError>,
-    enabled: () => Effect.Effect<boolean> = () => Effect.succeed(true)
+    enabled: () => Effect.Effect<boolean> = () => Effect.succeed(true),
+    retryKey = "model-a"
   ) => {
-    await run(titleOne(current, generate, enabled));
+    await run(titleOne(current, generate, enabled, retryKey));
   };
   return { ...world, one, run, storage };
 };
@@ -46,10 +49,10 @@ test("provider failures back off without using an answer attempt and can recover
   let calls = 0;
   const unavailable = () => {
     calls += 1;
-    return Effect.fail(new Cause.TimeoutError());
+    return timeoutFailure();
   };
 
-  await assert.rejects(one(initial, unavailable));
+  await one(initial, unavailable);
   const afterFailure = records.get(id);
   assert.ok(afterFailure);
   assert.equal(afterFailure.titleAttempts, undefined);
@@ -67,7 +70,7 @@ test("provider failures back off without using an answer attempt and can recover
     return Effect.succeed("Alpine route plan");
   });
   assert.equal(calls, 2);
-  assert.equal(records.get(id)?.titleFailures, 0);
+  assert.equal(records.get(id)?.titleFailures, undefined);
   assert.equal(records.get(id)?.titleRetryAt, undefined);
   assert.equal(records.get(id)?.titleLeaseUntil, undefined);
   assert.ok(records.get(id)?.title);
@@ -104,7 +107,7 @@ test("malformed JSON, wrong type and invalid titles consume answer attempts", as
       module: "LanguageModel",
       reason,
     });
-    await assert.rejects(one(current, () => Effect.fail(answer)));
+    await one(current, () => Effect.fail(answer));
   };
   await reject(
     new AiError.StructuredOutputError({
@@ -196,4 +199,99 @@ test("a new transcript clears a failed title backoff and removes the old title o
   assert.equal(updated.titleAttempts, undefined);
   assert.equal(storage.objects.has(title.key), false);
   assert.ok(updated.transcript);
+});
+
+test("an active persisted lease prevents another pass from calling the model", async () => {
+  const { records, one } = await setup();
+  const initial = records.get(id);
+  assert.ok(initial);
+  const leased = { ...initial, titleLeaseUntil: Date.now() + 60_000 };
+  records.set(id, leased);
+  let calls = 0;
+  await one(leased, () => {
+    calls += 1;
+    return Effect.succeed("should not run");
+  });
+  await one(records.get(id) ?? leased, () => {
+    calls += 1;
+    return Effect.succeed("should not run");
+  });
+  assert.equal(calls, 0);
+  assert.equal(records.get(id)?.titleLeaseUntil, leased.titleLeaseUntil);
+});
+
+test("title storage failure backs off without spending an answer and a new model resets it", async () => {
+  const { records, one, storage } = await setup();
+  const initial = records.get(id);
+  assert.ok(initial);
+  storage.failing.puts = true;
+  await one(initial, () => Effect.succeed("Alpine route plan"));
+  storage.failing.puts = false;
+
+  const backedOff = records.get(id);
+  assert.ok(backedOff);
+  assert.equal(backedOff.title, undefined);
+  assert.equal(backedOff.titleAttempts, undefined);
+  assert.equal(backedOff.titleFailures, 1);
+  assert.equal(backedOff.titleRetryKey, "model-a");
+  assert.ok((backedOff.titleRetryAt ?? 0) > Date.now());
+
+  let calls = 0;
+  await one(backedOff, () => {
+    calls += 1;
+    return Effect.succeed("Alpine route plan");
+  });
+  assert.equal(calls, 0);
+
+  await one(
+    backedOff,
+    () => {
+      calls += 1;
+      return Effect.succeed("Alpine route plan");
+    },
+    () => Effect.succeed(true),
+    "model-b"
+  );
+  assert.equal(calls, 1);
+  assert.ok(records.get(id)?.title);
+  assert.equal(records.get(id)?.titleFailures, undefined);
+  assert.equal(records.get(id)?.titleRetryAt, undefined);
+  assert.equal(records.get(id)?.titleRetryKey, undefined);
+});
+
+test("adapter defects back off and do not spend answer attempts", async () => {
+  const { records, one } = await setup();
+  const initial = records.get(id);
+  assert.ok(initial);
+
+  await one(initial, () => Effect.die(new Error("adapter defect")));
+
+  const failed = records.get(id);
+  assert.ok(failed);
+  assert.equal(failed.titleAttempts, undefined);
+  assert.equal(failed.titleFailures, 1);
+  assert.equal(failed.titleRetryKey, "model-a");
+  assert.ok((failed.titleRetryAt ?? 0) > Date.now());
+  assert.equal(failed.titleLeaseUntil, undefined);
+});
+
+test("a new settings key resets the operational delay after another outage", async () => {
+  const { records, one } = await setup();
+  const initial = records.get(id);
+  assert.ok(initial);
+  const unavailable = timeoutFailure;
+
+  await one(initial, unavailable, () => Effect.succeed(true), "model-a");
+  const first = records.get(id);
+  assert.ok(first);
+  assert.equal(first.titleFailures, 1);
+  assert.equal(first.titleRetryKey, "model-a");
+
+  await one(first, unavailable, () => Effect.succeed(true), "model-b");
+  const second = records.get(id);
+  assert.ok(second);
+  assert.equal(second.titleFailures, 1);
+  assert.equal(second.titleRetryKey, "model-b");
+  assert.ok((second.titleRetryAt ?? 0) >= Date.now() + 15 * 60_000 - 1000);
+  assert.ok((second.titleRetryAt ?? 0) <= Date.now() + 15 * 60_000 + 1000);
 });
