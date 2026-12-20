@@ -2,17 +2,24 @@ import { Effect, Schema } from "effect";
 
 import { ok } from "../pool-http.ts";
 import type { Router } from "../routing/router.ts";
-import { refusal } from "../routing/types.ts";
+import { anyProvider, refusal } from "../routing/types.ts";
 import { adminFailure, verifyAdmin } from "./admin.ts";
 import type { AdminAccess } from "./admin.ts";
 import type { Services } from "./dispatch-attempt.ts";
 import { refused, unavailable } from "./managed-http.ts";
 import type { AdminAction } from "./managed-http.ts";
 
+// Compare the exact catalog spelling. Length is in UTF-16 code units.
+const name = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(256),
+  Schema.makeFilter((value) => !/[\s\p{Cc}]/u.test(value))
+);
+
 const change = Schema.is(
   Schema.Struct({
-    provider: Schema.NonEmptyString,
-    model: Schema.NonEmptyString,
+    provider: name.check(Schema.makeFilter((value) => value !== anyProvider)),
+    model: name,
     enabled: Schema.Boolean,
     revision: Schema.Int,
   })

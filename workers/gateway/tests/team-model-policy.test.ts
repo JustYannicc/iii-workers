@@ -25,7 +25,7 @@ const handle = randomUUID();
 const actor = randomUUID();
 const id = randomUUID();
 const provider = "lab";
-const model = randomUUID();
+const model: string = randomUUID();
 const request = (
   read: boolean,
   body: Record<string, string | number | boolean>
@@ -224,4 +224,96 @@ test("policy changes use the current admin and revision and expose no routing de
     )
   );
   assert.deepEqual(traffic, []);
+});
+
+test("model changes preserve exact names and bound both fields in UTF-16 units", async () => {
+  const received: (typeof change)[] = [];
+  const policy = modelPolicy(
+    { verifySession: async () => await Promise.resolve(principal()) },
+    {
+      catalog: () =>
+        Effect.succeed({
+          revision: 0,
+          validUntil: Date.now() + 60_000,
+          models: [{ provider: "*", model: "name with spaces", enabled: true }],
+        }),
+      setEnabled: (_verify, input) => {
+        received.push(input);
+        return Effect.succeed(1);
+      },
+    },
+    async (task) =>
+      await Effect.runPromise(
+        task.pipe(
+          Effect.provide(sqlLayer({ dialect: "postgres" })),
+          Effect.provide(testLayer())
+        )
+      )
+  );
+  const astral = "😀";
+  const invalid = [
+    "",
+    "a".repeat(257),
+    "a".repeat(255) + astral,
+    " lead",
+    "trail ",
+    "inner tab",
+    "a\tb",
+    "a\u0000b",
+    "a\u007Fb",
+    "a\u0080b",
+    "a\u00A0b",
+  ];
+  const valid = [
+    "x",
+    "a".repeat(256),
+    "a".repeat(254) + astral,
+    "Case/V1:beta+🦉",
+  ];
+  const fields = ["provider", "model"] as const;
+  const rejected = [
+    { ...change, provider: "*" },
+    ...fields.flatMap((field) =>
+      invalid.map((value) => ({ ...change, [field]: value }))
+    ),
+  ];
+  await Promise.all(
+    rejected.map(async (input) => {
+      assert.deepEqual(await policy(request(false, input)), {
+        status: 400,
+        body: { error: "invalid_request" },
+      });
+    })
+  );
+  assert.deepEqual(received, []);
+  const accepted = [
+    { ...change, model: "*" },
+    ...fields.flatMap((field) =>
+      valid.map((value) => ({ ...change, [field]: value }))
+    ),
+  ];
+  await Promise.all(
+    accepted.map(async (input) => {
+      assert.deepEqual(await policy(request(false, input)), {
+        status: 200,
+        body: { revision: 1 },
+      });
+    })
+  );
+  assert.equal(received.length, accepted.length);
+  for (const input of accepted) {
+    assert.ok(
+      received.some(
+        ({ provider: source, model: version }) =>
+          source === input.provider && version === input.model
+      )
+    );
+  }
+  assert.deepEqual(await policy(request(true, {})), {
+    status: 200,
+    body: {
+      revision: 0,
+      models: [{ provider: "*", model: "name with spaces", enabled: true }],
+    },
+  });
 });
