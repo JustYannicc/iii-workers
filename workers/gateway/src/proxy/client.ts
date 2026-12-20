@@ -289,6 +289,26 @@ export const proxyClient = (
     async inventory(signal?: AbortSignal): Promise<readonly Route[]> {
       return await json(await send("/inventory", {}, "", signal), routes);
     },
+    async pending(account: string, signal: AbortSignal) {
+      const response = await send(
+        "/sign-in/pending",
+        { "x-pool-account": account },
+        "{}",
+        signal
+      );
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw unavailable();
+      }
+      const body: unknown = await response.json();
+      if (
+        !Schema.is(Schema.Struct({ pending: Schema.Boolean }))(body) ||
+        Object.keys(body).length !== 1
+      ) {
+        throw unavailable();
+      }
+      return body.pending;
+    },
     async signIn(account: string, session: string, signal?: AbortSignal) {
       const { url } = await json(
         await signInReply(

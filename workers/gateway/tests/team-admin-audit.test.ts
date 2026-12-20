@@ -32,6 +32,7 @@ test("administrator audit records outcomes without private inputs and leaves eff
             { status, body: { revision, url: canary } }
           );
         });
+      yield* record("/pool/v1/sign-in/status", 200);
       yield* record("/pool/v1/sign-in/start", 200);
       yield* record("/pool/v1/sign-in/complete", 502);
       yield* record("/pool/v1/models/policy", 200);
@@ -54,6 +55,7 @@ test("administrator audit records outcomes without private inputs and leaves eff
       assert.deepEqual(
         rows.map(({ action, account, outcome }) => [action, account, outcome]),
         [
+          ["sign-in.status", "slot", "ok"],
           ["sign-in.start", "slot", "ok"],
           ["sign-in.complete", "slot", "uncertain"],
           ["models.read", null, "ok"],

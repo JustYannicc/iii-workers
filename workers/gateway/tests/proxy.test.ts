@@ -266,3 +266,49 @@ test("an unavailable slot preserves its sibling and each read requires the confi
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the pending read sends just the slot and an empty object and requires a definitive reply", async () => {
+  const dir = mkdtempSync("/tmp/proxy-");
+  const socket = `${dir}/in`;
+  const client = proxyClient(socket, randomBytes(32).toString("hex"));
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      assert.equal(req.method, "POST");
+      assert.equal(req.url, "/sign-in/pending");
+      assert.equal(Buffer.concat(chunks).toString(), "{}");
+      const account = req.headers["x-pool-account"];
+      if (account === "forbidden") {
+        res.writeHead(403);
+      }
+      if (account === "unexpected") {
+        res.writeHead(201);
+      }
+      res.end(
+        JSON.stringify(
+          account === "invalid"
+            ? { pending: 1 }
+            : { pending: account === "slot" }
+        )
+      );
+    });
+  });
+  try {
+    server.listen(socket);
+    await once(server, "listening");
+    const signal = AbortSignal.timeout(2000);
+    assert.equal(await client.pending("slot", signal), true);
+    assert.equal(await client.pending("other", signal), false);
+    await assert.rejects(client.pending("unexpected", signal));
+    await assert.rejects(client.pending("forbidden", signal));
+    await assert.rejects(client.pending("invalid", signal));
+    await assert.rejects(client.pending("slot", AbortSignal.abort()));
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

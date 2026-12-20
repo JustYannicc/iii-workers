@@ -57,10 +57,12 @@ export const managedRoutes = (
   exchange: AccessExchange,
   login: AdminAction,
   models: AdminAction,
+  status: AdminAction,
   record: RecordAdmin
 ): Pick<DoorOptions, "console" | "access"> => {
   const admin: DoorOptions["console"] = async (req, res) => {
     const path = req.url;
+    const readingStatus = path === "/pool/v1/sign-in/status";
     const policy = path === "/pool/v1/models/policy";
     const modelRoute = policy || path === "/pool/v1/models/set-enabled";
     const send = (reply: AdminReply) => {
@@ -69,6 +71,7 @@ export const managedRoutes = (
     if (
       req.method !== "POST" ||
       (!modelRoute &&
+        !readingStatus &&
         path !== "/pool/v1/sign-in/start" &&
         path !== "/pool/v1/sign-in/complete")
     ) {
@@ -86,7 +89,7 @@ export const managedRoutes = (
     });
     const signal = AbortSignal.any([
       closed.signal,
-      AbortSignal.timeout(modelRoute ? 15_000 : 30_000),
+      AbortSignal.timeout(modelRoute || readingStatus ? 15_000 : 30_000),
     ]);
     try {
       const principal = await verifiedSession(access, handle, signal);
@@ -96,27 +99,13 @@ export const managedRoutes = (
       }
       const parsed = await readJson(req, 4096, signal);
       const body = "status" in parsed ? null : parsed.value;
-      let answer: AdminReply;
-      if (!adminAllowed(principal)) {
-        answer = refused(403, "access_denied");
-      } else if ("status" in parsed) {
-        answer = refused(parsed.status, "invalid_request");
-      } else if (signal.aborted) {
-        answer = unavailable();
-      } else {
-        const handler = modelRoute ? models : login;
-        try {
-          answer = await handler({
-            path,
-            handle,
-            body,
-            signal,
-            actor: principal.caller,
-          });
-        } catch {
-          answer = refused(502, "outcome_unknown");
-        }
-      }
+      const handler = modelRoute ? models : login;
+      let answer = await dispatchAdmin(
+        principal,
+        readingStatus ? status : handler,
+        { path, handle, body, signal, actor: principal.caller },
+        "status" in parsed ? parsed.status : undefined
+      );
       try {
         await recordOutcome(record, principal.caller, path, body, answer);
       } catch {
@@ -154,5 +143,27 @@ const verifiedSession = async (
       return refused(status, "access_denied");
     }
     return status === 429 ? refused(429, "rate_limited") : unavailable();
+  }
+};
+
+const dispatchAdmin = async (
+  principal: Principal,
+  action: AdminAction,
+  request: AdminRequest,
+  invalid: number | undefined
+) => {
+  if (!adminAllowed(principal)) {
+    return refused(403, "access_denied");
+  }
+  if (invalid !== undefined) {
+    return refused(invalid, "invalid_request");
+  }
+  if (request.signal.aborted) {
+    return unavailable();
+  }
+  try {
+    return await action(request);
+  } catch {
+    return refused(502, "outcome_unknown");
   }
 };

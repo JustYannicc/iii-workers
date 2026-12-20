@@ -7,6 +7,7 @@ import type { Reply } from "../pool-http.ts";
 import { Slot } from "../pool-sign-in.ts";
 
 type Action =
+  | "sign-in.status"
   | "sign-in.start"
   | "sign-in.complete"
   | "models.read"
@@ -14,6 +15,7 @@ type Action =
   | "keys.list"
   | "keys.revoke";
 const actions = new Map<string, Action>([
+  ["/pool/v1/sign-in/status", "sign-in.status"],
   ["/pool/v1/sign-in/start", "sign-in.start"],
   ["/pool/v1/sign-in/complete", "sign-in.complete"],
   ["/pool/v1/models/policy", "models.read"],

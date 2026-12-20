@@ -30,6 +30,7 @@ import { managedRoutes } from "./managed-http.ts";
 import { modelPolicy } from "./model-policy.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
+import { signInStatus, signInJournalState } from "./sign-in-status.ts";
 import { signIn } from "./sign-in.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
@@ -329,6 +330,13 @@ const runTeam = (
         },
         login,
         modelPolicy(access, router, run),
+        signInStatus(
+          access,
+          config.slots,
+          async (account, signal) =>
+            await run(signInJournalState(token, account), signal),
+          proxy
+        ),
         async (entry) => {
           await run(state.record(entry), AbortSignal.timeout(5000));
         }

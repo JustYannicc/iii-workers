@@ -68,6 +68,13 @@ const recorder = () => {
         reached.push("models");
         return await Promise.resolve({ status: 200, body: { revision: 0 } });
       },
+      async () => {
+        reached.push("status");
+        return await Promise.resolve({
+          status: 200,
+          body: { state: "pending" },
+        });
+      },
       async (entry) => {
         audit.push(`${entry.action}.${entry.outcome}`);
         await Promise.resolve();
@@ -291,6 +298,7 @@ test("even a fresh device session with admin true is forbidden on every admin pa
   const routes = [
     "/pool/v1/sign-in/start",
     "/pool/v1/sign-in/complete",
+    "/pool/v1/sign-in/status",
     "/pool/v1/models/policy",
     "/pool/v1/models/set-enabled",
   ];
@@ -316,6 +324,7 @@ test("even a fresh device session with admin true is forbidden on every admin pa
     "models.set-enabled.refused",
     "sign-in.complete.refused",
     "sign-in.start.refused",
+    "sign-in.status.refused",
   ]);
   assert.deepEqual(
     reached,
