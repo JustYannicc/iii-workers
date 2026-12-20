@@ -80,6 +80,10 @@ export const SIGN_IN_FIELDS = {
     other: ["scope_separator", "scopes"],
   },
   mcp: { credential: ["server", "sign_in_origins", "type"], other: [] },
+  mcp_client: {
+    credential: ["client_metadata_url", "sign_in_origins", "type", "url"],
+    other: [],
+  },
   oauth2: {
     credential: [
       "authorization_endpoint",
@@ -204,7 +208,10 @@ const credentialFacts = (service: Service): Service => {
   if (auth.type === "amazon_device") {
     return { ...service, auth: { ...auth, sites: auth.sites.toSorted() } };
   }
-  if (auth.type === "mcp" && auth.sign_in_origins !== undefined) {
+  if (
+    (auth.type === "mcp" || auth.type === "mcp_client") &&
+    auth.sign_in_origins !== undefined
+  ) {
     return {
       ...service,
       auth: { ...auth, sign_in_origins: auth.sign_in_origins.toSorted() },

@@ -1123,6 +1123,9 @@ importers:
 
   workers/connect:
     dependencies:
+      agent-guard:
+        specifier: workspace:*
+        version: link:../agent-guard
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20

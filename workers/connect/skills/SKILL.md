@@ -22,6 +22,8 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 
 ## Boundaries
 
+- When `connect::services::list` reports `takes: "mcp_client"`, direct the person to **Connections → Add account** for that service. The person chooses a label and signs in at the service. Only mcp-client keeps the OAuth session. Leave entries set up by hand to the operator.
+
 - It does not know any service's operations. Tasks, mail and events are functions of each service's own worker, such as `todoist::tasks::list`.
 - It cannot finish a sign-in for a person. A link is all it can give; the account appears only after the person completes it in their browser.
 - It never returns a sign-in it holds, and `connect::request` sends a service's token only to the origin the account signed in for.
@@ -30,6 +32,12 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - Secrets that are not sign-ins (an API key for a model provider, a database password) belong in iii's `secrets` worker directly.
 
 ## Functions
+
+- `connect::mcp-accounts::list` — Connections page only. Shows each declared server’s accounts and whether they can be managed here.
+- `connect::mcp-accounts::add` — Connections page only. Takes `service` and `label`. If the guard rule or managed functions are missing, the operator must enable them.
+- `connect::mcp-accounts::sign-in-again` — Connections page only. Starts OAuth for the selected `service` and `label`.
+- `connect::mcp-accounts::sign-out` — Connections page only. Ends that account’s session in mcp-client.
+- `connect::mcp-accounts::remove` — Connections page only. Signs out and removes a managed account after the person confirms.
 
 - `auth::get_token` — not for agents (denied to them): iii's credential slot, which stock workers such as `email` ask for a sign-in; it answers only a worker a person allowed an account to on the Accounts page, and `null` to anyone else.
 - `connect::services::list` — the `services` array with sign-in links and an optional `unserved` array of stored descriptions.

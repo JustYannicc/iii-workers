@@ -315,6 +315,32 @@ const McpServer = Schema.Struct({
 });
 
 /**
+ * An MCP server whose accounts are entries iii's mcp-client keeps for connect, one per account,
+ * each signed in with OAuth in mcp-client's own session. Only whoever runs the engine declares one
+ * (CONNECT_DESCRIPTIONS_FILE, owner mcp-client); connect keeps no credential for it, and the person
+ * adds, signs in, signs out and removes its accounts on the Connections page.
+ */
+const McpClientServer = Schema.Struct({
+  client_metadata_url: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Not taken yet: a declaration that names one is refused (client_metadata_url_later).",
+    })
+  ),
+  sign_in_origins: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description:
+        "Additional HTTPS origins where the person can sign in (for example, https://dash.example.com).",
+    })
+  ),
+  type: Schema.Literal("mcp_client"),
+  url: Schema.String.annotate({
+    description:
+      "The MCP server's address, https, such as https://mcp.example.com/mcp: each account's mcp-client entry connects there.",
+  }),
+});
+
+/**
  * A sign-in through AWS IAM Identity Center: connect registers a public client with the
  * account's Identity Center region, shows the person AWS's device link and code, and keeps the
  * token it gets. Requests to the portal (api.base_url) carry that token; requests to a signed
@@ -825,6 +851,7 @@ export const Service = Schema.Struct({
     ApiKey,
     ClientCredentials,
     McpServer,
+    McpClientServer,
     WebSession,
     IdentityCenter,
     PinSignIn,
@@ -1448,6 +1475,8 @@ export const DeclaredReason = Schema.Literals([
   "file_unreadable",
   "suite_shared",
   "not_registered_yet",
+  "mcp_client_owner",
+  "client_metadata_url_later",
 ]);
 export type DeclaredReason = typeof DeclaredReason.Type;
 
@@ -1806,9 +1835,15 @@ export const listServices = defineFunction({
           description:
             "What people call that sign-in, such as Google. The service's own name when it shares none.",
         }),
-        takes: Schema.Literals(["sign_in", "key", "mcp", "web"]).annotate({
+        takes: Schema.Literals([
+          "sign_in",
+          "key",
+          "mcp",
+          "mcp_client",
+          "web",
+        ]).annotate({
           description:
-            "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one. mcp: an MCP server iii's mcp-client signs in to; the link starts that sign-in. web: the site's own pages, signed in by web-sessions; the link starts that sign-in in iii's Browser app.",
+            "sign_in: a person signs in through the link. key: a person picks an API key from the secret store on the page, or connect::accounts::link names one. mcp: an MCP server iii's mcp-client signs in to; the link starts that sign-in. mcp_client: an MCP server whose accounts are entries mcp-client keeps for connect, added and signed in on the page (connect::mcp-accounts::*). web: the site's own pages, signed in by web-sessions; the link starts that sign-in in iii's Browser app.",
         }),
       })
     ),
@@ -2479,6 +2514,208 @@ export const mcpClientsShown = defineFunction({
     ]),
   }),
   readOnly: true,
+  visibility: ["app"],
+});
+
+/** Why connect did not do what the page asked of an MCP account (`connect::mcp-accounts::*`). */
+export const McpAccountWhy = Schema.Literals([
+  "not_mcp_client",
+  "label_invalid",
+  "label_taken",
+  "set_up_by_hand",
+  "guard_missing",
+  "cant_check",
+  "unsupported",
+  "not_managing",
+  "refused",
+  "changed",
+  "not_connects",
+  "sign_in_unavailable",
+  "removal_incomplete",
+]);
+export type McpAccountWhy = typeof McpAccountWhy.Type;
+
+/** The step a removal stopped at: signing out, removing the entry, or confirming it is gone. */
+export const McpRemovalStep = Schema.Literals([
+  "sign_out",
+  "remove",
+  "confirm",
+]);
+export type McpRemovalStep = typeof McpRemovalStep.Type;
+
+/** connect's own sentence for each refusal, never another worker's words. */
+const MCP_ACCOUNT_WORDS: Readonly<Record<McpAccountWhy, string>> = {
+  cant_check:
+    "Could not check mcp-client. Check the account before trying again.",
+  changed:
+    "The account's entry in mcp-client is not the one connect added, so connect leaves it alone.",
+  guard_missing:
+    "agent-guard does not deny agents this server's tools yet, so connect approves nothing.",
+  label_invalid:
+    "Use lowercase letters, digits and dashes. Start with a letter or digit and keep the full server name within 24 characters.",
+  label_taken:
+    "That name is taken, by another account or by a service whose name it would begin like.",
+  not_connects:
+    "That account was not added by connect, so connect leaves it alone.",
+  not_managing: "mcp-client has not allowed connect to manage this account.",
+  not_mcp_client: "That service's accounts are not added here.",
+  refused: "mcp-client refused this entry.",
+  removal_incomplete:
+    "The account could not be removed completely; trying again picks up where it stopped.",
+  set_up_by_hand:
+    "An entry of that name was set up by hand in mcp-client, so connect leaves it alone.",
+  sign_in_unavailable: "The sign-in could not be started.",
+  unsupported:
+    "This server's mcp-client can't add or remove accounts yet: it needs a newer mcp-client.",
+};
+
+export class McpAccountRefused extends Schema.TaggedError<McpAccountRefused>()(
+  "McpAccountRefused",
+  {
+    code: McpAccountWhy,
+    step: Schema.optionalKey(McpRemovalStep),
+    guard_glob: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For guard_missing: the exact entry agent-guard's deny list needs, such as mcp::example-*::*.",
+      })
+    ),
+  }
+) {
+  override get message() {
+    return MCP_ACCOUNT_WORDS[this.code];
+  }
+}
+
+/** An MCP account's label as the page sends it; connect judges it (label_invalid). */
+const McpLabel = Schema.String.check(Schema.isMaxLength(64)).annotate({
+  description:
+    "The account's name, such as work: lowercase letters, digits and dashes. Its entry in mcp-client is <service>-<label>.",
+});
+
+const McpAccountRef = Schema.Struct({ label: McpLabel, service: ServiceId });
+
+/** An MCP account's state, from mcp-client's own, said plainly. */
+export const McpAccountState = Schema.Literals([
+  "connected",
+  "sign_in_again",
+  "unapproved",
+  "config_error",
+  "unavailable",
+  "connecting",
+  "disabled",
+  "not_listed",
+  "unknown",
+]);
+export type McpAccountState = typeof McpAccountState.Type;
+
+/** `connect::mcp-accounts::list`: each MCP server's accounts, as the Connections page draws them. */
+export const mcpAccountsList = defineFunction({
+  callers: "app",
+  description:
+    "For connect's own page: each declared MCP server whose accounts are mcp-client entries, with whether agent-guard denies agents its tools, whether mcp-client answers, and each account's state, the ones set up by hand in mcp-client marked so. Never a credential.",
+  id: "connect::mcp-accounts::list",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({
+    services: Schema.Array(
+      Schema.Struct({
+        service: ServiceId,
+        guard: Schema.Literals(["ready", "missing", "unknown"]).annotate({
+          description:
+            "ready: agent-guard denies agents the server's tools (guard_glob). missing: it does not, and connect approves nothing. unknown: agent-guard did not answer.",
+        }),
+        guard_glob: Schema.String,
+        mcp_client: Schema.Literals([
+          "ready",
+          "cant_check",
+          "unsupported",
+          "not_managing",
+        ]).annotate({
+          description:
+            "ready: mcp-client answered. cant_check: it is not running or did not answer. unsupported: it cannot keep entries for connect, so accounts are not added or removed here. not_managing: it does not let connect keep entries (not set up to, or just starting).",
+        }),
+        accounts: Schema.Array(
+          Schema.Struct({
+            label: Schema.String,
+            server: Schema.String.annotate({
+              description:
+                "Its entry's name in mcp-client, <service>-<label>, such as example-work.",
+            }),
+            by: Schema.Literals(["connect", "hand", "conflict"]).annotate({
+              description:
+                "connect: added here. hand: set up by hand in mcp-client, shown and never changed. conflict: added here, but an entry set up by hand has its name; never acted on.",
+            }),
+            state: McpAccountState,
+            removal_incomplete: Schema.optionalKey(McpRemovalStep),
+          })
+        ),
+      })
+    ),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
+/** `connect::mcp-accounts::add`: a new account of an MCP server, and the address to sign it in. */
+export const mcpAccountsAdd = defineFunction({
+  callers: "app",
+  description:
+    "For connect's own page: adds an account of a declared MCP server as an entry mcp-client keeps for connect, approves exactly that entry once agent-guard denies agents its tools, and answers the address where the person signs it in. Trying again after it stopped picks up where it was.",
+  error: Schema.Union([UnknownService, McpAccountRefused]),
+  id: "connect::mcp-accounts::add",
+  input: McpAccountRef,
+  internal: true,
+  // The person's own setup: an entry in mcp-client for their account, reaching nobody else.
+  onBehalf: "nobody_else",
+  observable: false,
+  output: Schema.Struct({ authorize_url: Schema.String, label: Schema.String }),
+  visibility: ["app"],
+});
+
+/** `connect::mcp-accounts::sign-in-again`: the address to sign an account connect added in again. */
+export const mcpAccountsSignIn = defineFunction({
+  callers: "app",
+  description:
+    "For connect's own page: starts mcp-client's sign-in for an account connect added, and answers its address.",
+  error: Schema.Union([UnknownService, McpAccountRefused]),
+  id: "connect::mcp-accounts::sign-in-again",
+  input: McpAccountRef,
+  internal: true,
+  // Starts the person's own sign-in in mcp-client; reaches nobody else.
+  onBehalf: "nobody_else",
+  observable: false,
+  output: Schema.Struct({ authorize_url: Schema.String }),
+  visibility: ["app"],
+});
+
+/** `connect::mcp-accounts::sign-out`: an account connect added, signed out in mcp-client. */
+export const mcpAccountsSignOut = defineFunction({
+  callers: "app",
+  description:
+    "For connect's own page: signs an account connect added out in mcp-client, which ends its session, and answers its state after.",
+  error: Schema.Union([UnknownService, McpAccountRefused]),
+  id: "connect::mcp-accounts::sign-out",
+  input: McpAccountRef,
+  internal: true,
+  // Ends the person's own session in mcp-client; reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ state: McpAccountState }),
+  visibility: ["app"],
+});
+
+/** `connect::mcp-accounts::remove`: an account connect added, signed out and its entry removed. */
+export const mcpAccountsRemove = defineFunction({
+  callers: "app",
+  description:
+    "For connect's own page: signs an account connect added out, removes its mcp-client entry, and forgets it once both of mcp-client's lists say it is gone. A step that did not finish is said (removal_incomplete) and picked up again on the next try.",
+  error: Schema.Union([UnknownService, McpAccountRefused]),
+  id: "connect::mcp-accounts::remove",
+  input: McpAccountRef,
+  internal: true,
+  // Removes the person's own entry in mcp-client; reaches nobody else.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ removed: Schema.Literal(true) }),
   visibility: ["app"],
 });
 

@@ -671,6 +671,14 @@ export const startPageLive = implement(startPage, (request) =>
     if (service.auth.type === "mcp") {
       return yield* mcpStart(base, service, service.auth, fromThisPage, query);
     }
+    // An MCP server whose accounts are mcp-client entries is added on the Connections page alone.
+    if (service.auth.type === "mcp_client") {
+      return pages.failedPage(
+        base,
+        400,
+        `${service.name}'s accounts are added on the Connections page in iii's console.`
+      );
+    }
     // Without a name there is nothing to sign in: the page asks for one.
     if (query.account === undefined) {
       return withoutAccount(base, service, query);

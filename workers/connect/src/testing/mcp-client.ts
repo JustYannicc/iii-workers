@@ -1,0 +1,315 @@
+// A stand-in for iii's mcp-client and agent-guard, for testing what connect does with an MCP
+// server's accounts (`connect/testing`): mcp-client's servers, the entries it keeps
+// for a calling worker (managed::put, managed::remove, managed::list, answering a failure as
+// { error: { code } }), checking an entry, approving one by name and fingerprint, its sign-in and
+// sign-out, and agent-guard's deny list. Shaped from the interface agreed with the mcp-client side
+// (callees.ts) and agent-guard's own contract. `intercept` records every call connect sends, the
+// engine's own state calls aside, and makes mcp-client stopped, too old for managed entries, or a
+// function down or answering an error code, as a test asks.
+import { createHash } from "node:crypto";
+
+import { status as guardStatus } from "agent-guard/contracts";
+import { Effect, Option } from "effect";
+import { CallFailed, CurrentInvocation, implement, serve } from "iii-effect";
+import type { TestLayerOptions } from "iii-effect";
+
+import {
+  mcpConfigValidate,
+  mcpLoginSignOut,
+  mcpLoginStart,
+  mcpManagedList,
+  mcpManagedPut,
+  mcpManagedRemove,
+  mcpServersApprove,
+  mcpServersList,
+} from "../callees.ts";
+import type { McpEntry, McpManagedCode } from "../callees.ts";
+
+/** One server of the stand-in's mcp-client. */
+export interface StandInServer {
+  readonly entry: typeof McpEntry.Type;
+  readonly fingerprint: string;
+  state: string;
+  /** The worker the entry is kept for; none for one set up by hand. */
+  readonly managedBy?: string;
+  /** The fingerprint it was approved at, once approved. */
+  approved?: string;
+}
+
+/**
+ * How a call goes wrong: mcp-client's error code, no answer at all (down), or an error code this
+ * connect does not know (undecodable).
+ */
+export type Break =
+  | typeof McpManagedCode.Type
+  | "down"
+  | "missing"
+  | "undecodable";
+
+/** What the stand-in holds, which a test reads and changes. */
+export interface McpClientWorld {
+  readonly servers: Map<string, StandInServer>;
+  /** Names a hand-made entry collides with while mcp-client keeps them for a worker. */
+  readonly conflicts: Set<string>;
+  /** agent-guard's deny list. */
+  deny: string[];
+  /** Whether mcp-client runs: when not, every mcp-client::* call finds no function. */
+  running: boolean;
+  /** Whether mcp-client keeps entries for workers: when not, managed::* find no function. */
+  managed: boolean;
+  /** Calls that go wrong, by function id. */
+  readonly breaks: Map<string, Break>;
+  /** Where login::start sends the person; the entry's own origin when unset. */
+  authorizeOrigin?: string;
+  /** Every function connect called, in order, besides iii's state worker. */
+  readonly calls: string[];
+  /** Every approval asked, as `<server> <fingerprint>`. */
+  readonly approvals: string[];
+  /** Runs once an entry is put, before the answer: to change what mcp-client holds meanwhile. */
+  onPut?: (server: string) => void;
+  /** Whether managed::remove answers removed but keeps the entry, as if it came back. */
+  keepOnRemove: boolean;
+}
+
+/** mcp-client's fingerprint of an entry: of its value alone, whatever its name. */
+export const fingerprintOf = (entry: typeof McpEntry.Type) =>
+  createHash("sha256")
+    .update(JSON.stringify([entry.type, entry.url, entry.auth.type]), "utf-8")
+    .digest("hex")
+    .slice(0, 16);
+
+/** An entry set up by hand in the stand-in's mcp-client, at this address. */
+export const setUpByHand = (
+  world: McpClientWorld,
+  server: string,
+  url: string,
+  state = "ready"
+) => {
+  const entry = {
+    auth: { type: "oauth" as const },
+    type: "http" as const,
+    url,
+  };
+  world.servers.set(server, {
+    entry,
+    fingerprint: fingerprintOf(entry),
+    state,
+  });
+};
+
+const fail = (code: string, functionId: string) =>
+  new CallFailed({ code, functionId, message: `${functionId}: ${code}` });
+
+/** The worker that called, as the engine names it; none outside an invocation. */
+const callerOf = CurrentInvocation.pipe(
+  Effect.map((invocation) => invocation?.caller?.worker)
+);
+
+const managedError = (code: typeof McpManagedCode.Type) => ({
+  error: { code },
+});
+
+const handlers = (world: McpClientWorld) =>
+  serve(
+    implement(mcpConfigValidate, ({ mcpServers }) =>
+      Effect.succeed({
+        servers: Object.fromEntries(
+          Object.entries(mcpServers).map(([name, entry]) => [
+            name,
+            entry.url.startsWith("https://")
+              ? { errors: [], fingerprint: fingerprintOf(entry), ok: true }
+              : { errors: ["url must be https"], ok: false },
+          ])
+        ),
+      })
+    ),
+    implement(mcpManagedPut, ({ entry, fingerprint, server }) =>
+      Effect.gen(function* managedPut() {
+        const caller = yield* callerOf;
+        if (caller === undefined) {
+          return managedError("NOT_OWNER");
+        }
+        if (fingerprint !== fingerprintOf(entry)) {
+          return managedError("FINGERPRINT_MISMATCH");
+        }
+        const there = world.servers.get(server);
+        if (there === undefined) {
+          world.servers.set(server, {
+            entry,
+            fingerprint,
+            managedBy: caller,
+            state: "unapproved",
+          });
+          world.onPut?.(server);
+          return { created: true, fingerprint, server };
+        }
+        if (there.managedBy === undefined || world.conflicts.has(server)) {
+          return managedError("MANUAL_CONFLICT");
+        }
+        if (there.managedBy !== caller) {
+          return managedError("NOT_OWNER");
+        }
+        // Never replaced: the same entry again is already put, any other refused.
+        return there.fingerprint === fingerprint
+          ? { created: false, fingerprint, server }
+          : managedError("FINGERPRINT_MISMATCH");
+      })
+    ),
+    implement(mcpManagedRemove, ({ fingerprint, server }) =>
+      Effect.gen(function* managedRemove() {
+        const caller = yield* callerOf;
+        const there = world.servers.get(server);
+        if (there === undefined) {
+          return { removed: false };
+        }
+        if (there.managedBy === undefined || world.conflicts.has(server)) {
+          return managedError("MANUAL_CONFLICT");
+        }
+        if (there.managedBy !== caller) {
+          return managedError("NOT_OWNER");
+        }
+        if (there.fingerprint !== fingerprint) {
+          return managedError("FINGERPRINT_MISMATCH");
+        }
+        // Signs out first, then forgets the entry and its approval.
+        there.state = "needs_login";
+        if (!world.keepOnRemove) {
+          world.servers.delete(server);
+        }
+        return { removed: true };
+      })
+    ),
+    implement(mcpManagedList, () =>
+      Effect.gen(function* managedListed() {
+        const caller = yield* callerOf;
+        return {
+          servers: [...world.servers].flatMap(([name, server]) =>
+            caller !== undefined && server.managedBy === caller
+              ? [
+                  {
+                    conflict: world.conflicts.has(name),
+                    fingerprint: server.fingerprint,
+                    server: name,
+                  },
+                ]
+              : []
+          ),
+        };
+      })
+    ),
+    implement(mcpServersList, () =>
+      Effect.succeed({
+        servers: [...world.servers].map(([name, server]) => ({
+          name,
+          stage: null,
+          state: server.state,
+        })),
+      })
+    ),
+    implement(mcpServersApprove, ({ fingerprint, server }) =>
+      Effect.sync(() => {
+        world.approvals.push(`${server} ${fingerprint}`);
+        const there = world.servers.get(server);
+        if (there === undefined || there.fingerprint !== fingerprint) {
+          return { approved: false };
+        }
+        there.approved = fingerprint;
+        if (there.state === "unapproved") {
+          there.state = "needs_login";
+        }
+        return { approved: true };
+      })
+    ),
+    implement(mcpLoginStart, ({ server }) => {
+      const there = world.servers.get(server);
+      if (there?.approved === undefined) {
+        return Effect.die(new Error(`${server} is not approved`));
+      }
+      const origin = world.authorizeOrigin ?? new URL(there.entry.url).origin;
+      return Effect.succeed({
+        authorize_url: `${origin}/authorize?server=${server}`,
+        expires_at: 600_000,
+        redirect_uri: "http://127.0.0.1:3111/mcp-client/oauth/callback",
+      });
+    }),
+    implement(mcpLoginSignOut, ({ server }) => {
+      const there = world.servers.get(server);
+      if (there === undefined) {
+        return Effect.die(new Error(`${server} is not there`));
+      }
+      // The session goes; the entry and its approval stay.
+      there.state = "needs_login";
+      return Effect.succeed({ state: there.state });
+    }),
+    implement(guardStatus, () =>
+      Effect.succeed({
+        deny: world.deny,
+        hooked: true,
+        mode: "list" as const,
+        observers: 1,
+        ownSessionReads: [],
+        readOnlyOnly: [],
+        registry_loaded: true,
+        trustedMcpServers: [],
+        unclassified: 0,
+      })
+    )
+  );
+
+/** Whether a call is to iii's own state worker, which the stand-in leaves alone and records not. */
+const ofState = (functionId: string) => functionId.startsWith("state::");
+
+/**
+ * The stand-in: its world, the layer serving its functions, and the intercept a test layer runs
+ * around every call (testLayer's `intercept`), which records connect's calls and applies the
+ * world's stopped, too-old and broken functions.
+ */
+export const mcpClientStandIn = (
+  start: Partial<Pick<McpClientWorld, "deny" | "managed" | "running">> = {}
+) => {
+  const world: McpClientWorld = {
+    approvals: [],
+    breaks: new Map(),
+    calls: [],
+    conflicts: new Set(),
+    deny: start.deny ?? [],
+    keepOnRemove: false,
+    managed: start.managed ?? true,
+    running: start.running ?? true,
+    servers: new Map(),
+  };
+  const intercept: NonNullable<TestLayerOptions["intercept"]> = (
+    { functionId },
+    proceed
+  ) => {
+    if (ofState(functionId)) {
+      return proceed;
+    }
+    world.calls.push(functionId);
+    const ofMcpClient = functionId.startsWith("mcp-client::");
+    if (
+      ofMcpClient &&
+      (!world.running ||
+        (!world.managed && functionId.startsWith("mcp-client::managed::")))
+    ) {
+      return Effect.fail(fail("function_not_found", functionId));
+    }
+    const broken = Option.fromNullishOr(world.breaks.get(functionId));
+    if (Option.isNone(broken)) {
+      return proceed;
+    }
+    if (broken.value === "missing") {
+      return Effect.fail(fail("function_not_found", functionId));
+    }
+    if (broken.value === "down") {
+      return Effect.fail(fail("TIMEOUT", functionId));
+    }
+    // A code the caller's contract does not list: its call fails to decode the answer.
+    return Effect.succeed(
+      broken.value === "undecodable"
+        ? { error: { code: "SOMETHING_NEW" } }
+        : managedError(broken.value)
+    );
+  };
+  return { intercept, layer: handlers(world), world };
+};

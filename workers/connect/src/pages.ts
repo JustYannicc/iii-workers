@@ -165,7 +165,7 @@ export interface SuiteView {
     readonly optIn?: boolean;
   }[];
   /** sign_in: a button to the service. key: a field for the key's name. */
-  readonly takes: "sign_in" | "key" | "mcp" | "web";
+  readonly takes: "sign_in" | "key" | "mcp" | "mcp_client" | "web";
   /** For a key: a vault's pick page answers on this engine, so the page offers it. */
   readonly vault?: boolean;
   /** For an MCP server: its state in mcp-client, such as ready or needs_login. */
@@ -360,6 +360,8 @@ const suiteSection = (
       keyForm(base, suite, more);
   } else if (suite.takes === "mcp") {
     action = mcpAction(base, suite);
+  } else if (suite.takes === "mcp_client") {
+    action = `<p class="note">${escape(suite.name)}'s accounts are added on the Connections page in iii's console.</p>`;
   }
   return `<section id="${escape(suite.id)}"><h2>${escape(suite.name)}</h2>${rows.length === 0 ? "" : `<ul>${rows.join("")}</ul>`}${more ? deliveryLines(allowBase, suite) : ""}${action}</section>`;
 };

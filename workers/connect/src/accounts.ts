@@ -611,9 +611,12 @@ export const findSuite = Effect.fnUntraced(function* findSuite(
 /** How a service is connected: through its own sign-in page, or with a key. */
 export const takesOf = (
   service: Service
-): "sign_in" | "key" | "mcp" | "web" => {
+): "sign_in" | "key" | "mcp" | "mcp_client" | "web" => {
   if (service.auth.type === "mcp") {
     return "mcp";
+  }
+  if (service.auth.type === "mcp_client") {
+    return "mcp_client";
   }
   if (service.auth.type === "web_session") {
     return "web";
