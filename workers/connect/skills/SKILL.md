@@ -43,7 +43,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::services::list` — the `services` array with sign-in links and an optional `unserved` array of stored descriptions.
 - `connect::accounts::list` — the connected accounts with their state; `needs_person: true` returns only those waiting for someone.
 - `connect::accounts::get` — which account a call for a service would use, the one named or the default, with its labels, state and `account_id` (kept through renames). For a worker that has to know before it acts.
-- `connect::accounts::sign-in` — not for agents (denied to them): the link a person opens to connect an account, for service workers and the Accounts page.
+- `connect::accounts::sign-in` — not for agents (denied to them): the sign-in link for a service worker or the Accounts page. A new account uses the default OAuth client unless the caller supplies `client_ref`.
 - `connect::accounts::link` — not for agents (only the Accounts page may call it): connect an account of a service that uses an API key, from a key given to connect alone.
 - `connect::accounts::import` — only the Accounts page may call it (its **Bring in an account**), never an agent: bring in an account signed in elsewhere without signing in again: the refresh token exported into the secret store, named by `secret://` reference, and the OAuth client id it was issued to, which must be the app set for the suite. The exported copy is deleted once connect has its own.
 - `connect::accounts::import-check` — not for agents (denied to them): the dry run of an import: what it needs and would do, checked without renewing the token or sending anything; shows no value.
@@ -63,7 +63,9 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
 - `connect::services::remove` — forget the description of a service no worker serves; its id stays its worker's. Only connect's page and the service's own worker may (`NotOwner` otherwise); never for agents.
 - `connect::web-sessions::session` — where a web account's session is kept, as a secret only connect and web-sessions read. For web-sessions; never for agents.
-- `connect::clients::list` and `connect::clients::set` — which sign-ins have an OAuth app registered by whoever runs the engine, and giving connect one; only the Accounts page may set one.
+- `connect::clients::list` — find a named OAuth client by `client_ref`, see its default status and the account labels in `accounts_bound`. Only `secret_set` indicates whether it has a secret.
+- `connect::clients::add`, `connect::clients::update`, `connect::clients::set` — only the Connections page can register an app, change its secret or choose a default. Existing accounts keep their client.
+- `connect::clients::remove` — only the Connections page can remove an unused app. If `ServiceRejected` reports bound accounts, the person must reconnect them with another client or remove them first.
 - `connect::pages::home`, `connect::pages::start`, `connect::pages::link`, `connect::pages::callback` — the pages a person clicks through, served by iii's `http` worker under `/connect`. Not for agents.
 - `connect::tokens::on-store-changed` — reads a sign-in again when the token store reports a change; an observer of `secrets::on-changed` calls it. Not for agents.
 - `connect::accounts::on-changed` — the account event: observe it, never call it (only connect can).
