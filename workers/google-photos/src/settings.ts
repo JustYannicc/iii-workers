@@ -13,5 +13,19 @@ export const settings = defineSettings({
           "How many items google-photos::library-items::batch-get reads from Google at once. Each item is one request against the project's Library quota.",
       })
       .pipe(Schema.withDecodingDefaultKey(Effect.succeed(10))),
+    exportBucket: Schema.NonEmptyString.annotate({
+      title: "Bucket for Takeout files",
+      description:
+        "The storage bucket google-photos::exports::read copies a file of a Takeout archive into, under takeout/<archive id>/.",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("photos"))),
+    exportEntryMaxMegabytes: Schema.Int.check(
+      Schema.isBetween({ maximum: 4096, minimum: 1 })
+    )
+      .annotate({
+        title: "Largest Takeout file copied (MB)",
+        description:
+          "The largest file of a Takeout archive one google-photos::exports::read call copies into storage, in MB. Each 4 MB is one ranged read through google-drive, one after another within the call, so a caller should wait at least a second for each 4 MB.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(64))),
   }),
 });

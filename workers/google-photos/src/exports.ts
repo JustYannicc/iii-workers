@@ -1,14 +1,12 @@
-// Finding a person's Takeout archives through google-drive; reading inside one waits on ranged
-// reads. The contracts are in export-contracts.ts.
+// Finding a person's Takeout archives through google-drive; reading inside one is
+// export-read.ts. The contracts are in export-contracts.ts.
 import { ServiceUnavailable } from "connect/contracts";
 import { ServiceRefused } from "connect/service";
 import { Effect } from "effect";
 import { listFiles } from "google-drive/contracts";
 import { call, CallFailed, EvlogLogger, implement } from "iii-effect";
-import { refusing } from "person-approval";
 
-import { listExports, readExport } from "./export-contracts.ts";
-import { NotOffered } from "./planned-contracts.ts";
+import { listExports } from "./export-contracts.ts";
 
 // What stops a call before google-drive runs it, because a rule or the engine does not allow it.
 // Rules the engine could not read are not a refusal: that is Drive away, for now.
@@ -36,7 +34,7 @@ export const driveFailure = (failure: CallFailed) => {
   }
   if (failure.code === "invalid_input") {
     return new ServiceRefused({
-      reason: `google-drive serves another version of files::list: ${failure.message}`,
+      reason: `google-drive serves another version of ${failure.functionId}: ${failure.message}`,
       service: "google-drive",
       status: 400,
     });
@@ -96,18 +94,4 @@ export const listExportsLive = implement(listExports, (input) =>
       next_cursor: found.next_page_token,
     };
   })
-);
-
-export const readExportLive = implement(
-  readExport,
-  refusing(
-    readExport,
-    () =>
-      new NotOffered({
-        capability: "reading inside a Takeout archive",
-        route:
-          "ranged reads of the archive in Drive: each part is up to 50 GB and connect answers at most most_answer_megabytes (10 by default), so it needs a Range header on connect's requests, or a storage bucket that google-drive serves (iii-hq/workers#2114) read range by range",
-        why: "needs_connect",
-      })
-  )
 );

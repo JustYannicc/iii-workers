@@ -1,7 +1,7 @@
-// The contracts of a person's whole library as an export: Google Takeout can send a Google Photos export to their
-// Drive every two months for a year, originals with JSON metadata beside each
-// (https://support.google.com/accounts/answer/3024190). Finding those archives works today,
-// through google-drive; reading inside one (each part up to 50 GB) waits on ranged reads.
+// The contracts of a person's whole library as an export: Google Takeout can send a Google Photos
+// export to their Drive every two months for a year, originals with JSON metadata beside each
+// (https://support.google.com/accounts/answer/3024190). Both go through google-drive: finding
+// the archives, and reading inside one (each part up to 50 GB) in byte ranges.
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
@@ -11,7 +11,7 @@ import {
   libraryAccount as account,
   LibraryFailure as Failure,
 } from "./library-shapes.ts";
-import { NotOffered } from "./planned-contracts.ts";
+import { UnreadableArchive } from "./unreadable-archive.ts";
 
 const Archive = Schema.Struct({
   id: Schema.String.annotate({ description: "The archive's Drive file id." }),
@@ -52,10 +52,16 @@ export const listExports = defineFunction({
 });
 
 const Entry = Schema.Struct({
-  album: Schema.NullOr(Schema.String),
-  bytes: Schema.Int,
+  folder: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The folder it is in under the archive's Google Photos folder: an album's name, or a year folder (Photos from 2023), named in the account's language; null outside one.",
+  }),
+  bytes: Schema.Int.annotate({ description: "Its size once unpacked." }),
   path: Schema.String,
-  taken_at: Schema.NullOr(Schema.String),
+  taken_at: Schema.NullOr(Schema.String).annotate({
+    description:
+      "Always null here: when a photo was taken is in its METADATA entry beside it (photoTakenTime), which `path` copies into storage like any other.",
+  }),
   type: Schema.Literals(["PHOTO", "VIDEO", "METADATA", "OTHER"]),
 });
 
@@ -63,20 +69,20 @@ export const readExport = defineFunction({
   // Given a path, it writes a copy into iii's storage.
   ...writes,
   description:
-    "Lists what is inside one Takeout archive (photos, videos and their JSON metadata, by album), or puts one entry into iii's storage worker. Not built yet: fails with NotOffered, which names the planned route.",
-  error: Schema.Union([Failure, NotOffered]),
+    "Lists what is inside one Takeout archive (photos, videos and their JSON metadata, by folder: an album or a year), a page at a time, or with `path` copies one of its files into iii's storage worker (the exportBucket setting, under takeout/<archive id>/). The archive is read in byte ranges through google-drive, so a part of any size is listed without downloading it. A .tgz archive cannot be read in parts and fails with UnreadableArchive; choose .zip in Takeout. A file larger than the exportEntryMaxMegabytes setting is refused. Each 4 MB of a copy is one ranged read, one after another: give the call a timeout of at least a second for each 4 MB.",
+  error: Schema.Union([Failure, UnreadableArchive]),
   id: "google-photos::exports::read",
   // Copies an entry of the person's own archive into iii's storage: it reaches nobody else.
   onBehalf: "nobody_else",
-  refuses:
-    "A Takeout part is up to 50 GB and connect answers only a few megabytes, with no Range header, so it fails with NotOffered naming the ranged reads it waits on.",
   input: Schema.Struct({
     account,
     archive_id: Id.annotate({
       description: "As google-photos::exports::list answers it.",
     }),
     limit: Schema.optionalKey(
-      Schema.Int.check(Schema.isBetween({ maximum: 1000, minimum: 1 }))
+      Schema.Int.check(
+        Schema.isBetween({ maximum: 1000, minimum: 1 })
+      ).annotate({ description: "Files in a page; 100 unless given." })
     ),
     cursor: Schema.optionalKey(
       Schema.String.annotate({

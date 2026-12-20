@@ -28,7 +28,13 @@ import { functions as served } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
 
 const functions = served.pipe(
-  Layer.provide(settings.of({ batchConcurrency: 1 }))
+  Layer.provide(
+    settings.of({
+      batchConcurrency: 1,
+      exportBucket: "photos",
+      exportEntryMaxMegabytes: 200,
+    })
+  )
 );
 
 // Album, item and session ids are letters, digits, _ and - (connect/service's Id), so nothing in

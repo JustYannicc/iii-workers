@@ -38,7 +38,13 @@ import { functions as served } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
 
 const functions = served.pipe(
-  Layer.provide(settings.of({ batchConcurrency: 10 }))
+  Layer.provide(
+    settings.of({
+      batchConcurrency: 10,
+      exportBucket: "photos",
+      exportEntryMaxMegabytes: 200,
+    })
+  )
 );
 
 const ok = (body: unknown): Answer => ({ body, status: 200 });
