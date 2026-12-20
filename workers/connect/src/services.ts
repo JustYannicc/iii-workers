@@ -123,10 +123,41 @@ const FORBIDDEN_HEADERS = new Set([
 const badHeader = (name: string) =>
   !HEADER.test(name) || FORBIDDEN_HEADERS.has(name.toLowerCase());
 
+const whyNotIdToken = (
+  auth: Service["auth"],
+  identity: NonNullable<Service["identity"]>
+): Said | undefined => {
+  if (auth.type !== "oauth2" || !auth.scopes.includes("openid")) {
+    return say("services.id-token-openid");
+  }
+  const issuers = [identity.issuer].flat();
+  if (
+    identity.path !== undefined ||
+    identity.url !== undefined ||
+    !identity.id.trim() ||
+    (identity.name ?? "").trim() === "" ||
+    issuers.length === 0 ||
+    issuers.some((issuer) => (issuer ?? "").trim() === "") ||
+    auth.token_path !== undefined ||
+    !auth.issuer.startsWith("https://") ||
+    (auth.token_endpoint !== undefined &&
+      !auth.token_endpoint.startsWith("https://"))
+  ) {
+    return say("services.id-token-description");
+  }
+  return undefined;
+};
+
 /** Why a service's way of saying who is signed in cannot be taken, if it cannot. */
-const whyNotIdentity = ({ identity }: Service): Said | undefined => {
+const whyNotIdentity = ({ auth, identity }: Service): Said | undefined => {
   if (identity === undefined) {
     return undefined;
+  }
+  if (identity.from === "id_token") {
+    return whyNotIdToken(auth, identity);
+  }
+  if (identity.issuer !== undefined) {
+    return say("services.id-token-description");
   }
   if ((identity.path === undefined) === (identity.url === undefined)) {
     return say("services.identity-path-or-url");

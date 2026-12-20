@@ -33,6 +33,7 @@ export const signInOf = (service: Service) =>
       ? { ...service.auth, scopes: [] }
       : service.auth,
     service.site ?? null,
+    service.identity?.from === "id_token" ? service.identity : null,
   ] as const;
 
 /**

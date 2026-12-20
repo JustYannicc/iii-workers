@@ -843,6 +843,18 @@ export const Service = Schema.Struct({
   id: ServiceId,
   identity: Schema.optionalKey(
     Schema.Struct({
+      from: Schema.optionalKey(
+        Schema.Literal("id_token").annotate({
+          description:
+            "Read claims from the OAuth token endpoint's ID token instead of making a GET.",
+        })
+      ),
+      issuer: Schema.optionalKey(
+        Schema.Union([Schema.String, Schema.Array(Schema.String)]).annotate({
+          description:
+            "For id_token, the exact iss value or list of allowed values.",
+        })
+      ),
       id: Schema.String.annotate({
         description:
           "The answer's field that identifies who is signed in; a dotted path such as user.emailAddress reaches into it. Every service of a suite must give the same value for one person.",

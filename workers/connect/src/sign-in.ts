@@ -2,7 +2,6 @@
 // happens when the service sends the browser back. A sign-in is to a suite: it asks for what
 // every service a person turns on needs, and turns on those the person granted.
 import { Clock, Context, Effect, Layer, Option } from "effect";
-import type { Redacted } from "effect";
 import type { HttpClient } from "effect/http";
 import * as oauth4webapi from "oauth4webapi";
 
@@ -35,6 +34,7 @@ import { signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
 import { OAuth } from "./oauth.ts";
+import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -260,7 +260,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
 
       const whoSignedIn = Effect.fnUntraced(function* whoSignedIn(
         service: Service,
-        accessToken: Redacted.Redacted,
+        tokens: Tokens,
         clientId: string
       ) {
         const refused = (detail: Said) =>
@@ -268,7 +268,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             "service",
             say("sign-in.no-identity", { detail, service: nameOf(service) })
           );
-        const answer = yield* whoIs(service, accessToken, clientId).pipe(
+        if (service.identity?.from === "id_token") {
+          return (
+            tokens.identity ?? (yield* refused(say("sign-in.invalid-id-token")))
+          );
+        }
+        const answer = yield* whoIs(service, tokens.accessToken, clientId).pipe(
           Effect.mapError(() => refused(say("sign-in.no-answer")))
         );
         if (Option.isNone(answer)) {
@@ -500,11 +505,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
               })
             );
           }
-          const identity = yield* whoSignedIn(
-            first,
-            tokens.accessToken,
-            attempt.clientId
-          );
+          const identity = yield* whoSignedIn(first, tokens, attempt.clientId);
 
           const suite = suiteOf(service);
           const others = yield* accountsOf(suite);

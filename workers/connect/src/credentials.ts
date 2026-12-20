@@ -773,7 +773,7 @@ const credentialsOnly: Layer.Layer<
       // From the request to the save nothing may cut in: once the service has replaced the
       // refresh token, a caller that gives up must not take the new one with it.
       const next = yield* Effect.gen(function* rotate() {
-        const tokens = yield* refreshed(
+        const tokens: Tokens = yield* refreshed(
           service,
           current.value,
           grant.value,
@@ -820,6 +820,13 @@ const credentialsOnly: Layer.Layer<
             })
           )
         );
+        // A renewal may omit its ID token. One it sends must still identify this account.
+        if (
+          tokens.identity !== undefined &&
+          tokens.identity?.id !== current.value.identity.id
+        ) {
+          return yield* fail(say("credentials.invalid-id-token"));
+        }
         const renewedAt = yield* Clock.currentTimeMillis;
         // A renewal keeps only scopes some sign-in of the suite asks for, as a sign-in does: a
         // refresh answer that says more was granted is not kept, nor persisted when it rotates.
@@ -847,6 +854,10 @@ const credentialsOnly: Layer.Layer<
         yield* updateAccount(record, (account) => ({
           ...Struct.omit(account, ["last_error"]),
           ...expiry(renewed),
+          identity:
+            tokens.identity?.id === account.identity.id
+              ? tokens.identity
+              : account.identity,
           // An account from before this was kept is bound from its first renewal on.
           ...(account.signed_in_at === undefined ? signInBinding(service) : {}),
           renewed_at: new Date(renewedAt).toISOString(),

@@ -4,6 +4,7 @@ import type { Phrases } from "../said-spec.ts";
 export const signInPhrases = {
   "sign-in.no-identity":
     "{{service}} accepted the sign-in but would not say who signed in ({{detail}}). Nothing was saved.",
+  "sign-in.invalid-id-token": "missing or invalid ID token",
   "sign-in.no-answer": "no answer",
   "sign-in.no-way-to-ask": "it has no way to ask",
   "sign-in.takes-key":
