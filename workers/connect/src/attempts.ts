@@ -9,6 +9,8 @@ import type { SignInFailed } from "./contracts.ts";
 import { fromSaid } from "./failures.ts";
 import { say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { webOpenings } from "./web-openings.ts";
+import type { WebOpening } from "./web-openings.ts";
 
 type Status = typeof accountAttempt.output.Type;
 const TEN_MINUTES = 10 * 60_000;
@@ -56,6 +58,22 @@ const finish = (entry: Entry, status: Entry["status"], at: number) => {
   }
 };
 
+const finishWeb = (
+  entry: Entry,
+  account: string,
+  reason: Said | undefined,
+  at: number
+) => {
+  const { service } = entry.status;
+  finish(
+    entry,
+    reason === undefined
+      ? { account, service, state: "done" }
+      : failure(service, reason),
+    at
+  );
+};
+
 const progress = (id: string, entry: Entry): Progress => {
   const { service } = entry.status;
   const end = (status: Entry["status"]) =>
@@ -70,6 +88,7 @@ const progress = (id: string, entry: Entry): Progress => {
 };
 
 const make = () => {
+  const openings = webOpenings();
   // Two services in a suite can share a waiting PIN. Each link still names its own service.
   const entries = new Map<string, { service: string; entry: Entry }>();
   const tidy = (now: number) => {
@@ -83,7 +102,8 @@ const make = () => {
     service: string,
     until: number,
     id: string = crypto.randomUUID(),
-    extra: Pick<Entry, "link" | "web"> = {}
+    extra: Pick<Entry, "link" | "web"> = {},
+    opening?: WebOpening
   ) =>
     Clock.currentTimeMillis.pipe(
       Effect.map((at) => {
@@ -106,6 +126,12 @@ const make = () => {
               other.web.ambiguous = true;
               web.ambiguous = true;
             }
+          }
+        }
+        if (web?.signIn !== undefined) {
+          const early = opening?.results.get(web.signIn);
+          if (early !== undefined && early.at < until) {
+            finishWeb(entry, early.account, early.reason, early.at);
           }
         }
         entries.set(id, { service, entry });
@@ -171,21 +197,23 @@ const make = () => {
             }),
         };
       }),
+    opening: openings.begin,
     web: (
       service: string,
-      site: string,
-      accountId: string,
+      opening: WebOpening,
       signIn?: string,
       expires?: string
     ) =>
       Clock.currentTimeMillis.pipe(
         Effect.flatMap((at) => {
+          const { site, accountId } = opening;
           const until = Date.parse(expires ?? "");
           return start(
             service,
             Number.isFinite(until) ? until : at + TEN_MINUTES,
             undefined,
-            { web: { site, accountId, signIn } }
+            { web: { site, accountId, signIn } },
+            opening
           );
         })
       ),
@@ -198,6 +226,7 @@ const make = () => {
       Effect.gen(function* webEnded() {
         const at = yield* Clock.currentTimeMillis;
         tidy(at);
+        openings.note(site, record, results, at);
         for (const { entry } of entries.values()) {
           const { web } = entry;
           if (
@@ -206,15 +235,7 @@ const make = () => {
             web.ambiguous !== true &&
             results.has(web.signIn)
           ) {
-            const { service } = entry.status;
-            const reason = results.get(web.signIn);
-            finish(
-              entry,
-              reason === undefined
-                ? { account: record.account, service, state: "done" }
-                : failure(service, reason),
-              at
-            );
+            finishWeb(entry, record.account, results.get(web.signIn), at);
           }
         }
       }),
