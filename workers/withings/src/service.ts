@@ -6,7 +6,7 @@
 import { defineService } from "connect/service";
 import { Context } from "effect";
 
-/** Withings' statuses that mean the token was refused: connect renews it, then asks the person. */
+/** Withings' numeric statuses that connect reports to the worker as a 401 on a JSON answer. */
 export const TOKEN_REFUSED = ["100", "101", "102", "200", "401"];
 
 const reason =

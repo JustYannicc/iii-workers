@@ -65,11 +65,11 @@ export interface ApiResponse {
   readonly credentialed?: boolean;
 }
 
-/** What send answers: the answer, and for connect's own identity check whether its body refused. */
+/** What send answers: the answer, and whether its body named a refusal. */
 export interface SentAnswer extends ApiResponse {
   /**
    * The body named the token refused (api.token_refused) and the answer stands for a 401 by it.
-   * Said only on connect's own identity check, never on an answer a caller gets.
+   * On a caller's request this is a signal to check the token before acting on it.
    */
   readonly refusedInBody?: true;
 }
@@ -1107,8 +1107,13 @@ const JSON_TYPE = /^application\/(?:[\w.+-]*\+)?json(?:;|$)/u;
  * Whether an answer is the API's own JSON: its content type says JSON and the caller did not ask
  * for it as bytes, as a download is.
  */
-const apiJson = (request: ApiRequest, type: string | null) =>
-  request.answer !== "base64" && JSON_TYPE.test(type ?? "");
+export const judgeRequest = (
+  request: ApiRequest,
+  type: string | null
+): JudgedAs =>
+  request.answer !== "base64" && JSON_TYPE.test(type ?? "")
+    ? "request"
+    : "content";
 
 /** Send one request with the given token. Any HTTP status is an answer; only transport fails. */
 export const send = Effect.fn("connect.send")(function* send(
@@ -1185,14 +1190,14 @@ export const send = Effect.fn("connect.send")(function* send(
       return yield* untrustedAnswer(service);
     }
     // What a caller fetched that is not the API's own JSON is never read as the token refused.
-    const judgedAs =
-      from === "request" && !apiJson(request, type) ? "content" : from;
+    const judgedAs = from === "request" ? judgeRequest(request, type) : from;
     const status = statusOf(service, read.judged, response.status, judgedAs);
-    // A refusal the body says: the body read as a 4xx would be is a 401 all the same.
+    // Only the identity check also needs to distinguish a plain HTTP 401 for the link message.
     const refusedInBody =
-      from === "identity-check" &&
       status === 401 &&
-      statusOf(service, read.judged, 400, from) === 401;
+      (from === "identity-check"
+        ? statusOf(service, read.judged, 400, from) === 401
+        : response.status !== 401);
     const answer = {
       body:
         request.answer === "base64"
@@ -1222,9 +1227,8 @@ export const send = Effect.fn("connect.send")(function* send(
 });
 
 /**
- * Send a request as an account. A 401 means the token was refused: it is renewed once and the
- * request sent again, which is safe because a refused request did nothing. A second 401 on a
- * token that was just renewed means the sign-in itself is gone.
+ * Send a request as an account. Renew once on HTTP 401 or a confirmed body refusal.
+ * A second such refusal on the renewed token means the sign-in itself is gone.
  */
 export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   given: Service,
@@ -1267,31 +1271,47 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   // them no redirect is followed.
   const secrets = [...filled.secrets, ...blank];
   const following = (redirects ?? true) && secrets.length === 0;
-  // The scheduled check's 4xx whose body says the token is refused is a 401 here.
-  const first = yield* send(
-    target,
-    token,
-    filled.request,
-    secrets,
-    following,
-    undefined,
-    from
-  );
-  if (first.status !== 401 || !first.credentialed) {
-    return yield* answered(first);
+  const attempt = Effect.fnUntraced(function* attempt(used: Redacted.Redacted) {
+    const response = yield* send(
+      target,
+      used,
+      filled.request,
+      secrets,
+      following,
+      undefined,
+      from
+    );
+    if (response.status !== 401 || !response.credentialed) {
+      return { refused: false, response };
+    }
+    if (from === "identity-check" || !response.refusedInBody) {
+      return { refused: true, response };
+    }
+    // A caller's path can echo its input. Only the account's own identity request, with
+    // the very same token, can confirm this refusal before a renewal or a sign-in ends.
+    const asked = identityRequest(service);
+    if (asked === undefined || !identityBound(service, record)) {
+      return { refused: false, response };
+    }
+    const check = yield* send(
+      service,
+      used,
+      asked,
+      undefined,
+      undefined,
+      undefined,
+      "identity-check"
+    );
+    return { refused: check.credentialed && check.status === 401, response };
+  });
+  const first = yield* attempt(token);
+  if (!first.refused) {
+    return yield* answered(first.response);
   }
   const renewed = yield* credentials.token(service, record, token);
-  const second = yield* send(
-    target,
-    renewed,
-    filled.request,
-    secrets,
-    following,
-    undefined,
-    from
-  );
-  if (second.status !== 401 || !second.credentialed) {
-    return yield* answered(second);
+  const second = yield* attempt(renewed);
+  if (!second.refused) {
+    return yield* answered(second.response);
   }
   const reason = say("api.renewed-refused", { service: nameOf(service) });
   const url = yield* credentials.broken(service, record, reason);

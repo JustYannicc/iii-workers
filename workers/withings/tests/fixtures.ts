@@ -85,12 +85,14 @@ export const withings = (
 /** Withings' success: HTTP 200, status 0, the body inside. */
 export const ok = (body: Schema.Json): Answer => ({
   body: { body, status: 0 },
+  content_type: "application/json",
   status: 200,
 });
 
 /** Withings' refusal: HTTP 200 all the same, a status and an error. */
 export const refusal = (status: number, error: string): Answer => ({
   body: { body: {}, error, status },
+  content_type: "application/json",
   status: 200,
 });
 

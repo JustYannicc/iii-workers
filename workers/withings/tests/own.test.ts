@@ -230,3 +230,13 @@ test("a refusal in Withings' body reaches the caller with its status and words",
     "Withings refused the request (status 503): Invalid params"
   );
 });
+
+test("a numeric token refusal in a JSON answer reaches the worker as a 401", async () => {
+  const answer = refusal(100, "invalid_token");
+  assert.equal(answer.content_type, "application/json");
+  const result = await withings(answer).run(call(listDevices, {}));
+  assert.ok(
+    result._tag === "Failure" && result.failure._tag === "ServiceRefused"
+  );
+  assert.equal(result.failure.status, 401);
+});

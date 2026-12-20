@@ -17,6 +17,8 @@ import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { storeOrigin } from "./amazon-sites.ts";
 import {
+  contentTypeOf,
+  judgeRequest,
   passedOn,
   protocolHeaders,
   statusOf,
@@ -278,7 +280,15 @@ export const withConnect = (
         status:
           at === undefined
             ? reply.status
-            : statusOf(at, reply.body, reply.status),
+            : statusOf(
+                at,
+                reply.body,
+                reply.status,
+                judgeRequest(
+                  input,
+                  contentTypeOf(reply.content_type ?? undefined)
+                )
+              ),
       };
     });
   // Key material goes only to the service's own worker, refused before anything is recorded, and

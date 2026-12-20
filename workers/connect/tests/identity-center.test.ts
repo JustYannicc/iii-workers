@@ -657,3 +657,41 @@ test("a device sign-in account from before ids is given its id when a renewal of
   assert.ok(Option.isSome(exit.value));
   assert.ok(exit.value.value.account_id !== undefined);
 });
+
+test("only a signed API request for JSON reads a token refusal in a 200", async () => {
+  const { aws, run, stand } = await setUp();
+  const ask = (accept: string, answer: "json" | "base64") =>
+    requestLive.handler({
+      accept,
+      answer,
+      method: "GET",
+      path: "/refusal",
+      service: aws.id,
+      sign: {
+        account_id: "123456789012",
+        origin: "mcp",
+        role: "ReadOnly",
+        wait_seconds: 30,
+      },
+    });
+  const exit = await run(
+    Effect.gen(function* signedRefusal() {
+      yield* signIn({
+        ...aws,
+        api: {
+          ...aws.api,
+          token_refused: { field: "error", values: ["invalid_auth"] },
+        },
+      });
+      return [
+        (yield* ask("application/json", "json")).status,
+        (yield* ask("text/plain", "json")).status,
+        (yield* ask("application/jsonx", "json")).status,
+        (yield* ask("application/json", "base64")).status,
+      ];
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(stand.last.verified, true);
+  assert.deepEqual(exit.value, [401, 200, 200, 200]);
+});

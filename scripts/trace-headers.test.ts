@@ -139,3 +139,47 @@ test("a file that does not parse is refused, since what it sends cannot be read"
   const [problem] = traceHeaderProblems([file("const = ;")]);
   assert.match(problem ?? "", /^src\/api\.ts:1: does not parse/u);
 });
+
+test("trace header names survive TypeScript assertions, joins and character codes", () => {
+  assert.deepEqual(
+    namesIn(
+      [
+        'headers.set(("trace" as string) + "parent", v);',
+        'headers.set(("trace" satisfies string) + "state", v);',
+        'headers.set(["trace", "parent"].join(""), v);',
+        'headers.set(["x-b3", "spanid"].join("-"), v);',
+        "headers.set(String.fromCharCode(98, 51), v);",
+        'headers.set(["trace", part].join(""), v);',
+        "headers.set(String.fromCharCode(98, code), v);",
+      ].join("\n")
+    ),
+    [
+      '1 "traceparent"',
+      '2 "tracestate"',
+      '3 "traceparent"',
+      '4 "x-b3-spanid"',
+      '5 "b3"',
+    ]
+  );
+});
+
+test("optional, destructured and W3C propagation writes are refused", () => {
+  assert.deepEqual(
+    namesIn(
+      [
+        "otel?.propagation?.inject(ctx, carrier);",
+        "const { inject } = otel.propagation; inject(ctx, carrier);",
+        "const { inject: write } = propagation;",
+        "new W3CTraceContextPropagator().inject(ctx, carrier, setter);",
+        "const { inject: provide } = container;",
+        "new Container().inject(service);",
+      ].join("\n")
+    ),
+    [
+      "1 otel.propagation.inject",
+      "2 otel.propagation.inject",
+      "3 propagation.inject",
+      "4 W3CTraceContextPropagator.inject",
+    ]
+  );
+});

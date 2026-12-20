@@ -907,3 +907,26 @@ test("the scheduled check renews a sign-in once when the service's 4xx body says
     request: 403,
   });
 });
+
+test("the renewed identity check still reads a 403 body as a refused token", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* refusedAgain() {
+      const { record } = yield* connect(provider, "main", refusingInBody);
+      const { refreshes } = provider;
+      const result = yield* sendAs(
+        refusingInBody,
+        record,
+        { method: "GET", path: "/api/says-no-token" },
+        undefined,
+        [],
+        undefined,
+        "identity-check"
+      ).pipe(Effect.exit);
+      return { outcome: tag(result), renewed: provider.refreshes - refreshes };
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, { outcome: "SignInRequired", renewed: 1 });
+});

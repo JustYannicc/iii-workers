@@ -2040,3 +2040,10 @@ test("an account whose copy waits on a key kept elsewhere is named, not in use, 
   assert.deepEqual(accountLook(again, workAgain), { status: "connected" });
   assert.equal(declaredAccountLine(again, workAgain), undefined);
 });
+
+test("a plain HTTP 401 keeps its status in the link message even with a body refusal rule", async () => {
+  assert.equal(
+    await refusalOf(true, "unknown-key"),
+    "Cloudflare DNS refused the key (HTTP 401). Check it was copied whole."
+  );
+});

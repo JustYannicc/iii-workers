@@ -205,6 +205,11 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
       headers,
       verified: verify(method, url, headers, body),
     };
+    if (url.pathname === "/refusal") {
+      response.writeHead(200, { "content-type": headers.accept });
+      response.end('{"error":"invalid_auth"}');
+      return;
+    }
     response.writeHead(200, {
       "content-type": "text/event-stream",
       "mcp-session-id": "session-1",
@@ -252,7 +257,7 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
         headers["x-amz-sso_bearer_token"] ?? "",
         response
       );
-    } else if (url.pathname === "/mcp") {
+    } else if (url.pathname === "/mcp" || url.pathname === "/refusal") {
       signedOrigin(url, request.method ?? "GET", headers, body, response);
     } else {
       json(response, 404, { message: "not here" });
