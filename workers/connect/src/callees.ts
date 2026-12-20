@@ -47,6 +47,28 @@ export const vaultPickOffer = defineFunction({
   output: Schema.Struct({ url: Schema.String }),
 });
 
+/**
+ * iii's secrets worker: every secret's record, metadata only. Only the fields read here: `store`
+ * (`vault` or `env`) and `backend`, the worker that keeps a vault value when it is not in the
+ * secrets worker's own file, as SecretMeta in its src/api.rs serializes them (absent for one kept
+ * there). Never a value.
+ */
+export const secretsList = defineFunction({
+  description: "List secrets, metadata only.",
+  id: "secrets::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    secrets: Schema.Array(
+      Schema.Struct({
+        backend: Schema.optionalKey(Schema.String),
+        consumers: Schema.Array(Schema.String),
+        name: Schema.String,
+        store: Schema.optionalKey(Schema.String),
+      })
+    ),
+  }),
+});
+
 /** iii's configuration (the engine's own): every settings entry by id. */
 export const configurationList = defineFunction({
   description: "Lists the engine's settings entries.",

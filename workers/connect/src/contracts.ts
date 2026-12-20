@@ -1938,6 +1938,85 @@ export const mcpClientsRevoke = defineFunction({
   visibility: ["app"],
 });
 
+/**
+ * Why 1Password cannot keep keys now, as onepassword::status says it (its `reason` other than
+ * `ok`). Written out here rather than imported, so the page's bundle names no other worker's
+ * function; keeper.ts holds the two lists to each other.
+ */
+export const KeeperReason = Schema.Literals([
+  "token_missing",
+  "token_file_exposed",
+  "vault_not_set",
+  "auth_failed",
+  "vault_not_found",
+  "vault_ambiguous",
+  "permission_denied",
+  "rate_limited",
+  "unreachable",
+]);
+
+/**
+ * `connect::keeper::status`: where iii's secrets worker keeps the values of new keys, and whether
+ * that keeper works, for the Connections page's first row. It answers on any engine: the server's
+ * own store, 1Password through the onepassword worker, or another worker. Counts only: never a
+ * value, never a secret's name.
+ */
+export const keeperStatus = defineFunction({
+  callers: "app",
+  description:
+    "Where new keys are kept (the server's own store, 1Password, or another keeper) and whether it works, with how many keys are kept there and how many stay on the server itself. Counts only, never a value or a secret's name. For connect's own page.",
+  id: "connect::keeper::status",
+  input: Schema.Struct({
+    fresh: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Ask the keeper again now, past any answer it kept for a few minutes (1Password: one request). Defaults to false.",
+      })
+    ),
+  }),
+  internal: true,
+  output: Schema.Struct({
+    keeper: Schema.Literals([
+      "server",
+      "onepassword",
+      "other",
+      "unknown",
+    ]).annotate({
+      description:
+        "Where the secrets worker keeps new values: server (its own store), onepassword, other (another worker), or unknown when its settings could not be read.",
+    }),
+    kept_on_server: Schema.optionalKey(
+      Schema.Int.annotate({
+        description:
+          "Keys whose values the server's own store keeps; absent when the list could not be read.",
+      })
+    ),
+    kept_there: Schema.optionalKey(
+      Schema.Int.annotate({
+        description:
+          "Keys whose values the keeper worker holds, when the keeper is onepassword or other and the list could be read.",
+      })
+    ),
+    reason: Schema.optionalKey(
+      KeeperReason.annotate({
+        description:
+          "Why 1Password needs attention or cannot be checked, as the onepassword worker's status says it.",
+      })
+    ),
+    state: Schema.Literals([
+      "working",
+      "not_in_use",
+      "needs_attention",
+      "cant_check",
+    ]).annotate({
+      description:
+        "working; not_in_use (the server keeps new keys while 1Password answers); needs_attention (1Password turned something down, with reason); cant_check (1Password not answering or rate-limited, another keeper, or settings unreadable).",
+    }),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
 /** `connect::mcp-clients::shown`: the clients the page shows, by id, label and when each was made. */
 export const mcpClientsShown = defineFunction({
   callers: "app",

@@ -1085,6 +1085,9 @@ importers:
       oauth4webapi:
         specifier: 3.8.9
         version: 3.8.9
+      onepassword:
+        specifier: workspace:*
+        version: link:../onepassword
     devDependencies:
       '@babel/parser':
         specifier: 8.0.4

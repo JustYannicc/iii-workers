@@ -28,7 +28,8 @@
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "iii-effect-ui": "workspace:*",
-    "oauth4webapi": "3.8.9"
+    "oauth4webapi": "3.8.9",
+    "onepassword": "workspace:*"
   },
   "devDependencies": {
     "@babel/parser": "8.0.4",
