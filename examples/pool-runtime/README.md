@@ -48,11 +48,24 @@ cp examples/pool-runtime/Engine.Dockerfile examples/pool-runtime/supervise.py "$
 docker build -f "$dir/engine/Engine.Dockerfile" --build-arg BASE=pool-base:local -t pool-engine:local "$dir/engine"
 ```
 
-Use a fresh output path outside the checkout. The assembler checks the iii binary against the repository pin and the worker against the supplied digest, stages only named bundle files and checks for the expected configuration names. Those checks catch stale builds but cannot authenticate a worker or prove its behavior. Verify the inputs separately. Compose downloads the locked stock binaries into an empty home under the output. The image build repeats the frozen check without networking as uid 10001. A cache built on macOS works for a local check only. Supply images by digest when running the task.
+Use a fresh output path outside the checkout. The assembler checks the iii binary against the repository pin and the worker against the supplied digest, stages only named bundle files and checks for the expected configuration names. Those checks catch stale builds but cannot authenticate a worker or prove its behavior. Verify the inputs separately. By default, Compose downloads the locked stock binaries into an empty home under the output. The image build repeats the frozen check without networking as uid 10001. A cache built on macOS works for a local check only. Supply images by digest when running the task.
 
 The supervisor starts one gateway outside Compose. Its launcher requires team mode and `ws://127.0.0.1:39869`. Set `SecretsBackend` to the same worker name used to assemble the image. The launcher checks it against `POOL_SECRETS_BACKEND`. Compose starts cron, state, secrets, the selected backend, Tailscale, Events, Access, Watch and Ledger. The supervisor waits for the proxy socket and both vault workers to register before launching the gateway. Access waits up to two minutes for `/livez` before checking the task's lease. Keep liveness independent of Access. Readiness and admission must fail when Access is missing or stale. Test both delayed startup and replacement with disposable credentials before use.
 
 The `onepassword` backend needs `dist/core_bg.wasm` beside `dist/index.js`. The assembler accepts only the module shipped in `@1password/sdk-core` 0.5.0 and checks its SHA-256 before staging it read-only. When upgrading the SDK, verify the digest of `nodejs/core_bg.wasm` in the pinned dependency and update the assembler with it. Other backends still supply a self-contained JavaScript bundle.
+
+### Use verified stock packages offline
+
+For the pinned Linux ARM64 GNU release, add `--offline-stock "$ARCHIVES" "$RECEIPTS"` to the assembly command above. Run it on a network-isolated builder. iii 0.28.0 can download packages on a cache miss even with `--frozen` and `--no-update-check`. The option prepares the cache. The builder must enforce network isolation.
+
+Use absolute physical paths to stable, trusted input directories outside the checkout and output. Use regular files without symlinks or hard links. For each of `cron`, `secrets` and `state`, supply both files below, substituting the package name for `NAME`.
+
+- `$ARCHIVES/NAME.tar.gz` is the original compressed artifact matching the `aarch64-unknown-linux-gnu` entry in [worker-compose.lock](worker-compose.lock).
+- `$RECEIPTS/NAME/.iii-compose-integrity.json` is the unmodified integrity file saved from a trusted matching iii 0.28.0 Compose installation. Preserve its exact bytes. Never generate a replacement or supply a home directory or live cache.
+
+Authenticate the inputs separately. The assembler checks consistency with the lock and extracted executable, including its mode. A matching receipt cannot establish its origin. The assembler reads only those six stock files, seeds a fresh home and runs the same frozen build. Missing or mismatched inputs stop assembly before Compose runs. Recheck the cache format, archive layout and lock digest in [offline_stock.py](offline_stock.py) when upgrading.
+
+Use a new private temporary directory for each attempt. On failure the assembler discards its temporary context. After both image builds, remove the temporary directory created by `mktemp` above, including the staged home. Keep the original inputs separate for reuse.
 
 ### Check the task parameters offline
 

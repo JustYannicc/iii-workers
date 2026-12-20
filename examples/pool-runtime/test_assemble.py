@@ -16,7 +16,7 @@ from check_parameters import check_parameters
 from supervise import compose_env, gateway_env
 
 
-class Assembly(unittest.TestCase):
+class AssemblyFixture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -38,6 +38,8 @@ class Assembly(unittest.TestCase):
         for asset in ("page.js", "styles.css"):
             (ui / asset).write_text("asset")
 
+
+class Assembly(AssemblyFixture):
     def test_watch_alias_is_an_explicit_pair_of_external_paths(self):
         def build(label, enabled=False):
             out = self.root / label
