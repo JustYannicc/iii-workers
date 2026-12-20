@@ -3,70 +3,43 @@ import { call } from "iii-effect";
 
 import { Id, within } from "./contracts.ts";
 import type { Coverage, Item, Window } from "./contracts.ts";
+import { pages } from "./pages.ts";
 import { observers, pending, questions, sessions } from "./stock.ts";
 
 const limit = 25;
 const options = { timeout: "2 seconds" } as const;
 
-interface Page<A> {
-  rows: readonly A[];
-  next: string | undefined;
-}
+// Stock keeps expired blocking cards answerable. Give both states a
+// separate cursor without fetching settled answers or increasing call count.
+const answerable = (state: "open" | "expired") =>
+  pages(
+    "questions",
+    (input) =>
+      call(questions, { ...input, state }, options).pipe(
+        Effect.map((page) => ({ rows: page.entries, next: page.cursor }))
+      ),
+    2
+  );
 
-interface Collected<A> {
-  rows: A[];
-  coverage: Coverage;
-}
-
-const pages = <A, E, R>(
-  source: Coverage["source"],
-  fetchPage: (input: {
-    limit: number;
-    cursor?: string;
-  }) => Effect.Effect<Page<A>, E, R>
-) =>
-  Effect.gen(function* collect() {
-    const rows: A[] = [];
-    const seen = new Set<string>();
-    let cursor: string | undefined;
-    const finish = (reason: Coverage["reason"]): Collected<A> => ({
-      rows,
-      coverage: {
-        source,
-        status:
-          rows.length === 0 && reason !== "snapshot_only"
-            ? "unknown"
-            : "partial",
-        reason,
-      },
-    });
-    for (let page = 0; page < 4; page += 1) {
-      const result = yield* Effect.result(
-        fetchPage(cursor === undefined ? { limit } : { limit, cursor })
-      );
-      if (result._tag === "Failure") {
-        return finish("unavailable");
-      }
-      const current: Page<A> = result.success;
-      if (
-        current.rows.length > limit ||
-        (current.rows.length === 0 &&
-          (current.next !== undefined || cursor !== undefined))
-      ) {
-        return finish("invalid_page");
-      }
-      rows.push(...current.rows);
-      cursor = current.next;
-      if (cursor === undefined) {
-        return finish("snapshot_only");
-      }
-      if (seen.has(cursor)) {
-        return finish("invalid_page");
-      }
-      seen.add(cursor);
-    }
-    return finish("page_limit");
-  });
+const asks = Effect.all([answerable("open"), answerable("expired")], {
+  concurrency: 2,
+}).pipe(
+  Effect.map(([open, expired]) => {
+    const coverage: Coverage = {
+      source: "questions",
+      status:
+        open.coverage.status === "unknown" &&
+        expired.coverage.status === "unknown"
+          ? "unknown"
+          : "partial",
+      reason:
+        open.coverage.reason === "snapshot_only"
+          ? expired.coverage.reason
+          : open.coverage.reason,
+    };
+    return { coverage, rows: [...open.rows, ...expired.rows] };
+  })
+);
 
 const child = Schema.decodeUnknownOption(
   Schema.Struct({ report: Schema.Literal("all"), session_id: Id })
@@ -76,7 +49,7 @@ const reports = (session_id: string, window: Window, now: number) =>
   call(observers, { session_id }, options).pipe(
     Effect.map(({ observers: bindings }) => {
       const items: Item[] = [];
-      for (const row of bindings) {
+      for (const row of bindings.rows) {
         if (
           row.function_id !== "harness::child-report" ||
           row.target !== undefined ||
@@ -105,7 +78,7 @@ const reports = (session_id: string, window: Window, now: number) =>
           });
         }
       }
-      return items;
+      return { items, limited: bindings.limited };
     }),
     Effect.result
   );
@@ -130,7 +103,7 @@ const sessionOutcome = (
 // session status and explicit child reports, never infer a wait from ancestry.
 export const snapshot = (window: Window) =>
   Effect.gen(function* collectSnapshots() {
-    const [recent, approvals, asks] = yield* Effect.all(
+    const [recent, approvals, cards] = yield* Effect.all(
       [
         pages("sessions", (input) =>
           call(sessions, { ...input, order: "updated_desc" }, options).pipe(
@@ -148,22 +121,19 @@ export const snapshot = (window: Window) =>
             }))
           )
         ),
-        pages("questions", (input) =>
-          call(questions, { ...input, state: "open" }, options).pipe(
-            Effect.map((page) => ({ rows: page.entries, next: page.cursor }))
-          )
-        ),
+        asks,
       ],
       { concurrency: 3 }
     );
     const items: Item[] = [];
     for (const {
+      approved,
       pending_at: at,
       session_id,
       turn_id,
       function_call_id,
     } of approvals.rows) {
-      if (within(window, at)) {
+      if (approved !== true && within(window, at)) {
         items.push({
           source: "approvals",
           id: `approval/${session_id}/${turn_id}/${function_call_id}`,
@@ -185,7 +155,7 @@ export const snapshot = (window: Window) =>
       session_id,
       turn_id,
       question_id,
-    } of asks.rows) {
+    } of cards.rows) {
       if (within(window, at)) {
         items.push({
           source: "questions",
@@ -210,9 +180,11 @@ export const snapshot = (window: Window) =>
       (row) => reports(row.session_id, window, now),
       { concurrency: 5 }
     );
+    let limited = false;
     for (const result of results) {
       if (result._tag === "Success") {
-        items.push(...result.success);
+        limited ||= result.success.limited;
+        items.push(...result.success.items);
       }
     }
     const waiting = new Set(items.map((item) => item.evidence.session_id));
@@ -251,9 +223,15 @@ export const snapshot = (window: Window) =>
     const coverage: Coverage[] = [
       recent.coverage,
       approvals.coverage,
-      asks.coverage,
+      cards.coverage,
     ];
-    if (failed > 0) {
+    if (limited) {
+      coverage.push({
+        source: "children",
+        status: "partial",
+        reason: "row_limit",
+      });
+    } else if (failed > 0) {
       coverage.push({
         source: "children",
         status: failed === results.length ? "unknown" : "partial",

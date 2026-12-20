@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { InvalidWindow, list } from "./contracts.ts";
+import { InvalidWindow, list, SettingsNotReady } from "./contracts.ts";
 import type { Contribution, Window } from "./contracts.ts";
 import { github } from "./github.ts";
 import { settings } from "./settings.ts";
@@ -15,6 +15,9 @@ const t3Activity = (_window: Window): Contribution => ({
 export const listLive = implement(list, (window) =>
   Effect.gen(function* activity() {
     const log = yield* EvlogLogger;
+    if (!(yield* settings.loaded)) {
+      return yield* new SettingsNotReady({});
+    }
     const { maximumHours, github: scopes } = yield* settings.get;
     const span = window.to - window.from;
     log.set({ interval_ms: span });

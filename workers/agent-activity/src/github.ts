@@ -18,15 +18,15 @@ const checkActivity = (
   window: Window
 ) =>
   Effect.gen(function* checkOutcomes() {
-    const items: Item[] = [];
+    const groups = new Map<string, Item>();
     const result = yield* Effect.result(
       call(checks, { repo, number }, options)
     );
     if (result._tag === "Failure") {
-      return { items, missing: true };
+      return { items: [], missing: true, limited: false };
     }
     let missing = false;
-    for (const check of result.success.value) {
+    for (const check of result.success.value.rows) {
       const pending = check.bucket === "pending";
       if (!pending && check.bucket !== "fail" && check.bucket !== "cancel") {
         continue;
@@ -39,9 +39,11 @@ const checkActivity = (
         continue;
       }
       if (within(window, at)) {
-        items.push({
+        const id = `${url}/checks/${check.bucket}/${at}`;
+        groups.set(id, {
           source: "github",
-          id: `${url}/checks/${check.bucket}/${at}`,
+          id,
+          check_count: (groups.get(id)?.check_count ?? 0) + 1,
           at,
           kind: "checks",
           ...(pending
@@ -55,7 +57,11 @@ const checkActivity = (
         });
       }
     }
-    return { items, missing };
+    return {
+      items: [...groups.values()],
+      missing,
+      limited: result.success.value.limited,
+    };
   });
 
 const project = (scope: Scope, pull: Pull, window: Window) =>
@@ -70,7 +76,7 @@ const project = (scope: Scope, pull: Pull, window: Window) =>
       pull.author.login.toLowerCase() !== author ||
       !Number.isFinite(created)
     ) {
-      return { items, missing: true };
+      return { items, missing: true, limited: false };
     }
     if (within(window, created)) {
       items.push({
@@ -87,7 +93,7 @@ const project = (scope: Scope, pull: Pull, window: Window) =>
         call(view, { repo, number }, options)
       );
       if (detail._tag === "Failure") {
-        return { items, missing: true };
+        return { items, missing: true, limited: false };
       }
       const merged = detail.success.value;
       const at = Date.parse(merged.mergedAt);
@@ -97,7 +103,7 @@ const project = (scope: Scope, pull: Pull, window: Window) =>
         merged.author.login.toLowerCase() !== author ||
         !Number.isFinite(at)
       ) {
-        return { items, missing: true };
+        return { items, missing: true, limited: false };
       }
       if (within(window, at)) {
         items.push({
@@ -111,10 +117,10 @@ const project = (scope: Scope, pull: Pull, window: Window) =>
       }
     }
     if (pull.state !== "OPEN") {
-      return { items, missing: false };
+      return { items, missing: false, limited: false };
     }
     const ci = yield* checkActivity(repo, number, author, url, window);
-    return { items: [...items, ...ci.items], missing: ci.missing };
+    return { ...ci, items: [...items, ...ci.items] };
   });
 
 const search = (scope: Scope, window: Window) =>
@@ -133,6 +139,7 @@ const search = (scope: Scope, window: Window) =>
     return {
       items: projected.flatMap((row) => row.items),
       limited: page.value.length >= limit,
+      rowLimit: projected.some((row) => row.limited),
       missing: projected.some((row) => row.missing),
     };
   }).pipe(Effect.result);
@@ -157,6 +164,9 @@ export const github = (scopes: readonly Scope[], window: Window) =>
     });
     if (scopes.length === 0) {
       return finish("unknown", "not_configured");
+    }
+    if (successful.some((result) => result.rowLimit)) {
+      return finish("partial", "row_limit");
     }
     if (successful.length !== results.length) {
       return finish(

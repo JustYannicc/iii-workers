@@ -80,6 +80,7 @@ const failed = {
 };
 
 const Request = Schema.Struct({
+  state: Schema.optionalKey(Schema.String),
   cursor: Schema.optionalKey(Schema.String),
   session_id: Schema.optionalKey(Schema.String),
 });
@@ -101,7 +102,9 @@ const defaults = {
     ],
   }),
   "approval::list-pending": () => ({ pending: [approval] }),
-  "harness::ask::list": () => ({ entries: [question] }),
+  "harness::ask::list": ({ state }) => ({
+    entries: state === "open" ? [question] : [],
+  }),
   "harness::observers::list": (input) => ({
     observers: input.session_id === "four" ? [report] : [],
   }),
