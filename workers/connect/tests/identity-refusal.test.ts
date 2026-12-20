@@ -1,13 +1,22 @@
 // Only the service's own identity answer can confirm what a caller's path says about a token.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Fiber, Struct } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Redacted,
+  Struct,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { onTestFinished, test } from "vitest";
 
 import { findAccount } from "../src/accounts.ts";
-import { sendAs } from "../src/api.ts";
+import { sendAs, whoIs } from "../src/api.ts";
+import { checkAccount } from "../src/check.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -218,3 +227,77 @@ test("a direct identity 401 renews once, but a redirect on the second check ends
     provider.headers.slice(-2).map((headers) => headers.authorization)
   );
 });
+
+const forbidden = () => Response.json({ error: "denied" }, { status: 403 });
+const otherRedirect = () => Response.json(original, { status: 399 });
+
+test.each([
+  ["a redirect", redirected, []],
+  ["a different final URL", elsewhere, [`GET ${echo}`]],
+  ["a permission error", forbidden, []],
+  ["a 399 naming a refusal", otherRedirect, []],
+] as const)(
+  "a scheduled check leaves the account connected on %s",
+  async (_what, reply, calls) => {
+    const { close, run } = open(makeWorld());
+    onTestFinished(close);
+    const exit = await run(
+      Effect.gen(function* scheduled() {
+        const { record } = yield* connect(provider, "main", service);
+        const { refreshRequests } = provider;
+        const before = provider.apiCalls.length;
+        const checked = yield* checkAccount(service, record).pipe(
+          answering(reply)
+        );
+        return [
+          checked,
+          (yield* findAccount("tasks", "main")).status,
+          provider.refreshRequests - refreshRequests,
+          provider.apiCalls.slice(before),
+        ];
+      })
+    );
+    assert.deepEqual(
+      exit,
+      Exit.succeed(["unreachable", "connected", 0, calls])
+    );
+  }
+);
+
+test.each([
+  [
+    "a redirect to a valid identity",
+    () => Response.redirect(address("/api/me?next"), 307),
+    { identity: undefined, status: 307 },
+    [],
+  ],
+  [
+    "a 399 naming a refusal",
+    otherRedirect,
+    { identity: undefined, status: 399 },
+    [],
+  ],
+  ["a different final URL", elsewhere, "ServiceUnavailable", [`GET ${echo}`]],
+] as const)(
+  "whoIs takes neither an identity nor a refusal from %s",
+  async (_what, reply, expected, calls) => {
+    const { close, run } = open(makeWorld());
+    onTestFinished(close);
+    const exit = await run(
+      Effect.gen(function* who() {
+        yield* connect(provider, "main", service);
+        const before = provider.apiCalls.length;
+        const result = yield* whoIs(
+          service,
+          Redacted.make(provider.accessToken ?? "")
+        ).pipe(answering(reply), Effect.result);
+        const answer =
+          result._tag === "Failure"
+            ? result.failure._tag
+            : Option.getOrUndefined(result.success);
+        return [answer, provider.apiCalls.slice(before)];
+      })
+    );
+    assert.deepEqual(exit, Exit.succeed([expected, calls]));
+  }
+);

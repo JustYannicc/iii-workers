@@ -1161,14 +1161,15 @@ export const send = Effect.fn("connect.send")(function* send(
           service: nameOf(service),
         });
   const exchanged = Effect.gen(function* exchange() {
-    // A request carrying a person's input follows no redirect: the redirect is the answer.
-    const { at, redirected, response } = redirects
-      ? yield* follow(client, service, token, request, outgoing)
-      : {
-          at: url,
-          redirected: false,
-          response: yield* manual(client.execute(outgoing)),
-        };
+    // Identity checks and requests carrying a person's input stop at the first response.
+    const { at, redirected, response } =
+      redirects && from === "request"
+        ? yield* follow(client, service, token, request, outgoing)
+        : {
+            at: url,
+            redirected: false,
+            response: yield* manual(client.execute(outgoing)),
+          };
     // Only a direct answer can speak for the account. Compare the URL as sent, including
     // any query parameters the credential added, without putting it in the failure.
     const direct =
@@ -1311,7 +1312,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       used,
       asked,
       undefined,
-      false,
+      undefined,
       undefined,
       "identity-check"
     ).pipe(Effect.option);
