@@ -16,7 +16,7 @@ import type { Service } from "./contracts.ts";
 import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
 import { acceptedFor, declaredNames } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
-import { operatorClients } from "./oauth.ts";
+import { clientSecrets } from "./oauth-clients.ts";
 import { Operator } from "./operator.ts";
 import { IMPORT_PREFIX } from "./secret-names.ts";
 import { keyName, secretRef } from "./token-store.ts";
@@ -215,9 +215,9 @@ export const nameTaken = Effect.fn("connect.nameTaken")(function* nameTaken(
   if (keyName(reference) === undefined || secret.startsWith(IMPORT_PREFIX)) {
     return "connect" as const;
   }
-  const clients = yield* operatorClients.list;
+  const secrets = yield* clientSecrets;
   const linked = yield* accountsOf();
-  return clients.some((client) => client.client_secret === reference) ||
+  return secrets.includes(reference) ||
     linked.some((record) => record.secret === reference)
     ? ("key" as const)
     : undefined;

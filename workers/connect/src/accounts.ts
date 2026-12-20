@@ -108,6 +108,11 @@ const RecordFields = {
   // connect gave it, has none.
   named: Schema.optionalKey(Schema.Literal(true)),
   client_id: Schema.optionalKey(Schema.String),
+  // The operator's client it signed in with, by connect's ref (oauth-clients.ts): renewed with that
+  // client alone. Absent for a client the worker registered itself, and on a record from before
+  // refs, which is bound by its client_id instead. An older connect ignores it, and drops it when
+  // it writes the record back: the account is then bound by its client_id, the same client.
+  client_ref: Schema.optionalKey(Schema.String),
   // The origin of the suite's identity address, when it has one of its own (identity.url or confirm_url).
   identity_origin: Schema.optionalKey(Schema.String),
   // Where the sign-in was made: the issuer and token endpoint its refresh token goes back to.
@@ -354,7 +359,9 @@ export const signInUrl = (
   /** A renewal of the account: what it has on, nothing more (SignIns.start's `renew`). */
   again = false,
   /** For an Identity Center sign-in: its region, carried with the site. */
-  region?: string
+  region?: string,
+  /** The operator's client to sign in with, by connect's ref (SignIns.start's `clientRef`). */
+  client?: string
 ) => {
   if (account === undefined) {
     return `${base}/connect#${service}`;
@@ -373,6 +380,9 @@ export const signInUrl = (
   }
   if (region !== undefined) {
     url.searchParams.set("region", region);
+  }
+  if (client !== undefined) {
+    url.searchParams.set("client_ref", client);
   }
   return url.href;
 };
@@ -884,6 +894,7 @@ const RENEWAL_OWNS = [
   "begun_on_page",
   "checked_at",
   "client_id",
+  "client_ref",
   "expires_at",
   "grant_generation",
   "identity_hashed",
@@ -913,6 +924,7 @@ export const renewalInto = (
     begun_on_page: _mark,
     checked_at: _checked,
     client_id: _client,
+    client_ref: _clientRef,
     expires_at: _expires,
     grant_generation: _generation,
     identity_hashed: _hashed,
@@ -1437,6 +1449,7 @@ const shown = (
       "web_app",
       "web_pending",
       "client_id",
+      "client_ref",
       "grant_generation",
       "identity_hashed",
       "identity_origin",

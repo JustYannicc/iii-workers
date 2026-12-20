@@ -57,7 +57,7 @@ import {
   savedKeyName,
   takenTogether,
 } from "./key-bindings.ts";
-import { operatorClients } from "./oauth.ts";
+import { clientSecrets } from "./oauth-clients.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import { ownPlace } from "./place.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
@@ -183,8 +183,7 @@ export const stillFree = Effect.fnUntraced(function* stillFree(
   account: string
 ) {
   // The reference is not said: a failure names no secret's name.
-  const clients = yield* operatorClients.list;
-  if (clients.some((client) => client.client_secret === secret)) {
+  if ((yield* clientSecrets).includes(secret)) {
     return yield* refused(say("keys.client-secret"));
   }
   const holder = (yield* accountsOf()).find(
