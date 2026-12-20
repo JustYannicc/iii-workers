@@ -34,7 +34,6 @@ export const singles = [
   service("miro", "Miro", "sign_in"),
   service("patreon", "Patreon", "sign_in"),
   service("planetscale", "PlanetScale", "sign_in"),
-  service("sample-service", "Sample Service", "key"),
   service("sbb", "SBB (SwissPass sign-in only)", "web"),
   service("simplelogin", "SimpleLogin", "key"),
   service("spotify", "Spotify", "sign_in"),
