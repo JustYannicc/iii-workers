@@ -18,6 +18,7 @@ import {
   verify,
 } from "../src/keys.ts";
 import type { Transaction } from "../src/keys.ts";
+import { provision } from "../src/provision.ts";
 import { issuer } from "../src/testing.ts";
 
 const scope = {
@@ -186,6 +187,92 @@ it("consumes only the selected tools grant and refuses reuse, expiry and revocat
   expect(() => consumeTools(tx, rotated.key)).toThrow(DeniedError);
   logout(tx, session);
   expect(() => consumeTools(tx, fresh.key)).toThrow(DeniedError);
+});
+
+// The directory change itself, pushed through the provisioning path between two
+// calls, is what refuses the second one: every credential involved is unexpired.
+const scimRoute = (resource: string) =>
+  new URL(`https://example.org/scim/v2/${resource}`);
+const patchOps = ["urn:ietf:params:scim:api:messages:2.0:PatchOp"];
+const provisioned = () => {
+  const tx = fixture();
+  // SCIM resource ids are hexadecimal.
+  tx.state.users = [
+    { userName: "One", externalId: "subject", id: "0e", active: true },
+  ];
+  tx.state.groups = [
+    { displayName: "Staff", externalId: "staff", id: "a", members: ["0e"] },
+    { displayName: "Other", externalId: "other", id: "b", members: [] },
+  ];
+  return tx;
+};
+const push = (tx: Transaction, method: string, resource: string, body = {}) =>
+  provision(tx, method, scimRoute(resource), body);
+
+it("refuses a removed member on the next call while every credential is unexpired", () => {
+  const removals: ((tx: Transaction) => void)[] = [
+    (tx) => {
+      push(tx, "PATCH", "Groups/a", {
+        schemas: patchOps,
+        Operations: [{ op: "remove", path: 'members[value eq "0e"]' }],
+      });
+    },
+    (tx) => {
+      push(tx, "PATCH", "Users/0e", {
+        schemas: patchOps,
+        Operations: [{ op: "replace", path: "active", value: false }],
+      });
+    },
+    (tx) => {
+      push(tx, "DELETE", "Users/0e");
+    },
+  ];
+  for (const remove of removals) {
+    const tx = provisioned();
+    const { session, expiresAt: sessionExpires } = login(tx, "subject", 1);
+    const { key, expiresAt } = issue(tx, session, "static", false);
+    expect(verify(tx, key, "verify").team).toBe("alpha");
+    remove(tx);
+    expect(() => verify(tx, key, "verify")).toThrow(
+      expect.objectContaining({ status: 401 })
+    );
+    expect(() => verify(tx, session, "session")).toThrow(DeniedError);
+    expect(tx.now).toBeLessThan(Math.min(expiresAt, sessionExpires));
+  }
+});
+
+it("after a transfer requires a fresh sign-in and then attributes only the new team", () => {
+  const tx = provisioned();
+  const old = login(tx, "subject", 1);
+  const { key } = issue(tx, old.session, "short", false);
+  expect(verify(tx, key, "verify").team).toBe("alpha");
+  // As a directory pushes a transfer: added to the new group, then removed
+  // from the old one, both groups already provisioned.
+  push(tx, "PATCH", "Groups/b", {
+    schemas: patchOps,
+    Operations: [{ op: "add", path: "members", value: [{ value: "0e" }] }],
+  });
+  push(tx, "PATCH", "Groups/a", {
+    schemas: patchOps,
+    Operations: [{ op: "remove", path: 'members[value eq "0e"]' }],
+  });
+  expect(() => verify(tx, key, "verify")).toThrow(DeniedError);
+  expect(() => issue(tx, old.session, "short", false)).toThrow(DeniedError);
+  expect(tx.now).toBeLessThan(old.expiresAt);
+  // A sign-in started before the change cannot finish after it.
+  expect(() => login(tx, "subject", 1)).toThrow(DeniedError);
+  const fresh = login(tx, "subject", tx.state.revision);
+  const next = issue(tx, fresh.session, "short", false);
+  expect(verify(tx, next.key, "verify")).toMatchObject({
+    team: "beta",
+    entitlements: [{ ...scope, group: "other" }],
+  });
+  // The old administrator group's rights do not follow the person.
+  expect(verify(tx, fresh.session, "session")).toMatchObject({
+    team: "beta",
+    admin: false,
+  });
+  expect(tx.audit.map(({ action }) => action)).toContain("scim.PATCH");
 });
 
 it("deduplicates team membership and revokes permanently when assignments conflict", () => {
