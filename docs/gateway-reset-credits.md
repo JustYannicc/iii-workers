@@ -9,7 +9,7 @@ Status: **proposed, not built.** This document is the text the gateway, the T3 C
 
 - **A personal gateway only.** This is one person redeeming credits of their own accounts, one press at a time. It grants no authority for unattended redemption: nothing here redeems without that person's press on the Models page.
 - **Accounts under the team's grant coordination are excluded.** Grant coordination is Watch's (`workers/watch`, its `src/grants/`): it holds its own per-account fence and attempt records. A future team path reuses that coordination, not this contract.
-- **How the gateway knows.** It does not ask Watch: Watch's grant state is read only by an administrator service over a private database connection, through no iii function. So eligibility is an allowlist that fails closed. A gateway setting, `credits.accounts`, names the provider identities of the person's own accounts (Codex's `chatgpt_account_id`). An account not named there has its credits neither listed nor redeemable here, whatever else is true of it. Naming an account that grant coordination manages is an operator error this contract cannot detect. The feature is off while the list is empty.
+- **How the gateway knows.** Watch exposes no iii function that tells the personal gateway whether an account is under team grant coordination. Eligibility therefore requires an explicit personal allowlist, which fails closed. A gateway setting, `credits.accounts`, names the provider identities of the person's own accounts (Codex's `chatgpt_account_id`). An account not named there has its credits neither listed nor redeemable here, whatever else is true of it. Naming an account that grant coordination manages is an operator error this contract cannot detect. The feature is off while the list is empty.
 - **Codex only.**
   - **How it is read:** `GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits`. Each credit has an `id`, `reset_type: "codex_rate_limits"`, `status: "available"` and `expires_at`.
   - **How it is redeemed:** `POST …/rate-limit-reset-credits/consume` with `{redeem_request_id, credit_id}`. The provider answers `reset`, `nothing_to_reset`, `no_credit` or `already_redeemed`.
@@ -69,7 +69,7 @@ Nothing reaches the provider at this step.
 
 **Bounds.**
 
-- **One spend at a time per account.** While any request on an account is open (`awaiting_confirmation`, `processing`, `unknown`) or held after `unresolved` (below), a new request on that account, for any of its credits, is `409 account_busy`, and the account's credits are not listed.
+- **One spend at a time per account.** While any request on an account is open (`awaiting_confirmation`, `processing`, `unknown`) or held after `unresolved` (below), a new request on that account, for any of its credits, is `409 account_busy`, and the account's credits are not listed. Account exclusion and permanent suppression of an unresolved credit follow the provider account identity across proxy-index changes. A new request for the same unresolved credit is refused, including with a previously issued ref, even after the account hold lifts (`403 ref_refused`). The proxy index is only a binding check, never a new identity to spend under. The same `requestId` with its original intent still returns the existing request.
 - At most a few open requests per key digest.
 - New requests are rate-limited per key digest; over the limit is `429` with `Retry-After`.
 - An unconfirmed request expires at `confirmBy`.
@@ -81,7 +81,7 @@ Nothing reaches the provider at this step.
 Which models a key sees is known only by asking the proxy with that key (`GET /v1/models`), as the limits do, and the gateway never stores the key: a digest cannot make that read. So visibility is established by the key's holder, through the status read:
 
 - **Each status read** of a request awaiting confirmation asks the proxy `GET /v1/models` with the key, as a limits read does, and records the check time and the intersection of visible model IDs with the offered scope.
-- **A refusal is a revocation.** A proxy 401/403 ends only awaiting_confirmation requests of that key as refused, atomically conditional on still awaiting_confirmation. It cannot change a processing, unknown or terminal request or release a hold.
+- **A refusal is a revocation.** A proxy 401/403 marks only requests of that key's digest still `awaiting_confirmation` as `refused`, atomically conditional on still `awaiting_confirmation`. A refusal never rewrites `processing`, `unknown`, an outcome or a hold. The reason: `processing` and `unknown` count as open (one spend at a time, above) though their provider request may already have been sent, while `refused` says nothing was sent. Rewriting them would let a request that was sent show `refused`, and would release its account while its result is not known.
 - **At the press,** the latest such check must be under 30 seconds old and its recorded intersection non-empty. If it is older, the press sends nothing and leaves the request awaiting: the Models page shows the client has not checked in and keeps **Redeem** disabled until it does. The request still expires at `confirmBy`.
 
 ## What the T3 Code client does
@@ -154,7 +154,7 @@ Only an authoritative result for the specific redemption can turn unknown into a
 
   A reading that misses any of these leaves the hold in place, and a binding that no longer holds keeps it until the person removes the account from `credits.accounts`. The reading shows in `GET /v1/iii/limits` like any other; it informs availability and never turns the request into an outcome.
 
-- **The credit is never offered again** through the gateway, so no second redemption of it can conflict with the lost one. At worst a credit that was not spent stays unused here.
+- **The credit is never offered again** through the gateway, so no second redemption of it can conflict with the lost one. At worst a credit that was not spent stays unused here. Account exclusion and permanent suppression of an unresolved credit follow the provider account identity across proxy-index changes. A new request for the same unresolved credit is refused, including with a previously issued ref, even after the account hold lifts: it is `403 ref_refused`.
 
 ## What is recorded, and what never is
 
