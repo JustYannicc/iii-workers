@@ -21,8 +21,12 @@ const Providers = ({ model }: { model: HealthModel }) => (
         <dl>
           <dt>Accounts</dt>
           <dd>{lines.accounts}</dd>
-          <dt>Next reset</dt>
-          <dd>{lines.nextReset}</dd>
+          {lines.nextReset === null ? null : (
+            <>
+              <dt>Next reset</dt>
+              <dd>{lines.nextReset}</dd>
+            </>
+          )}
         </dl>
       </li>
     ))}

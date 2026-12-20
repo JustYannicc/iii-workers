@@ -12,7 +12,6 @@ import {
   healthModel,
   incidentText,
   providerLines,
-  UNAVAILABLE,
 } from "../ui/src/team/health-words.ts";
 import { pageFor, teamPanelsFor } from "../ui/src/team/mount.ts";
 
@@ -65,7 +64,8 @@ test("a provider shows its level, its account counts and its next reset, and not
     { healthy: 0, level: "unknown", nextResetAt: null, paid: 0, provider: "x" },
     UTC
   );
-  assert.equal(unknown.nextReset, UNAVAILABLE);
+  // Windows that start on first use publish no reset: nothing is drawn in its place.
+  assert.equal(unknown.nextReset, null);
 });
 
 test("no capacity figure reaches what the panel draws, even from a view that carries one", () => {
