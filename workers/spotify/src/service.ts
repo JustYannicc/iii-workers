@@ -37,7 +37,7 @@ export const spotify = {
   // Where whoever runs the engine registers the app, for the Connections page.
   connecting: {
     app_from: {
-      how: "Create a Web API app and add the redirect address shown here. On the Personal tier, the app owner needs Spotify Premium and has access automatically. In User Management, add up to five other users with their full names and exact Spotify email addresses.",
+      how: "Create a Web API app and add the redirect address shown here. On the Personal tier, the app owner needs Spotify Premium and has access automatically. In the dashboard, select the app and open User Management. Add up to five other users by full name and exact Spotify email address.",
       url: "https://developer.spotify.com/dashboard",
     },
   },

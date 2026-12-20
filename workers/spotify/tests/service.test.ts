@@ -12,5 +12,6 @@ test("Connections explains who can use a Spotify Personal app", () => {
   assert.equal(app?.url, "https://developer.spotify.com/dashboard");
   const how = app?.how ?? "";
   assert.match(how, /Personal tier.*owner.*Spotify Premium.*automatically/u);
-  assert.match(how, /User Management.*up to five other users/u);
+  assert.match(how, /select the app.*User Management/u);
+  assert.match(how, /up to five other users.*exact Spotify email address/u);
 });
