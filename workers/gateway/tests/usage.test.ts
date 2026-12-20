@@ -65,3 +65,76 @@ test("an answer with no usage, or that is not JSON, gives nothing and does not t
   assert.deepEqual(feedAll(false, "<html>bad gateway</html>"), {});
   assert.deepEqual(feedAll(true, "data: [DONE]\n\n"), {});
 });
+
+test.each([
+  [
+    {
+      type: "content_block_delta",
+      delta: { type: "thinking_delta", thinking: "abc" },
+    },
+    3,
+  ],
+  [{ type: "response.reasoning_summary_text.delta", delta: "é" }, 2],
+  [{ type: "response.reasoning_text.delta", delta: "abc" }, 3],
+  [{ type: "response.audio.delta", delta: "AQID" }, 4],
+  [{ type: "response.output_audio.delta", delta: "Ag==" }, 4],
+  [
+    {
+      type: "response.image_generation_call.partial_image",
+      partial_image_b64: "AQIDBA==",
+    },
+    8,
+  ],
+  [
+    {
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: "abc" },
+              { inlineData: { mimeType: "image/png", data: "AQID" } },
+            ],
+          },
+        },
+      ],
+    },
+    7,
+  ],
+  [
+    {
+      candidates: [
+        { content: { role: "model" } },
+        { content: { parts: [{ text: "ok" }] } },
+      ],
+    },
+    2,
+  ],
+  [
+    {
+      candidates: [{ content: { parts: [{ thought: true, text: "abc" }] } }],
+      usageMetadata: { candidatesTokenCount: 0, thoughtsTokenCount: 33 },
+    },
+    3,
+  ],
+] as const)(
+  "streamed thinking and encoded output on cancellation count their own bytes %j",
+  (data, expected) => {
+    const reader = usageReader(true, { countDeltas: true });
+    reader.feed(Buffer.from(`data: ${JSON.stringify(data)}\n\n`));
+    reader.done();
+    assert.equal(reader.visibleOutput, expected);
+  }
+);
+
+test("an empty input placeholder on message_start is absent until real usage arrives", () => {
+  const initial =
+    'data: {"type":"message_start","message":{"usage":{"input_tokens":0,"output_tokens":0}}}\n\n';
+  assert.deepEqual(feedAll(true, initial), {});
+  assert.deepEqual(
+    feedAll(
+      true,
+      `${initial}data: {"type":"message_delta","usage":{"input_tokens":42,"output_tokens":4}}\n\n`
+    ),
+    { input: 42, output: 4 }
+  );
+});

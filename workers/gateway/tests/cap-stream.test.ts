@@ -166,7 +166,7 @@ test.each([
     "/v1beta/models/private-request-model:streamGenerateContent",
     'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"hey"}]}}]}\n\n',
     500,
-    3,
+    9,
   ],
 ] as const)(
   "cancelled %s uses reported output or visible text and falls back to bounded input",
@@ -218,3 +218,70 @@ test("reported reasoning is separated from visible output before adding a budget
     },
   });
 });
+
+test("a translated Claude start with zero input cannot make a large prompt free", async () => {
+  const events = `event: message_start\ndata: {"type":"message_start","message":{"id":"msg_example","type":"message","role":"assistant","model":"private-request-model","stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0},"content":[],"stop_reason":null}}\n\n${SSE[1]}`;
+  const body = { messages: [{ role: "user", content: "x".repeat(64 * 1024) }] };
+  const result = await stream("/v1/messages", events, true, body);
+  assert.partialDeepStrictEqual(result, {
+    gateway: {
+      turn: {
+        estimateReason: "client_cancelled",
+        chargedInput: Buffer.byteLength(
+          JSON.stringify({ model, stream: true, ...body })
+        ),
+        chargedOutput: 5,
+      },
+    },
+  });
+  assert.doesNotMatch(JSON.stringify(result), /"input":0/u);
+});
+
+test.each([
+  [
+    "/v1/chat/completions",
+    { usage: { prompt_tokens: 2, completion_tokens: 1 } },
+  ],
+  [
+    "/v1beta/models/private-request-model:streamGenerateContent",
+    { usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 1 } },
+  ],
+] as const)(
+  "a terminal data-only error on %s overrides partial usage",
+  async (path, partial) => {
+    const events = `data: ${JSON.stringify(partial)}\n\ndata: {"error":{"type":"server_error","message":"private detail"}}\n\n`;
+    assert.partialDeepStrictEqual(await stream(path, events, false), {
+      gateway: { turn: { ...broken, tokens: { input: 2, output: 1 } } },
+    });
+  }
+);
+
+test.each([
+  [{ reasoning: { effort: 23 } }, 12],
+  [{ thinking: { budget_tokens: "bad" } }, 12],
+  [
+    {
+      generation_config: {
+        thinking_config: { thinking_budget: null },
+        candidate_count: 2,
+      },
+    },
+    24,
+  ],
+  [{ reasoning: { effort: "unknown-level" } }, 12],
+  [{ reasoning: { effort: "low", max_tokens: "bad" } }, 1024],
+  [
+    { reasoning: "wrong", thinking: { type: "enabled", budget_tokens: 100 } },
+    100,
+  ],
+] as const)(
+  "invalid reasoning uses the output bound and preserves larger readable budgets %j",
+  async (body, budget) => {
+    const result = await stream("/v1/messages", message, true, body);
+    assert.partialDeepStrictEqual(result, {
+      gateway: {
+        turn: { estimateReason: "client_cancelled", chargedOutput: 5 + budget },
+      },
+    });
+  }
+);

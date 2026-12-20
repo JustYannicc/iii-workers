@@ -81,11 +81,18 @@ test("an unrelated undecodable query name leaves authentication intact, a malfor
   });
 });
 
-test("duplicate fields in either generation config are refused before dispatch, including escaped names", async () => {
+test("duplicate fields in generation and reasoning settings are refused before dispatch, including escaped names", async () => {
   await withDoor(
     memoryState(),
     async (port, _events, reached) => {
       const bodies = [
+        '{"reasoning":{"effort":"high","effort":"none"}}',
+        '{"thinking":{"budget_tokens":300,"budget_tokens":0}}',
+        '{"output_config":{"effort":"high","effort":"low"}}',
+        '{"generationConfig":{"thinkingConfig":{"thinkingBudget":20,"thinkingBudget":1}}}',
+        '{"generation_config":{"thinking_config":{"thinking_budget":90,"thinking_budget":1}}}',
+        '{"generation_config":{"thinkingConfig":{"thinkingLevel":"HIGH","thinking\\u004cevel":"LOW"}}}',
+
         '{"generationConfig":{"candidateCount":4,"candidateCount":1}}',
         '{"generation_config":{"candidate_count":4,"candidate_count":1}}',
         '{"genera\\u0074ionConfig":{"candidateCount":4,"candidate\\u0043ount":1}}',

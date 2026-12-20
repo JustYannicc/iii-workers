@@ -100,9 +100,6 @@ const estimated = (
 const gemini = /^\/v1beta\/models\/(?<model>[^/:]+):/u;
 const free = (facts: TurnFacts) =>
   facts.upstreamSent === false ||
-  (facts.outcome !== "completed" &&
-    !facts.streamed &&
-    (facts.status ?? 0) < 500) ||
   facts.path === "/v1/messages/count_tokens" ||
   (gemini.test(facts.path) && facts.path.endsWith(":countTokens")) ||
   (facts.method === "GET" &&
@@ -110,7 +107,15 @@ const free = (facts: TurnFacts) =>
   (facts.status !== undefined &&
     facts.status >= 400 &&
     facts.status < 500 &&
-    !(facts.streamed && facts.outcome !== "completed"));
+    facts.outcome === "completed");
+
+const outputBound = (bound: UsageBound, entry: ModelQuote) => {
+  if (entry?.limit === undefined || bound.candidates === undefined) {
+    return null;
+  }
+  const output = entry.limit.output * bound.candidates;
+  return Number.isSafeInteger(output) ? output : null;
+};
 
 const estimateBound = (
   facts: TurnFacts,
@@ -120,11 +125,11 @@ const estimateBound = (
   if (entry === undefined) {
     return estimated(facts, "unknown_model", null, null, null);
   }
-  if (entry.limit === undefined || bound.candidates === undefined) {
+  const output = outputBound(bound, entry);
+  if (entry.limit === undefined || output === null) {
     return estimated(facts, "unknown_limits", null, null, null);
   }
   const input = bound.input ?? entry.limit.context;
-  const output = entry.limit.output * bound.candidates;
   if (!Number.isSafeInteger(input + output)) {
     return estimated(facts, "unknown_limits", null, null, null);
   }
@@ -150,17 +155,32 @@ const measuredCharge = (
     : { facts, tokens: input + output, costUsd };
 };
 
+const cancelledOutput = (
+  facts: TurnFacts,
+  bound: UsageBound,
+  entry: ModelQuote
+) => {
+  const budget =
+    bound.unreadableReasoning === true ? outputBound(bound, entry) : 0;
+  if (budget === null) {
+    return null;
+  }
+  const streamed = bound.streamedOutput ?? facts.tokens?.output ?? 0;
+  return streamed + Math.max(bound.reasoning ?? 0, budget);
+};
+
 const cancelled = (
   facts: TurnFacts,
   bound: UsageBound,
   entry: ModelQuote
 ): Reading => {
-  const output =
-    (bound.streamedOutput ?? facts.tokens?.output ?? 0) +
-    (bound.reasoning ?? 0);
-  const usage = measured(facts, entry?.claude ?? false, output);
+  const output = cancelledOutput(facts, bound, entry);
+  const usage =
+    (facts.tokens?.input ?? 0) > 0
+      ? measured(facts, entry?.claude ?? false, output ?? 0)
+      : undefined;
   const input = usage?.input ?? bound.input ?? entry?.limit?.context ?? null;
-  if (!Number.isSafeInteger(output + (input ?? 0))) {
+  if (output === null || !Number.isSafeInteger(output + (input ?? 0))) {
     return estimated(facts, "client_cancelled", input, null, null);
   }
   const costUsd =
@@ -169,16 +189,14 @@ const cancelled = (
 };
 
 const chargeTurn = (facts: TurnFacts, bound: UsageBound, entry: ModelQuote) => {
-  if ((facts.status ?? 0) >= 500) {
-    return estimateBound(facts, bound, entry);
-  }
-  if (facts.streamed && facts.outcome === "client-gone") {
+  // CLIProxyAPI may withhold headers throughout prefill and reasoning.
+  if (facts.outcome === "client-gone") {
     return cancelled(facts, bound, entry);
   }
-  const usage =
-    facts.outcome === "completed"
-      ? measured(facts, entry?.claude ?? false, facts.tokens?.output)
-      : undefined;
+  if (facts.outcome !== "completed" || (facts.status ?? 0) >= 500) {
+    return estimateBound(facts, bound, entry);
+  }
+  const usage = measured(facts, entry?.claude ?? false, facts.tokens?.output);
   return usage === undefined
     ? estimateBound(facts, bound, entry)
     : measuredCharge(facts, usage, entry);
