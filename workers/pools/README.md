@@ -16,7 +16,7 @@ tar -xzf "$bundle" -C "$dir/pools"
 pnpm engine --with "$dir/pools"
 ```
 
-The packaged entry refuses every peer and reports starting until a platform peer verifier is installed. No environment switch enables unverified traffic. The isolated test entry under `tests/` accepts any peer and must stay out of a deployment.
+The packaged worker requires Linux peer credentials. Before binding or registering, `requirePeerSupport()` checks that `/usr/bin/python3` can read `SO_PEERCRED`. Each new connection stays paused until `verifyPeer` confirms the Gateway's identity. A failure or timeout closes it. No environment switch enables unverified traffic. The isolated test entry under `tests/` accepts any peer and must stay out of a deployment.
 
 ## Quickstart
 
@@ -32,7 +32,7 @@ pnpm call pools::status '{}'
 The machine supplies these values before the worker starts.
 
 - Set `POOLS_SOCKET` to an unused absolute path in a directory only the worker can write. The socket is created with mode 0660 and removed on shutdown.
-- Set `POOLS_PEER_UID` and `POOLS_PEER_GID` to the Gateway's decimal user and group ids. The two processes must use different user ids.
+- Set `POOLS_PEER_UID` and `POOLS_PEER_GID` to the Gateway's decimal user and group ids. Use distinct dedicated non-root user ids and the same dedicated primary group. See [unix-peer](https://github.com/JustYannicc/iii-workers/tree/main/packages/unix-peer) for socket directory permissions and mount requirements.
 - Supply the pool files, sockets, origin, backend and limits in [the team configuration](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/src/team/config.ts). Leave `POOL_LISTEN` and `GATEWAY_MODE` unset. `POOL_DRAIN_MS` defaults to 90000 and must be below 120000. See [vault recovery](https://github.com/JustYannicc/iii-workers/tree/main/workers/gateway/TEAM.md) before replacing a writer.
 - Supply `EVENTS_ADMIN_KEY_FILE` for private admin audit delivery. Keep trace payloads disabled.
 
