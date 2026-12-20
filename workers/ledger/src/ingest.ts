@@ -4,12 +4,28 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { accumulate, empty } from "./aggregate.ts";
 import type { Priced, Summary } from "./aggregate.ts";
+import { reportDay } from "./calendar.ts";
 import { bucketTime, Delivery, quarter, Seal } from "./contracts.ts";
 import type { Turn } from "./contracts.ts";
 import { estimate } from "./prices.ts";
 import type { Cost } from "./prices.ts";
 
 export const day = 86_400_000;
+
+// A bad calendar must not interfere with recording or sealing quarters.
+export const usageDay = (bucket: number) => {
+  try {
+    const range = reportDay(bucket);
+    return range.from % quarter === 0 &&
+      range.to % quarter === 0 &&
+      range.from <= bucket &&
+      bucket < range.to
+      ? range
+      : null;
+  } catch {
+    return null;
+  }
+};
 
 export class LedgerError extends Data.TaggedError("LedgerError")<{
   readonly reason: "invalid" | "expired" | "sealed" | "conflict" | "incomplete";
@@ -179,6 +195,12 @@ const close = (input: Seal, observe?: Observe) =>
   Effect.gen(function* sealInterval() {
     const decoded = yield* decodeSeal(input).pipe(Effect.mapError(invalid));
     const { bucket } = decoded;
+    if (
+      decoded.poolDaySafe !== undefined &&
+      usageDay(bucket)?.to !== bucket + quarter
+    ) {
+      return yield* invalid();
+    }
     const certificate = JSON.stringify({
       ...decoded,
       teams: [...new Set(decoded.teams)].toSorted(),

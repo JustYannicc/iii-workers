@@ -13,6 +13,14 @@ The model front door for an iii engine, in front of CLIProxyAPI. [CLIProxyAPI](h
 
 The Models page reads retained usage from a gateway-owned store when a CPA Manager Plus history source is configured.
 
+## Team usage certificates
+
+Only the team outbox tracks contributors. Each writer serves one pool. Set the same fixed `LEDGER_ZONE` on the writer and the Ledger report service (default UTC). Ledger supplies the local midnight boundaries, including short and long days.
+
+The last quarter seal of each local day carries `poolDaySafe`. Only `true` certifies that at least three distinct owners contributed across that day. A missing flag or seal, a mid-day restart, a gap in sealed quarters, or missing or changed directory evidence leaves the day uncertified. The flag never qualifies individual quarters, teams or models. Their existing checks still apply.
+
+This costs more privacy than checking quarters alone. The writer can hold up to two owner IDs in process memory across quarters until it sees a third, loses reliable evidence or first observes the next local day on the database clock. If observations stop, cleanup waits for the next observation or process exit. No owner IDs or contributor counts go into the certificate or database. A new writer starts empty.
+
 ## Install
 
 ```sh

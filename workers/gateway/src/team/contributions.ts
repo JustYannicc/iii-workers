@@ -17,8 +17,8 @@ const validHistory = Schema.is(
   )
 );
 
-// Keep only the minimum witnesses needed to certify a group. They disappear
-// when the quarter closes. No witness crosses the process boundary.
+// Keep only the minimum witnesses needed to certify a group. Clear at three or
+// discard at the end of the window. No witness crosses the process boundary.
 const group = () => {
   const people = new Set<string>();
   let enough = false;
@@ -56,6 +56,30 @@ export const directoryMarker = () => {
   };
 };
 
+// One pool in one writer process. Up to two owner IDs can now survive a
+// quarter close. Drop them at three, on inconsistent evidence or at the first
+// database clock observation of the next local day, even if sealing lags.
+export const dayContributions = (range: { from: number; to: number }) => {
+  const mark = directoryMarker();
+  let directory: symbol | undefined;
+  let pool: Witnesses | undefined = group();
+  return {
+    ...range,
+    add(caller: string, checked: DirectoryEvidence | undefined) {
+      const current = checked && mark(checked);
+      if (!current || (directory && current !== directory)) {
+        pool = undefined;
+        return;
+      }
+      directory = current;
+      pool?.add(caller);
+    },
+    get enough() {
+      return pool?.enough === true;
+    },
+  };
+};
+
 // Count committed admissions from checked turns, independently of their
 // eventual outcome. Keep one instance per quarter and discard it at close.
 export class Contributions {
@@ -87,7 +111,7 @@ export class Contributions {
           this.#interval.directoryHistory !== history))
     ) {
       this.withheld = true;
-      return;
+      return false;
     }
     this.#interval ??= {
       bucket,
@@ -105,6 +129,7 @@ export class Contributions {
     };
     cell.members.add(caller);
     this.cells.set(key, cell);
+    return true;
   }
 
   snapshot(bucket: number, mark: ReturnType<typeof directoryMarker>) {

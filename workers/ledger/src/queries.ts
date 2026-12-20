@@ -2,7 +2,7 @@ import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { empty, merge, totals } from "./aggregate.ts";
-import { calendars, personDays } from "./calendar.ts";
+import { calendars, personDays, reportZone } from "./calendar.ts";
 import type { Enrollment, Range } from "./calendar.ts";
 import { quarter } from "./contracts.ts";
 import type { Seal } from "./contracts.ts";
@@ -182,7 +182,7 @@ const compare = (
   history?: PeakHistory
 ): Effect.Effect<Report, LedgerError, SqlClient.SqlClient> =>
   Effect.gen(function* usageReport() {
-    const zone = process.env.LEDGER_ZONE ?? "UTC";
+    const zone = reportZone();
     const breakdown = process.env.LEDGER_BREAKDOWN === "enabled";
     const now = yield* Clock.currentTimeMillis;
     const ranges = yield* Effect.try({
