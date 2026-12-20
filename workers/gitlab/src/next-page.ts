@@ -1,0 +1,138 @@
+const SPACE = /[ \t]/u;
+const REGISTERED_REL = /^[a-z][a-z0-9.-]*$/iu;
+const TOKEN_CHAR = /[!#$%&'*+.^_`|~0-9a-z-]/iu;
+
+/** Skip spaces from `at`. */
+const pastSpaces = (text: string, at: number) => {
+  let i = at;
+  while (i < text.length && SPACE.test(text.charAt(i))) {
+    i += 1;
+  }
+  return i;
+};
+
+/** A quoted parameter value from the `"` at `at`: its text and where it ends, or null when unclosed. */
+const quoted = (text: string, at: number) => {
+  let value = "";
+  let i = at + 1;
+  while (i < text.length) {
+    const c = text.charAt(i);
+    if (c === '"') {
+      return { end: i + 1, value };
+    }
+    if (c === "\\") {
+      i += 1;
+    }
+    value += text.charAt(i);
+    i += 1;
+  }
+  return null;
+};
+
+/** A token from `at` up to a space, `;`, `,` or `=`. */
+const token = (text: string, at: number) => {
+  let i = at;
+  while (i < text.length && TOKEN_CHAR.test(text.charAt(i))) {
+    i += 1;
+  }
+  return { end: i, value: text.slice(at, i) };
+};
+
+/** One entry's parameters from `at`: its relation types and where the entry ends, or null. */
+const parameters = (text: string, at: number) => {
+  let rels: string[] | undefined;
+  let i = pastSpaces(text, at);
+  while (i < text.length && text.charAt(i) !== ",") {
+    if (text.charAt(i) !== ";") {
+      return null;
+    }
+    const name = token(text, pastSpaces(text, i + 1));
+    if (!name.value) {
+      return null;
+    }
+    i = pastSpaces(text, name.end);
+    let value = "";
+    if (text.charAt(i) === "=") {
+      i = pastSpaces(text, i + 1);
+      const read = text.charAt(i) === '"' ? quoted(text, i) : token(text, i);
+      if (read === null || read.end === i) {
+        return null;
+      }
+      ({ value } = read);
+      i = pastSpaces(text, read.end);
+    }
+    if (name.value.toLowerCase() === "rel") {
+      // A relation is a registered name or an absolute URI.
+      const types = value.toLowerCase().split(SPACE).filter(Boolean);
+      if (
+        types.length === 0 ||
+        types.some((type) => !(REGISTERED_REL.test(type) || URL.canParse(type)))
+      ) {
+        return null;
+      }
+      // RFC 8288 section 3.3: ignore subsequent rel parameters on the same link.
+      rels ??= types;
+    }
+  }
+  return rels === undefined ? null : { end: i, rels };
+};
+
+const PAGE = /^[1-9]\d{0,8}$/u;
+const INVALID_TARGET = /[\s<>"\\]|%(?![\da-f]{2})/iu;
+// check-public: allow-next-line a placeholder base for relative links, never fetched
+const BASE = "https://gitlab.example.com";
+
+/** Read one target without letting an unclosed target consume the next entry's closing bracket. */
+const entryAt = (text: string, at: number) => {
+  const start = pastSpaces(text, at);
+  if (text.charAt(start) !== "<") {
+    return null;
+  }
+  const close = text.indexOf(">", start + 1);
+  if (close === -1) {
+    return null;
+  }
+  const target = text.slice(start + 1, close);
+  if (!target || INVALID_TARGET.test(target) || !URL.canParse(target, BASE)) {
+    return null;
+  }
+  const params = parameters(text, close + 1);
+  return params && { ...params, target };
+};
+
+/**
+ * Validate every entry, even after finding next. Null marks the last page.
+ * Undefined means the header cannot establish a single next page or a safe stop.
+ */
+export const nextPageIn = (
+  link: string | undefined,
+  asked: number
+): number | null | undefined => {
+  if (link === undefined) {
+    return null;
+  }
+  let next: number | null = null;
+  let at = 0;
+  while (at <= link.length) {
+    const entry = entryAt(link, at);
+    if (entry === null) {
+      return undefined;
+    }
+    if (entry.rels.includes("next")) {
+      const pages = new URL(entry.target, BASE).searchParams.getAll("page");
+      const [page] = pages;
+      if (
+        next !== null ||
+        pages.length !== 1 ||
+        page === undefined ||
+        !PAGE.test(page) ||
+        Number(page) <= asked
+      ) {
+        return undefined;
+      }
+      next = Number(page);
+    }
+    at = entry.end + 1;
+  }
+  return next;
+};

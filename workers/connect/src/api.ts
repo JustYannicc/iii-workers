@@ -91,12 +91,13 @@ const LONG_RUN = /[a-z0-9]{20,}/u;
 
 /** The answer's headers a caller gets: connect's own and those the service declared. */
 export const passedOn = (
-  service: Service,
+  service: Service | undefined,
   headers: Readonly<Record<string, string>>,
   secrets: readonly Redacted.Redacted[],
   inputs: readonly Redacted.Redacted[] = []
 ) => {
-  const declared = passedNames(service);
+  const declared =
+    service === undefined ? new Set<string>() : passedNames(service);
   return Object.fromEntries(
     Object.entries(headers)
       .filter(
