@@ -234,6 +234,40 @@ test("Continue on the row goes to connect for the waiting account", async () => 
   );
   // The account event ends the wait, not the press.
   assert.equal(registry.get(waitState).waiting.length, 1);
+  // A premature Continue can leave the account needing a sign-in without a change event.
+  const [undo] = registry.get(waitState).undo;
+  assert.ok(undo);
+  assert.equal(undo.suite, web.id);
+  registry.set(waitState, {
+    event: {
+      account: "home",
+      at: home.connected_at,
+      message: "",
+      service: web.id,
+      status: "needs_sign_in",
+    },
+    type: "event",
+  });
+  assert.deepEqual(registry.get(waitState).undo, [undo]);
+  const panels = panelsSeen();
+  await click(registry, web, undo.action, { panels });
+  assert.deepEqual(registry.get(waitState).undo, []);
+  assert.equal(registry.get(waitState).waiting[0]?.inBrowser?.service, web.id);
+  assert.equal(panels.opened.length, 1);
+  assert.deepEqual(
+    console.calls
+      .filter(
+        ({ functionId }) =>
+          functionId.startsWith("connect::accounts::web-") ||
+          functionId.includes("remove")
+      )
+      .map(({ functionId, payload }) => [functionId, payload]),
+    [
+      ["connect::accounts::web-sign-in", { service: web.id }],
+      ["connect::accounts::web-continue", { account: "home", service: web.id }],
+      ["connect::accounts::web-sign-in", { account: "home", service: web.id }],
+    ]
+  );
   assert.deepEqual(registry.get(problems), {});
 });
 

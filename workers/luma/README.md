@@ -36,27 +36,23 @@ Entry `default-luma` in the default Compose namespace (`luma` when started direc
 
 `LUMA_SITE_ORIGIN`, in the worker's environment, is for a proof against a stand-in site only: a loopback origin (`http://127.0.0.1:<port>` or `http://localhost:<port>`) takes the place of `https://luma.com` in the site web-sessions drives, which web-sessions accepts only with `WEB_SESSIONS_ALLOW_LOOPBACK=1`. Any other value is ignored, with a warning when the worker starts. It is never a setting.
 
-### Connect a calendar
-
-For cancelling events, adding guests, and watching a hosted calendar or a single event. Luma gives API keys to calendars on Luma Plus: on the calendar's page, **Settings → Developer → API Keys**. Put the key in the engine's secret store with `connect` as its reader, then link it on connect's page or:
-
-On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
-
-A key belongs to one calendar, and the account is named after it; a second calendar is a second account. An organization's key, which has no calendar of its own, is not taken.
-
-The API key's connect service is `luma-api`. It was `luma` before the signed-in site took that id (connect names a site's service after the site, which is this worker's name); a key linked as `luma` before is linked again as `luma-api`.
-
 ### Sign in on luma.com
 
-For the guest's side and check-in, the person signs in on luma.com once, on Connect's page under the service `luma`, through web-sessions: a private tab opens in iii's Browser app, they enter the code Luma emails them (or use Google or Apple), and press Continue. web-sessions keeps the session; this worker never sees it. When the session lapses, a call fails with `NeedsPerson` and its `fix` says how to sign in again.
+On **Connections**, choose **Connect Luma** to join events, buy tickets, cancel your own registration, see invitations or check guests in. Sign in in the Browser panel using the code Luma emails you, Google or Apple. Press **Continue** on the row. If you pressed it too soon, **Undo** reopens sign-in for the same account without removing any saved details.
 
-### Connect the person's feed
+The service is `luma`. Only web-sessions keeps the session. When it lapses, a call fails with `NeedsPerson` and its `fix` says how to sign in again.
 
-For changes to the person's own events. Luma's **Settings → Calendar Syncing → Add iCal Subscription** gives a private link, `https://api2.luma.com/ics/get?entity=user&id=icssk-…`. Its `id` is the key: put that part in the secret store and link it as `luma-feed`:
+### Connect a calendar you manage
 
-On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+For changes to hosted events and guests, watching individual events, adding guests or cancelling an event you host, open **Other ways** under Luma and choose **Luma Plus hosting calendar**. [Create a key for that calendar](https://luma.com/calendar/manage/api-keys) and give it there. The console keeps it with connect as its only reader.
 
-The feed has no who-am-I, so a link is taken untested; a wrong one shows in the next look's `skipped`.
+Each calendar needs its own key and gets its own account. An organization key has no calendar of its own and cannot be used here. If you linked a key as `luma` before the website took that name, link it again as `luma-api`.
+
+### Connect your personal feed
+
+For changes to events you host or attend, open **Other ways** and choose **Luma personal calendar feed** (`luma-feed`). In Luma, **Settings → Calendar Syncing → Add iCal Subscription** gives you a private link. Give just the value of its `id` parameter as the key.
+
+The feed has no who-am-I, so a link is taken untested. A wrong one shows in the next look's `skipped`.
 
 ### Beside Luma's MCP server
 

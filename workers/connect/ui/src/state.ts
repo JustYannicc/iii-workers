@@ -80,7 +80,7 @@ import type {
   WebSignInInput,
   WebSignIns,
 } from "./sign-in-tab.ts";
-import { signInServiceOf, suitesOf, webServiceOf } from "./suites.ts";
+import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState } from "./waiting.ts";
@@ -744,7 +744,7 @@ export const cannotStart = consoleRuntime.atom((get) =>
     const { accounts, clients, services } = yield* get.result(snapshot, {
       suspendOnWaiting: true,
     });
-    const asked = suitesOf(services, accounts, clients).flatMap((suite) => {
+    const asked = signInsOf(services, accounts, clients).flatMap((suite) => {
       const service = webServiceOf(suite);
       return service === undefined
         ? []
@@ -788,7 +788,7 @@ export const canSignInHere = consoleRuntime.atom((get) =>
     const { accounts, clients, services } = yield* get.result(snapshot, {
       suspendOnWaiting: true,
     });
-    const asked = suitesOf(services, accounts, clients).flatMap((suite) => {
+    const asked = signInsOf(services, accounts, clients).flatMap((suite) => {
       const service = signInServiceOf(suite);
       return service === undefined ? [] : [{ service, suite: suite.id }];
     });
@@ -950,6 +950,14 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
   ({ account, service, suite }) =>
     Effect.gen(function* continued() {
       const registry = yield* AtomRegistry;
+      const wait = registry
+        .get(waitState)
+        .waiting.find(
+          (entry) =>
+            entry.suite === suite.id &&
+            entry.account === account &&
+            entry.inBrowser?.service === service
+        );
       yield* forSuite(
         suite,
         call(
@@ -957,21 +965,23 @@ export const continueSignIn = consoleRuntime.fn<ContinueAt>()(
           { account, service },
           { timeout: CONTINUE_TIMEOUT }
         ).pipe(
-          Effect.flatMap(({ continued: went }) =>
-            went
-              ? Effect.void
-              : Effect.sync(() => {
-                  registry.set(waitState, { suite: suite.id, type: "stop" });
-                }).pipe(
-                  Effect.andThen(
-                    Effect.fail(
-                      new SaidHere({
-                        message: `No sign-in of ${account} was waiting any more. Connect it again.`,
-                      })
-                    )
-                  )
-                )
-          )
+          Effect.flatMap(({ continued: went }) => {
+            if (wait !== undefined) {
+              if (!registry.get(waitState).waiting.includes(wait)) {
+                return Effect.void;
+              }
+              registry.set(waitState, { type: "continued", wait });
+            }
+            if (went) {
+              return Effect.void;
+            }
+            registry.set(waitState, { suite: suite.id, type: "stop" });
+            return Effect.fail(
+              new SaidHere({
+                message: `No sign-in of ${account} was waiting any more. Connect it again.`,
+              })
+            );
+          })
         ),
         `Finishing the ${suite.name} sign-in for ${account}.`
       );

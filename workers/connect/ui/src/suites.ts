@@ -169,6 +169,9 @@ export interface DeclaredRow {
 }
 
 export interface SuiteRow {
+  /** Separate sign-ins on this row, each keeping its own accounts and actions. */
+  readonly otherWays?: readonly SuiteRow[];
+  readonly alternative?: true;
   readonly id: string;
   readonly name: string;
   readonly takes: ServiceEntry["takes"];
@@ -457,22 +460,13 @@ const declaredRowOf = (
  * The suites to show, by name, each with its accounts: the default first, then by name. A web
  * suite named in `cannotStart` says why its sign-in cannot start now.
  */
-export const suitesOf = (
+export const signInsOf = (
   services: readonly ServiceEntry[],
   accounts: readonly Account[],
   clients: readonly ClientEntry[] = [],
   cannotStart: ReadonlyMap<string, string> = new Map()
 ): readonly SuiteRow[] => {
-  // A service drawn on another's row (connecting.part_of, which connect keeps only for one
-  // worker's services) joins that service's suite here.
-  const suiteById = new Map(services.map(({ id, suite }) => [id, suite]));
-  const bySuite = Map.groupBy(services, (service) => {
-    const parent = service.connecting?.part_of;
-    return (
-      (parent === undefined ? undefined : suiteById.get(parent)) ??
-      service.suite
-    );
-  });
+  const bySuite = Map.groupBy(services, (service) => service.suite);
   const needed = new Map(
     clients.flatMap((client) =>
       client.state === "needed" ? [[client.suite, client.redirect_uri]] : []
@@ -569,6 +563,52 @@ export const suitesOf = (
     })
     .filter((suite): suite is SuiteRow => suite !== undefined)
     .toSorted((a, b) => a.name.localeCompare(b.name));
+};
+
+/**
+ * Group only after building each sign-in. The service named by part_of is the recommendation,
+ * even when another sorts first. Connect checks the two belong to the same worker. Never fold
+ * another suite into a shared sign-in or turn its services on with the wrong account.
+ */
+export const suitesOf = (
+  services: readonly ServiceEntry[],
+  accounts: readonly Account[],
+  clients: readonly ClientEntry[] = [],
+  cannotStart: ReadonlyMap<string, string> = new Map()
+): readonly SuiteRow[] => {
+  const rows = signInsOf(services, accounts, clients, cannotStart);
+  const byService = new Map(services.map((service) => [service.id, service]));
+  const parentOf = new Map<string, string>();
+  for (const row of rows) {
+    const [only] = row.services;
+    if (only === undefined || row.services.length !== 1) {
+      continue;
+    }
+    const parent = byService.get(only.id)?.connecting?.part_of;
+    const target = parent === undefined ? undefined : byService.get(parent);
+    if (
+      target !== undefined &&
+      target.suite !== row.id &&
+      target.connecting?.part_of === undefined
+    ) {
+      parentOf.set(row.id, target.suite);
+    }
+  }
+  const ways = Map.groupBy(rows, (row) => parentOf.get(row.id));
+  return rows
+    .filter((row) => !parentOf.has(row.id))
+    .map((row) => {
+      const otherWays = ways.get(row.id);
+      return otherWays === undefined
+        ? row
+        : {
+            ...row,
+            otherWays: otherWays.map((way) => ({
+              ...way,
+              alternative: true as const,
+            })),
+          };
+    });
 };
 
 /** A name as connect would take it: lowercase letters, digits and dashes, 32 at most. */

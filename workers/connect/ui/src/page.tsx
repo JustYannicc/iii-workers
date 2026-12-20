@@ -99,7 +99,7 @@ import { SuiteView } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine } from "./tally.ts";
-import type { Waiting } from "./waiting.ts";
+import type { Waiting, WaitState } from "./waiting.ts";
 
 /**
  * The tab a click opens, inside the click itself so no popup blocker stops it, handed to the
@@ -162,23 +162,47 @@ const Services = ({
   suites,
   steps,
   render,
+  onStart,
   renderStep,
 }: {
   suites: readonly SuiteRow[];
   /** The services whose own worker signs them in, drawn beside the suites. */
   steps: readonly StepRow[];
-  render: (suite: SuiteRow) => ReactNode;
+  render: (suite: SuiteRow, start: Start) => ReactNode;
+  onStart: Start;
   renderStep: (row: StepRow) => ReactNode;
 }) => {
   const [tab, setTab] = useState<Tab>("all");
+  // Starting a web sign-in creates a waiting account. Keep its row here for Continue
+  // and Undo, even if that moves it out of the selected filter, until the person leaves.
+  const [keep, setKeep] = useState<ReadonlySet<string>>(new Set());
+  const renderRow = (row: SuiteRow): ReactNode =>
+    render(row, (suite, action, way) => {
+      if (suite.takes === "web" && tab !== "all") {
+        setKeep((before) => new Set(before).add(row.id));
+      }
+      onStart(suite, action, way);
+    });
   const under = useMemo(
     (): Readonly<Record<Tab, readonly SuiteRow[]>> => ({
       all: suitesUnder(suites, "all"),
-      attention: suitesUnder(suites, "attention"),
-      available: suitesUnder(suites, "available"),
-      connected: suitesUnder(suites, "connected"),
+      attention: suitesUnder(
+        suites,
+        "attention",
+        tab === "attention" ? keep : undefined
+      ),
+      available: suitesUnder(
+        suites,
+        "available",
+        tab === "available" ? keep : undefined
+      ),
+      connected: suitesUnder(
+        suites,
+        "connected",
+        tab === "connected" ? keep : undefined
+      ),
     }),
-    [suites]
+    [suites, tab, keep]
   );
   const stepsIn = useMemo(
     (): Readonly<Record<Tab, readonly StepRow[]>> => ({
@@ -203,6 +227,7 @@ const Services = ({
           onValueChange={(value) => {
             const found = TABS.find((each) => each.value === value);
             if (found !== undefined) {
+              setKeep(new Set());
               setTab(found.value);
             }
           }}
@@ -210,7 +235,8 @@ const Services = ({
         >
           <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
             {TABS.map((each) => {
-              const count = counts[each.value];
+              const count =
+                under[each.value].length + stepsIn[each.value].length;
               return (
                 <TabsTrigger key={each.value} value={each.value}>
                   {each.label}
@@ -237,7 +263,7 @@ const Services = ({
                 ) : (
                   <ul className="flex flex-col divide-y border-t">
                     {stepRows.map(renderStep)}
-                    {listed.map(render)}
+                    {listed.map(renderRow)}
                   </ul>
                 )}
               </TabsContent>
@@ -256,6 +282,7 @@ const Body = ({
   panels,
   refresh,
   waiting,
+  undo,
   problems,
   clickedHere,
   fallen,
@@ -273,6 +300,7 @@ const Body = ({
   panels: Panels | undefined;
   refresh: () => void;
   waiting: readonly Waiting[];
+  undo: WaitState["undo"];
   problems: Readonly<Record<string, string>>;
   /** Each suite's last sign-in click that went to iii's browser. */
   clickedHere: Readonly<Record<string, Action>>;
@@ -332,6 +360,32 @@ const Body = ({
       </Card>
     );
   }
+  const renderSuite = (suite: SuiteRow, start: Start): ReactNode => {
+    const wait = waiting.find((each) => each.suite === suite.id);
+    return (
+      <SuiteView
+        renderWay={(way): ReactNode => renderSuite(way, start)}
+        undo={undo.find((entry) => entry.suite === suite.id)?.action}
+        clickedHere={clickedHere[suite.id]}
+        fallen={fallen[suite.id] === true}
+        give={give}
+        key={suite.id}
+        manage={manage}
+        onContinue={
+          wait?.inBrowser === undefined
+            ? undefined
+            : () => {
+                onContinue(suite, wait);
+              }
+        }
+        onStart={start}
+        onStopWaiting={onStopWaiting}
+        problem={problems[suite.id] ?? null}
+        suite={suite}
+        waiting={wait !== undefined}
+      />
+    );
+  };
   return (
     <>
       {data.warning !== undefined && (
@@ -365,30 +419,8 @@ const Body = ({
           <StepRowView key={row.id} panels={panels} row={row} />
         )}
         steps={steps.rows}
-        render={(suite) => {
-          const wait = waiting.find((each) => each.suite === suite.id);
-          return (
-            <SuiteView
-              clickedHere={clickedHere[suite.id]}
-              fallen={fallen[suite.id] === true}
-              give={give}
-              key={suite.id}
-              manage={manage}
-              onContinue={
-                wait?.inBrowser === undefined
-                  ? undefined
-                  : () => {
-                      onContinue(suite, wait);
-                    }
-              }
-              onStart={onStart}
-              onStopWaiting={onStopWaiting}
-              problem={problems[suite.id] ?? null}
-              suite={suite}
-              waiting={wait !== undefined}
-            />
-          );
-        }}
+        onStart={onStart}
+        render={renderSuite}
         suites={suites}
       />
     </>
@@ -414,7 +446,7 @@ export const AccountsPage = ({
     AsyncResult.value(useAtomValue(installed))
   );
   const refresh = useAtomRefresh(shown);
-  const [{ waiting }, dispatch] = useAtom(waitState);
+  const [{ waiting, undo }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
   // Why each web suite's sign-in cannot start now; until read, every row offers its sign-in.
   const notReady = Option.getOrUndefined(
@@ -636,6 +668,7 @@ export const AccountsPage = ({
                     problems={problems}
                     refresh={refresh}
                     waiting={waiting}
+                    undo={undo}
                   />
                 </ReadinessContext>
                 <McpClientsView />

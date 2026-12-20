@@ -2,7 +2,7 @@
 // Continue pressed from an account manager's page as the tab's own banner presses it.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Exit, Scope } from "effect";
 import { call } from "iii-effect";
 import { afterAll, test } from "vitest";
 
@@ -13,6 +13,7 @@ import {
   register,
   signIn,
 } from "../src/contracts.ts";
+import { waitsForPerson } from "../src/sign-in-ready.ts";
 import { harness, until } from "./harness.ts";
 import {
   describeStandIn,
@@ -133,4 +134,24 @@ test("Continue from the manager's page finishes a sign-in the person did in the 
   assert.deepEqual(result.success.before, { continued: false });
   assert.deepEqual(result.success.pressed, { continued: true });
   assert.equal(result.success.accounts.accounts[0]?.state, "connected");
+});
+
+test("closing a previous sign-in leaves Continue on the reopened tab", async () => {
+  const h = harness();
+  const result = await h.run(
+    Effect.scoped(
+      Effect.gen(function* reopen() {
+        yield* call(register, describeStandIn(site.origin));
+        const old = yield* Scope.make();
+        yield* waitsForPerson(as.site, as.account, Effect.succeed(false)).pipe(
+          Scope.provide(old)
+        );
+        yield* waitsForPerson(as.site, as.account, Effect.succeed(true));
+        yield* Scope.close(old, Exit.void);
+        return yield* call(continueSignIn, as);
+      })
+    )
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.continued, true);
 });

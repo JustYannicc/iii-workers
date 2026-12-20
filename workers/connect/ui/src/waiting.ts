@@ -90,6 +90,7 @@ export const settle = (
 
 /** The page's waits, and the last sentence it has to say about them. */
 export interface WaitState {
+  readonly undo: readonly { readonly suite: string; readonly action: Action }[];
   readonly waiting: readonly Waiting[];
   readonly said: { readonly seq: number; readonly text: string } | null;
 }
@@ -103,6 +104,7 @@ export type WaitAction =
       readonly account: string;
       readonly service: string;
     }
+  | { readonly type: "continued"; readonly wait: Waiting }
   | { readonly type: "stop"; readonly suite: string }
   | {
       readonly type: "event";
@@ -111,13 +113,40 @@ export type WaitAction =
       readonly who?: string;
     };
 
-export const noWaits: WaitState = { said: null, waiting: [] };
+export const noWaits: WaitState = { said: null, undo: [], waiting: [] };
+
+// A first failed sign-in can stay at Needs sign-in without raising a change. Keep the
+// exact account as soon as Continue answers, or when the Browser panel finishes it first.
+const withUndo = (state: WaitState, wait: Waiting | undefined): WaitState => {
+  if (
+    wait?.inBrowser === undefined ||
+    wait.account === undefined ||
+    !state.waiting.includes(wait)
+  ) {
+    return state;
+  }
+  const action: Action = {
+    input: { account: wait.account, service: wait.inBrowser.service },
+    kind: "sign-in",
+  };
+  return {
+    ...state,
+    undo: [...withoutUndo(state, wait.suite), { action, suite: wait.suite }],
+  };
+};
+
+const withoutUndo = (state: WaitState, suite: string) =>
+  state.undo.filter((entry) => entry.suite !== suite);
 
 /** Every change to the waits in one place, so no event is lost between two renders. */
 export const waits = (state: WaitState, action: WaitAction): WaitState => {
   switch (action.type) {
     case "start": {
-      return { ...state, waiting: startWaiting(state.waiting, action.entry) };
+      return {
+        ...state,
+        undo: withoutUndo(state, action.entry.suite),
+        waiting: startWaiting(state.waiting, action.entry),
+      };
     }
     case "name": {
       return {
@@ -136,14 +165,38 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
         ),
       };
     }
+    case "continued": {
+      return withUndo(state, action.wait);
+    }
     case "stop": {
       return { ...state, waiting: stopWaiting(state.waiting, action.suite) };
     }
     case "event": {
+      const { event } = action;
+      if (event.status === "removed") {
+        return {
+          ...state,
+          waiting: state.waiting.filter(
+            (entry) =>
+              entry.suite !== event.service ||
+              entry.account !== event.account ||
+              entry.inBrowser === undefined
+          ),
+          undo: state.undo.filter(
+            (entry) =>
+              entry.suite !== event.service ||
+              entry.action.input.account !== event.account
+          ),
+        };
+      }
       const { done, left } = settle(state.waiting, action.event, action.who);
       return done.length === 0
         ? state
         : {
+            ...withUndo(
+              state,
+              state.waiting.find((entry) => matches(entry, event))
+            ),
             said: { seq: (state.said?.seq ?? 0) + 1, text: done.join(" ") },
             waiting: left,
           };

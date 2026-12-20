@@ -88,3 +88,77 @@ export const HereProblem = ({
       </Button>
     </div>
   );
+
+/** Where the person finishes a sign-in the row waits for. */
+const waitingWords = (here: boolean, onContinue: (() => void) | undefined) => {
+  if (onContinue !== undefined) {
+    return "Sign in in the Browser panel, then press Continue.";
+  }
+  return here
+    ? "Finish in the Browser panel. This page updates when you are done."
+    : "Finish in the tab that opened. This page updates when you are done.";
+};
+
+export const SignInProgress = ({
+  undo,
+  onStart,
+  suite,
+  here,
+  onStopWaiting,
+  onContinue,
+}: {
+  undo: Action | undefined;
+  onStart: Start;
+  suite: SuiteRow;
+  /** Whether the sign-in opened in iii's browser. */
+  here: boolean;
+  onStopWaiting: (suite: SuiteRow) => void;
+  /** A web account signing in in iii's Browser panel: Continue once it is done there. */
+  onContinue: (() => void) | undefined;
+}) => {
+  if (undo !== undefined) {
+    return (
+      <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
+        <span className="min-w-0 flex-1 basis-48">
+          Finished too soon? Undo reopens the sign-in for {undo.input.account}.
+        </span>
+        <Button
+          aria-label={`Undo Continue for ${undo.input.account} at ${suite.name}`}
+          onClick={() => {
+            onStart(suite, undo);
+          }}
+          size="sm"
+          variant="outline"
+        >
+          Undo
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
+      <span className="min-w-0 flex-1 basis-48">
+        {waitingWords(here, onContinue)}
+      </span>
+      {onContinue !== undefined && (
+        <Button
+          aria-label={`Continue the ${suite.name} sign-in`}
+          onClick={onContinue}
+          size="sm"
+        >
+          Continue
+        </Button>
+      )}
+      <Button
+        aria-label={`Stop waiting for the ${suite.name} sign-in`}
+        onClick={() => {
+          onStopWaiting(suite);
+        }}
+        size="sm"
+        variant="outline"
+      >
+        Stop waiting
+      </Button>
+    </div>
+  );
+};

@@ -22,8 +22,10 @@ import {
   opensTab,
 } from "../../ui/src/here.ts";
 import type { Readiness, SignInWay } from "../../ui/src/here.ts";
+import { OtherWays } from "../../ui/src/other-ways.tsx";
 import {
   HereProblem,
+  SignInProgress,
   NewTab,
   PrivateTab,
 } from "../../ui/src/sign-in-buttons.tsx";
@@ -265,4 +267,52 @@ test("the page remembers each suite's last click only while it went there", () =
   const once = afterClick({}, row, row.connect);
   assert.deepEqual(once, { todoist: row.connect });
   assert.deepEqual(afterClick(once, row, undefined), {});
+});
+
+test("Other ways reveals the separate rows only on demand and can close again", () => {
+  const row = {
+    ...fresh("todoist"),
+    otherWays: [fresh("notes"), fresh("zendesk")],
+  };
+  const { button, container, press } = draw(
+    READY,
+    createElement(OtherWays, {
+      children: null,
+      renderWay: (way) => createElement("li", { key: way.id }, way.name),
+      suite: row,
+    })
+  );
+  assert.equal(button("Other ways")?.getAttribute("aria-expanded"), "false");
+  assert.equal(container.querySelector("li"), null);
+  press("Other ways");
+  assert.equal(button("Other ways")?.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(
+    [...container.querySelectorAll("li")].map((li) => li.textContent),
+    ["Notes", "Zendesk"]
+  );
+  press("Other ways");
+  assert.equal(container.querySelector("li"), null);
+});
+
+test("Undo takes the place of Continue and reopens only the account just used", () => {
+  const row: SuiteRow = { ...fresh("todoist"), takes: "web" };
+  const undo: Action = {
+    input: { account: "work", service: row.id },
+    kind: "sign-in",
+  };
+  const { clicks, onStart } = recorder();
+  const { button, press } = draw(
+    READY,
+    createElement(SignInProgress, {
+      here: false,
+      onContinue: () => assert.fail("already continued"),
+      onStart,
+      onStopWaiting: () => assert.fail("no stop"),
+      suite: row,
+      undo,
+    })
+  );
+  assert.equal(button("Continue"), undefined);
+  press("Undo");
+  assert.deepEqual(clicks, [{ action: undo, suite: row.id, way: undefined }]);
 });

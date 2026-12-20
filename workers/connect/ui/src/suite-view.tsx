@@ -19,8 +19,14 @@ import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { nextStep, rowOffers } from "./next-step.ts";
 import { useOneSend } from "./one-send.ts";
+import { OtherWays } from "./other-ways.tsx";
 import { AppSheet } from "./sheets.tsx";
-import { HereProblem, NewTab, PrivateTab } from "./sign-in-buttons.tsx";
+import {
+  HereProblem,
+  NewTab,
+  PrivateTab,
+  SignInProgress,
+} from "./sign-in-buttons.tsx";
 import { SuiteLogo } from "./suite-logo.tsx";
 import type { Action, SuiteRow } from "./suites.ts";
 
@@ -50,14 +56,12 @@ const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
 const FirstActions = ({
   suite,
   give,
-  manage,
   onStart,
   problem,
   onSetUp,
 }: {
   suite: SuiteRow;
   give: Give;
-  manage: Manage;
   onStart: Start;
   problem: string | null;
   onSetUp: () => void;
@@ -72,15 +76,8 @@ const FirstActions = ({
       </Button>
     );
   }
-  const bringIn = <ImportAccount manage={manage} suite={suite} />;
   if (suite.keyHere?.saved === true) {
-    // One action: the saved key; pasting a new one is the quieter way beside it.
-    return (
-      <>
-        <SavedKeyButton give={give} suite={suite} />
-        <KeyAdder give={give} label="paste" problem={problem} suite={suite} />
-      </>
-    );
+    return <SavedKeyButton give={give} suite={suite} />;
   }
   if (suite.keyHere !== undefined) {
     return (
@@ -89,98 +86,33 @@ const FirstActions = ({
   }
   // A sign-in whose address is each account's own asks for it, with a name, before it starts.
   if (suite.asksSite !== undefined) {
-    return (
-      <>
-        <NameAnother first onStart={onStart} suite={suite} />
-        {bringIn}
-      </>
-    );
+    return <NameAnother first onStart={onStart} suite={suite} />;
   }
   return (
-    <>
-      <Button
-        onClick={() => {
-          onStart(suite, suite.connect);
-        }}
-        size="sm"
-      >
-        <NewTab action={suite.connect} suite={suite} />
-        {suite.signInWith === undefined
-          ? `Connect ${suite.name}`
-          : `Sign in with ${suite.signInWith}`}
-      </Button>
-      <PrivateTab
-        action={suite.connect}
-        label={`Connect ${suite.name} in a private tab`}
-        onStart={onStart}
-        suite={suite}
-      />
-      {bringIn}
-    </>
-  );
-};
-
-/** Where the person finishes a sign-in the row waits for. */
-const waitingWords = (here: boolean, onContinue: (() => void) | undefined) => {
-  if (onContinue !== undefined) {
-    return "Sign in in the Browser panel, then press Continue.";
-  }
-  return here
-    ? "Finish in the Browser panel. This page updates when you are done."
-    : "Finish in the tab that opened. This page updates when you are done.";
-};
-
-const Waiting = ({
-  suite,
-  here,
-  onStopWaiting,
-  onContinue,
-}: {
-  suite: SuiteRow;
-  /** Whether the sign-in opened in iii's browser. */
-  here: boolean;
-  onStopWaiting: (suite: SuiteRow) => void;
-  /** A web account signing in in iii's Browser panel: Continue once it is done there. */
-  onContinue: (() => void) | undefined;
-}) => (
-  <div className="bg-muted flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm">
-    <span className="min-w-0 flex-1 basis-48">
-      {waitingWords(here, onContinue)}
-    </span>
-    {onContinue !== undefined && (
-      <Button
-        aria-label={`Continue the ${suite.name} sign-in`}
-        onClick={onContinue}
-        size="sm"
-      >
-        Continue
-      </Button>
-    )}
     <Button
-      aria-label={`Stop waiting for the ${suite.name} sign-in`}
       onClick={() => {
-        onStopWaiting(suite);
+        onStart(suite, suite.connect);
       }}
       size="sm"
-      variant="outline"
     >
-      Stop waiting
+      <NewTab action={suite.connect} suite={suite} />
+      {suite.signInWith === undefined
+        ? `Connect ${suite.name}`
+        : `Sign in with ${suite.signInWith}`}
     </Button>
-  </div>
-);
+  );
+};
 
 /** The row's buttons, or none: a held declared row offers no key to paste and nothing to connect. */
 const rowActions = ({
   suite,
   give,
-  manage,
   start,
   problem,
   setUp,
 }: {
   suite: SuiteRow;
   give: Give;
-  manage: Manage;
   start: Start;
   problem: string | null;
   setUp: () => void;
@@ -193,7 +125,6 @@ const rowActions = ({
     return (
       <FirstActions
         give={give}
-        manage={manage}
         onSetUp={setUp}
         onStart={start}
         problem={problem}
@@ -209,7 +140,57 @@ const rowActions = ({
   );
 };
 
+const Alternatives = ({
+  suite,
+  give,
+  manage,
+  start,
+  problem,
+  renderWay,
+}: {
+  suite: SuiteRow;
+  give: Give;
+  manage: Manage;
+  start: Start;
+  problem: string | null;
+  renderWay: (way: SuiteRow) => ReactNode;
+}) => {
+  const readiness = useContext(ReadinessContext);
+  const first =
+    rowOffers(suite) === "first" &&
+    suite.notYet === undefined &&
+    suite.cannotStart === undefined &&
+    suite.needsApp === undefined;
+  const paste = first && suite.keyHere?.saved === true;
+  const bringIn = first && suite.importHere !== undefined;
+  const privately =
+    first &&
+    suite.asksSite === undefined &&
+    goesHere(readiness, suite, suite.connect, "private");
+  if (suite.otherWays === undefined && !paste && !bringIn && !privately) {
+    return null;
+  }
+  return (
+    <OtherWays suite={suite} renderWay={renderWay}>
+      {paste && (
+        <KeyAdder give={give} label="paste" problem={problem} suite={suite} />
+      )}
+      {privately && (
+        <PrivateTab
+          action={suite.connect}
+          label={`Connect ${suite.name} in a private tab`}
+          onStart={start}
+          suite={suite}
+        />
+      )}
+      {bringIn && <ImportAccount manage={manage} suite={suite} />}
+    </OtherWays>
+  );
+};
+
 export const SuiteView = ({
+  renderWay,
+  undo,
   suite,
   waiting,
   problem,
@@ -223,6 +204,8 @@ export const SuiteView = ({
 }: {
   suite: SuiteRow;
   waiting: boolean;
+  undo: Action | undefined;
+  renderWay: (way: SuiteRow) => ReactNode;
   problem: string | null;
   /** The suite's last sign-in click that went to iii's browser, if its last one did. */
   clickedHere?: Action | undefined;
@@ -276,7 +259,6 @@ export const SuiteView = ({
   const step = nextStep(suite);
   const actions = rowActions({
     give,
-    manage,
     problem,
     setUp: () => {
       setSettingUp(true);
@@ -284,6 +266,7 @@ export const SuiteView = ({
     start,
     suite,
   });
+  const progress = waiting || undo !== undefined;
   return (
     <li>
       {dialog}
@@ -304,8 +287,26 @@ export const SuiteView = ({
         {step !== null && <p className={QUIET}>{step}</p>}
         {why !== undefined && <p className={QUIET}>{why}</p>}
       </ConnectionRow>
-      {(suite.accounts.length > 0 || waiting || problem !== null) && (
+      <Alternatives
+        suite={suite}
+        give={give}
+        manage={manage}
+        start={start}
+        problem={problem}
+        renderWay={renderWay}
+      />
+      {(suite.accounts.length > 0 || progress || problem !== null) && (
         <div className="flex flex-col gap-2 pb-4 @md:pl-13">
+          {progress && (
+            <SignInProgress
+              undo={undo}
+              onStart={start}
+              here={clickedHere !== undefined}
+              onContinue={onContinue}
+              onStopWaiting={onStopWaiting}
+              suite={suite}
+            />
+          )}
           {suite.accounts.length > 0 && (
             <ul className="flex flex-col divide-y rounded-lg border">
               {suite.accounts.map((row) => (
@@ -336,14 +337,6 @@ export const SuiteView = ({
             <p className={QUIET}>
               Cannot sign in right now. {suite.cannotStart}
             </p>
-          )}
-          {waiting && (
-            <Waiting
-              here={clickedHere !== undefined}
-              onContinue={onContinue}
-              onStopWaiting={onStopWaiting}
-              suite={suite}
-            />
           )}
           {problem !== null && (
             <HereProblem
