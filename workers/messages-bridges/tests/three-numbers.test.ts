@@ -39,9 +39,15 @@ test("three WhatsApp scans keep each page name with its own number and Messages 
   const { addThree, browser, messages, rows } = await connections();
   await addThree();
   assert.deepEqual(await rows(), connected);
-  // Worker-driven sign-ins are kept separately from the ordinary suite accounts.
+  // Worker-driven sign-ins are listed with the ordinary accounts, read from the steps store,
+  // by their names alone: the general list carries no number.
   assert.deepEqual(await browser.runPromise(call(listAccounts, { service })), {
-    accounts: [],
+    accounts: ["club", "personal", "work"].map((account) => ({
+      account,
+      display_name: account,
+      service,
+      status: "connected",
+    })),
   });
   const listed = await messages.runPromise(call(accountsList, {}));
   assert.deepEqual(listed.unanswered, []);
