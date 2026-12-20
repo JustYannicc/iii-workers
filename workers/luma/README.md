@@ -66,7 +66,9 @@ The private `<worker>.alerts` state scope holds up to 4,096 receipts, with hashe
 
 ### Sign in on luma.com
 
-On **Connections**, choose **Connect Luma** to join events, buy tickets, cancel your own registration, see invitations or check guests in. Sign in in the Browser panel using the code Luma emails you, Google or Apple. Press **Continue** on the row. If you pressed it too soon, **Undo** reopens sign-in for the same account without removing any saved details.
+Public calendar and Discover alerts work without a Luma sign-in. To join an event or cancel your own registration, choose **Connect Luma** in **Connections**. Finish the sign-in in the Browser panel before pressing **Continue**.
+
+If you pressed **Continue** too soon, choose **Reopen the sign-in** for the same account. If you already left the page, use **Reconnect** beside that account. Check that the account shows as connected. With several sign-ins, pass the same `account` to `luma::tickets::mine`, `luma::prepare` and the action it prepares.
 
 The service is `luma`. Only web-sessions keeps the session. When it lapses, a call fails with `NeedsPerson` and its `fix` says how to sign in again.
 
@@ -129,7 +131,11 @@ The middle column is the guest's side of someone else's event, which neither Lum
 
 A quote holds for `quoteMinutes` and is used once; words other than the quote's are refused (`QuoteRefused`). Where each step reads and clicks is in `src/pages.ts`, marked by how it is known: the event's page, its ticket card and a calendar's page were seen on Luma's public pages; the registration dialog, checkout, the home page and the check-in page are seen only signed in, so a step there that does not match fails with `PageChanged`, naming the step, and nothing after it runs.
 
+For a free registration or cancellation, check `page_says` alongside `done`. A pending request or a waitlist entry still needs a place. An unfamiliar response leaves the action unconfirmed. Read `luma::tickets::mine` before trying again.
+
 ## Events
+
+Public watches skip iCal entries marked `CANCELLED`. A previously active entry that leaves the watch produces `event.left` on Discover or `event.canceled` on a calendar, replacing any pending addition or update for that entry. The direct feed read preserves the reported status.
 
 `luma::on-change` carries `kind`, `source` (`{ kind: calendar | event | hosted | mine, id }`), `account` (null for a public feed), `event` as seen now (id, name, start and end, place, registration open, places left, waitlist, link), `before` and `fields` for a change, `guest` and `guest_before` for a guest, and `seen_at`. The skill has an example observer.
 

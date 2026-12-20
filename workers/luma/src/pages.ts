@@ -118,7 +118,13 @@ const answerSteps = (plan: Plan, marks: { readonly prepares: true }): Step[] =>
   }));
 
 /** What the event's page says of the person afterwards, and what its button says now. */
-const afterFields = { button: { css: CTA }, text: { css: STANDING } };
+const afterFields = {
+  button: { css: CTA },
+  status: {
+    css: `${STANDING} [role='status'], ${STANDING} h2, ${STANDING} h3`,
+  },
+  text: { css: STANDING },
+};
 
 /**
  * After submitting: the dialog closes once Luma took it (INFERRED), and the event's page then
@@ -403,6 +409,7 @@ export const fieldsOf = (
 export interface After {
   readonly text: string | null;
   readonly button: string | null;
+  readonly status: string | null;
 }
 
 /** What each action is, as the pages show it. */
@@ -416,6 +423,14 @@ interface ActionFacts {
 }
 
 const named = (shows: Shows) => shows.event ?? shows.calendar ?? "";
+
+// Keep the whole card for the person, but match its status separately from nearby controls.
+const registrationStatus = ({ status, button, text }: After) =>
+  status ?? button ?? text ?? "";
+const joined =
+  /^(?:you['’]re in|registered|going|pending approval|waitlisted|on the waitlist)$/iu;
+const left =
+  /^(?:register|get ticket|request to join|join waitlist|one-click RSVP|not going|registration cancelled|registration canceled)$/iu;
 
 export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
   buy: {
@@ -432,7 +447,8 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
   cancel: {
     sentence: (shows) =>
       `Cancel the registration for ${named(shows)}, hosted by ${shows.host ?? ""}`,
-    took: (shows, { text }) => text !== null && text !== shows.standing,
+    took: (shows, result) =>
+      result.text !== shows.standing && left.test(registrationStatus(result)),
   },
   "check-in": {
     refuses: ({ guest }, plan) =>
@@ -457,7 +473,10 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
         : "a ticket whose price reads as free (this one may cost money: prepare buy instead)",
     sentence: (shows) =>
       `Register for ${named(shows)}${shows.ticket === undefined || shows.ticket === null ? "" : `, ${shows.ticket}`}, hosted by ${shows.host ?? ""}`,
-    took: (shows, { button }) => button !== null && button !== shows.button,
+    took: (shows, result) => {
+      const status = registrationStatus(result);
+      return status !== shows.button && joined.test(status);
+    },
   },
   unfollow: {
     refuses: ({ button }) =>

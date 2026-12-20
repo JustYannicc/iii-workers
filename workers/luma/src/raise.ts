@@ -80,7 +80,8 @@ const raiseOne = (change: Change) =>
 export const raiseChanges = (
   look: Look,
   source: Source,
-  found: readonly Found[]
+  found: readonly Found[],
+  publicEvents?: Seens
 ) =>
   Effect.gen(function* raising() {
     const key = sourceKey(source);
@@ -91,9 +92,16 @@ export const raiseChanges = (
     const due = yield* dueStore;
     const kept = yield* due.get(key);
     const before = Option.getOrElse(kept, (): Due => ({}));
-    const next = new Map(Object.entries(before));
+    // After the start there is no departure event. Check the feed itself before retrying.
+    const pending = Object.entries(before).filter(
+      ([, { change }]) =>
+        publicEvents === undefined ||
+        (change.kind !== "event.added" && change.kind !== "event.changed") ||
+        Object.hasOwn(publicEvents, change.event.id)
+    );
+    const next = new Map(pending);
     const raisings = new Map(
-      Object.entries(before).filter(([id]) => !look.tried.has(dueName(key, id)))
+      pending.filter(([id]) => !look.tried.has(dueName(key, id)))
     );
     for (const change of found) {
       const id = changeKey(change);
@@ -204,7 +212,12 @@ export const compareSource = (
     const { found, next } =
       options.compare?.(before.value) ??
       sourceChanges(before.value, read, look.now, options);
-    yield* raiseChanges(look, source, found);
+    yield* raiseChanges(
+      look,
+      source,
+      found,
+      source.kind === "calendar" ? next : undefined
+    );
     yield* keep(seen, key, before, next);
     return new Set(
       found.filter((f) => f.kind === "event.added").map((f) => f.event.id)

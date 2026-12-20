@@ -150,7 +150,7 @@ export const lumaSite = () => {
       return { redirect: `/event/${EVENT}` };
     },
   };
-  return { page, pages, writes };
+  return { eventPage: () => eventPage(page), page, pages, writes };
 };
 
 /** The worker against the scripted site. Close it after the test. */
