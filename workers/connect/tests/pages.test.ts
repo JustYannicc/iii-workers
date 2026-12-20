@@ -9,6 +9,7 @@ import {
   failedPage,
   freeName,
   homePage,
+  movedPage,
   tidyName,
 } from "../src/pages.ts";
 
@@ -298,6 +299,30 @@ test("a linked key says it is linked and promises no renewal; a sign-in says it 
   ).body;
   assert.match(signedIn, /Signed in as ada@example\.com/u);
   assert.match(signedIn, /renews by itself/u);
+});
+
+test("the sign-in page labels the media origins separately from the API", () => {
+  const api = "https://api.example.com";
+  const old = "https://old.example.com";
+  const media = "https://media.example.com";
+  const files = "https://files.example.com";
+  const { body } = movedPage(
+    BASE,
+    [
+      {
+        name: "Photos",
+        from: `${api} ${old}`,
+        to: `${api} ${files} ${media}`,
+      },
+    ],
+    "confirmed",
+    {}
+  );
+  assert.ok(
+    body.includes(`Photos moved to ${api} (media at ${files}, ${media})`)
+  );
+  assert.ok(body.includes(`from <code>${api} (media at ${old})</code>`));
+  assert.ok(body.includes('name="confirm" value="confirmed"'));
 });
 
 test("an Identity Center sign-in's region is not required on the form: a regional start URL names it", () => {

@@ -1,12 +1,10 @@
 // A file's bytes at an origin beside the API (api.media_origins), as Google Photos' Picker hands a
-// picked item at a baseUrl that wants the account's bearer token: against the stand-in service and a
-// local server standing in for the media origin.
+// picked item at a baseUrl that wants the account's bearer token: against the stand-in service and an
+// in-memory response standing in for the media origin.
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer } from "node:http";
-import type { IncomingHttpHeaders } from "node:http";
 
 import { Effect, Exit, Schema, Struct } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { onTestFinished, test } from "vitest";
 
 import { findAccount, services } from "../src/accounts.ts";
@@ -25,59 +23,49 @@ interface Reply {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-/** What the media origin answers next. */
-interface MediaState {
-  reply: Reply;
-}
+const media = "https://media.example.com";
+const closed = "https://offline.example.com";
+const reachedMedia: { path: string; headers: Record<string, string> }[] = [];
 
-/** A server on this machine that answers `reply` and keeps what reached it. */
-const startMedia = async () => {
-  const reached: { path: string; headers: IncomingHttpHeaders }[] = [];
-  const state: MediaState = {
-    reply: { body: "picked-bytes", status: 200 },
-  };
-  const server = createServer((request, response) => {
-    reached.push({ headers: request.headers, path: request.url ?? "" });
-    response.writeHead(state.reply.status, {
-      "content-type": "image/jpeg",
-      ...state.reply.headers,
+/** Only the local OAuth provider uses the network. Media replies carry no content length by default. */
+const answerMedia = (reply: Reply) =>
+  Effect.provideService(FetchHttpClient.Fetch, async (input, init) => {
+    const sent = new Request(input, init);
+    const url = new URL(sent.url);
+    if (url.origin === new URL(provider.service.api.base_url).origin) {
+      return await fetch(sent);
+    }
+    if (url.origin !== media) {
+      throw new TypeError("offline");
+    }
+    reachedMedia.push({
+      path: url.pathname + url.search,
+      headers: Object.fromEntries(sent.headers),
     });
-    response.end(state.reply.body);
+    return new Response(reply.body, {
+      headers: { "content-type": "image/jpeg", ...reply.headers },
+      status: reply.status,
+    });
   });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  server.unref();
-  const { port } = Schema.decodeUnknownSync(
-    Schema.Struct({ port: Schema.Int })
-  )(server.address());
-  return { origin: `http://127.0.0.1:${port}`, reached, server, state };
-};
-
-const media = await startMedia();
-
-/** An origin nothing listens at: a server started and closed again. */
-const closed = await startMedia();
-closed.server.close();
-await once(closed.server, "close");
 
 const service: OAuthService = {
   ...provider.service,
   api: {
     ...provider.service.api,
     headers: { "x-api-version": "2" },
-    media_origins: [media.origin, closed.origin],
+    media_origins: [media, closed],
     token_refused: { field: "error", values: ["invalid_auth"] },
   },
 };
 
 const ITEM = "AF1QipPickedItem=d";
-const picked = (origin = media.origin) =>
+const picked = (origin = media) =>
   ({
     answer: "base64",
     media: { origin },
     method: "GET",
     params: { item: ITEM },
-    path: "/lr/{+item}",
+    path: "/ppa/{+item}",
     service: "tasks",
   }) as const;
 
@@ -95,7 +83,6 @@ const fetchPicked = async (
   most?: number,
   before: () => void = () => {}
 ) => {
-  media.state.reply = reply;
   const { close, run } = open(
     makeWorld(most === undefined ? {} : { most_answer_megabytes: most })
   );
@@ -104,17 +91,19 @@ const fetchPicked = async (
   const exit = await run(
     Effect.gen(function* picks() {
       yield* connect(provider, "main", service);
-      const reachedBefore = media.reached.length;
+      const reachedBefore = reachedMedia.length;
       const apiBefore = provider.apiCalls.length;
       const refreshes = provider.refreshRequests;
       before();
       const used = yield* Effect.exit(
-        requestLive.handler(input).pipe(Effect.withTracer(tracer))
+        requestLive
+          .handler(input)
+          .pipe(answerMedia(reply), Effect.withTracer(tracer))
       );
       return {
         account: (yield* findAccount("tasks", "main")).status,
         api: provider.apiCalls.slice(apiBefore),
-        reached: media.reached.slice(reachedBefore),
+        reached: reachedMedia.slice(reachedBefore),
         refreshes: provider.refreshRequests - refreshes,
         used,
       };
@@ -136,7 +125,7 @@ test("a picked item's bytes come back with the account's own token, and nothing 
   assert.equal(Buffer.from(body, "base64").toString(), "picked-bytes");
   const [one] = reached;
   assert.equal(reached.length, 1);
-  assert.equal(one?.path, `/lr/${ITEM}`);
+  assert.equal(one?.path, `/ppa/${ITEM}`);
   assert.equal(one.headers.authorization, `Bearer ${provider.accessToken}`);
   assert.equal(one.headers["x-api-version"], undefined);
   assert.equal(one.headers.accept, "*/*", "bytes of any type, not JSON");
@@ -146,7 +135,7 @@ test("a span names the template, never the item's path", async () => {
   const { traced, used } = await fetchPicked({ body: "x", status: 200 });
   assert.ok(Exit.isSuccess(used), String(used));
   assert.ok(
-    traced.includes("span GET /lr/<raw path> (client)"),
+    traced.includes("span GET /ppa/<raw path> (client)"),
     traced.join("\n")
   );
   assert.deepEqual(
@@ -184,7 +173,7 @@ test("a 401 from the media origin with an expired token renews it and asks the m
   const [first, again] = reached;
   assert.notEqual(first?.headers.authorization, again?.headers.authorization);
   assert.equal(again?.headers.authorization, `Bearer ${provider.accessToken}`);
-  assert.equal(again.path, `/lr/${ITEM}`, "at the media origin, not the API");
+  assert.equal(again.path, `/ppa/${ITEM}`, "at the media origin, not the API");
 });
 
 test("a 401 from the media origin once the app was removed signs the account out", async () => {
@@ -208,15 +197,19 @@ test("a media origin added after the account turned the service on asks it to si
   onTestFinished(close);
   const before: OAuthService = {
     ...service,
-    api: { ...service.api, media_origins: [closed.origin] },
+    api: { ...service.api, media_origins: [closed] },
   };
   const exit = await run(
     Effect.gen(function* added() {
       yield* connect(provider, "main", before);
       yield* services.set(service.id, service);
-      const reached = media.reached.length;
-      const used = yield* Effect.exit(requestLive.handler(picked()));
-      return { reached: media.reached.length - reached, used };
+      const reached = reachedMedia.length;
+      const used = yield* Effect.exit(
+        requestLive
+          .handler(picked())
+          .pipe(answerMedia({ body: "", status: 200 }))
+      );
+      return { reached: reachedMedia.length - reached, used };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -249,7 +242,16 @@ test("a redirect from the media origin is the answer, never followed", async () 
   assert.equal(provider.away.length, away);
 });
 
-test("an answer past most_answer_megabytes is refused, as a download is", async () => {
+test("an announced size past most_answer_megabytes is refused before the body", async () => {
+  const { used } = await fetchPicked(
+    { body: "x", headers: { "content-length": "1000" }, status: 200 },
+    picked(),
+    0.0001
+  );
+  assert.equal(failure(used)._tag, "AnswerTooLarge");
+});
+
+test("a stream without a content length is stopped at most_answer_megabytes", async () => {
   const { used } = await fetchPicked(
     { body: "x".repeat(1000), status: 200 },
     picked(),
@@ -259,20 +261,17 @@ test("an answer past most_answer_megabytes is refused, as a download is", async 
 });
 
 test("a media origin that does not answer fails without its address or the item's path", async () => {
-  const { used } = await fetchPicked(
-    { body: "", status: 200 },
-    picked(closed.origin)
-  );
+  const { used } = await fetchPicked({ body: "", status: 200 }, picked(closed));
   const failed = failure(used);
   assert.equal(failed._tag, "ServiceUnavailable");
   const said = JSON.stringify(failed) + failed.message;
-  assert.doesNotMatch(said, /127\.0\.0\.1|AF1Qip|\/lr\//u);
+  assert.doesNotMatch(said, /offline\.example\.com|AF1Qip|\/ppa\//u);
 });
 
 const refusedRequests = {
   "an origin the description does not list": {
     ...picked(),
-    media: { origin: "https://media.example.com" },
+    media: { origin: "https://other.example.com" },
   },
   "the API's own origin": {
     ...picked(),
@@ -283,12 +282,16 @@ const refusedRequests = {
   "no answer named": Struct.omit(picked(), ["answer"]),
   "a body": { ...picked(), body: { a: 1 } },
   bytes: { ...picked(), body_base64: "AA==", content_type: "image/png" },
+  "a content type alone": { ...picked(), content_type: "image/png" },
   "a query": { ...picked(), query: { size: "w100" } },
-  "a plain path": { ...Struct.omit(picked(), ["params"]), path: `/lr/${ITEM}` },
+  "a plain path": {
+    ...Struct.omit(picked(), ["params"]),
+    path: `/ppa/${ITEM}`,
+  },
   "a plain path and empty params": {
     ...picked(),
     params: {},
-    path: `/lr/${ITEM}`,
+    path: `/ppa/${ITEM}`,
   },
   "a target": { ...picked(), target: "server-1" },
 } as const;
@@ -312,11 +315,13 @@ test("sendAs refuses an origin the description does not list, before any token i
     Effect.gen(function* direct() {
       yield* connect(provider, "main", service);
       const record = yield* findAccount("tasks", "main");
-      const reached = media.reached.length;
+      const reached = reachedMedia.length;
       const used = yield* Effect.exit(
-        sendAs(provider.service, record, picked())
+        sendAs(provider.service, record, picked()).pipe(
+          answerMedia({ body: "", status: 200 })
+        )
       );
-      return { reached: media.reached.length - reached, used };
+      return { reached: reachedMedia.length - reached, used };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

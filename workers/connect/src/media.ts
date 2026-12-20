@@ -4,9 +4,11 @@
 // the address rules base_url is held to (services.ts, declared-entries.ts). A request names one of
 // them and a path, never a URL, and is a GET for bytes with nothing else to send: no body, query or
 // input, and no redirect followed.
+import { isIP } from "node:net";
+
 import { Struct } from "effect";
 
-import { isLoopbackHttp } from "./addresses.ts";
+import { isNearName } from "./addresses.ts";
 import type { request, Service } from "./contracts.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -18,22 +20,23 @@ export const MOST_MEDIA_ORIGINS = 4;
 const HOST =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 
-/**
- * Whether an origin is written as one exactly: `https://<host>`, with no port, path, user or
- * wildcard, as the URL itself would write it; or plain HTTP to this machine, which is what tests do.
- */
+/** An exact HTTPS origin with a DNS name outside the local namespaces Connect reserves. */
 const isMediaOrigin = (origin: string): boolean => {
-  if (!URL.canParse(origin)) {
-    return false;
-  }
-  const url = new URL(origin);
-  if (url.origin !== origin) {
-    return false;
-  }
-  return url.protocol === "https:"
-    ? url.port === "" && HOST.test(url.hostname)
-    : isLoopbackHttp(origin);
+  const url = URL.parse(origin);
+  return (
+    url !== null &&
+    url.origin === origin &&
+    url.protocol === "https:" &&
+    url.port === "" &&
+    HOST.test(url.hostname) &&
+    isIP(url.hostname) === 0 &&
+    !isNearName(url.hostname)
+  );
 };
+
+/** Check the declared address again when using a stored service. */
+export const allowsMediaOrigin = (service: Service, origin: string): boolean =>
+  (service.api.media_origins ?? []).includes(origin) && isMediaOrigin(origin);
 
 /**
  * Why a description's media origins cannot be taken: only an OAuth sign-in's token goes there, not
@@ -93,7 +96,7 @@ export const whyNotMedia = (
   if (secret) {
     return say("media.plain-door", named);
   }
-  if (!(service.api.media_origins ?? []).includes(media.origin)) {
+  if (!allowsMediaOrigin(service, media.origin)) {
     return say("media.no-such-origin", named);
   }
   if (input.method !== "GET" || input.answer !== "base64") {

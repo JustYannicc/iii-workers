@@ -8,7 +8,7 @@ export const mediaPhrases = {
     "api.media_origins does not go with api.discovered",
   "media.most": "api.media_origins lists {{count}} origins; at most {{count2}}",
   "media.not-an-origin":
-    "api.media_origins takes exact HTTPS origins only (scheme and host, no port, path, user or wildcard), and one it lists is not one",
+    "api.media_origins takes exact HTTPS origins only with a public DNS name and no port, path, user or wildcard",
   "media.twice": "api.media_origins lists one origin twice",
   "media.is-base-url":
     "api.media_origins lists api.base_url's own origin, where requests go already",

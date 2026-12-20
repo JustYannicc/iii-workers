@@ -27,7 +27,7 @@ const picked = {
   media: { origin: "https://lh3.googleusercontent.com" },
   method: "GET",
   params: { item: "AF1QipPickedItem=d" },
-  path: "/lr/{+item}",
+  path: "/ppa/{+item}",
   service: "google-photos",
 } as const;
 
@@ -43,6 +43,18 @@ const refusal = (origins: readonly string[]) => {
 test("a description's media origins are exact HTTPS origins, a few, and not base_url's own", () => {
   assert.equal(refusal(["https://lh3.googleusercontent.com"]), undefined);
   for (const origin of [
+    "http://127.0.0.1:3111",
+    "http://localhost:3111",
+    // check-public: allow-next-line a loopback literal that registration must reject
+    "https://127.0.0.1",
+    // check-public: allow-next-line a private literal that registration must reject
+    "https://10.1.2.3",
+    // check-public: allow-next-line a link-local literal that registration must reject
+    "https://169.254.169.254",
+    // check-public: allow-next-line a public IP literal that registration must reject
+    "https://1.1.1.1",
+    // check-public: allow-next-line a synthetic local name that registration must reject
+    "https://media.internal",
     "https://media.example.com:8443",
     "https://media.example.com/lr",
     "https://media.example.com/",
@@ -117,4 +129,64 @@ test("a media request goes through connect::request alone, never the door no obs
     "media.plain-door"
   );
   assert.equal(whyNotMedia(photos, picked, false), undefined);
+});
+
+test("a service cannot combine media origins with discovered targets", () => {
+  const said = whyNot({
+    ...photos,
+    api: {
+      ...photos.api,
+      discovered: {
+        bounds: {
+          address_group: 1,
+          host: String.raw`^([0-9a-f-]+)\.([0-9a-f]{32})\.example\.com$`,
+          private_if: "/owned",
+          same_group: 2,
+        },
+        cache_seconds: 300,
+        from: { path: "/servers" },
+        id: "/id",
+        items: "",
+        token: "/token",
+        uri: "/uri",
+        uris: "/connections",
+      },
+    },
+  });
+  assert.ok(said);
+  assert.equal(sayingOf(said).id, "media.not-with-discovered");
+});
+
+test("a media request cannot carry a content type or select another destination", () => {
+  for (const extra of [
+    { site: "store.example.com" },
+    { target: "server" },
+    {
+      sign: {
+        account_id: "123456789012",
+        origin: "files",
+        role: "Reader",
+        wait_seconds: 5,
+      },
+    },
+  ]) {
+    const said = whyNotMedia(photos, { ...picked, ...extra }, false);
+    assert.ok(said);
+    assert.equal(sayingOf(said).id, "media.one-place");
+  }
+  const content = whyNotMedia(
+    photos,
+    { ...picked, content_type: "image/png" },
+    false
+  );
+  assert.ok(content);
+  assert.equal(sayingOf(content).id, "media.nothing-sent");
+});
+
+test("a stored media origin must still be a public HTTPS name at request time", () => {
+  const origin = "http://localhost:3111";
+  const stored = { ...photos, api: { ...photos.api, media_origins: [origin] } };
+  const said = whyNotMedia(stored, { ...picked, media: { origin } }, false);
+  assert.ok(said);
+  assert.equal(sayingOf(said).id, "media.no-such-origin");
 });

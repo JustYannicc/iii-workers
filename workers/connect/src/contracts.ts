@@ -715,7 +715,7 @@ export const Service = Schema.Struct({
     media_origins: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
         description:
-          "For an OAuth service that hands out a file's bytes at another origin, as Google Photos' Picker does at https://lh3.googleusercontent.com: those origins, exact (scheme and host, no port, path or wildcard), at most 4, never base_url's own. connect::request sends the account's own token there only for a GET a call names with media, answered as base64, and follows no redirect.",
+          "For an OAuth service that hands out a file's bytes at another origin, as Google Photos' Picker does at https://lh3.googleusercontent.com: those exact HTTPS origins (public DNS name, no IP literal, port, path or wildcard), at most 4, never base_url's own. connect::request sends the account's own token there only for a GET a call names with media, answered as base64, and follows no redirect.",
       })
     ),
     key_check: Schema.optionalKey(
