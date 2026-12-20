@@ -12,6 +12,7 @@ import type { IIIWorker } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import type { AccountAudit, VaultOperation } from "./account-audit.ts";
+import { probeReads } from "./vault-probes.ts";
 import {
   denied,
   readRecord,
@@ -39,6 +40,7 @@ const swapTimeout = (ttlMs: number) => Math.min(10_000, Math.floor(ttlMs / 3));
 interface Options extends VaultPolicy {
   readonly audit: AccountAudit;
   readonly ttlMs: number;
+  readonly readiness: (signal: AbortSignal, ticket: string) => Promise<boolean>;
   readonly matchesSlots?: (signal: AbortSignal) => Promise<boolean>;
   readonly key: string;
   readonly socket: string;
@@ -157,7 +159,37 @@ const changeRecord = (
     return "swapped";
   });
 
-const respond = (options: Options, token: Buffer, request: IncomingMessage) =>
+const authorizeRead = (
+  options: Options,
+  probes: ReturnType<typeof probeReads>,
+  request: IncomingMessage,
+  { account, expected, value }: typeof input.Type
+) =>
+  Effect.gen(function* authorizeVaultRequest() {
+    const ticket = request.headers["x-pool-probe"];
+    if (ticket === undefined) {
+      yield* options.audit.available(account);
+      return;
+    }
+    if (
+      !Schema.is(Schema.String)(ticket) ||
+      expected !== "" ||
+      (value !== "" && value !== "key") ||
+      !probes.consume(ticket, account, value)
+    ) {
+      return yield* Effect.fail(denied());
+    }
+    // A failed audit query still closes readiness. A successful query
+    // reporting a busy or quarantined slot only blocks normal operations.
+    yield* options.audit.isAvailable(account);
+  });
+
+const respond = (
+  options: Options,
+  token: Buffer,
+  request: IncomingMessage,
+  probes: ReturnType<typeof probeReads>
+) =>
   Effect.gen(function* handleVaultRequest() {
     const { account, expected, value } = yield* Effect.tryPromise({
       try: async () => await parse(request, token),
@@ -171,10 +203,11 @@ const respond = (options: Options, token: Buffer, request: IncomingMessage) =>
       return yield* Effect.fail(denied());
     }
     yield* options.check;
-    if (request.headers["x-pool-probe"] !== undefined) {
-      return yield* Effect.fail(denied());
-    }
-    yield* options.audit.available(account);
+    yield* authorizeRead(options, probes, request, {
+      account,
+      expected,
+      value,
+    });
     if (
       options.inactiveAccounts?.includes(account) === true &&
       (value !== "" || expected !== "")
@@ -266,6 +299,7 @@ export const serveVault = (options: Options) =>
       return yield* Effect.fail(denied());
     }
     const context = yield* Effect.context<IIIWorker>();
+    const probes = probeReads(options);
     const policy = Effect.gen(function* verifyRecords() {
       yield* options.check;
       yield* Effect.forEach(
@@ -287,20 +321,24 @@ export const serveVault = (options: Options) =>
           { requestTimeout: 15_000, headersTimeout: 5000 },
           (req, res) => {
             res.setHeader("Cache-Control", "no-store");
+            // An expired ticket must also cancel reads already in flight.
+            // Ordinary mutations finish recording their outcome after disconnect.
+            const signal = probes.signalFor(req, res);
             run(
-              respond(options, token, req).pipe(
+              respond(options, token, req, probes).pipe(
                 Effect.matchCause({
                   onFailure: () => {
                     res.writeHead(403);
                     res.end();
                   },
                   onSuccess: (answer) => {
-                    if (!res.destroyed) {
+                    if (signal?.aborted !== true && !res.destroyed) {
                       res.end(answer);
                     }
                   },
                 })
-              )
+              ),
+              { signal }
             );
           }
         );
@@ -325,4 +363,11 @@ export const serveVault = (options: Options) =>
           server.closeAllConnections();
         })
     );
+    return {
+      verify: policy.pipe(
+        Effect.andThen(probes.verify),
+        Effect.andThen(options.check),
+        Effect.mapError(denied)
+      ),
+    };
   });

@@ -15,6 +15,7 @@ import { call, defineFunction, layer } from "iii-effect";
 import { exitUnlessScratch } from "../../../scripts/scratch-engine.ts";
 import { serveVault } from "../src/proxy/vault.ts";
 import { proveAccountAudit, proxyDatabase } from "./proxy-audit-live.ts";
+import { proveDrift } from "./proxy-drift.ts";
 
 assert.notEqual(process.env.III_ALLOW_SHARED_ENGINE, "1");
 exitUnlessScratch();
@@ -49,7 +50,8 @@ const ask = async (
   expected = "",
   value = "",
   token = key,
-  operation = expected === "" ? "" : "account.enroll"
+  operation = expected === "" ? "" : "account.enroll",
+  ticket?: string
 ) => {
   const result = Promise.withResolvers<string>();
   const req = request(
@@ -75,18 +77,25 @@ const ask = async (
   if (operation !== "") {
     req.setHeader("X-Pool-Operation", operation);
   }
+  if (ticket !== undefined) {
+    req.setHeader("X-Pool-Probe", ticket);
+  }
   req.on("error", result.reject);
   req.end(JSON.stringify({ account, expected, value }));
   return await result.promise;
 };
 const program = Effect.gen(function* checkBridge() {
   const audit = yield* proveAccountAudit;
+  yield* proveDrift(audit, `${dir}/drift`);
   const sql = yield* SqlClient.SqlClient;
   let current = true;
-  yield* serveVault({
+  const vault = yield* serveVault({
     ttlMs: 60_000,
     consumer: worker,
     expectedBackend,
+    readiness: async (_signal, ticket) =>
+      (await ask("", "", key, "", ticket)) === "empty" &&
+      (await ask("", "", key, "", ticket)) === "denied",
     audit,
     accounts: [account],
     serviceAccounts: [account],
@@ -99,6 +108,7 @@ const program = Effect.gen(function* checkBridge() {
   const service = randomBytes(32).toString("hex");
   yield* call(set, { consumers: [worker], name: serviceName, value: service });
   yield* call(set, { consumers: [worker], name, value: "empty" });
+  yield* vault.verify;
   assert.ok(
     (yield* Effect.promise(async () => await ask("", "key"))) === service
   );
@@ -107,6 +117,7 @@ const program = Effect.gen(function* checkBridge() {
     yield* Effect.promise(async () => await ask("", "key")),
     "denied"
   );
+  yield* Effect.flip(vault.verify);
   yield* call(set, { consumers: [worker], name: serviceName, value: service });
   yield* Effect.promise(async () => {
     assert.equal(await ask(), "empty");
@@ -135,6 +146,9 @@ const program = Effect.gen(function* checkBridge() {
       ttlMs: 60_000,
       consumer: worker,
       expectedBackend,
+      readiness: async (_signal, ticket) =>
+        (await ask("", "", key, "", ticket)) === "empty" &&
+        (await ask("", "", key, "", ticket)) === "denied",
       audit,
       accounts: [account],
       inactiveAccounts: [account],
