@@ -147,7 +147,7 @@ export const KeyAdder = (props: KeyAdderProps) => {
         ask={async (title) =>
           await confirm({
             confirmLabel: "Replace",
-            description: "Connect writes this key in its place.",
+            description: "This key takes its place.",
             title,
             tone: "danger",
           })

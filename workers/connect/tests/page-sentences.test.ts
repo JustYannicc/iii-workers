@@ -33,33 +33,8 @@ import {
 } from "../ui/src/failure-words.ts";
 import type { AccountRow, DeclaredRow, SuiteRow } from "../ui/src/suites.ts";
 import { pageWords, phraseIds } from "./page-phrases.ts";
-
-const NAME = "Cloudflare DNS";
-
-/** What the server is made of, never said to the person. */
-const MACHINERY =
-  /\b(?:engines?|readmes?|tokens?|stor(?:e|es|ed|ing)|cop(?:y|ies)|regist(?:er|ered|ration)|web[- ]sessions?|workers?|pkce)\b/iu;
-
-/** "connect" as the page uses the verb; anything else is connect the worker. */
-const CONNECT_AS_A_VERB = new RegExp(
-  String.raw`\b(?:to|you|and|then) connect\b|\bconnect (?:it|one|them|an account|${NAME})\b`,
-  "giu"
-);
-const CONNECT_THE_WORKER = /\bconnect(?:['’]s)?\b/iu;
-
-/** A secret's name as it is kept: capitals with an underscore at one end. */
-const SECRET_NAME = /\b[A-Z][A-Z0-9]*_|_[A-Z][A-Z0-9]+\b/u;
-
-/** Which rule a sentence breaks, or none. */
-const brokenRule = (sentence: string): string | undefined => {
-  if (MACHINERY.test(sentence)) {
-    return "machinery";
-  }
-  if (CONNECT_THE_WORKER.test(sentence.replaceAll(CONNECT_AS_A_VERB, ""))) {
-    return "connect";
-  }
-  return SECRET_NAME.test(sentence) ? "secret name" : undefined;
-};
+import { pageSourceTexts } from "./page-source-sentences.ts";
+import { brokenRule, NAME } from "./sentence-rule.ts";
 
 /** Sentences that name a secret because the person types that name to act, each with why. */
 const NAMES_THE_PERSON_TYPES = new Map<string, string>([
@@ -100,6 +75,12 @@ test.each([
   ["Name it IMPORT_ACCOUNT", "secret name"],
   ["Under its name with _RENEWED", "secret name"],
   ["Say which site to connect.", undefined],
+  ["Nobody can connect it until its app is set up.", undefined],
+  ["Cannot connect right now.", undefined],
+  ["Connect", undefined],
+  ["Connect the saved key", undefined],
+  ["Connecting the account again brings it back.", undefined],
+  ["Connect writes this key in its place.", "connect"],
   ["Remove it and connect it again.", undefined],
   ["Connect one so you can use it.", undefined],
   [`Connect ${NAME}`, undefined],
@@ -262,5 +243,60 @@ test("every name the person types is said by the sentence it is excepted for", a
   for (const from of NAMES_THE_PERSON_TYPES.keys()) {
     const sentence = sentences.get(from) ?? "";
     assert.equal(brokenRule(sentence), "secret name", from);
+  }
+});
+
+/**
+ * Texts in the page's sources that break the rule because the person needs exactly those words to
+ * act, each with why. The phrases' own page words are excepted above by phrase id; their texts
+ * are read here too, since failure-words.ts is one of the page's sources.
+ */
+const SOURCE_TEXTS_THE_PERSON_NEEDS = new Map<string, string>([
+  [
+    "Copy the redirect address",
+    "A button that puts the address on the person's clipboard: copying is what the person does.",
+  ],
+  [
+    "An account another product signed in, brought in without signing in again. Its sign-in must have been made with the app set here, and kept as a secret on this server under a name starting IMPORT_ that only Connections reads. It is renewed once, kept as if it had been signed in here, and the export is deleted.",
+    "The import form asks for the name of a secret made for the import, which starts with IMPORT_.",
+  ],
+  [
+    "This isn't an export: an export's name starts with IMPORT_. Give the name of a secret made for this import.",
+    "importer.not-export's page words, excepted above.",
+  ],
+  [
+    "The renewed sign-in is kept beside the export, under its name with _RENEWED at the end. Bring it in under that name.",
+    "importer.parked's page words, excepted above.",
+  ],
+]);
+
+test("no text in the page's sources names a worker or how the server keeps things", () => {
+  const broken = pageSourceTexts().flatMap(({ at, text }) => {
+    const rule = brokenRule(text);
+    return rule === undefined || SOURCE_TEXTS_THE_PERSON_NEEDS.has(text)
+      ? []
+      : [`${at} (${rule}): ${text}`];
+  });
+  assert.deepEqual(broken, []);
+});
+
+test("every source text excepted is still written in the page and still needs its exception", () => {
+  const texts = new Set(pageSourceTexts().map(({ text }) => text));
+  for (const text of SOURCE_TEXTS_THE_PERSON_NEEDS.keys()) {
+    assert.ok(texts.has(text), `no longer in the page: ${text}`);
+    assert.notEqual(brokenRule(text), undefined, `breaks no rule now: ${text}`);
+  }
+});
+
+test("the source reading finds the page's own sentences", () => {
+  const texts = new Set(pageSourceTexts().map(({ text }) => text));
+  for (const known of [
+    "Outside services iii uses on your behalf",
+    "Couldn't read the accounts.",
+    `No account connected yet. Connect ${NAME} so iii can use it.`,
+    "Exported sign-in",
+    "Add an agent",
+  ]) {
+    assert.ok(texts.has(known), known);
   }
 });

@@ -304,7 +304,7 @@ const Body = ({
           action={tryAgain}
           description={error}
           icon={<CircleAlert />}
-          title="Couldn't read connect's accounts."
+          title="Couldn't read the accounts."
           tone="error"
         />
       </Card>
@@ -325,7 +325,7 @@ const Body = ({
     return (
       <Card>
         <BlockMessage
-          description="Start a worker that registers a service, such as todoist, and it shows here."
+          description="Install a service, such as todoist, and it shows here."
           icon={<Plug />}
           title="Nothing to connect yet"
         />
@@ -339,8 +339,8 @@ const Body = ({
           detail={`${data.warning.reason} (${data.warning.code})`}
           headline={
             data.warning.code === "http_exposed"
-              ? "Connect's pages can be reached around the address that checks who you are."
-              : "Handing sign-ins to other workers is off."
+              ? "The sign-in pages here can be reached without the check of who you are. Ask whoever runs this server to close that."
+              : "Handing sign-ins to other parts of this server is off. Ask whoever runs this server to turn it back on."
           }
           tone={data.warning.code === "http_exposed" ? "bad" : "warning"}
         />
@@ -606,7 +606,7 @@ export const AccountsPage = ({
   return (
     <PageShell>
       <PageHeader
-        description="Outside services your workers act as"
+        description="Outside services iii uses on your behalf"
         icon={<Plug size={16} />}
         onClose={onRequestClose}
         title="Connections"

@@ -15,8 +15,8 @@ export const nextStep = (suite: SuiteRow): string | null => {
   }
   if (suite.needsApp !== undefined) {
     return suite.accounts.length === 0
-      ? `Nobody can connect ${suite.name} until this instance has its OAuth app.`
-      : "New sign-ins need the OAuth app.";
+      ? `Nobody can connect ${suite.name} until its app is set up here. Set it up to start.`
+      : "New sign-ins need its app set up here. Set it up to sign in again.";
   }
   // A key given once has no account to link: its declared lines say where it stands.
   if (suite.accounts.length > 0 || suite.declared?.kind === "one_time") {
@@ -30,7 +30,7 @@ export const nextStep = (suite: SuiteRow): string | null => {
     return `You saved your ${suite.name} key here before. Connect it, or paste a new one.`;
   }
   if (suite.keyHere?.savedUnusable === true) {
-    return `The ${suite.name} key you saved before can't be used here: connect sends a key only where it was given. Paste it again.`;
+    return `The ${suite.name} key you saved before can't be used here: a key goes only where it was given. Paste it again.`;
   }
   if (suite.keyHere !== undefined) {
     if (suite.keyHere.site !== undefined) {
@@ -42,8 +42,8 @@ export const nextStep = (suite: SuiteRow): string | null => {
       : `No key linked yet. Give the ${suite.name} key.`;
   }
   return suite.takes === "key"
-    ? "No key linked yet. Connect opens the form that takes it."
-    : "No account connected yet. Connect one so your workers can act as it.";
+    ? "No key linked yet. Give it to connect."
+    : "No account connected yet. Connect one so iii can act as it.";
 };
 
 /**

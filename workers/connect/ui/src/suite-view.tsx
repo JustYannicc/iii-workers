@@ -245,7 +245,7 @@ export const SuiteView = ({
       async (title) =>
         await confirm({
           confirmLabel: "Replace",
-          description: "Connect writes this sign-in's key in its place.",
+          description: "This sign-in's key takes its place.",
           title,
           tone: "danger",
         }),
