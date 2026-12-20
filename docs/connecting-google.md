@@ -15,25 +15,27 @@ Google lets no app register itself, so the engine's operator registers one OAuth
 
 ## Scopes per service
 
+A new Google sign-in starts with one service. On **Connections**, use **Turn on** beside the account to add each additional service. The table lists the permissions each service needs.
+
 Every sign-in also asks for `openid` and `https://www.googleapis.com/auth/userinfo.email`, which tell connect who signed in. The rest, all under `https://www.googleapis.com/auth/`:
 
-| Service (connect id) | Worker | Scopes | Turned on |
+| Service (connect id) | Worker | Scopes | Additional requirements |
 | --- | --- | --- | --- |
-| `gmail` | `gmail` | `gmail.modify`, `gmail.settings.basic` | by default |
-| `google-drive` | `google-drive` | `drive`, `drive.apps.readonly` | by default |
-| `google-docs` | `google-docs` | `documents` | by default; its file functions (copy, rename, move, trash, details, versions, publish, share, approvals, export) also need the `google-drive` worker running and Google Drive turned on |
-| `google-sheets` | `google-sheets` | `spreadsheets` | by default |
-| `google-slides` | `google-slides` | `presentations` | by default; rename, copy, trash, share and export also need the `google-drive` worker running and Google Drive turned on |
-| `google-forms` | `google-forms` | `forms.body`, `forms.responses.readonly` | by default; rename, copy, trash and adding an editor also need the `google-drive` worker running and Google Drive turned on |
-| `google-calendar` | `google-calendar` | `calendar.events`, `calendar.events.freebusy`, `calendar.calendarlist`, `calendar.calendars`, `calendar.acls`, `calendar.settings.readonly` | by default |
-| `google-contacts` | `google-contacts` | `contacts`, `contacts.other.readonly` | by default |
-| `google-contacts-directory` | `google-contacts` | `directory.readonly` | **opt-in**: Workspace accounts only |
-| `google-meet` | `google-meet` | `meetings.space.readonly`, `meetings.space.created`, `meetings.space.settings` | by default |
-| `google-photos` | `google-photos` | `photospicker.mediaitems.readonly` | by default |
-| `google-photos-library` | `google-photos` | `photoslibrary.appendonly`, `photoslibrary.readonly.appcreateddata`, `photoslibrary.edit.appcreateddata` | by default |
-| `google-admin` | `google-admin` | `admin.directory.user`, `admin.directory.user.security`, `admin.directory.group`, `admin.directory.orgunit`, `admin.directory.domain`, `admin.directory.rolemanagement`, `admin.directory.userschema`, `admin.directory.customer`, `admin.directory.device.chromeos`, `admin.directory.device.mobile`, `admin.chrome.printers`, `admin.directory.resource.calendar`, `admin.reports.audit.readonly`, `admin.reports.usage.readonly`, `admin.datatransfer` | **opt-in**: an account with an admin role only |
+| `gmail` | `gmail` | `gmail.modify`, `gmail.settings.basic` | — |
+| `google-drive` | `google-drive` | `drive`, `drive.apps.readonly` | — |
+| `google-docs` | `google-docs` | `documents` | File functions (copy, rename, move, trash, details, versions, publish, share, approvals, export) also need the `google-drive` worker running and Google Drive turned on |
+| `google-sheets` | `google-sheets` | `spreadsheets` | — |
+| `google-slides` | `google-slides` | `presentations` | Rename, copy, trash, share and export also need the `google-drive` worker running and Google Drive turned on |
+| `google-forms` | `google-forms` | `forms.body`, `forms.responses.readonly` | Rename, copy, trash and adding an editor also need the `google-drive` worker running and Google Drive turned on |
+| `google-calendar` | `google-calendar` | `calendar.events`, `calendar.events.freebusy`, `calendar.calendarlist`, `calendar.calendars`, `calendar.acls`, `calendar.settings.readonly` | — |
+| `google-contacts` | `google-contacts` | `contacts`, `contacts.other.readonly` | — |
+| `google-contacts-directory` | `google-contacts` | `directory.readonly` | Workspace accounts only |
+| `google-meet` | `google-meet` | `meetings.space.readonly`, `meetings.space.created`, `meetings.space.settings` | — |
+| `google-photos` | `google-photos` | `photospicker.mediaitems.readonly` | — |
+| `google-photos-library` | `google-photos` | `photoslibrary.appendonly`, `photoslibrary.readonly.appcreateddata`, `photoslibrary.edit.appcreateddata` | — |
+| `google-admin` | `google-admin` | `admin.directory.user`, `admin.directory.user.security`, `admin.directory.group`, `admin.directory.orgunit`, `admin.directory.domain`, `admin.directory.rolemanagement`, `admin.directory.userschema`, `admin.directory.customer`, `admin.directory.device.chromeos`, `admin.directory.device.mobile`, `admin.chrome.printers`, `admin.directory.resource.calendar`, `admin.reports.audit.readonly`, `admin.reports.usage.readonly`, `admin.datatransfer` | Requires an administrator role |
 
-A service appears on connect's page once its worker has started, and stays there: connect keeps the registration. Turning a service on later asks Google only for what it adds (`include_granted_scopes`). Connect does not re-check an account's scopes when a service starts asking for more: an account connected before a scope was added gets Google's 403 instead of a sign-in link, and signs in again. So connect the accounts once the worker versions to be run are settled.
+Connections lists the services offered by running workers. Turning a service on later asks Google only for what it adds (`include_granted_scopes`). Connect does not re-check an account's scopes when a service starts asking for more: an account connected before a scope was added gets Google's 403 instead of a sign-in link, and signs in again. So connect the accounts once the worker versions to be run are settled.
 
 ## What only the account's owner can do
 

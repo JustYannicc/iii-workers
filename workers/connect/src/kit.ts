@@ -465,7 +465,7 @@ export const suites = {
     readonly base_url: string;
     readonly scopes: readonly string[];
     readonly withhold?: readonly Withheld[];
-    /** A product few accounts need, such as Admin: left unticked on the page. */
+    /** An import needs to name this service or find it already on for the account. */
     readonly opt_in?: boolean;
   }): Service => ({
     api: {
