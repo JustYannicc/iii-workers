@@ -92,3 +92,42 @@ test("only base64 PNG data URLs replace the letters", () => {
     assert.equal(logo.querySelector("text")?.textContent, "LU", src);
   }
 });
+
+test("a mounted mark follows both console theme selectors and returns to light", async () => {
+  const draw = tile();
+  const logo = draw({ service: "firecrawl", src: PNG });
+  const parent = logo.parentElement;
+  assert.ok(parent);
+  const fill = () => logo.querySelector("path")?.getAttribute("fill");
+  assert.equal(fill(), "#FA5D19");
+  const changeTheme = async (change: () => void) => {
+    await act(async () => {
+      // Wait for the same attribute change the component observes.
+      const changed = Promise.withResolvers<MutationRecord[]>();
+      const observer = new MutationObserver((records) => {
+        observer.disconnect();
+        changed.resolve(records);
+      });
+      observer.observe(parent, { attributes: true });
+      change();
+      await changed.promise;
+    });
+  };
+  await changeTheme(() => {
+    parent.classList.add("dark");
+  });
+  assert.equal(fill(), "#FFFFFF");
+  await changeTheme(() => {
+    parent.classList.remove("dark");
+  });
+  assert.equal(fill(), "#FA5D19");
+  await changeTheme(() => {
+    parent.dataset.theme = "dark";
+  });
+  assert.equal(fill(), "#FFFFFF");
+  await changeTheme(() => {
+    parent.dataset.theme = "light";
+  });
+  assert.equal(fill(), "#FA5D19");
+  assert.equal(logo.querySelector("title")?.textContent, "Firecrawl");
+});

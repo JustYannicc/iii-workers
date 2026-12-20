@@ -1,7 +1,5 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-
 import pin from "../vendor/logos-pin.json" with { type: "json" };
+import { pinnedText } from "./blob.ts";
 
 // Accept only the complete layout of these two upstream files. No other elements,
 // attributes, references or paint servers can enter the generated data.
@@ -41,23 +39,9 @@ export const iconData = (svg: string) => {
 };
 
 export const vendoredIcons = () =>
-  Object.entries(pin.files).map(([file, { blob, license, slug, title }]) => {
-    const bytes = readFileSync(
-      new URL(`../vendor/logos/${file}`, import.meta.url)
-    );
-    const id = createHash("sha1")
-      .update(`blob ${bytes.length}\0`)
-      .update(bytes)
-      .digest("hex");
-    if (id !== blob) {
-      throw new Error(
-        `${file} differs from ${pin.repository} at ${pin.commit}`
-      );
-    }
-    return {
-      ...iconData(bytes.toString("utf-8")),
-      license: { type: license },
-      slug,
-      title,
-    };
-  });
+  Object.entries(pin.files).map(([file, { blob, license, slug, title }]) => ({
+    ...iconData(pinnedText("logos", { file, blob })),
+    license: { type: license },
+    slug,
+    title,
+  }));

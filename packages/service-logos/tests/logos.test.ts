@@ -37,7 +37,7 @@ const offersAService = (worker: string) => {
 const SERVICE_ID = new Map([["messages-beeper", "beeper"]]);
 const NOT_A_SERVICE = new Set(["connect", "sample-service"]);
 
-test("src/icons.ts is what both pinned sources render for src/services.ts", () => {
+test("src/icons.ts is what the pinned sources render for src/services.ts", () => {
   assert.equal(
     readFileSync(new URL("../src/icons.ts", import.meta.url), "utf-8"),
     render(installedIcons(), manifest.devDependencies["simple-icons"])
@@ -122,7 +122,7 @@ test("a mark that would vanish on a light or dark page is drawn in the text colo
   assert.equal(vanishes("E44332"), false);
   assert.equal(vanishes("0052CC"), false);
   assert.match(
-    renderToStaticMarkup(ServiceLogo({ service: "vercel" })),
+    renderToStaticMarkup(ServiceLogo({ service: "tailscale" })),
     /fill="currentColor"/u
   );
   const todoist = renderToStaticMarkup(
