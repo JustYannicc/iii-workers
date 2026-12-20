@@ -1,0 +1,141 @@
+// The worker as llm-router's NeMo speech-to-text provider: one file-mode model, declared on
+// startup and every router-ready event, with the registration token kept in iii's state.
+import { randomUUID } from "node:crypto";
+
+import { Effect, Layer, Option, Queue, Schedule, Schema } from "effect";
+import { call, defineFunction, implement, observe, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
+
+import { onRouterReady } from "./contracts.ts";
+
+const PROVIDER = "nemo";
+const WORKER = "provider-nemo";
+const TOKEN_KEY = "registration_token";
+
+const Model = Schema.Struct({
+  context_window: Schema.Int,
+  display_name: Schema.optionalKey(Schema.String),
+  id: Schema.String,
+  max_output_tokens: Schema.Int,
+  provider: Schema.String,
+  speech: Schema.Struct({
+    languages: Schema.Array(Schema.String),
+    modality: Schema.Literal("stt"),
+    streaming: Schema.Boolean,
+  }),
+});
+
+const modelRecord = (id: string): typeof Model.Type => ({
+  context_window: 0,
+  display_name: id,
+  id,
+  max_output_tokens: 0,
+  provider: PROVIDER,
+  speech: { languages: ["en", "de"], modality: "stt", streaming: false },
+});
+
+/** The parts of llm-router's current ProviderDeclaration used by this worker. */
+export const routerRegister = defineFunction({
+  description: "Declares the NeMo speech-to-text provider to llm-router.",
+  id: "router::provider::register",
+  input: Schema.Struct({
+    credential_optional: Schema.optionalKey(Schema.Boolean),
+    display_name: Schema.optionalKey(Schema.String),
+    id: Schema.String,
+    models: Schema.optionalKey(Schema.Array(Model)),
+    supports_model_listing: Schema.optionalKey(Schema.Boolean),
+    token: Schema.NonEmptyString,
+    worker_id: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({
+    id: Schema.String,
+    ok: Schema.Boolean,
+    registration_token: Schema.String,
+  }),
+});
+
+const declaration = (id: string) => ({
+  credential_optional: true,
+  display_name: "NeMo Speech",
+  id: PROVIDER,
+  models: [modelRecord(id)],
+  supports_model_listing: false,
+  worker_id: WORKER,
+});
+
+/** The one registration lifecycle, including retries while state or llm-router comes up. */
+export const registration = (
+  model: string
+): Layer.Layer<never, never, IIIWorker> =>
+  Layer.effectDiscard(
+    Effect.gen(function* registerProvider() {
+      const kicks = yield* Queue.sliding<"register">(1);
+      const ready = implement(onRouterReady, () =>
+        Queue.offer(kicks, "register").pipe(Effect.as({ ok: true }))
+      );
+      yield* Layer.build(serve(ready));
+
+      // Claim once, before registering. Concurrent starts and lost replies
+      // must reuse the same binding, including after a restart.
+      const declare = Effect.gen(function* declareProvider() {
+        const candidate = randomUUID();
+        const slot = yield* call(stateSwap, {
+          scope: WORKER,
+          key: TOKEN_KEY,
+          value: candidate,
+        });
+        const held = Schema.decodeUnknownOption(Schema.NonEmptyString)(
+          slot.swapped ? candidate : slot.current
+        );
+        if (Option.isNone(held)) {
+          return yield* Effect.fail({ code: "invalid_registration_state" });
+        }
+        const answer = yield* call(routerRegister, {
+          ...declaration(model),
+          token: held.value,
+        });
+        if (
+          !answer.ok ||
+          answer.id !== PROVIDER ||
+          answer.registration_token !== held.value
+        ) {
+          return yield* Effect.fail({ code: "unexpected_registration" });
+        }
+      });
+      const declareUntilAccepted = declare.pipe(
+        Effect.tapError((failed) =>
+          Effect.logWarning(
+            `provider-nemo could not register with llm-router (${failed.code})`
+          )
+        ),
+        Effect.retry(
+          Schedule.min([
+            Schedule.exponential("500 millis"),
+            Schedule.spaced("10 seconds"),
+          ])
+        )
+      );
+
+      yield* Queue.offer(kicks, "register");
+      yield* Queue.take(kicks).pipe(
+        Effect.andThen(declareUntilAccepted),
+        Effect.forever,
+        Effect.forkScoped
+      );
+
+      yield* observe(
+        { capture: ["output"], function_id: "router::on-ready" },
+        onRouterReady,
+        { id: "provider-nemo-router-ready" }
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(
+            "provider-nemo could not observe router::on-ready",
+            cause
+          )
+        ),
+        Effect.forkScoped
+      );
+    })
+  );

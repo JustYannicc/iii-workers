@@ -1,0 +1,35 @@
+{
+  "name": "provider-nemo",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts.ts",
+    "./session": "./src/session.ts"
+  },
+  "scripts": {
+    "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts",
+    "live": "node --import ../../scripts/engine-check.ts --env-file=../../.env live/speech.ts"
+  },
+  "dependencies": {
+    "effect": "4.2.1",
+    "evlog": "2.39.0",
+    "iii-effect": "workspace:*",
+    "iii-effect-adapters": "workspace:*",
+    "opus-decoder": "0.7.12",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/ws": "8.18.2",
+    "dictionary": "workspace:*",
+    "iii-sdk": "0.28.0",
+    "typescript": "7.0.2"
+  },
+  "connections": {
+    "needs": []
+  }
+}
