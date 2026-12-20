@@ -211,7 +211,10 @@ export const webRecord = (
   };
   return existing === undefined
     ? described
-    : { ...Struct.omit(existing, ["reason", "last_error"]), ...described };
+    : {
+        ...Struct.omit(existing, ["reason", "last_error", "web_pending"]),
+        ...described,
+      };
 };
 
 /**
@@ -219,9 +222,12 @@ export const webRecord = (
  * web-sessions' own clock only (web_checked_at), never by connect's.
  */
 const older = (state: WebState, stored: AccountRecord) =>
-  state.checked_at !== undefined &&
   stored.web_checked_at !== undefined &&
-  state.checked_at < stored.web_checked_at;
+  (stored.web_pending === true
+    ? state.checked_at === undefined ||
+      state.checked_at <= stored.web_checked_at
+    : state.checked_at !== undefined &&
+      state.checked_at < stored.web_checked_at);
 
 /** web-sessions' time of a state, kept on the record when it says one. */
 const checkedBy = (record: AccountRecord, state: WebState): AccountRecord =>
@@ -298,7 +304,7 @@ const waitingFor = (
       : Option.some(checkedBy(stored, state));
   }
   const kept: AccountRecord = {
-    ...Struct.omit(stored, ["last_error"]),
+    ...Struct.omit(stored, ["last_error", "web_pending"]),
     checked_at: state.checked_at ?? at,
     reason: sayingOf(reason),
     status: "needs_sign_in",
@@ -390,7 +396,12 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       }
       yield* finishTabs(state, written.value.after);
       if (
-        shouldAnnounce(id, state, written.value.before.status !== "connected")
+        shouldAnnounce(
+          id,
+          state,
+          written.value.before.status !== "connected" ||
+            written.value.before.web_pending === true
+        )
       ) {
         // The suite's first account to sign in is its default, unless one is chosen.
         if (Option.isNone(yield* chosenDefault(suite))) {

@@ -1,0 +1,333 @@
+import assert from "node:assert/strict";
+
+import { Effect, Exit, Option } from "effect";
+import type { Layer } from "effect";
+import { CurrentInvocation, implement, serve } from "iii-effect";
+import { onTestFinished, test } from "vitest";
+
+import { saveAccount, services, storedAccount } from "../src/accounts.ts";
+import {
+  functionsList,
+  webAccountsList,
+  webCanSignIn,
+  webContinue,
+  webForget,
+  webSignIn,
+  workersList,
+} from "../src/callees.ts";
+import type { WebState } from "../src/callees.ts";
+import type { Service } from "../src/contracts.ts";
+import {
+  getAccountLive,
+  listAccountsLive,
+  removeAccountLive,
+  renameAccountLive,
+} from "../src/functions.ts";
+import { PinnedOwners } from "../src/service-owners.ts";
+import { reconcileWebAccounts } from "../src/web-reconcile.ts";
+import { webSessionLive } from "../src/web-session-custody.ts";
+import {
+  webCanSignInLive,
+  webContinueLive,
+  webSignInLive,
+} from "../src/web-sign-in.ts";
+import { makeWorld, open } from "./harness.ts";
+
+const first = "https://shop.example.com";
+const other = "https://shop.example.org";
+const provider = "https://login.example.org";
+const site = "shop";
+const app = "shop-app";
+const website: Service = {
+  id: site,
+  name: "Shop website",
+  api: { base_url: first },
+  auth: { type: "web_session", site },
+  connecting: { part_of: app },
+};
+const application: Service = {
+  id: app,
+  name: "Shop",
+  api: { base_url: first },
+  auth: { type: "api_key", in: "header", name: "x-api-key" },
+};
+const work = { account: "work", service: app };
+const web = { account: "work", service: site };
+const renamed = { account: "office", service: app };
+const chosen = { service: site, app_account: "work", origin: other };
+const worker = "web-sessions";
+const functions = [
+  webSignIn,
+  webAccountsList,
+  webContinue,
+  webForget,
+  webCanSignIn,
+].map(({ id }) => ({ function_id: id, worker_name: worker }));
+
+const placeSession = webSessionLive.handler({ account: "work", site }).pipe(
+  Effect.provideService(CurrentInvocation, {
+    caller: { worker, function: undefined, invocation: undefined },
+    functionId: "connect::web-sessions::session",
+    invocationId: "test",
+    within: undefined,
+  })
+);
+const read = () => reconcileWebAccounts(site);
+
+const saveApp = (account: string) =>
+  saveAccount({
+    service: app,
+    account,
+    connected_at: "2026-01-01T00:00:00Z",
+    identity: { id: account, name: account },
+    on: { [app]: first },
+    scopes: [],
+    status: "connected",
+  });
+
+const arrange = Effect.gen(function* register() {
+  yield* services.set(site, website);
+  yield* services.set(app, application);
+  yield* saveApp("main");
+  yield* saveApp("work");
+});
+
+const exercise = async (
+  scenario: (control: {
+    finish: (time: string) => void;
+    starts: unknown[];
+  }) => Effect.Effect<
+    void,
+    unknown,
+    Layer.Success<ReturnType<typeof makeWorld>["layer"]>
+  >,
+  immediate = false
+) => {
+  const world = makeWorld();
+  const { close, run } = open(world);
+  onTestFinished(close);
+  const starts: unknown[] = [];
+  let continued = false;
+  let accounts: WebState[] = [];
+  const keeper = serve(
+    implement(functionsList, () => Effect.succeed({ functions })),
+    implement(workersList, () =>
+      Effect.succeed({ workers: [{ name: worker, status: "connected" }] })
+    ),
+    implement(webAccountsList, ({ site: asked }) =>
+      Effect.succeed({
+        accounts,
+        sites: [
+          {
+            site: "unrelated",
+            origins: [provider],
+            sign_in_at: { [provider]: first },
+          },
+          ...(asked === site
+            ? [
+                {
+                  site,
+                  origins: [first, provider, other],
+                  sign_in_at: { [other]: provider, [first]: provider },
+                },
+              ]
+            : []),
+        ],
+      })
+    ),
+    implement(webCanSignIn, () => Effect.succeed({ ready: true })),
+    implement(webSignIn, (input) =>
+      Effect.sync(() => {
+        starts.push(input);
+        continued = false;
+        accounts = [{ site, account: input.account, state: "signing_in" }];
+        return immediate
+          ? { state: "connected" as const }
+          : { state: "signing_in" as const, tab: "tab" };
+      })
+    ),
+    implement(webContinue, ({ account }) =>
+      Effect.sync(() => {
+        continued = account === "work";
+        return { continued };
+      })
+    ),
+    implement(webForget, () => Effect.succeed({ forgotten: true }))
+  );
+  const finish = (time: string) => {
+    assert.ok(continued);
+    accounts = [
+      { site, account: "work", state: "connected", checked_at: time },
+    ];
+  };
+  const exit = await run(
+    Effect.andThen(arrange, scenario({ finish, starts })).pipe(
+      Effect.provide(keeper),
+      Effect.provideService(PinnedOwners, { [app]: site, [site]: site })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+};
+
+test("only this site's exact homes reach sign-in, and omission keeps the default request", async () => {
+  await exercise(({ starts }) =>
+    Effect.gen(function* homes() {
+      const ready = yield* webCanSignInLive.handler({ service: site });
+      assert.deepEqual(ready.homes, [first, other]);
+      assert.deepEqual(ready.apps, [{ account: "main" }, { account: "work" }]);
+      for (const origin of [
+        provider,
+        `${other}/`,
+        other.toUpperCase(),
+        "https://unknown.example.org",
+        "",
+      ]) {
+        const refused = yield* Effect.flip(
+          webSignInLive.handler({ ...chosen, origin })
+        );
+        assert.equal(refused._tag, "SignInFailed");
+        assert.match(refused.message, /Choose a website listed/u);
+      }
+      assert.ok(Option.isNone(yield* storedAccount(web)));
+      assert.deepEqual(starts, []);
+      yield* webSignInLive.handler(chosen);
+      yield* webSignInLive.handler({ service: site });
+      assert.deepEqual(starts, [
+        { account: "work", site, origin: other },
+        { account: "work", site },
+      ]);
+    })
+  );
+});
+
+test("a website belongs to the chosen app id through Continue, reconnect, rename, removal and name reuse", async () => {
+  await exercise(({ finish, starts }) =>
+    Effect.gen(function* linked() {
+      const before = yield* getAccountLive.handler(work);
+      const start = yield* webSignInLive.handler(chosen);
+      assert.equal(start.state, "signing_in");
+      yield* read();
+      assert.equal(
+        (yield* getAccountLive.handler(work)).web_accounts,
+        undefined
+      );
+      yield* webContinueLive.handler(web);
+      yield* read();
+      assert.equal(
+        (yield* getAccountLive.handler(work)).web_accounts,
+        undefined
+      );
+      yield* placeSession;
+      finish("2026-01-02T00:00:00Z");
+      yield* read();
+      assert.deepEqual((yield* getAccountLive.handler(work)).web_accounts, {
+        shop: "work",
+      });
+      assert.equal(
+        (yield* getAccountLive.handler({ service: app, account: "main" }))
+          .web_accounts,
+        undefined
+      );
+      yield* renameAccountLive.handler({ ...work, to: "office" });
+      yield* saveApp("work");
+      const after = yield* getAccountLive.handler(renamed);
+      assert.equal(after.account_id, before.account_id);
+      assert.deepEqual(after.web_accounts, { shop: "work" });
+      assert.equal(
+        (yield* getAccountLive.handler(work)).web_accounts,
+        undefined
+      );
+      assert.equal(
+        (yield* Effect.flip(
+          webSignInLive.handler({ ...chosen, account: "work", again: true })
+        ))._tag,
+        "SignInFailed"
+      );
+      assert.equal(
+        (yield* Effect.flip(removeAccountLive.handler(renamed)))._tag,
+        "ServiceUnavailable"
+      );
+      assert.deepEqual((yield* getAccountLive.handler(renamed)).web_accounts, {
+        shop: "work",
+      });
+      yield* webSignInLive.handler({ ...web, origin: first, again: true });
+      assert.deepEqual(starts, [
+        { account: "work", site, origin: other },
+        { account: "work", site, origin: first, again: true },
+      ]);
+      yield* webContinueLive.handler(web);
+      finish("2026-01-02T00:00:00Z");
+      yield* read();
+      assert.equal(
+        (yield* getAccountLive.handler(renamed)).web_accounts,
+        undefined
+      );
+      finish("2026-01-03T00:00:00Z");
+      yield* read();
+      assert.deepEqual((yield* getAccountLive.handler(renamed)).web_accounts, {
+        shop: "work",
+      });
+      const listed = yield* listAccountsLive.handler({});
+      assert.ok(!JSON.stringify(listed).includes("web_app"));
+      yield* removeAccountLive.handler(web);
+      const kept = yield* getAccountLive.handler(renamed);
+      assert.equal(kept.web_accounts, undefined);
+      assert.equal(kept.account_id, before.account_id);
+      assert.equal(kept.status, "connected");
+      yield* removeAccountLive.handler(renamed);
+      assert.ok(Option.isNone(yield* storedAccount(renamed)));
+    })
+  );
+});
+
+test("a paired website cannot finish on the start response", async () => {
+  await exercise(
+    () =>
+      Effect.gen(function* immediate() {
+        const refused = yield* Effect.flip(webSignInLive.handler(chosen));
+        assert.equal(refused._tag, "SignInFailed");
+        assert.ok(Option.isNone(yield* storedAccount(web)));
+        assert.equal(
+          (yield* getAccountLive.handler(work)).web_accounts,
+          undefined
+        );
+      }),
+    true
+  );
+});
+
+test("a website cannot claim an old account by name or pair across owners", async () => {
+  await exercise(({ starts }) =>
+    Effect.gen(function* refuse() {
+      const different = yield* Effect.flip(
+        webSignInLive.handler(chosen).pipe(
+          Effect.provideService(PinnedOwners, {
+            [site]: site,
+            [app]: "elsewhere",
+          })
+        )
+      );
+      assert.equal(different._tag, "SignInFailed");
+      const absent = yield* Effect.flip(
+        webSignInLive.handler({ ...chosen, app_account: "unknown" })
+      );
+      assert.equal(absent._tag, "SignInFailed");
+      yield* saveAccount({
+        service: site,
+        account: "work",
+        connected_at: "2026-01-01T00:00:00Z",
+        identity: { id: "shop:work", name: "work" },
+        on: { [site]: first },
+        scopes: [],
+        status: "connected",
+      });
+      const legacy = yield* Effect.flip(webSignInLive.handler(chosen));
+      assert.equal(legacy._tag, "SignInFailed");
+      assert.deepEqual(starts, []);
+      assert.equal(
+        (yield* getAccountLive.handler(work)).web_accounts,
+        undefined
+      );
+    })
+  );
+});

@@ -630,3 +630,23 @@ test("AWS returns a link and waits while ASVZ reports a failed start on its own 
   assert.deepEqual(registry.get(waitState).waiting, []);
   assert.deepEqual(panels.opened, []);
 });
+
+test("a website choice keeps the app account and opens the selected home", async () => {
+  const console = fakeConsole(connect());
+  const registry = console.registry();
+  registry.mount(waitState);
+  const web = suite("network");
+  const origin = "https://shop.example.org";
+  await click(
+    registry,
+    web,
+    { ...web.connect, origin, appAccount: "home" },
+    { panels: panelsSeen() }
+  );
+  assert.deepEqual(
+    calledWith(console.calls, "connect::accounts::web-sign-in"),
+    [{ service: "network", origin, app_account: "home" }]
+  );
+  assert.equal(registry.get(waitState).waiting[0]?.account, "home");
+  assert.equal(registry.get(waitState).said, null);
+});

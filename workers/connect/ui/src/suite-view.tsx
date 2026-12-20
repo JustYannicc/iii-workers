@@ -31,6 +31,7 @@ import {
 } from "./sign-in-buttons.tsx";
 import { SuiteLogo } from "./suite-logo.tsx";
 import type { Action, SuiteRow } from "./suites.ts";
+import { useWebChoices, WebChoices } from "./web-choices.tsx";
 
 /** Connects the key saved before, once: inert until connect has answered. */
 const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
@@ -210,6 +211,9 @@ const connectionStatus = (suite: SuiteRow) => {
   return label === undefined ? { status } : { status, statusLabel: label };
 };
 
+const offersAnother = (suite: SuiteRow, paired: boolean) =>
+  !paired && suite.accounts.length > 0 && rowOffers(suite) === "another";
+
 export const SuiteView = ({
   routeAction,
   secondary,
@@ -246,6 +250,7 @@ export const SuiteView = ({
   /** For a web account signing in in iii's Browser panel: Continue, as the panel's banner. */
   onContinue?: () => void;
 }) => {
+  const choices = useWebChoices(suite);
   const [settingUp, setSettingUp] = useState(false);
   // A sign-in over a key connect did not write asks the person first (startReplacing).
   const { confirm } = useRowDialogs();
@@ -264,7 +269,7 @@ export const SuiteView = ({
         }),
       async (account) => await give.consent(row, account),
       (sent) => {
-        onStart(row, sent, way);
+        onStart(row, choices.choose(sent), way);
       }
     );
   };
@@ -284,15 +289,17 @@ export const SuiteView = ({
   const servicesText = suite.services.map((service) => service.name).join(", ");
   // A suite with accounts still says when its app is missing.
   const step = nextStep(suite);
-  const actions = rowActions({
-    give,
-    problem,
-    setUp: () => {
-      setSettingUp(true);
-    },
-    start,
-    suite,
-  });
+  const actions = choices.paired
+    ? null
+    : rowActions({
+        give,
+        problem,
+        setUp: () => {
+          setSettingUp(true);
+        },
+        start,
+        suite,
+      });
   const reopen = reopenFor(suite, undo);
   const progress = waiting || reopen !== undefined;
   return (
@@ -314,6 +321,12 @@ export const SuiteView = ({
         {why !== undefined && <p className={QUIET}>{why}</p>}
       </ConnectionRow>
       <RedirectRow suite={suite} Copy={KIT_CONTROLS.Copy} />
+      <WebChoices
+        choices={choices}
+        suite={suite}
+        start={start}
+        waiting={waiting}
+      />
       <Alternatives
         suite={suite}
         give={give}
@@ -350,7 +363,7 @@ export const SuiteView = ({
               ))}
             </ul>
           )}
-          {suite.accounts.length > 0 && rowOffers(suite) === "another" && (
+          {offersAnother(suite, choices.paired) && (
             <div className="flex flex-wrap items-center gap-2">
               <AddAccount
                 give={give}

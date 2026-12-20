@@ -1172,6 +1172,12 @@ export type Account = typeof Account.Type;
  */
 export const AccountWithId = Schema.Struct({
   ...Account.fields,
+  web_accounts: Schema.optionalKey(
+    Schema.Record(ServiceId, AccountLabel).annotate({
+      description:
+        "Connected website accounts linked to this app account, by website service. Use the website name for web calls. Never infer a link from matching names.",
+    })
+  ),
   account_id: Schema.optionalKey(
     Schema.String.annotate({
       description:
@@ -2839,6 +2845,15 @@ export const webCanSignInFn = defineFunction({
     reason: Schema.optionalKey(
       SaidReason.annotate({ description: "Why not, in connect's words." })
     ),
+    homes: Schema.optionalKey(Schema.Array(Schema.String)),
+    apps: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          account: AccountLabel,
+          website: Schema.optionalKey(AccountLabel),
+        })
+      )
+    ),
     why: Schema.optionalKey(WebNotReady),
     route_state: Schema.optionalKey(WebRouteState),
     route: Schema.optionalKey(
@@ -2877,6 +2892,18 @@ export const webSignInFn = defineFunction({
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::web-sign-in",
   input: Schema.Struct({
+    app_account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "The app account to link to a new website account. Reconnecting keeps the existing link.",
+      })
+    ),
+    origin: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "An exact sign-in home offered by web-can-sign-in. Omit for the first website.",
+      })
+    ),
     again: Schema.optionalKey(Schema.Boolean),
     account: Schema.optionalKey(AccountLabel),
     service: ServiceId,

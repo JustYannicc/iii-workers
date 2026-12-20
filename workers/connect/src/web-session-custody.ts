@@ -81,7 +81,8 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
     site: string,
     account: string,
     /** Whether the person chose the name (`named` on the account), rather than connect. */
-    named: boolean
+    named: boolean,
+    app?: AccountRecord["web_app"]
   ) {
     const suite = suiteOf(service);
     const kept = yield* storedAccount({ account, service: suite });
@@ -91,7 +92,7 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
     const members = webMembers(yield* services.list, site);
     const at = yield* now;
     // Its id is made now, so the record kept here is the one stored, which a take-back compares.
-    const record = withNewAccountId({
+    const waiting = withNewAccountId({
       ...webRecord(
         { account, site, state: "needs_person" },
         undefined,
@@ -101,9 +102,11 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
       ),
       last_error: sayingOf(whyOf("never_signed_in")),
       ...namedBy(undefined, named),
+
       reason: sayingOf(reasonOf("never_signed_in")),
       status: "needs_sign_in",
     });
+    const record = app === undefined ? waiting : { ...waiting, web_app: app };
     if (!(yield* createAccount(record))) {
       // Made by another request meanwhile: that one is the account, and clears its leftover.
       return {
