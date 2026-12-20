@@ -254,3 +254,26 @@ test("Replace key with the key saved on the page drops the key connect kept from
   assert.equal(made.secrets.has(exit.value), false);
   assert.equal(made.secrets.get(savedKeyName("notes")), "k-ada-saved");
 });
+
+test("an identity read from a path the answer does not hold itself names nobody: the key is refused, never linked as Object", async () => {
+  provider.keys.set("k-ada", { email: "ada@example.com", id: "u-ada" });
+  const inherited: Service = {
+    ...notes,
+    id: "notes-inherited",
+    identity: { id: "constructor.name", name: "email", path: "/api/me" },
+    name: "Notes inherited",
+  };
+  const { run } = world();
+  const exit = await run(
+    Effect.gen(function* linked() {
+      yield* registerServiceLive.handler(inherited).pipe(asWorker("notes"));
+      return yield* Effect.exit(
+        linkNewKeyLive.handler({ key: "k-ada", service: "notes-inherited" })
+      );
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const why = failedWith(exit.value);
+  assert.ok(why._tag === "SignInFailed");
+  assert.match(why.reason, /answered, but not with whose the key is/u);
+});

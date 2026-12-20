@@ -1190,7 +1190,13 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
    * Whether a redirect is followed when nothing is blanked: never for a service that lists
    * discovered items, whose answer is only what its worker declared, a redirect's included.
    */
-  redirects?: boolean
+  redirects?: boolean,
+  /**
+   * How the answer is judged (statusOf): "request" for a request a caller makes, where a 4xx stays
+   * that 4xx; "identity-check" for connect's own scheduled check, where a 4xx whose body names the
+   * token refused is a 401, renewed once and then broken as any 401 is.
+   */
+  from: "request" | "identity-check" = "request"
 ) {
   const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
@@ -1201,6 +1207,14 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       : { ...service, api: { ...service.api, base_url: store } };
   // The person's inputs the body names, filled in here or refused before anything is sent.
   const filled = yield* fillInputs(service, record, request);
+  // The scheduled check's 4xx whose body says the token is refused is a 401 here.
+  const judged = <Answer extends ApiResponse>(response: Answer): Answer =>
+    from === "identity-check"
+      ? {
+          ...response,
+          status: statusOf(service, response.body, response.status, from),
+        }
+      : response;
   const answered = (response: ApiResponse) =>
     afterAnswer(service, record, request.path, response, filled.once).pipe(
       Effect.map((body) => ({ ...response, body }))
@@ -1210,17 +1224,15 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   // them no redirect is followed.
   const secrets = [...filled.secrets, ...blank];
   const following = (redirects ?? true) && secrets.length === 0;
-  const first = yield* send(target, token, filled.request, secrets, following);
+  const first = judged(
+    yield* send(target, token, filled.request, secrets, following)
+  );
   if (first.status !== 401 || !first.credentialed) {
     return yield* answered(first);
   }
   const renewed = yield* credentials.token(service, record, token);
-  const second = yield* send(
-    target,
-    renewed,
-    filled.request,
-    secrets,
-    following
+  const second = judged(
+    yield* send(target, renewed, filled.request, secrets, following)
   );
   if (second.status !== 401 || !second.credentialed) {
     return yield* answered(second);

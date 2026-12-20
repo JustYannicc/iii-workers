@@ -11,7 +11,7 @@ import {
   services,
 } from "../src/accounts.ts";
 import { sendAs, urlOf, withhold } from "../src/api.ts";
-import { checkAll, recover } from "../src/check.ts";
+import { checkAccount, checkAll, recover } from "../src/check.ts";
 import {
   getAccountLive,
   labelAccountLive,
@@ -857,4 +857,53 @@ test("the scheduled check finds a revoked sign-in before anything needs it", asy
   });
   assert.deepEqual(exit.value.forced.needs_sign_in, ["tasks:main"]);
   assert.equal(world.events.at(-1)?.status, "needs_sign_in");
+});
+
+/** The stand-in service, saying in a 403's body that a token is no token, as Cloudflare does. */
+const refusingInBody = {
+  ...provider.service,
+  api: {
+    ...provider.service.api,
+    token_refused: {
+      field: "errors.0.message",
+      values: ["Invalid access token"],
+    },
+  },
+};
+
+test("the scheduled check renews a sign-in once when the service's 4xx body says its token is refused; a request's same 4xx renews nothing", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* refusedInBody() {
+      yield* connect(provider, "main", refusingInBody);
+      provider.expireAccessToken();
+      provider.refusesInBody = true;
+      const asked = provider.refreshes;
+      const [before] = yield* accountsOf("tasks");
+      assert.ok(before);
+      const request = yield* sendAs(refusingInBody, before, {
+        method: "GET",
+        path: "/api/me",
+      });
+      const afterRequest = provider.refreshes - asked;
+      const [record] = yield* accountsOf("tasks");
+      assert.ok(record);
+      const checked = yield* checkAccount(refusingInBody, record);
+      return {
+        afterRequest,
+        checked,
+        renewed: provider.refreshes - asked,
+        request: request.status,
+      };
+    })
+  );
+  provider.refusesInBody = false;
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, {
+    afterRequest: 0,
+    checked: "connected",
+    renewed: 1,
+    request: 403,
+  });
 });
