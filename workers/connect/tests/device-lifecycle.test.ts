@@ -5,9 +5,11 @@ import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { deviceStart, deviceState } from "../src/contracts.ts";
+import { deviceStart, deviceState, isCenter } from "../src/contracts.ts";
+import { startDeviceSignIn } from "../src/device-route.ts";
 import { getAccountLive, removeAccountLive } from "../src/functions.ts";
 import { begin, service, setup, settled } from "./device-world.ts";
+import { PUBLIC_URL } from "./harness.ts";
 
 const named = { ...begin, account: "work" };
 const name = { account: named.account, service };
@@ -111,4 +113,61 @@ test("an ordinary sign-in can turn the service back on for a name needing sign-i
     }).pipe(Effect.provide(layer))
   );
   assert.deepEqual(result, { account: "work", state: "connected" });
+});
+
+test("a timed-out code is over for the owner and keeps the expiry page on Connect", async () => {
+  const { aws, layer, register, stand } = await setup(service, 15);
+  assert.ok(isCenter(aws));
+  // AWS asks for the next poll after the code will already have timed out.
+  stand.intervalSeconds = 601;
+  const result = await Effect.runPromise(
+    Effect.gen(function* timedOut() {
+      yield* register;
+      const { attempt } = yield* call(deviceStart, named);
+      yield* TestClock.adjust("11 minutes");
+      const page = yield* startDeviceSignIn(
+        PUBLIC_URL,
+        aws,
+        named.account,
+        { device: attempt },
+        false
+      );
+      const owner = yield* call(deviceState, { service, attempt });
+      return { owner, page };
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(TestClock.layer()))))
+  );
+  assert.equal(result.page.status_code, 400);
+  assert.match(
+    result.page.body,
+    /The code ran out before it was approved at AWS/u
+  );
+  assert.match(result.page.body, /Try again/u);
+  assert.equal(result.owner.state, "over");
+  assert.equal(stand.polls, 0);
+});
+
+test("renewal uses the exact saved 32-character label including its final dash", async () => {
+  const { layer, register } = await setup(service);
+  const label = `${"a".repeat(31)}-`;
+  const result = await Effect.runPromise(
+    Effect.gen(function* exactName() {
+      yield* register;
+      const initial = yield* call(deviceStart, {
+        ...begin,
+        account: `${label}work`,
+      });
+      yield* settled(initial.attempt);
+      const before = yield* getAccountLive.handler({ account: label, service });
+      const renewal = yield* call(deviceStart, {
+        ...begin,
+        account: label,
+        again: true,
+      });
+      const done = yield* settled(renewal.attempt);
+      const after = yield* getAccountLive.handler({ account: label, service });
+      return { before, after, done };
+    }).pipe(Effect.provide(layer))
+  );
+  assert.deepEqual(result.done, { account: label, state: "connected" });
+  assert.equal(result.after.account_id, result.before.account_id);
 });

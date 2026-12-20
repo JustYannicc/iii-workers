@@ -57,7 +57,12 @@ export type DeviceState =
       readonly name: string;
       readonly record: AccountRecord;
     }
-  | { readonly _tag: "Failed"; readonly name: string; readonly reason: string };
+  | {
+      readonly _tag: "Failed";
+      readonly name: string;
+      readonly reason: string;
+      readonly timedOut: boolean;
+    };
 
 interface Attempt {
   readonly progress: Progress;
@@ -288,6 +293,7 @@ export const deviceSignInsLive: Layer.Layer<
               const reason = reasonOf(service, failure);
               attempt.state = {
                 _tag: "Failed",
+                timedOut: failure._tag === "TimeoutError",
                 name: service.name,
                 reason: reason.text,
               };
@@ -397,10 +403,11 @@ export const deviceSignInsLive: Layer.Layer<
           Effect.map((at) => {
             tidy(at);
             const attempt = attempts.get(id);
-            // A code expires while waiting. A finished answer lasts until forgetAt.
+            // The start page keeps the timeout message. The owner sees an expired attempt.
             const over =
               service !== undefined &&
               (attempt?.service !== service ||
+                (attempt.state._tag === "Failed" && attempt.state.timedOut) ||
                 (attempt.state._tag === "Waiting" &&
                   attempt.state.expiresAt <= at));
             return over ? undefined : attempt?.state;
