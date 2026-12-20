@@ -39,7 +39,7 @@ export class FeedUnavailable extends Schema.TaggedError<FeedUnavailable>()(
 
 export const calendarEvents = defineFunction({
   description:
-    "Upcoming events from a public calendar (cal-…) or a city or community Discover page (discplace-…) via iCal. No account, key or follow required.",
+    "Upcoming events from a public calendar (cal-…) or a city or community Discover page (discplace-…), from its public iCal feed: no account, key or follow needed. Luma's MCP server lists only calendars the person manages.",
   error: FeedUnavailable,
   id: "luma::calendars::events",
   input: Schema.Struct({

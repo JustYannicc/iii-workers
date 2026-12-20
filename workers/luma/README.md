@@ -68,7 +68,8 @@ Luma sends webhooks only to a public address. This worker looks instead: the eng
 
 | Source | Read through | Raises |
 | --- | --- | --- |
-| Calendars (`cal-…`) and Discover pages (`discplace-…`) added with `luma::watch::add` | their public iCal feed | `event.added`, `event.changed` (name, time, place), `event.canceled` |
+| Calendars (`cal-…`) added with `luma::watch::add` | their public iCal feed | `event.added`, `event.changed` (name, time, place), `event.canceled` |
+| Discover pages (`discplace-…`) added with `luma::watch::add` | their public iCal feed | `event.added`, `event.changed` (name, time, place), `event.left` (no longer listed there: cancelled, moved, taken off the page, or pushed out by newer events; never read as cancelled) |
 | Events added with `luma::watch::add` (`evt-…`) | Luma's API, with the default calendar's key | `registration.opened`, `registration.closed`, `spot.freed`, `event.changed`, `event.canceled`; the watch ends once the event has ended or is gone |
 | Hosted calendars (`hostAccounts`) | Luma's API | `event.added`, `event.changed`, `event.canceled` for its events, and `guest.registered`, `guest.updated` (status, check-in) for those running or to come, a new event's first guests included |
 | The person's feed, when connected | connect | `event.added` (a new registration or hosted event), `event.changed`, `event.left` (gone from their list: cancelled, or they cancelled or were declined) |
