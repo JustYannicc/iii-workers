@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./managed": "./src/team/managed.ts"
   },
   "scripts": {
     "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",
@@ -27,6 +28,7 @@
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "ledger": "workspace:*",
+    "managed-contract": "workspace:*",
     "pool-routing": "workspace:*",
     "watch": "workspace:*",
     "ws": "8.23.1"
