@@ -1,6 +1,7 @@
 // What the Effect map says of outbound HTTP from a worker, with no engine: `HttpClient` through
-// `FetchHttpClient`, and `HttpApiClient` on it, send the invocation's trace with every request.
-// The server they call is an HttpApi on a port of the test's own.
+// `FetchHttpClient`, and `HttpApiClient` on it, send no trace header with a request, whatever the
+// invocation's trace (iii-effect's trace-headers.ts). The server they call is an HttpApi on a port
+// of the test's own.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 
@@ -85,7 +86,7 @@ const probeLive = implement(probe, ({ url }) =>
   }).pipe(Effect.orDie)
 );
 
-test("HttpClient and HttpApiClient through FetchHttpClient carry the invocation's trace to the service they call", async () => {
+test("HttpClient and HttpApiClient through FetchHttpClient carry no trace to the service they call", async () => {
   const program = Effect.gen(function* caller() {
     const url = yield* HttpServer.addressFormattedWith(Effect.succeed);
     const own = yield* Effect.orDie(Effect.currentSpan);
@@ -104,6 +105,6 @@ test("HttpClient and HttpApiClient through FetchHttpClient carry the invocation'
     )
   );
   assert.equal(seen.invocation, caller);
-  assert.equal(seen.apiClient, caller);
-  assert.equal(seen.httpClient, caller);
+  assert.equal(seen.apiClient, "");
+  assert.equal(seen.httpClient, "");
 });

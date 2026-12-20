@@ -74,7 +74,7 @@ export const area: Area = {
       capability:
         "One trace across a `call`, a queue and HTTP (`Tracer.externalSpan`)",
       onIii:
-        "The caller's span is the parent of the callee's, through a call and through the http worker.",
+        "The caller's span is the parent of the callee's, through a call, and through the http worker for a request that names its trace in `traceparent`. A worker's own requests carry none (`iii-effect`'s `layer()`), so one it sends to the http worker starts a trace of its own unless it sets the header.",
       backedBy: "the engine's `traceparent` routing",
       adapter: "none: `iii-effect` `layer`",
       status: "works",

@@ -270,11 +270,14 @@ const program = Effect.gen(function* liveObservability() {
     console.log("skip HTTP: set III_HTTP_URL to the http worker's address");
     return;
   }
-  // The SDK instruments the global fetch and sends the active span as `traceparent`.
+  // A worker's requests carry no trace header of their own (iii-effect's trace-headers.ts), so the
+  // request names its span's trace by hand, as an outside caller with a trace of its own would.
   const httpTrace = yield* Effect.gen(function* sendRequest() {
     const span = yield* Effect.currentSpan;
+    const traceparent = `00-${span.traceId}-${span.spanId}-01`;
     const response = yield* Effect.promise(
-      async () => await fetch(`${HTTP_URL}${ROUTE}`)
+      async () =>
+        await fetch(`${HTTP_URL}${ROUTE}`, { headers: { traceparent } })
     );
     const text = yield* Effect.promise(async () => await response.text());
     check("the route answered through the http worker", text === "pong", text);
