@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { OAuthService } from "../src/contracts.ts";
+import CLOUDFLARE from "./fixtures/cloudflare-answers.json" with { type: "json" };
 
 /** What the stand-in service does, and what it has seen. */
 export interface Provider {
@@ -52,6 +53,12 @@ export interface Provider {
   readonly consent: (authorizeUrl: string) => Record<string, string>;
   /** Answer as Slack does: tokens under authed_user, scopes in user_scope, a refused token as 200. */
   slack: boolean;
+  /** Cloudflare's recorded answers for a key the stand-in does not know. */
+  cloudflare: boolean;
+  /** Keys it knows that may not list zones: a 403 with a code no entry lists. */
+  zonesDenied: Set<string>;
+  /** The zones a key sees, in the order the service lists them, where not the one example zone. */
+  zonesOf: Map<string, readonly { id: string; name: string }[]>;
   /** Clients of a person's own that may get tokens by themselves, by id. */
   readonly clients: Map<
     string,
@@ -133,6 +140,13 @@ export const startProvider = async (): Promise<Provider> => {
     withhold: [] as string[],
     grantExtra: Array.of<string>(),
     slack: false,
+    /**
+     * Cloudflare's answers (fixtures/cloudflare-answers.json, as api.cloudflare.com gave them to
+     * made-up tokens) for a key it does not know; and the keys it knows that may not list zones.
+     */
+    cloudflare: false,
+    zonesDenied: new Set<string>(),
+    zonesOf: new Map<string, readonly { id: string; name: string }[]>(),
     clients: new Map<
       string,
       { secret: string; person: { id: string; email: string } }
@@ -378,9 +392,22 @@ export const startProvider = async (): Promise<Provider> => {
       response.writeHead(204).end();
     },
     // Who a token with no user in it is, by what it can see: its zones, as a DNS provider lists them.
-    "/api/zones": (_request, response) => {
+    "/api/zones": (request, response) => {
+      // A token the service knows that may not list zones: Cloudflare's shape for a refusal of
+      // permission, made up (no real answer of one was recorded), with a code no entry lists.
+      if (state.zonesDenied.has(String(request.headers["x-api-key"] ?? ""))) {
+        json(response, 403, {
+          errors: [{ code: 10_000, message: "Authentication error" }],
+          messages: [],
+          result: null,
+          success: false,
+        });
+        return;
+      }
       json(response, 200, {
-        result: [{ id: "zone-1", name: "example.com" }],
+        result: state.zonesOf.get(
+          String(request.headers["x-api-key"] ?? "")
+        ) ?? [{ id: "zone-1", name: "example.com" }],
         success: true,
       });
     },
@@ -565,6 +592,19 @@ export const startProvider = async (): Promise<Provider> => {
       return;
     }
     const { bearer, person } = personOf(request);
+    if (person === undefined && state.cloudflare) {
+      const key = String(request.headers["x-api-key"] ?? "");
+      let answer = CLOUDFLARE.zones_made_up_token;
+      if (key === "") {
+        answer = CLOUDFLARE.zones_no_header;
+      } else if (key.length <= 3) {
+        answer = CLOUDFLARE.zones_three_characters;
+      }
+      response
+        .writeHead(answer.status, { "content-type": "application/json" })
+        .end(answer.body);
+      return;
+    }
     if (state.revoked || person === undefined) {
       if (state.slack) {
         json(response, 200, { error: "invalid_auth", ok: false });

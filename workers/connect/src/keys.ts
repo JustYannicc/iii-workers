@@ -33,8 +33,8 @@ import { identityBinding, whoIs } from "./api.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { copyPasted, giveOnce } from "./declared-copies.ts";
-import { acceptedFor } from "./declared-entries.ts";
+import { copyPasted, giveOnce, keptUnreadable } from "./declared-copies.ts";
+import { acceptedFor, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { consented, fitsValue, mayPaste } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
@@ -629,6 +629,18 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
       { ...extras, secret, service: service.id },
       { fresh: name, nameByIdentity: true, onPage: true }
     ).pipe(
+      // Replacing one account's key with one the service names someone or something else for (a
+      // DNS token listing another zone first): said of accounts, not people, with what to do.
+      Effect.mapError((failure) =>
+        extras.account !== undefined &&
+        failure._tag === "SignInFailed" &&
+        failure.kind === "wrong_person"
+          ? signInFailed(
+              "wrong_person",
+              say("keys.other-account", { service: nameOf(service) })
+            )
+          : failure
+      ),
       Effect.tapError(() =>
         Effect.gen(function* takeBack() {
           // Only while still reserved, which nobody else can use, and never a key an account
@@ -701,6 +713,18 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
       return yield* signInFailed(
         "key",
         say("declared.not-shaped", { service: nameOf(service) })
+      );
+    }
+    // A secret connect may not read under the copy's one name: no paste replaces it, and nothing
+    // is written or deleted. Whoever runs the server removes it first.
+    if (
+      declared?.handover !== undefined &&
+      !perAccountCopy(declared.handover) &&
+      (yield* keptUnreadable(service.id, declared.handover.secret))
+    ) {
+      return yield* signInFailed(
+        "kept_elsewhere",
+        say("declared.kept-unreadable")
       );
     }
     if (

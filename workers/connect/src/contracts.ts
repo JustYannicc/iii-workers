@@ -714,7 +714,7 @@ export const Service = Schema.Struct({
         values: Schema.Array(Schema.String),
       }).annotate({
         description:
-          "For an API that answers a refused token with 200: the answer's field and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked. Connect treats such an answer as a 401.",
+          "For an API that says in the body that it refused the token: the answer's field (a dotted path, an array's items by their index) and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked in a 200, or Cloudflare's errors.0.code with 9109 in a 403. Connect treats such an answer, a 2xx or a 4xx, as a 401: the key's check then says the service refused the key, and nothing is kept. A number counts as its digits.",
       })
     ),
     inputs: Schema.optionalKey(
@@ -1466,6 +1466,12 @@ export const listServices = defineFunction({
               Schema.Literal(true).annotate({
                 description:
                   "A secret connect did not write is kept where the copy goes: a paste replaces it only when it says replace.",
+              })
+            ),
+            kept_unreadable: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "A secret connect may not read is kept where the copy's one name goes: connect cannot tell what it holds, so it never writes or deletes it, and every paste is refused until whoever runs the server removes it.",
               })
             ),
             held: Schema.optionalKey(

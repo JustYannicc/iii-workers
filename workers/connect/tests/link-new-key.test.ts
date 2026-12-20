@@ -4,10 +4,11 @@
 // one key turns on every key service of the suite its worker registered.
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { Effect, Exit, Layer } from "effect";
+import { call, CurrentInvocation, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
+import { linkNewKey } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { savedKeyName } from "../src/key-bindings.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
@@ -134,4 +135,36 @@ test("one key turns on every key service of the suite its worker registered, and
     "maps-places",
     "maps-routes",
   ]);
+});
+
+/** connect::accounts::link-new-key served on the engine stand-in, called by `worker` from outside. */
+const replaceAs = async (worker: string) => {
+  const made = makeWorld({ caller: { worker } });
+  const live = serve(linkNewKeyLive).pipe(Layer.provideMerge(made.layer));
+  return await Effect.runPromiseExit(
+    call(linkNewKey, {
+      account: "ada-example-com",
+      key: "k-someone-elses",
+      service: "notes",
+    }).pipe(Effect.provide(live))
+  );
+};
+
+/** The tag of the one failure an exit holds. */
+const failedWith = <A, E>(exit: Exit.Exit<A, E>): E => {
+  assert.ok(Exit.isFailure(exit), "it failed");
+  const [reason] = exit.cause.reasons;
+  assert.ok(reason?._tag === "Fail");
+  return reason.error;
+};
+
+test("replacing an account's key is the page's alone: an agent's session or another worker is refused before anything is read", async () => {
+  const callers = ["harness", "gateway", "notes"];
+  const refused = await Promise.all(callers.map(replaceAs));
+  for (const [at, exit] of refused.entries()) {
+    assert.equal(failedWith(exit)._tag, "CallFailed", callers[at]);
+  }
+  // The console's page passes the caller check: what refuses it then is connect's own answer.
+  const page = failedWith(await replaceAs("browser:console-1"));
+  assert.notEqual(page._tag, "CallFailed");
 });

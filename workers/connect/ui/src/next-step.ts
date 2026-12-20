@@ -5,8 +5,9 @@ import type { SuiteRow } from "./suites.ts";
 
 /** What a suite says it needs next, in one sentence, or nothing while it works as it is. */
 export const nextStep = (suite: SuiteRow): string | null => {
-  // A held declared row has nothing for the person to do: its own line says so.
-  if (heldDeclared(suite)) {
+  // A held declared row, or one whose copy's name holds a key no paste replaces, has nothing for
+  // the person to do: its own line says so.
+  if (heldDeclared(suite) || suite.declared?.keptUnreadable === true) {
     return null;
   }
   if (suite.notYet !== undefined) {
@@ -52,7 +53,8 @@ export const nextStep = (suite: SuiteRow): string | null => {
 export const rowOffers = (
   suite: SuiteRow
 ): "none" | "first" | "another" | "set-up" => {
-  if (heldDeclared(suite)) {
+  // Held, or a key kept where the copy goes that no paste here replaces: nothing to offer.
+  if (heldDeclared(suite) || suite.declared?.keptUnreadable === true) {
     return "none";
   }
   if (suite.accounts.length === 0) {

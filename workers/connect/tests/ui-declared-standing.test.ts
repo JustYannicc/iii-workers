@@ -12,8 +12,13 @@ import { onTestFinished, test, vi } from "vitest";
 
 import { declaredLines, declaredStanding } from "../ui/src/declared.ts";
 import type { Standing } from "../ui/src/declared.ts";
-import { needsAttention, reconnectPlace, suitesUnder } from "../ui/src/look.ts";
-import { rowOffers } from "../ui/src/next-step.ts";
+import {
+  suiteLook,
+  needsAttention,
+  reconnectPlace,
+  suitesUnder,
+} from "../ui/src/look.ts";
+import { nextStep, rowOffers } from "../ui/src/next-step.ts";
 import { linkKeyHere, pastedOnce, shown, snapshot } from "../ui/src/state.ts";
 import type { AccountRow, DeclaredRow, SuiteRow } from "../ui/src/suites.ts";
 import { countsOf, servicesLine } from "../ui/src/tally.ts";
@@ -111,6 +116,16 @@ const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
     "attention",
   ],
   ["held, a key given once", row({ ...ONCE, held: true }), "attention"],
+  [
+    "a key kept by hand that this page may not read, a key given once",
+    row({ ...ONCE, keptUnreadable: true }),
+    "attention",
+  ],
+  [
+    "a key kept by hand that this page may not read, a token",
+    row({ ...KEPT, keptUnreadable: true }),
+    "attention",
+  ],
 ];
 
 const TAB_OF: Readonly<
@@ -329,4 +344,22 @@ test("Replace key sends the key for its account, so connect keeps it there rathe
       },
     ]
   );
+});
+
+test("a key kept where the copy goes that this page may not read says so and what has to happen, and offers no paste", () => {
+  for (const declared of [
+    { ...ONCE, keptUnreadable: true as const },
+    { ...KEPT, keptUnreadable: true as const },
+  ]) {
+    const suite = row(declared, [], "Home exit node");
+    assert.deepEqual(declaredLines(suite), [
+      "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.",
+    ]);
+    assert.deepEqual(suiteLook(suite), {
+      label: "Already kept",
+      status: "error",
+    });
+    assert.equal(rowOffers(suite), "none");
+    assert.equal(nextStep(suite), null);
+  }
 });
