@@ -101,6 +101,34 @@ test("web must have one active configuration observer and expressly refuse loopb
   );
 });
 
+test.each([
+  { extra: { page_reader: "reader" }, allowed: true },
+  { extra: { page_reader: null }, allowed: true },
+  { extra: { page_reader: true }, allowed: false },
+  { extra: { page_reader: "reader", unknown_switch: false }, allowed: false },
+])(
+  "web configuration $extra permits a public-only request: $allowed",
+  async ({ extra, allowed }) => {
+    const visited: string[] = [];
+    const fetch = web({}, visited);
+    const world = makeWorld({ site_icon_requests: 1 }, (request, proceed) => {
+      if (request.functionId === "configuration::get") {
+        return Effect.succeed({
+          id: "configured-web",
+          value: { allow_loopback: false, ...extra },
+        });
+      }
+      return fetch(request, proceed);
+    });
+    await Effect.runPromise(
+      services
+        .set(service.id, service)
+        .pipe(Effect.andThen(fresh()), Effect.provide(world.layer))
+    );
+    assert.deepEqual(visited, allowed ? [site.href] : []);
+  }
+);
+
 test("all links and redirects require a public name on HTTPS port 443 without credentials", async () => {
   const user = new URL(site);
   user.username = "reader";

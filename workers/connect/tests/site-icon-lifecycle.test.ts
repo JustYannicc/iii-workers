@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Fiber, Option, Schema } from "effect";
+import { Deferred, Effect, Fiber, Option, Schema, Supervisor } from "effect";
+import { constVoid } from "effect/Function";
 import { CurrentInvocation } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import { test } from "vitest";
@@ -42,10 +43,27 @@ const vendor = (visited: string[]): Intercept => {
       : fetch(request, proceed);
 };
 
+// Observe the detached fibers at fork time, before either can be scheduled.
+const observedRegistration = () => {
+  const fibers: Fiber.Fiber<unknown, unknown>[] = [];
+  const registration = register(service).pipe(
+    Effect.provideService(Supervisor.Supervisor, {
+      onStart: (fiber) => {
+        fibers.push(fiber);
+      },
+      onEnd: constVoid,
+      onBlock: constVoid,
+      onUnblock: constVoid,
+    })
+  );
+  return { registration, fibers };
+};
+
 test("two registrations return while the same single web request is pending", async () => {
   const started = gate();
   const release = gate();
-  const finished = gate();
+  const firstRun = observedRegistration();
+  const secondRun = observedRegistration();
   const visited: string[] = [];
   const fetch = web({}, visited);
   const world = makeWorld({ site_icon_requests: 1 }, (request, proceed) => {
@@ -55,18 +73,19 @@ test("two registrations return while the same single web request is pending", as
     }
     return Deferred.succeed(started, true).pipe(
       Effect.andThen(Deferred.await(release)),
-      Effect.andThen(answer),
-      Effect.ensuring(Deferred.succeed(finished, true))
+      Effect.andThen(answer)
     );
   });
   await Effect.runPromise(
     Effect.gen(function* twice() {
-      const first = yield* register(service);
+      const first = yield* firstRun.registration;
       yield* Deferred.await(started);
-      const again = yield* register(service);
+      const again = yield* secondRun.registration;
       assert.deepEqual(first, again);
+      assert.ok(firstRun.fibers.length > 0 && secondRun.fibers.length > 0);
+      yield* Fiber.awaitAll(secondRun.fibers);
       yield* Deferred.succeed(release, true);
-      yield* Deferred.await(finished);
+      yield* Fiber.awaitAll(firstRun.fibers);
       assert.deepEqual(visited, [site.href]);
     }).pipe(Effect.provide(world.layer))
   );
