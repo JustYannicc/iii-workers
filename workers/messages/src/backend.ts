@@ -42,6 +42,15 @@ export const backendWorker = (backend: string) => `messages-${backend}`;
 export const operationOf = (spec: { readonly id: string }) =>
   spec.id.slice(spec.id.indexOf("::") + 2);
 
+/** The native account checked by the hub. A chat write must still belong to it at dispatch. */
+const asSender = <Fields extends Schema.Struct.Fields>(
+  input: Schema.Struct<Fields>
+) =>
+  Schema.Struct({
+    ...input.fields,
+    account: op.ChatsStartInput.fields.account,
+  });
+
 /** Every function a backend serves, under `messages-<backend>::`, internal: only the hub calls them. */
 export const backendContracts = (backend: string) => {
   const prefix = backendWorker(backend);
@@ -106,13 +115,13 @@ export const backendContracts = (backend: string) => {
     delete: defineFunction({
       ...sends(hub.remove),
       description: `Deletes a message through ${backend}.`,
-      input: op.DeleteInput,
+      input: asSender(op.DeleteInput),
       output: op.Done,
     }),
     edit: defineFunction({
       ...sends(hub.edit),
       description: `Edits a message through ${backend}.`,
-      input: op.EditInput,
+      input: asSender(op.EditInput),
       output: op.Done,
     }),
     get: defineFunction({
@@ -132,14 +141,14 @@ export const backendContracts = (backend: string) => {
     markRead: defineFunction({
       ...sends(hub.markRead),
       description: `Marks a chat read through ${backend}.`,
-      input: op.MarkReadInput,
+      input: asSender(op.MarkReadInput),
       output: op.Done,
     }),
     markUnread: defineFunction({
       ...ownWrites,
       description: `Marks a chat unread through ${backend}.`,
       id: `${prefix}::chats::mark-unread`,
-      input: op.ChatInput,
+      input: asSender(op.ChatInput),
       output: op.Done,
     }),
     people: defineFunction({
@@ -152,7 +161,7 @@ export const backendContracts = (backend: string) => {
     react: defineFunction({
       ...sends(hub.react),
       description: `Reacts to a message through ${backend}.`,
-      input: op.ReactInput,
+      input: asSender(op.ReactInput),
       output: op.Done,
     }),
     search: defineFunction({
@@ -165,7 +174,7 @@ export const backendContracts = (backend: string) => {
     send: defineFunction({
       ...sends(hub.send),
       description: `Sends a message through ${backend}.`,
-      input: op.SendInput,
+      input: asSender(op.SendInput),
       output: op.SendOutput,
     }),
     start: defineFunction({
@@ -178,13 +187,13 @@ export const backendContracts = (backend: string) => {
       ...ownWrites,
       description: `Archives, mutes, pins a chat or marks it low priority through ${backend}: only the owner sees it.`,
       id: `${prefix}::chats::arrange`,
-      input: op.ChatsArrangeInput,
+      input: asSender(op.ChatsArrangeInput),
       output: op.Done,
     }),
     update: defineFunction({
       ...sends(hub.chatsUpdate),
       description: `Renames a group, sets its description or disappearing timer through ${backend}.`,
-      input: op.ChatsUpdateInput,
+      input: asSender(op.ChatsUpdateInput),
       output: op.Done,
     }),
     block: defineFunction({
@@ -196,7 +205,7 @@ export const backendContracts = (backend: string) => {
     call: defineFunction({
       ...sends(hub.callsStart),
       description: `Starts a call through ${backend}.`,
-      input: op.CallInput,
+      input: asSender(op.CallInput),
       output: op.Done,
     }),
     create: defineFunction({
@@ -208,25 +217,25 @@ export const backendContracts = (backend: string) => {
     leave: defineFunction({
       ...sends(hub.chatsLeave),
       description: `Leaves a group through ${backend}.`,
-      input: op.ChatInput,
+      input: asSender(op.ChatInput),
       output: op.Done,
     }),
     members: defineFunction({
       ...sends(hub.chatsMembers),
       description: `Adds or removes people in a group through ${backend}.`,
-      input: op.MembersInput,
+      input: asSender(op.MembersInput),
       output: op.Done,
     }),
     pin: defineFunction({
       ...sends(hub.pin),
       description: `Pins or unpins a message through ${backend}.`,
-      input: op.PinInput,
+      input: asSender(op.PinInput),
       output: op.Done,
     }),
     poll: defineFunction({
       ...sends(hub.pollsCreate),
       description: `Starts a poll through ${backend}.`,
-      input: op.PollInput,
+      input: asSender(op.PollInput),
       output: op.Done,
     }),
     profile: defineFunction({
@@ -244,31 +253,31 @@ export const backendContracts = (backend: string) => {
     typing: defineFunction({
       ...sends(hub.typing),
       description: `Shows or stops showing typing through ${backend}.`,
-      input: op.TypingInput,
+      input: asSender(op.TypingInput),
       output: op.Done,
     }),
     location: defineFunction({
       ...sends(hub.locationsShare),
       description: `Shares a location in a chat through ${backend}.`,
-      input: op.LocationInput,
+      input: asSender(op.LocationInput),
       output: op.Done,
     }),
     admins: defineFunction({
       ...sends(hub.chatsAdmins),
       description: `Makes members of a group admins, or not, through ${backend}.`,
-      input: op.AdminsInput,
+      input: asSender(op.AdminsInput),
       output: op.Done,
     }),
     report: defineFunction({
       ...sends(hub.report),
       description: `Reports a message or a chat to its network through ${backend}.`,
-      input: op.ReportInput,
+      input: asSender(op.ReportInput),
       output: op.Done,
     }),
     forward: defineFunction({
       ...sends(hub.forward),
       description: `Forwards a message to another chat through ${backend}.`,
-      input: op.ForwardInput,
+      input: asSender(op.ForwardInput),
       output: op.Done,
     }),
   };

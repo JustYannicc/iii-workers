@@ -42,7 +42,9 @@ test("a found login is never served: no account, no chat, no send, no person sea
   assert.ok(chats._tag === "Success", JSON.stringify(chats));
   assert.deepEqual(chats.success.chats, []);
 
-  const sent = await w.run(call(c.send, { chat: ROOM, text: "hi" }));
+  const sent = await w.run(
+    call(c.send, { account: `whatsapp:${LOGIN}`, chat: ROOM, text: "hi" })
+  );
   assert.ok(sent._tag === "Failure", JSON.stringify(sent));
   assert.equal(sent.failure._tag, "Refused");
   assert.ok(

@@ -140,6 +140,7 @@ test("sends a file by uploading it first, and answers with the pending id", asyn
   const { run, sent } = standIn();
   const result = await run(
     call(c.send, {
+      account: "whatsapp",
       attachment: {
         base64: "AQID",
         file_name: "a.png",
@@ -158,10 +159,11 @@ test("sends a file by uploading it first, and answers with the pending id", asyn
     [
       `/v1/chats/${encodeURIComponent(ROOM)}`,
       "/v1/assets/upload/base64",
+      `/v1/chats/${encodeURIComponent(ROOM)}`,
       `/v1/chats/${encodeURIComponent(ROOM)}/messages`,
     ]
   );
-  assert.deepEqual(sent[2]?.body, {
+  assert.deepEqual(sent[3]?.body, {
     attachment: {
       fileName: "a.png",
       mimeType: "image/png",
@@ -193,9 +195,14 @@ test("creates a group, renames and times out a chat, with the fields Beeper name
   });
   const updated = standIn();
   await updated.run(
-    call(c.update, { chat: ROOM, disappearing_seconds: 86_400, title: "Ada" })
+    call(c.update, {
+      account: "whatsapp",
+      chat: ROOM,
+      disappearing_seconds: 86_400,
+      title: "Ada",
+    })
   );
-  assert.deepEqual(updated.sent[0]?.body, {
+  assert.deepEqual(updated.sent.at(-1)?.body, {
     messageExpirySeconds: 86_400,
     title: "Ada",
   });
@@ -204,11 +211,17 @@ test("creates a group, renames and times out a chat, with the fields Beeper name
 test("arranging a chat PATCHes only where it sits for the owner", async () => {
   const arranged = standIn();
   const result = await arranged.run(
-    call(c.arrange, { archived: true, chat: ROOM, muted: false, pinned: true })
+    call(c.arrange, {
+      account: "whatsapp",
+      archived: true,
+      chat: ROOM,
+      muted: false,
+      pinned: true,
+    })
   );
   assert.ok(result._tag === "Success");
-  assert.equal(arranged.sent[0]?.method, "PATCH");
-  assert.deepEqual(arranged.sent[0]?.body, {
+  assert.equal(arranged.sent.at(-1)?.method, "PATCH");
+  assert.deepEqual(arranged.sent.at(-1)?.body, {
     isArchived: true,
     isMuted: false,
     isPinned: true,
@@ -217,11 +230,19 @@ test("arranging a chat PATCHes only where it sits for the owner", async () => {
 
 test("deletes for everyone unless told otherwise, and takes a reaction away by its key", async () => {
   const deleted = standIn();
-  await deleted.run(call(c.remove, { chat: ROOM, message: "m1" }));
+  await deleted.run(
+    call(c.remove, { account: "whatsapp", chat: ROOM, message: "m1" })
+  );
   assert.deepEqual(deleted.sent.at(-1)?.query, { forEveryone: "true" });
   const unreacted = standIn();
   await unreacted.run(
-    call(c.react, { chat: ROOM, message: "m1", reaction: "👍", remove: true })
+    call(c.react, {
+      account: "whatsapp",
+      chat: ROOM,
+      message: "m1",
+      reaction: "👍",
+      remove: true,
+    })
   );
   assert.equal(unreacted.sent.at(-1)?.method, "DELETE");
   assert.ok(
@@ -283,22 +304,23 @@ const refusals = [
   {
     route: "another_route",
     what: "adding a member",
-    write: call(c.members, { add: [ada], chat: ROOM }),
+    write: call(c.members, { account: "whatsapp", add: [ada], chat: ROOM }),
   },
   {
     route: "another_route",
     what: "a call on WhatsApp",
-    write: call(c.call, { chat: ROOM }),
+    write: call(c.call, { account: "whatsapp", chat: ROOM }),
   },
   {
     route: "another_route",
     what: "a call over SMS",
-    write: call(c.call, { chat: SMS }),
+    write: call(c.call, { account: "gmessages", chat: SMS }),
   },
   {
     route: "another_route",
     what: "a location on WhatsApp",
     write: call(c.location, {
+      account: "whatsapp",
       chat: ROOM,
       latitude: 47.3779,
       longitude: 8.5403,
@@ -307,22 +329,31 @@ const refusals = [
   {
     route: "another_route",
     what: "an admin on WhatsApp",
-    write: call(c.admins, { add: [ada], chat: ROOM }),
+    write: call(c.admins, { account: "whatsapp", add: [ada], chat: ROOM }),
   },
   {
     route: "not_possible",
     what: "an admin over SMS",
-    write: call(c.admins, { add: [{ id: "lin", name: "Lin" }], chat: SMS }),
+    write: call(c.admins, {
+      account: "gmessages",
+      add: [{ id: "lin", name: "Lin" }],
+      chat: SMS,
+    }),
   },
   {
     route: "another_route",
     what: "a report",
-    write: call(c.report, { chat: ROOM }),
+    write: call(c.report, { account: "whatsapp", chat: ROOM }),
   },
   {
     route: "another_route",
     what: "a forward on WhatsApp",
-    write: call(c.forward, { chat: ROOM, from_chat: SMS, message: "m1" }),
+    write: call(c.forward, {
+      account: "gmessages",
+      chat: ROOM,
+      from_chat: SMS,
+      message: "m1",
+    }),
   },
 ] as const;
 for (const each of refusals) {
@@ -364,7 +395,12 @@ test("a reminder takes the chat id as messages gave it, and refuses another back
 test("what a chat's network does not allow is refused before Beeper is asked to do it", async () => {
   const { run, sent } = standIn();
   const result = await run(
-    call(c.edit, { chat: SMS, message: "m1", text: "fixed" })
+    call(c.edit, {
+      account: "gmessages",
+      chat: SMS,
+      message: "m1",
+      text: "fixed",
+    })
   );
   assert.ok(
     result._tag === "Failure" && result.failure instanceof NotSupported
@@ -377,14 +413,24 @@ test("what a chat's network does not allow is refused before Beeper is asked to 
 
 test("what Beeper cannot do is refused for the chat's network: another route where the network allows it", async () => {
   const onWhatsApp = await standIn().run(
-    call(c.pin, { chat: ROOM, message: "m1", pinned: true })
+    call(c.pin, {
+      account: "whatsapp",
+      chat: ROOM,
+      message: "m1",
+      pinned: true,
+    })
   );
   assert.ok(
     onWhatsApp._tag === "Failure" && onWhatsApp.failure instanceof NotSupported
   );
   assert.equal(onWhatsApp.failure.route, "another_route");
   const onSms = await standIn().run(
-    call(c.pin, { chat: SMS, message: "m1", pinned: true })
+    call(c.pin, {
+      account: "gmessages",
+      chat: SMS,
+      message: "m1",
+      pinned: true,
+    })
   );
   assert.ok(onSms._tag === "Failure" && onSms.failure instanceof NotSupported);
   assert.equal(onSms.failure.route, "not_possible");
@@ -417,8 +463,8 @@ const READS = [
   hubCall(c.accounts, {}),
   hubCall(c.chats, {}),
   hubCall(c.chat, { chat: ROOM }),
-  hubCall(c.arrange, { archived: true, chat: ROOM }),
-  hubCall(c.markUnread, { chat: ROOM }),
+  hubCall(c.arrange, { account: "whatsapp", archived: true, chat: ROOM }),
+  hubCall(c.markUnread, { account: "whatsapp", chat: ROOM }),
   hubCall(c.people, { account: "whatsapp", query: "Ada" }),
   hubCall(c.list, { chat: ROOM }),
   hubCall(c.search, { query: "dinner" }),
@@ -445,37 +491,73 @@ const SENDS: readonly SendCall[] = [
     { account: "whatsapp", people: [ada], title: "Dinner" },
     "writes"
   ),
-  sendCall(c.update, { chat: ROOM, title: "Dinner" }, "writes"),
-  sendCall(c.markRead, { chat: ROOM }, "writes"),
-  sendCall(c.send, { chat: ROOM, text: "x" }, "writes"),
-  sendCall(c.edit, { chat: ROOM, message: "m1", text: "x" }, "writes"),
-  sendCall(c.remove, { chat: ROOM, message: "m1" }, "writes"),
-  sendCall(c.react, { chat: ROOM, message: "m1", reaction: "👍" }, "writes"),
-  sendCall(c.members, { add: [ada], chat: ROOM }, "refuses"),
-  sendCall(c.leave, { chat: ROOM }, "refuses"),
+  sendCall(
+    c.update,
+    { account: "whatsapp", chat: ROOM, title: "Dinner" },
+    "writes"
+  ),
+  sendCall(c.markRead, { account: "whatsapp", chat: ROOM }, "writes"),
+  sendCall(c.send, { account: "whatsapp", chat: ROOM, text: "x" }, "writes"),
+  sendCall(
+    c.edit,
+    { account: "whatsapp", chat: ROOM, message: "m1", text: "x" },
+    "writes"
+  ),
+  sendCall(
+    c.remove,
+    { account: "whatsapp", chat: ROOM, message: "m1" },
+    "writes"
+  ),
+  sendCall(
+    c.react,
+    { account: "whatsapp", chat: ROOM, message: "m1", reaction: "👍" },
+    "writes"
+  ),
+  sendCall(
+    c.members,
+    { account: "whatsapp", add: [ada], chat: ROOM },
+    "refuses"
+  ),
+  sendCall(c.leave, { account: "whatsapp", chat: ROOM }, "refuses"),
   sendCall(
     c.block,
     { account: "whatsapp", blocked: true, person: ada },
     "refuses"
   ),
-  sendCall(c.typing, { chat: ROOM, typing: true }, "refuses"),
-  sendCall(c.pin, { chat: ROOM, message: "m1", pinned: true }, "refuses"),
+  sendCall(
+    c.typing,
+    { account: "whatsapp", chat: ROOM, typing: true },
+    "refuses"
+  ),
+  sendCall(
+    c.pin,
+    { account: "whatsapp", chat: ROOM, message: "m1", pinned: true },
+    "refuses"
+  ),
   sendCall(
     c.poll,
-    { chat: ROOM, choices: ["a", "b"], question: "?" },
+    { account: "whatsapp", chat: ROOM, choices: ["a", "b"], question: "?" },
     "refuses"
   ),
   sendCall(c.profile, { account: "whatsapp", name: "Me" }, "refuses"),
-  sendCall(c.call, { chat: ROOM }, "refuses"),
+  sendCall(c.call, { account: "whatsapp", chat: ROOM }, "refuses"),
   sendCall(c.story, { account: "whatsapp", attachment: file }, "refuses"),
   sendCall(
     c.location,
-    { chat: ROOM, latitude: 47.4, longitude: 8.5 },
+    { account: "whatsapp", chat: ROOM, latitude: 47.4, longitude: 8.5 },
     "refuses"
   ),
-  sendCall(c.admins, { add: [ada], chat: ROOM }, "refuses"),
-  sendCall(c.report, { chat: ROOM }, "refuses"),
-  sendCall(c.forward, { chat: SMS, from_chat: ROOM, message: "m1" }, "refuses"),
+  sendCall(
+    c.admins,
+    { account: "whatsapp", add: [ada], chat: ROOM },
+    "refuses"
+  ),
+  sendCall(c.report, { account: "gmessages", chat: ROOM }, "refuses"),
+  sendCall(
+    c.forward,
+    { account: "gmessages", chat: SMS, from_chat: ROOM, message: "m1" },
+    "refuses"
+  ),
 ];
 
 /** Every contract served, as the registry reads it. */
@@ -585,4 +667,15 @@ test("every send answers the hub, which asked the person, and reaches Beeper's s
       );
     }
   }
+});
+
+test("a chat now held by another account refuses the write", async () => {
+  const { run, sent } = standIn();
+  const input = { account: "signal", chat: ROOM, text: "sample" };
+  const result = await run(call(c.send, input));
+  assert.deepEqual(
+    sent.map((each) => each.method),
+    ["GET"]
+  );
+  assert.equal(result._tag, "Failure");
 });

@@ -135,11 +135,11 @@ export type PortalInfo = NonNullable<ReturnType<typeof portalInfo>>;
 /**
  * The account holding a portal: its receiver (`fi.mau.receiver`, which every portal names when the
  * bridge splits portals per login), else the one login the bridge itself lists for the network
- * (`atBridge`, its `/whoami`), kept here or not. bridgev2 sends into a room with no receiver from
+ * (`atBridge`, filtered by eligibility in shared.ts). bridgev2 sends into a room with no receiver from
  * the first logged-in login of the user in that room, picked from that same list (mautrix-go
  * v0.33.0 bridgev2/portal.go L672-702, user.go L173-177; v0.31.0 portal.go L653-683): while the
  * bridge lists more than one, or did not say, any of them could send, so the room is no account's
- * rather than a guess, and is neither listed nor raised. What iii's state keeps is never counted:
+ * rather than a guess, and is neither listed nor raised. The bridge list matters too:
  * a login the bridge holds that no name keeps (a scan not yet done, a logout that failed) could be
  * the one that sends.
  */

@@ -12,6 +12,7 @@ import { eventText } from "iii-effect";
 import { test, vi } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
+import { networkOf } from "../../src/networks/index.ts";
 import { twitter } from "../../src/networks/twitter.ts";
 import { settings } from "../../src/settings.ts";
 import { keptHandOvers } from "../../src/sign-in-hand-overs.ts";
@@ -21,6 +22,8 @@ import {
   ENDS,
   pinRetry,
   refusedWith,
+  sameLogin,
+  secondAccount,
   STATUSES_SAID,
 } from "../../src/sign-in-words.ts";
 import {
@@ -62,6 +65,10 @@ const shownAsItIs = (words: string, label = "X") => {
 };
 
 test("every sentence a sign-in ends with, or a row says before a press, is plain and holds no machine code", () => {
+  for (const network of ["whatsapp", "twitter"].map(networkOf)) {
+    shownAsItIs(secondAccount(network), network.label);
+    shownAsItIs(sameLogin(network, "work"), network.label);
+  }
   for (const { name } of ROWS) {
     for (const words of Object.values(ENDS)) {
       shownAsItIs(words(name), name);

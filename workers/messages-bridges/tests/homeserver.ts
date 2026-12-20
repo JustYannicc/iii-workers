@@ -3,6 +3,7 @@
 // Events carry a running number; a sync token is the number of the last event it covered. A sync
 // since a token with nothing new waits, as a homeserver's long-poll does, until something arrives
 // or its `timeout` runs out on the timer the test gives (`longPoll.on = false`: it answers at once).
+import assert from "node:assert/strict";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Option, Schema } from "effect";
@@ -56,6 +57,10 @@ const MISSING = Symbol("not found");
 
 /** What a route answers: JSON, a file, or nothing there. */
 type Answer = Json | File | typeof MISSING;
+
+interface AfterUpload {
+  run?: () => void;
+}
 
 interface Asked {
   readonly found: Readonly<Record<string, string>>;
@@ -453,9 +458,12 @@ export const homeserver = (
     ).event_id,
   });
 
+  /** Change room state after the upload reaches the server, before it answers. */
+  const afterUpload: AfterUpload = {};
   const upload = ({ raw, type }: Asked): Answer => {
     const id = `m${media.size + 1}`;
     media.set(id, new File(raw, type));
+    afterUpload.run?.();
     return { content_uri: `mxc://${SERVER}/${id}` };
   };
 
@@ -605,6 +613,7 @@ export const homeserver = (
 
   return {
     account,
+    afterUpload,
     all,
     arrive,
     arriveAt,
@@ -617,6 +626,14 @@ export const homeserver = (
     media,
     portal,
     recorded,
+    setPortal: (room: string, network: string, receiver: string) => {
+      const info = stateOf(room).find((each) => each.type === "m.bridge");
+      assert.ok(info !== undefined);
+      info.content = {
+        ...bridgeInfo(room, true, receiver).content,
+        protocol: { id: network },
+      };
+    },
     store,
   };
 };

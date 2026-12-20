@@ -68,7 +68,7 @@ export const inChat = <
 >(
   shown: ShownInChat,
   native: Effect.Effect<B, NE, NR>,
-  pick: Pick<B, O, E>,
+  pick: Pick<B & { readonly account: string }, O, E>,
   seen: Seen,
   people: People = []
 ) =>
@@ -79,6 +79,7 @@ export const inChat = <
     yield* paced(seen, target.network, tag(target.backend).id(target.account));
     const answer = yield* ask(target.backend, pick, {
       ...asked,
+      account: target.account,
       chat: target.native,
     });
     return { answer, backend: target.backend };
@@ -87,7 +88,13 @@ export const inChat = <
 /** The same, for an input that is the backend's input with what is shown beside it. */
 export const plainInChat = <I extends ShownInChat, O, E>(
   input: I,
-  pick: Pick<Omit<I, "from" | "network" | "recipients" | "to">, O, E>,
+  pick: Pick<
+    Omit<I, "from" | "network" | "recipients" | "to"> & {
+      readonly account: string;
+    },
+    O,
+    E
+  >,
   seen: Seen,
   people: People = []
 ) =>

@@ -28,8 +28,9 @@ import type { BridgeLogin } from "./bridges.ts";
 import type { Bridge } from "./environment.ts";
 import { Machine } from "./machine.ts";
 import { accountId, accountOf } from "./portals.ts";
-import { wouldShareRooms } from "./receivers.ts";
+import { withoutReceiver, wouldShareRooms } from "./receivers.ts";
 import { settings } from "./settings.ts";
+import { bindOwner, matchesOwner } from "./unbound.ts";
 
 /**
  * One key per account of each row (`<service>/<account>`), so two sign-ins finishing at once never
@@ -360,7 +361,7 @@ export type Keeping =
     }
   | {
       readonly kept: false;
-      readonly why: "changed" | "live" | "not_split";
+      readonly why: "changed" | "live" | "not_split" | "history" | "ended";
     };
 
 /**
@@ -402,22 +403,47 @@ export const keepAccount = (
         (each) => each.login !== kept.login || each.network !== kept.network
       )
     );
-    // Asked again here, under the lock: another sign-in may have been kept since this one started.
-    const mine = [
-      kept.login,
-      ...Option.match(now.kept, {
-        onNone: () => [],
-        onSome: (each) => [each.login],
-      }),
-    ];
-    if (yield* sharesRooms(bridge, mine)) {
-      return { kept: false, why: "not_split" } satisfies Keeping;
+    // A forget can finish between the scan and this step. A completed scan alone
+    // does not establish that its login is still present.
+    const listed = yield* loginsAt(bridge);
+    if (!isLive(bridge, listed, kept.login)) {
+      return { kept: false, why: "ended" } satisfies Keeping;
+    }
+    const previous = yield* keptLogins;
+    const otherHere = [...previous].some(
+      (key) =>
+        key.startsWith(`${bridge.network}/`) &&
+        key !== `${bridge.network}/${kept.login}`
+    );
+    const otherThere = listed.some(
+      (each) =>
+        each.id !== kept.login &&
+        !Option.exists(now.kept, (old) => old.login === each.id)
+    );
+    const original = yield* matchesOwner(bridge.network, kept.login).pipe(
+      Effect.mapError(notAnswering)
+    );
+    if (otherThere || otherHere || !original) {
+      const unbound = yield* withoutReceiver.pipe(
+        Effect.mapError(() =>
+          unavailable("The chats could not be checked. Try again.")
+        )
+      );
+      if (unbound.has(bridge.network)) {
+        return {
+          kept: false,
+          why: otherThere ? "not_split" : "history",
+        } satisfies Keeping;
+      }
     }
     if (Option.isSome(replaced)) {
       // It may have come back since the sign-in started: a live login is never replaced.
-      if (isLive(bridge, yield* loginsAt(bridge), replaced.value.login)) {
+      if (isLive(bridge, listed, replaced.value.login)) {
         return { kept: false, why: "live" } satisfies Keeping;
       }
+      yield* bindOwner(bridge.network, replaced.value.login).pipe(
+        Effect.mapError(notAnswering)
+      );
       yield* (
         alone()
           ? logOutUnkept(bridge, replaced.value, 1)
@@ -493,6 +519,10 @@ export const forgetAccount = (row: Row) =>
         `no ${kept.value.network} bridge is named in MESSAGES_BRIDGES_NETWORKS, so its login cannot be logged out`
       );
     }
+    // Preserve ownership even when the phone already ended the login.
+    yield* bindOwner(bridge.network, kept.value.login).pipe(
+      Effect.mapError(notAnswering)
+    );
     const loggedOut = yield* logoutAt(bridge, kept.value.login);
     yield* take;
     return loggedOut;

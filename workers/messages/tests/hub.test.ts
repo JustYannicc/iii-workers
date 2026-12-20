@@ -659,7 +659,11 @@ test("sends through the chat's backend with the network's id, and keeps the text
     { id: "messages-beta::chats::get", input: { chat: "!self:beeper.com" } },
     {
       id: "messages-beta::send",
-      input: { chat: "!self:beeper.com", text: "a private message" },
+      input: {
+        account: "acc",
+        chat: "!self:beeper.com",
+        text: "a private message",
+      },
     },
   ]);
   assert.ok(!JSON.stringify(events).includes("a private message"));
@@ -1243,7 +1247,7 @@ test("arranging or marking a chat unread changes only what the owner sees: no ap
     [
       {
         id: "messages-alpha::chats::arrange",
-        input: { archived: true, chat: "room" },
+        input: { account: "acc", archived: true, chat: "room" },
       },
     ]
   );
@@ -1270,7 +1274,7 @@ test("a group's new name reaches the backend's update alone, never its arrange, 
     [
       {
         id: "messages-alpha::chats::update",
-        input: { chat: "room", title: "Dinner" },
+        input: { account: "acc", chat: "room", title: "Dinner" },
       },
     ]
   );
@@ -1313,7 +1317,7 @@ test("messages::notes::send tells the person in their own chat, and keeps the wo
   assert.deepEqual(sends(), [
     {
       id: "messages-alpha::send",
-      input: { chat: "self", text: "the parcel came" },
+      input: { account: "acc", chat: "self", text: "the parcel came" },
     },
   ]);
   assert.ok(!JSON.stringify(events).includes("the parcel came"));
@@ -1387,7 +1391,10 @@ test("messages::notes::send takes no chat from its call: one given is not where 
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success.chat, "alpha:self");
   assert.deepEqual(sends(), [
-    { id: "messages-alpha::send", input: { chat: "self", text: "x" } },
+    {
+      id: "messages-alpha::send",
+      input: { account: "acc", chat: "self", text: "x" },
+    },
   ]);
 });
 
@@ -1806,6 +1813,7 @@ test("a file is read from storage and handed to the backend as bytes, with the n
         file_name: "a.png",
         mime_type: "image/png",
       },
+      account: "acc",
       chat: "room",
       text: "look",
     }

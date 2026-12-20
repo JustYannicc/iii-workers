@@ -22,6 +22,7 @@ import * as c from "./contracts.ts";
 import { create, markRead, start, update } from "./contracts.ts";
 import { chatPath, INBOX, KIND, note } from "./shared.ts";
 import type { In } from "./shared.ts";
+import { writeChat } from "./write-chat.ts";
 
 export const accountsLive = implement(c.accounts, () =>
   Effect.gen(function* listingAccounts() {
@@ -184,6 +185,7 @@ const updateChat = (input: In<typeof update>) =>
 export const updateLive = implement(update, (input) =>
   Effect.gen(function* updating() {
     yield* fromHub("beeper");
+    yield* writeChat(input);
     return yield* updateChat(input);
   })
 );
@@ -191,6 +193,7 @@ export const updateLive = implement(update, (input) =>
 export const arrangeLive = implement(c.arrange, (input) =>
   Effect.gen(function* arranging() {
     yield* fromHub("beeper");
+    yield* writeChat(input);
     return yield* done({
       body: given({
         isArchived: input.archived,
@@ -216,6 +219,7 @@ const markChatRead = (input: In<typeof markRead>) =>
 export const markReadLive = implement(markRead, (input) =>
   Effect.gen(function* markingRead() {
     yield* fromHub("beeper");
+    yield* writeChat(input);
     return yield* markChatRead(input);
   })
 );
@@ -223,6 +227,7 @@ export const markReadLive = implement(markRead, (input) =>
 export const markUnreadLive = implement(c.markUnread, (input) =>
   Effect.gen(function* markingUnread() {
     yield* fromHub("beeper");
+    yield* writeChat(input);
     return yield* done({
       body: {},
       method: "POST",

@@ -65,7 +65,7 @@ import {
   recordAtStart,
   sharesRooms,
 } from "./sign-in-state.ts";
-import { ENDS } from "./sign-in-words.ts";
+import { ENDS, sameLogin, secondAccount } from "./sign-in-words.ts";
 
 /** How long a background wait at the bridge may hold its request. */
 const WAIT_SECONDS = 120;
@@ -76,23 +76,15 @@ const ENDED = ENDS.ended();
 const GONE = 410;
 /** Why a sign-in does not start, or a finished one is not kept, in the network's name. */
 const NOT_KEPT: Record<
-  "changed" | "live" | "not_split",
+  "changed" | "live" | "not_split" | "history" | "ended",
   (network: Network) => string
 > = {
+  history: ({ label }) => ENDS.history(label),
+  ended: ({ label }) => ENDS.loginEnded(label),
   changed: ({ label }) => ENDS.changed(label),
   live: ({ label }) => ENDS.live(label),
-  // Some chats here name no account, which the network would send from whichever it finds first
-  // (receivers.ts): read by the person on connect's page, so no word of how it is built.
-  not_split: ({ label, loginNoun }) =>
-    `This server is not set up for a second ${label} ${loginNoun} yet.`,
+  not_split: secondAccount,
 };
-
-/**
- * A login another account keeps, refused at done: which account, by the name the person gave it,
- * and what became of it, since the bridge already took the new sign-in in place of the old one.
- */
-const sameLogin = ({ label, loginNoun, relinked }: Network, holder: string) =>
-  `That ${label} ${loginNoun} is already connected here as ${holder}. ${relinked}`;
 
 /**
  * Ends a sign-in without done: its login stops at the bridge first, then it is forgotten, so no
@@ -533,7 +525,7 @@ const started = (
       step: undefined,
       waiting: undefined,
     };
-    remember(id, sign);
+    yield* remember(id, sign, bridge);
     return yield* begin(id, sign, bridge, wantsCode);
   });
 

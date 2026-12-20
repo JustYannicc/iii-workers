@@ -201,3 +201,38 @@ test("two names of one login forgotten at once: one after the other under the br
   assert.deepEqual(w.wa.logins, []);
   assert.deepEqual(await kept(w), {});
 });
+
+test("forget during a scan cannot leave a second name connected to an ended login", async () => {
+  const w = await world({ receiver: LOGIN });
+  w.wa.logins.push({
+    id: LOGIN,
+    name: PHONE,
+    state: { state_event: "CONNECTED" },
+  });
+  await w.keep("work");
+  const id = await started(w, "home");
+  await stepAgain(w, "home", id);
+  w.wa.scan(await heldAtBridge(w), LOGIN, PHONE);
+  const removed = await w.run(
+    call(forget, { account: "work", service: WHATSAPP }),
+    "connect"
+  );
+  assert.ok(removed._tag === "Success" && removed.success.forgotten);
+  const done = await stepAgain(w, "home", id);
+  assert.ok("refused" in done);
+  assert.deepEqual(await kept(w), {});
+  assert.deepEqual(w.wa.logins, []);
+});
+
+for (const account of ["work", "home"]) {
+  test(`a scan for ${account} cannot take over the old login's unbound chats`, async () => {
+    const w = await world();
+    await w.keep("work");
+    const answer = await signIn(w, account, SECOND.login, SECOND.phone);
+    assert.ok("refused" in answer);
+    readable(answer.refused.why);
+    assert.match(answer.refused.why, /original account/u);
+    assert.deepEqual(Object.keys(await kept(w)), [`${WHATSAPP}/work`]);
+    assert.deepEqual(logoutsAt(w), [`/logout/${SECOND.login}`]);
+  });
+}

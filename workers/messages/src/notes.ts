@@ -15,6 +15,7 @@ export const notesSendLive = implement(notesSend, (input) =>
     const own = yield* theOwnChat();
     yield* pace(own.network, tag(own.backend).id(own.account));
     const answer = yield* ask(own.backend, (b) => b.send, {
+      account: own.account,
       chat: own.native,
       text: input.text,
     });

@@ -173,7 +173,9 @@ test("a sign-in again that keeps the same login keeps the line: what was sent wh
 });
 
 test("a sign-in again as another login draws a new line: its backfilled history is passed over, and the chat is the new login's", async () => {
-  const w = await world();
+  const w = await world({ receiver: LOGIN });
+  const otherRoom = "!other:example.org";
+  w.hs.portal(otherRoom, OTHER, "other");
   await lookAt(w, KEPT - 60 * MINUTE);
   await signInAt(w, "main", KEPT);
   // A message while the first login is kept: the look takes the chat as that login's.
@@ -196,8 +198,8 @@ test("a sign-in again as another login draws a new line: its backfilled history 
     network: "whatsapp",
   });
   // The new login's bridge copies its history in: sent before the second sign-in.
-  w.hs.arriveAt(KEPT + 10 * MINUTE, ROOM, ALICE, text("its history"));
-  const fresh = w.hs.arriveAt(again + MINUTE, ROOM, ALICE, text("after"));
+  w.hs.arriveAt(KEPT + 10 * MINUTE, otherRoom, ALICE, text("its history"));
+  const fresh = w.hs.arriveAt(again + MINUTE, otherRoom, ALICE, text("after"));
   const looked = await lookAt(w, again + 2 * MINUTE);
   assert.deepEqual([looked.new, looked.older, looked.raised], [1, 1, 1]);
   assert.deepEqual(
