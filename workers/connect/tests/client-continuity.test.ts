@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 import { CallFailed } from "iii-effect";
 import { stateGet, stateSwap } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
@@ -16,7 +16,7 @@ import {
   updateClientLive,
 } from "../src/oauth-client-functions.ts";
 import { listClientsLive } from "../src/oauth-client-list.ts";
-import { operatorClients } from "../src/oauth-clients.ts";
+import { operatorClients, withClientBindings } from "../src/oauth-clients.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -193,6 +193,129 @@ test("add and update answer with the committed row when a subsequent read times 
       assert.equal(first.name, "First");
       assert.equal(next.name, "Updated");
       assert.deepEqual(clients, [next]);
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test.each(["named", "legacy"])(
+  "an account with a %s client can sign in again after its token endpoint moves",
+  async (kind) => {
+    const world = makeWorld();
+    const { run, close } = open(world);
+    onTestFinished(close);
+    const { issuer } = desk.auth;
+    const moved: OAuthService = {
+      ...desk,
+      auth: {
+        ...desk.auth,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer.replace("127.0.0.1", "localhost")}/token`,
+      },
+    };
+    const exit = await run(
+      Effect.gen(function* reconnect() {
+        yield* services.set(desk.id, desk);
+        const original = yield* setClientLive.handler({
+          service: desk.id,
+          client_id: "original",
+        });
+        const signIns = yield* SignIns;
+        const initial = yield* signIns.begin(desk, "main");
+        yield* signIns.finish(provider.consent(initial));
+        if (kind === "legacy") {
+          world.changeAccount(
+            desk.id,
+            "main",
+            ({ client_ref: _ref, ...old }) => old
+          );
+        }
+        yield* services.set(desk.id, moved);
+        const next = yield* setClientLive.handler({
+          service: desk.id,
+          client_id: "replacement",
+        });
+        const stale = yield* Effect.exit(
+          signIns.begin(
+            moved,
+            "main",
+            [],
+            undefined,
+            true,
+            true,
+            false,
+            original.client_ref
+          )
+        );
+        assert.ok(Exit.isFailure(stale));
+        const before = yield* findAccount(desk.id, "main");
+        assert.equal(before.client_id, "original");
+        const link = yield* signIns.begin(
+          moved,
+          "main",
+          [],
+          undefined,
+          true,
+          true
+        );
+        assert.equal(
+          new URL(link).searchParams.get("client_id"),
+          "replacement"
+        );
+        yield* signIns.finish(provider.consent(link));
+        const saved = yield* findAccount(desk.id, "main");
+        assert.equal(saved.client_ref, next.client_ref);
+        assert.equal(saved.client_id, "replacement");
+        const { clients } = yield* listClientsLive.handler({});
+        assert.deepEqual(
+          clients.find((row) => row.client_ref === original.client_ref)
+            ?.accounts_bound,
+          []
+        );
+        assert.deepEqual(
+          clients.find((row) => row.client_ref === next.client_ref)
+            ?.accounts_bound,
+          ["main"]
+        );
+      })
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  }
+);
+
+test("a rename reports the bindings checked at commit when an account disappears while waiting", async () => {
+  const world = makeWorld();
+  const { run, close } = open(world);
+  onTestFinished(close);
+  const exit = await run(
+    Effect.gen(function* rename() {
+      yield* services.set(desk.id, desk);
+      const first = yield* setClientLive.handler({
+        service: desk.id,
+        client_id: "original",
+      });
+      const signIns = yield* SignIns;
+      const initial = yield* signIns.begin(desk, "main");
+      yield* signIns.finish(provider.consent(initial));
+      const pending = yield* withClientBindings(
+        Effect.gen(function* holdCommit() {
+          const changing = yield* Effect.forkChild(
+            updateClientLive.handler({
+              suite: desk.id,
+              client_ref: first.client_ref,
+              name: "Renamed",
+            }),
+            { startImmediately: true }
+          );
+          world.changeAccount(desk.id, "main", () => {});
+          return changing;
+        })
+      );
+      const saved = yield* Fiber.join(pending);
+      const { clients } = yield* listClientsLive.handler({});
+      assert.equal(saved.name, "Renamed");
+      assert.deepEqual(saved.accounts_bound, []);
+      assert.deepEqual(clients, [saved]);
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

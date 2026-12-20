@@ -102,7 +102,8 @@ const commitWithAccounts = (
 ) =>
   Effect.gen(function* commitBound() {
     const records = yield* accountsOf(suite);
-    return yield* commit(suite, (current) => change(current, records));
+    const after = yield* commit(suite, (current) => change(current, records));
+    return { after, records };
   }).pipe(withClientBindings);
 
 const withSecret = (client: Client, reference: string | undefined): Client => {
@@ -132,6 +133,7 @@ const setDefault = Effect.fnUntraced(function* setDefault(
   const registered = callbackUri(yield* publicUrl);
   const addedRef = freshRef();
   const answer = yield* prepareAnswer(suite);
+  const records = yield* accountsOf(suite);
   const after = yield* commit(suite, (current) => {
     const same = byClientId(current, clientId, at);
     const ref = same?.client_ref ?? addedRef;
@@ -179,7 +181,7 @@ const setDefault = Effect.fnUntraced(function* setDefault(
       say("oauth-clients.raced", { suite: suiteNameOf(service) })
     );
   }
-  return yield* answer(after, chosen.client_ref);
+  return yield* answer(after, chosen.client_ref, records);
 });
 
 export const setClientLive = implement(setClient, (input) =>
@@ -242,6 +244,7 @@ export const addClientLive = implement(addClient, (input) =>
     const registered = callbackUri(yield* publicUrl);
     const ref = freshRef();
     const answer = yield* prepareAnswer(suite);
+    const records = yield* accountsOf(suite);
     const after = yield* commit(suite, (current) => {
       const why =
         whyNot(current) ??
@@ -266,7 +269,7 @@ export const addClientLive = implement(addClient, (input) =>
       return { ok: putClient(current, added, input.make_default === true) };
     });
     log.set({ connect: { client_ref: ref } });
-    return yield* answer(after, ref);
+    return yield* answer(after, ref, records);
   })
 );
 
@@ -358,7 +361,7 @@ export const updateClientLive = implement(updateClient, (input) =>
     const stamp = yield* now;
     const active = callbackUri(yield* publicUrl);
     const answer = yield* prepareAnswer(suite);
-    const after = yield* commitWithAccounts(suite, (current, records) => {
+    const committed = yield* commitWithAccounts(suite, (current, records) => {
       const why =
         whyNot(current, records) ??
         (reference !== undefined && secretShared(current, reference, ref)
@@ -386,7 +389,7 @@ export const updateClientLive = implement(updateClient, (input) =>
       }
       return { ok: putClient(current, changed, input.make_default === true) };
     });
-    return yield* answer(after, ref);
+    return yield* answer(committed.after, ref, committed.records);
   })
 );
 
