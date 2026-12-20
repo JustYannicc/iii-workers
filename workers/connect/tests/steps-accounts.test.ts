@@ -198,6 +198,18 @@ test("a numeric selector matching the login stays selectable but uses the number
   );
 });
 
+test("get keeps a worker-driven account's phone number label off its wide event", async () => {
+  const steps = opened();
+  const number = "41790000002";
+  await signIn(steps, number);
+  const row = await get(steps, number);
+  assert.equal(row.account, number);
+  const event = steps.events.find((each) => each.action === getAccount.id);
+  assert.ok(event);
+  assert.deepEqual(event.connect, { service: SERVICE, worker_driven: true });
+  assert.ok(!eventText([event]).includes(number));
+});
+
 test("three numbers stay separate in label order and need a name for get", async () => {
   const steps = opened();
   const pair = async (account: string, number: string) => {
@@ -364,6 +376,35 @@ test("two labels across stores need a name when no default was chosen", async ()
   const ambiguous = await missingAccount(steps);
   assert.deepEqual(ambiguous.available, ["main", "old"]);
   assert.match(ambiguous.message, /name one: main, old/u);
+});
+
+test("a suite member uses the saved steps default even with one ordinary account", async () => {
+  const steps = opened();
+  const member = "chat-mail";
+  await signIn(steps);
+  success(
+    await steps.run(
+      Effect.gen(function* seed() {
+        yield* services.set(member, {
+          api: { base_url: "https://api.example.com" },
+          auth: { in: "header", name: "x-api-key", type: "api_key" },
+          id: member,
+          name: "Mail",
+          suite: { id: SERVICE, name: "Chat" },
+        });
+        yield* ordinary(SERVICE, "old");
+        yield* setDefault(SERVICE, "main");
+      })
+    )
+  );
+  const [main, old] = await listed(steps, { service: SERVICE });
+  assert.deepEqual(main, phone);
+  assert.equal(old?.account, "old");
+  assert.equal(old.default, false);
+  assert.deepEqual(await get(steps), main);
+  assert.deepEqual(await get(steps, undefined, member), main);
+  const named = await get(steps, "old", member);
+  assert.equal(named.default, old.default);
 });
 
 test("a saved default selects exactly one label across both stores for list and get", async () => {

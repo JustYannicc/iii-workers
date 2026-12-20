@@ -9,11 +9,10 @@ import {
   chosenDefault,
   defaultFrom,
   findAccount,
-  findService,
+  findSuite,
   keyOf,
   publicAccount,
   publicAccounts,
-  suiteOf,
 } from "./accounts.ts";
 import type { Account, StepAccountRow } from "./contracts.ts";
 import { numberedName } from "./display-name.ts";
@@ -115,18 +114,18 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
   readonly service: string;
   readonly account?: string;
 }) {
-  const found = yield* findStepService(input.service);
+  const direct = yield* findStepService(input.service);
+  const { service, suite } = Option.isSome(direct)
+    ? { service: direct.value, suite: direct.value.id }
+    : yield* findSuite(input.service);
+  const found =
+    suite === input.service ? direct : yield* findStepService(suite);
   if (Option.isNone(found)) {
-    const service = yield* findService(input.service);
-    return yield* getRegular(suiteOf(service), input.account, service.id);
+    return yield* getRegular(suite, input.account, service.id);
   }
 
   const [peers, ordinary, chosen] = yield* Effect.all(
-    [
-      accountsOfStep(input.service),
-      accountsOf(input.service),
-      chosenDefault(input.service),
-    ],
+    [accountsOfStep(suite), accountsOf(suite), chosenDefault(suite)],
     { concurrency: "unbounded" }
   );
   const choices = accountChoices(ordinary, peers);
@@ -140,7 +139,7 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
     account !== undefined &&
     ordinary.some((row) => row.account === account)
   ) {
-    const row = yield* getRegular(input.service, account, input.service).pipe(
+    const row = yield* getRegular(suite, account, service.id).pipe(
       Effect.option
     );
     if (Option.isSome(row)) {
