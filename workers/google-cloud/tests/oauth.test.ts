@@ -116,7 +116,7 @@ test("only the two owners supply redirect URIs and setup never returns the serve
       "https://console.cloud.google.com/auth/branding?project=tokyo-rain-123",
     clients:
       "https://console.cloud.google.com/auth/clients?project=tokyo-rain-123",
-    credentials:
+    api_credentials_page:
       "https://console.cloud.google.com/apis/credentials?project=tokyo-rain-123",
     create_client:
       "https://console.cloud.google.com/auth/clients/create?project=tokyo-rain-123",

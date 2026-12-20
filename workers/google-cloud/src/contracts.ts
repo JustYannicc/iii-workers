@@ -213,7 +213,7 @@ export const setupOAuthClients = defineFunction({
       branding: Schema.String,
       audience: Schema.String,
       clients: Schema.String,
-      credentials: Schema.String,
+      api_credentials_page: Schema.String,
       scopes: Schema.String,
       create_client: Schema.String,
       iam: Schema.String,
