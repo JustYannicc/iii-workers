@@ -52,8 +52,8 @@ export const Sensitive = Schema.Struct({
   ),
   away: withDefault(
     Patterns(
-      "Ask when nobody is home",
-      "Require approval for matching actions when no person is reported home."
+      "Approval when away or presence is hidden",
+      "Require approval when nobody is home. While the person category is hidden, always ask for these actions so the answer cannot reveal who is home."
     ),
     [
       "vacuum.start",
@@ -258,7 +258,7 @@ export const settings = defineSettings({
     withheld: withDefault(
       Patterns(
         "Who is home stays private",
-        "Who is home is not handed out: the states, history and change events of these kinds are left out of everything home answers, to every caller. home's own rules still see them (for example, starting a vacuum while nobody is home). Empty hands everything out."
+        "Hide states, history and change events for these kinds from every caller. With the person category on the list, starting a vacuum needs approval by default even when someone is home. Clear the list to show all kinds."
       ),
       ["person", "device_tracker"]
     ),

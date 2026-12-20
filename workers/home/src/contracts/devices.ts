@@ -48,7 +48,7 @@ export const listVacuums = defineFunction({
 
 export const clean = defineFunction({
   description:
-    "Starts a vacuum: everywhere, or only the given areas (rooms). While nobody is home this is Sensitive; call home::actions::call-sensitive with vacuum.start or vacuum.clean_area then.",
+    "Starts a vacuum everywhere or in the given rooms. By default this needs approval even when someone is home because the person category is hidden. On Sensitive, use home::actions::ask for vacuum.start or vacuum.clean_area before home::actions::call-sensitive.",
   error: Schema.Union([
     Unavailable,
     NotFound,

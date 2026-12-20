@@ -54,7 +54,7 @@ Any worker may call `configuration::set`, so the settings that say what needs a 
 | `sensitive.entities` | none beyond the floor | Entities any action on which is sensitive, matched against the entity id and the name of its device, case and accents aside, added to the floor |
 | `sensitive.setpoint` | heating 5–30, hot water 40–60 | The setpoints that run without asking, in °C. Each is read in the unit the backend reports for its entity (°C or °F) and converted; an entity with no unit, or a setpoint outside, needs a person |
 | `sensitive.deviceClasses` | none beyond the floor (garage, gate and door covers, water and gas valves, door sensors) | Kinds of entity, as `kind.device_class`, any action on which is sensitive, whatever their name, added to the floor |
-| `sensitive.away` | starting a vacuum or a mower | Actions that need approval when nobody is home or `person` is withheld. Docking stays everyday |
+| `sensitive.away` | starting a vacuum or a mower | Actions that need approval when nobody is home or `person` is withheld. Docking a vacuum stays everyday |
 | `attributeChanges` | light, climate, cover, fan, media player, vacuum, water heater, humidifier | Kinds whose attribute-only changes `home::on-change` raises |
 | `ignore` | the sun, updates, signal-strength and last-seen sensors | Entities `home::on-change` never raises |
 | `appliances.*` | common keys for time left, end, programme, phase and status | How `home::appliances::list` reads an appliance's sensors |
@@ -106,7 +106,7 @@ Each of these is a setting, written here from the settings themselves:
 
 <!-- defaults: written by node scripts/defaults.ts -->
 
-- **Everyday, without a person** (`sensitive.everyday`), each with the only data it may carry; anything else needs a person:
+- **Everyday unless another rule requires approval** (`sensitive.everyday`), each with the only data it may carry; anything else needs a person:
   - `light.turn_on`: brightness (0–255), brightness_pct (0–100), brightness_step (-255–255), brightness_step_pct (-100–100), color_temp_kelvin (1000–12000), effect (text), flash (short | long), hs_color (up to 4 numbers 0–360), rgb_color (up to 4 numbers 0–360), transition (0–300), xy_color (up to 4 numbers 0–360)
   - `light.toggle`: brightness (0–255), brightness_pct (0–100), brightness_step (-255–255), brightness_step_pct (-100–100), color_temp_kelvin (1000–12000), effect (text), flash (short | long), hs_color (up to 4 numbers 0–360), rgb_color (up to 4 numbers 0–360), transition (0–300), xy_color (up to 4 numbers 0–360)
   - `light.turn_off`: flash (short | long), transition (0–300)
@@ -186,7 +186,7 @@ Each of these is a setting, written here from the settings themselves:
 - **Actions that always need a person** (the floor in `src/floor.ts`, plus `sensitive.actions`): `lock.*`, `alarm_control_panel.*`, `lawn_mower.*`, `climate.turn_off`, `water_heater.turn_off`, `valve.*`, `scene.apply`, `homeassistant.restart`, `homeassistant.stop`, `hassio.host_*`, `hassio.backup_*`, `hassio.restore_*`, `hassio.addon_*`, `hassio.app_*`, `update.install`, `shell_command.*`, `python_script.*`, `rest_command.*`, `mqtt.publish`, `zha.issue_zigbee_cluster_command`, `zha.set_zigbee_cluster_attribute`, `zha.issue_zigbee_group_command`, `zha.permit`, `zwave_js.set_value`, `zwave_js.multicast_set_value`, `zwave_js.set_config_parameter`, `zwave_js.invoke_cc_api`, `knx.send`, `modbus.write_*`, `deconz.configure`, `homematic.set_*`, `esphome.*`, `cloud.remote_connect`, `recorder.purge*`, `recorder.disable`, `conversation.process`, `notify.*`, `tts.*`, `siren.*`.
 - **Entities any action on which needs a person** (the floor, plus `sensitive.entities`), by entity id, friendly name or device name, case and accents aside: `*oven*`, `*steamer*`, `*steam_oven*`, `*_hob`, `*_hob_*`, `*.hob`, `*.hob_*`, `*cooktop*`, `*stove*`, `*garage_door*`, `switch.*garage*`, `switch.*gate*`, `button.*garage*`, `button.*gate*`, `remote.*garage*`, `remote.*gate*`, `cover.*garage*`, `cover.*gate*`, `switch.*valve*`, `switch.*shutoff*`, `switch.*siren*`, `switch.*alarm*`, `*freezer*`, `*fridge*`, `*boiler*`, `*gefrier*`, `*tiefkühl*`, `*kühl*`, `*kuehl*`, `*refrigerator*`, `*pump*`, `*aquarium*`, `*router*`, `*server*`, `*garagentor*`, `script.*garage*`, `script.*gate*`, `script.*unlock*`, `automation.*garage*`, `automation.*gate*`, `automation.*unlock*`.
 - **Device classes** (the floor, plus `sensitive.deviceClasses`): `cover.garage`, `cover.gate`, `cover.door`, `valve.water`, `valve.gas`, `binary_sensor.door`, `binary_sensor.garage_door`.
-- **While nobody is home** (`sensitive.away`): `vacuum.start`, `vacuum.start_pause`, `vacuum.clean_*`, `vacuum.send_command`, `lawn_mower.start_mowing`.
+- **When nobody is home or people are withheld** (`sensitive.away`): `vacuum.start`, `vacuum.start_pause`, `vacuum.clean_*`, `vacuum.send_command`, `lawn_mower.start_mowing`.
 - **Setpoints** (`sensitive.setpoint`, °C, read in each entity's unit): heating 5–30, hot water 40–60.
 - **Trusted scripts and automations** (`sensitive.trusted`): none.
 
