@@ -347,6 +347,7 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
     machineHeld: () => Effect.succeed(Option.none()),
     move: () => Effect.die("not used"),
     pendingGrants: Effect.die("not used"),
+    reviewScopes: () => Effect.die("not used"),
     save: () => Effect.die("not used"),
     stored: () => Effect.succeed(Option.none()),
     token: () => Effect.succeed(Redacted.make(ACCOUNT_TOKEN)),

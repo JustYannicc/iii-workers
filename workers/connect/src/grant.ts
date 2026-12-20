@@ -18,6 +18,8 @@ export const Grant = Schema.Struct({
   refresh_token: Schema.optionalKey(Schema.String),
   /** What the sign-in covers: with it, a lost account record knows which services were on. */
   scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** For a declared Allow page only. Never used to turn on services or shown on the account. */
+  review_scopes: Schema.optionalKey(Schema.Array(Schema.String)),
   /** For an Amazon device sign-in: the device's ADP token, which signs requests. Never answered. */
   adp_token: Schema.optionalKey(Schema.String),
   /** For an Amazon device sign-in: the device's private key. Never answered. */
@@ -54,6 +56,7 @@ export type Grant = typeof Grant.Type;
  */
 export type GrantExtras = Pick<
   Grant,
+  | "review_scopes"
   | "client_secret"
   | "client_expires_at"
   | "adp_token"
@@ -68,6 +71,9 @@ export type GrantExtras = Pick<
 /** A grant's extras, to keep them through a renewal. */
 export const extrasOf = (grant: Grant): GrantExtras => {
   const extras: { -readonly [K in keyof GrantExtras]: GrantExtras[K] } = {};
+  if (grant.review_scopes !== undefined) {
+    extras.review_scopes = grant.review_scopes;
+  }
   if (grant.client_secret !== undefined) {
     extras.client_secret = grant.client_secret;
     if (grant.client_expires_at !== undefined) {

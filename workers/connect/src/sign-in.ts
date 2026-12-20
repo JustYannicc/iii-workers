@@ -39,6 +39,7 @@ import { changedSince, keepSignIn } from "./keep-renewal.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
+import { reviewExtras } from "./review-scopes.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
@@ -538,7 +539,11 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             attempt.clientId,
             { ...tokens, scopes: tokens.scopes.pipe(Option.as(granted)) },
             service.auth.rotating_refresh_tokens !== true,
-            { accountId, existed: existing !== undefined }
+            {
+              accountId,
+              existed: existing !== undefined,
+              extras: yield* reviewExtras(suite, tokens.scopes, granted),
+            }
           )
           .pipe(
             Effect.tapError((failure) =>

@@ -126,11 +126,11 @@ const operatorApp = operatorClients.set("slack", {
 });
 
 /** A sign-in begun on connect's page, as an attempt's link and sign-in-here begin one. */
-const signInOnPage = (account: string) =>
+const signInOnPage = (account: string, service = slack) =>
   Effect.gen(function* onPage() {
     const signIns = yield* SignIns;
     const started = yield* signIns
-      .start(slack, account, [], undefined, true)
+      .start(service, account, [], undefined, true)
       .pipe(Effect.provideService(BegunOnPage, true));
     return yield* signIns.finish(provider.consent(started.url));
   });
@@ -801,26 +801,26 @@ test("each account has its own Review and a one-time answer bound to the login",
       provider.person = { email: "first@example.com", id: "first" };
       yield* signInOnPage("work");
       provider.person = { email: "second@example.com", id: "second" };
-      yield* signInOnPage("home");
+      yield* signInOnPage("personal");
       assert.deepEqual(
         (yield* rowOf)?.review_accounts
           ?.map(({ account }) => account)
           .toSorted(),
-        ["home", "work"]
+        ["personal", "work"]
       );
-      const page = yield* ask("home");
+      const page = yield* ask("personal");
       const wrong = yield* answer(page.offer, undefined, {
         "tailscale-user-login": "two@example.com",
       });
       assert.equal(wrong.status_code, 403);
-      assert.equal(made.secrets.has("SLACK_HOME_USER_TOKEN"), false);
+      assert.equal(made.secrets.has("SLACK_PERSONAL_USER_TOKEN"), false);
       assert.equal((yield* answer(page.offer)).status_code, 200);
       assert.equal((yield* answer(page.offer)).status_code, 400);
       assert.deepEqual((yield* rowOf)?.review_accounts, [reviewFor("work")]);
       assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
       assert.equal(
-        made.secrets.get("SLACK_HOME_USER_TOKEN"),
-        accessOf(made, "home")
+        made.secrets.get("SLACK_PERSONAL_USER_TOKEN"),
+        accessOf(made, "personal")
       );
       assert.equal((yield* allow("work")).status_code, 200);
       assert.equal(
@@ -828,6 +828,16 @@ test("each account has its own Review and a one-time answer bound to the login",
         accessOf(made, "work")
       );
       assert.equal((yield* rowOf)?.review_accounts, undefined);
+      yield* removeAccountLive.handler({ account: "work", service: "slack" });
+      assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
+      assert.equal(
+        made.secrets.get("SLACK_PERSONAL_USER_TOKEN"),
+        accessOf(made, "personal")
+      );
+      assert.deepEqual(
+        (yield* copies.list).map(({ account }) => account),
+        ["personal"]
+      );
     }).pipe(under(readOf(onAllow(PER_ACCOUNT))))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -867,6 +877,56 @@ test("a failed Allow for a pasted key grants no later write", async () => {
       // The TokenStore stand-in lists readers in addition to connect.
       assert.deepEqual(made.readersOf.get(FIXED), ["slack"]);
     }).pipe(under(readOf(entry)))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("Review shows only the person's actual scopes from authed_user, escaped and bound to the answer", async () => {
+  const service: OAuthService = {
+    ...slack,
+    auth: {
+      ...slack.auth,
+      scope_param: "user_scope",
+      token_path: "authed_user",
+    },
+  };
+  provider.slack = true;
+  provider.grantExtra = ["channels:history,users:read", "<extra>&"];
+  onTestFinished(() => {
+    provider.slack = false;
+    provider.grantExtra = [];
+  });
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* actualScopes() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInOnPage("work", service);
+      const page = yield* ask("work");
+      assert.equal(page.status_code, 200);
+      assert.match(
+        page.body,
+        /<code>channels:history<\/code>, <code>users:read<\/code>/u
+      );
+      assert.match(page.body, /&lt;extra&gt;&amp;/u);
+      assert.doesNotMatch(
+        page.body,
+        /<extra>|bot:only|bot-access|bot-refresh|access-\d+|refresh-\d+/u
+      );
+      assert.doesNotMatch(
+        JSON.stringify(yield* listAccountsLive.handler({})),
+        /channels:history|extra/u
+      );
+      provider.grantExtra = ["users:read"];
+      yield* signInOnPage("work", service);
+      assert.equal((yield* answer(page.offer)).status_code, 400);
+      assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
+      assert.equal((yield* allow("work")).status_code, 200);
+      assert.equal(
+        made.secrets.get("SLACK_WORK_USER_TOKEN"),
+        accessOf(made, "work")
+      );
+    }).pipe(under(readOf({ ...onAllow(PER_ACCOUNT), description: service })))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
 });

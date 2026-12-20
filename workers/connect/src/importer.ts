@@ -36,6 +36,7 @@ import { keepSignIn } from "./keep-renewal.ts";
 import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
+import { reviewExtras } from "./review-scopes.ts";
 import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { IMPORT_PREFIX } from "./secret-names.ts";
@@ -333,7 +334,15 @@ export const importLive = implement(importAccount, (input) =>
           input.client_id,
           { ...kept, scopes },
           given.auth.rotating_refresh_tokens !== true,
-          { accountId, existed: current !== undefined }
+          {
+            accountId,
+            existed: current !== undefined,
+            extras: yield* reviewExtras(
+              suite,
+              tokens.scopes,
+              first.auth.scopes
+            ),
+          }
         )
         .pipe(
           Effect.mapError(() =>

@@ -17,6 +17,7 @@ import type { Offer } from "./delivery-offers.ts";
 import { sameTarget } from "./delivery-rules.ts";
 import type { Target } from "./delivery-rules.ts";
 import * as pages from "./pages.ts";
+import { scopeStamp, scopesForReview } from "./review-scopes.ts";
 
 /** The account a copy on allow may be allowed for now: one the copy is for, signed in on the page. */
 const allowable = Effect.fn("connect.allowable")(function* allowable(
@@ -43,7 +44,13 @@ const allowable = Effect.fn("connect.allowable")(function* allowable(
       why: `Sign this ${suiteName(service)} account in on the Connections page first.`,
     } as const;
   }
-  return { accountId, record };
+  const scopes = yield* scopesForReview(service, record);
+  if (Option.isNone(scopes)) {
+    return {
+      why: "The permissions granted to this account could not be checked. Sign in again before allowing it.",
+    } as const;
+  }
+  return { accountId, record, scopes: scopes.value };
 });
 
 /** What the copy hands over for an account: its name, the suite, and the one reader. */
@@ -83,6 +90,7 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
     account_id: accountId,
     identity: record.identity.id,
     template: declared.handover.secret,
+    scopes: scopeStamp(found.scopes),
   });
   return pages.deliverPage(base, {
     account: record.account,
@@ -90,7 +98,7 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
     identity: record.identity.name,
     name: suiteName(service),
     offer: token,
-    scopes: record.scopes,
+    scopes: found.scopes,
     worker: target.worker,
   });
 });
@@ -126,7 +134,20 @@ export const confirmOnAllow = Effect.fn("connect.confirmOnAllow")(
         `This ${suiteName(service)} account was signed in again as someone else, or made again, since it was shown. Look at it again before allowing it.`
       );
     }
-    const put = yield* writeReviewed(service, handover, record, shown);
+    if (shown.scopes !== scopeStamp(found.scopes)) {
+      return changed;
+    }
+    const put = yield* writeReviewed(
+      service,
+      handover,
+      record,
+      {
+        account_id: accountId,
+        identity: shown.identity,
+        template: shown.template,
+      },
+      shown.scopes
+    );
     if (put === "written" || put === "same") {
       yield* Effect.logInfo(`declared copy allowed: ${service.id}`);
       return Option.none<string>();

@@ -205,6 +205,10 @@ export interface CredentialsShape {
     service: string,
     account: string
   ) => Effect.Effect<Option.Option<DeviceFacts>, ServiceUnavailable>;
+  /** The current grant's scopes for the Allow page, never its tokens. */
+  readonly reviewScopes: (
+    record: AccountRecord
+  ) => Effect.Effect<Option.Option<readonly string[]>, ServiceUnavailable>;
   /** Whether a sign-in is stored for the account, and the OAuth client it says it belongs to. */
   readonly stored: (
     service: string,
@@ -259,6 +263,30 @@ const ownGrant = (grant: Grant, record: AccountRecord) =>
   grant.account_id === undefined ||
   record.account_id === undefined ||
   grant.account_id === record.account_id;
+
+/** Only the secret grant of a sign-in needing Review keeps the full scope answer. */
+const renewedReview = (grant: Grant, tokens: Tokens) =>
+  grant.review_scopes === undefined || Option.isNone(tokens.scopes)
+    ? {}
+    : { review_scopes: tokens.scopes.value };
+
+/** Never render an answer that echoes either credential in the scope field. */
+const scopesToShow = (grant: Grant, record: AccountRecord) => {
+  const scopes = grant.review_scopes ?? record.scopes;
+  if (
+    !ownGrant(grant, record) ||
+    grant.generation !== record.grant_generation ||
+    scopes.some(
+      (scope) =>
+        scope.includes(grant.access_token) ||
+        (grant.refresh_token !== undefined &&
+          scope.includes(grant.refresh_token))
+    )
+  ) {
+    return Option.none<readonly string[]>();
+  }
+  return Option.some(scopes);
+};
 
 /**
  * Whether a grant may be renewed for an account: the account's own, and for a trial (an account
@@ -864,6 +892,7 @@ const credentialsOnly: Layer.Layer<
             scopes: grant.value.scopes,
           }),
           ...extrasOf(grant.value),
+          ...renewedReview(grant.value, tokens),
         };
         // The store holds what gets a sign-in going again: the refresh token. When that did
         // not change, the new access token lives in memory only and the store is left alone, so
@@ -1140,6 +1169,25 @@ const credentialsOnly: Layer.Layer<
               )
             ),
             Effect.mapError(unavailable(service))
+          );
+      },
+      reviewScopes: (record) => {
+        const name = tokenName(record.service, record.account);
+        const latest = unsaved.get(name) ?? remembered.get(name);
+        if (latest !== undefined) {
+          return Effect.succeed(scopesToShow(latest, record));
+        }
+        return store
+          .read(name)
+          .pipe(
+            Effect.map(
+              Option.flatMap((value) =>
+                decodeGrant(Redacted.value(value)).pipe(
+                  Option.flatMap((grant) => scopesToShow(grant, record))
+                )
+              )
+            ),
+            Effect.mapError(unavailable(record.service))
           );
       },
       stored: (service, account) =>

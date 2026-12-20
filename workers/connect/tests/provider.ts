@@ -296,6 +296,7 @@ export const startProvider = async (): Promise<Provider> => {
               authed_user: { ...answer, token_type: "user" },
               ok: true,
               refresh_token: "bot-refresh",
+              scope: "bot:only",
               token_type: "bot",
             }
           : answer
