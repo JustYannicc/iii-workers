@@ -74,7 +74,7 @@ export const productTestWorker = (options: {
           return yield* new AccountNotFound({
             available: ["work"],
             service: input.service,
-            sign_in_url: "https://engine.example.com/connect",
+            sign_in_url: `https://engine.example.com/connect/start?service=${input.service}`,
             ...(input.account === undefined ? {} : { account: input.account }),
           });
         }
@@ -108,7 +108,7 @@ export const productTestWorker = (options: {
               scopes: [],
               service: "atlassian",
               services: [options.service.id],
-              sign_in_url: "https://engine.example.com/connect/start",
+              sign_in_url: `https://engine.example.com/connect/start?service=${options.service.id}&account=${name}`,
               status: "connected" as const,
               ...(options.token === true
                 ? { secret: "secret://ATLASSIAN_TOKEN" }

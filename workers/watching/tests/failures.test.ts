@@ -10,7 +10,7 @@ import { NotOffered } from "../src/shapes.ts";
 const map = asServiceFailed("example");
 
 test("a sign-in that ended carries its link once", () => {
-  const url = "http://127.0.0.1:3111/connect#example";
+  const url = "http://127.0.0.1:3111/connect/start?service=example";
   const failed = map({
     _tag: "SignInRequired",
     message: `example needs a sign-in: ${url}`,

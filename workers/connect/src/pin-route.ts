@@ -15,14 +15,13 @@ import type { PinState } from "./pin-sign-in.ts";
 const RELOAD_SECONDS = 3;
 
 /** The page while the service waits for the person: the service, where to go, and the code. */
-const waitingPage = (
-  base: string,
+export const waitingPage = (
   state: Extract<PinState, { readonly _tag: "Waiting" }>
 ): PageResponse =>
   pages.page(
     200,
     `Sign in to ${state.name}`,
-    `<h1>Sign in to ${pages.escape(state.name)}</h1><p>For ${pages.escape(state.service)}: open <code>${pages.escape(state.address)}</code>, sign in there and allow this connection. If it asks for a code, it is:</p><p class="code"><code>${pages.escape(state.code)}</code></p><p class="actions"><a class="button" href="${pages.escape(state.link)}" target="_blank" rel="noopener noreferrer">Open ${pages.escape(state.address)}</a><a class="button again" href="${pages.escape(base)}/connect">Cancel</a></p><p class="muted">This page updates by itself once ${pages.escape(state.name)} says yes.</p>`,
+    `<h1>Sign in to ${pages.escape(state.name)}</h1><p>For ${pages.escape(state.service)}: open <code>${pages.escape(state.address)}</code>, sign in there and allow this connection. If it asks for a code, it is:</p><p class="code"><code>${pages.escape(state.code)}</code></p><p class="actions"><a class="button" href="${pages.escape(state.link)}" target="_blank" rel="noopener noreferrer">Open ${pages.escape(state.address)}</a></p><p class="muted">This page updates by itself once ${pages.escape(state.name)} says yes. To stop, close this tab.</p>`,
     { refresh: String(RELOAD_SECONDS) }
   );
 
@@ -50,21 +49,19 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   const state = yield* (yield* PinSignIns).state(id);
   if (state === undefined) {
     return pages.failedPage(
-      base,
       410,
       "This sign-in is over or was never started here. Start it again.",
       again
     );
   }
   if (state._tag === "Waiting") {
-    return waitingPage(base, state);
+    return waitingPage(state);
   }
   if (state._tag === "Failed") {
-    return pages.failedPage(base, 400, state.reason, again);
+    return pages.failedPage(400, state.reason, again);
   }
   // A sign-in by code is not renewed: the page says to sign in again when it stops working.
   return pages.connectedPage(
-    base,
     state.name,
     yield* publicAccount(state.record),
     [],
@@ -112,7 +109,7 @@ export const startPinSignIn = Effect.fnUntraced(function* startPinSignIn(
     Effect.catch((error) =>
       Effect.sync(() => {
         log.set({ connect: { refused: error.kind } });
-        return pages.failedPage(base, 502, error.reason, {
+        return pages.failedPage(502, error.reason, {
           href: signInUrl(base, service.id, account, undefined, named, renew),
           label: "Try again",
         });

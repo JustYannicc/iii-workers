@@ -15,7 +15,7 @@ export const signInHerePhrases = {
   "sign-in-here.finishing":
     "connect is finishing this sign-in. This page goes on by itself in a moment.",
   "sign-in-here.already-finished":
-    "This sign-in already finished. Close this tab: the accounts page shows the account.",
+    "This sign-in already finished. Close this tab: the Connections page in iii's console shows the account.",
   "sign-in-here.why.no-browser":
     "iii's browser is not running, so the sign-in opens in a new tab.",
   "sign-in-here.why.not-allowed":

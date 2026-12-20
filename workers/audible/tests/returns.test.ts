@@ -162,7 +162,7 @@ const connectFor = (page: Audible) =>
         scopes: [],
         service: input.service,
         services: [input.service],
-        sign_in_url: "http://127.0.0.1:3111/connect",
+        sign_in_url: `http://127.0.0.1:3111/connect/start?service=${input.service}`,
         status: "connected" as const,
       })
     ),

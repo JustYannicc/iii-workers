@@ -346,9 +346,8 @@ export const now = Clock.currentTimeMillis.pipe(
 );
 
 /**
- * The link that signs one account in, or, with no account, the page's section for the service.
- * `named` says the name was given rather than made by connect: a new account signed in through
- * the link keeps it as the person's (`named` on its record).
+ * The link that signs one account in, or, with no account, a new one of the service's under a name
+ * nobody in its suite has taken. A new account keeps a name the person gave as `named`.
  */
 export const signInUrl = (
   base: string,
@@ -363,11 +362,11 @@ export const signInUrl = (
   /** The operator's client to sign in with, by connect's ref (SignIns.start's `clientRef`). */
   client?: string
 ) => {
-  if (account === undefined) {
-    return `${base}/connect#${service}`;
-  }
   const url = new URL(`${base}/connect/start`);
   url.searchParams.set("service", service);
+  if (account === undefined) {
+    return url.href;
+  }
   url.searchParams.set("account", account);
   if (site !== undefined) {
     url.searchParams.set("site", site);
@@ -417,8 +416,7 @@ export const renewalWidens = (
 /**
  * The link that signs an account in again: a renewal (`again`) through a service it has on, at its
  * site, so it asks for nothing more than the account holds and makes no account once it is gone.
- * Without a registered service on that can start, the link is the suite's section of the page,
- * where turning a service on is a choice of its own.
+ * Without a service that can renew, the link names the suite and leaves the choice to the person.
  */
 export const renewalFor = (
   base: string,

@@ -20,7 +20,6 @@ import {
   renameAccountLive,
 } from "../src/functions.ts";
 import { defineService } from "../src/kit.ts";
-import { homePageLive } from "../src/routes.ts";
 import { withConnect } from "../src/testing.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -73,24 +72,19 @@ test("an account gets its id when it is first kept, and keeps it through a sign-
         .find("personal")
         .pipe(Effect.provide(serve(getAccountLive)));
       const listed = yield* listAccountsLive.handler({});
-      const home = yield* homePageLive.handler({
-        headers: {},
-        query_params: {},
-      });
-      return { created, got, home, kit, listed, renamed, signedInAgain };
+      return { created, got, kit, listed, renamed, signedInAgain };
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { created, got, home, kit, listed, renamed, signedInAgain } =
-    exit.value;
+  const { created, got, kit, listed, renamed, signedInAgain } = exit.value;
   assert.match(created ?? "", UUID);
   assert.equal(signedInAgain, created);
   assert.equal(renamed, created);
   assert.equal(got.account_id, created);
   assert.equal(kit.account_id, created);
-  // No listing or page carries it.
-  const shown = JSON.stringify([listed, home]);
+  // No listing carries it.
+  const shown = JSON.stringify(listed);
   assert.ok(!shown.includes(created ?? "?"), "a listing carries the id");
   assert.ok(listed.accounts.every((account) => !("account_id" in account)));
 });

@@ -29,7 +29,7 @@ const fleet: ServiceEntry = {
   id: "fleet",
   key_labels: { user: "Client ID", key: "Client secret" },
   name: "Fleet",
-  sign_in_url: "https://engine.example.com/connect#fleet",
+  sign_in_url: "https://engine.example.com/connect/start?service=fleet",
   suite: "fleet",
   suite_name: "Fleet",
   takes: "key",

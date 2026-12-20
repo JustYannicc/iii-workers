@@ -19,7 +19,9 @@ export const SERVICE = "audible-app";
 export const OWNER = "audible";
 
 /** A description shaped like the audible worker's, at the stand-in: two names for it as stores. */
-export const describe = (stand: AmazonStandIn): Service => ({
+export const describe = (
+  stand: Pick<AmazonStandIn, "host" | "url">
+): Service => ({
   api: { base_url: stand.url, headers: { "X-ADP-SW": "46000856" } },
   auth: {
     app_name: "Audible",

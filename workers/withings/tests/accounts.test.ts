@@ -129,7 +129,7 @@ test("an account waiting for a person is passed over; when every one waits, the 
   );
   assert.equal(
     waiting.failure.sign_in_url,
-    "http://127.0.0.1:3111/connect/withings/home"
+    "http://127.0.0.1:3111/connect/start?service=withings&account=home"
   );
 
   const none = withings(fake(), { accounts: [] });

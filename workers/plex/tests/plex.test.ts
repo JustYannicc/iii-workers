@@ -259,7 +259,7 @@ test("a sign-in that ended reaches the layer as sign_in_required with its link",
       account: "work",
       reason: "the key was refused",
       service: "plex",
-      sign_in_url: "http://127.0.0.1:3111/connect#plex",
+      sign_in_url: "http://127.0.0.1:3111/connect/start?service=plex",
     })
   );
   const result = await run(call(plex.lists, {}));
@@ -269,7 +269,7 @@ test("a sign-in that ended reaches the layer as sign_in_required with its link",
   assert.equal(result.failure.code, "sign_in_required");
   assert.equal(
     result.failure.sign_in_url,
-    "http://127.0.0.1:3111/connect#plex"
+    "http://127.0.0.1:3111/connect/start?service=plex"
   );
 });
 
@@ -564,7 +564,7 @@ const intercepted = (
         scopes: [],
         service: input.service,
         services: [input.service],
-        sign_in_url: "http://127.0.0.1:3111/connect",
+        sign_in_url: `http://127.0.0.1:3111/connect/start?service=${input.service}`,
         status: "connected" as const,
       })
     )

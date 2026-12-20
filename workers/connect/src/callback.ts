@@ -33,7 +33,7 @@ export const configuredBase = (
     return Option.none<string>();
   }
   const url = new URL(given);
-  // connect's pages answer at /connect on the hub's root: a public_url with a path of its own
+  // connect's pages answer under /connect/ on the hub's root: a public_url with a path of its own
   // would send the service back somewhere connect does not answer.
   const plain =
     url.username === "" &&

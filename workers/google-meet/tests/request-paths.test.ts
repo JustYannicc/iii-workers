@@ -49,7 +49,8 @@ const work: Account = {
   scopes: [],
   service: "google",
   services: ["google-meet"],
-  sign_in_url: "https://engine.example.com/connect/start?account=work",
+  sign_in_url:
+    "https://engine.example.com/connect/start?service=google-meet&account=work",
   status: "connected",
 };
 const accounts = serve(

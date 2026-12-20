@@ -176,7 +176,7 @@ export const world = async (
         scopes: [],
         service: report.service,
         services: [report.service],
-        sign_in_url: "https://example.org/sign-in",
+        sign_in_url: `https://example.org/connect/start?service=${report.service}`,
         status: report.ok ? ("connected" as const) : ("needs_sign_in" as const),
       };
     })

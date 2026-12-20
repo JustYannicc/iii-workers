@@ -40,11 +40,11 @@ Change them while the worker runs: `iii call configuration::set id=default-firec
 
 ### Connect an account
 
-With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the key's place, such as `secret://FIRECRAWL_KEY`, and press **Link Firecrawl key**. The key itself is never typed on the page or into a chat.
+With both workers running, put the key in the engine's secret store and allow `connect` to read it. Then open the Connections page in iii's console, give the account a name and the key's place, such as `secret://FIRECRAWL_KEY`, and press **Link Firecrawl key**. The key itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
-On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+On the Connections page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 Connect saves the key without contacting Firecrawl and shows **Key saved, not checked**. Call `firecrawl::credits` with the account's name to check its key without spending credits. A successful [credit usage read](https://docs.firecrawl.dev/api-reference/endpoint/credit-usage) clears that message for this account even when the balance is zero. A 401 asks you to link a new key (`SignInRequired`). Other errors such as 403 or 404 leave the key's status unchanged.
 

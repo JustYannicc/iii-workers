@@ -31,13 +31,13 @@ No settings: Trello accounts are connected through `connect`, with an OAuth app 
 Atlassian lets no app register itself, so whoever runs the engine sets one up:
 
 1. At `https://trello.com/apps/admin`, open an app (or create one), and its **OAuth 2.0** tab. Make the client **confidential**, add `<public_url>/connect/callback` as a callback URL (`connect::clients::list` shows the exact address), and allow at least the scopes `read:member:trello`, `read:board:trello` and `write:board:trello`. Save.
-2. Give connect the app on the Accounts page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+2. Give connect the app on the Connections page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
 An app that is a Power-Up gets workspace-restricted tokens: a person who wants boards of several Workspaces signs in once per Workspace. A client of an app that is not a Power-Up has no such limit.
 
 ### Connect an account
 
-With connect and this worker running, open `<public_url>/connect`, give the account a name, such as `work`, and press **Connect Trello**. Trello asks for consent; the person comes back connected. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"trello","account":"work"}`.
+With connect and this worker running, open the Connections page in iii's console, give the account a name, such as `work`, and press **Connect Trello**. Trello asks for consent; the person comes back connected. An agent can hand over the same thing as a link with `connect::accounts::sign-in` `{"service":"trello","account":"work"}`.
 
 ## How Trello signs in
 

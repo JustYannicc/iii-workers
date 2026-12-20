@@ -26,7 +26,7 @@ const EXA: ServiceEntry = {
   accounts: [],
   id: "exa",
   name: "Exa",
-  sign_in_url: `${BASE}/connect#exa`,
+  sign_in_url: `${BASE}/connect/start?service=exa`,
   suite: "exa",
   suite_name: "Exa",
   takes: "key",

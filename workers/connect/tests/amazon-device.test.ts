@@ -28,7 +28,7 @@ import {
 } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
 import { defineService } from "../src/kit.ts";
-import { homePageLive, startPageLive } from "../src/routes.ts";
+import { startPageLive } from "../src/routes.ts";
 import {
   listServicesLive,
   registerServiceLive,
@@ -579,7 +579,6 @@ test("Amazon's customer id leaves connect only through the owner's device read: 
         return {
           checked: yield* checkAccountLive.handler({ service: SERVICE }),
           got: yield* getAccountLive.handler({ service: SERVICE }),
-          home: yield* homePageLive.handler({ headers: {}, query_params: {} }),
           kit: yield* defineService(service)
             .find()
             .pipe(Effect.provide(serve(getAccountLive))),

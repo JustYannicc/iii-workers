@@ -3779,17 +3779,13 @@ const page = (id: string, description: string) =>
     output: HttpResponse,
   });
 
-export const homePage = page(
-  "connect::pages::home",
-  "The page that lists services and accounts with a button to connect each (GET /connect)."
-);
 export const startPage = page(
   "connect::pages::start",
   "Starts a sign-in and sends the browser to the service (GET or POST /connect/start)."
 );
 export const linkPage = page(
   "connect::pages::link",
-  "Links the key a person picked on the accounts page (POST /connect/link)."
+  "Links the key a person picked on a form of connect's own (POST /connect/link)."
 );
 export const mcpCallbackPage = page(
   "connect::pages::mcp-callback",

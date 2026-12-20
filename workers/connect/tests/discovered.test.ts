@@ -340,7 +340,8 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
   };
   const credentials = Credentials.of({
     accept: () => Effect.die("not used"),
-    broken: () => Effect.succeed("http://127.0.0.1:3111/connect"),
+    broken: () =>
+      Effect.succeed("http://127.0.0.1:3111/connect/start?service=plex-tv"),
     discard: () => Effect.die("not used"),
     device: () => Effect.die("not used"),
     forget: () => Effect.die("not used"),

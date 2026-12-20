@@ -12,7 +12,6 @@ import {
   listAccountsLive,
   requestLive,
 } from "../src/functions.ts";
-import { homePageLive } from "../src/routes.ts";
 import { listServicesLive, whyNot as whyNotSaid } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { atSite, isSite, placeOf, siteOf } from "../src/sites.ts";
@@ -317,7 +316,7 @@ test("a device of connect's own tailnet may be given with a port, and nothing el
   assert.equal(exit._tag, "Failure");
 });
 
-test("a blocked site needs server attention on both pages until the address settings allow it again", async () => {
+test("a blocked site needs server attention on the Connections page until the address settings allow it again", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* moved() {
@@ -330,11 +329,7 @@ test("a blocked site needs server attention on both pages until the address sett
           needs_person: true,
         });
         const listed = yield* listServicesLive.handler({});
-        const home = yield* homePageLive.handler({
-          headers: {},
-          query_params: {},
-        });
-        return { accounts, checked, home, listed };
+        return { accounts, checked, listed };
       }).pipe(
         Effect.provideService(PublicUrl, {
           get: Effect.succeed(`http://localhost:${portOf(first)}`),
@@ -367,11 +362,6 @@ test("a blocked site needs server attention on both pages until the address sett
     onRow: false,
     replaceKey: false,
   });
-  assert.match(
-    blocked.home.body,
-    /Needs attention.*Signing in again won&#39;t help/u
-  );
-  assert.doesNotMatch(blocked.home.body, /Sign in again<|Connected ·/u);
   assert.equal(restored.status, "connected");
   assert.equal(restored.reason, undefined);
 });

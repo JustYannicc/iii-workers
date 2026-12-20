@@ -39,7 +39,7 @@ test("connect's sign-in failure reaches the layer as sign_in_required with its l
       account: "personal",
       reason: "Google ended the sign-in.",
       service: "youtube",
-      sign_in_url: "https://engine.example.com/connect#google",
+      sign_in_url: "https://engine.example.com/connect/start?service=youtube",
     })
   );
   const refused = failure(
@@ -49,7 +49,7 @@ test("connect's sign-in failure reaches the layer as sign_in_required with its l
   assert.equal(refused.code, "sign_in_required");
   assert.equal(
     refused.sign_in_url,
-    "https://engine.example.com/connect#google"
+    "https://engine.example.com/connect/start?service=youtube"
   );
 });
 
@@ -81,7 +81,10 @@ test("a token without the write scope asks the person to sign in again, with con
   );
   assert.ok(refused instanceof ServiceFailed);
   assert.equal(refused.code, "sign_in_required");
-  assert.equal(refused.sign_in_url, "http://127.0.0.1:3111/connect");
+  assert.equal(
+    refused.sign_in_url,
+    "http://127.0.0.1:3111/connect/start?service=youtube"
+  );
   assert.deepEqual(sent.at(-1)?.service, "youtube-manage");
   assert.equal(sent.at(-1)?.method, "POST");
 });
@@ -116,7 +119,10 @@ test("a token without the scope, said only as Google's ErrorInfo, asks the perso
   );
   assert.ok(refused instanceof ServiceFailed);
   assert.equal(refused.code, "sign_in_required");
-  assert.equal(refused.sign_in_url, "http://127.0.0.1:3111/connect");
+  assert.equal(
+    refused.sign_in_url,
+    "http://127.0.0.1:3111/connect/start?service=youtube"
+  );
   assert.ok(!refused.reason.includes("insufficient authentication scopes"));
 });
 

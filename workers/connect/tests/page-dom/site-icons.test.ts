@@ -101,7 +101,7 @@ test("a suite uses its owner's sign-in service even when another worker sorts fi
     suite: "news",
     suite_name: "News",
     takes: "sign_in" as const,
-    sign_in_url: "https://example.org/connect",
+    sign_in_url: "https://example.org/connect/start?service=bulletin",
   };
   const [suite] = signInsOf(
     [

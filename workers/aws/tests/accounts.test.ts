@@ -252,7 +252,10 @@ test("a sign-in connect needs again says so, with credentials in its reason with
   assert.ok(
     result._tag === "Failure" && result.failure instanceof SignInRequired
   );
-  assert.equal(result.failure.sign_in_url, "http://127.0.0.1:3111/connect");
+  assert.equal(
+    result.failure.sign_in_url,
+    "http://127.0.0.1:3111/connect/start?service=aws"
+  );
   assert.doesNotMatch(result.failure.reason, /EXAMPLETOKENVALUE/u);
   assert.match(result.failure.reason, /\[withheld\]/u);
 });

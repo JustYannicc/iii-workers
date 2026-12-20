@@ -49,7 +49,6 @@ import { link } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { Operator, operatorFromEnv } from "../src/operator.ts";
 import {
-  homePageLive,
   mcpCallbackPageLive,
   pickPageLive,
   startPageLive,
@@ -822,7 +821,7 @@ const vault = (url: (service: string) => string) =>
     )
   );
 
-test("a key can be picked from the vault on this engine only, and the page says so when it cannot", async () => {
+test("a key can be picked from the vault on this engine only", async () => {
   const notes: Service = {
     api: { base_url: provider.service.api.base_url },
     auth: { in: "header", name: "x-api-key", type: "api_key" },
@@ -834,10 +833,6 @@ test("a key can be picked from the vault on this engine only, and the page says 
   const exit = await run(
     Effect.gen(function* pick() {
       yield* services.set(notes.id, notes);
-      const home = yield* homePageLive.handler({
-        headers: {},
-        query_params: {},
-      });
       // Something answers the function, but nothing lists it as served: not offered.
       const unlisted = yield* pickPageLive
         .handler({ ...POSTED, query_params: query })
@@ -860,17 +855,12 @@ test("a key can be picked from the vault on this engine only, and the page says 
         .pipe(
           Effect.provide(vault(() => "https://elsewhere.example.com/pick"))
         );
-      const shown = yield* homePageLive
-        .handler({ headers: {}, query_params: {} })
-        .pipe(Effect.provide(vault(() => `${PUBLIC_URL}/pick`)));
-      return { away, home, offered, shown, unlisted };
+      return { away, offered, unlisted };
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  const { away, home, offered, shown, unlisted } = exit.value;
-  assert.doesNotMatch(home.body, /Pick it from your vault/u);
-  assert.match(shown.body, /Pick it from your vault/u);
+  const { away, offered, unlisted } = exit.value;
   assert.equal(unlisted.status_code, 503);
   assert.equal(offered.headers.location, `${PUBLIC_URL}/pick/notes`);
   assert.equal(away.status_code, 502);

@@ -34,11 +34,11 @@ Create an access token at Vercel (Account Settings, Tokens). Its scope decides w
 | A team | that team's projects | yes, as far as is known (see below) |
 | A project | that one project | no: Vercel refuses it the user lookup connect checks a token with |
 
-Put the token in the engine's secret store and allow `connect` to read it. Then open `<public_url>/connect`, give the account a name and the token's place, such as `secret://VERCEL_TOKEN`, and press **Link Vercel key**. Connect asks Vercel whose the token is (`GET /v2/user`) before it keeps the account, so a wrong or expired token is refused there. The token itself is never typed on the page or into a chat.
+Put the token in the engine's secret store and allow `connect` to read it. Then open the Connections page in iii's console, give the account a name and the token's place, such as `secret://VERCEL_TOKEN`, and press **Link Vercel key**. Connect asks Vercel whose the token is (`GET /v2/user`) before it keeps the account, so a wrong or expired token is refused there. The token itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
-On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+On the Connections page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 One person is one account: connect refuses a second token of the same Vercel user under another name. For several teams, link one full-account token and name the team on each call.
 

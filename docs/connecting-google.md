@@ -37,7 +37,7 @@ A service appears on connect's page once its worker has started, and stays there
 
 ## What only the account's owner can do
 
-- **Consent, once per Google account**: open `<public_url>/connect`, name the account (`personal`, `work`), tick the Google services to turn on, press **Connect Google**, choose the account at Google and agree. Untick what that account should not have.
+- **Consent, once per Google account**: open the Connections page in iii's console, name the account (`personal`, `work`), tick the Google services to turn on, press **Connect Google**, choose the account at Google and agree. Untick what that account should not have.
 - **The opt-in services**, ticked only where they apply: Google Admin on an account that holds an admin role in a Workspace (another account may be able to consent, but Google then answers every call with 403, which the worker reports as `ServiceRefused`; a custom role with the needed privileges is enough); Contacts directory on Workspace accounts (a consumer account may be refused `directory.readonly`).
 - **A Workspace's own controls**: a Workspace administrator may have to allow the app (Admin console → Security → Access and data control → API controls → Manage app access) before its users can consent. An app nobody configured cannot reach services the administrator set to _Restricted_; mark it _Trusted_ there.
 

@@ -82,7 +82,7 @@ const github = (base: string, step: "setup" | "review" | "allowed") => {
     },
     id: "github",
     name: "GitHub",
-    sign_in_url: `${base}/connect#github`,
+    sign_in_url: `${base}/connect/start?service=github`,
     suite: "github",
     suite_name: "GitHub",
     takes: "sign_in",

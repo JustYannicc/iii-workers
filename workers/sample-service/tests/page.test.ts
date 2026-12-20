@@ -33,7 +33,8 @@ test("an account that must sign in again arrives as SignInRequired, with its lin
       account: "work",
       reason: "the token was revoked",
       service: "sample-service",
-      sign_in_url: "https://example.com/connect/sample-service",
+      sign_in_url:
+        "https://example.com/connect/start?service=sample-service&account=work",
     });
   });
   const registry = console.registry();
@@ -42,7 +43,10 @@ test("an account that must sign in again arrives as SignInRequired, with its lin
     Effect.flip(AtomRegistry.getResult(registry, items))
   );
   assert.ok(error instanceof SignInRequired);
-  assert.equal(error.sign_in_url, "https://example.com/connect/sample-service");
+  assert.equal(
+    error.sign_in_url,
+    "https://example.com/connect/start?service=sample-service&account=work"
+  );
 });
 
 const signInRequired = (url: string) =>
@@ -56,13 +60,15 @@ const signInRequired = (url: string) =>
 test("the page links to an https sign-in, and says why it will not open a plain http one", () => {
   assert.deepEqual(
     signInOf(
-      signInRequired("https://example.com/connect/x"),
+      signInRequired(
+        "https://example.com/connect/start?service=sample-service"
+      ),
       "console.example.com"
     ),
-    { href: "https://example.com/connect/x" }
+    { href: "https://example.com/connect/start?service=sample-service" }
   );
   const refused = signInOf(
-    signInRequired("http://example.com/connect/x"),
+    signInRequired("http://example.com/connect/start?service=sample-service"),
     "console.example.com"
   );
   assert.ok(refused !== null && "why" in refused);

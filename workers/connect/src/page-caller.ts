@@ -6,7 +6,6 @@
 import { Effect, Option } from "effect";
 import { callerIs } from "iii-effect";
 
-import { publicUrl } from "./accounts.ts";
 import { Operator } from "./operator.ts";
 import * as pages from "./pages.ts";
 
@@ -18,7 +17,6 @@ export const notThroughHttp = Effect.gen(function* notThroughHttp() {
   }
   return Option.some(
     pages.failedPage(
-      yield* publicUrl,
       403,
       "This page answers a browser, through iii's http worker, and nothing else."
     )

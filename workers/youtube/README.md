@@ -76,7 +76,7 @@ This engine counts every request against `daily_units` and `daily_searches` in i
 
 ### Connect an account
 
-Whoever runs the engine sets up one Google OAuth app ([Connecting the Google suite](https://github.com/JustYannicc/iii-workers/blob/main/docs/connecting-google.md)), turns on the **YouTube Data API v3** in its Google Cloud project, and adds the scopes `https://www.googleapis.com/auth/youtube.readonly` and `https://www.googleapis.com/auth/youtube` to its consent screen. Both are sensitive scopes: an External app needs Google's verification before people outside its test users connect without a warning. A person then opens `<public_url>/connect`, ticks YouTube (and YouTube (changes) to change things) under **Google**, presses **Connect Google** and agrees at Google.
+Whoever runs the engine sets up one Google OAuth app ([Connecting the Google suite](https://github.com/JustYannicc/iii-workers/blob/main/docs/connecting-google.md)), turns on the **YouTube Data API v3** in its Google Cloud project, and adds the scopes `https://www.googleapis.com/auth/youtube.readonly` and `https://www.googleapis.com/auth/youtube` to its consent screen. Both are sensitive scopes: an External app needs Google's verification before people outside its test users connect without a warning. A person then opens the Connections page in iii's console, ticks YouTube (and YouTube (changes) to change things) under **Google**, presses **Connect Google** and agrees at Google.
 
 ## Functions
 

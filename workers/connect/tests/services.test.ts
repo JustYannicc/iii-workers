@@ -10,7 +10,7 @@ import { confirmationOf, issuerOf, services } from "../src/accounts.ts";
 import { workersList } from "../src/callees.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { requestLive } from "../src/functions.ts";
-import { homePageLive, startPageLive } from "../src/routes.ts";
+import { startPageLive } from "../src/routes.ts";
 import {
   claim,
   namedFor,
@@ -248,7 +248,7 @@ test("only the owner whoever runs the engine names may move an id", async () => 
   assert.deepEqual(parsePinnedOwners(undefined), {});
 });
 
-test("a stopped worker leaves only a description on the list and nothing on the sign-in page", async () => {
+test("a stopped worker leaves only a description on the list", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* listed() {
@@ -260,9 +260,6 @@ test("a stopped worker leaves only a description on the list and nothing on the 
       const one = yield* listServicesLive
         .handler({})
         .pipe(Effect.provide(running("chat-worker")));
-      const page = yield* homePageLive
-        .handler({ headers: {}, query_params: {} })
-        .pipe(Effect.provide(running("chat-worker")));
       // The engine cannot say which workers run: nothing is hidden.
       const unsure = yield* listServicesLive.handler({});
       yield* removeServiceLive
@@ -271,7 +268,7 @@ test("a stopped worker leaves only a description on the list and nothing on the 
       const after = yield* listServicesLive
         .handler({})
         .pipe(Effect.provide(running("chat-worker")));
-      return { after, both, one, page, unsure };
+      return { after, both, one, unsure };
     })
   );
   await close();
@@ -292,8 +289,6 @@ test("a stopped worker leaves only a description on the list and nothing on the 
       suite_name: "Notes",
     },
   ]);
-  assert.match(exit.value.page.body, /Chat/u);
-  assert.doesNotMatch(exit.value.page.body, /Notes/u);
   assert.deepEqual(ids(exit.value.unsure), ["chat", "notes"]);
   assert.equal(exit.value.one.services[0]?.suite_name, "Chat");
 });
@@ -915,7 +910,7 @@ test("a description nobody owns in a suite with accounts is kept, so its id neve
   );
 });
 
-test("both pages give the service's reason sign-in must wait, even before app setup", async () => {
+test("the list gives the service's reason sign-in must wait, even before app setup", async () => {
   const { close, run } = open(makeWorld());
   const reason =
     "We need to confirm which fields identify the account before you can sign in.";
@@ -928,11 +923,7 @@ test("both pages give the service's reason sign-in must wait, even before app se
     Effect.gen(function* pages() {
       yield* registerServiceLive.handler(waiting).pipe(asWorker("chat"));
       const listed = yield* listServicesLive.handler({});
-      const home = yield* homePageLive.handler({
-        headers: {},
-        query_params: {},
-      });
-      return { home, listed };
+      return { listed };
     })
   );
   await close();
@@ -940,6 +931,4 @@ test("both pages give the service's reason sign-in must wait, even before app se
   const [suite] = suitesOf(exit.value.listed.services, []);
   assert.ok(suite);
   assert.equal(nextStep(suite), reason);
-  assert.ok(exit.value.home.body.includes(reason));
-  assert.doesNotMatch(exit.value.home.body, /one click|<form/u);
 });

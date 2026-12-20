@@ -28,17 +28,8 @@ import { listConnectionsLive } from "./connections-list.ts";
 import { consoleUiLayer, uiContentLive } from "./console-ui.ts";
 import {
   accountChanged,
-  callbackPage,
   checkAccounts,
-  homePage,
   keeperSettingsChanged,
-  linkPage,
-  mcpCallbackPage,
-  markerPage,
-  deliverAllowPage,
-  deliverPage,
-  pickPage,
-  startPage,
   stepsWorkersChanged,
   webAccountChanged,
 } from "./contracts.ts";
@@ -114,12 +105,12 @@ import {
 import { listClientsLive } from "./oauth-client-list.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
+import { PAGE_ROUTES } from "./page-routes.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
 import { refusalsLive } from "./refused-registrations.ts";
 import { reportAccountLive } from "./report.ts";
 import {
   callbackPageLive,
-  homePageLive,
   linkPageLive,
   mcpCallbackPageLive,
   pickPageLive,
@@ -287,7 +278,6 @@ const functions = serve(
   signInEndedLive,
   requestLive,
   requestSecretLive,
-  homePageLive,
   startPageLive,
   callbackPageLive,
   linkPageLive,
@@ -315,30 +305,16 @@ const functions = serve(
   replaceConsentLive
 );
 
-const route = (path: string, method = "GET") => ({
+const route = (path: string, method: string) => ({
   args: { method, path },
   function_id: "http::on-request",
 });
 
 const observers = Layer.effectDiscard(
   Effect.gen(function* observers() {
-    yield* observe(route("/connect"), homePage);
-    yield* observe(route("/connect/start"), startPage);
-    // A form of connect's own posts what a link may not start: see own-form.ts.
-    yield* observe(route("/connect/start", "POST"), startPage);
-    yield* observe(route("/connect/callback"), callbackPage);
-    yield* observe(route("/connect/link", "POST"), linkPage);
-    yield* observe(route("/connect/deliver"), deliverPage);
-    yield* observe(
-      {
-        args: { method: "POST", path: "/connect/deliver" },
-        function_id: "http::on-request",
-      },
-      deliverAllowPage
-    );
-    yield* observe(route("/connect/mcp/callback"), mcpCallbackPage);
-    yield* observe(route("/connect/pick"), pickPage);
-    yield* observe(route("/connect/marker"), markerPage);
+    for (const { method, page, path } of PAGE_ROUTES) {
+      yield* observe(route(path, method), page);
+    }
     // web-sessions' account events say which site to read again. The engine answers this
     // registration only once web-sessions has registered the event, so it waits on a fiber of its
     // own and holds up nothing else. Its id is connect's own, so only activations of this observer

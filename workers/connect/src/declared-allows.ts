@@ -86,7 +86,6 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
   const declared = yield* onAllowFor(service.id);
   if (declared === undefined) {
     return pages.failedPage(
-      base,
       404,
       "That service hands nothing to another worker."
     );
@@ -100,10 +99,10 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
     )
   );
   if ("unavailable" in found) {
-    return pages.failedPage(base, 503, found.unavailable);
+    return pages.failedPage(503, found.unavailable);
   }
   if ("why" in found) {
-    return pages.failedPage(base, 400, found.why);
+    return pages.failedPage(400, found.why);
   }
   const { accountId, record } = found;
   const target = targetOf(service, declared.handover, record.account);

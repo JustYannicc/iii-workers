@@ -31,8 +31,8 @@ iii call watching::subscriptions::list services='["patreon"]'
 Patreon accounts are connected through `connect`, which needs an OAuth client for Patreon once, set up by whoever runs the engine:
 
 1. At [patreon.com/portal/registration/register-clients](https://www.patreon.com/portal/registration/register-clients), create a client for API version 2 with `<public_url>/connect/callback` as its redirect URI (`connect::clients::list` shows the exact address).
-2. Give connect the client on the Accounts page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
-3. A person opens `<public_url>/connect` and presses **Connect Patreon**. Patreon asks them to allow `identity`, `identity.memberships` and `campaigns`: who they are, their memberships, and the campaigns of those memberships.
+2. Give connect the client on the Connections page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+3. A person opens the Connections page in iii's console and presses **Connect Patreon**. Patreon asks them to allow `identity`, `identity.memberships` and `campaigns`: who they are, their memberships, and the campaigns of those memberships.
 
 Settings, in the entry `default-patreon` in the default Compose namespace (`patreon` when started directly), changed with `configuration::set` while the worker runs:
 

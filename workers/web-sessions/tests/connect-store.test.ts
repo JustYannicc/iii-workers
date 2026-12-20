@@ -49,7 +49,7 @@ const engine = (
             account,
             available: [],
             service: site,
-            sign_in_url: "https://connect.example.com",
+            sign_in_url: `https://connect.example.com/connect/start?service=${site}&account=${account}`,
           })
         );
       }

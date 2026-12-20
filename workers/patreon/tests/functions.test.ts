@@ -106,7 +106,7 @@ test("a sign-in that ended reaches the caller with the link to sign in again", a
       account: "work",
       reason: "Patreon refused the sign-in.",
       service: "patreon",
-      sign_in_url: "http://127.0.0.1:3111/connect#patreon",
+      sign_in_url: "http://127.0.0.1:3111/connect/start?service=patreon",
     }),
     { service: description }
   );
@@ -116,7 +116,7 @@ test("a sign-in that ended reaches the caller with the link to sign in again", a
   );
   assert.equal(
     result.failure.sign_in_url,
-    "http://127.0.0.1:3111/connect#patreon"
+    "http://127.0.0.1:3111/connect/start?service=patreon"
   );
 });
 

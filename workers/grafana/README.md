@@ -43,11 +43,11 @@ pnpm call configuration::set '{"id":"default-grafana","value":{"longestSilenceHo
 
 1. In Grafana, under **Administration → Users and access → Service accounts**, add a service account with the **Viewer** role and give it a token. Viewer reads dashboards, runs the queries behind them and reads alert rules and alerts. The rest needs more, and which role holds which permission differs between Grafana versions: the table below names the permission each function needs, and a function the role lacks fails with `ServiceRefused` 403. Grant what you want an agent to do.
 2. Put the token in the engine's secret store and allow `connect` to read it.
-3. Open `<public_url>/connect`, give the account a name, the Grafana's address (`your-stack.grafana.net`, or `grafana.example.com` for your own) and the token's place, such as `secret://GRAFANA_TOKEN`, and press **Link Grafana key**. The token itself is never typed on the page or into a chat.
+3. Open the Connections page in iii's console, give the account a name, the Grafana's address (`your-stack.grafana.net`, or `grafana.example.com` for your own) and the token's place, such as `secret://GRAFANA_TOKEN`, and press **Link Grafana key**. The token itself is never typed on the page or into a chat.
 
 An agent can link one the same way:
 
-On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
+On the Connections page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
 Connect checks the token by asking Grafana who it belongs to (`GET /api/user`), so a wrong address or a dead token is caught when it is linked. Every address is its own account; each takes its own token.
 
@@ -195,7 +195,7 @@ Everything in Grafana's web app (open source, Enterprise and Cloud), and which r
 
 ## Prove it on an engine
 
-`live/fake-grafana.ts` is a stand-in Grafana on this machine that answers the requests the worker sends as Grafana's API does, and accepts only the token it is started with. Two of them on two ports are two Grafanas: register the service with connect at `http://localhost:{site}` with the port as the site (the one address connect takes in plain HTTP), and link an account to each on the console's Accounts page:
+`live/fake-grafana.ts` is a stand-in Grafana on this machine that answers the requests the worker sends as Grafana's API does, and accepts only the token it is started with. Two of them on two ports are two Grafanas: register the service with connect at `http://localhost:{site}` with the port as the site (the one address connect takes in plain HTTP), and link an account to each on the console's Connections page:
 
 ```sh
 FAKE_GRAFANA_TOKEN=… FAKE_GRAFANA_NAME=Checkout node workers/grafana/live/fake-grafana.ts 39301

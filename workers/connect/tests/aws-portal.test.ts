@@ -267,7 +267,7 @@ test("a sign-in link carrying a start URL shows the portal by its host before an
   assert.deepEqual(stand.startUrls, []);
 });
 
-test("a start URL that needs a region, sent without one, is refused and sent back to connect's form", async () => {
+test("a missing region sends the person back to Connections without retrying the incomplete link", async () => {
   const { aws, run, stand } = await setUp();
   assert.ok(isCenter(aws));
   const exit = await run(
@@ -284,10 +284,7 @@ test("a start URL that needs a region, sent without one, is refused and sent bac
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.match(exit.value.body, /Say which region to use/u);
-  // Try again goes to the form, where the region can be typed, not to a link with no field for it.
-  assert.match(
-    exit.value.body,
-    /href="http:\/\/127\.0\.0\.1:3111\/connect#aws"/u
-  );
+  assert.match(exit.value.body, /Connections page in iii's console/u);
+  assert.doesNotMatch(exit.value.body, /<a\s/u);
   assert.deepEqual(stand.startUrls, []);
 });

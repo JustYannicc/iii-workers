@@ -52,9 +52,9 @@ Changed in iii while the worker runs: `iii call configuration::set id=default-tw
 Twitch lets no app register itself, so whoever runs the engine registers one once; after that a person connects with one click.
 
 1. At https://dev.twitch.tv/console/apps, register an application: category _Other_, client type _Confidential_, OAuth redirect URL `<public_url>/connect/callback` (`connect::clients::list` shows the exact address). Twitch takes HTTPS, or `http://localhost`.
-2. On the Accounts page in iii's console, under **Needs an app**, give the app's client ID and paste its secret: the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
+2. On the Connections page in iii's console, under **Needs an app**, give the app's client ID and paste its secret: the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 
-3. The person opens `<public_url>/connect`, names the account and presses **Connect Twitch**.
+3. The person opens the Connections page in iii's console, names the account and presses **Connect Twitch**.
 
 The sign-in asks for eight scopes: `user:read:follows` (followed channels, and who of them is live), `user:read:subscriptions` (whether the person pays for a channel), `user:write:chat` (writing in a channel's chat), `clips:edit` (clipping a live channel), `user:manage:blocked_users` (blocks), `user:manage:chat_color` (the name colour in chat), `user:read:emotes` (the emotes the person can use) and `user:edit` (the bio). Connect sends the app's client id as Twitch's `Client-Id` header with every request, as Helix requires. A function that needs one the sign-in lacks asks the person to sign in again and sends nothing: Twitch would answer it with 401, which connect takes for a sign-in that ended. Twitch names the account by its login through `https://id.twitch.tv/oauth2/validate`, which is also how connect checks that the sign-in still works.
 

@@ -83,7 +83,7 @@ test("a blocked tab, a link nobody can open, or a tab closed early says why and 
   );
   const refused = [
     "data:text/html,hello",
-    "engine.example.com/connect",
+    "engine.example.com/connect/start?service=todoist",
     "http://engine.example.com:3111/connect/start?service=todoist&account=main",
     "http://127.0.0.1:3111/connect/start?service=todoist&account=main",
   ].map((url) => ({ at: browser(), url }));
@@ -104,10 +104,10 @@ test("a blocked tab, a link nobody can open, or a tab closed early says why and 
   }
   const early = browser();
   const closing: SignInLinks = {
-    ...api(`${BASE}/connect/start`),
+    ...api(`${BASE}/connect/start?service=todoist`),
     signIn: async (input) => {
       early.tabs[0]?.close();
-      return await api(`${BASE}/connect/start`).signIn(input);
+      return await api(`${BASE}/connect/start?service=todoist`).signIn(input);
     },
   };
   await assert.rejects(
@@ -121,13 +121,13 @@ test("a blocked tab, a link nobody can open, or a tab closed early says why and 
 });
 
 test("loopback links are refused only for a console on another machine", () => {
-  const loopback = "http://127.0.0.1:3111/connect#todoist";
+  const loopback = "http://127.0.0.1:3111/connect/start?service=todoist";
   const remote = whyNotOpen(loopback, "console.example.com");
   assert.ok("why" in remote);
   assert.match(remote.why, /Set public_url/u);
   assert.deepEqual(whyNotOpen(loopback, "127.0.0.1"), { href: loopback });
   const plain = whyNotOpen(
-    "http://engine.example.com:3111/connect#todoist",
+    "http://engine.example.com:3111/connect/start?service=todoist",
     "console.example.com"
   );
   assert.ok("why" in plain);
@@ -139,7 +139,7 @@ test("why a link cannot open is a fixed sentence: it never quotes the link or it
   const reasons = [
     whyNotOpen(`not an address ${planted}`, "console.example.com"),
     whyNotOpen(
-      `http://${planted}.example.com/connect?key=${planted}`,
+      `http://${planted}.example.com/connect/start?key=${planted}`,
       "console.example.com"
     ),
     whyNotOpen(`http://127.0.0.1:3111/${planted}`, "console.example.com"),
@@ -148,5 +148,25 @@ test("why a link cannot open is a fixed sentence: it never quotes the link or it
     assert.ok("why" in reason);
     assert.equal(reason.why.includes(planted), false, reason.why);
     assert.equal(reason.why.includes("127.0.0.1"), false, reason.why);
+  }
+});
+
+test("old overview links give directions, while a prefixed start link and a console attempt open", () => {
+  for (const path of [
+    "/connect",
+    "/connect#notes",
+    "/connect/?service=notes",
+    "/connect/start",
+  ]) {
+    const refused = whyNotOpen(new URL(path, BASE).href, "console.example.com");
+    assert.ok("why" in refused);
+    assert.match(refused.why, /Connections page/u);
+  }
+  for (const path of [
+    "/prefix/connect/start?service=notes",
+    "/connect/start?attempt=abc",
+  ]) {
+    const { href } = new URL(path, BASE);
+    assert.deepEqual(whyNotOpen(href, "console.example.com"), { href });
   }
 });
