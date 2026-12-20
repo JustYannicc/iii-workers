@@ -32,7 +32,11 @@ export const waitsForPerson = (
     }),
     () =>
       Effect.sync(() => {
-        waiting.delete(keyOf(site, account));
+        // Undo can reopen the same account before the previous tab finishes closing.
+        const key = keyOf(site, account);
+        if (waiting.get(key) === confirm) {
+          waiting.delete(key);
+        }
       })
   );
 

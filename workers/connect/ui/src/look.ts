@@ -95,6 +95,9 @@ export const suiteLook = (suite: SuiteRow): Look => {
   if (suite.needsApp !== undefined) {
     return { label: "Needs an app", status: "error" };
   }
+  if (suite.otherWays?.some(done) === true) {
+    return { label: "Connected another way", status: "connected" };
+  }
   return { status: "disconnected" };
 };
 
@@ -162,7 +165,7 @@ export const needsAttention = (suite: SuiteRow): boolean => {
 };
 
 /** Whether a suite is done: an account works; a declared row's key Kept, Given or Connected. */
-const done = (suite: SuiteRow): boolean => {
+export const done = (suite: SuiteRow): boolean => {
   const standing = declaredStanding(suite);
   return standing === undefined ? works(suite) : standing === "done";
 };
@@ -178,9 +181,15 @@ const available = (suite: SuiteRow): boolean => {
 /** The page's tabs, each with the suites under it. */
 export type Tab = "all" | "attention" | "connected" | "available";
 
+const anyNeedsAttention = (suite: SuiteRow) =>
+  needsAttention(suite) || suite.otherWays?.some(needsAttention) === true;
+
+const anyDone = (suite: SuiteRow) =>
+  done(suite) || suite.otherWays?.some(done) === true;
+
 /** Where a suite sorts under All: what needs the person first, what cannot be connected last. */
 const rank = (suite: SuiteRow): number => {
-  if (needsAttention(suite)) {
+  if (anyNeedsAttention(suite)) {
     return 0;
   }
   return suite.notYet === undefined ? 1 : 2;
@@ -188,16 +197,25 @@ const rank = (suite: SuiteRow): number => {
 
 export const suitesUnder = (
   suites: readonly SuiteRow[],
-  tab: Tab
+  tab: Tab,
+  keep?: ReadonlySet<string>
 ): readonly SuiteRow[] => {
   if (tab === "attention") {
-    return suites.filter(needsAttention);
+    return suites.filter(
+      (row) => anyNeedsAttention(row) || keep?.has(row.id) === true
+    );
   }
   if (tab === "connected") {
-    return suites.filter(done);
+    return suites.filter((row) => anyDone(row) || keep?.has(row.id) === true);
   }
   if (tab === "available") {
-    return suites.filter(available);
+    return suites.filter(
+      (row) =>
+        keep?.has(row.id) === true ||
+        (available(row) &&
+          row.otherWays?.some((way) => done(way) || needsAttention(way)) !==
+            true)
+    );
   }
   // toSorted is stable: within a rank the suites keep suitesOf's order, by name.
   return suites.toSorted((a, b) => rank(a) - rank(b));

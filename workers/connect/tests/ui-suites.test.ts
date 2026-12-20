@@ -6,6 +6,8 @@ import { test } from "vitest";
 
 import type { AccountEvent } from "../src/contracts.ts";
 import { sample } from "../ui/fixtures/sample.ts";
+import { suiteLook, suitesUnder } from "../ui/src/look.ts";
+import { nextStep } from "../ui/src/next-step.ts";
 import { secretName, suitesOf, tidyName } from "../ui/src/suites.ts";
 import type { Account, ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
 import {
@@ -416,6 +418,7 @@ test("a wait for an account not named yet ends with one connecting, not a check 
   }
   assert.deepEqual(after, {
     said: { seq: 1, text: "Notes is connected." },
+    undo: [],
     waiting: [],
   });
   // Once connect has made the link, the wait is for that account.
@@ -531,8 +534,8 @@ test("a service drawn on another's row joins that row's suite", () => {
     false
   );
   assert.deepEqual(
-    rows.find((each) => each.id === "notes")?.services.map(({ id }) => id),
-    ["notes", "notes-web"]
+    rows.find((each) => each.id === "notes")?.otherWays?.map(({ id }) => id),
+    ["notes-web"]
   );
 });
 
@@ -604,4 +607,66 @@ test("where a suite's app is registered shows only when every service of it says
     needed
   ).find((each) => each.id === "shared");
   assert.equal(split?.needsApp?.from, undefined);
+});
+
+test("separate ways keep their own accounts and actions even when a key sorts first", () => {
+  const entries: ServiceEntry[] = ["network", "calendar", "feed"].map((id) => ({
+    accounts: ["home"],
+    connecting:
+      id === "network" ? {} : { part_of: "network", key_from: { how: id } },
+    id,
+    name: id,
+    owner: "network",
+    sign_in_url: "https://example.com",
+    suite: id,
+    suite_name: id,
+    takes: id === "network" ? "web" : "key",
+  }));
+  const accounts = entries.map(({ id }): Account => ({
+    account: "home",
+    connected_at: "2026-03-01T09:00:00Z",
+    default: true,
+    identity: { id, name: id },
+    labels: [],
+    scopes: [],
+    service: id,
+    services: [id],
+    sign_in_url: "https://example.com",
+    status: id === "feed" ? "needs_sign_in" : "connected",
+  }));
+  const rows = suitesOf(entries, accounts);
+  assert.deepEqual(suitesUnder(rows, "attention"), rows);
+  const onlyKey = suitesOf(
+    entries,
+    accounts.filter((account) => account.service === "calendar")
+  );
+  assert.deepEqual(suitesUnder(onlyKey, "connected"), onlyKey);
+  assert.deepEqual(suitesUnder(onlyKey, "available"), []);
+  assert.deepEqual(
+    suitesUnder(onlyKey, "available", new Set(["network"])),
+    onlyKey
+  );
+  const [connected] = onlyKey;
+  assert.ok(connected);
+  assert.equal(suiteLook(connected).status, "connected");
+  assert.equal(nextStep(connected), null);
+  const [alternative] = suitesOf(entries, [])[0]?.otherWays ?? [];
+  assert.ok(alternative);
+  assert.equal(nextStep(alternative), "calendar");
+  assert.equal(rows.length, 1);
+  const [main] = rows;
+  assert.ok(main);
+  assert.equal(main.connect.input.service, "network");
+  assert.deepEqual(main.accounts[0]?.turnOn, []);
+  assert.deepEqual(
+    main.otherWays?.map((way) => [
+      way.keyHere?.service,
+      way.keyHere?.keyFrom?.how,
+      way.accounts[0]?.who,
+    ]),
+    [
+      ["calendar", "calendar", "calendar"],
+      ["feed", "feed", "feed"],
+    ]
+  );
 });

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { feed, service, web } from "../src/service.ts";
 import { originFrom } from "../src/site.ts";
 
 test("LUMA_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
@@ -30,5 +31,13 @@ test("LUMA_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
       ignored: elsewhere,
       origin: "https://luma.com",
     });
+  }
+});
+
+test("Luma leads with the guest sign-in and gives the two keys their own instructions", () => {
+  assert.equal(web.service.auth.type, "web_session");
+  for (const way of [service, feed]) {
+    assert.equal(way.service.connecting?.part_of, web.service.id);
+    assert.notEqual(way.service.connecting?.key_from?.how, undefined);
   }
 });

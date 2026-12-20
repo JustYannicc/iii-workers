@@ -1,6 +1,7 @@
 // What a suite's row says it needs next, in one sentence: a plain function of the row, so the
 // page's words are tested without drawing it.
 import { heldDeclared } from "./declared.ts";
+import { done } from "./look.ts";
 import type { SuiteRow } from "./suites.ts";
 
 /** What a suite says it needs next, in one sentence, or nothing while it works as it is. */
@@ -26,6 +27,13 @@ export const nextStep = (suite: SuiteRow): string | null => {
   if (suite.cannotStart !== undefined) {
     return `Cannot connect right now. ${suite.cannotStart}`;
   }
+  if (suite.otherWays?.some(done) === true) {
+    return null;
+  }
+  return firstStep(suite);
+};
+
+const firstStep = (suite: SuiteRow): string => {
   if (suite.keyHere?.saved === true) {
     return `You saved your ${suite.name} key here before. Connect it, or paste a new one.`;
   }
@@ -35,6 +43,12 @@ export const nextStep = (suite: SuiteRow): string | null => {
   if (suite.keyHere !== undefined) {
     if (suite.keyHere.site !== undefined) {
       return `No key linked yet. Give the ${suite.keyHere.site} and the ${suite.name} key.`;
+    }
+    if (
+      suite.alternative === true &&
+      suite.keyHere.keyFrom?.how !== undefined
+    ) {
+      return suite.keyHere.keyFrom.how;
     }
     // A declared key is the one its declaration names, whatever kind of key it is.
     return suite.declared === undefined

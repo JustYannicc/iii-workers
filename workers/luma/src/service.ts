@@ -18,6 +18,15 @@ import manifest from "../package.json" with { type: "json" };
 export const service = defineService({
   api: { base_url: "https://public-api.luma.com" },
   auth: { in: "header", name: "x-luma-api-key", type: "api_key" },
+  // Lead with the website: anyone can join events and cancel their own place there.
+  // The Plus key manages one hosted calendar and the personal feed only reports changes.
+  connecting: {
+    key_from: {
+      how: "Choose the Luma Plus calendar you manage and create a key for its events and guests.",
+      url: "https://luma.com/calendar/manage/api-keys",
+    },
+    part_of: manifest.name,
+  },
   // Was `luma` until the signed-in site took that id.
   id: "luma-api",
   // Whose the key is: the calendar it belongs to, so two calendars are two accounts. An
@@ -27,7 +36,7 @@ export const service = defineService({
     name: "calendar.name",
     path: "/v1/api-keys/get-self",
   },
-  name: "Luma",
+  name: "Luma Plus hosting calendar",
 });
 
 export const feed = defineService({
@@ -35,8 +44,14 @@ export const feed = defineService({
   // The link Luma shows is https://api2.luma.com/ics/get?entity=user&id=icssk-…; the key is the
   // `id` part. The feed has no who-am-I, so a link is taken untested.
   auth: { in: "query", name: "id", type: "api_key" },
+  connecting: {
+    key_from: {
+      how: "In Luma settings, open Calendar Syncing and choose Add iCal Subscription. Use just the id from the private link to follow changes to your events.",
+    },
+    part_of: manifest.name,
+  },
   id: "luma-feed",
-  name: "Luma calendar feed",
+  name: "Luma personal calendar feed",
 });
 
 export const web = defineService({
@@ -44,5 +59,5 @@ export const web = defineService({
   api: { base_url: "https://luma.com" },
   auth: { site: manifest.name, type: "web_session" },
   id: manifest.name,
-  name: "Luma account",
+  name: "Luma",
 });
