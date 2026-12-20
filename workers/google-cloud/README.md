@@ -40,7 +40,7 @@ Enable Cloud Resource Manager and Service Usage in the Google OAuth app's projec
 | --- | --- | --- |
 | `google-cloud` | Search and read projects, poll creation | `cloudplatformprojects.readonly` |
 | `google-cloud-create` | Create projects | `cloudplatformprojects` |
-| `google-cloud-services` | List enabled APIs | `cloud-platform.read-only` |
+| `google-cloud-services` | List enabled APIs, read one API's state | `cloud-platform.read-only` |
 | `google-cloud-enable` | Enable APIs and poll enablement | `service.management` |
 
 The [Resource Manager v3 discovery document](https://cloudresourcemanager.googleapis.com/$discovery/rest?version=v3) advertises only the broader `cloud-platform` and `cloud-platform.read-only` scopes. Whether Google grants and accepts the two narrower project scopes above is unverified. There is no automatic fallback to broader access. Enable project reads to poll creation and to resolve a project ID to its number for Service Usage.
@@ -53,10 +53,12 @@ Cloud calls take an optional `account` and use the default Google account when o
 
 - `google-cloud::projects::list` searches projects visible to the account using an optional Resource Manager `query`. Recently created projects may take time to appear.
 - `google-cloud::projects::get` reads the current project by `project_id` or number.
-- `google-cloud::projects::create` starts creation with a permanent `project_id`, optional `display_name` and optional `parent` such as `folders/876`. The ID needs 6–30 lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit.
+- `google-cloud::projects::create` starts creating the person's own project, in no organization or folder, with a permanent `project_id` and optional `display_name`. The ID needs 6–30 lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit. A project inside an organization or folder is one others there see, so create it in the Google Cloud console. Older domain-scoped IDs (`example.com:proj`) are read by project number.
 - `google-cloud::services::list` lists enabled APIs for `project_id` or a project number.
+- `google-cloud::services::get` reads one API's `state`, `ENABLED` or `DISABLED`, by its `service` name.
+- Service names are `googleapis.com` services only; Marketplace and Endpoints services are enabled in the console.
 - `google-cloud::services::enable` enables one to twenty distinct `services` such as `["drive.googleapis.com","gmail.googleapis.com"]` on that project. A single service uses `enable`. Several use one atomic `batchEnable` request.
-- `google-cloud::operations::get` checks either write. Pass the returned `api` and `name` with the same account. While `done` is false the operation is pending. Once true, check `error.code` before using `response`. If a write loses its answer, check project or service state before retrying.
+- `google-cloud::operations::get` checks either write. Pass the returned `api` and `name` with the same account. While `done` is false the operation is pending. Once true, check `error.code` before using `response`. Google's error message is not passed on, since it may echo the request; open the project in the console for the details. Polling enablement uses the enablement service, so the account needs it turned on. If a write loses its answer, check project or service state before retrying.
 - `google-cloud::oauth-clients::setup` takes `project_id` and an optional list of product `services` to link in the API Library and returns console links, steps and callback states. It never contacts Google or checks whether the project exists.
 
 ## Google Sign-In Web clients
@@ -65,7 +67,7 @@ Setup returns `unavailable_by_api` because Google offers no public API to create
 
 If `connect_client.state` is `set`, select the existing client from Clients by its `client_id` if supplied. `google_suite_missing` means Connect listed no Google suite. Check registration and run setup again. For `needed`, use Create client. Configure the scopes under Data Access.
 
-Each entry in `callbacks` reports `available` with an exact HTTPS `redirect_uri`, `no_public_callback` for HTTP or loopback, or `unknown` when the worker or its answer is unavailable. Register only available URIs under **Authorized redirect URIs**. Run setup again after correcting a missing callback.
+Each entry in `callbacks` reports `available` with an exact HTTPS `redirect_uri`, `no_public_callback` with a reason for an address Google refuses (HTTP, loopback, a raw IP address, a name without a public top-level domain, user info or a fragment), or `unknown` when the worker or its answer is unavailable. Register only available URIs under **Authorized redirect URIs**. Run setup again after correcting a missing callback.
 
 - `connect` comes from the Google suite's `redirect_uri` in `connect::clients::list`. Check Connect's `public_url`. Enter the client ID and secret directly on the Accounts page.
 - `mcp_client` comes from the top-level `callback_url` in `mcp-client::servers::list`. Check `III_MCP_CLIENT_PUBLIC_URL`. Create a separate Web application in the same project for all accounts and Google MCP servers. Store its secret in the secrets worker, share it with `mcp-client` and configure the reference, for example `secret://GOOGLE_MCP_CLIENT_SECRET`.
@@ -76,4 +78,4 @@ For each remote Google MCP server (`https://<service>.googleapis.com/mcp`), enab
 
 ## Permissions
 
-All seven calls require approval under the supplied policy. Project creation and API enablement are writes. No call links billing, uses a newly enabled API or changes OAuth clients. The worker keeps function payloads out of traces.
+All eight calls require approval under the supplied policy. Project creation and API enablement are writes. No call links billing, uses a newly enabled API or changes OAuth clients. The worker keeps function payloads out of traces.

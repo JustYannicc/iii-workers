@@ -10,6 +10,7 @@ import {
   enableServices,
   getOperation,
   getProject,
+  getService,
   listProjects,
   listServices,
   setupOAuthClients,
@@ -47,12 +48,17 @@ test("only project creation and service enablement are writes, including for a n
     listProjects,
     getProject,
     listServices,
+    getService,
     getOperation,
     setupOAuthClients,
   ]) {
     assert.equal(spec.readOnly, true);
     assert.deepEqual(
-      spec.guarding?.facts({ project_id, name: "operations/one" }),
+      spec.guarding?.facts({
+        name: "operations/one",
+        project_id,
+        service: "drive.googleapis.com",
+      }),
       { effect: "read" }
     );
   }
@@ -119,12 +125,18 @@ test("invalid project IDs never reach Google or a callback owner", async () => {
   assert.ok(calls.every((id) => id.startsWith("google-cloud::")));
 });
 
-test("malformed operations, parents and project paths are refused unsent", async () => {
+test("malformed operations, project IDs and project paths are refused unsent", async () => {
   const { run, sent } = withConnect(served, { body: {}, status: 200 });
   const results = await Promise.all([
     run(call(getOperation, { name: "operations/../projects" })),
     run(call(getOperation, { name: "operations/a?x=b" })),
-    run(call(createProject, { project_id, parent: "organizations/../1" })),
+    run(call(createProject, { project_id: "Tokyo_Rain" })),
+    run(
+      call(getService, {
+        project_id: "123",
+        service: "drive.googleapis.com/../x",
+      })
+    ),
     run(call(getProject, { project_id: "projects/123" })),
     run(call(listServices, { project_id: "123/../abc" })),
     run(call(listProjects, { limit: 201 })),

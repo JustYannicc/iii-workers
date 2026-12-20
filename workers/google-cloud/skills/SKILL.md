@@ -11,8 +11,9 @@ Cloud calls use one Google account in Connect. Supply `account` to choose it or 
 ## When to Use
 
 - Search visible projects, then use `projects::get` for the latest state. Continue either list with `next_page_token` as `page_token` until null.
-- Enable one to twenty distinct APIs in `services` on a known project.
-- Poll either write with its `api` and `name` on the same account. Wait for `done` and check `error.code` before reporting success. Check current state before retrying a write whose answer was lost.
+- Check one API with `services::get` before enabling it; enable one to twenty distinct APIs in `services` on a known project.
+- Create only the person's own project. A project inside an organization or folder is created in the console.
+- Poll either write with its `api` and `name` on the same account. Wait for `done` and check `error.code` before reporting success. Polling enablement needs the account's enablement service on. Check current state before retrying a write whose answer was lost.
 - For `AccountNotFound` or `SignInRequired`, give the person the returned sign-in link.
 
 ## Boundaries
@@ -30,5 +31,6 @@ Cloud calls use one Google account in Connect. Supply `account` to choose it or 
 - `google-cloud::projects::create` — Start creating a project with a permanent ID.
 - `google-cloud::operations::get` — Check project creation or API enablement.
 - `google-cloud::services::list` — Find enabled APIs on a project.
+- `google-cloud::services::get` — Read whether one API is enabled.
 - `google-cloud::services::enable` — Start enabling one API or a batch.
 - `google-cloud::oauth-clients::setup` — Get console steps, links and callback states without changing anything.

@@ -10,6 +10,7 @@ import {
   enableServices,
   getOperation,
   getProject,
+  getService,
   listProjects,
   listServices,
 } from "../src/contracts.ts";
@@ -75,15 +76,16 @@ test("get uses the project path and drops unrequested fields", async () => {
   assert.deepEqual(sent.map(wentTo), ["GET /v3/projects/tokyo-rain-123"]);
 });
 
-test("creation returns a pending operation even when Google omits done", async () => {
+test("creation returns a pending operation even when Google omits done, and never names a parent", async () => {
   const { run, sent } = standIn(creation, pending);
-  const result = await run(
-    call(createProject, {
-      project_id,
-      display_name: project.displayName,
-      parent: project.parent,
-    })
-  );
+  // Not in the contract: a caller's parent is dropped, never sent.
+  const asked = {
+    display_name: project.displayName,
+    parent: project.parent,
+    project_id,
+  };
+  const result = await run(call(createProject, asked));
+
   assert.equal(result._tag, "Success");
   assert.deepEqual(result.success, {
     ...pending,
@@ -94,7 +96,6 @@ test("creation returns a pending operation even when Google omits done", async (
   assert.equal(sent[0]?.service, "google-cloud-create");
   assert.deepEqual(sent[0]?.body, {
     displayName: project.displayName,
-    parent: project.parent,
     projectId: project_id,
   });
 });
@@ -127,6 +128,23 @@ test("only enabled services are requested, including on later pages", async () =
   });
   assert.deepEqual(sent.map(wentTo), [
     "GET /v1/projects/123/services?filter=state%3AENABLED&pageSize=10&pageToken=next",
+  ]);
+  assert.equal(sent[0]?.service, "google-cloud-services");
+});
+
+test("one service's state is read by its name on the project number", async () => {
+  const disabled = { ...enabled, state: "DISABLED" };
+  const { run, sent } = standIn(services, disabled);
+  const result = await run(
+    call(getService, {
+      project_id: "123",
+      service: "serviceusage.googleapis.com",
+    })
+  );
+  assert.equal(result._tag, "Success");
+  assert.deepEqual(result.success, disabled);
+  assert.deepEqual(sent.map(wentTo), [
+    "GET /v1/projects/123/services/serviceusage.googleapis.com",
   ]);
   assert.equal(sent[0]?.service, "google-cloud-services");
 });
