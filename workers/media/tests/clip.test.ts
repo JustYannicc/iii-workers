@@ -174,6 +174,40 @@ test("a 44.1 kHz edit uses the original frame clock and adjacent cuts meet", () 
   );
 });
 
+test("stereo clips keep both channels and strip an extended format and padded metadata", () => {
+  const bytes = Buffer.alloc(62 + 8000 * 4);
+  recording().copy(bytes, 0, 0, 36);
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  // The fmt chunk has a zero-length extension.
+  bytes.writeUInt32LE(18, 16);
+  bytes.writeUInt16LE(2, 22);
+  bytes.writeUInt32LE(32_000, 28);
+  bytes.writeUInt16LE(4, 32);
+  bytes.write("LIST", 38);
+  bytes.writeUInt32LE(7, 42);
+  bytes.write("private", 46);
+  bytes.write("data", 54);
+  bytes.writeUInt32LE(32_000, 58);
+  for (let frame = 0; frame < 8000; frame += 1) {
+    bytes.writeInt16LE(frame, 62 + frame * 4);
+    bytes.writeInt16LE(-frame, 64 + frame * 4);
+  }
+  const clip = Effect.runSync(
+    cutClip(bytes, {
+      ...request,
+      source: { ...source, sha256: digest(bytes) },
+    })
+  );
+  assert.equal(clip.audio.includes("private"), false);
+  const { audio } = Effect.runSync(playClip(clip));
+  assert.equal(audio.readUInt16LE(22), 2);
+  assert.equal(audio.readUInt32LE(40), 16_000);
+  assert.deepEqual(
+    audio.subarray(44),
+    bytes.subarray(62 + 2000 * 4, 62 + 6000 * 4)
+  );
+});
+
 test("reject malformed WAV even when the supplied digest matches", () => {
   for (const at of [0, 4, 16, 20, 22, 24, 28, 32, 34, 36, 40]) {
     const bytes = recording();

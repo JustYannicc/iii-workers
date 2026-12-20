@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { Effect } from "effect";
 import { test } from "vitest";
 
-import { fromVtt } from "../src/captions.ts";
+import { fromJson3, fromVtt } from "../src/captions.ts";
 import { segmentTrack, timedTextFor } from "../src/clip.ts";
 
 const bytes = Buffer.from("opaque recording bytes");
@@ -61,4 +61,51 @@ test("missing or out-of-range text stays absent, even when other cues are timed"
       { status: "voice_required" }
     );
   }
+});
+
+test("an untimed last JSON3 caption or a shared WebVTT start leaves the usable cues", () => {
+  const json = fromJson3(
+    JSON.stringify({
+      events: [
+        { tStartMs: 250, dDurationMs: 500, segs: [{ utf8: "kept" }] },
+        { tStartMs: 750, segs: [{ utf8: "no end" }] },
+      ],
+    })
+  );
+  const vtt = fromVtt(`WEBVTT
+
+00:00:00.250 --> 00:00:00.500
+superseded
+
+00:00:00.250 --> 00:00:00.750
+kept`);
+  for (const lines of [json, vtt]) {
+    const track = segmentTrack(source, "captions", lines);
+    const words = Effect.runSync(timedTextFor(bytes, source, range, track));
+    assert.equal(words.status, "available");
+    assert.deepEqual(
+      words.cues.map(({ text }) => text),
+      ["kept"]
+    );
+  }
+});
+
+test("the beginning of a buffer and the precision of a correction bound the track", () => {
+  const earlier = { start_ms: 4999, end_ms: 5500 };
+  assert.equal(
+    Effect.runSync(Effect.flip(timedTextFor(bytes, source, earlier))).reason,
+    "outside_recording"
+  );
+  const compressed = {
+    source,
+    kind: "captions",
+    precision: "word",
+    corrections: [{ track: { start_ms: 0, end_ms: 10_000 }, recording: range }],
+    cues: [{ range: { start_ms: 0, end_ms: 4 }, text: "short" }],
+  } as const;
+  assert.equal(
+    Effect.runSync(Effect.flip(timedTextFor(bytes, source, range, compressed)))
+      .reason,
+    "invalid_timing"
+  );
 });
