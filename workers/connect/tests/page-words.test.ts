@@ -53,7 +53,7 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
   ],
   [
     "device-sign-in",
-    "Device sign-ins run only on connect's own /connect/start pages (device-route.ts).",
+    "Device sign-ins run on /connect/start or the service worker's page.",
   ],
   [
     "discovered",

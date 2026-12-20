@@ -36,6 +36,7 @@ import { runTool } from "./run.ts";
 import { note } from "./send.ts";
 import { settings } from "./settings.ts";
 import { ChooseTarget, ConnectNotReady, ServiceUnavailable } from "./shapes.ts";
+import { signInStateLive, startSignInLive } from "./sign-in.ts";
 
 export const listAccountsLive = implement(listAccounts, ({ account }) =>
   current(account).pipe(
@@ -226,6 +227,8 @@ export const functions = serve(
   runScriptLive,
   describeRunScriptLive,
   signInLive,
+  startSignInLive,
+  signInStateLive,
   onAccountsChangedLive,
   consoleOpenLive,
   credentialsGetLive,

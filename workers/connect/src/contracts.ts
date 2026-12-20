@@ -2424,6 +2424,44 @@ export const accountDevice = defineFunction({
   readOnly: true,
 });
 
+/** The registering worker can show a device sign-in on its own page. */
+export const deviceStart = defineFunction({
+  description:
+    "Start an IAM Identity Center sign-in for the service's own page. Only the registering worker may ask.",
+  error: Schema.Union([UnknownService, NotOwner, SignInFailed, NameTaken]),
+  id: "connect::accounts::device-start",
+  input: Schema.Struct({
+    account: Schema.optionalKey(Schema.String),
+    region: Schema.optionalKey(Schema.String),
+    service: ServiceId,
+    site: Schema.String,
+  }),
+  observable: false,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    account: AccountLabel,
+    attempt: Schema.String,
+    code: Schema.String,
+    expires_at: ExpiresAt,
+    link: Schema.String,
+  }),
+});
+
+export const deviceState = defineFunction({
+  description:
+    "Read a device sign-in for this IAM Identity Center service, as its registering worker.",
+  error: Schema.Union([UnknownService, NotOwner, SignInFailed]),
+  id: "connect::accounts::device-state",
+  input: Schema.Struct({ attempt: Schema.String, service: ServiceId }),
+  observable: false,
+  output: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    reason: Schema.optionalKey(SaidReason),
+    state: Schema.Literals(["waiting", "connected", "failed", "over"]),
+  }),
+  readOnly: true,
+});
+
 const KeyRevision = Schema.optionalKey(
   Schema.String.annotate({
     description:

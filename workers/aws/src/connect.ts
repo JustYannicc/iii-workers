@@ -2,10 +2,8 @@
 //
 // Connect signs a person in to AWS through IAM Identity Center's device authorization, and signs
 // each request to AWS's MCP server with AWS Signature Version 4, as the role a call names, with
-// that role's credentials taken from the portal for that request (connect's README). This file is
-// the whole seam: the description the worker registers, and how connect::request's answers are
-// read. Nothing else here knows how AWS is signed in to, and no credential reaches this worker: the
-// portal's bearer token and a role's keys stay inside connect.
+// that role's credentials taken from the portal for that request (connect's README). The console page starts
+// the sign-in through sign-in.ts. The portal's bearer token and a role's keys stay in connect.
 import { registerService } from "connect/contracts";
 import type { request } from "connect/contracts";
 import * as Effect from "effect/Effect";
@@ -14,6 +12,8 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type { Json } from "effect/Schema";
 import { call } from "iii-effect";
+
+import { portalSite } from "./contracts.ts";
 
 /** The managed MCP server's origin, and the name and region its signatures are made for. */
 export const MCP = {
@@ -68,15 +68,7 @@ export const description = {
   },
   id: "aws",
   name: "AWS",
-  site: {
-    example: "example.awsapps.com",
-    kind: "host",
-    // Connect takes the start URL as pasted (https://d-…awsapps.com/start, or a regional portal
-    // whose address names its region) and keeps the portal by its host.
-    name: "SSO Start URL from Access keys in the AWS access portal",
-    region:
-      "SSO Region from IAM Identity Center credentials (empty when the start URL names it)",
-  },
+  site: portalSite,
 } as const;
 
 export type Sent = typeof request.input.Type;

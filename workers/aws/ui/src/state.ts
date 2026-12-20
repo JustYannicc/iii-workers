@@ -2,26 +2,57 @@
 // Each call goes through the worker's own contract (src/contracts.ts), typed failures included,
 // and waits up to two minutes: the first listing reads every account's roles, and a check makes
 // several requests to AWS's MCP server.
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import { changes, consoleRuntime } from "iii-effect-ui";
 import { call } from "iii-effect/client";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import {
+  AccountNotFound,
+  SignInRequired,
   checkAccess,
   listAccounts,
   onAccountsChanged,
   refreshAccounts,
   setDefault,
   setProduction,
+  signInState,
+  startSignIn,
 } from "../../src/contracts.ts";
 
 const TIMEOUT = "2 minutes";
 
+// After adding another sign-in, read and act on that one even if the default is still the first.
+const selected = Atom.make<{ readonly account?: string }>({});
+
+// A cached listing can still be readable when a request discovers an expired sign-in.
+export const signInNeeded = Atom.make<
+  AccountNotFound | SignInRequired | undefined
+>(undefined);
+
+export const requiresPerson = (
+  failure: Error | undefined
+): failure is AccountNotFound | SignInRequired =>
+  failure instanceof AccountNotFound || failure instanceof SignInRequired;
+
 /** Calling a function as an atom, as iii-effect-ui's `action`, with the page's wait. */
-const timedAction = <I, O, E>(contract: FunctionSpec<I, O, E>) =>
-  consoleRuntime.fn<I>()((input) =>
-    call(contract, input, { timeout: TIMEOUT })
+const timedAction = <I, O, E extends Error>(contract: FunctionSpec<I, O, E>) =>
+  consoleRuntime.fn<I>()((input, get) =>
+    call(
+      contract,
+      { ...get.registry.get(selected), ...input },
+      { timeout: TIMEOUT }
+    ).pipe(
+      Effect.tapError((failure) =>
+        Effect.sync(() => {
+          if (requiresPerson(failure)) {
+            get.set(signInNeeded, failure);
+          }
+        })
+      )
+    )
   );
 
 /** What the listing is read again on: anything that changes it, wherever it ran. */
@@ -41,7 +72,7 @@ const listingChanged = consoleRuntime.atom(
  */
 export const accounts = consoleRuntime.atom((get) => {
   get(listingChanged);
-  return call(listAccounts, {}, { timeout: TIMEOUT });
+  return call(listAccounts, get(selected), { timeout: TIMEOUT });
 });
 
 /** Read the accounts and roles again from AWS. */
@@ -56,4 +87,53 @@ export const markProduction = timedAction(setProduction);
 /** One read as exactly an account and role, one per account, so each row keeps its own answer. */
 export const checkRole = Atom.family((_accountId: string) =>
   timedAction(checkAccess)
+);
+
+export const startUrl = Atom.make("");
+export const region = Atom.make("");
+export const signInName = Atom.make<string | undefined>(undefined);
+export const challenge = Atom.make<typeof startSignIn.output.Type | undefined>(
+  undefined
+);
+
+const POLL_MS = 3000;
+
+/** A click starts once. Only the state read repeats, for as long as the page shows the code. */
+export const connectAws = consoleRuntime.fn<typeof startSignIn.input.Type>()(
+  (input, get) =>
+    Effect.gen(function* connecting() {
+      const started = yield* call(startSignIn, input, { timeout: TIMEOUT });
+      const { attempt } = started;
+      const expires = Date.parse(started.expires_at);
+      get.set(challenge, started);
+      try {
+        for (;;) {
+          const remaining = expires - (yield* Clock.currentTimeMillis);
+          if (remaining <= 0) {
+            get.set(challenge, undefined);
+          }
+          const result = yield* call(signInState, { attempt });
+          if (result.state === "connected") {
+            get.set(selected, { account: result.account ?? started.account });
+            get.set(signInNeeded, undefined);
+            get.set(startUrl, "");
+            get.set(region, "");
+            get.set(signInName, undefined);
+            return result;
+          }
+          if (result.state !== "waiting") {
+            return result;
+          }
+          if (remaining <= 0) {
+            return {
+              state: "over",
+              reason: "This code has expired. Start again.",
+            } as const;
+          }
+          yield* Effect.sleep(Math.min(POLL_MS, remaining));
+        }
+      } finally {
+        get.set(challenge, undefined);
+      }
+    })
 );

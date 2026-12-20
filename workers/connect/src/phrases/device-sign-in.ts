@@ -2,6 +2,10 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const deviceSignInPhrases = {
+  "device-sign-in.invalid-name":
+    "That name cannot be used. Pick a short one made of letters and digits, such as work.",
+  "device-sign-in.over":
+    "This sign-in is over or was never started here. Start it again.",
   "device-sign-in.other-site":
     "This account is connected to another access portal now. Give this one a name of its own.",
   "device-sign-in.already-connected":

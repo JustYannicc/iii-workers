@@ -17,8 +17,7 @@ import { startDeviceSignIn } from "../src/device-route.ts";
 import { DeviceSignIns } from "../src/device-sign-in.ts";
 import type { DeviceState } from "../src/device-sign-in.ts";
 import { isAwsLink } from "../src/identity-center.ts";
-import { startAwsStandIn } from "./aws-stand-in.ts";
-import type { AwsStandIn } from "./aws-stand-in.ts";
+import { describeAws, startAwsStandIn } from "./aws-stand-in.ts";
 import { makeWorld, open } from "./harness.ts";
 
 const CLASSIC = "d-0123456789.awsapps.com";
@@ -105,32 +104,6 @@ test("AWS's link for a dual-stack portal's device sign-in is shown", () => {
   assert.equal(isAwsLink("https://app.aws.example.com/"), false);
 });
 
-/** The description the aws worker registers, at the stand-in. */
-const describe = (stand: AwsStandIn): Service => ({
-  api: {
-    base_url: stand.portal,
-    pass_headers: ["mcp-session-id"],
-    send_headers: ["mcp-session-id", "mcp-protocol-version"],
-    signed: [
-      {
-        base_url: stand.url,
-        name: "mcp",
-        region: "us-east-1",
-        service: "aws-mcp",
-      },
-    ],
-  },
-  auth: { scopes: ["sso:account:access"], type: "aws_identity_center" },
-  id: "aws",
-  name: "AWS",
-  site: {
-    example: "example.awsapps.com",
-    kind: "host",
-    name: "AWS access portal URL",
-    region: "Identity Center region",
-  },
-});
-
 const setUp = async () => {
   const stand = await startAwsStandIn();
   const world = makeWorld({ oidc: () => stand.url });
@@ -139,7 +112,7 @@ const setUp = async () => {
     await opened.close();
     await stand.close();
   });
-  return { aws: describe(stand), stand, world, ...opened };
+  return { aws: describeAws(stand), stand, world, ...opened };
 };
 
 /** Sign `account` in through the device flow with the portal as pasted, the person approving at AWS. */
