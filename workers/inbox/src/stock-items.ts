@@ -1,0 +1,80 @@
+import type { Item } from "./contracts.ts";
+import type {
+  AskEntry,
+  NeedYouItem,
+  PendingRecord,
+} from "./stock-contracts.ts";
+
+const itemBase = (source: NeedYouItem) => ({
+  id: source.id,
+  asker: source.subagent?.name ?? source.title ?? source.harness,
+  raisedAt: source.since_ms,
+  sessionId: source.session_id,
+});
+
+export const externalItem = (source: NeedYouItem): Item => ({
+  ...itemBase(source),
+  kind: "external",
+  title: source.title ?? source.summary,
+  body: source.summary,
+  prompts: [],
+  status: "open",
+});
+
+export const approvalItem = (
+  source: NeedYouItem,
+  pending: PendingRecord
+): Item => {
+  const { namespace, function_id, arguments_excerpt, pending_at } = pending;
+  const callLabel =
+    namespace !== undefined && namespace.length > 0
+      ? `${namespace}/${function_id}`
+      : function_id;
+  const args = JSON.stringify(arguments_excerpt, null, 2) ?? "{}";
+  return {
+    ...itemBase(source),
+    kind: "approval",
+    title: pending.summary ?? callLabel,
+    body: `${source.summary}\n\nCall arguments (redacted):\n${args}`,
+    prompts: [],
+    functionId: function_id,
+    reason:
+      "approval-gate did not include the rule or reason in its pending record.",
+    status: "open",
+    raisedAt: pending_at,
+  };
+};
+
+export const questionItem = (
+  source: NeedYouItem,
+  entry: AskEntry,
+  now: number
+): Item => {
+  const isExpired =
+    entry.state === "expired" ||
+    (entry.expires_at !== undefined && entry.expires_at <= now);
+  const origin = itemBase(source);
+  const base: Omit<Item, "expiresAt"> = {
+    ...origin,
+    asker: entry.asked_by ?? origin.asker,
+    kind: "agent",
+    title: entry.questions[0]?.header ?? source.summary,
+    body: [
+      entry.about.why,
+      ...entry.questions.map((question) => question.question),
+    ]
+      .filter((line): line is string => line !== undefined)
+      .join("\n\n"),
+    prompts: entry.questions.map((question) => ({
+      label: question.header,
+      choices: question.options.map((option) => option.label),
+      multiple: question.multi_select,
+      freeText: true,
+    })),
+    status: isExpired ? "expired" : "open",
+    raisedAt: entry.asked_at,
+  };
+  return entry.expires_at === undefined
+    ? base
+    : { ...base, expiresAt: entry.expires_at };
+};
