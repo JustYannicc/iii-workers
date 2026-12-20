@@ -19,7 +19,7 @@ export const importerPhrases = {
   "importer.renewed-not-kept":
     "The sign-in was renewed, but its new refresh token could not be kept where the export was or beside it; it has to be signed in again.",
   "importer.id-token":
-    "A refresh token alone cannot identify your {{service}} account. Sign in through Connections to get an ID token.",
+    "An import cannot confirm which {{service}} account is yours. Sign in directly through Connections.",
   "importer.takes-key":
     "{{service}} is connected with a key, not a sign-in: use connect::accounts::link.",
   "importer.set-app":

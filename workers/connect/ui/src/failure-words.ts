@@ -429,7 +429,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "importer.id-token",
     (name) =>
-      `A refresh token alone cannot identify your ${name} account. Choose Connect to sign in.`,
+      `An import cannot confirm which ${name} account is yours. Sign in directly through Connections.`,
   ],
   [
     "importer.takes-key",

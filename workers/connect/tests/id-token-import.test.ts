@@ -34,7 +34,7 @@ test("an ID token account requires sign-in before an import can touch the export
   assert.equal(dry.ready, false);
   assert.equal(failure._tag, "SignInFailed");
   assert.equal(failure.said?.id, "importer.id-token");
-  assert.match(failure.reason, /Sign in.*ID token/u);
+  assert.match(failure.reason, /import cannot confirm.*Sign in directly/u);
   assert.deepEqual(dry.checks, [
     { check: "service", detail: failure.reason, ok: false },
   ]);
