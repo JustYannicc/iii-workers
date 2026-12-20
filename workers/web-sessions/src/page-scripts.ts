@@ -179,10 +179,14 @@ return { status: r.status, body: parsed, retry_after: r.headers.get("retry-after
  */
 export const probe = (
   checks: Readonly<Record<string, readonly string[]>>,
-  mode?: "document"
+  mode?: "document" | "indicator"
 ): string =>
   withArgs(
-    { checks, inspectDocument: mode === "document" },
+    {
+      checks,
+      inspectDocument: mode === "document",
+      waitForIndicator: mode === "indicator",
+    },
     `${FIND}
 // Only a document check waits for completion, within the browser worker's execution timeout.
 if (args.inspectDocument && document.readyState !== "complete") {
@@ -195,9 +199,21 @@ if (args.inspectDocument && document.readyState !== "complete") {
     document.addEventListener("readystatechange", ready);
   });
 }
-const matched = Object.entries(args.checks)
+const sample = () => Object.entries(args.checks)
   .filter(([, list]) => list.some((css) => { try { return find({ css }) !== null; } catch { return false; } }))
   .map(([name]) => name);
+let matched = sample();
+// A header can render after load. Recheck visibility and all trouble markers together.
+// A payment prompt alone says nothing about whether the account menu has appeared.
+if (args.waitForIndicator) {
+  const deadline = performance.now() + 5000;
+  for (let poll = 0; poll < 20 && matched.every((name) => name === "payment_confirmation"); poll++) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)));
+    matched = sample();
+  }
+}
 if (!args.inspectDocument) return { path: location.pathname, origin: location.origin, matched, status: 0 };
 const navigation = performance.getEntriesByType("navigation")[0];
 // This document's status, kept when the page rewrites its query or fragment in place.

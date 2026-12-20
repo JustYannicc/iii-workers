@@ -111,7 +111,10 @@ export const isSignedIn = (tab: Tab, site: Site, account: string, turn: Turn) =>
     yield* tab.go(
       "css" in site.signed_in ? at(site, site.signed_in.path) : home(site)
     );
-    const seen = yield* tab.probe(checksFor(site));
+    const seen = yield* tab.probe(
+      checksFor(site),
+      "css" in site.signed_in ? "indicator" : undefined
+    );
     // Off the site, nothing on the page says this account is signed in: an identity provider
     // still showing after a redirect can match the same selector. Nor does another of the site's
     // origins that signs in on its own, or a provider (`sign_in_at`): only the call's origin.

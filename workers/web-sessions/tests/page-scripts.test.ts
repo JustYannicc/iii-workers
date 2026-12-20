@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 
 import { parseHTML } from "linkedom";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { probe, read, storageWrite } from "../src/page-scripts.ts";
 
@@ -23,12 +23,14 @@ interface StorageArea {
 /** The page globals besides `document` that a script may read. */
 interface PageGlobals {
   readonly document?: object;
+  readonly getComputedStyle?: () => object;
   readonly location?: {
     readonly href?: string;
     readonly origin: string;
     readonly pathname?: string;
   };
   readonly performance?: {
+    readonly now?: () => number;
     readonly getEntriesByType: (
       kind: string
     ) => readonly { name: string; responseStatus?: number }[];
@@ -42,6 +44,7 @@ const PAGE_GLOBALS = [
   "localStorage",
   "sessionStorage",
   "performance",
+  "getComputedStyle",
 ] as const;
 
 /**
@@ -218,4 +221,118 @@ test("a regular probe can see a page while it is still loading", async () => {
     matched: [],
     status: 0,
   });
+});
+
+interface FixtureBody {
+  innerHTML: string;
+  readonly querySelectorAll: (css: string) => Iterable<object>;
+}
+
+// Linkedom matches selectors but has no layout. Give each rendered element a box.
+const accountPage = (css: string, readyState = "complete") => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { document } = parseHTML("<html><body></body></html>");
+  const { body }: { body: FixtureBody } = document;
+  Object.defineProperty(document, "readyState", { value: readyState });
+  const render = (html: string, width = 20) => {
+    body.innerHTML = html;
+    for (const element of body.querySelectorAll("*")) {
+      Object.defineProperty(element, "getBoundingClientRect", {
+        value: () => ({ width, height: 20 }),
+      });
+    }
+  };
+  const checks = {
+    signed_in: [css],
+    sign_in_form: ["form"],
+    captcha: [".captcha"],
+  };
+  const observe = async (waitForSignIn = true) =>
+    await runOn(page, probe(checks, waitForSignIn ? "indicator" : undefined), {
+      document,
+      location,
+      getComputedStyle: () => ({}),
+      performance: { getEntriesByType: () => [], now: () => performance.now() },
+    });
+  return { observe, render };
+};
+
+const snapshot = (...matched: string[]) => ({
+  matched,
+  origin: location.origin,
+  path: location.pathname,
+  status: 0,
+});
+
+for (const [css, html] of [
+  [
+    "sbb-header-button#user-menu-trigger",
+    '<sbb-header-button id="user-menu-trigger"></sbb-header-button>',
+  ],
+  ["a[href='/settings'], a[href^='/user/']", '<a href="/user/me">Me</a>'],
+  [
+    "a[href*='signout'], a[href*='sign-out']",
+    '<a href="/sign-out">Sign out</a>',
+  ],
+] as const) {
+  test(`an account check sees a visible ${css} drawn after load`, async () => {
+    const { observe, render } = accountPage(css);
+    const observed = observe();
+    await vi.advanceTimersByTimeAsync(500);
+    render(html);
+    await vi.advanceTimersByTimeAsync(250);
+    assert.deepEqual(await observed, snapshot("signed_in"));
+    assert.equal(vi.getTimerCount(), 0);
+  });
+}
+
+test("a missing account menu stops waiting after five seconds", async () => {
+  const { observe } = accountPage("#menu");
+  const observed = observe();
+  await vi.advanceTimersByTimeAsync(4999);
+  assert.equal(vi.getTimerCount(), 1);
+  await vi.advanceTimersByTimeAsync(1);
+  assert.deepEqual(await observed, snapshot());
+  assert.equal(vi.getTimerCount(), 0);
+});
+
+test("ordinary probes and a visible account menu need no wait", async () => {
+  const { observe, render } = accountPage("#menu");
+  const immediate = observe(false);
+  assert.equal(vi.getTimerCount(), 0);
+  assert.deepEqual(await immediate, snapshot());
+  render('<button id="menu">Account</button>');
+  const present = observe();
+  assert.equal(vi.getTimerCount(), 0);
+  assert.deepEqual(await present, snapshot("signed_in"));
+});
+
+test("a late sign-in form or challenge ends the wait with the full snapshot", async () => {
+  const { observe, render } = accountPage("#menu");
+  const observed = observe();
+  render('<form class="captcha"></form>');
+  await vi.advanceTimersByTimeAsync(250);
+  assert.deepEqual(await observed, snapshot("sign_in_form", "captcha"));
+  assert.equal(vi.getTimerCount(), 0);
+});
+
+test("a hidden account menu still needs to become visible", async () => {
+  const { observe, render } = accountPage("#menu");
+  render('<button id="menu">Account</button>', 0);
+  const observed = observe();
+  assert.equal(vi.getTimerCount(), 1);
+  render('<button id="menu">Account</button>');
+  await vi.advanceTimersByTimeAsync(250);
+  assert.deepEqual(await observed, snapshot("signed_in"));
+});
+
+test("a missing load event does not hide a visible account indicator", async () => {
+  const { observe, render } = accountPage("#menu", "interactive");
+  render('<button id="menu">Account</button>');
+  const observed = observe();
+  assert.equal(vi.getTimerCount(), 0);
+  assert.deepEqual(await observed, snapshot("signed_in"));
 });
