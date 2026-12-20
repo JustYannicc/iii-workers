@@ -1,36 +1,21 @@
-import { readSync, writeSync } from "node:fs";
-
 import { Option, Schema } from "effect";
 
 import { runway } from "./contracts.ts";
 import { meteredForecast } from "./joint-refill.ts";
 import { inventory } from "./metered-coverage.ts";
+import { decodeInput, readInput, write } from "./offline-json.ts";
 
-const limit = 2 * 1024 * 1024;
 const minute = 60_000;
 const input = Schema.Struct({
   schema: Schema.Literal("watch-metered-v1"),
   expected: inventory,
   readings: runway.input,
 });
-const decode = Schema.decodeUnknownOption(input, { onExcessProperty: "error" });
-
-// JSON.parse keeps only the last occurrence of a key. Require a round trip
-// so duplicates and rounded numeric literals cannot silently change evidence.
-// The comparison ignores layout. Decoded strings retain their whitespace.
-const compact = (text: string) => text.replaceAll(/[ \t\r\n]/gu, "");
+const decode = decodeInput(input);
 
 export const checkRunway = (bytes: Uint8Array) => {
-  if (bytes.length > limit) {
-    return null;
-  }
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    const value: unknown = JSON.parse(text);
-    if (compact(JSON.stringify(value)) !== compact(text)) {
-      return null;
-    }
-    const parsed = decode(value);
+    const parsed = decode(bytes);
     if (Option.isNone(parsed)) {
       return null;
     }
@@ -61,29 +46,6 @@ export const checkRunway = (bytes: Uint8Array) => {
   } catch {
     // Parser and calendar errors can contain input values.
     return null;
-  }
-};
-
-const readInput = () => {
-  const bytes = Buffer.alloc(limit + 1);
-  let size = 0;
-  while (size < bytes.length) {
-    const count = readSync(0, bytes, size, bytes.length - size, null);
-    if (count === 0) {
-      break;
-    }
-    size += count;
-  }
-  return bytes.subarray(0, size);
-};
-
-// A stream can emit an error after main returns. Finish the short write
-// here so a closed pipe cannot print a stack trace with local paths.
-const write = (fd: 1 | 2, line: string, code: 0 | 1 | 2) => {
-  try {
-    return writeSync(fd, line) === Buffer.byteLength(line) ? code : 2;
-  } catch {
-    return 2;
   }
 };
 

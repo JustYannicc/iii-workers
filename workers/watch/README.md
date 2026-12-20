@@ -206,37 +206,30 @@ The comparison accepts equivalent independent accounts with one route and one fi
 
 The capacity stages report run rates. `annualUsd` counts twelve months of required subscriptions, provider fees and other recurring commitments, plus 52 weeks of projected metered spend. Despite its name, `monthEndUsd` is that annual rate divided by twelve. Neither uses accrued charges or renewal dates. `incrementalMonthlyUsd` is the added monthly rate relative to the previous stage, starting with additional subscriptions needed at current enrollment.
 
-For a separate offline scenario, call `projectCalendarSpend` from `src/calendar-spend.ts` with one pool's aggregate USD costs. Supply UTC epoch milliseconds for the start of each local date in the policy zone. Each interval includes `from` and excludes `to`. Mark it complete only when it covers the entire pool and all charges in that interval, including explicit zeroes.
+From the repository root with Node 26.15.0 and dependencies installed, project one pool’s **calendar month or calendar year** offline. The command starts no worker, calls no service and cannot change the annual budget alert.
 
-- Before the cutoff, supply incurred subscriptions, provider fees and other commitments together as `fixedUsd`, plus actual project spend in integer USD micros as `meteredMicros`. Count each shared project once across all its keys.
-- From the cutoff onward, group known fixed charges by due date into one USD total per date. Use an empty list only for a verified absence of charges. Supply a separate assumption for the combined project spend in whole USD micros per week. Each remaining local date contributes one seventh, even across a clock change.
-- Keep accrued costs out of the remaining schedule. Never add a capacity stage total, proposed purchase, invoice covering charges already counted, or token price comparison. No currency conversion or purchase approval is implied.
-
-This example uses UTC. The first fourteen dates cost USD 165. The remaining fourteen add USD 140 in projected usage and one USD 15 commitment. The month comes to USD 320. The year stays unknown.
-
-```ts
-import { projectCalendarSpend } from "./workers/watch/src/calendar-spend.ts";
-
-const asOf = Date.parse("2027-02-15T00:00Z");
-const result = projectCalendarSpend({
-  scope: "pool",
-  zone: "UTC",
-  asOf,
-  monthToDate: {
-    from: Date.parse("2027-02-01T00:00Z"),
-    to: asOf,
-    complete: true,
-    fixedUsd: 25,
-    meteredMicros: 140_000_000,
-  },
-  monthRemaining: {
-    from: asOf,
-    to: Date.parse("2027-03-01T00:00Z"),
-    complete: true,
-    commitments: [{ at: Date.parse("2027-02-25T00:00Z"), usd: 15 }],
-    meteredMicrosPerWeek: 70_000_000,
-  },
-});
+```sh
+pnpm -C workers/watch run calendar-spend --help
+pnpm -C workers/watch run calendar-spend < workers/watch/tests/calendar-spend.example.json
 ```
 
-For the calendar year, also supply `beforeMonth` from January 1 to month start in the accrued format and `afterMonth` from next month to next January 1 in the remaining format. Give empty intervals explicit zeroes. The results `calendarMonthUsd` and `calendarYearUsd` are exact Effect rationals. Missing or invalid month evidence leaves both null. A gap confined to the rest of the year leaves only the year null. The helper checks dates and amounts. It cannot independently verify completeness.
+The [example](tests/calendar-spend.example.json) covers February 2027 in UTC. The first fourteen dates cost USD 165. The remaining fourteen add USD 140 in projected usage and a USD 15 commitment.
+
+```json
+{ "period": "month", "currency": "USD", "amount": "320" }
+```
+
+For scripts, run `node workers/watch/src/check-calendar-spend.ts < input.json` directly. Exit 0 prints one JSON line. The exact USD amount is a string containing an integer or a reduced fraction such as `"1/7000000"`. Exit 1 withholds the estimate. Exit 2 indicates incorrect arguments or an I/O error. Errors omit input values. Treat any failure as unknown.
+
+### Prepare the input
+
+Supply a single UTF-8 JSON object of at most 2 MiB. Use the example’s field names and JSON.stringify spelling for strings and numbers. Indentation and line breaks are fine. Duplicate keys, extra fields and numbers that change on a JSON round trip withhold the estimate. Use only aggregates. Leave out names, account identifiers and invoice details.
+
+- Set `schema` to `"watch-calendar-spend-v1"`, `scope` to `"pool"`, `currency` to `"USD"` and `period` to `"month"` or `"year"`. No conversion is performed.
+- Use local `YYYY-MM-DD` dates in `zone`. The period contains `asOf`. Each interval starts at the beginning of `from` and ends just before `to`. The cutoff date belongs to the remaining interval.
+- In `monthToDate`, cover month start up to `asOf`. Aggregate incurred subscriptions, fees and other fixed costs as `fixedUsd`. Include actual project spend in whole USD micros as `meteredMicros`. Count each shared project once.
+- In `monthRemaining`, cover `asOf` up to the next month. Group fixed charges into one `{ "at": "YYYY-MM-DD", "usd": 15 }` commitment per due date. Use `[]` only for a verified absence of charges. Each remaining local day uses one seventh of `meteredMicrosPerWeek`, even across a clock change.
+- For `"year"` only, add `beforeMonth` from January 1 to month start in the accrued format and `afterMonth` from next month to next January 1 in the remaining format. The command never substitutes a month for a missing year.
+- All amounts must be nonnegative and at most `Number.MAX_SAFE_INTEGER`. Mark each interval `complete: true` only when it covers every charge across the pool. Include explicit zeroes for empty intervals. A missing price, unknown usage or incomplete interval must stay unknown. Never substitute zero or add a capacity stage total.
+
+The command resolves local dates and calls [projectCalendarSpend](src/calendar-spend.ts). The TypeScript helper accepts epoch milliseconds and returns exact Effect rationals for both periods. Neither interface can independently establish completeness.
