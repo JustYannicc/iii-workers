@@ -270,10 +270,11 @@ const renewedReview = (grant: Grant, tokens: Tokens) =>
     ? {}
     : { review_scopes: tokens.scopes.value };
 
-/** Never render an answer that echoes either credential in the scope field. */
+/** Earlier grants lack the full scope list. The account keeps only requested scopes. */
 const scopesToShow = (grant: Grant, record: AccountRecord) => {
-  const scopes = grant.review_scopes ?? record.scopes;
+  const scopes = grant.review_scopes;
   if (
+    scopes === undefined ||
     !ownGrant(grant, record) ||
     grant.generation !== record.grant_generation ||
     scopes.some(
