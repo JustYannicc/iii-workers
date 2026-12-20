@@ -5,6 +5,12 @@ import { Option, Schema } from "effect";
 import { canonical } from "./canonical.ts";
 import { cutoffMessage, openCutoff } from "./index.ts";
 import type { Cutoff, Evidence, Trust } from "./index.ts";
+import {
+  compareWeeks,
+  toolWeeks,
+  validWeeks,
+  weekReasons,
+} from "./tool-weeks.ts";
 
 const day = 86_400_000;
 const quarter = 900_000;
@@ -32,6 +38,7 @@ const TelemetrySchema = Schema.Struct({
   deliveries: Schema.Array(delivery),
   seals: Schema.Array(seal),
   rates: Schema.Array(rate),
+  toolWeeks: Schema.optionalKey(toolWeeks),
 });
 export type Telemetry = typeof TelemetrySchema.Type;
 
@@ -42,7 +49,11 @@ const policy = Schema.Struct({
   ),
 });
 const poolName = Schema.String.check(Schema.isNonEmpty(), Schema.isTrimmed());
-const configuration = Schema.Struct({ pool: poolName, ...policy.fields });
+const configuration = Schema.Struct({
+  pool: poolName,
+  ...policy.fields,
+  toolWeeks: Schema.optionalKey(Schema.Literal(true)),
+});
 export type Coverage = typeof configuration.Type;
 
 /** Derive the scope from the independently configured pool name. */
@@ -65,6 +76,7 @@ const restored = Schema.Struct({
   telemetry: TelemetrySchema,
 });
 const reason = Schema.Literals([
+  ...weekReasons,
   "untrusted_cutoff",
   "invalid_snapshot",
   "lease_present",
@@ -147,7 +159,12 @@ export const telemetryMessage = (
     });
     if (
       Option.isSome(decoded) &&
-      valid(decoded.value.telemetry, cutoff.fencedAtMs)
+      valid(decoded.value.telemetry, cutoff.fencedAtMs) &&
+      validWeeks(
+        decoded.value.telemetry.toolWeeks,
+        configured.value,
+        cutoff.fencedAtMs
+      )
     ) {
       return cutoffMessage("telemetry", cutoff, decoded.value);
     }
@@ -298,13 +315,27 @@ export const verifyTelemetry = (
     }
     const actual = observed.value.telemetry;
     const { fencedAtMs } = opened.cutoff;
-    if (!valid(expected, fencedAtMs) || !valid(actual, trust.nowMs)) {
+    if (
+      !valid(expected, fencedAtMs) ||
+      !valid(actual, trust.nowMs) ||
+      !validWeeks(expected.toolWeeks, required.value, fencedAtMs) ||
+      !validWeeks(actual.toolWeeks, required.value, fencedAtMs)
+    ) {
       return hold("invalid_snapshot");
     }
     const issues = new Set<Reason>();
     deliveries(expected, actual, trust.nowMs, issues);
     seals(expected, actual, claimed, fencedAtMs, trust.nowMs, issues);
     rates(expected, actual, trust.nowMs - claimed.intervalDays * day, issues);
+    if (expected.toolWeeks && actual.toolWeeks) {
+      for (const issue of compareWeeks(
+        expected.toolWeeks,
+        actual.toolWeeks,
+        trust.nowMs
+      )) {
+        issues.add(issue);
+      }
+    }
     if (issues.size > 0) {
       return { status: "hold", reasons: [...issues].toSorted() };
     }
