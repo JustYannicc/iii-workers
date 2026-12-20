@@ -3,9 +3,10 @@
 // iii's console and a page outside it alike. Sizes under 16 are refused by iii's console lint for
 // icons; 24 and up keep a one- or two-letter monogram at the console's 11px floor, and 32 a
 // three-letter one (AWS, SBB).
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ReactElement } from "react";
 
+import type { Icon, Ink } from "./drawing.ts";
 import { charactersOf, logoOf, vanishes } from "./index.ts";
 
 /** A monogram's font size in the 24-unit box, by its number of letters (one, two, three). */
@@ -61,6 +62,70 @@ const ImageTile = ({
   );
 };
 
+const layer = (ink: Ink, colour: string) => (
+  <path
+    d={ink.path}
+    fill={ink.strokeWidth === undefined ? colour : "none"}
+    fillRule={ink.evenOdd === true ? "evenodd" : undefined}
+    key={ink.path}
+    stroke={ink.strokeWidth === undefined ? undefined : colour}
+    strokeLinecap={ink.strokeWidth === undefined ? undefined : "round"}
+    strokeWidth={ink.strokeWidth}
+  />
+);
+
+// Match console-blocks' dark variant even when the console theme differs
+// from the OS. Observe only the ancestors of a mark that has two variants.
+const Mark = ({
+  logo,
+  decorative,
+  size,
+}: {
+  readonly logo: Icon;
+  readonly decorative: boolean;
+  readonly size: number;
+}) => {
+  const [isDark, setDark] = useState(false);
+  const watch = useCallback((svg: SVGSVGElement | null) => {
+    if (svg === null) {
+      return;
+    }
+    const sync = () => {
+      setDark(svg.closest('.dark, [data-theme="dark"]') !== null);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    for (
+      let node = svg.parentElement;
+      node !== null;
+      node = node.parentElement
+    ) {
+      observer.observe(node, { attributeFilter: ["class", "data-theme"] });
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  const drawing = isDark && logo.dark ? logo.dark : logo;
+  const inks = [drawing, ...(drawing.layers ?? [])];
+  // Keep a light detail on a coloured field (YouTube's play triangle).
+  // Use text colour if the mark as a whole would disappear.
+  const tint = !logo.dark && inks.every(({ hex }) => vanishes(hex));
+  return (
+    <svg
+      aria-hidden={decorative || undefined}
+      height={size}
+      ref={logo.dark ? watch : undefined}
+      role={decorative ? undefined : "img"}
+      viewBox={drawing.viewBox ?? "0 0 24 24"}
+      width={size}
+    >
+      {decorative ? null : <title>{logo.title}</title>}
+      {inks.map((ink) => layer(ink, tint ? "currentColor" : `#${ink.hex}`))}
+    </svg>
+  );
+};
+
 export const ServiceLogo = ({
   decorative = false,
   name,
@@ -69,22 +134,11 @@ export const ServiceLogo = ({
   src,
 }: ServiceLogoProps) => {
   const logo = logoOf(service, name);
+  if (logo.kind === "icon") {
+    return <Mark decorative={decorative} logo={logo} size={size} />;
+  }
   const named = decorative ? { "aria-hidden": true } : { role: "img" };
   const title = decorative ? null : <title>{logo.title}</title>;
-  if (logo.kind === "icon") {
-    return (
-      <svg
-        {...named}
-        fill={vanishes(logo.hex) ? "currentColor" : `#${logo.hex}`}
-        height={size}
-        viewBox="0 0 24 24"
-        width={size}
-      >
-        {title}
-        <path d={logo.path} />
-      </svg>
-    );
-  }
   const monogram = (
     <svg {...named} height={size} viewBox="0 0 24 24" width={size}>
       {title}

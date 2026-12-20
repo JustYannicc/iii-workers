@@ -63,7 +63,7 @@ test("both marks render as coloured paths, with no upstream markup", () => {
   ] as const) {
     const markup = renderToStaticMarkup(ServiceLogo({ service }));
     assert.ok(markup.includes(`fill="#${colour}"`));
-    assert.match(markup, /<path d="M[MLCZ\d. -]+"/u);
+    assert.match(markup, /<path d="M[^"]+"/u);
     assert.doesNotMatch(markup, /<g>|<image|<text/u);
   }
 });

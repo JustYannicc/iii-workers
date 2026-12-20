@@ -1,0 +1,296 @@
+{
+  "repository": "pheralb/svgl",
+  "commit": "69f2cee92685f6e933ac7b1d9c9ba81c56568ca2",
+  "licenseBlob": "5a24d8eaa28dac459f19dc0c6a62d6792cc29227",
+  "marks": {
+    "1password": {
+      "title": "1Password",
+      "url": "https://1password.com",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "1password-light.svg",
+        "blob": "49b1596c11c2f26b0ca7801e7310e4fb4e7d827e"
+      },
+      "dark": {
+        "file": "1password-dark.svg",
+        "blob": "b88d47c551105d80232aa2ee32b92090b2c7d40f"
+      },
+      "redistribution": "repository-license"
+    },
+    "atlassian": {
+      "title": "Atlassian",
+      "url": "https://www.atlassian.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "atlassian.svg",
+        "blob": "58a37846e74ce5ba3c6a6110fb5e46539076aaf8"
+      },
+      "redistribution": "repository-license"
+    },
+    "cloudflare": {
+      "title": "Cloudflare",
+      "url": "https://www.cloudflare.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "cloudflare.svg",
+        "blob": "0d601bff1f0a1ed704785d61fbab560b3d590501"
+      },
+      "redistribution": "repository-license"
+    },
+    "firecrawl": {
+      "title": "Firecrawl",
+      "url": "https://www.firecrawl.dev/",
+      "license": "MIT",
+      "brandUrl": "https://www.firecrawl.dev/brand",
+      "light": {
+        "file": "firecrawl.svg",
+        "blob": "d49dff46d53f1bd0cfaaed712e9347835a14c023"
+      },
+      "dark": {
+        "file": "firecrawl-dark.svg",
+        "blob": "c38014c3a952cd77b646cd8d1f269bc5639cd288"
+      },
+      "redistribution": "repository-license"
+    },
+    "gitlab": {
+      "title": "GitLab",
+      "url": "https://gitlab.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "gitlab.svg",
+        "blob": "529dcf052eb33cd57e14412d4987a9f00578b867"
+      },
+      "redistribution": "repository-license"
+    },
+    "gmail": {
+      "title": "Gmail",
+      "url": "https://www.gmail.com",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "gmail.svg",
+        "blob": "0058e93fa43fe1e8728fca4740bf59f68798ad94"
+      },
+      "redistribution": "repository-license"
+    },
+    "google": {
+      "title": "Google",
+      "url": "https://www.google.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "google.svg",
+        "blob": "8ab1351b939a780aa05645d31e5bed3fcf5c5493"
+      },
+      "redistribution": "repository-license"
+    },
+    "googlecalendar": {
+      "title": "Google Calendar",
+      "url": "https://calendar.google.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "google-calendar.svg",
+        "blob": "f4973a9054e56dfb4d9737906b3cf43c4eb7b186"
+      },
+      "redistribution": "repository-license"
+    },
+    "googledrive": {
+      "title": "Google Drive",
+      "url": "https://www.google.com/drive/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "drive.svg",
+        "blob": "374ce115650e9d5506aa3b002cd34be6838833aa"
+      },
+      "redistribution": "repository-license"
+    },
+    "googlemeet": {
+      "title": "Google Meet",
+      "url": "https://meet.google.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "google-meet.svg",
+        "blob": "0b5a917ba7d412859f46bf70940ffe7c3769dd70"
+      },
+      "redistribution": "repository-license"
+    },
+    "googlesheets": {
+      "title": "Google Sheets",
+      "url": "https://sheets.google.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "google-sheets.svg",
+        "blob": "da445b47a94d5a36d11fb42c174a15d6e2c1d651"
+      },
+      "redistribution": "repository-license"
+    },
+    "googleslides": {
+      "title": "Google Slides",
+      "url": "https://slides.google.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "google-slides.svg",
+        "blob": "8723fe6334fbc9defa94960757be26ab1d9a5593"
+      },
+      "redistribution": "repository-license"
+    },
+    "grafana": {
+      "title": "Grafana",
+      "url": "https://grafana.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "grafana.svg",
+        "blob": "87459a14a1b06767241f2da842c52f908c98be63"
+      },
+      "redistribution": "repository-license"
+    },
+    "homeassistant": {
+      "title": "Home Assistant",
+      "url": "https://github.com/home-assistant/assets/tree/master/logo",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "home-assistant.svg",
+        "blob": "f7ffe8b71ed41a10d6b7aabc5ec94153bc66f258"
+      },
+      "redistribution": "repository-license"
+    },
+    "patreon": {
+      "title": "Patreon",
+      "url": "https://www.patreon.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "patreon.svg",
+        "blob": "b230e935f6d21e11bfdc8a111e4325295560e1f1"
+      },
+      "dark": {
+        "file": "patreon_dark.svg",
+        "blob": "539dd43b197d2696883bf3aca0ec346b9b96d4f3"
+      },
+      "redistribution": "repository-license"
+    },
+    "planetscale": {
+      "title": "PlanetScale",
+      "url": "https://planetscale.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "planetscale.svg",
+        "blob": "b5a3d68ad75a8ba922d29ae83747d9323c37a30a"
+      },
+      "dark": {
+        "file": "planetscale_dark.svg",
+        "blob": "1b03638b7960bd9fbb104ef6606758e1539b629f"
+      },
+      "redistribution": "repository-license"
+    },
+    "spotify": {
+      "title": "Spotify",
+      "url": "https://www.spotify.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "spotify.svg",
+        "blob": "2d0e997e4a966fea4c3e781a03ad25a6d2d5072d"
+      },
+      "redistribution": "repository-license"
+    },
+    "todoist": {
+      "title": "Todoist",
+      "url": "https://todoist.com/",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "todoist.svg",
+        "blob": "4d6937e27a00e7afdb46fd3847df3ed1dcce3c85"
+      },
+      "redistribution": "repository-license"
+    },
+    "trello": {
+      "title": "Trello",
+      "url": "https://trello.com/",
+      "license": "MIT",
+      "brandUrl": "https://trello.com/brand",
+      "light": {
+        "file": "trello.svg",
+        "blob": "e19c5f1b64f1b2024e707a8dbd0ce3bcc6fdecfe"
+      },
+      "redistribution": "repository-license"
+    },
+    "twitch": {
+      "title": "Twitch",
+      "url": "https://twitch.tv",
+      "license": "MIT",
+      "brandUrl": null,
+      "light": {
+        "file": "twitch.svg",
+        "blob": "d9b2fdb02fbdc80e0e03ff0a7e6242339fcc3487"
+      },
+      "redistribution": "repository-license"
+    },
+    "vercel": {
+      "title": "Vercel",
+      "url": "https://vercel.com/",
+      "license": "MIT",
+      "brandUrl": "https://vercel.com/geist/brands",
+      "light": {
+        "file": "vercel.svg",
+        "blob": "611c021de97585fb1ddb3a2fb23ff117fbf6a7af"
+      },
+      "dark": {
+        "file": "vercel_dark.svg",
+        "blob": "75968916c4b9d1b6736ebcb36998fa2fa656f99f"
+      },
+      "redistribution": "repository-license"
+    },
+    "whatsapp": {
+      "title": "WhatsApp",
+      "url": "https://web.whatsapp.com",
+      "license": "MIT",
+      "brandUrl": "https://www.meta.com/brand/resources/whatsapp/whatsapp-brand",
+      "light": {
+        "file": "whatsapp-icon.svg",
+        "blob": "b722289b1a1957a4869d25c4809a537689f771cc"
+      },
+      "redistribution": "repository-license"
+    },
+    "x": {
+      "title": "X (formerly Twitter)",
+      "url": "https://x.com",
+      "license": "MIT",
+      "brandUrl": "https://about.x.com/en/who-we-are/brand-toolkit",
+      "light": {
+        "file": "x.svg",
+        "blob": "12788237265c7226e44792fa53db4aeb103274ea"
+      },
+      "dark": {
+        "file": "x_dark.svg",
+        "blob": "056fd8fcd779a2b5a29184d0d73a3f33a84e812e"
+      },
+      "redistribution": "repository-license"
+    },
+    "youtube": {
+      "title": "YouTube",
+      "url": "https://www.youtube.com",
+      "license": "MIT",
+      "note": "check-public: allow-next-line YouTube's public brand guidelines as listed in svgl",
+      "brandUrl": "https://brand.youtube",
+      "light": {
+        "file": "youtube.svg",
+        "blob": "1d03922ba70bd4e6f99309719c8acf295de91060"
+      },
+      "redistribution": "repository-license"
+    }
+  }
+}

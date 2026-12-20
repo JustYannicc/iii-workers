@@ -1,17 +1,12 @@
+import type { Icon } from "./drawing.ts";
 // A service's bundled mark or, for ids without a mark, its monogram.
 import { ICONS } from "./icons.ts";
-import type { Icon } from "./icons.ts";
 import { SERVICES } from "./services.ts";
 import type { Service } from "./services.ts";
 
 /** A service's logo: its brand mark, or its initials when there is none to draw. */
 export type Logo =
-  | {
-      readonly kind: "icon";
-      readonly title: string;
-      readonly hex: string;
-      readonly path: string;
-    }
+  | (Icon & { readonly kind: "icon" })
   | {
       readonly kind: "monogram";
       readonly title: string;
@@ -75,7 +70,7 @@ export const logoOf = (service: string, name?: string): Logo => {
   const icon = entry?.icon === undefined ? undefined : icons[entry.icon];
   return icon === undefined
     ? { kind: "monogram", letters: entry?.letters ?? lettersOf(title), title }
-    : { hex: icon.hex, kind: "icon", path: icon.path, title };
+    : { ...icon, kind: "icon", title };
 };
 
 /** Relative luminance of a six-digit hex colour, as WCAG defines it. */

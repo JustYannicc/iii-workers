@@ -1,4 +1,4 @@
-// Writes src/icons.ts from both pinned sources: `pnpm --filter service-logos generate`.
+// Writes src/icons.ts from the pinned sources: `pnpm --filter service-logos generate`.
 import { writeFileSync } from "node:fs";
 
 import manifest from "../package.json" with { type: "json" };
