@@ -37,6 +37,7 @@ import {
   checkAccountLive,
   listAccountsLive,
   removeAccountLive,
+  requestLive,
   signInLive,
 } from "../src/functions.ts";
 import { bindings } from "../src/key-bindings-store.ts";
@@ -575,6 +576,62 @@ test("a token the service's refusal body calls no token is refused as one, whate
   assert.deepEqual(said, [REFUSED, UNREADABLE_400, THE_CHECK, THE_CHECK]);
 });
 
+test("a request whose 4xx body names the token refused is that 4xx to its caller, and leaves the account connected", async () => {
+  provider.keys.set("k-cf-valid", { email: "unused@example.com", id: "u-cf" });
+  const { run, within } = world(declarationsOf(cloudflareEntry(true)));
+  const exit = await run(
+    Effect.gen(function* asked() {
+      yield* registerDeclared;
+      const account = yield* linkNewKeyLive
+        .handler({ key: "k-cf-valid", service: "cloudflare-dns" })
+        .pipe(Effect.flatMap(asAccount));
+      const answer = yield* requestLive.handler({
+        method: "GET",
+        path: "/api/says-no-token",
+        service: "cloudflare-dns",
+      });
+      const after = (yield* listAccountsLive.handler({})).accounts.find(
+        (each) => each.account === account.account
+      );
+      return { after: after?.status, status: answer.status };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(exit.value, { after: "connected", status: 403 });
+});
+
+test("a logo that is not text, or not a key service-logos knows, is left out and refuses nothing", async () => {
+  const { run, within } = world(
+    declarationsOf(
+      { ...DNS_ENTRY, logo: 7 },
+      {
+        ...EXIT_ENTRY,
+        logo: { name: "tailscale" },
+      }
+    )
+  );
+  const exit = await run(
+    Effect.gen(function* listed() {
+      yield* registerDeclared;
+      return {
+        listed: yield* listServicesLive.handler({}),
+        status: yield* declaredStatusLive.handler({}),
+      };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.deepEqual(
+    exit.value.status.services.map(({ outcome }) => outcome),
+    ["accepted", "accepted"]
+  );
+  const { services: listedRows } = exit.value.listed;
+  for (const id of ["dns", "network-join"]) {
+    const declaredRow = listedRows.find((each) => each.id === id)?.declared;
+    assert.ok(declaredRow !== undefined, id);
+    assert.equal(declaredRow.logo, undefined, id);
+  }
+});
+
 /** What connect::declared::status says of a Cloudflare-like entry with this token_refused. */
 const statusWith = async (
   token_refused: NonNullable<Service["api"]["token_refused"]>
@@ -813,7 +870,7 @@ test("a copy nobody in iii reads says Kept and what the key can see, never Conne
       status: "disconnected",
     });
     assert.deepEqual(declaredLines(row), [
-      "Kept for the server's own setup to use; nothing inside iii reads it.",
+      "Kept for the server's own setup to use; no worker inside iii uses it.",
     ]);
   }
   // A failed check says so in plain words, as for any key.
@@ -1039,7 +1096,7 @@ test("a DNS token re-issued for its zone and one more, listing the other first, 
   assert.equal(why.kind, "wrong_person");
   assert.equal(
     why.reason,
-    "DNS provider says this key is for another account than the one it would replace. To use it here, remove that account first, then paste the key again."
+    "DNS provider says this key is for another account than the one it would replace. Remove this account first, then paste the key again."
   );
   assert.equal(kept, "k-dns-old", "the refused key reaches no copy");
   assert.equal(after.identity.name, "other.example");

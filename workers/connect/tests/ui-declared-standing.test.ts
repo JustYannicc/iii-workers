@@ -219,7 +219,7 @@ test("each sentence says what its badge does not: Not given yet and Can't check 
 
 test("a copy nothing in iii reads says it is kept for the server's own setup, never where", () => {
   assert.deepEqual(declaredLines(row(KEPT, [ACCOUNT])), [
-    "Kept for the server's own setup to use; nothing inside iii reads it.",
+    "Kept for the server's own setup to use; no worker inside iii uses it.",
   ]);
   for (const line of declaredLines(row(KEPT, [ACCOUNT]))) {
     assert.doesNotMatch(line, /on this server|outside iii|1Password|store/iu);
@@ -399,4 +399,32 @@ test("a key kept where the copy goes that this page may not read wins over a sto
     "Paste the key to give it to Home exit node.",
   ]);
   assert.equal(rowOffers(unknown), "first");
+});
+
+test("an account's row offers nothing connect would refuse: Already kept and held offer nothing; a stopped worker or a store that could not say still offers Replace key", () => {
+  const nothing = {
+    byKey: false,
+    inMenu: false,
+    onRow: false,
+    replaceKey: false,
+  };
+  for (const declared of [
+    { ...KEPT, keptUnreadable: true as const },
+    { ...KEPT, held: true as const },
+  ]) {
+    assert.deepEqual(
+      reconnectPlace(row(declared, [ACCOUNT]), ACCOUNT),
+      nothing
+    );
+  }
+  for (const declared of [
+    { ...KEPT, owner: "not_running" as const },
+    { ...KEPT, owner: "unknown" as const },
+    { ...KEPT, keptUnknown: true as const },
+  ]) {
+    assert.equal(
+      reconnectPlace(row(declared, [ACCOUNT]), ACCOUNT).replaceKey,
+      true
+    );
+  }
 });

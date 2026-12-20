@@ -222,7 +222,11 @@ export const urlOf = (
 const field = (body: unknown, name: string): string | undefined => {
   let value: unknown = body;
   for (const part of name.split(".")) {
-    value = Predicate.hasProperty(value, part) ? value[part] : undefined;
+    // Own properties only: errors.constructor.name names nothing the service wrote.
+    value =
+      Predicate.hasProperty(value, part) && Object.hasOwn(value, part)
+        ? value[part]
+        : undefined;
   }
   if (typeof value === "string" && value !== "") {
     return value;
@@ -342,14 +346,17 @@ export const whoIs = (
   return asked === undefined
     ? Effect.succeed(Option.none<WhoAnswer>())
     : send(withClientId(service, clientId), token, asked).pipe(
-        Effect.map(({ body, status }) => {
+        Effect.map(({ body, status: sent }) => {
+          const status = statusOf(service, body, sent, "identity-check");
           const found = status === 200 ? identityOf(service, body) : undefined;
           const identity =
             found === undefined
               ? undefined
               : keptIdentity(service, found, token);
           // A refusal the body says (token_refused): its own status is not said, only that.
-          const inBody = status === 401 && statusOf(service, body, 400) === 401;
+          const inBody =
+            status === 401 &&
+            statusOf(service, body, 400, "identity-check") === 401;
           const answer: WhoAnswer =
             found !== undefined && identity === undefined
               ? { identity, status, withheld: true }
@@ -575,18 +582,23 @@ export const withhold = (body: unknown, fields: readonly string[]): unknown => {
 
 /**
  * The status an answer stands for. An API that answers everything with 200 (Slack) says in the
- * body that the token was refused (401) or that the request failed (400). One that refuses a token
- * with another 4xx (Cloudflare's 403 saying "Invalid access token") says so in the body too: token_refused
- * turns that answer into a 401 as well, and only a value it lists does.
+ * body that the token was refused (401) or that the request failed (400). For a request as an
+ * account (`from` "request", the default) any other status is what it is: a 4xx whose body names
+ * the token refused stays that 4xx, so no request a caller chooses can make connect take an account
+ * for signed out. Only connect's own identity check (`from` "identity-check": a key's check when it
+ * is linked, a sign-in's, and the scheduled check) reads such a 4xx (Cloudflare's 403 saying
+ * "Invalid access token") as a 401 too.
  */
 export const statusOf = (
   service: Service,
   body: unknown,
-  status: number
+  status: number,
+  from: "request" | "identity-check" = "request"
 ): number => {
   const success = status >= 200 && status < 300;
-  const refusal = status >= 400 && status < 500 && status !== 401;
-  if (!success && !refusal) {
+  const readsRefusal =
+    success || (from === "identity-check" && status >= 400 && status < 500);
+  if (!readsRefusal) {
     return status;
   }
   const { failed, token_refused: refused } = service.api;
@@ -613,7 +625,11 @@ export const statusOf = (
 const valueAt = (body: unknown, path: string): unknown => {
   let value: unknown = body;
   for (const part of path.split(".")) {
-    value = Predicate.hasProperty(value, part) ? value[part] : undefined;
+    // Own properties only: errors.constructor.name names nothing the service wrote.
+    value =
+      Predicate.hasProperty(value, part) && Object.hasOwn(value, part)
+        ? value[part]
+        : undefined;
   }
   return value;
 };

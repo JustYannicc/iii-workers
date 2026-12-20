@@ -10,8 +10,9 @@ import { onTestFinished, test } from "vitest";
 
 import { linkNewKey } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
-import { savedKeyName } from "../src/key-bindings.ts";
-import { link, linkNewKeyLive } from "../src/keys.ts";
+import { bindKey } from "../src/key-bindings-store.ts";
+import { savedKeyName, destinationsOf } from "../src/key-bindings.ts";
+import { link, linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { asAccount, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -193,4 +194,63 @@ test("a key that replaces an account gone meanwhile is refused, and never makes 
   assert.ok(why._tag === "SignInFailed");
   assert.equal(why.kind, "busy");
   assert.deepEqual(made.records("connect.accounts"), []);
+});
+
+test("Replace key never deletes a key the person keeps, whatever its name looks like: only one connect kept from a paste", async () => {
+  provider.keys.set("k-ada", { email: "ada@example.com", id: "u-ada" });
+  provider.keys.set("k-ada-two", { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world();
+  // The person's own secret, under a name shaped like the ones connect makes, linked by reference.
+  made.secrets.set("NOTES_KEY_ABCDEF12", "k-ada");
+  const exit = await run(
+    Effect.gen(function* byReference() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      yield* bindKey(
+        "NOTES_KEY_ABCDEF12",
+        "notes",
+        undefined,
+        destinationsOf(notes)
+      );
+      const linked = yield* linkKeyLive.handler({
+        account: "ada",
+        secret: "secret://NOTES_KEY_ABCDEF12",
+        service: "notes",
+      });
+      return yield* linkNewKeyLive
+        .handler({
+          account: linked.account,
+          key: "k-ada-two",
+          service: "notes",
+        })
+        .pipe(Effect.flatMap(asAccount));
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(made.secrets.get("NOTES_KEY_ABCDEF12"), "k-ada");
+});
+
+test("Replace key with the key saved on the page drops the key connect kept from the earlier paste", async () => {
+  provider.keys.set("k-ada", { email: "ada@example.com", id: "u-ada" });
+  provider.keys.set("k-ada-saved", { email: "ada@example.com", id: "u-ada" });
+  const { made, run } = world();
+  const exit = await run(
+    Effect.gen(function* saved() {
+      yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
+      const first = yield* linkNewKeyLive
+        .handler({ key: "k-ada", service: "notes" })
+        .pipe(Effect.flatMap(asAccount));
+      const pasted = [...made.secrets.entries()].find(
+        ([, value]) => value === "k-ada"
+      )?.[0];
+      made.secrets.set(savedKeyName("notes"), "k-ada-saved");
+      yield* linkNewKeyLive
+        .handler({ account: first.account, service: "notes" })
+        .pipe(Effect.flatMap(asAccount));
+      return pasted;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(exit.value !== undefined, "the first paste was kept");
+  assert.equal(made.secrets.has(exit.value), false);
+  assert.equal(made.secrets.get(savedKeyName("notes")), "k-ada-saved");
 });

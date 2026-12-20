@@ -43,7 +43,7 @@ export const keysPhrases = {
   "keys.wrong-person":
     "This account is another person's, not the one this key is for.",
   "keys.other-account":
-    "{{service}} says this key is for another account than the one it would replace. To use it here, remove that account first, then paste the key again.",
+    "{{service}} says this key is for another account than the one it would replace. Remove this account first, then paste the key again.",
   "keys.already-linked":
     "This key is already linked as another account of {{suite}}.",
   "keys.meanwhile":

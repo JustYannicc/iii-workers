@@ -110,9 +110,13 @@ export const reconnectPlace = (
   suite: SuiteRow,
   row: AccountRow
 ): ReconnectPlace => {
-  // A held declared row offers nothing: its entry is not one connect can keep current.
+  // A held declared row offers nothing: its entry is not one connect can keep current. Nor does
+  // one whose copy's name holds a key connect may not read (Already kept): connect refuses every
+  // key and sign-in for it until whoever runs the server removes that key.
   const canStart =
-    suite.cannotStart === undefined && suite.declared?.held !== true;
+    suite.cannotStart === undefined &&
+    suite.declared?.held !== true &&
+    suite.declared?.keptUnreadable !== true;
   const wanted = row.needsPerson || waitsOnPage(row);
   const byKey =
     canStart &&
