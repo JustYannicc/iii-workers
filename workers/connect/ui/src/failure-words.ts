@@ -288,6 +288,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `${name} said who the key is for in a form this page can't keep. Try once more.`,
   ],
   [
+    "keys.stored-owner-only",
+    (name) =>
+      `${name}'s key is used only by the part of this server it belongs to, so a key already kept here isn't connected from this page. Paste the key to connect it.`,
+  ],
+  [
     "keys.refused-401",
     (name) => `${name} refused the key (HTTP 401). Check it was copied whole.`,
   ],

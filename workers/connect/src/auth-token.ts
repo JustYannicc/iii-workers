@@ -24,8 +24,8 @@ import type { IssuedCredential, Service } from "./contracts.ts";
 import { deliveries, deliveryStates, freshToken } from "./deliver.ts";
 import { unavailable } from "./failures.ts";
 import { Operator } from "./operator.ts";
+import { keyOwnerOf } from "./owner-only.ts";
 import { say } from "./said.ts";
-import { ownerOf, PinnedOwners } from "./service-owners.ts";
 import { atSite, isSite, placeOf } from "./sites.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 
@@ -73,25 +73,18 @@ const chosen = Effect.fnUntraced(function* chosen(
 
 /**
  * The key services the caller reads itself: those declaring auth.read_by owner, that whoever runs
- * the engine listed in CONNECT_OWNER_READS, and that the caller registered (their owner).
+ * the engine listed in CONNECT_OWNER_READS, and whose key owner is the caller (keyOwnerOf, the same
+ * owner every other door asks for).
  */
 const ownedReads = Effect.fnUntraced(function* ownedReads(caller: string) {
   const { ownerReads } = yield* Operator;
-  const pinned = yield* PinnedOwners;
   const mine: Service[] = [];
   for (const service of yield* services.list) {
     const reads =
       service.auth.type === "api_key" &&
       service.auth.read_by === "owner" &&
       ownerReads.includes(service.id);
-    // Only the worker named like the id, or the one pinned for it, as registration now holds: a
-    // description stored before that rule, first taken by another worker, reads nothing.
-    const reader = pinned[service.id] ?? service.id;
-    if (
-      reads &&
-      caller === reader &&
-      Option.contains(yield* ownerOf(service.id), caller)
-    ) {
+    if (reads && Option.contains(yield* keyOwnerOf(service.id), caller)) {
       mine.push(service);
     }
   }

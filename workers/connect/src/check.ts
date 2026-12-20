@@ -36,7 +36,7 @@ import { Credentials } from "./credentials.ts";
 import { fromSaid } from "./failures.ts";
 import { PENDING_SETTLES_AFTER_MS } from "./grant.ts";
 import { markIfOrphaned } from "./keep-renewal.ts";
-import { callerOwns } from "./owner-only.ts";
+import { mayUseKeyOf } from "./owner-only.ts";
 import {
   kindSaid,
   nameOf,
@@ -515,19 +515,16 @@ export const settlePending = Effect.fn("connect.settlePending")(
 );
 
 /**
- * Whether a forced check reaches a suite's accounts: those of a service only its owner reads only
- * when its owner forced it, since any worker can ask for a forced check.
+ * The least time between two unforced checks of an account whose key only its owner reads: any
+ * worker that can change connect's settings sets check_every_hours, so it never sends that key
+ * more often than this, whatever the setting says.
  */
-const mayForce = (members: readonly Service[]) => {
-  const ownerOnly = members.find(readByOwner);
-  return ownerOnly === undefined
-    ? Effect.succeed(true)
-    : callerOwns(ownerOnly.id);
-};
+export const OWNER_READ_FLOOR_HOURS = 1;
 
 /**
  * Check every connected account that is due, or all of them with `force`; an account of a service
- * only its owner reads is forced only by its owner, and is otherwise checked when due.
+ * only its owner reads is forced only by its owner, and is otherwise checked when due, never more
+ * often than OWNER_READ_FLOOR_HOURS.
  */
 export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
   force: boolean
@@ -540,9 +537,13 @@ export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
   );
   const { check_every_hours: hours } = yield* settings.get;
   const at = yield* Clock.currentTimeMillis;
-  const due = (record: AccountRecord) =>
+  const due = (record: AccountRecord, members: readonly Service[]) =>
     record.checked_at === undefined ||
-    at - Date.parse(record.checked_at) >= hours * 3_600_000;
+    at - Date.parse(record.checked_at) >=
+      (members.some(readByOwner)
+        ? Math.max(hours, OWNER_READ_FLOOR_HOURS)
+        : hours) *
+        3_600_000;
   const [records, known] = yield* Effect.all([accountsOf(), services.list], {
     concurrency: "unbounded",
   });
@@ -561,7 +562,8 @@ export const checkAll = Effect.fn("connect.checkAll")(function* checkAll(
       const members = known.filter(
         (member) => (member.suite?.id ?? member.id) === record.service
       );
-      if (!(due(record) || (force && (yield* mayForce(members))))) {
+      // A forced check reaches the accounts of a key only its owner reads only for that owner.
+      if (!(due(record, members) || (force && (yield* mayUseKeyOf(members))))) {
         return [];
       }
       // Any service the account has on can say whether its sign-in still works.

@@ -18,9 +18,9 @@ import {
   suiteOf,
 } from "./accounts.ts";
 import { NotOwner, reportAccount } from "./contracts.ts";
+import { callerOwns } from "./owner-only.ts";
 import { nameOf, say } from "./said.ts";
 import type { RegisteredName, Said } from "./said.ts";
-import { ownerOf } from "./service-owners.ts";
 import { findStepService } from "./steps-records.ts";
 import { reportStep } from "./steps-report.ts";
 
@@ -69,10 +69,8 @@ export const reportAccountLive = implement(reportAccount, (input) =>
         service: service.id,
       },
     });
-    if (
-      caller === undefined ||
-      !Option.contains(yield* ownerOf(service.id), caller)
-    ) {
+    // The same owner every door asks for: for a key only its owner reads, keyOwnerOf's.
+    if (!(yield* callerOwns(service.id))) {
       return yield* new NotOwner({ service: service.id });
     }
     // Only a key its own worker checks, in a suite of its own: another worker's new id in an

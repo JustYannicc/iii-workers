@@ -6,6 +6,8 @@ export const keysPhrases = {
   "keys.not-found":
     "connect could not find this key in the secret store. Check the name, and that connect may read it.",
   "keys.unreadable": "connect could not read this key: {{why}}",
+  "keys.stored-owner-only":
+    "{{service}}'s key is used only by the part of this server it belongs to, so a key already kept here is not connected from here. Paste the key to connect it.",
   "keys.unreachable":
     "{{service}} could not be reached to ask whose the key is. Try again in a moment.",
   "keys.withheld":
