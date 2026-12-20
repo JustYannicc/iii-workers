@@ -10,7 +10,7 @@ import {
   CardDescription,
 } from "console-blocks/ui/card";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtom, useAtomValue } from "iii-effect-ui/react";
+import { PageScroll, useAtom, useAtomValue } from "iii-effect-ui/react";
 import { Inbox } from "lucide-react";
 import { useState } from "react";
 
@@ -85,11 +85,13 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
       onClose={onRequestClose}
     />
     <PageMain>
-      <Blocks>
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
-          <History />
-        </div>
-      </Blocks>
+      <PageScroll>
+        <Blocks>
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
+            <History />
+          </div>
+        </Blocks>
+      </PageScroll>
     </PageMain>
   </PageShell>
 );
