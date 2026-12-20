@@ -70,6 +70,7 @@ test("relays a stream piece by piece, the same bytes both ways, and records mode
     await until("the turn's facts", () => facts.length === 1);
     const [fact] = facts;
     assert.equal(fact?.outcome, "completed");
+    assert.equal(fact?.upstreamSent, true);
     assert.equal(fact?.model, "claude-haiku-5-5");
     assert.deepEqual(fact?.tokens, { cacheRead: 3, input: 12, output: 7 });
     assert.equal(fact?.path, "/v1/messages");
@@ -146,7 +147,32 @@ test("a proxy that cannot be reached is a 502 and an upstream-failed turn", asyn
     assert.equal(res.statusCode, 502);
     await until("the turn's facts", () => facts.length === 1);
     assert.equal(facts[0]?.outcome, "upstream-failed");
+    assert.equal(facts[0]?.upstreamSent, false);
   } finally {
     door.close();
+  }
+});
+
+test("a request sent before the proxy hangs up records dispatch even with no response", async () => {
+  const { close, doorPort, facts } = await setUp((_req, res) => {
+    res.destroy();
+  });
+  try {
+    const req = request({
+      host: "127.0.0.1",
+      port: doorPort,
+      method: "POST",
+      path: "/v1/responses",
+    });
+    req.end("{}");
+    const res = await responseOf(req);
+    res.resume();
+    assert.equal(res.statusCode, 502);
+    await until("the failed turn", () => facts.length === 1);
+    assert.equal(facts[0]?.outcome, "upstream-failed");
+    assert.equal(facts[0]?.upstreamSent, true);
+    assert.equal(facts[0]?.status, undefined);
+  } finally {
+    close();
   }
 });

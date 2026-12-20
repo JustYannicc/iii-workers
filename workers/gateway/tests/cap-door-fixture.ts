@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import type { RequestListener } from "node:http";
 
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -31,13 +32,18 @@ export const withDoor = async (
     events: WideEvent[],
     reached: string[]
   ) => Promise<void>,
-  entries: readonly KeyCap[] = [cap]
+  entries: readonly KeyCap[] = [cap],
+  respond?: RequestListener
 ) => {
   const reached: string[] = [];
   const events: WideEvent[] = [];
   const proxy = createServer((req, res) => {
     reached.push(req.method ?? "");
     assert.equal(req.headers["content-encoding"], undefined);
+    if (respond !== undefined) {
+      respond(req, res);
+      return;
+    }
     if (req.url === "/v1/responses?hold") {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write("data: {}\n\n");

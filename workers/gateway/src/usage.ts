@@ -3,6 +3,10 @@
 // the shapes the proxy answers in: Anthropic Messages, OpenAI Responses and OpenAI Chat
 // Completions, and native Gemini, streamed (server-sent events) or whole.
 
+import * as Schema from "effect/Schema";
+
+import { Delta, deltaBytes } from "./stream-output.ts";
+
 export interface Usage {
   model?: string;
   input?: number;
@@ -57,7 +61,7 @@ const takeGemini = (into: Usage, usage: Counts) => {
   }
 };
 
-const takeUsage = (into: Usage, usage: Counts) => {
+const takeUsage = (into: Usage, usage: Counts, acceptOutput: boolean) => {
   // Anthropic: input_tokens, output_tokens (cumulative on message_delta), cache_*_input_tokens.
   // Responses: input_tokens, output_tokens, input_tokens_details.cached_tokens.
   // Chat Completions: prompt_tokens, completion_tokens, prompt_tokens_details.cached_tokens.
@@ -69,10 +73,10 @@ const takeUsage = (into: Usage, usage: Counts) => {
     count(objectAt(usage, "prompt_tokens_details")?.cached_tokens);
   const cacheWrite = cacheWriteOf(usage);
   // Use the most recent event's figure; Anthropic's message_delta carries only output.
-  if (input !== undefined && input > 0) {
+  if (input !== undefined && (input > 0 || into.input === undefined)) {
     into.input = input;
   }
-  if (output !== undefined) {
+  if (acceptOutput && output !== undefined) {
     into.output = output;
   }
   if (cacheRead !== undefined) {
@@ -84,7 +88,7 @@ const takeUsage = (into: Usage, usage: Counts) => {
 };
 
 /** Take what one JSON object (an event, or a whole answer) says about model and tokens. */
-const take = (into: Usage, json: unknown) => {
+const take = (into: Usage, json: unknown, acceptOutput = true) => {
   if (!isRecord(json)) {
     return;
   }
@@ -98,12 +102,17 @@ const take = (into: Usage, json: unknown) => {
   const native = objectAt(answer, "usageMetadata");
   if (native !== undefined) {
     takeGemini(into, native);
-    return;
+    return count(native.thoughtsTokenCount);
   }
   const usage = objectAt(answer, "usage") ?? objectAt(json, "usage");
-  if (usage !== undefined) {
-    takeUsage(into, usage);
+  if (usage === undefined) {
+    return;
   }
+  takeUsage(into, usage, acceptOutput);
+  return (
+    count(objectAt(usage, "output_tokens_details")?.reasoning_tokens) ??
+    count(objectAt(usage, "completion_tokens_details")?.reasoning_tokens)
+  );
 };
 
 const parse = (text: string): unknown => {
@@ -114,29 +123,74 @@ const parse = (text: string): unknown => {
   }
 };
 
+const isDelta = Schema.is(Delta);
+const failure = (type: string) =>
+  type === "error" || type === "response.failed";
+
 /**
  * A reader fed the answer's bytes as they pass. `streamed` is true for `text/event-stream`;
  * anything else is read as one JSON body at the end. Feeding never throws.
  */
-export const usageReader = (streamed: boolean) => {
+export const usageReader = (
+  streamed: boolean,
+  { messages = false, countDeltas = false } = {}
+) => {
   const usage: Usage = {};
   const decoder = new TextDecoder();
   let pending = "";
   let overflow = false;
 
+  let event = "";
+  let failed = false;
+  let visibleBytes = 0;
+  let reasoning = 0;
   const line = (text: string) => {
+    if (text === "") {
+      event = "";
+      return;
+    }
+    if (text.startsWith("event:")) {
+      event = text.slice(6).trim();
+      failed ||= failure(event);
+      return;
+    }
     if (!text.startsWith("data:")) {
       return;
     }
     const data = text.slice(5).trim();
-    // Only events that can carry a model or usage are parsed at all.
-    if (!/"(?:usage|model|usageMetadata|modelVersion)"/u.test(data)) {
+    if (
+      !countDeltas &&
+      !/"(?:usage|model|usageMetadata|modelVersion|error|response\.failed)"/u.test(
+        data
+      )
+    ) {
       return;
     }
-    take(usage, parse(data));
+    const json = parse(data);
+    if (!isRecord(json)) {
+      return;
+    }
+    const type = Schema.is(Schema.String)(json.type) ? json.type : event;
+    failed ||= failure(type);
+    if (countDeltas && isDelta(json)) {
+      visibleBytes += deltaBytes(type, json);
+    }
+    // Anthropic's message_start output is a placeholder, even when non-zero.
+    const acceptOutput = messages
+      ? type === "message_delta"
+      : type !== "message_start";
+    reasoning = take(usage, json, acceptOutput) ?? reasoning;
   };
 
   return {
+    get failed() {
+      return failed;
+    },
+    get visibleOutput() {
+      return usage.output === undefined
+        ? visibleBytes
+        : Math.max(0, usage.output - reasoning);
+    },
     feed: (chunk: Uint8Array) => {
       if (overflow) {
         return;

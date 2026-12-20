@@ -80,3 +80,32 @@ test("an unrelated undecodable query name leaves authentication intact, a malfor
     assert.deepEqual(reached, ["GET"]);
   });
 });
+
+test("duplicate fields in either generation config are refused before dispatch, including escaped names", async () => {
+  await withDoor(
+    memoryState(),
+    async (port, _events, reached) => {
+      const bodies = [
+        '{"generationConfig":{"candidateCount":4,"candidateCount":1}}',
+        '{"generation_config":{"candidate_count":4,"candidate_count":1}}',
+        '{"genera\\u0074ionConfig":{"candidateCount":4,"candidate\\u0043ount":1}}',
+        '{"generation_config":{"nested":{"n":2},"other":"a","other":"b"}}',
+      ];
+      const replies = await Promise.all(
+        bodies.map(async (body) => await send(port, key, body))
+      );
+      for (const res of replies) {
+        assert.equal(res.status, 400);
+        assert.equal(res.text, '{"error":{"code":"invalid_request"}}');
+      }
+      assert.deepEqual(reached, []);
+      const accepted = await send(
+        port,
+        key,
+        '{"generationConfig":{"candidateCount":2,"nested":{"x":2,"x":1}},"generation_config":{"candidate_count":1}}'
+      );
+      assert.equal(accepted.status, 200);
+    },
+    [{ ...identity, requests: 1 }]
+  );
+});

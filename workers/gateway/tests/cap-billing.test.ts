@@ -128,12 +128,6 @@ test("4xx refusals spend zero, and 5xx or interrupted streams charge bounds with
       for (const answer of [
         { ...measured, status: 500 },
         { ...measured, outcome: "upstream-failed", streamed: true },
-        {
-          ...facts,
-          streamed: true,
-          outcome: "client-gone",
-          tokens: { input: 7 },
-        },
       ] as const) {
         const result = yield* readTurn(answer, bound, prices);
         assert.equal(result.tokens, 40);
@@ -228,3 +222,56 @@ test.each([
     );
   }
 );
+
+test("a local connection failure or timeout before a response spends no tokens or money, even on an unpriced model", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* beforeAnswer() {
+      const { status: _, ...request } = facts;
+      const prices = yield* turnPrices;
+      for (const outcome of ["timed-out", "upstream-failed"] as const) {
+        for (const upstreamSent of [false, true]) {
+          for (const model of ["standard", "unpriced"]) {
+            const result = yield* readTurn(
+              { ...request, outcome, upstreamSent },
+              { model, candidates: 1 },
+              prices
+            );
+            assert.equal(result.tokens, 0);
+            assert.equal(dollars(result.costUsd), 0);
+            assert.equal(result.facts.usageEstimated, undefined);
+          }
+        }
+      }
+    }).pipe(Effect.provide(layer))
+  );
+});
+
+test("a cancelled stream with reported counts keeps cache rates and adds only the requested reasoning budget", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* cancel() {
+      const prices = yield* turnPrices;
+      const input = {
+        ...facts,
+        model: "claude-example",
+        streamed: true,
+        path: "/v1/messages",
+        outcome: "client-gone",
+        tokens: { input: 7, cacheRead: 5, cacheWrite: 2, output: 3 },
+      } as const;
+      const result = yield* readTurn(
+        input,
+        { candidates: 1, reasoning: 4 },
+        prices
+      );
+      assert.equal(result.tokens, 21);
+      assert.equal(dollars(result.costUsd), 0.000053);
+      assert.partialDeepStrictEqual(result.facts, {
+        tokens: input.tokens,
+        usageEstimated: true,
+        estimateReason: "client_cancelled",
+        chargedInput: 14,
+        chargedOutput: 7,
+      });
+    }).pipe(Effect.provide(layer))
+  );
+});

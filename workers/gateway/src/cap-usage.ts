@@ -17,14 +17,13 @@ const charge = (tokens: number, dollars: number) =>
     BigDecimal.fromNumberUnsafe(dollars)
   );
 
-const measured = (facts: TurnFacts, claude: boolean) => {
-  const { input, output, cacheRead = 0, cacheWrite = 0 } = facts.tokens ?? {};
-  if (
-    facts.outcome !== "completed" ||
-    (facts.status !== undefined && facts.status >= 500) ||
-    input === undefined ||
-    output === undefined
-  ) {
+const measured = (
+  facts: TurnFacts,
+  claude: boolean,
+  output: number | undefined
+) => {
+  const { input, cacheRead = 0, cacheWrite = 0 } = facts.tokens ?? {};
+  if (input === undefined || output === undefined) {
     return;
   }
   const ordinary = facts.path.endsWith("/messages")
@@ -100,6 +99,10 @@ const estimated = (
 
 const gemini = /^\/v1beta\/models\/(?<model>[^/:]+):/u;
 const free = (facts: TurnFacts) =>
+  facts.upstreamSent === false ||
+  (facts.outcome !== "completed" &&
+    !facts.streamed &&
+    (facts.status ?? 0) < 500) ||
   facts.path === "/v1/messages/count_tokens" ||
   (gemini.test(facts.path) && facts.path.endsWith(":countTokens")) ||
   (facts.method === "GET" &&
@@ -147,6 +150,40 @@ const measuredCharge = (
     : { facts, tokens: input + output, costUsd };
 };
 
+const cancelled = (
+  facts: TurnFacts,
+  bound: UsageBound,
+  entry: ModelQuote
+): Reading => {
+  const output =
+    (bound.streamedOutput ?? facts.tokens?.output ?? 0) +
+    (bound.reasoning ?? 0);
+  const usage = measured(facts, entry?.claude ?? false, output);
+  const input = usage?.input ?? bound.input ?? entry?.limit?.context ?? null;
+  if (!Number.isSafeInteger(output + (input ?? 0))) {
+    return estimated(facts, "client_cancelled", input, null, null);
+  }
+  const costUsd =
+    input === null ? null : priceOf(entry?.costs ?? [], input, output, usage);
+  return estimated(facts, "client_cancelled", input, output, costUsd);
+};
+
+const chargeTurn = (facts: TurnFacts, bound: UsageBound, entry: ModelQuote) => {
+  if ((facts.status ?? 0) >= 500) {
+    return estimateBound(facts, bound, entry);
+  }
+  if (facts.streamed && facts.outcome === "client-gone") {
+    return cancelled(facts, bound, entry);
+  }
+  const usage =
+    facts.outcome === "completed"
+      ? measured(facts, entry?.claude ?? false, facts.tokens?.output)
+      : undefined;
+  return usage === undefined
+    ? estimateBound(facts, bound, entry)
+    : measuredCharge(facts, usage, entry);
+};
+
 // Request fields are for the private lookup only. Never put them on the event.
 export const readTurn = (
   facts: TurnFacts,
@@ -166,11 +203,7 @@ export const readTurn = (
       ? yield* prices
       : undefined;
     const entry = quoteFor(catalogue, names);
-    const usage = measured(facts, entry?.claude ?? false);
-    const result =
-      usage === undefined
-        ? estimateBound(facts, bound, entry)
-        : measuredCharge(facts, usage, entry);
+    const result = chargeTurn(facts, bound, entry);
     if (catalogue?.stale === true && result.costUsd !== null) {
       return {
         ...result,

@@ -9,6 +9,7 @@ import { test } from "vitest";
 import { capsList } from "../src/cap-contract.ts";
 import { capsListLive } from "../src/cap-list.ts";
 import { makeCaps } from "../src/cap-state.ts";
+import { Tally } from "../src/cap-tally.ts";
 import { settings } from "../src/settings.ts";
 import type { TurnFacts } from "../src/turn-contract.ts";
 
@@ -142,4 +143,53 @@ test("the cap list returns a typed failure rather than inventing a zero tally", 
   );
   assert.equal(result._tag, "CapReadFailure");
   assert.ok(!JSON.stringify(result).includes(cap.sha256));
+});
+
+test("tallies saved before client cancellation charges keep their totals and start the new counter at zero", () => {
+  const amounts = { requests: 1, tokens: 18, costUsd: "0.001" };
+  const previous = Schema.decodeUnknownSync(Tally)({
+    measured: amounts,
+    estimated: amounts,
+    byReason: {
+      unknown_limits: 0,
+      unknown_model: 0,
+      unknown_price: 0,
+      usage_unreadable: 1,
+    },
+  });
+  assert.equal(previous.estimated.tokens, 18);
+  assert.equal(previous.byReason.client_cancelled, 0);
+  assert.equal(previous.byReason.usage_unreadable, 1);
+});
+
+test("a client cancellation survives restart with its own reason and the actual charge", async () => {
+  const state = memoryState();
+  await Effect.runPromise(
+    Effect.gen(function* cancel() {
+      const admit = yield* makeCaps;
+      const slot = yield* admit(cap);
+      assert.ok("finish" in slot);
+      yield* slot.finish(
+        {
+          ...facts,
+          streamed: true,
+          outcome: "client-gone",
+          tokens: { input: 2 },
+        },
+        { candidates: 1, streamedOutput: 3, reasoning: 1 }
+      );
+    }).pipe(Effect.provide(makeLayer(state)))
+  );
+  const list = await Effect.runPromise(
+    call(capsList, {}).pipe(Effect.provide(makeLayer(state)))
+  );
+  assert.partialDeepStrictEqual(list.caps[0], {
+    estimated: {
+      requests: 1,
+      tokens: 6,
+      costUsd: 0.00001,
+      byReason: { client_cancelled: 1 },
+    },
+    exhausted: false,
+  });
 });

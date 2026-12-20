@@ -44,6 +44,12 @@ export const Turn = Schema.Struct({
   ),
   status: Schema.optionalKey(Schema.Int),
   streamed: Schema.Boolean,
+  upstreamSent: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "The HTTP request was flushed to the upstream connection or the proxy replied.",
+    })
+  ),
   tokens: Schema.optionalKey(
     Schema.Struct({
       cacheRead: Schema.optionalKey(Count),
