@@ -45,7 +45,7 @@ const whyNotSite = (
 /**
  * An account of a suite the console can sign in: the person names it, and gives its address first
  * where each account has its own (AWS's start address and region, a GitLab or Zendesk site). The
- * first account's button says Connect; another's, Add another account.
+ * first account's button says Connect; another's, Add another <suite> account.
  */
 export const NameAnother = ({
   suite,
@@ -280,7 +280,7 @@ export const AddAccount = ({
       />
       <PrivateTab
         action={suite.connect}
-        label={`Add another account at ${suite.name} in a private tab`}
+        label={`Add another ${suite.name} account in a private tab`}
         onStart={onStart}
         suite={suite}
       />

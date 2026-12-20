@@ -25,21 +25,29 @@ export interface Look {
 const NEEDS_SIGN_IN: Look = { label: "Needs sign-in", status: "error" };
 
 /**
- * The tags beside an account's identity: Default only beside another account, connect's name for
- * it only once the person chose that name (a name connect made up is no name of theirs), then its
- * labels.
+ * The tags under an account's title: Default only beside another account, then its labels. Its
+ * name is its title (accountTitle), never a tag.
  */
 export interface AccountTags {
   readonly isDefault: boolean;
-  readonly name: string | undefined;
   readonly labels: readonly string[];
 }
 
 export const accountTags = (suite: SuiteRow, row: AccountRow): AccountTags => ({
   isDefault: row.isDefault && suite.accounts.length > 1,
   labels: row.labels,
-  name: row.named ? row.account : undefined,
 });
+
+/**
+ * How an account is titled on its row: the name the person gave it, with who it is at the service
+ * under it; until it has one, who it is at the service.
+ */
+export const accountTitle = (
+  row: AccountRow
+): { readonly title: string; readonly who?: string } =>
+  row.named && row.account !== row.who
+    ? { title: row.account, who: row.who }
+    : { title: row.who };
 
 /**
  * What Rename starts from: connect's name for the account only once the person chose it; else an

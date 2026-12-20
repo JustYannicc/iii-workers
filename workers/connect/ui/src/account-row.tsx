@@ -13,8 +13,14 @@ import type { Give, Start } from "./actions.ts";
 import { KeyAdder } from "./add-account.tsx";
 import { declaredAccountLine } from "./declared.ts";
 import { InputForm } from "./give.tsx";
-import { QUIET, accountLook, accountTags, reconnectPlace } from "./look.ts";
-import { AccountMenu } from "./manage.tsx";
+import {
+  QUIET,
+  accountLook,
+  accountTags,
+  accountTitle,
+  reconnectPlace,
+} from "./look.ts";
+import { AccountMenu, RenameAccount } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
@@ -194,23 +200,23 @@ export const AccountItem = ({
 }) => {
   const look = accountLook(suite, row);
   const tags = accountTags(suite, row);
+  const { title, who } = accountTitle(row);
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3">
       <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1.5">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
-            {row.who}
+            {title}
           </span>
           <ConnectionStatusLabel {...look} />
+          <RenameAccount manage={manage} row={row} suite={suite} />
         </span>
-        {(tags.isDefault ||
-          tags.name !== undefined ||
-          tags.labels.length > 0) && (
+        {who !== undefined && (
+          <span className={`${QUIET} [overflow-wrap:anywhere]`}>{who}</span>
+        )}
+        {(tags.isDefault || tags.labels.length > 0) && (
           <span className="flex flex-wrap items-center gap-1">
             {tags.isDefault && <Tag tone="info">Default</Tag>}
-            {tags.name !== undefined && (
-              <Tag className="font-mono">{tags.name}</Tag>
-            )}
             {tags.labels.map((label) => (
               <Tag key={label}>{label}</Tag>
             ))}

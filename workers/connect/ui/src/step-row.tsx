@@ -300,7 +300,7 @@ const RowActions = ({
       size="sm"
       variant={first ? "default" : "outline"}
     >
-      {first ? `Connect ${row.name}` : "Add another account"}
+      {first ? `Connect ${row.name}` : `Add another ${row.name} account`}
     </Button>
   );
 };
