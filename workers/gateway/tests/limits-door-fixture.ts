@@ -11,6 +11,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { defineFunction, implement, serve, testLayer } from "iii-effect";
 
 import { balanceDefaults } from "../src/balance-settings.ts";
+import type { KeyCap } from "../src/cap-settings.ts";
 import { capacityDefaults } from "../src/capacity-settings.ts";
 import {
   AllowedDestinations,
@@ -91,6 +92,7 @@ export const ACCOUNTS = [
 
 export interface DoorOptions {
   readonly timing: LimitsTiming;
+  readonly caps?: readonly KeyCap[];
   /** When the proxy says it listed its accounts; omitted, the gateway's own clock is used. */
   readonly listedAt?: string;
 }
@@ -188,7 +190,7 @@ export const limitsDoor = async (options: DoorOptions) => {
       settings.of({
         ...historyDefaults,
         ...capacityDefaults,
-        caps: [],
+        caps: options.caps ?? [],
         balance: balanceDefaults,
         connectSeconds: 5,
         instances: [

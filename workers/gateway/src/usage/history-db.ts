@@ -316,6 +316,20 @@ export const claimPriceRefresh = (
   `)
     .run(catalog, now).changes !== 0;
 
-export const savePrices = (db: DatabaseSync, catalog: string, data: string) => {
-  db.prepare("UPDATE prices SET data = ? WHERE catalog = ?").run(data, catalog);
+export const savePrices = (
+  db: DatabaseSync,
+  catalog: string,
+  data: string | null,
+  attempted: number
+) => {
+  // Keep the last good snapshot. A failed refresh is eligible again in 30 seconds.
+  if (data === null) {
+    db.prepare(
+      "UPDATE prices SET attempted = attempted - 86400000 + 30000 WHERE catalog = ? AND attempted = ?"
+    ).run(catalog, attempted);
+    return;
+  }
+  db.prepare(
+    "UPDATE prices SET data = ? WHERE catalog = ? AND attempted = ?"
+  ).run(data, catalog, attempted);
 };

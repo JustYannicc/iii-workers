@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { Duplex } from "node:stream";
 
+import type { UsageBound } from "./cap-request.ts";
 import { callerOf, pathOf } from "./relay-headers.ts";
 import type { Target } from "./relay.ts";
 import type { TurnFacts } from "./turn-contract.ts";
@@ -32,8 +33,12 @@ export const isWebSocketHandshake = (req: IncomingMessage): boolean =>
     req.headers["content-length"] === "0");
 
 /** The handshake for the proxy: the allowlisted headers, and the upgrade written out by the door. */
-const handshakeHeaders = (raw: readonly string[], host: string) => [
-  ...upstreamHeaders(raw, host, true),
+const handshakeHeaders = (
+  raw: readonly string[],
+  host: string,
+  extensions: boolean
+) => [
+  ...upstreamHeaders(raw, host, true, extensions),
   "Connection",
   "Upgrade",
   "Upgrade",
@@ -79,7 +84,8 @@ export const relayUpgrade = (
   socket: Duplex,
   head: Buffer,
   target: Target,
-  done: (facts: TurnFacts) => void
+  done: (facts: TurnFacts) => void,
+  wire?: UsageBound
 ) => {
   const started = performance.now();
   const secure = target.url.protocol === "https:";
@@ -91,7 +97,11 @@ export const relayUpgrade = (
   socket.pause();
   const outgoing = (secure ? httpsRequest : httpRequest)({
     agent: false,
-    headers: handshakeHeaders(req.rawHeaders, target.url.host),
+    headers: handshakeHeaders(
+      req.rawHeaders,
+      target.url.host,
+      wire === undefined
+    ),
     host: target.url.hostname,
     method: "GET",
     path: req.url ?? "/",
@@ -156,6 +166,17 @@ export const relayUpgrade = (
     }
     if (head.length > 0) {
       proxied.write(head);
+    }
+    if (wire !== undefined) {
+      // The HTTP parser may have read the first bytes beyond either handshake.
+      wire.input = head.length;
+      wire.output = proxiedHead.length;
+      socket.on("data", (chunk: Buffer) => {
+        wire.input = (wire.input ?? 0) + chunk.length;
+      });
+      proxied.on("data", (chunk: Buffer) => {
+        wire.output = (wire.output ?? 0) + chunk.length;
+      });
     }
     proxied.on("data", touch);
     socket.on("data", touch);

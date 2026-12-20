@@ -22,6 +22,7 @@ import { balanceExplainLive, balanceSharesLive } from "./balance-handlers.ts";
 import { balanceRunLive } from "./balance-run.ts";
 import { balanceStoreLayer } from "./balance-store.ts";
 import { balanceTriggersLayer } from "./balance-triggers.ts";
+import { capsListLive } from "./cap-list.ts";
 import {
   capacityRunwayLive,
   capacitySampleLive,
@@ -75,7 +76,7 @@ if (isMainThread) {
   runMain(
     Layer.mergeAll(
       destinationsCheckLayer,
-      historyStartupLayer.pipe(
+      Layer.mergeAll(historyStartupLayer, frontDoorLayer).pipe(
         Layer.provide(
           serve(
             poolModeLive("personal"),
@@ -84,6 +85,7 @@ if (isMainThread) {
             modelsListLive,
             usageReadLive,
             turnLive,
+            capsListLive,
             setEnabledLive,
             removeAccountLive,
             signInStartLive,
@@ -104,7 +106,6 @@ if (isMainThread) {
           )
         )
       ),
-      frontDoorLayer,
       capacitySamplerLayer,
       consolePage(new URL("../ui/dist/", import.meta.url))
     ).pipe(

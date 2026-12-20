@@ -3,6 +3,8 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
+import { EstimateReason } from "./cap-contract.ts";
+
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const Turn = Schema.Struct({
@@ -53,6 +55,16 @@ export const Turn = Schema.Struct({
   tool: Schema.optionalKey(
     Schema.String.annotate({
       description: "The caller's user agent, its first word",
+    })
+  ),
+  estimateReason: Schema.optionalKey(EstimateReason),
+  chargedInput: Schema.optionalKey(Schema.NullOr(Count)),
+  chargedOutput: Schema.optionalKey(Schema.NullOr(Count)),
+  estimatedUsd: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  usageEstimated: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "The cap includes an estimated or unbounded charge. See estimateReason and the charged amounts.",
     })
   ),
   websocket: Schema.Boolean,

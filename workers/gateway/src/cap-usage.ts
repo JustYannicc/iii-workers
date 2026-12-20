@@ -1,42 +1,17 @@
-// A turn can tell us how much of one allowance was spent even if another is unknown.
-import { BigDecimal, Effect, Option, Schema } from "effect";
+// The front door reads the same catalogue as history, without depending on a history import.
+import { BigDecimal, Effect, Exit, Option } from "effect";
 import { HttpClient } from "effect/http";
 
-import type { KeyCap } from "./cap-settings.ts";
+import type { Reason } from "./cap-contract.ts";
+import type { UsageBound } from "./cap-request.ts";
 import { HistoryPricesUrl } from "./environment.ts";
 import { settings } from "./settings.ts";
 import type { TurnFacts } from "./turn-contract.ts";
-import { modelPrices } from "./usage/prices.ts";
-import type { Prices } from "./usage/prices.ts";
+import { modelPrices, rateFor } from "./usage/prices.ts";
+import type { Cost, ModelQuote } from "./usage/prices.ts";
 
 const zero = BigDecimal.fromBigInt(0n);
-const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
-export const Tally = Schema.Struct({
-  requests: count,
-  tokens: Schema.NullOr(count),
-  costUsd: Schema.NullOr(
-    Schema.BigDecimalFromString.check(
-      Schema.isGreaterThanOrEqualToBigDecimal(zero)
-    )
-  ),
-});
-type Totals = typeof Tally.Type;
-
-export const emptyTally: Totals = { requests: 0, tokens: 0, costUsd: zero };
-
-export const reached = (cap: KeyCap, tally: Totals) =>
-  (cap.requests !== undefined && tally.requests >= cap.requests) ||
-  (cap.tokens !== undefined &&
-    (tally.tokens === null || tally.tokens >= cap.tokens)) ||
-  (cap.costUsd !== undefined &&
-    (tally.costUsd === null ||
-      BigDecimal.isGreaterThanOrEqualTo(
-        tally.costUsd,
-        BigDecimal.fromNumberUnsafe(cap.costUsd)
-      )));
-
-// Only a capped turn can trigger this read. The catalogue request carries no turn data.
 export const turnPrices = Effect.gen(function* turnPrices() {
   const http = yield* Effect.serviceOption(HttpClient.HttpClient);
   const url = yield* HistoryPricesUrl;
@@ -49,10 +24,12 @@ export const turnPrices = Effect.gen(function* turnPrices() {
       Effect.provideService(HttpClient.HttpClient, http.value)
     );
   });
-  return yield* Effect.cachedWithTTL(read, "1 day");
+  return yield* Effect.cachedWithTTL(read, (exit) =>
+    Exit.isSuccess(exit) && exit.value !== undefined ? "1 day" : "30 seconds"
+  );
 });
 
-// The catalogue quotes dollars per million tokens. Keep decimal sums through the comparison.
+// USD per million tokens. Keep decimal sums through the limit comparison.
 const charge = (tokens: number, dollars: number) =>
   BigDecimal.multiply(
     BigDecimal.make(BigInt(tokens), 6),
@@ -68,68 +45,142 @@ const measured = (facts: TurnFacts) => {
   ) {
     return;
   }
-  // Messages reports ordinary input separately. OpenAI includes cache reads in input.
-  const messages = facts.path.endsWith("/messages");
-  const uncached = messages ? input : input - cacheRead - cacheWrite;
-  const total = uncached + cacheRead + cacheWrite + output;
-  if (uncached < 0 || !Number.isSafeInteger(total)) {
+  const ordinary = facts.path.endsWith("/messages")
+    ? input
+    : input - cacheRead - cacheWrite;
+  const totalInput = ordinary + cacheRead + cacheWrite;
+  if (ordinary < 0 || !Number.isSafeInteger(totalInput + output)) {
     return;
   }
-  return { cacheRead, cacheWrite, uncached, output, total };
+  return { ordinary, input: totalInput, output, cacheRead, cacheWrite };
 };
 
-const estimate = (
-  usage: NonNullable<ReturnType<typeof measured>>,
-  model: string,
-  prices: Prices
+const priceOf = (
+  costs: readonly Cost[],
+  input: number,
+  output: number,
+  usage?: NonNullable<ReturnType<typeof measured>>
 ) => {
-  // No account label comes with a turn. Prefer the model's own catalogue, otherwise
-  // prices.ts requires a unique match.
-  const provider = model.toLowerCase().split("-")[0] ?? "";
-  const lab = provider === "gpt" ? "openai" : provider;
-  const price = prices(lab, model);
-  if (price === undefined) {
-    return null;
+  let maximum: BigDecimal.BigDecimal | null = null;
+  for (const cost of costs) {
+    const rate = rateFor(cost, input);
+    const prompt =
+      usage === undefined
+        ? charge(
+            input,
+            Math.max(rate.input, rate.cache_write ?? 0, rate.cache_read ?? 0)
+          )
+        : BigDecimal.sumAll([
+            charge(usage.ordinary, rate.input),
+            charge(usage.cacheRead, rate.cache_read ?? rate.input),
+            charge(usage.cacheWrite, rate.cache_write ?? rate.input),
+          ]);
+    const amount = BigDecimal.sum(prompt, charge(output, rate.output));
+    maximum = maximum === null ? amount : BigDecimal.max(maximum, amount);
   }
-  return BigDecimal.sumAll([
-    charge(usage.uncached, price.input),
-    charge(usage.output, price.output),
-    charge(usage.cacheRead, price.cache_read ?? price.input),
-    charge(usage.cacheWrite, price.cache_write ?? price.input),
-  ]);
+  return maximum;
 };
 
-export const addTurn = (
-  tally: Totals,
+export interface Reading {
+  readonly facts: TurnFacts;
+  readonly tokens: number | null;
+  readonly costUsd: BigDecimal.BigDecimal | null;
+}
+
+const estimated = (
   facts: TurnFacts,
+  estimateReason: Reason,
+  input: number | null,
+  output: number | null,
+  costUsd: BigDecimal.BigDecimal | null
+): Reading => ({
+  facts: {
+    ...(input === null || output === null || measured(facts) !== undefined
+      ? facts
+      : { ...facts, tokens: { input, output } }),
+    usageEstimated: true,
+    estimateReason,
+    chargedInput: input,
+    chargedOutput: output,
+    estimatedUsd: costUsd === null ? null : BigDecimal.toNumberUnsafe(costUsd),
+  },
+  tokens: input === null || output === null ? null : input + output,
+  costUsd,
+});
+
+// CLIProxyAPI may return an error after an upstream execution, even after publishing
+// usage. Only routes that cannot run a generation are free solely by their shape.
+const free = (facts: TurnFacts) =>
+  facts.websocket
+    ? facts.status !== undefined && facts.status >= 400
+    : facts.path === "/v1/messages/count_tokens" ||
+      (facts.method === "GET" &&
+        /^\/v1(?:beta)?\/models(?:\/[^/]+)?$/u.test(facts.path));
+
+const gemini = /^\/v1beta\/models\/(?<model>[^/:]+):/u;
+
+const estimateBound = (
+  facts: TurnFacts,
+  bound: UsageBound,
+  entry: ModelQuote
+) => {
+  const reason = facts.websocket ? "socket_without_usage" : "usage_unreadable";
+  if (entry === undefined) {
+    return estimated(
+      facts,
+      facts.websocket ? reason : "unknown_model",
+      null,
+      null,
+      null
+    );
+  }
+  if (
+    entry.limit === undefined ||
+    (!facts.websocket && bound.candidates === undefined)
+  ) {
+    return estimated(facts, "unknown_limits", null, null, null);
+  }
+  const { context, output: ceiling } = entry.limit;
+  const input = facts.websocket
+    ? Math.max(context, bound.input ?? 0)
+    : (bound.input ?? context);
+  const output = facts.websocket
+    ? Math.max(ceiling, bound.output ?? 0)
+    : ceiling * (bound.candidates ?? 1);
+  if (!Number.isSafeInteger(input + output)) {
+    return estimated(facts, "unknown_limits", null, null, null);
+  }
+  const costUsd = priceOf(entry.costs, input, output);
+  return estimated(
+    facts,
+    costUsd === null ? "unknown_price" : reason,
+    input,
+    output,
+    costUsd
+  );
+};
+
+// Request fields are for the private lookup only. Never put them on the event.
+export const readTurn = (
+  facts: TurnFacts,
+  bound: UsageBound,
   prices: Effect.Success<typeof turnPrices>
 ) =>
-  Effect.gen(function* add() {
-    const requests = tally.requests + 1;
-    // Listing models is a request but never generates tokens.
-    if (
-      facts.method === "GET" &&
-      !facts.websocket &&
-      (facts.path === "/v1/models" || facts.path === "/v1beta/models")
-    ) {
-      return { ...tally, requests };
+  Effect.gen(function* read() {
+    if (free(facts)) {
+      return { facts, tokens: 0, costUsd: zero };
     }
+    const model =
+      facts.model ?? gemini.exec(facts.path)?.groups?.model ?? bound.model;
+    const catalogue = model === undefined ? undefined : yield* prices;
+    const entry = model === undefined ? undefined : catalogue?.(model);
     const usage = measured(facts);
-    if (usage === undefined) {
-      return { requests, tokens: null, costUsd: null };
+    if (usage !== undefined) {
+      const { input, output } = usage;
+      const costUsd = priceOf(entry?.costs ?? [], input, output, usage);
+      return costUsd === null
+        ? estimated(facts, "unknown_price", input, output, null)
+        : { facts, tokens: input + output, costUsd };
     }
-    const tokens = tally.tokens === null ? null : tally.tokens + usage.total;
-    const catalogue =
-      facts.model === undefined || tally.costUsd === null
-        ? undefined
-        : yield* prices;
-    const cost =
-      catalogue === undefined || facts.model === undefined
-        ? null
-        : estimate(usage, facts.model, catalogue);
-    const costUsd =
-      cost === null || tally.costUsd === null
-        ? null
-        : BigDecimal.sum(tally.costUsd, cost);
-    return { requests, tokens, costUsd };
+    return estimateBound(facts, bound, entry);
   });

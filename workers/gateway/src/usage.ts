@@ -33,6 +33,10 @@ const objectAt = (
   return isRecord(inner) ? inner : undefined;
 };
 
+const cacheWriteOf = (usage: NonNullable<ReturnType<typeof objectAt>>) =>
+  count(usage.cache_creation_input_tokens) ??
+  count(objectAt(usage, "prompt_tokens_details")?.cache_write_tokens);
+
 /** Take what one JSON object (an event, or a whole answer) says about model and tokens. */
 const take = (into: Usage, json: unknown) => {
   if (!isRecord(json)) {
@@ -57,7 +61,7 @@ const take = (into: Usage, json: unknown) => {
     count(usage.cache_read_input_tokens) ??
     count(objectAt(usage, "input_tokens_details")?.cached_tokens) ??
     count(objectAt(usage, "prompt_tokens_details")?.cached_tokens);
-  const cacheWrite = count(usage.cache_creation_input_tokens);
+  const cacheWrite = cacheWriteOf(usage);
   // Use the most recent event's figure; Anthropic's message_delta carries only output.
   if (input !== undefined && input > 0) {
     into.input = input;

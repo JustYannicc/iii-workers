@@ -456,6 +456,10 @@
     "why": "Only the gateway's triggers recalculate and save balancing shares."
   },
   {
+    "glob": "gateway::caps::list",
+    "why": "The list reveals every client label, daily allowance and spending."
+  },
+  {
     "glob": "gateway::history::sync",
     "why": "Only the gateway's sync jobs update retained usage history."
   },

@@ -6,6 +6,7 @@ import { defineFunction } from "iii-effect/contract";
 
 import { ReadFailure } from "./failures.ts";
 
+export { CapReadFailure, capsList } from "./cap-contract.ts";
 export { DestinationNotAllowed } from "./destination-error.ts";
 
 export {
