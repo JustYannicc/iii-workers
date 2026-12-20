@@ -1,16 +1,12 @@
 import { Layer } from "effect";
 import { managedTeam } from "gateway/managed";
-import type { AcceptPeer } from "gateway/managed";
+import type { ManagedDoor } from "gateway/managed";
 import { layer, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import type { peerOptions } from "./peer.ts";
 import { statusLive } from "./status.ts";
 
-export const poolsWorker = (
-  acceptPeer: AcceptPeer,
-  options: ReturnType<typeof peerOptions>
-) => {
+export const poolsWorker = (door: ManagedDoor) => {
   const worker = layer({
     connections: manifest.connections,
     description:
@@ -18,7 +14,7 @@ export const poolsWorker = (
     name: manifest.name,
     version: manifest.version,
   });
-  const team = managedTeam(acceptPeer, options.path);
+  const team = managedTeam(door);
   return Layer.mergeAll(serve(statusLive(team)), team.layer).pipe(
     Layer.provide(worker)
   );

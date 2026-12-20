@@ -75,11 +75,13 @@ test.each([
 });
 
 const accept = async () => await Promise.resolve(false);
-test("the worker gives its exact peer verifier and socket path to managedTeam", () => {
+test("the worker passes the selected door unchanged to managedTeam", () => {
+  const door = managed.socketDoor(env.POOLS_SOCKET, accept);
   const build = vi.spyOn(managed, "managedTeam");
   try {
-    poolsWorker(accept, peerOptions(env, 10, host));
-    assert.deepEqual(build.mock.calls, [[accept, env.POOLS_SOCKET]]);
+    poolsWorker(door);
+    assert.equal(build.mock.calls.length, 1);
+    assert.equal(build.mock.calls[0]?.[0], door);
   } finally {
     build.mockRestore();
   }
