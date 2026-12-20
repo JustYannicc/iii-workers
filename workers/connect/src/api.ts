@@ -1177,7 +1177,8 @@ const checkKey = (
   ) {
     return {};
   }
-  if (refusesKey(check, raw, from, answer) || (raw !== 401 && status === 401)) {
+  // Only a declared key-specific refusal: a generic token_refused body stays a 401 like any other.
+  if (refusesKey(check, raw, from, answer)) {
     return { keyCheck: "refused" };
   }
   if (check.accepted !== undefined && !matchesField(answer, check.accepted)) {
@@ -1369,6 +1370,10 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   // them no redirect is followed.
   const secrets = [...filled.secrets, ...blank];
   const following = (redirects ?? true) && secrets.length === 0;
+  // One decision for every refusal: a 401 that carried the credential, or a declared key check's
+  // refusal of this key. Where the service has an identity endpoint, only that endpoint refusing
+  // the very same credential confirms it; a healthy or unreadable answer there leaves the account
+  // as it was and hands the caller the original refusal.
   const attempt = Effect.fnUntraced(function* attempt(used: Redacted.Redacted) {
     const response = yield* send(
       target,
@@ -1379,21 +1384,29 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       undefined,
       from
     );
-    if (response.status !== 401 || !response.credentialed) {
-      return { refused: false, response };
+    const keyRefused = response.keyCheck === "refused";
+    const tokenRefused = response.status === 401 && response.credentialed;
+    if (!(keyRefused || tokenRefused)) {
+      return { keyRefused: false, refused: false, response };
     }
     if (from === "identity-check") {
-      return { refused: true, response };
+      return { keyRefused, refused: true, response };
     }
     // A caller's path can echo its input. Only the account's own identity request, with
     // the very same token, can confirm this refusal before a renewal or a sign-in ends.
     const asked = identityRequest(service);
     if (asked === undefined) {
-      // Some sign-ins (Amazon devices, Identity Center) have no identity endpoint.
-      return { refused: !response.refusedInBody, response };
+      // Some sign-ins (Amazon devices, Identity Center, Maps keys) have no identity endpoint:
+      // a declared key-specific refusal speaks, and a plain 401 does, but not a refusal read
+      // from a body alone.
+      return {
+        keyRefused,
+        refused: keyRefused || !response.refusedInBody,
+        response,
+      };
     }
     if (!identityBound(service, record)) {
-      return { refused: false, response };
+      return { keyRefused: false, refused: false, response };
     }
     const check = yield* send(
       service,
@@ -1404,15 +1417,17 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       undefined,
       "identity-check"
     ).pipe(Effect.option);
+    const confirmed = Option.isSome(check) && check.value.status === 401;
     return {
-      refused: Option.isSome(check) && check.value.status === 401,
+      keyRefused: keyRefused && confirmed,
+      refused: confirmed,
       response,
     };
   });
-  const first = yield* attempt(token);
-  // A declared key check's refusal is the service's own direct answer about this key.
-  if (first.response.keyCheck === "refused") {
-    const reason = say("credentials.key-refused", { service: nameOf(service) });
+  const brokenAs = Effect.fnUntraced(function* brokenAs(key: boolean) {
+    const reason = key
+      ? say("credentials.key-refused", { service: nameOf(service) })
+      : say("api.renewed-refused", { service: nameOf(service) });
     const url = yield* credentials.broken(service, record, reason);
     return yield* signInRequired({
       account: record.account,
@@ -1420,10 +1435,15 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       service: record.service,
       sign_in_url: url,
     });
-  }
+  });
+  const first = yield* attempt(token);
   if (!first.refused) {
     yield* workedOnce(service, record, first.response);
     return yield* answered(first.response);
+  }
+  // A key the service refused by name is not renewed: renewing hands back the same key.
+  if (first.keyRefused) {
+    return yield* brokenAs(true);
   }
   const renewed = yield* credentials.token(service, record, token);
   const second = yield* attempt(renewed);
@@ -1431,12 +1451,5 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     yield* workedOnce(service, record, second.response);
     return yield* answered(second.response);
   }
-  const reason = say("api.renewed-refused", { service: nameOf(service) });
-  const url = yield* credentials.broken(service, record, reason);
-  return yield* signInRequired({
-    account: record.account,
-    reason,
-    service: record.service,
-    sign_in_url: url,
-  });
+  return yield* brokenAs(second.keyRefused);
 });
