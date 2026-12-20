@@ -245,7 +245,7 @@ It listens on `listen` and relays every request to the first instance's `traffic
 
 Add one entry to `caps` per client key. Give it a `label`, the key's `sha256` (64 hexadecimal digits), `period` set to `"day"`, an IANA `timeZone` such as `"UTC"`, both allow-lists below and at least one daily limit. Compute the digest over the key alone, without a header, prefix or trailing newline. Never put the key in settings. Changes apply to the next request. Unlisted keys have no tally or cap check.
 
-**Both lists are required and must be nonempty.** Existing cap entries without them are invalid. Add both lists before using those entries.
+**Both lists are required and must be nonempty.** An entry without them, or with an endpoint the front door never relays (a trailing slash, an empty or encoded segment, the gateway's own `/v1/iii` routes), makes the whole `gateway` settings entry invalid. A running gateway then keeps its last accepted settings and ignores every other change in that write; a gateway that starts with it runs on defaults, with no instances, and answers 503 to every key until the entry is fixed.
 
 - `models` lists exact model IDs. For example, `["gpt-6-luna(low)"]` allows only that spelling, including case and suffix. It excludes `gpt-6-luna` and `gpt-6-luna(high)`.
 - `endpoints` lists exact paths without query strings. For a client using only Chat Completions, set `["/v1/chat/completions"]`. Neither list expands wildcards.
