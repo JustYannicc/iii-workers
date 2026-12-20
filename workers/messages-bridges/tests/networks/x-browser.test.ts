@@ -69,7 +69,8 @@ test("once the cookies reached the bridge, X's PIN is asked, and the PIN finishe
     sign_in_id: first.sign_in_id,
   });
   assert.deepEqual(await advance({ ...sign, input: { pin: PIN } }), {
-    done: { id: LOGIN, name: "example" },
+    // The bridge names the login by its screen name; connect shows the person's own @handle.
+    done: { id: LOGIN, name: "@example" },
   });
   // The cookies went once; the step after them was read again by the cookies step's txn_id.
   assert.deepEqual(cookiesSent, [COOKIES]);
