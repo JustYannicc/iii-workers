@@ -12,6 +12,7 @@ import { WatchUnavailable } from "./failure.ts";
 import { healthPath } from "./health-path.ts";
 import { monitor, setup } from "./monitor.ts";
 import { parseWatchConfig } from "./policy-config.ts";
+import { inventorySource } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
 import { availabilityPath } from "./supervisor.ts";
 
@@ -21,6 +22,17 @@ const privateText = (file: string | undefined) => {
   }
   return readFileSync(file, "utf-8").trim();
 };
+
+export const monitorOptions = (
+  config: NonNullable<ReturnType<typeof parseWatchConfig>>,
+  pool: string,
+  file: string,
+  reserved: readonly (string | undefined)[]
+) => ({
+  policy: config.policy,
+  delivery: config.delivery,
+  inventory: inventorySource(config.meteredProviders, pool, file, reserved),
+});
 
 const load = (file: string) => {
   const {
@@ -56,7 +68,15 @@ const load = (file: string) => {
     });
   }
   return {
-    ...config,
+    options: monitorOptions(config, pool, file, [
+      healthFile,
+      process.env.POOL_AVAILABILITY_FILE,
+      POOL_OWNER_FILE,
+      POOL_DATABASE_URL_FILE,
+      process.env.POOL_WATCH_ALIAS_FILE,
+      process.env.POOL_USAGE_HEALTH,
+      process.env.POOL_AUDIT_HEALTH,
+    ]),
     healthFile: healthPath(healthFile, [
       file,
       POOL_OWNER_FILE,
@@ -120,8 +140,7 @@ export const monitoring = (file: string) =>
             token,
             healthFile: config.healthFile,
             availabilityFile: config.availabilityFile,
-            delivery: config.delivery,
-            policy: config.policy,
+            ...config.options,
           };
           yield* setup(task);
           return monitor(task);

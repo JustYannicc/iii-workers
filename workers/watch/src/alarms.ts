@@ -46,6 +46,7 @@ interface Signals {
   readonly failures: ReadonlyMap<string, boolean> | null;
   readonly annualLimit: number | null;
   readonly missing: boolean;
+  readonly unverifiedReadings?: ReadonlySet<string>;
 }
 
 const when = (at: number | null) =>
@@ -94,6 +95,7 @@ export const pausedRecoveries = ({
   status,
   projection,
   failures,
+  unverifiedReadings,
   annualLimit,
 }: Signals) => {
   const paused = new Map<string, ReadonlySet<string>>();
@@ -107,6 +109,10 @@ export const pausedRecoveries = ({
   }
   for (const row of status.providers) {
     const kinds = new Set<string>();
+    if (unverifiedReadings?.has(row.provider) === true) {
+      kinds.add("readings");
+      kinds.add("capacity");
+    }
     if (failures === null || !failures.has(row.provider)) {
       kinds.add("failures");
     }

@@ -28,6 +28,11 @@ export const Policy = Schema.Struct({
 // The monitor adds the reserve and failure threshold from worker settings.
 const RuntimeConfig = Schema.Struct({
   delivery: Schema.Null,
+  meteredProviders: Schema.optionalKey(
+    Schema.Array(
+      Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._:-]{1,96}$/u))
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(64), Schema.isUnique())
+  ),
   policy: Schema.Struct({
     annualLimit: Policy.fields.annualLimit,
     otherMonthlyUsd: Policy.fields.otherMonthlyUsd,
@@ -41,6 +46,25 @@ export const parseWatchConfig = (text: string) => {
   try {
     const config: unknown = JSON.parse(text.trim());
     if (Schema.is(RuntimeConfig)(config)) {
+      if (Object.hasOwn(config.policy, "meteredProviders")) {
+        return null;
+      }
+      // Keep legacy parsing when the private monitor has no scope. A
+      // duplicate key must never replace an explicitly required provider.
+      if (
+        config.meteredProviders !== undefined &&
+        (text.includes("\uFFFD") ||
+          JSON.stringify(config).replaceAll(/[ \t\r\n]/gu, "") !==
+            text.trim().replaceAll(/[ \t\r\n]/gu, "") ||
+          config.meteredProviders.includes("pool"))
+      ) {
+        return null;
+      }
+      if (config.meteredProviders !== undefined) {
+        Schema.decodeUnknownSync(RuntimeConfig, { onExcessProperty: "error" })(
+          config
+        );
+      }
       new Intl.DateTimeFormat("en-US", { timeZone: config.policy.zone }).format(
         0
       );

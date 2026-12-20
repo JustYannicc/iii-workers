@@ -17,11 +17,15 @@ import {
   openIncidents,
 } from "./incidents.ts";
 import type { Signal } from "./incidents.ts";
+import { inventoryKnown, unverifiedReadings } from "./monitor-readings.ts";
+import type { MonitorInventory } from "./monitor-readings.ts";
 import { initializePolicy, savePolicy } from "./policy.ts";
 import type { PolicyValues } from "./policy.ts";
 import { exceedsFailureRate } from "./projection.ts";
-import { latest, plan } from "./queries.ts";
+import { latestForMonitor, plan } from "./queries.ts";
 import { collectReadiness, initializeReadiness } from "./readiness.ts";
+import { scopeOf } from "./scheduled-inventory.ts";
+import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
 
 const minute = 60_000;
@@ -33,6 +37,7 @@ export interface Monitor {
   readonly healthFile: string;
   readonly availabilityFile?: string | undefined;
   readonly delivery: null;
+  readonly inventory?: Effect.Effect<InventoryInput> | undefined;
 }
 
 export const setup = (config: Monitor) =>
@@ -87,7 +92,7 @@ const emptyPlan = {
   breaches: new Set<string>(),
 };
 
-export const checkMinute = (config: Monitor) =>
+export const checkMinute = (config: Monitor, supplied?: MonitorInventory) =>
   Effect.gen(function* checkReadings() {
     const log = yield* EvlogLogger;
     const { token, healthFile } = config;
@@ -98,25 +103,29 @@ export const checkMinute = (config: Monitor) =>
     yield* collectReadiness(token, config.availabilityFile, retentionDays);
     const policy = { ...config.policy, reserve, failureRate };
     yield* fenced(token, savePolicy(policy));
-    const { status, routes } = yield* latest;
+    const input = config.inventory ? yield* config.inventory : supplied;
+    const expected = scopeOf(input);
+    const { status, routes, current } = yield* latestForMonitor(input);
     const missing =
       status.providers.length === 0 ||
       status.asOf === null ||
       now - status.asOf >= 2 * minute;
+    const deliveryFailed = yield* outstandingFailure;
+    yield* check(token);
     const healthy =
       !missing &&
+      inventoryKnown(status, expected) &&
       !status.providers.some(
         (p) =>
           p.state === "exhausted" ||
           p.state === "disconnected" ||
           p.state === "stale"
-      );
-    const deliveryFailed = yield* outstandingFailure;
-    yield* check(token).pipe(
-      Effect.andThen(
-        heartbeat(healthFile, { checkedAt: now, healthy, deliveryFailed })
-      )
-    );
+      ) &&
+      (!expected ||
+        expected.size === 0 ||
+        unverifiedReadings(current, input, yield* Clock.currentTimeMillis)
+          .size === 0);
+    yield* heartbeat(healthFile, { checkedAt: now, healthy, deliveryFailed });
 
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
@@ -194,15 +203,28 @@ export const checkMinute = (config: Monitor) =>
             connected,
           });
         }
+        // A delayed check may outlive a counter or its declaration.
+        // Only current capacity evidence can raise or clear an alarm.
+        const unverified = unverifiedReadings(
+          current,
+          input,
+          expected && expected.size > 0 ? yield* Clock.currentTimeMillis : now
+        );
         return yield* evaluate({
           connected,
           at,
-          signals,
+          signals: signals.filter(
+            (signal) =>
+              signal.kind !== "capacity" || !unverified.has(signal.provider)
+          ),
           observedProviders,
           failureCaptures: new Map(
             late.map((signal) => [signal.provider, capture] as const)
           ),
-          paused: pausedRecoveries(evidence),
+          paused: pausedRecoveries({
+            ...evidence,
+            unverifiedReadings: unverified,
+          }),
         });
       })
     );

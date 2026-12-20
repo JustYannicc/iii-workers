@@ -14,6 +14,7 @@ import type { ProviderStatus } from "./report.ts";
 const minute = 60_000;
 const hour = 60 * minute;
 const horizon = 48 * hour;
+export { horizon as forecastHorizon };
 const epsilon = 1e-9;
 
 interface Known extends WindowReading {
