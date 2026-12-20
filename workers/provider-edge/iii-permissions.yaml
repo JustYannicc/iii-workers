@@ -1,0 +1,17 @@
+# Agent permissions for the provider-edge worker. First match wins.
+#
+# speak and voices change nothing and cost nothing; an agent may call them, though it should call
+# the router's router::speak. The rest is plumbing for the router and the configuration worker.
+#
+# No process loads this file at runtime: the live policy is the approval-gate configuration
+# entry of the deployment. This file records the posture the worker is written for.
+version: 1
+
+rules:
+  # Re-reads the worker's settings; only the configuration worker's event should run it.
+  - "!provider-edge::on-config-change"
+  # The router calls these: one when it starts, one when its configuration changes.
+  - "!provider::edge::on_router_ready"
+  - "!provider::edge::refresh_models"
+  - provider::edge::speak
+  - provider::edge::voices
