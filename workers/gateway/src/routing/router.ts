@@ -48,7 +48,7 @@ export {
   type Outcome,
   type Request,
 } from "./types.ts";
-type Dispatch = (ticket: Ticket) => Hook;
+type Dispatch = (ticket: Ticket, verified: Principal) => Hook;
 type Change = Model & { readonly enabled: boolean; readonly revision: number };
 
 const inventoryValid = (
@@ -355,7 +355,7 @@ export const routerWithStore = (
             if (decision instanceof RoutingError) {
               return yield* decision;
             }
-            yield* onDispatch(decision.ticket);
+            yield* onDispatch(decision.ticket, principal);
             return [decision.state, decision.ticket] as const;
           })
         );
@@ -528,7 +528,8 @@ export const routerWithStore = (
       rejection: Rejection,
       request: Request,
       onDispatch: Dispatch,
-      onFinish: Hook
+      onFinish: Hook,
+      onSettled: Effect.Effect<void, RoutingError> = Effect.void
     ) =>
       Effect.gen(function* reselect() {
         if (
@@ -539,6 +540,8 @@ export const routerWithStore = (
           return yield* refusal("conflict");
         }
         yield* finish(ticket, rejection, onFinish, request.principal);
+        // A refusal here leaves a committed throttle and no second hold.
+        yield* onSettled;
         return yield* admit(request, onDispatch, ticket);
       }),
   };

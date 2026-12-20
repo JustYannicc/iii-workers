@@ -8,7 +8,7 @@ import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import type { Route } from "pool-routing";
 import { test } from "vitest";
 
-import { routerWithStore } from "../src/routing/router.ts";
+import { RoutingError, routerWithStore } from "../src/routing/router.ts";
 import type { Principal, Request } from "../src/routing/router.ts";
 import { meter } from "./routing-meter.ts";
 import { replayStore } from "./routing-shadow.ts";
@@ -341,6 +341,59 @@ test("final verification binds the original spelling, slot, identity and unexpir
       assert.equal((yield* fails(who)).reason, "forbidden");
       yield* router.finish(ticket, unsent);
       assert.deepEqual((yield* router.snapshot).charges, []);
+    }).pipe(Effect.provide(environment))
+  );
+});
+
+test("the admission hook receives the exact principal verified after queuing", async () => {
+  const { router } = fixture([first]);
+  const fresh = { ...who };
+  let observed: Principal | undefined;
+  await Effect.runPromise(
+    TestClock.setTime(now).pipe(
+      Effect.andThen(
+        router.admit(
+          { ...request, verify: Effect.succeed(fresh) },
+          (_ticket, verified) =>
+            Effect.sync(() => {
+              observed = verified;
+            })
+        )
+      ),
+      Effect.provide(environment)
+    )
+  );
+  assert.equal(observed, fresh);
+});
+
+test("a retry can stop after settlement commits and before it queues another admission", async () => {
+  const { router, db } = fixture([first, second]);
+  let queued = false;
+  await Effect.runPromise(
+    Effect.gen(function* stopRetry() {
+      yield* TestClock.setTime(now);
+      const ticket = yield* router.admit(request, open);
+      const failure = yield* Effect.flip(
+        router.retry(
+          ticket,
+          { kind: "rejected", retryAfterSeconds: 5 },
+          {
+            ...request,
+            verify: Effect.sync(() => {
+              queued = true;
+              return who;
+            }),
+          },
+          open,
+          Effect.void,
+          Effect.fail(
+            new RoutingError({ reason: "unavailable", retryAfterSeconds: 1 })
+          )
+        )
+      );
+      assert.equal(failure.reason, "unavailable");
+      assert.deepEqual((yield* db.current).active, []);
+      assert.equal(queued, false);
     }).pipe(Effect.provide(environment))
   );
 });
