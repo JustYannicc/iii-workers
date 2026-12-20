@@ -3,6 +3,7 @@
 // never names a worker or a secret.
 import { Effect, Option } from "effect";
 import { call } from "iii-effect";
+import { SERVICES } from "service-logos/services";
 
 import { workersList } from "./callees.ts";
 import type { listServices, Service } from "./contracts.ts";
@@ -109,8 +110,13 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
   ) {
     const { entry, handover } = declared;
     const kind = entry.kind ?? "key";
+    // A logo the page has a mark for, else none: the row shows its initials.
+    const logo =
+      entry.logo !== undefined && Object.hasOwn(SERVICES, entry.logo)
+        ? { logo: entry.logo }
+        : {};
     if (handover === undefined) {
-      return { kind, owner, readers: "no_copy" as const };
+      return { kind, owner, readers: "no_copy" as const, ...logo };
     }
     const readers =
       handover.readers.length === 0 ? ("none" as const) : ("owner" as const);
@@ -134,7 +140,10 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     }
     const given =
       kind === "one_time" ? yield* givenAt(service.id) : Option.none();
-    const row: DeclaredShown = { kind, owner, readers };
+    const row: DeclaredShown = { kind, owner, readers, ...logo };
+    if (kind === "key" && !perAccount) {
+      row.one_copy = true;
+    }
     if (blocked) {
       row.kept_elsewhere = true;
     }

@@ -159,6 +159,13 @@ export interface DeclaredRow {
   readonly givenAt?: string;
   /** Connect cannot keep it current now (its declaration was refused, or did not read). */
   readonly held?: true;
+  /**
+   * Its copy has one name, whatever the account: it holds the default account alone, so the row
+   * offers no other account, only to replace the key.
+   */
+  readonly oneCopy?: true;
+  /** The service whose logo the row wears, when its declaration names one the page has. */
+  readonly logo?: string;
 }
 
 export interface SuiteRow {
@@ -436,6 +443,12 @@ const declaredRowOf = (
   }
   if (given.held === true) {
     row.held = true;
+  }
+  if (given.one_copy === true) {
+    row.oneCopy = true;
+  }
+  if (given.logo !== undefined) {
+    row.logo = given.logo;
   }
   return row;
 };

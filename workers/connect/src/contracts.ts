@@ -1239,6 +1239,12 @@ export const DeclaredEntry = Schema.Struct({
         "key (the default): an account connect keeps and checks, with a copy. one_time: a key its owner uses once, such as an auth key: only the copy is kept, never checked.",
     })
   ),
+  logo: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Whose logo its row wears, by a service id the page has a mark for, such as cloudflare or tailscale; without it, the row's own id. One the page has no mark for is left out, never refused, and the row shows its initials.",
+    })
+  ),
 });
 export type DeclaredEntry = typeof DeclaredEntry.Type;
 
@@ -1484,6 +1490,18 @@ export const listServices = defineFunction({
               Schema.String.annotate({
                 description:
                   "For a one_time key: when it was given, while the copy is still what connect wrote.",
+              })
+            ),
+            one_copy: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "For a key: its copy has one name, whatever the account, and holds the suite's default account alone. A second account would never be read, so the page offers to replace the key instead.",
+              })
+            ),
+            logo: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "The service id whose logo the row wears, as the declaration names it; only one the page has a mark for.",
               })
             ),
           }).annotate({

@@ -150,14 +150,16 @@ test("a row whose worker is not running says Can't check, neutral, and why, on t
     label: "Can't check",
     status: "disconnected",
   });
+  // The badge says Can't check; the sentence says why, once.
   assert.deepEqual(declaredLines(stopped), [
-    "Can't check: the part of the server that uses this isn't running right now. This comes back by itself once it runs.",
+    "The part of the server that uses this isn't running right now. This comes back by itself once it runs.",
   ]);
   assert.deepEqual(declaredLines(row({ ...KEY, owner: "unknown" })), [
-    "Can't check: the server didn't say whether the part that uses this is running. Look again in a moment.",
+    "The server didn't say whether the part that uses this is running. Look again in a moment.",
   ]);
-  // It is not under Connected, whatever its account says.
-  assert.deepEqual(suitesUnder([stopped], "connected"), []);
+  // Its key is in: that comes back by itself, so it counts as done and asks nothing of the person.
+  assert.deepEqual(suitesUnder([stopped], "connected"), [stopped]);
+  assert.equal(needsAttention(stopped), false);
 });
 
 test("a copy nothing in iii reads is never Connected: Kept with what it sees, or Needs sign-in when its check failed", () => {
@@ -170,7 +172,8 @@ test("a copy nothing in iii reads is never Connected: Kept with what it sees, or
     label: "Kept",
     status: "disconnected",
   });
-  assert.deepEqual(suitesUnder([kept], "connected"), []);
+  // Kept is done: it counts as connected, though its badge never says so.
+  assert.deepEqual(suitesUnder([kept], "connected"), [kept]);
   const failed = row({ ...KEY, readers: "none" }, [
     { ...ACCOUNT, needsPerson: true },
   ]);
@@ -203,7 +206,7 @@ test("a key given once says Given to whom and on which day, and its sheet gives 
   });
   const notYet = { ...given, declared: { ...KEY, kind: "one_time" as const } };
   assert.deepEqual(declaredLines(notYet), [
-    "Not given yet. Paste the key to give it to Network join.",
+    "Paste the key to give it to Network join.",
   ]);
   assert.equal(pasteWords(notYet).button, "Give the key");
 });
@@ -436,6 +439,7 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
     byKey: false,
     inMenu: false,
     onRow: true,
+    replaceKey: false,
   });
   // Its sibling is in use, and so is the row.
   assert.deepEqual(accountLook(slackRow, sibling), { status: "connected" });
@@ -444,6 +448,7 @@ test("an account waiting on a key kept elsewhere says Not in use yet, why, with 
     byKey: false,
     inMenu: true,
     onRow: false,
+    replaceKey: false,
   });
   assert.deepEqual(suiteLook(slackRow), { status: "connected" });
   // Alone, the row is not in use either.
@@ -496,6 +501,7 @@ test("a held declared row offers nothing to do: no next step, no key to paste, n
       byKey: false,
       inMenu: false,
       onRow: false,
+      replaceKey: false,
     });
     assert.deepEqual(declaredLines(fresh), [
       "Notes can't be kept current right now, and there's nothing to do for it on this page: whoever runs this server needs to look at how it is set up.",
@@ -517,7 +523,7 @@ test("a declared key's next step names the declaration's key, never an API key; 
 test("a row whose worker is stopped says what is stopped and that it comes back by itself, never naming the row as stopped", () => {
   const lines = declaredLines(row({ ...KEY, owner: "not_running" }));
   assert.deepEqual(lines, [
-    "Can't check: the part of the server that uses this isn't running right now. This comes back by itself once it runs.",
+    "The part of the server that uses this isn't running right now. This comes back by itself once it runs.",
   ]);
   assert.ok(lines.every((line) => !line.startsWith("Notes")));
 });

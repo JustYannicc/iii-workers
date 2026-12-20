@@ -668,7 +668,7 @@ test("a copy nobody in iii reads says Kept and what the key can see, never Conne
       status: "disconnected",
     });
     assert.deepEqual(declaredLines(row), [
-      "Kept on this server, for use outside iii.",
+      "Kept for the server's own setup to use; nothing inside iii reads it.",
     ]);
   }
   // A failed check says so in plain words, as for any key.
@@ -727,6 +727,38 @@ test("a key given once keeps no account and is never checked: only its copy, and
   assert.deepEqual(suiteLook(row), { label: "Given", status: "disconnected" });
 });
 
+test("a declared row says when its copy has one name, and wears the logo its declaration names only when the page has it", async () => {
+  const { run, within } = world(
+    declarationsOf(
+      { ...DNS_ENTRY, logo: "cloudflare" },
+      { ...NOTES_ENTRY, logo: "no-such-mark" },
+      { ...EXIT_ENTRY, logo: "tailscale" }
+    )
+  );
+  const exit = await run(
+    Effect.gen(function* listed() {
+      yield* registerDeclared;
+      return yield* listServicesLive.handler({});
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const declared = (id: string) =>
+    exit.value.services.find((service) => service.id === id)?.declared;
+  // DNS_API_TOKEN is one name: a second account would never be read.
+  assert.equal(declared("dns")?.one_copy, true);
+  assert.equal(declared("dns")?.logo, "cloudflare");
+  // A copy per account is read for each, and a mark the page lacks is left out, not refused.
+  assert.ok(declared("notes"), "an unknown logo refuses nothing");
+  assert.equal(declared("notes")?.one_copy, undefined);
+  assert.equal(declared("notes")?.logo, undefined);
+  // A key given once keeps no account at all.
+  assert.equal(declared("network-join")?.one_copy, undefined);
+  assert.equal(declared("network-join")?.logo, "tailscale");
+  const row = rowOf(exit.value, [], "dns");
+  assert.equal(row.declared?.oneCopy, true);
+  assert.equal(row.declared?.logo, "cloudflare");
+});
+
 test("while its owner is not running the row says Can't check, a key can still be pasted, and it never says Connected", async () => {
   provider.keys.set("k-bob", { email: "bob@example.com", id: "u-bob" });
   const { made, run, within } = world(declarationsOf(NOTES_ENTRY), ["connect"]);
@@ -759,7 +791,7 @@ test("while its owner is not running the row says Can't check, a key can still b
     status: "disconnected",
   });
   assert.deepEqual(declaredLines(row), [
-    "Can't check: the part of the server that uses this isn't running right now. This comes back by itself once it runs.",
+    "The part of the server that uses this isn't running right now. This comes back by itself once it runs.",
   ]);
 });
 
@@ -1218,6 +1250,7 @@ test("an account whose copy waits on a key kept elsewhere is named, not in use, 
     byKey: false,
     inMenu: false,
     onRow: true,
+    replaceKey: false,
   });
   assert.deepEqual(accountLook(row, personal), { status: "connected" });
   assert.equal(declaredAccountLine(row, personal), undefined);

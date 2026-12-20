@@ -98,6 +98,7 @@ import type { StepRow } from "./steps.ts";
 import { SuiteView } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
+import { countsOf, servicesLine } from "./tally.ts";
 import type { Waiting } from "./waiting.ts";
 
 /**
@@ -188,21 +189,14 @@ const Services = ({
     }),
     [steps]
   );
-  const countOf = (each: Tab) => under[each].length + stepsIn[each].length;
-  const connected = countOf("connected");
-  const attention = countOf("attention");
+  const counts = useMemo(() => countsOf(suites, steps), [suites, steps]);
   return (
     <Card>
       <CardHeader>
         <CardTitle>
           <h2>Services</h2>
         </CardTitle>
-        <CardDescription>
-          {connected} of {suites.length + steps.length} connected
-          {attention > 0 &&
-            `, ${attention} ${attention === 1 ? "needs" : "need"} attention`}
-          .
-        </CardDescription>
+        <CardDescription>{servicesLine(counts)}</CardDescription>
       </CardHeader>
       <CardContent>
         <Tabs
@@ -216,7 +210,7 @@ const Services = ({
         >
           <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
             {TABS.map((each) => {
-              const count = countOf(each.value);
+              const count = counts[each.value];
               return (
                 <TabsTrigger key={each.value} value={each.value}>
                   {each.label}

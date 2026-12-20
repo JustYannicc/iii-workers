@@ -110,14 +110,16 @@ const AccountActions = ({
   onStart,
   manage,
   give,
+  problem,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
   manage: Manage;
   give: Give;
+  problem: string | null;
 }) => {
-  const { byKey, inMenu, onRow } = reconnectPlace(suite, row);
+  const { byKey, inMenu, onRow, replaceKey } = reconnectPlace(suite, row);
   const again =
     suite.signInWith !== undefined && row.needsPerson
       ? "Sign in again"
@@ -143,7 +145,16 @@ const AccountActions = ({
           account={row.account}
           give={give}
           label="reconnect"
-          problem={null}
+          problem={problem}
+          suite={suite}
+        />
+      )}
+      {replaceKey && (
+        <KeyAdder
+          account={row.account}
+          give={give}
+          label="replace"
+          problem={problem}
           suite={suite}
         />
       )}
@@ -183,12 +194,15 @@ export const AccountItem = ({
   onStart,
   give,
   manage,
+  problem,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
   give: Give;
   manage: Manage;
+  /** What connect said of the suite's last try, shown in a sheet the account's row opened. */
+  problem: string | null;
 }) => {
   const look = accountLook(suite, row);
   const on = servicesOn(suite, row);
@@ -258,6 +272,7 @@ export const AccountItem = ({
         give={give}
         manage={manage}
         onStart={onStart}
+        problem={problem}
         row={row}
         suite={suite}
       />

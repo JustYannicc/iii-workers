@@ -146,6 +146,7 @@ export const KeySheet = ({
   problem,
   onLink,
   pending,
+  replacing = false,
 }: {
   suite: SuiteRow;
   open: boolean;
@@ -154,13 +155,15 @@ export const KeySheet = ({
   onLink: (key: KeyInput) => Promise<void>;
   /** Whether the page has a send of this key in flight already. */
   pending: boolean;
+  /** Whether it replaces an account's key. */
+  replacing?: boolean;
 }) => {
   const pane = useContext(PaneContext);
   return (
     <FormFrame
       onOpenChange={onOpenChange}
       open={open}
-      title={pasteWords(suite).title}
+      title={pasteWords(suite, replacing).title}
     >
       <KeyForm
         controls={KIT_CONTROLS}
@@ -172,6 +175,7 @@ export const KeySheet = ({
         }
         onLink={onLink}
         pending={pending}
+        replacing={replacing}
         suite={suite}
       />
     </FormFrame>

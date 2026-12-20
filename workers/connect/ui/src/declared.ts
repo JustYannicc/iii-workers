@@ -25,12 +25,16 @@ export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
 /** What a paste over that key asks first. */
 export const REPLACE_IT = `${KEPT_ELSEWHERE} Replace it?`;
 
-/** A day as a person reads it: 19 December. */
-export const dayOf = (at: string): string =>
-  new Date(at).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-  });
+/** A day as a person reads it: 19 December, with its year when that is not this one's. */
+export const dayOf = (at: string, now: Date = new Date()): string => {
+  const day = new Date(at);
+  return day.toLocaleDateString(
+    "en-GB",
+    day.getFullYear() === now.getFullYear()
+      ? { day: "numeric", month: "long" }
+      : { day: "numeric", month: "long", year: "numeric" }
+  );
+};
 
 /** Whether connect may say a declared row's accounts are connected: its worker runs and reads the copy. */
 export const vouched = (suite: SuiteRow): boolean =>
@@ -80,6 +84,33 @@ export const declaredLook = (
     : { label: "Kept", status: "disconnected" };
 };
 
+/** Where a row stands for the person: nothing left to do, needs them, or theirs to start. */
+export type Standing = "done" | "attention" | "available";
+
+/**
+ * Where a declared row stands, by whether it still needs the person and never by its badge: Kept,
+ * Given and Connected are done; a sign-in or a key it waits on, or a held row, needs them; nothing
+ * kept yet is theirs to start. A row whose worker is stopped, or not known to run, stands where its
+ * key does: that comes back by itself, with nothing for the person to do. A held row does not: the
+ * server's setup needs looking at, and whoever runs the server is the person on this page.
+ */
+export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
+  const { declared } = suite;
+  if (declared === undefined) {
+    return undefined;
+  }
+  if (
+    declared.held === true ||
+    suite.accounts.some((row) => row.needsPerson || waitsOnPage(row))
+  ) {
+    return "attention";
+  }
+  if (declared.kind === "one_time") {
+    return declared.givenAt === undefined ? "available" : "done";
+  }
+  return suite.accounts.length > 0 ? "done" : "available";
+};
+
 /** A declared row's account's status, or none for one that reads as any other. */
 export const declaredAccountLook = (
   suite: SuiteRow,
@@ -119,10 +150,15 @@ export const declaredAccountLine = (
 const PASTE_AGAIN = "Paste the key again.";
 
 /** What stops a declared row being checked, said of what is stopped and never of the row. */
+// The badge says Can't check already: the sentence says why, once.
 const OWNER_STOPPED =
-  "Can't check: the part of the server that uses this isn't running right now. This comes back by itself once it runs.";
+  "The part of the server that uses this isn't running right now. This comes back by itself once it runs.";
 const OWNER_UNKNOWN =
-  "Can't check: the server didn't say whether the part that uses this is running. Look again in a moment.";
+  "The server didn't say whether the part that uses this is running. Look again in a moment.";
+
+/** What a copy nothing in iii reads is for, without naming where it is kept. */
+const KEPT_FOR_SETUP =
+  "Kept for the server's own setup to use; nothing inside iii reads it.";
 
 /**
  * A key's refusal with what to do next, said once: a refusal that already says to paste the key
@@ -164,20 +200,30 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
   if (declared.kind === "one_time") {
     lines.push(
       declared.givenAt === undefined
-        ? `Not given yet. Paste the key to give it to ${name}.`
+        ? `Paste the key to give it to ${name}.`
         : `Given to ${name} on ${dayOf(declared.givenAt)}.`
     );
   } else if (declared.readers === "none" && suite.accounts.length > 0) {
-    lines.push("Kept on this server, for use outside iii.");
+    lines.push(KEPT_FOR_SETUP);
   }
   return lines;
 };
 
-/** The words on a declared row's key sheet: a key given once is given, any other connected. */
-export const pasteWords = (
-  suite: SuiteRow
-): { readonly button: string; readonly title: string } =>
-  suite.declared?.kind === "one_time"
+/** A key sheet's title, and its button's words. */
+export interface SheetWords {
+  readonly button: string;
+  readonly title: string;
+}
+
+/**
+ * The words on a key sheet: replacing an account's key, a key given once is given, any other
+ * connected.
+ */
+export const pasteWords = (suite: SuiteRow, replacing = false): SheetWords => {
+  if (replacing) {
+    return { button: "Replace key", title: `Replace the ${suite.name} key` };
+  }
+  return suite.declared?.kind === "one_time"
     ? {
         button:
           suite.declared.givenAt === undefined
@@ -186,6 +232,7 @@ export const pasteWords = (
         title: `Give ${suite.name} its key`,
       }
     : { button: `Connect ${suite.name}`, title: `Connect ${suite.name}` };
+};
 
 /** What a paste's confirm is asked as: the question, and whether the person said yes. */
 export type AskReplace = (question: string) => Promise<boolean>;
