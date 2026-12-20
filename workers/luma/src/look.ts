@@ -43,7 +43,13 @@ const attempt = (look: Look, key: string) =>
 const lookAtCalendar = (look: Look, id: string) =>
   attempt(look, `calendar:${id}`).pipe(
     Effect.andThen(readPublicFeed(id)),
-    Effect.map((events) => byId(within(events, {}, look.now).map(seenOfFeed))),
+    Effect.map((events) =>
+      byId(
+        within(events, {}, look.now)
+          .filter((event) => event.status?.trim().toUpperCase() !== "CANCELLED")
+          .map(seenOfFeed)
+      )
+    ),
     Effect.flatMap((read) =>
       compareSource(
         look,
