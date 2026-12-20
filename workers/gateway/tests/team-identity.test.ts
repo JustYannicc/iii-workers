@@ -388,7 +388,7 @@ test("managed Access uses only the bound exchange and refuses unknown routes", a
       [
         "origin",
         "cookie",
-        "sec-fetch-mode",
+        "sec-fetch-site",
         "x-api-key",
         "content-encoding",
       ].map(async (name) => {
@@ -408,6 +408,35 @@ test("managed Access uses only the bound exchange and refuses unknown routes", a
     const malformed = await post("logout");
     assert.deepEqual(malformed, response);
     assert.deepEqual(calls, ["/access/v1/keys/rotate", "/access/v1/logout"]);
+  } finally {
+    await close(server);
+  }
+});
+
+test("Node fetch can relay a device sign-in but a browser site is refused", async () => {
+  let calls = 0;
+  const server = createServer((req, res) => {
+    void boundAccessRoute(req, res, async () => {
+      calls += 1;
+      return await Promise.resolve(Response.json({ pending: true }));
+    });
+  });
+  const port = await listenOn(server);
+  try {
+    const url = `http://127.0.0.1:${port}/access/v1/device/start`;
+    const send = async (headers: Record<string, string>) =>
+      await fetch(url, {
+        method: "POST",
+        body,
+        headers: { "content-type": "application/json", ...headers },
+      });
+    const node = await send({});
+    assert.equal(node.status, 200);
+    await node.text();
+    const browser = await send({ "sec-fetch-site": "same-origin" });
+    assert.equal(browser.status, 400);
+    await browser.text();
+    assert.equal(calls, 1);
   } finally {
     await close(server);
   }

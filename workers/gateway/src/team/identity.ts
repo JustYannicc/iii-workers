@@ -514,7 +514,7 @@ export const managedBearer = (req: IncomingMessage, required: boolean) => {
     headersFor(req, "content-length")?.length !== 1 ||
     Object.keys(req.headers).some(
       (name) =>
-        name.startsWith("sec-fetch-") ||
+        name === "sec-fetch-site" ||
         [
           "transfer-encoding",
           "content-encoding",

@@ -53,6 +53,10 @@ export const socketDoor =
       }
       const connections = new Set<Socket>();
       const door = teamDoor(options);
+      door.server.maxRequestsPerSocket = 1;
+      door.server.prependListener("request", (_req, res) => {
+        res.setHeader("connection", "close");
+      });
       const front = createServer({ pauseOnConnect: true }, (socket) => {
         connections.add(socket);
         socket.once("close", () => {

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import pathsNode from "node:path";
 
@@ -397,4 +399,24 @@ test("a personal proxy key cannot reach dispatch, the outbox or personal turn ev
   );
   assert.equal(upstream, 0);
   assert.deepEqual(events, []);
+});
+
+test("the managed socket closes even a 404 and never runs a pipelined request", async () => {
+  const path = pathsNode.join(directory(), "worker.sock");
+  const { options, reached } = recorder();
+  await open(path, accepting, options);
+  const socket = connect(path);
+  const chunks: Buffer[] = [];
+  socket.on("data", (chunk: Buffer) => {
+    chunks.push(chunk);
+  });
+  const closed = once(socket, "close");
+  socket.write(
+    "POST /pool/v1/unknown HTTP/1.1\r\nHost: fixture\r\nContent-Length: 0\r\n\r\nGET /livez HTTP/1.1\r\nHost: fixture\r\n\r\n"
+  );
+  await closed;
+  const response = Buffer.concat(chunks).toString();
+  assert.match(response, /^HTTP\/1\.1 404/u);
+  assert.match(response, /\r\nconnection: close\r\n/iu);
+  assert.deepEqual(reached, []);
 });
