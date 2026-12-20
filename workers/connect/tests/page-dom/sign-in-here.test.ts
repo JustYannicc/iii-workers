@@ -305,6 +305,7 @@ test("Reopen the sign-in takes the place of Continue and reopens only the accoun
     READY,
     createElement(SignInProgress, {
       here: false,
+      retry: undefined,
       onContinue: () => assert.fail("already continued"),
       onStart,
       onStopWaiting: () => assert.fail("no stop"),
@@ -316,4 +317,31 @@ test("Reopen the sign-in takes the place of Continue and reopens only the accoun
   assert.ok(button("Undo") === undefined);
   press("Reopen the sign-in");
   assert.deepEqual(clicks, [{ action: undo, suite: row.id, way: undefined }]);
+});
+
+test("a sign-in tab reports its own problems and the same row can retry or stop", () => {
+  const row = fresh("todoist");
+  const { clicks, onStart } = recorder();
+  let stopped = "";
+  const { container, press } = draw(
+    READY,
+    createElement(SignInProgress, {
+      here: false,
+      onContinue: undefined,
+      onStart,
+      retry: row.connect,
+      undo: undefined,
+      suite: row,
+      onStopWaiting: (suiteRow) => {
+        stopped = suiteRow.id;
+      },
+    })
+  );
+  assert.match(container.textContent, /sign-in tab.*shows any problem/u);
+  press("Try again");
+  assert.deepEqual(clicks, [
+    { action: row.connect, suite: row.id, way: "tab" },
+  ]);
+  press("Stop waiting");
+  assert.equal(stopped, row.id);
 });

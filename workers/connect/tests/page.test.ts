@@ -261,7 +261,12 @@ test("a sign-in asks connect for its link and opens it in a tab of its own, wait
   assert.equal(opener.tabs[0]?.at, `${BASE}/connect/start?service=todoist`);
   assert.equal(opener.tabs[0]?.opener, null);
   assert.deepEqual(registry.get(waitState).waiting, [
-    { account: "main", name: "Todoist", suite: "todoist" },
+    {
+      account: "main",
+      name: "Todoist",
+      suite: "todoist",
+      retry: { kind: "sign-in", input: { service: "todoist" } },
+    },
   ]);
   assert.equal(
     registry.get(announcement)?.text,

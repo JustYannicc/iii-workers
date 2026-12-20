@@ -7,6 +7,7 @@ import type { AccountEvent } from "../../src/contracts.ts";
 import type { Action } from "./suites.ts";
 
 export interface Waiting {
+  readonly retry?: Action;
   readonly suite: string;
   readonly name: string;
   /** The account the sign-in is for, once known; any account of the suite until then. */

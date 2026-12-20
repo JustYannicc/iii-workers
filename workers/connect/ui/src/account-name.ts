@@ -15,6 +15,8 @@ export const identityName = (account: Account) => {
   const { identity, identity_unknown } = account;
   if (
     identity_unknown ||
+    identity.id === `${account.service}:${account.account}` ||
+    identity.name === account.account ||
     identity.id.startsWith("key:") ||
     (identity.id === identity.name && !identity.name.includes("@"))
   ) {
@@ -49,13 +51,11 @@ export const accountNames = (
   const vendor = identityName(account);
   const who = vendor !== undefined && !generated(vendor) ? vendor : undefined;
   const label = readable(account.account);
-  const named =
-    account.named === true && label !== undefined && !generated(label);
+  const named = account.named === true && label !== undefined;
   const display = readable(account.display_name);
-  const fallback =
-    display !== undefined && !generated(display) ? display : undefined;
+
   return {
-    displayName: fallback,
+    displayName: display,
     serviceName: service,
     named,
     who: account.identity.name,

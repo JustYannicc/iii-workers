@@ -96,10 +96,11 @@ const waitingWords = (here: boolean, onContinue: (() => void) | undefined) => {
   }
   return here
     ? "Finish in the Browser panel. This page updates when you are done."
-    : "Finish in the tab that opened. This page updates when you are done.";
+    : "Finish in the sign-in tab. That tab shows any problem.";
 };
 
 export const SignInProgress = ({
+  retry,
   undo,
   onStart,
   suite,
@@ -107,6 +108,7 @@ export const SignInProgress = ({
   onStopWaiting,
   onContinue,
 }: {
+  retry: Action | undefined;
   undo: Action | undefined;
   onStart: Start;
   suite: SuiteRow;
@@ -147,6 +149,17 @@ export const SignInProgress = ({
           size="sm"
         >
           Continue
+        </Button>
+      )}
+      {retry !== undefined && (
+        <Button
+          aria-label={`Try the ${suite.name} sign-in again`}
+          size="sm"
+          onClick={() => {
+            onStart(suite, retry, "tab");
+          }}
+        >
+          Try again
         </Button>
       )}
       <Button

@@ -125,6 +125,7 @@ const Notice = ({
 );
 
 const Body = ({
+  panelContext,
   data,
   error,
   steps,
@@ -142,6 +143,7 @@ const Body = ({
   onStopWaiting,
   onContinue,
 }: {
+  panelContext: PageRenderProps["panelContext"];
   data: Snapshot | null;
   error: string | null;
   /** The services whose own worker signs them in, and why their last read failed. */
@@ -246,6 +248,7 @@ const Body = ({
         onStopWaiting={onStopWaiting}
         problem={problems[suite.id] ?? null}
         suite={suite}
+        retry={wait?.retry}
         waiting={wait !== undefined}
       />
     );
@@ -288,6 +291,9 @@ const Body = ({
       {hasRows && (
         <Services
           refused={refused}
+          panelContext={panelContext}
+          services={data.services}
+          active={new Set([...waiting, ...undo].map((entry) => entry.suite))}
           renderStep={(row, secondary) => (
             <StepRowView
               key={row.id}
@@ -306,6 +312,7 @@ const Body = ({
 };
 
 export const AccountsPage = ({
+  panelContext,
   onRequestClose,
   panels,
   secretField,
@@ -532,6 +539,7 @@ export const AccountsPage = ({
               <PaneContext value={pane}>
                 <ReadinessContext value={readiness}>
                   <Body
+                    panelContext={panelContext}
                     clickedHere={clickedHere}
                     data={data}
                     panels={panels}

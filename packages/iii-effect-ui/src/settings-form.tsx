@@ -19,13 +19,20 @@ import type {
 } from "@iii-dev/console-ui";
 import { constVoid } from "effect/Function";
 import { isNumber, isObject, isString } from "effect/Predicate";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import { ServiceLogo } from "service-logos/react";
 
 import {
   choices,
-  connectionsLink,
+  openConnections,
   defaultValue,
   displayName,
   initial,
@@ -134,17 +141,24 @@ const Remove = ({ remove }: { readonly remove: () => void }) => (
   </Button>
 );
 
-const ConnectionsButton = ({ worker }: { readonly worker: string }) => (
-  <Button
-    type="button"
-    size="sm"
-    onClick={() => {
-      window.location.hash = connectionsLink(worker);
-    }}
-  >
-    Open Connections
-  </Button>
-);
+const Panels = createContext<Host["panels"]>(undefined);
+const ConnectionsButton = ({ worker }: { readonly worker: string }) => {
+  const panels = useContext(Panels);
+  if (!panels) {
+    return <span>Open Connections in the workspace.</span>;
+  }
+  return (
+    <Button
+      type="button"
+      size="sm"
+      onClick={() => {
+        openConnections(panels, worker);
+      }}
+    >
+      Open Connections
+    </Button>
+  );
+};
 
 const HostSetup = ({ worker }: { readonly worker: string }) => (
   <SettingsRow
@@ -721,37 +735,39 @@ export const registerSettings = (host: Host, worker: string) => {
     );
     const status = useStatus(host, worker, id, wantsModels);
     return (
-      <SettingsSection
-        title="Worker status"
-        description="Saved changes apply without a restart."
-      >
-        <Status
-          {...status}
-          worker={worker}
-          missingFields={missingLabels(schema, value)}
-        />
-        {schema && (value === null || isObject(value)) ? (
-          formFields({
-            schema,
-            path: [],
-            readOnly: false,
-            label: worker,
-            models: status.models,
-            worker,
-            overrides: status.state?.overrides,
-            change: (next) => {
-              props.onChange(next);
-            },
-            value,
-            errors,
-          })
-        ) : (
-          <StatusPanel
-            variant="warn"
-            headline="This value needs to be edited at its source."
+      <Panels value={host.panels}>
+        <SettingsSection
+          title="Worker status"
+          description="Saved changes apply without a restart."
+        >
+          <Status
+            {...status}
+            worker={worker}
+            missingFields={missingLabels(schema, value)}
           />
-        )}
-      </SettingsSection>
+          {schema && (value === null || isObject(value)) ? (
+            formFields({
+              schema,
+              path: [],
+              readOnly: false,
+              label: worker,
+              models: status.models,
+              worker,
+              overrides: status.state?.overrides,
+              change: (next) => {
+                props.onChange(next);
+              },
+              value,
+              errors,
+            })
+          ) : (
+            <StatusPanel
+              variant="warn"
+              headline="This value needs to be edited at its source."
+            />
+          )}
+        </SettingsSection>
+      </Panels>
     );
   };
   host.configForms.register(worker, Form);

@@ -2,41 +2,60 @@
 // Struct would otherwise discard them before the page could read them.
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
-import { Connections } from "iii-effect/contract";
 
 import {
   Account,
   listAccounts,
   listConnections,
   listServices,
+  stepsList,
 } from "../../src/contracts.ts";
 
-const app = Schema.Struct({
-  ...Connections.fields,
-  worker: Schema.String,
-  name: Schema.optionalKey(Schema.String),
-  settings: Schema.optionalKey(
+export type Installation =
+  (typeof listConnections.output.Type)["workers"][number];
+
+// Read only the optional display names beside the contract. Keep the contract's
+// validation of the service, account and status, including their order.
+const stepNames = Schema.Struct({
+  services: Schema.Array(
     Schema.Struct({
-      configuration_id: Schema.String,
-      field: Schema.optionalKey(Schema.String),
-    })
-  ),
-  status: Schema.optionalKey(
-    Schema.Struct({
-      state: Schema.Literals(["working", "needs_attention", "cant_check"]),
-      said: Schema.optionalKey(Schema.String),
+      accounts: Schema.Array(
+        Schema.Struct({ display_name: Schema.optionalKey(Schema.String) })
+      ),
     })
   ),
 });
-
-export type Installation = typeof app.Type;
-
-const workers = Schema.Struct({ workers: Schema.Array(app) });
-export const appsForPage = {
-  ...listConnections,
-  output: workers,
-  json: { ...listConnections.json, output: Schema.toCodecJson(workers) },
+const hasStepNames = Schema.is(stepNames);
+const stepAnswers = Schema.Unknown.pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      listed: stepsList.json.output,
+      names: stepNames,
+    }),
+    {
+      decode: SchemaGetter.transform((raw) => ({
+        listed: raw,
+        names: hasStepNames(raw) ? raw : { services: [] },
+      })),
+      encode: SchemaGetter.transform(({ listed }) => listed),
+    }
+  )
+);
+export const stepsForPage = {
+  ...stepsList,
+  output: stepAnswers,
+  json: { ...stepsList.json, output: stepAnswers },
 };
+
+export const withStepNames = ({ listed, names }: typeof stepAnswers.Type) => ({
+  services: listed.services.map((service, index) => ({
+    ...service,
+    accounts: service.accounts.map((account, position) => ({
+      ...account,
+      ...names.services[index]?.accounts[position],
+    })),
+  })),
+});
 
 const accounts = Schema.Struct({
   accounts: Schema.Array(
@@ -81,18 +100,23 @@ const partition = (raw: typeof serviceList.Type) => {
     });
     return false;
   });
-  return { listed: { ...raw, services }, unavailable };
+  return {
+    listed: { ...raw, services },
+    unavailable: { workers: unavailable },
+  };
 };
 
 const services = Schema.Unknown.pipe(
   Schema.decodeTo(
     Schema.Struct({
       listed: listServices.json.output,
-      unavailable: Schema.Array(app),
+      unavailable: listConnections.json.output,
     }),
     {
       decode: SchemaGetter.transform((raw) =>
-        hasServices(raw) ? partition(raw) : { listed: raw, unavailable: [] }
+        hasServices(raw)
+          ? partition(raw)
+          : { listed: raw, unavailable: { workers: [] } }
       ),
       encode: SchemaGetter.transform(({ listed }) => listed),
     }

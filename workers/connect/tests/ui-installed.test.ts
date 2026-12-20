@@ -17,6 +17,7 @@ import {
   answers,
   apps,
   chat,
+  several,
   listed,
   service,
   vault,
@@ -62,7 +63,7 @@ test("the three list reads agree on one row per sign-in, including every install
       "Slack",
       "Tailscale",
       "WhatsApp",
-      "Zoho People",
+      "Zoo",
     ]
   );
   assert.doesNotMatch(JSON.stringify(rows), /Home exit node|Cloudflare DNS/u);
@@ -131,7 +132,7 @@ test("one displayed service keeps both sign-ins and the steps, without a second 
   ] as const;
   const { rows } = catalogue(
     { ...listed, services },
-    [{ ...chat, name: "chat" }],
+    [{ ...several, name: "chat" }],
     [
       { worker: "chat", needs: ["account"] },
       { worker: chat.worker, needs: ["account"] },
@@ -149,6 +150,7 @@ test("accents and case sort by the words on screen, omitting apps without connec
   const services = [service("first", "zebra", "web")];
   const workers: Installation[] = [
     { worker: "second", needs: ["account"], name: "Éclair" },
+    { worker: "third", needs: ["account"], name: "Eclair" },
     { worker: "connect", needs: [] },
     { worker: "events", needs: [] },
     { worker: "last", needs: ["account"], name: "apple" },
@@ -161,7 +163,7 @@ test("accents and case sort by the words on screen, omitting apps without connec
   );
   assert.deepEqual(
     rows.map((row) => row.name),
-    ["apple", "Éclair", "Forest", "zebra"]
+    ["apple", "Éclair", "Eclair", "Forest", "zebra"]
   );
 });
 
@@ -195,7 +197,7 @@ test("Google Health, Contacts and Photos use one Google sign-in, and a service m
   assert.equal(shared.length, 1);
   assert.equal(shared[0]?.suites.length, 1);
   assert.equal(shared[0]?.suites[0]?.services.length, members.length);
-  const later = rows.find((row) => row.name === "Zoho People")?.suites[0];
+  const later = rows.find((row) => row.name === "Zoo")?.suites[0];
   assert.ok(later);
   assert.equal(rowOffers(later), "none");
   assert.equal(nextStep(later), "This sign-in isn't ready yet.");
@@ -213,7 +215,7 @@ test("a new sign-in kind stays visible once without borrowing another service's 
   const client = fakeConsole((id) =>
     id === "connect::services::list"
       ? { services: [...listed.services, future] }
-      : reply(id)
+      : reply(id, {})
   );
   const registry = client.registry();
   onTestFinished(() => {
@@ -242,7 +244,7 @@ test("the page keeps a supplied display name through the account read", async ({
               : account
           ),
         }
-      : reply(id)
+      : reply(id, {})
   );
   const registry = client.registry();
   onTestFinished(() => {

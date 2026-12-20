@@ -12,6 +12,7 @@ import { onTestFinished, test } from "vitest";
 import { StepServiceRow } from "../../ui/src/step-row.tsx";
 import { IDLE } from "../../ui/src/steps.ts";
 import type { Phase, StepActions, StepRow } from "../../ui/src/steps.ts";
+import { chat, several as severalNumbers } from "../service-answers.ts";
 
 declare global {
   // React's switch for act() outside a test library.
@@ -514,4 +515,40 @@ test("a row its worker says cannot start offers no start and says why before any
     ),
     false
   );
+});
+
+test("a step account's own name distinguishes its Remove and Rename controls", () => {
+  const { container } = draw(
+    {
+      ...ROW,
+      accounts: [
+        { account: "account-1", name: "Chat", status: "connected" },
+        { account: "account-2", name: "Chat 2", status: "connected" },
+        {
+          account: "account-3",
+          name: "",
+          display_name: "Chat 3",
+          status: "connected",
+        },
+      ],
+    },
+    IDLE
+  );
+  for (const name of ["Chat", "Chat 2", "Chat 3"]) {
+    assert.ok(container.querySelector(`[aria-label="Remove ${name}"]`));
+    assert.ok(container.querySelector(`[aria-label="Rename ${name} at Chat"]`));
+  }
+});
+
+test("WhatsApp offers another account only when its registration permits several", () => {
+  const one = draw(chat, IDLE);
+  assert.doesNotMatch(one.text, /Add another WhatsApp account/u);
+  const many = draw(severalNumbers, IDLE);
+  assert.match(many.text, /Add another WhatsApp account/u);
+  for (const { name, title } of severalNumbers.accounts) {
+    assert.ok(many.text.includes(name));
+    assert.ok(
+      many.container.querySelector(`[aria-label="Rename ${title} at WhatsApp"]`)
+    );
+  }
 });

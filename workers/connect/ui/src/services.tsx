@@ -1,3 +1,4 @@
+import type { PageRenderProps } from "@iii-dev/console-ui";
 import { Tag } from "console-blocks/blocks/tag";
 import {
   Card,
@@ -12,7 +13,8 @@ import {
   TabsList,
   TabsTrigger,
 } from "console-blocks/ui/tabs";
-import { useState } from "react";
+import * as Schema from "effect/Schema";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Start } from "./actions.ts";
@@ -23,7 +25,7 @@ import { RefusedRegistration, refusedUnder } from "./refused-registration.tsx";
 import { withRefusals } from "./service-list.ts";
 import type { ServiceRow } from "./service-list.ts";
 import type { StepRow } from "./steps.ts";
-import type { Snapshot, SuiteRow } from "./suites.ts";
+import type { ServiceEntry, Snapshot, SuiteRow } from "./suites.ts";
 import { countsOf, servicesLine, tabsOf } from "./tally.ts";
 
 const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
@@ -37,17 +39,80 @@ const TABS: readonly { readonly value: Tab; readonly label: string }[] = [
 const EMPTY_TAB: Readonly<Record<Tab, string>> = {
   all: "Nothing to connect yet.",
   attention: "Nothing needs you.",
-  available: "Everything is connected.",
+  available: "Nothing available to connect here.",
   connected: "Nothing connected yet.",
 };
 
+const forWorker = Schema.is(Schema.Struct({ worker: Schema.String }));
+
+// A settings form identifies the worker, even when it offers several sign-ins under one suite.
+export const targetRow = (
+  event: PageRenderProps["panelContext"],
+  rows: readonly ServiceRow[],
+  services: readonly ServiceEntry[]
+) => {
+  const context = event?.context;
+  if (event?.pageId !== "connect-accounts" || !forWorker(context)) {
+    return;
+  }
+  const { worker } = context;
+  const targets = new Set([
+    worker,
+    ...services.flatMap((service) =>
+      service.owner === worker ? [service.id] : []
+    ),
+  ]);
+  return rows.find(
+    (row) =>
+      (row.keeper !== undefined && worker === "onepassword") ||
+      row.apps.some((app) => app.worker === worker) ||
+      row.steps.some((step) => step.worker === worker || step.id === worker) ||
+      row.suites.some((suite) =>
+        [suite, ...(suite.otherWays ?? [])].some(
+          (way) =>
+            targets.has(way.id) ||
+            way.services.some((service) => targets.has(service.id))
+        )
+      )
+  );
+};
+
+// ADE can deliver context before it removes inert from a reused pane.
+// Focus once, when the browser can accept it, and cancel if the request changes.
+const reveal = (element: HTMLLIElement, focused: () => void) => {
+  const observer = new MutationObserver(() => {
+    show();
+  });
+  const show = () => {
+    observer.disconnect();
+    const inactive = element.closest("[inert]");
+    if (inactive !== null) {
+      observer.observe(inactive, { attributeFilter: ["inert"] });
+      return;
+    }
+    element.focus({ preventScroll: true });
+    element.scrollIntoView({ block: "center" });
+    focused();
+  };
+  show();
+  return () => {
+    observer.disconnect();
+  };
+};
+
 export const Services = ({
+  panelContext,
+  services,
+  active,
   rows,
   refused = [],
   render,
   onStart,
   renderStep,
 }: {
+  panelContext?: PageRenderProps["panelContext"];
+  services?: readonly ServiceEntry[];
+  active?: ReadonlySet<string>;
   rows: readonly ServiceRow[];
   refused?: Snapshot["refused_registrations"];
   render: (suite: SuiteRow, start: Start, secondary: boolean) => ReactNode;
@@ -57,6 +122,35 @@ export const Services = ({
   const [tab, setTab] = useState<Tab>("all");
   // A new waiting account can change tabs. Keep Continue and Reopen where the person clicked.
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set());
+  const [selected, setSelected] = useState<number>();
+  const handled = useRef<number | undefined>(undefined);
+  const destination = useRef<HTMLLIElement>(null);
+  const target = targetRow(panelContext, rows, services ?? []);
+  if (
+    target !== undefined &&
+    panelContext !== undefined &&
+    selected !== panelContext.id
+  ) {
+    setSelected(panelContext.id);
+    setTab("all");
+    setKeep(new Set());
+  }
+  useEffect(() => {
+    if (
+      panelContext === undefined ||
+      handled.current === panelContext.id ||
+      target === undefined
+    ) {
+      return;
+    }
+    const element = destination.current;
+    if (element === null) {
+      return;
+    }
+    return reveal(element, () => {
+      handled.current = panelContext.id;
+    });
+  }, [panelContext, target]);
   const renderRow = (row: SuiteRow, index: number): ReactNode =>
     render(
       row,
@@ -68,7 +162,11 @@ export const Services = ({
       },
       index > 0
     );
-  const under = tabsOf(rows, tab, keep);
+  const under = tabsOf(
+    rows,
+    tab,
+    new Set([...keep].filter((id) => active?.has(id) === true))
+  );
   const counts = countsOf(under, refused.length);
   return (
     <Card>
@@ -126,17 +224,25 @@ export const Services = ({
                           row={row.refusal}
                         />
                       ) : (
-                      <li key={row.name}>
-                        {row.suites.map(renderRow)}
-                        {row.steps.map((step, index): ReactNode =>
-                          renderStep(step, row.suites.length + index > 0)
-                        )}
-                        {row.apps.map((app) => (
-                          <AppConnection app={app} key={app.worker} />
-                        ))}
-                        {row.keeper !== undefined && <KeeperView />}
-                      </li>
-                    )
+                        <li
+                          key={row.name}
+                          ref={
+                            row === target && each.value === "all"
+                              ? destination
+                              : undefined
+                          }
+                          tabIndex={-1}
+                        >
+                          {row.suites.map(renderRow)}
+                          {row.steps.map((step, index): ReactNode =>
+                            renderStep(step, row.suites.length + index > 0)
+                          )}
+                          {row.apps.map((app) => (
+                            <AppConnection app={app} key={app.worker} />
+                          ))}
+                          {row.keeper !== undefined && <KeeperView />}
+                        </li>
+                      )
                     )}
                   </ul>
                 )}

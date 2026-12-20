@@ -329,20 +329,23 @@ const againOf = (
   return { input, kind: "sign-in" };
 };
 
+const startableMember = (member: ServiceEntry) =>
+  member.connecting?.not_yet === undefined;
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[]
 ): AccountRow => {
   const on = members.filter((member) => account.services.includes(member.id));
-  const [first] = members;
-  const [firstOn] = on;
+  const first = members.find(startableMember);
+  const firstOn = on.find(startableMember);
   const note = account.reason ?? account.last_error;
   return {
     account: account.account,
     again: againOf(account, first, firstOn),
     isDefault: account.default,
     labels: account.labels,
-    ...accountNames(account, first?.suite_name ?? "Account", members),
+    ...accountNames(account, members[0]?.suite_name ?? "Account", members),
     needsPerson: account.status === "needs_sign_in",
     siteBlocked: account.site_blocked === true,
     ...(note === undefined ? {} : { note }),
@@ -350,7 +353,9 @@ const accountRow = (
     turnOn: members
       .filter(
         (member) =>
-          account.site_blocked !== true && !account.services.includes(member.id)
+          startableMember(member) &&
+          account.site_blocked !== true &&
+          !account.services.includes(member.id)
       )
       .map((member) => ({
         action: actionFor(member, account.account, account.site),
@@ -558,7 +563,7 @@ export const signInsOf = (
       // The row's forms, links and sign-in come from the suite's own worker's services only: a
       // service another worker put in the suite is listed, never the one the row is drawn from.
       const own = ownServices(sorted, id);
-      const [first] = own;
+      const first = own.find(startableMember) ?? own[0];
       if (first === undefined) {
         return undefined;
       }
@@ -582,7 +587,7 @@ export const signInsOf = (
         })),
         takes: first.takes,
       };
-      const notYet = notYetOf(sorted);
+      const notYet = notYetOf(own);
       if (notYet !== undefined) {
         row.notYet = notYet;
         row.accounts = row.accounts.map((account) => ({

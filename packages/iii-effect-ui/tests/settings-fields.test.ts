@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  connectionsLink,
+  openConnections,
   defaultValue,
   initial,
   isReference,
@@ -72,11 +72,21 @@ test("credential fields only show the storage location and link by worker", () =
   assert.equal(referenceState("secret://HIDDEN"), "Key selected");
   assert.equal(referenceState(undefined), "No key yet");
   assert.equal(referenceState("HIDDEN"), "Check the credential in Connections");
-  const link = connectionsLink("example & more");
-  assert.equal(
-    link,
-    "#/worker/connect/connect-accounts?context=%7B%22worker%22%3A%22example%20%26%20more%22%7D"
+});
+
+test("Open Connections asks the workspace for this worker's row", () => {
+  const opened: unknown[] = [];
+  openConnections(
+    {
+      open: (request) => {
+        opened.push(request);
+      },
+    },
+    "example & more"
   );
+  assert.deepEqual(opened, [
+    { pageId: "connect-accounts", context: { worker: "example & more" } },
+  ]);
 });
 
 test("only entries that need a credential to be created require host setup", () => {

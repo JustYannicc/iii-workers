@@ -3,6 +3,7 @@
 // the pure modules (suites.ts, waiting.ts, sign-in-tab.ts) say what is shown and what a click does.
 import type { LiveAnnouncement } from "@iii-dev/console-ui";
 import * as Effect from "effect/Effect";
+import { constUndefined } from "effect/Function";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -30,6 +31,8 @@ import {
   linkKey,
   linkNewKey,
   listClients,
+  listConnections,
+  keeperSettingsChanged,
   listSiteIcons,
   siteIconsChanged,
   mcpClientsCreate,
@@ -70,7 +73,7 @@ import {
 import type { Failure } from "./failure-words.ts";
 import { keeperShown } from "./keeper.ts";
 import type { Installation } from "./page-lists.ts";
-import { accountsForPage, appsForPage, servicesForPage } from "./page-lists.ts";
+import { accountsForPage, servicesForPage } from "./page-lists.ts";
 import { reportsVault } from "./service-list.ts";
 import {
   openSignIn,
@@ -91,7 +94,7 @@ import type {
 import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
-import type { WaitAction, WaitState } from "./waiting.ts";
+import type { WaitAction, WaitState, Waiting } from "./waiting.ts";
 
 export const siteIcons = query(listSiteIcons, {}, [
   registerService,
@@ -162,8 +165,8 @@ export const snapshot = consoleRuntime.atom((get) => {
         clients: clients.clients,
         ...services.listed,
       };
-      if (services.unavailable.length > 0) {
-        data.unavailable = services.unavailable;
+      if (services.unavailable.workers.length > 0) {
+        data.unavailable = services.unavailable.workers;
       }
       return data;
     })
@@ -171,11 +174,13 @@ export const snapshot = consoleRuntime.atom((get) => {
 });
 
 /** What every installed worker needs to be connected, read when the page opens. */
-export const installed = consoleRuntime.atom(
-  inWords(call(appsForPage, {}, READ)).pipe(
+const settingsChanged = consoleRuntime.atom(changes([keeperSettingsChanged]));
+export const installed = consoleRuntime.atom((get) => {
+  get(settingsChanged);
+  return inWords(call(listConnections, {}, READ)).pipe(
     Effect.map(({ workers }) => workers)
-  )
-);
+  );
+});
 
 // An app that reports its own availability needs no separate vault probe.
 export const installations = Atom.make((get) => {
@@ -184,10 +189,18 @@ export const installations = Atom.make((get) => {
     AsyncResult.value(read),
     () => []
   );
-  const keeper =
+  const fallback =
     reportsVault(apps) || AsyncResult.isInitial(read)
       ? undefined
-      : Option.getOrUndefined(AsyncResult.value(get(keeperShown)));
+      : get(keeperShown);
+  const keeper =
+    fallback === undefined
+      ? undefined
+      : AsyncResult.match(fallback, {
+          onInitial: constUndefined,
+          onFailure: () => null,
+          onSuccess: ({ value }) => value,
+        });
   return { apps, failed: AsyncResult.isFailure(read), keeper };
 });
 
@@ -292,8 +305,7 @@ const accountEvents = consoleRuntime.atom((get) =>
  */
 export const waitState: Atom.Writable<WaitState, WaitAction> = Atom.writable(
   (get) => {
-    get.mount(accountEvents);
-    get.mount(signInEndings);
+    get.mount(signInOutcomes);
     return noWaits;
   },
   (ctx, change) => {
@@ -513,6 +525,13 @@ const signInEndings = consoleRuntime.atom((get) =>
   )
 );
 
+// Sources that settle a waiting row. Mounting keeps each event stream alive without
+// resetting the waits whenever an event arrives.
+const signInOutcomes = Atom.make((get) => {
+  get.mount(accountEvents);
+  get.mount(signInEndings);
+});
+
 /**
  * Suites whose sign-in iii's browser refused on this page, with why: their readiness says so, and
  * their sign-in opens in a new tab, until the page is opened again.
@@ -678,10 +697,15 @@ export const startSignIn = consoleRuntime.fn<SignInStart>()(
       if (had !== undefined) {
         registry.set(problems, rest);
       }
-      registry.set(waitState, {
-        entry: { name: suite.name, suite: suite.id, ...accountOf(clicked) },
-        type: "start",
-      });
+      const entry: Mutable<Waiting> = {
+        name: suite.name,
+        suite: suite.id,
+        ...accountOf(clicked),
+      };
+      if (browser !== undefined && suite.takes !== "web") {
+        entry.retry = { kind: clicked.kind, input: clicked.input };
+      }
+      registry.set(waitState, { entry, type: "start" });
       const done = Effect.sync(() => {
         registry.set(
           opening,

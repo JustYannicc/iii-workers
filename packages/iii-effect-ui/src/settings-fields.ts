@@ -1,6 +1,7 @@
 // The subset of JSON Schema emitted by the settings declarations. A draft belongs to ADE.
 import type {
   ConfigFormProps,
+  Host,
   JsonValue,
   ModelOption,
 } from "@iii-dev/console-ui";
@@ -119,8 +120,12 @@ export const requiresReference = (schema: Document): boolean => {
   );
 };
 
-export const connectionsLink = (worker: string) =>
-  `#/worker/connect/connect-accounts?context=${encodeURIComponent(JSON.stringify({ worker }))}`;
+export const openConnections = (
+  panels: Pick<NonNullable<Host["panels"]>, "open">,
+  worker: string
+) => {
+  panels.open({ pageId: "connect-accounts", context: { worker } });
+};
 
 export const referenceState = (value: JsonValue | undefined) => {
   const ref = words(value).toLowerCase();
