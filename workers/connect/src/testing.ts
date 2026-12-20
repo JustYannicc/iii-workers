@@ -334,6 +334,7 @@ export const withConnect = (
       Effect.succeed({
         connected_at: "2026-01-01T00:00:00.000Z",
         default: input.account === undefined,
+        display_name: account.identity?.name ?? "someone@example.com",
         identity: { id: "1", name: "someone@example.com" },
         named: false,
         scopes: [],

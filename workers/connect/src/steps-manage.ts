@@ -14,6 +14,7 @@ import {
   stepsWorkersChanged,
   UnknownService,
 } from "./contracts.ts";
+import { titleOf } from "./display-name.ts";
 import { fromSaying, say } from "./said.ts";
 import {
   accountKey,
@@ -23,8 +24,8 @@ import {
   saidOf,
   servingSteps,
   stepAccounts,
+  stepDisplayName,
   stepServices,
-  titleOf,
 } from "./steps-records.ts";
 import type { StepAccount, StepService } from "./steps-records.ts";
 import { StepSignIns } from "./steps-sign-ins.ts";
@@ -52,10 +53,12 @@ type Reach = "running" | "not_running" | "unknown";
 const listedOf = (
   record: StepAccount,
   reach: Reach,
-  service: StepService
+  service: StepService,
+  peers: readonly StepAccount[]
 ): ListedAccount => {
   const shown: ListedAccount = {
     account: record.account,
+    display_name: stepDisplayName(record, peers, service),
     name: record.identity.name,
     status: record.status,
   };
@@ -150,7 +153,9 @@ export const stepsListLive = implement(stepsList, () =>
             saidOf("steps.connected", service);
             const reach = reachOf(serves);
             const row: ListedRow = {
-              accounts: own.map((record) => listedOf(record, reach, service)),
+              accounts: own.map((record) =>
+                listedOf(record, reach, service, own)
+              ),
               accounts_kept: service.accounts ?? "several",
               id: service.id,
               name: service.name,

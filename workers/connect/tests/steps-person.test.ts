@@ -73,6 +73,7 @@ test("another person signed in on an account that needs a sign-in is refused; th
   assert.deepEqual(row?.accounts, [
     {
       account: "main",
+      display_name: IDENTITY.name,
       name: IDENTITY.name,
       reason,
       status: "needs_sign_in",

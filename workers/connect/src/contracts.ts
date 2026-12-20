@@ -1041,6 +1041,14 @@ export type MachineService = Service & {
 
 export const AccountStatus = Schema.Literals(["connected", "needs_sign_in"]);
 
+// Like named, always answered here, optional for rows from older versions and stand-ins.
+const DisplayName = Schema.optionalKey(
+  Schema.String.annotate({
+    description:
+      "The name the person chose, else the service's identity name, else the suite name numbered in connection order among accounts without either name. Use account for calls. Absent on older versions of connect.",
+  })
+);
+
 /** One sign-in to a service, as anyone may see it. It never holds a token. */
 export const Account = Schema.Struct({
   account: AccountLabel,
@@ -1049,6 +1057,7 @@ export const Account = Schema.Struct({
   default: Schema.Boolean.annotate({
     description: "Whether calls that name no account use this one.",
   }),
+  display_name: DisplayName,
   expires_at: Schema.optionalKey(
     Schema.String.annotate({
       description: "When the current access token runs out.",
@@ -1058,7 +1067,7 @@ export const Account = Schema.Struct({
   identity_unknown: Schema.optionalKey(
     Schema.Literal(true).annotate({
       description:
-        "The service says nobody's name for this key: identity is connect's own placeholder, never who it is at the service, so show the account's name alone. Absent when the service said who it is.",
+        "The service says nobody's name for this key: identity is connect's own placeholder, never who it is at the service, so show display_name. Absent when the service said who it is.",
     })
   ),
   site_blocked: Schema.optionalKey(
@@ -3408,6 +3417,7 @@ export const stepsList = defineFunction({
         accounts: Schema.Array(
           Schema.Struct({
             account: AccountLabel,
+            display_name: DisplayName,
             name: Schema.String.annotate({
               description:
                 "Who it is, as the network named them when they signed in, such as a phone number; empty when that name could not be shown.",
