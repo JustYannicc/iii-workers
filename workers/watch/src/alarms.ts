@@ -83,8 +83,8 @@ const poolAlerts = (
       severity: "warning",
       details:
         spend === budget
-          ? "Projected annual spend exceeds the budget before rounding."
-          : `Projected annual spend USD ${spend} exceeds USD ${budget}.`,
+          ? "Annualized run rate exceeds the budget before rounding."
+          : `Annualized run rate of USD ${spend} exceeds the budget of USD ${budget}.`,
     });
   }
   return signals;

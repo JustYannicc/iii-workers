@@ -107,21 +107,21 @@ const plan = (
     () => ({ feasible: true, weeklyGap: 0, peakGap: 0, bindingAt: null })
   );
 
-test("budget warnings keep distinct amounts and explain hidden excesses", () => {
+test("budget warnings label the annualized run rate even when rounding hides an excess", () => {
   assert.equal(
     check(plan([subscription]), 481.19, true),
-    "Projected annual spend USD 481.20 exceeds USD 481.19."
+    "Annualized run rate of USD 481.20 exceeds the budget of USD 481.19."
   );
   assert.equal(
     check(plan([subscription], 1e-16), 481.2, true),
-    "Projected annual spend exceeds the budget before rounding."
+    "Annualized run rate exceeds the budget before rounding."
   );
 });
 
 test("a metered excess over a zero budget does not compare zero to itself", () => {
   assert.equal(
     check(plan([meter]), 0, true),
-    "Projected annual spend exceeds the budget before rounding."
+    "Annualized run rate exceeds the budget before rounding."
   );
 });
 

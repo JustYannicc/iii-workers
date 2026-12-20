@@ -41,6 +41,10 @@ Set `POOL_NAME` to the pool scope, `POOL_OWNER_FILE` to the private task identif
 
 Weekdays start at zero for Sunday. Each price row has a `provider`, a `priceAsOf` timestamp in UTC milliseconds, `monthlyUsdPerAccount` and `fixedMonthlyUsd`. Prices older than 36 hours withhold totals. A quota plan can name a verified `equivalentAccount` as the template for additional subscriptions. A shared metered project uses zero per-key cost and projects usage from USD micros, counting the shared project once. Annualized usage assumes 52 weeks. Proposed additions are cumulative and never trigger notifications.
 
+Set `annualLimit` to a nonnegative USD amount for the pool. Watch compares the annualized run rate (`annualUsd`) for current enrollment with this limit before rounding. The rate covers twelve months of subscriptions, provider fees and other recurring commitments, plus 52 weeks of projected metered usage. It counts any extra subscriptions needed to meet the reserve. Only a rate strictly above the limit counts toward a budget warning.
+
+If `annualLimit` is `null` or the rate is unknown, Watch emits no budget signal and pauses recovery of any open budget incident. The offline [calendar spend](#calendar-spend) estimate uses accrued costs and dated commitments. It affects neither the warning nor recovery.
+
 Settings control the capacity reserve, failure threshold, and history retention. Defaults are 20%, 5% over a complete quarter hour and 36 days.
 
 Watch checks weekly and peak demand against the healthy account count at the close of each week. A recorded zero means no healthy accounts. Without a count, that week cannot establish a per-account reserve miss. A shared quota counts once regardless of account count. Two consecutive reserve misses can raise a warning. Forward projections still replay demand against current inventory.
