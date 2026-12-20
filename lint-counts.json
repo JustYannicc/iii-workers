@@ -269,7 +269,6 @@
     "workers/watching/src/store.ts": 13,
     "workers/watching/src/version.ts": 1,
     "workers/watching/tests/paging.test.ts": 1,
-    "workers/web-sessions/src/account-functions.ts": 1,
     "workers/web-sessions/src/auth.ts": 1,
     "workers/web-sessions/src/browser-stock.ts": 6,
     "workers/web-sessions/src/calls.ts": 1,

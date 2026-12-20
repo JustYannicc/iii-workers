@@ -106,11 +106,38 @@ export const loginAllowed = (
   });
 
 /** Releases the references an account held, when it is forgotten. */
+const namesOf = (login: Login | undefined) =>
+  login === undefined
+    ? []
+    : parts(login).flatMap(([, ref]) =>
+        Option.toArray(Option.fromUndefinedOr(vaultName(ref)))
+      );
+
+/** Gives back the references of `login` that none of `kept` names, one reference at a time. */
+export const releaseUnused = (
+  site: string,
+  account: string,
+  login: Login | undefined,
+  kept: readonly (Login | undefined)[]
+) => {
+  const used = new Set(kept.flatMap(namesOf));
+  return releaseNames(
+    site,
+    account,
+    namesOf(login).filter((name) => !used.has(name))
+  );
+};
+
 export const releaseLogin = (site: string, account: string, login: Login) =>
+  releaseNames(site, account, namesOf(login));
+
+const releaseNames = (
+  site: string,
+  account: string,
+  names: readonly string[]
+) =>
   Effect.forEach(
-    parts(login).flatMap(([, ref]) =>
-      Option.toArray(Option.fromUndefinedOr(vaultName(ref)))
-    ),
+    names,
     (name) =>
       loginHolder(name, site).pipe(
         Effect.flatMap((holder) =>

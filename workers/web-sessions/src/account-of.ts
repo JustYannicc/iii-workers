@@ -10,9 +10,11 @@ import { leaveFor } from "./egress.ts";
 import type { RouteUse } from "./egress.ts";
 import { authorise } from "./owners.ts";
 import {
+  accountKey,
   findAccount,
   findSite,
   listAccounts,
+  sameAccount,
   saveAccount,
   withoutReason,
 } from "./records.ts";
@@ -71,8 +73,19 @@ export const recordOf = (site: Site, name: string | undefined) =>
   });
 
 /** Fails at once, without a browser, when the account is waiting for its person. */
-export const usable = (site: Site, rec: Account) =>
-  rec.state === "needs_person"
+export const usable = (
+  site: Site,
+  rec: Account
+): Effect.Effect<void, SiteUnavailable | NeedsPerson> => {
+  if (rec.state === "signing_in") {
+    return Effect.fail(
+      new SiteUnavailable({
+        site: site.id,
+        reason: "Sign-in is still in progress.",
+      })
+    );
+  }
+  return rec.state === "needs_person"
     ? Effect.fail(
         needsPerson(
           site,
@@ -82,6 +95,7 @@ export const usable = (site: Site, rec: Account) =>
         )
       )
     : Effect.void;
+};
 
 /**
  * How the account's traffic leaves, or RouteUnavailable when the route the person chose for it is
@@ -142,31 +156,56 @@ export const sessionOf = (site: Site, rec: Account) =>
 export const markNeeds = (site: Site, rec: Account) => (failure: NeedsPerson) =>
   failure.why === "payment_confirmation" || rec.account === GUEST
     ? Effect.fail(failure)
-    : now.pipe(
-        Effect.flatMap((checked_at) =>
-          saveAccount({
-            ...withoutReason(rec),
+    : Effect.gen(function* mark() {
+        const current = yield* ownRecord(rec);
+        if (Option.isNone(current)) {
+          return;
+        }
+        yield* saveAccount(
+          {
+            ...withoutReason(current.value),
             ...checkStatus(failure.check_status),
-            checked_at,
+            checked_at: yield* now,
             fix: failure.fix,
             state: "needs_person",
             why: failure.why,
-          })
-        ),
-        Effect.ignore,
-        Effect.andThen(Effect.fail(failure))
-      );
+          },
+          current
+        );
+      }).pipe(Effect.ignore, Effect.andThen(Effect.fail(failure)));
 
-export const markConnected = (rec: Account, finished?: SignInFinished) =>
-  now.pipe(
-    Effect.flatMap((checked_at) =>
-      saveAccount(
-        { ...withoutReason(rec), checked_at, state: "connected" },
-        undefined,
-        finished
-      )
+// What each account's last connect replaced, and with what: a call whose renewal connected its
+// account again may still mark it, though the record the call read is no longer stored.
+const reconnected = new Map<string, { from: Account; to: Account }>();
+
+/** The stored record when it is still `rec`, or what `rec`'s own reconnect left; else none. */
+const ownRecord = (rec: Account) =>
+  findAccount(rec.site, rec.account).pipe(
+    Effect.map(
+      Option.filter((current) => {
+        if (sameAccount(current, rec)) {
+          return true;
+        }
+        const last = reconnected.get(accountKey(rec.site, rec.account));
+        return (
+          last !== undefined &&
+          sameAccount(last.from, rec) &&
+          sameAccount(last.to, current)
+        );
+      })
     )
   );
+
+export const markConnected = (rec: Account, finished?: SignInFinished) =>
+  Effect.gen(function* connect() {
+    const next: Account = {
+      ...withoutReason(rec),
+      checked_at: yield* now,
+      state: "connected",
+    };
+    yield* saveAccount(next, Option.some(rec), finished);
+    reconnected.set(accountKey(rec.site, rec.account), { from: rec, to: next });
+  });
 
 /** The saved session, or NeedsPerson when there is none. */
 export const savedOf = (site: Site, rec: Account) =>

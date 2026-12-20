@@ -19,6 +19,7 @@ const ACCOUNTS = "web-sessions.accounts";
 
 export const Account = Schema.Struct({
   ...AccountState.fields,
+  attempt: Schema.optionalKey(Schema.String),
   login: Schema.optionalKey(Login),
 });
 export type Account = typeof Account.Type;
@@ -27,6 +28,7 @@ export type SignInFinished = (saved: Account) => Effect.Effect<void>;
 // The previous decoder drops extra properties. Even one would leave its compare-and-set
 // unable to match the stored record. Keep a readable reference in its existing fix field.
 // These sentences identify the reason even after the advice that follows them changes.
+const reference = "Sign-in in progress. Reference ";
 const explanations = [
   ["account_not_found", "Connect could not find this account."],
   ["check_refused", "The account could not be verified."],
@@ -36,7 +38,10 @@ const explanations = [
 const httpStatus = /^The site returned HTTP (?<status>[4-9]\d{2})\. /u;
 
 const storedAccount = (rec: Account): Account => {
-  const { check_status: status, ...base } = rec;
+  const { attempt, check_status: status, ...base } = rec;
+  if (attempt !== undefined) {
+    return { ...base, fix: `${reference}${attempt}` };
+  }
   const entry = explanations.find(([why]) => why === rec.why);
   if (entry === undefined) {
     return base;
@@ -50,7 +55,10 @@ const storedAccount = (rec: Account): Account => {
 };
 
 const restoredAccount = (rec: Account): Account => {
-  const { fix } = rec;
+  const { fix, ...base } = rec;
+  if (rec.state === "signing_in" && fix?.startsWith(reference) === true) {
+    return { ...base, attempt: fix.slice(reference.length) };
+  }
   if (rec.why !== "sign_in_failed" || fix === undefined) {
     return rec;
   }
@@ -100,6 +108,14 @@ export const findAccount = (site: string, account: string) =>
     Effect.mapError(unavailable(site))
   );
 
+export const sameAccount = Schema.toEquivalence(Account);
+
+/** The whole snapshot matters for a background check, including when it was checked. */
+export const stillCurrent = (rec: Account) =>
+  findAccount(rec.site, rec.account).pipe(
+    Effect.map(Option.exists((stored) => sameAccount(stored, rec)))
+  );
+
 export const listAccounts = (site?: string) =>
   call(stateList, { scope: ACCOUNTS }).pipe(
     Effect.map((values) =>
@@ -118,13 +134,19 @@ export const listAccounts = (site?: string) =>
 
 /** A new attempt or result replaces all of the last check's explanation. */
 export const withoutReason = (rec: Account) => {
-  const { check_status: _status, fix: _fix, why: _why, ...rest } = rec;
+  const {
+    attempt: _attempt,
+    check_status: _status,
+    fix: _fix,
+    why: _why,
+    ...rest
+  } = rec;
   return rest;
 };
 
 /** What others may see of an account: never its login references. */
 export const publicState = (a: Account): AccountState => {
-  const { login: _login, ...shown } = a;
+  const { attempt: _attempt, login: _login, ...shown } = a;
   return shown;
 };
 

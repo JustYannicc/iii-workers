@@ -13,6 +13,7 @@ import {
   register,
   signIn,
 } from "../src/contracts.ts";
+import { saveAccount } from "../src/records.ts";
 import { waitsForPerson } from "../src/sign-in-ready.ts";
 import { harness, until } from "./harness.ts";
 import {
@@ -155,10 +156,14 @@ test("closing a previous sign-in leaves Continue on the reopened tab", async () 
       Effect.gen(function* reopen() {
         yield* call(register, describeStandIn(site.origin));
         const old = yield* Scope.make();
-        yield* waitsForPerson(as.site, as.account, Effect.succeed(false)).pipe(
+        const first = { ...as, state: "signing_in" as const, attempt: "first" };
+        const next = { ...first, attempt: "next" };
+        yield* saveAccount(first);
+        yield* waitsForPerson(first, Effect.succeed(false)).pipe(
           Scope.provide(old)
         );
-        yield* waitsForPerson(as.site, as.account, Effect.succeed(true));
+        yield* saveAccount(next);
+        yield* waitsForPerson(next, Effect.succeed(true));
         yield* Scope.close(old, Exit.void);
         return yield* call(continueSignIn, as);
       })
@@ -168,7 +173,7 @@ test("closing a previous sign-in leaves Continue on the reopened tab", async () 
   assert.equal(result.success.continued, true);
 });
 
-test("two tabs can report the same refusal in reverse order between account reads", async () => {
+test("a retired tab and its replacement each report an incomplete sign-in", async () => {
   const h = harness();
   const firstTab = Promise.withResolvers<boolean>();
   let waiting = false;
@@ -197,7 +202,10 @@ test("two tabs can report the same refusal in reverse order between account read
       yield* until(
         "the second refusal",
         listed,
-        (found) => found.accounts[0]?.sign_ins?.[0]?.id === second.sign_in_id
+        (found) =>
+          found.accounts[0]?.sign_ins?.some(
+            (entry) => entry.id === second.sign_in_id
+          ) === true
       );
       firstTab.resolve(false);
       const both = yield* until(
@@ -207,7 +215,7 @@ test("two tabs can report the same refusal in reverse order between account read
       );
       assert.deepEqual(
         both.accounts[0]?.sign_ins,
-        [second, first].map((started) => ({
+        [first, second].map((started) => ({
           id: started.sign_in_id,
           state: "needs_person",
           why: "sign_in_incomplete",
@@ -250,12 +258,12 @@ test("an older tab timing out leaves a newer completed sign-in connected", async
       );
       const { accounts } = yield* call(listAccounts, {});
       assert.deepEqual(accounts[0]?.sign_ins, [
-        { id: second.sign_in_id, state: "connected" },
         {
           id: first.sign_in_id,
           state: "needs_person",
           why: "sign_in_incomplete",
         },
+        { id: second.sign_in_id, state: "connected" },
       ]);
       return accounts[0]?.state;
     })
