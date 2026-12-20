@@ -308,13 +308,9 @@ export const render = (
       const kept = ran.flatMap((outcome) =>
         outcome.kept === undefined ? [] : [outcome.kept]
       );
+      // Done: the files of voices it left are deleted by the caller, outside the time limit, so a
+      // finished batch is never cut short while it tidies up.
       if (kept.length === request.clips.length) {
-        const keys = new Set(kept.map((clip) => clip.object.key));
-        yield* forget(
-          request.bucket,
-          [...tally.stored].filter((key) => !keys.has(key)),
-          tally
-        );
         return {
           attempts: tally.attempts,
           clips: kept,

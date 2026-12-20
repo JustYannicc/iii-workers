@@ -7,7 +7,8 @@
 const PAST_END = 0.1;
 
 /** An audio tag: anything in square brackets, which a voice acts on and does not say. */
-const TAG = /\[[^\]]*\]/gu;
+// As the router reads one: from the last `[` before a `]`, on one line.
+const TAG = /\[[^\][\n\r]*\]/gu;
 
 /** A word as the provider's and the text's are compared: NFKC, lowercase, letters and digits only. */
 const comparable = (word: string) =>
@@ -22,7 +23,8 @@ const comparable = (word: string) =>
  */
 export const wordsOf = (text: string): readonly string[] =>
   text
-    .replaceAll(TAG, " ")
+    // A tag goes without a trace, as the router drops it: `Really?[laughs]Yes` is one word.
+    .replaceAll(TAG, "")
     .split(/\s+/u)
     .filter((word) => comparable(word) !== "");
 
