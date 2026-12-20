@@ -553,8 +553,12 @@ export const linkKeyLive = implement(linkKey, (input) =>
   )
 );
 
-/** What a link takes besides the key: the site, the plain fields and the user, when given. */
+/**
+ * What a link takes besides the key: the account whose key it replaces, the site, the plain fields
+ * and the user, when given.
+ */
 interface LinkExtras {
+  account?: string;
   fields?: Readonly<Record<string, string>>;
   site?: string;
   user?: string;
@@ -562,6 +566,9 @@ interface LinkExtras {
 
 const extrasOf = (input: typeof linkNewKey.input.Type): LinkExtras => {
   const extras: LinkExtras = {};
+  if (input.account !== undefined) {
+    extras.account = input.account;
+  }
   if (input.fields !== undefined) {
     extras.fields = input.fields;
   }
@@ -579,6 +586,16 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
   Effect.gen(function* pasteNewKey() {
     const store = yield* TokenStore;
     const extras = extrasOf(input);
+    // A key that replaces one account's: only while that account is there. Connect's identity
+    // check holds it to that account's person (placeAccount), so it never takes another's.
+    if (
+      extras.account !== undefined &&
+      !(yield* accountsOf(suiteOf(service))).some(
+        (record) => record.account === extras.account
+      )
+    ) {
+      return yield* meanwhile();
+    }
     // A key saved on the page before, and never connected: connected now as it is.
     if (input.key === undefined) {
       return yield* link(

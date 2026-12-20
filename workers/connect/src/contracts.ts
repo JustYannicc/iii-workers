@@ -1764,6 +1764,12 @@ export const linkNewKey = defineFunction({
   observable: false,
   onBehalf: "nobody_else",
   input: Schema.Struct({
+    account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "The account whose key this replaces: kept under that account only while the service says the key is that account's person's. Left out, the account is named for whom the key is, and one already there refuses it.",
+      })
+    ),
     fields: Schema.optionalKey(
       Schema.Record(
         Schema.String,
