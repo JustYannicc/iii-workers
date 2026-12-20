@@ -1,0 +1,13 @@
+iii: v1
+name: agent-activity
+language: javascript
+description: List agent outcomes and outstanding waits in a bounded time window.
+deploy: bundle
+manifest: package.json
+license: Apache-2.0
+repo: https://github.com/JustYannicc/iii-workers
+tags:
+  - agent-activity
+scripts:
+  start: node dist/index.js
+iii_engine_version: ">=0.27.0 <0.29.0"
