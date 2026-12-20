@@ -1,0 +1,157 @@
+import { Clock, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import type { Generation } from "iii-effect-adapters/generation";
+
+import type { liveHolds } from "../routing/drain.ts";
+import { AccountBlocked } from "./account-blocked.ts";
+
+export class DrainTimeout extends Schema.TaggedError<DrainTimeout>()(
+  "DrainTimeout",
+  {}
+) {}
+
+const blocked = Effect.fail(new AccountBlocked());
+
+export type LiveHolds = typeof liveHolds;
+
+export interface Drain {
+  readonly accounts: readonly string[];
+  readonly liveHolds: LiveHolds;
+  readonly drainMs: number;
+}
+
+export const lockSlot = (token: Generation, account: string, drain: Drain) =>
+  Effect.gen(function* lockRoute() {
+    if (
+      !drain.accounts.includes(account) ||
+      !Number.isSafeInteger(drain.drainMs) ||
+      drain.drainMs < 1 ||
+      drain.drainMs >= 120_000
+    ) {
+      return yield* blocked;
+    }
+    const count = yield* drain.liveHolds(token, account);
+    if (!Number.isSafeInteger(count) || count < 0) {
+      return yield* blocked;
+    }
+    return count;
+  });
+
+const move = (
+  token: Generation,
+  id: string,
+  phase: "pending" | "abandoned",
+  from: "draining" | "pending" | "unsent" = "draining"
+) =>
+  Effect.gen(function* moveIntent() {
+    const sql = yield* SqlClient.SqlClient;
+    const abandoned = phase === "abandoned";
+    const rows = yield* sql`UPDATE pool_account_audit SET
+        phase=CASE WHEN ${abandoned} AND claim_digest IS NOT NULL THEN 'claimed' ELSE ${phase} END,
+        outcome=CASE WHEN ${abandoned} AND claim_digest IS NULL THEN 'abandoned' ELSE NULL END,
+        resolved_at=CASE WHEN ${abandoned} AND claim_digest IS NULL THEN clock_timestamp() ELSE NULL END
+        WHERE id=${id} AND pool=${token.pool} AND generation=${token.generation}
+        AND outcome IS NULL AND (phase=${from} OR (${from}='unsent' AND phase IN ('draining','pending'))) RETURNING id`;
+    if (rows.length !== 1) {
+      return yield* blocked;
+    }
+  });
+
+// The polling deadline starts before the draining row commits. A blocked
+// lock or a late commit can delay the answer, never authorize a late swap.
+export const waitForIdle = (
+  token: Generation,
+  account: string,
+  id: string,
+  drain: Drain,
+  started: bigint,
+  transaction: <A, E>(
+    body: Effect.Effect<A, E, SqlClient.SqlClient>
+  ) => Effect.Effect<A, unknown>,
+  disconnected?: AbortSignal
+) =>
+  Effect.gen(function* drainSlot() {
+    const deadline = started + BigInt(drain.drainMs) * 1_000_000n;
+    const remaining = Clock.monotonicTimeNanos.pipe(
+      Effect.map((now) => Number(deadline - now) / 1_000_000)
+    );
+    const poll = transaction(
+      Effect.gen(function* advance() {
+        const count = yield* lockSlot(token, account, drain);
+        if (disconnected?.aborted === true || (yield* remaining) <= 0) {
+          yield* move(token, id, "abandoned");
+          return "abandoned" as const;
+        }
+        if (count > 0) {
+          return "draining" as const;
+        }
+        yield* move(token, id, "pending");
+        return "pending" as const;
+      })
+    );
+    while (true) {
+      const phase = yield* poll.pipe(
+        Effect.mapError(() => new AccountBlocked())
+      );
+      if (phase === "abandoned") {
+        return yield* Effect.fail(new DrainTimeout());
+      }
+      if (phase === "pending") {
+        if (disconnected?.aborted === true || (yield* remaining) <= 0) {
+          // We received the commit but have not entered the swap yet.
+          yield* transaction(
+            lockSlot(token, account, drain).pipe(
+              Effect.andThen(move(token, id, "abandoned", "pending"))
+            )
+          ).pipe(Effect.mapError(() => new AccountBlocked()));
+          return yield* Effect.fail(new DrainTimeout());
+        }
+        return;
+      }
+      const left = yield* remaining;
+      if (left > 0) {
+        // Poll at most every 50 ms to bound lock traffic while streaming
+        // turns finish. Never sleep past the remaining drain budget.
+        yield* Effect.sleep(Math.min(50, Math.ceil(left)));
+      }
+    }
+  });
+
+// Interruptions during the commit or its reply cannot leave a slot reserved.
+// Only the wait is interruptible. Once a swap starts its result may be unknown.
+export const reserveAndDrain = <E>(
+  token: Generation,
+  account: string,
+  reserve: Effect.Effect<{ id: string; wait: boolean }, E>,
+  drain: Drain | undefined,
+  transaction: <A, F>(
+    body: Effect.Effect<A, F, SqlClient.SqlClient>
+  ) => Effect.Effect<A, unknown>,
+  disconnected?: AbortSignal
+) =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* acquireSlot() {
+      const started = yield* Clock.monotonicTimeNanos;
+      const { id, wait } = yield* reserve;
+      const idle =
+        drain && wait
+          ? waitForIdle(
+              token,
+              account,
+              id,
+              drain,
+              started,
+              transaction,
+              disconnected
+            )
+          : Effect.void;
+      yield* restore(idle).pipe(
+        Effect.onInterrupt(() =>
+          transaction(move(token, id, "abandoned", "unsent")).pipe(
+            Effect.mapError(() => new AccountBlocked())
+          )
+        )
+      );
+      return id;
+    })
+  );

@@ -336,7 +336,7 @@ const readConfig = (env: NodeJS.ProcessEnv) => {
     egress: egressOf(file("POOL_EGRESS_FILE")),
     ttlMs: amount("POOL_LEASE_MS", 30_000),
     renewMs: amount("POOL_RENEW_MS", 5000),
-    drainMs: amount("POOL_DRAIN_MS", 90_000),
+    drainMs: amount("POOL_DRAIN_MS", 90_000, 119_999),
     totalMs: amount("POOL_TOTAL_MS", 3_600_000),
     maxAgeMs: amount("POOL_MAX_AGE_MS", 120_000),
     maxQueue: amount("POOL_MAX_QUEUE", 128),
