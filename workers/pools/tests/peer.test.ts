@@ -22,7 +22,7 @@ test("peer options require distinct local and remote users and valid numeric ids
     expectGid: 30,
   });
   for (const local of [undefined, -1, 20, 1.5, 0xff_ff_ff_ff]) {
-    assert.throws(() => peerOptions(env, local, host));
+    assert.throws(() => peerOptions(env, local, linuxPeer(local ?? 10, 30)));
   }
   for (const field of ["POOLS_PEER_UID", "POOLS_PEER_GID"]) {
     for (const value of [
