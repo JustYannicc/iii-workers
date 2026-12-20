@@ -1,7 +1,3 @@
-// Every function that reads or changes something in Dropout is served with its real contract and
-// refuses: with NotOffered naming the web sessions route in words, and marking watched with
-// NotPossible, since Dropout's own app has no control for it. No refusal names how the site is
-// reached (tests/scan.test.ts scans the rest).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -89,8 +85,6 @@ test("serves every operation of the watching layer for dropout, and its version"
 
 /** Every call that refuses with NotOffered, and the refusal it answers with. */
 const REFUSING = [
-  [call(watching.lists, {}), refusals.lists],
-  [call(watching.listItems, { list: "my-list" }), refusals.listItems],
   [
     call(watching.addToList, { item_id: FIXTURES.series, list: "my-list" }),
     refusals.listAdd,
@@ -151,7 +145,7 @@ test("every refusal has all its parts, and its capability reads lower-case mid-s
 
 test("the README quotes a refusal as the layer writes it", async () => {
   const { failures } = await failuresOf([
-    call(watching.listItems, { list: "my-list" }),
+    call(watching.addToList, { list: "my-list", item_id: FIXTURES.series }),
   ]);
   const [failure] = failures;
   assert.ok(failure instanceof NotOffered);
@@ -221,16 +215,23 @@ test("the contract refuses a season below 1 or a series that is not a slug, befo
   assert.ok(events.every(({ dropout }) => dropout === undefined));
 });
 
-test("each account's profile from the settings reaches the wide event", async () => {
+test("the wide event records whether a profile is configured without its name", async () => {
   const { events } = await failuresOf(
-    [call(watching.lists, { account: "home" }), call(watching.lists, {})],
+    [
+      call(watching.subscriptions, { account: "home" }),
+      call(watching.subscriptions, {}),
+    ],
     { home: "Kids" }
   );
   assert.deepEqual(
     events.map(({ dropout }) => dropout),
     [
-      { account: "home", profile: "Kids", refused: refusals.lists.capability },
-      { refused: refusals.lists.capability },
+      {
+        account: "home",
+        profileConfigured: true,
+        refused: refusals.subscriptions.capability,
+      },
+      { refused: refusals.subscriptions.capability },
     ]
   );
 });

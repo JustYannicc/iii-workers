@@ -55,7 +55,6 @@
     "prefix"
   ],
   "confluence": ["default_site", "page_size"],
-  "dropout": ["profiles"],
   "events": [
     "catchUp",
     "maxMegabytes",

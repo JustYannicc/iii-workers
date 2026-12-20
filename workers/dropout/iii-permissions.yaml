@@ -1,16 +1,12 @@
-# Agent permissions for the dropout worker. First match wins.
-#
-# Reading changes nothing, so an agent may read series, seasons, search and profiles without
-# approval. dropout::membership::change spends money: it is left out, so it needs approval, and the
-# deployment's approval-gate always_ask names it. Its handler refuses with NotOffered. The
-# dropout::watching::… functions are internal; agents reach them through the watching layer,
-# whose own permissions hold its writes.
-#
-# No process loads this file at runtime: the live policy is the approval-gate configuration
-# entry of the deployment. This file records the posture the worker is written for.
+# Agents read My List and Continue Watching through watching.
+# Keep membership changes in always_ask even though they currently refuse.
 version: 1
 
 rules:
+  - "!dropout::watching::list-items::add"
+  - "!dropout::watching::list-items::remove"
+  - "!dropout::watching::progress::set"
+  - "!dropout::watching::watched::set"
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!dropout::on-config-change"
   - dropout::series::list

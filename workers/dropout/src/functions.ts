@@ -1,7 +1,3 @@
-// The handlers. Every one that reads or changes something in Dropout refuses: with NotOffered,
-// naming the web sessions route, so serving that route changes these handlers and never a contract
-// or a caller; and with NotPossible for marking watched, which Dropout's own app does not let a
-// person do (src/refusals.ts).
 import { Effect, Layer } from "effect";
 import { EvlogLogger, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
@@ -18,11 +14,18 @@ import {
   NotOffered,
   NotPossible,
   searchVideos,
+  watchingAddToList,
+  watchingRemoveFromList,
+  watchingSetProgress,
+  watchingSetWatched,
 } from "./contracts.ts";
 import type { ProviderFailure } from "./contracts.ts";
+import { itemsLive, listsLive } from "./lists.ts";
 import type { Refusal } from "./refusals.ts";
 import { refusals, reasonFor, routeFor, WATCHED } from "./refusals.ts";
+import { web } from "./service.ts";
 import { settings } from "./settings.ts";
+import { dropout } from "./site.ts";
 
 /** The account a call names, when its contract takes one. */
 const accountOf = (input: unknown): string | undefined =>
@@ -42,9 +45,7 @@ const refusedFields = (account: string | undefined, capability: string) =>
           ? { refused: capability }
           : {
               account,
-              profile: Object.hasOwn(profiles, account)
-                ? profiles[account]
-                : "main",
+              profileConfigured: Object.hasOwn(profiles, account),
               refused: capability,
             },
     }))
@@ -94,18 +95,29 @@ const watching = backendContracts("dropout");
 /** What the watching layer calls: every operation it has, and the contract's version, for Dropout. */
 export const watchingLive = [
   versionLive("dropout"),
-  refuse(watching.lists, refusals.lists),
-  refuse(watching.listItems, refusals.listItems),
-  refuse(watching.addToList, refusals.listAdd),
-  refuse(watching.removeFromList, refusals.listRemove),
+  listsLive,
+  itemsLive,
+  implement(
+    watchingAddToList,
+    refusing(watchingAddToList, notOffered(refusals.listAdd))
+  ),
+  implement(
+    watchingRemoveFromList,
+    refusing(watchingRemoveFromList, notOffered(refusals.listRemove))
+  ),
   refuse(watching.subscriptions, refusals.subscriptions),
   refuse(watching.releases, refusals.releases),
   refuse(watching.progress, refusals.progress),
-  refuse(watching.setProgress, refusals.setProgress),
-  refuseWith(
-    watching.setWatched,
-    WATCHED.capability,
-    () => new NotPossible({ ...WATCHED, service: "dropout" })
+  implement(
+    watchingSetProgress,
+    refusing(watchingSetProgress, notOffered(refusals.setProgress))
+  ),
+  implement(
+    watchingSetWatched,
+    refusing(
+      watchingSetWatched,
+      () => new NotPossible({ ...WATCHED, service: "dropout" })
+    )
   ),
   refuse(watching.history, refusals.history),
 ] as const;
@@ -120,7 +132,7 @@ export const dropoutLive = [
 ] as const;
 
 /**
- * Changing the membership spends money, and nothing serves its route: it refuses with NotOffered
+ * Changing the membership would spend money. It refuses with NotOffered
  * at once, naming the route, before anything is asked of approval-gate, so no allow is spent.
  */
 export const changeMembershipLive = implement(
@@ -176,3 +188,10 @@ export const moneyLive = [changeMembershipLive] as const;
  * and spends no allow (tests/approval.test.ts).
  */
 export const spending = serve(...moneyLive).pipe(Layer.provide(guard()));
+
+export const application = Layer.mergeAll(
+  serve(...watchingLive, ...dropoutLive, describeMembershipChangeLive),
+  spending,
+  web.registered,
+  dropout.registered
+);

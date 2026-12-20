@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+
+import { Effect } from "effect";
+import { call } from "iii-effect";
+import { test } from "vitest";
+import { check } from "web-sessions/contracts";
+
+import {
+  watchingListItems,
+  watchingLists,
+  watchingAddToList,
+  watchingRemoveFromList,
+  ServiceFailed,
+} from "../src/contracts.ts";
+import { web } from "../src/service.ts";
+import { myList, storefront } from "../src/site.ts";
+import {
+  expectBothToFail,
+  card,
+  grid,
+  guest,
+  member,
+  open,
+  pages,
+} from "./storefront.ts";
+
+test("list discovery names both collections without claiming item counts", async () => {
+  const h = await open();
+  try {
+    const result = await h.run(call(watchingLists, {}));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(
+      result.success.lists.map(({ id, editable }) => [id, editable]),
+      [
+        ["my-list", false],
+        ["continue-watching", false],
+      ]
+    );
+    assert.equal(result.success.account, "home");
+  } finally {
+    await h.close();
+  }
+});
+
+test("the default and a second account see only their own items, in order, across pages", async () => {
+  const h = await open(pages, { home: "Viewer" });
+  try {
+    const list = "my-list";
+    const first = await h.run(call(watchingListItems, { list, limit: 1 }));
+    const second = await h.run(
+      call(watchingListItems, { account: "second", list })
+    );
+    assert.ok(first._tag === "Success" && second._tag === "Success");
+    assert.deepEqual(first.success.entries, [
+      {
+        item: {
+          account: "home",
+          service: "dropout",
+          kind: "show",
+          id: "/sample",
+          title: "home",
+          plays_in: "Dropout",
+          url: `${storefront}/sample`,
+        },
+      },
+    ]);
+    assert.equal(second.success.entries[0]?.item.title, "second");
+    assert.equal(second.success.entries[0]?.item.account, "second");
+    assert.deepEqual(
+      h.seen.map(({ account }) => account),
+      ["home", "second"]
+    );
+    const next = await h.run(
+      call(watchingListItems, { list, cursor: first.success.next_cursor ?? "" })
+    );
+    assert.ok(next._tag === "Success");
+    assert.equal(next.success.entries[0]?.item.kind, "video");
+    assert.equal(next.success.entries[0]?.item.id, "/videos/next");
+    const final = await h.run(
+      call(watchingListItems, { list, cursor: next.success.next_cursor ?? "" })
+    );
+    assert.ok(final._tag === "Success");
+    assert.equal(final.success.entries[0]?.item.title, "Final");
+    assert.equal(final.success.next_cursor, null);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a bare grid is inconclusive and an expired session requires sign-in", async () => {
+  const h = await open();
+  try {
+    const input = { list: "continue-watching" };
+    const empty = await h.run(call(watchingListItems, input));
+    assert.ok(
+      empty._tag === "Failure" && empty.failure instanceof ServiceFailed
+    );
+    assert.equal(empty.failure.code, "unexpected");
+    h.signOut("home");
+    const result = await h.run(call(watchingListItems, input));
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof ServiceFailed
+    );
+    assert.equal(result.failure.code, "sign_in_required");
+    assert.ok(result.failure.sign_in_url !== undefined);
+  } finally {
+    await h.close();
+  }
+});
+
+test.each([
+  [member, "unexpected"],
+  [grid("Continue Watching", ""), "unexpected"],
+  [
+    grid(
+      "My List",
+      card("One", "/one"),
+      '<a class="js-load-more-link" href="/other?page=2">More</a>'
+    ),
+    "unexpected",
+  ],
+  [grid("My List", "<li>changed</li>"), "unexpected"],
+  [grid("My List", card("Away", "//elsewhere.invalid/media")), "unexpected"],
+  [grid("My List", card("Wrong viewer", "/show")), "sign_in_required"],
+  ['<input id="signin-password-input" type="password">', "sign_in_required"],
+] as const)(
+  "refuses an unrecognised or signed-out page (%#)",
+  async (html, code) => {
+    const h = await open(
+      { [myList]: html },
+      html.includes("Wrong viewer") ? { home: "Other" } : {}
+    );
+    try {
+      const result = await h.run(call(watchingListItems, { list: "my-list" }));
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof ServiceFailed
+      );
+      assert.equal(result.failure.code, code);
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+test("invalid list ids and cursors never reach a page", async () => {
+  const h = await open();
+  try {
+    const result = await h.run(
+      Effect.all([
+        Effect.flip(call(watchingListItems, { list: "other" })),
+        Effect.flip(
+          call(watchingListItems, { list: "my-list", cursor: "-1:0" })
+        ),
+      ])
+    );
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(
+      result.success.map(
+        (error) => error instanceof ServiceFailed && error.code
+      ),
+      ["not_found", "refused"]
+    );
+    assert.deepEqual(h.seen, []);
+  } finally {
+    await h.close();
+  }
+});
+
+test("list edits declare why they refuse and never open the site", async () => {
+  const h = await open();
+  try {
+    for (const contract of [watchingAddToList, watchingRemoveFromList]) {
+      assert.equal(contract.onBehalf, "nobody_else");
+      assert.match(contract.refuses ?? "", /not implemented/u);
+    }
+    const input = { list: "my-list", item_id: "sample" };
+    const results = await h.run(
+      Effect.all([
+        Effect.flip(call(watchingAddToList, input)),
+        Effect.flip(call(watchingRemoveFromList, input)),
+      ])
+    );
+    assert.ok(results._tag === "Success");
+    assert.deepEqual(
+      results.success.map(({ _tag }) => _tag),
+      ["NotOffered", "NotOffered"]
+    );
+    assert.deepEqual(h.seen, []);
+  } finally {
+    await h.close();
+  }
+});
+
+test.each([
+  guest,
+  '<form action="/login?next=/my_list"></form>',
+  '<form action="https://watch.dropout.tv/login?next=/my_list"></form>',
+  '<form action="https://watch.dropout.tv/login"></form>',
+  '<a href="/login?next=/my_list">Sign in</a>',
+  '<a href="https://watch.dropout.tv/login?next=/my_list">Sign in</a>',
+  '<form action="/login"><input type="email"></form>',
+  '<form id="login-form-email"><input id="signin-email-input"></form>',
+  '<input id="signin-password-input" type="password">',
+])(
+  "stale cards beside a guest marker fail both reads and the sign-in probe (%#)",
+  async (marker) => {
+    const stale = grid("My List", card("Stale", "/stale")).replace(
+      member,
+      `<div hidden>${member}</div>`
+    );
+    const html = marker + stale;
+    const h = await open({ ...pages, [myList]: html, "/browse": html });
+    try {
+      await expectBothToFail(h, "sign_in_required");
+      await h.connect("home");
+      const checked = await h.run(
+        call(check, { site: web.id, account: "home" })
+      );
+      assert.ok(checked._tag === "Success");
+      assert.equal(checked.success.state, "needs_person");
+      assert.ok(h.seen.some(({ path }) => path === myList));
+    } finally {
+      await h.close();
+    }
+  }
+);
+
+test("the account check accepts the signed-in My List heading", async () => {
+  const h = await open();
+  try {
+    const result = await h.run(call(check, { site: web.id, account: "home" }));
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.state, "connected");
+  } finally {
+    await h.close();
+  }
+});
