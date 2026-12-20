@@ -29,10 +29,7 @@ import {
   labelAccount,
   linkKey,
   linkNewKey,
-  listAccounts,
   listClients,
-  listConnections,
-  listServices,
   listSiteIcons,
   siteIconsChanged,
   mcpClientsCreate,
@@ -55,6 +52,7 @@ import {
   webContinueFn,
   webSignInFn,
 } from "../../src/contracts.ts";
+import { identityName } from "./account-name.ts";
 import { agentAdded, agentRevoked } from "./agents.ts";
 import { vouched, withNext } from "./declared.ts";
 import {
@@ -70,6 +68,10 @@ import {
   signInExpired,
 } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
+import { keeperShown } from "./keeper.ts";
+import type { Installation } from "./page-lists.ts";
+import { accountsForPage, appsForPage, servicesForPage } from "./page-lists.ts";
+import { reportsVault } from "./service-list.ts";
 import {
   openSignIn,
   openSignInHere,
@@ -147,27 +149,47 @@ export const snapshot = consoleRuntime.atom((get) => {
   return inWords(
     Effect.all(
       {
-        accounts: call(listAccounts, {}, READ),
+        accounts: call(accountsForPage, {}, READ),
         clients: call(listClients, {}, READ),
-        services: call(listServices, {}, READ),
+        services: call(servicesForPage, {}, READ),
       },
       { concurrency: 3 }
     )
   ).pipe(
-    Effect.map(({ accounts, clients, services }): Snapshot => ({
-      accounts: accounts.accounts,
-      clients: clients.clients,
-      ...services,
-    }))
+    Effect.map(({ accounts, clients, services }): Snapshot => {
+      const data: Mutable<Snapshot> = {
+        accounts: accounts.accounts,
+        clients: clients.clients,
+        ...services.listed,
+      };
+      if (services.unavailable.length > 0) {
+        data.unavailable = services.unavailable;
+      }
+      return data;
+    })
   );
 });
 
 /** What every installed worker needs to be connected, read when the page opens. */
 export const installed = consoleRuntime.atom(
-  inWords(call(listConnections, {}, READ)).pipe(
+  inWords(call(appsForPage, {}, READ)).pipe(
     Effect.map(({ workers }) => workers)
   )
 );
+
+// An app that reports its own availability needs no separate vault probe.
+export const installations = Atom.make((get) => {
+  const read = get(installed);
+  const apps: readonly Installation[] = Option.getOrElse(
+    AsyncResult.value(read),
+    () => []
+  );
+  const keeper =
+    reportsVault(apps) || AsyncResult.isInitial(read)
+      ? undefined
+      : Option.getOrUndefined(AsyncResult.value(get(keeperShown)));
+  return { apps, failed: AsyncResult.isFailure(read), keeper };
+});
 
 const mcpClientsChanged = consoleRuntime.atom(
   changes([mcpClientsCreate, mcpClientsRevoke])
@@ -241,10 +263,7 @@ const whoIn = (
   const found = read.value.accounts.find(
     (each) => each.service === suite && each.account === account
   );
-  // A key's identity the service never said is connect's placeholder: the suite's name says it.
-  const name =
-    found?.identity_unknown === true ? undefined : found?.identity.name.trim();
-  return name === undefined || name === "" ? undefined : name;
+  return found === undefined ? undefined : identityName(found);
 };
 
 /**

@@ -18,9 +18,10 @@ import {
   uncheckedLine,
 } from "../ui/src/look.ts";
 import { nextStep } from "../ui/src/next-step.ts";
+import { serviceRows } from "../ui/src/service-list.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { Account, ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
-import { countsOf, servicesLine } from "../ui/src/tally.ts";
+import { countsOf, servicesLine, tabsOf } from "../ui/src/tally.ts";
 
 const BASE = "https://engine.example.com:3111";
 
@@ -88,8 +89,8 @@ test("an account whose service says nobody's name is titled by its name, with no
       })
     )
   );
-  assert.deepEqual(accountTitle(unnamed), { title: "exa" });
-  assert.deepEqual(renameStart(unnamed), { initial: "", placeholder: "exa" });
+  assert.deepEqual(accountTitle(unnamed), { title: "Exa" });
+  assert.deepEqual(renameStart(unnamed), { initial: "", placeholder: "Exa" });
   const named = only(exaSuite(exaAccount("work", { named: true })));
   assert.deepEqual(accountTitle(named), { title: "work" });
   assert.deepEqual(renameStart(named), {
@@ -115,7 +116,10 @@ test("a key nobody has checked reads Key saved, not checked, with when it will b
   assert.equal(uncheckedLine(suite), UNCHECKED_LINE);
   assert.equal(done(suite), false, "not connected until it is used");
   assert.equal(needsAttention(suite), false, "nothing for the person to do");
-  assert.equal(servicesLine(countsOf([suite], [])), "0 of 1 connected.");
+  assert.equal(
+    servicesLine(countsOf(tabsOf(serviceRows([suite], [])))),
+    "0 of 1 connected."
+  );
 });
 
 test("after its first use a key reads Connected when it worked, or Needs sign-in with why it was refused", () => {
@@ -123,7 +127,10 @@ test("after its first use a key reads Connected when it worked, or Needs sign-in
   assert.deepEqual(accountLook(worked, only(worked)), { status: "connected" });
   assert.deepEqual(suiteLook(worked), { status: "connected" });
   assert.equal(uncheckedLine(worked), null);
-  assert.equal(servicesLine(countsOf([worked], [])), "1 of 1 connected.");
+  assert.equal(
+    servicesLine(countsOf(tabsOf(serviceRows([worked], [])))),
+    "1 of 1 connected."
+  );
   const why =
     "Exa refused the key on its first use (HTTP 401). Paste a new one.";
   const refused = exaSuite(
@@ -137,7 +144,7 @@ test("after its first use a key reads Connected when it worked, or Needs sign-in
   assert.equal(row.note, why);
   assert.equal(uncheckedLine(refused), null);
   assert.equal(
-    servicesLine(countsOf([refused], [])),
+    servicesLine(countsOf(tabsOf(serviceRows([refused], [])))),
     "0 of 1 connected, 1 needs attention."
   );
 });
@@ -199,4 +206,75 @@ test("Rename sends the account id even when the displayed name is different", ()
   const input = renameInput(suite, only(suite), "New");
   assert.equal(input.who, "Displayed");
   assert.equal(input.account, "internal");
+});
+
+test("key identities from current and older pastes never show the member, provisional name or key id", () => {
+  // keys.ts namedFor uses the member name, and an older placement kept the temporary identity.
+  const maps: ServiceEntry = {
+    ...EXA,
+    id: "google-maps-geocoding",
+    name: "Google Maps Geocoding",
+    suite: "google-maps",
+    suite_name: "Google Maps",
+  };
+  const quality = {
+    ...maps,
+    id: "google-maps-air-quality",
+    name: "Google Maps Air Quality",
+  };
+  for (const [member, others] of [
+    [maps, [quality]],
+    [EXA, []],
+    [
+      {
+        ...EXA,
+        id: "firecrawl",
+        name: "Firecrawl",
+        suite: "firecrawl",
+        suite_name: "Firecrawl",
+      },
+      [],
+    ],
+  ] as const) {
+    const account = exaAccount(member.id, {
+      identity: { id: "key:0123456789abcdef", name: "new-1234abcd" },
+      service: member.suite,
+      services: [member.id],
+    });
+    const { identity_unknown: _unknown, ...legacy } = account;
+    for (const entry of [
+      account,
+      legacy,
+      { ...legacy, identity: { id: "u7", name: member.id } },
+      {
+        ...legacy,
+        account: "new-1234abcd",
+        identity: { id: "u7", name: "new-1234abcd" },
+      },
+      { ...legacy, identity: { id: "u7", name: "0123456789abcdef" } },
+      { ...legacy, identity: { id: "opaque-id", name: "opaque-id" } },
+    ]) {
+      const [suite] = suitesOf([member, ...others], [entry]);
+      assert.ok(suite);
+      const row = only(suite);
+      assert.deepEqual(accountTitle(row), { title: member.suite_name });
+      assert.deepEqual(renameStart(row), {
+        initial: "",
+        placeholder: member.suite_name,
+      });
+      assert.equal(renameInput(suite, row, "work").account, entry.account);
+    }
+  }
+});
+
+test("a display name survives the list read and a chosen alias keeps the original login", () => {
+  const account = { ...exaAccount("exa-2"), display_name: "Exa 2" };
+  const row = only(exaSuite(account));
+  assert.deepEqual(accountTitle(row), { title: "Exa 2" });
+  assert.deepEqual(
+    accountTitle(
+      only(exaSuite(knownAs(exaAccount("work", { named: true }), "reader")))
+    ),
+    { title: "work", who: "reader" }
+  );
 });

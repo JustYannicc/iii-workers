@@ -25,6 +25,7 @@ import {
 } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { ServiceEntry, SuiteRow } from "../ui/src/suites.ts";
+import { listed } from "./service-answers.ts";
 
 const BASE = "https://engine.example.com:3111";
 
@@ -512,4 +513,62 @@ test("only Reconnect on a connected account asks to replace the session", () => 
     again: true,
   });
   assert.deepEqual(webSignInOf(web, web.connect), { service: "network" });
+});
+
+test("AWS closes its blank tab on an unknown site and ASVZ stays on its own row after a failed start", async ({
+  onTestFinished,
+}) => {
+  const client = fakeConsole(
+    connect({
+      "connect::accounts::sign-in": () => {
+        throw typedFailure("connect::accounts::sign-in", {
+          _tag: "SignInFailed",
+          kind: "site",
+          reason: PLANTED,
+          said: { args: { suite: "AWS" }, id: "sites.not-a-site" },
+        });
+      },
+      "connect::accounts::web-sign-in": () => {
+        throw typedFailure("connect::accounts::web-sign-in", {
+          _tag: "SignInFailed",
+          kind: "service",
+          reason: PLANTED,
+          said: { args: { suite: "ASVZ" }, id: "web-sign-in.not-kept" },
+        });
+      },
+    })
+  );
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(waitState);
+  const rows = suitesOf(listed.services, []);
+  const aws = rows.find((row) => row.id === "aws");
+  const asvz = rows.find((row) => row.id === "asvz");
+  assert.ok(aws?.asksSite && asvz);
+  const tabs = browser();
+  const panels = panelsSeen();
+  const input = {
+    region: "us-east-1",
+    service: "aws",
+    site: "example.awsapps.com",
+  };
+  await click(registry, aws, { input, kind: "sign-in" }, { browser: tabs });
+  await click(registry, asvz, asvz.connect, { panels });
+  assert.deepEqual(calledWith(client.calls, "connect::accounts::sign-in"), [
+    input,
+  ]);
+  assert.deepEqual(calledWith(client.calls, "connect::accounts::web-sign-in"), [
+    { service: "asvz" },
+  ]);
+  assert.deepEqual(registry.get(problems), {
+    aws: "AWS does not know that site.",
+    asvz: "ASVZ was not connected: the account could not be kept. Try again.",
+  });
+  assert.deepEqual(registry.get(waitState).waiting, []);
+  assert.equal(tabs.tabs.length, 1);
+  assert.equal(tabs.tabs[0]?.closed, true);
+  assert.equal(tabs.tabs[0]?.at, null);
+  assert.deepEqual(panels.opened, []);
 });

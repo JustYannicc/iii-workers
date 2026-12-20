@@ -1,0 +1,111 @@
+// An app with no sign-in here. Its requirements alone can't say whether a key works.
+import { ConnectionRow } from "console-blocks/blocks/settings";
+import { Button } from "console-blocks/ui/button";
+
+import { ConnectionLogo } from "./connection-logo.tsx";
+import { QUIET } from "./look.ts";
+import type { Look } from "./look.ts";
+import type { Installation } from "./page-lists.ts";
+import { installationName } from "./service-list.ts";
+
+const needLine = (
+  need: Installation["needs"][number],
+  name: string
+): string => {
+  if (need === "sign_in_by_hand") {
+    return `Sign in by hand on the ${name} page.`;
+  }
+  if (need === "account") {
+    return "Can't be connected here yet. There's no sign-in for it.";
+  }
+  return "env" in need.key
+    ? "Its key is set on the machine it runs on."
+    : `Set the key in ${name} settings.`;
+};
+
+const appLook = ({ needs, status }: Installation): Look => {
+  if (status !== undefined) {
+    if (status.state === "working") {
+      return { status: "connected" };
+    }
+    return status.state === "needs_attention"
+      ? { label: "Needs attention", status: "error" }
+      : { label: "Can't check", status: "disconnected" };
+  }
+  if (needs.includes("sign_in_by_hand")) {
+    return { label: "Sign in by hand", status: "disconnected" };
+  }
+  if (needs.includes("account")) {
+    return { label: "Needs an account", status: "disconnected" };
+  }
+  return {
+    label: needs.length === 0 ? "No connection needed" : "Needs a key",
+    status: "disconnected",
+  };
+};
+
+const settingsOf = ({ needs, settings, worker }: Installation) => {
+  if (
+    settings === undefined &&
+    !needs.some(
+      (need) =>
+        need !== "sign_in_by_hand" &&
+        need !== "account" &&
+        "setting" in need.key
+    )
+  ) {
+    return;
+  }
+  const field = settings?.field;
+  const path = encodeURIComponent(settings?.configuration_id ?? worker);
+  const destination = ["#/configuration/workers", path];
+  if (field !== undefined) {
+    destination.push(encodeURIComponent(field));
+  }
+  return destination.join("/");
+};
+
+export const AppConnection = ({ app }: { app: Installation }) => {
+  const name = installationName(app);
+  const look = appLook(app);
+  const lines = new Set(app.needs.map((need) => needLine(need, name)));
+  if (app.needs.includes("sign_in_by_hand")) {
+    lines.delete(needLine("account", name));
+  }
+  const settings = settingsOf(app);
+  return (
+    <ConnectionRow
+      className="pt-4 pb-3"
+      actions={
+        settings !== undefined && (
+          <Button
+            size="sm"
+            variant="outline"
+            nativeButton={false}
+            render={<a href={settings} aria-label={`Open ${name} settings`} />}
+          >
+            Open settings
+          </Button>
+        )
+      }
+      logo={
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
+          <ConnectionLogo decorative service={app.worker} size={24} />
+        </span>
+      }
+      name={<h3 className="inline text-sm font-medium">{name}</h3>}
+      status={look.status}
+      statusLabel={look.label ?? "Connected"}
+    >
+      {app.status === undefined
+        ? [...lines].map((line) => (
+            <p className={QUIET} key={line}>
+              {line}
+            </p>
+          ))
+        : app.status.said !== undefined && (
+            <p className={QUIET}>{app.status.said}</p>
+          )}
+    </ConnectionRow>
+  );
+};

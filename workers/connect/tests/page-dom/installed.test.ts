@@ -1,81 +1,74 @@
 // @vitest-environment happy-dom
-// The Everything installed card, as the person sees it: a worker whose service has a row above is
-// not listed again, and one that cannot be connected here (as withings, which offers no sign-in)
-// says why first and offers nothing to press.
 import assert from "node:assert/strict";
 
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { onTestFinished, test } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { test } from "vitest";
 
-import { sample } from "../../ui/fixtures/sample.ts";
-import { InstalledView } from "../../ui/src/installed-view.tsx";
-import {
-  installedOf,
-  KEY_IN_ITS_SETTINGS,
-  NO_SIGN_IN_HERE,
-  rowsAbove,
-} from "../../ui/src/installed.ts";
+import { AppConnection } from "../../ui/src/app-connection.tsx";
+import type { Installation } from "../../ui/src/page-lists.ts";
+import { vault } from "../service-answers.ts";
 
-declare global {
-  // React's switch for act() outside a test library.
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
-}
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const draw = (extra = false) => {
-  const installed = installedOf(
-    [
-      // Its row is above: the sample lists Todoist.
-      { needs: ["account"], worker: "todoist" },
-      // As withings declares it, with no service connect lists, and a key of its own beside.
-      { needs: [{ key: { setting: "key" } }, "account"], worker: "withings" },
-      { needs: [], worker: "reader" },
-      ...(extra ? [{ needs: [], worker: "events" }] : []),
-    ],
-    rowsAbove(sample.services, [])
+const draw = (app: Installation) =>
+  new DOMParser().parseFromString(
+    renderToStaticMarkup(createElement(AppConnection, { app })),
+    "text/html"
   );
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-  act(() => {
-    root.render(createElement(InstalledView, { installed }));
+
+test("the app's check and settings destination take precedence over requirements", () => {
+  const page = draw({
+    ...vault,
+    status: { state: "working", said: "Your vault is available." },
+    settings: { configuration_id: "my/vault", field: "vault name" },
   });
-  onTestFinished(() => {
-    act(() => {
-      root.unmount();
+  assert.match(page.body.textContent, /Connected/u);
+  assert.match(page.body.textContent, /Your vault is available/u);
+  assert.doesNotMatch(page.body.textContent, /Needs a key|ACCESS/u);
+  assert.equal(
+    page.querySelector("a")?.getAttribute("href"),
+    "#/configuration/workers/my%2Fvault/vault%20name"
+  );
+  for (const state of ["needs_attention", "cant_check"] as const) {
+    const problem = draw({
+      ...vault,
+      status: { state, said: "The vault is unavailable." },
     });
-    container.remove();
+    assert.match(problem.body.textContent, /The vault is unavailable/u);
+    assert.doesNotMatch(problem.body.textContent, /Connected/u);
+  }
+});
+
+test("installed apps show what they need without naming the setting or machine variable", () => {
+  const page = draw({
+    worker: "gateway",
+    needs: [
+      { key: { setting: "managementKey" } },
+      { key: { env: "HISTORY_KEY", why: "On the machine" } },
+    ],
   });
-  return container;
-};
-
-test("a worker whose service has a row above is not listed again", () => {
-  const items = [...draw().querySelectorAll("li")];
-  assert.equal(items.length, 1);
-  assert.doesNotMatch(items[0]?.textContent ?? "", /Todoist/u);
-});
-
-test("a worker that cannot be connected here says why first and offers nothing to press", () => {
-  const container = draw();
-  const [item] = container.querySelectorAll("li");
-  assert.ok(item, "withings is listed");
-  const lines = [...item.querySelectorAll("span")].flatMap((span) =>
-    span.textContent === "" ? [] : [span.textContent]
+  assert.match(page.body.textContent, /Needs a key/u);
+  assert.match(page.body.textContent, /machine it runs on/u);
+  assert.equal(
+    page.querySelector("a")?.getAttribute("href"),
+    "#/configuration/workers/gateway"
   );
-  // Its name, then why, before anything it needs.
-  assert.deepEqual(lines.slice(-2), [NO_SIGN_IN_HERE, KEY_IN_ITS_SETTINGS]);
-  assert.doesNotMatch(container.textContent, /An account connected here/u);
-  assert.equal(container.querySelectorAll("button, a, input").length, 0);
-});
-
-test("the card counts installed apps that work without connecting anything", () => {
+  assert.doesNotMatch(page.body.textContent, /managementKey|HISTORY_KEY/u);
   assert.match(
-    draw().textContent,
-    /1 other installed app works without connecting anything\./u
+    draw({ worker: "migros", needs: ["sign_in_by_hand"] }).body.textContent,
+    /Sign in by hand/u
   );
   assert.match(
-    draw(true).textContent,
-    /2 other installed apps work without connecting anything\./u
+    draw({ worker: "withings", needs: ["account"] }).body.textContent,
+    /Needs an account/u
+  );
+});
+
+test("the vault opens the field in the configuration the app named", () => {
+  const page = draw(vault);
+  assert.match(page.body.textContent, /Needs attention/u);
+  assert.match(page.body.textContent, /Set up 1Password access on the server/u);
+  assert.equal(
+    page.querySelector("a")?.getAttribute("href"),
+    "#/configuration/workers/sample-backend/vault"
   );
 });

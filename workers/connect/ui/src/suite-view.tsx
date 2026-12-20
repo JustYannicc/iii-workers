@@ -190,7 +190,15 @@ const Alternatives = ({
   );
 };
 
+const suiteHeading = (suite: SuiteRow, secondary = false) =>
+  secondary ? (
+    "Another way to connect"
+  ) : (
+    <h3 className="inline text-sm font-medium">{suite.name}</h3>
+  );
+
 export const SuiteView = ({
+  secondary,
   renderWay,
   undo,
   suite,
@@ -205,6 +213,7 @@ export const SuiteView = ({
   onContinue,
 }: {
   suite: SuiteRow;
+  secondary?: boolean;
   waiting: boolean;
   undo: Action | undefined;
   renderWay: (way: SuiteRow) => ReactNode;
@@ -275,14 +284,14 @@ export const SuiteView = ({
     : undo;
   const progress = waiting || reopen !== undefined;
   return (
-    <li>
+    <>
       {dialog}
       <ConnectionRow
         actions={actions}
         className="pt-4 pb-3"
         description={servicesText === suite.name ? undefined : servicesText}
         logo={<SuiteLogo suite={suite} />}
-        name={<h3 className="inline text-sm font-medium">{suite.name}</h3>}
+        name={suiteHeading(suite, secondary)}
         status={look.status}
         statusLabel={look.label}
       >
@@ -368,7 +377,7 @@ export const SuiteView = ({
           suite={suite}
         />
       )}
-    </li>
+    </>
   );
 };
 

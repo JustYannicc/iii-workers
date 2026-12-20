@@ -6,6 +6,7 @@ import type { Host, SecretKeyFieldProps } from "@iii-dev/console-ui";
 import { ConsolePage } from "iii-effect-ui/react";
 import type { ComponentType } from "react";
 
+import { AgentsPage } from "./src/agents-page.tsx";
 import { AccountsPage } from "./src/page.tsx";
 
 export default function setup(host: Host) {
@@ -27,5 +28,14 @@ export default function setup(host: Host) {
       </ConsolePage>
     ),
     title: "Connections",
+  });
+  host.pages.register({
+    id: "connect-coding-agents",
+    render: (props) => (
+      <ConsolePage host={host}>
+        <AgentsPage {...props} />
+      </ConsolePage>
+    ),
+    title: "Coding agents",
   });
 }

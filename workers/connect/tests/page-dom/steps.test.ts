@@ -172,7 +172,7 @@ test("a named account is titled by its name with who it is under it; Rename send
     ],
   };
   const { container, press, seen } = draw(row, IDLE);
-  const line = container.querySelector("li li");
+  const line = container.querySelector("ul > li");
   assert.ok(line);
   const title = line.querySelector("span span");
   assert.equal(title?.textContent, "work");
@@ -196,7 +196,7 @@ test("an account not yet named is titled by who it is and offers Name it", () =>
     ],
   };
   const { container, press, seen } = draw(row, IDLE);
-  const title = container.querySelector("li li span span");
+  const title = container.querySelector("ul > li span span");
   assert.equal(title?.textContent, "+41 79 000 00 02");
   assert.equal(container.textContent?.includes("account-2"), false);
   press("Rename +41 79 000 00 02 at Chat");
