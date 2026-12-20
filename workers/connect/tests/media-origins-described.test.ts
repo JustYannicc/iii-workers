@@ -1,0 +1,120 @@
+// What a description may say in api.media_origins, and which door a request to one goes through:
+// judged as connect judges a registration, a declared entry and a request, with no service reached.
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import type { Service } from "../src/contracts.ts";
+import { judge } from "../src/declared-entries.ts";
+import { suites } from "../src/kit.ts";
+import { whyNotMedia } from "../src/media.ts";
+import { sayingOf } from "../src/said.ts";
+import { whyNot } from "../src/services.ts";
+
+const google = suites.google({
+  base_url: "https://photospicker.googleapis.com",
+  id: "google-photos",
+  name: "Google Photos",
+  scopes: ["https://www.googleapis.com/auth/photospicker.mediaitems.readonly"],
+});
+const photos: Service = {
+  ...google,
+  api: { ...google.api, media_origins: ["https://lh3.googleusercontent.com"] },
+};
+
+const picked = {
+  answer: "base64",
+  media: { origin: "https://lh3.googleusercontent.com" },
+  method: "GET",
+  params: { item: "AF1QipPickedItem=d" },
+  path: "/lr/{+item}",
+  service: "google-photos",
+} as const;
+
+/** Which of connect's phrases refuses the description with these media origins, if one does. */
+const refusal = (origins: readonly string[]) => {
+  const said = whyNot({
+    ...photos,
+    api: { base_url: "https://photos.example.com", media_origins: origins },
+  });
+  return said === undefined ? undefined : sayingOf(said).id;
+};
+
+test("a description's media origins are exact HTTPS origins, a few, and not base_url's own", () => {
+  assert.equal(refusal(["https://lh3.googleusercontent.com"]), undefined);
+  for (const origin of [
+    "https://media.example.com:8443",
+    "https://media.example.com/lr",
+    "https://media.example.com/",
+    // check-public: allow-next-line a user in an origin, which the test needs refused
+    "https://user@media.example.com",
+    "https://*.example.com",
+    "https://Media.example.com",
+    // check-public: allow-next-line a trailing dot in an origin, which the test needs refused
+    "https://media.example.com.",
+    // check-public: allow-next-line a documentation-range IPv6 address, which the test needs refused
+    "https://[2001:db8::1]",
+    "media.example.com",
+  ]) {
+    assert.ok(refusal([origin]) !== undefined, origin);
+  }
+  assert.equal(
+    refusal(["http://media.example.com"]),
+    "services.unsafe-address"
+  );
+  assert.equal(refusal(["https://photos.example.com"]), "media.is-base-url");
+  assert.equal(
+    refusal(["https://a.example.com", "https://a.example.com"]),
+    "media.twice"
+  );
+  assert.equal(
+    refusal([1, 2, 3, 4, 5].map((n) => `https://m${n}.example.com`)),
+    "media.most"
+  );
+  const key = whyNot({
+    api: {
+      base_url: "https://api.example.com",
+      media_origins: ["https://media.example.com"],
+    },
+    auth: { in: "header", name: "x-api-key", type: "api_key" },
+    connecting: { key_from: { url: "https://api.example.com/keys" } },
+    id: "keyed",
+    name: "Keyed",
+  });
+  assert.equal(
+    key === undefined ? undefined : sayingOf(key).id,
+    "media.oauth-only"
+  );
+});
+
+/** A declared entry of the service, under `id`, whose one media origin is `origin`. */
+const declaredEntry = (id: string, origin: string) => ({
+  description: {
+    ...photos,
+    api: { base_url: "https://api.example.com", media_origins: [origin] },
+    id,
+  },
+  owner: "photos",
+});
+
+test("a declared service's media origin is held to a host on the internet, as base_url is", () => {
+  const [far, near] = judge(
+    [
+      declaredEntry("far", "https://media.example.com"),
+      // check-public: allow-next-line a made-up host of a local network, which the test needs refused
+      declaredEntry("near", "https://media.home.arpa"),
+    ],
+    false
+  );
+  assert.equal(far?.reason, undefined);
+  assert.equal(near?.reason, "address_not_public");
+});
+
+test("a media request goes through connect::request alone, never the door no observer sees", () => {
+  const said = whyNotMedia(photos, picked, true);
+  assert.equal(
+    said === undefined ? undefined : sayingOf(said).id,
+    "media.plain-door"
+  );
+  assert.equal(whyNotMedia(photos, picked, false), undefined);
+});

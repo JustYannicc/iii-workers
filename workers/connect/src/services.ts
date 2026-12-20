@@ -56,6 +56,7 @@ import { keptName } from "./kept-client-secrets.ts";
 import { whyNotKept } from "./kept-declared.ts";
 import { bindClientSecret } from "./key-bindings-store.ts";
 import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
+import { whyNotMediaOrigins } from "./media.ts";
 import { listedOperator, operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
 import { ownPlace } from "./place.ts";
@@ -275,6 +276,7 @@ const addressesOf = ({ api, auth }: Service): readonly string[] =>
       : []),
     ...(auth.type === "client_credentials" ? [auth.token_endpoint] : []),
     ...(auth.type === "mcp" ? (auth.sign_in_origins ?? []) : []),
+    ...(api.media_origins ?? []),
   ].filter((address) => address !== undefined);
 
 /** Why an MCP server's declared sign-in origins cannot be taken: each must be a bare origin. */
@@ -587,6 +589,7 @@ const whyNotVendor = (service: Service) =>
 const whyNotParts = (service: Service): Said | undefined =>
   whyNotVendor(service) ??
   whyNotSecretAnswers(service) ??
+  whyNotMediaOrigins(service) ??
   whyNotHeaders(service) ??
   whyNotHeaderLists(service) ??
   whyNotSigned(service) ??

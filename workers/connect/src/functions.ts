@@ -65,6 +65,7 @@ import {
   signInFailed,
 } from "./failures.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
+import { whyNotMedia } from "./media.ts";
 import { ownerOnly, ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
 import { ownPlace } from "./place.ts";
@@ -433,6 +434,10 @@ const routed = (
   if (input.sign !== undefined) {
     return sendSigned(service, record, input, input.sign);
   }
+  // A media origin's bytes, with the account's own token, judged on its own (media.ts).
+  if (input.media !== undefined) {
+    return sendAs(service, record, input);
+  }
   if (input.target !== undefined && discovered !== undefined) {
     return sendToTarget(service, discovered, record, input, input.target);
   }
@@ -513,7 +518,9 @@ const requestBody = (
     }
     // The door is judged on the path filled in, before any account or token is read.
     const refused =
-      whyNotSent(carried, input) ?? wrongDoor(carried, input, secret);
+      whyNotSent(carried, input) ??
+      whyNotMedia(carried, input, secret) ??
+      wrongDoor(carried, input, secret);
     if (refused !== undefined) {
       return yield* requestRefused(refused);
     }
@@ -547,6 +554,10 @@ const requestBody = (
     }
     if (input.sign !== undefined) {
       log.set({ connect: { signed: input.sign.origin } });
+    }
+    // A declared origin, never the caller's words: whyNotMedia matched it against the list.
+    if (input.media !== undefined) {
+      log.set({ connect: { media: input.media.origin } });
     }
     return {
       account: record.account,

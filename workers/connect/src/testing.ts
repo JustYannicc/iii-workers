@@ -35,6 +35,7 @@ import {
 import type { AccountWithId, RequestFailure, Service } from "./contracts.ts";
 import { notOwner, requestRefused } from "./failures.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
+import { atMediaOrigin, whyNotMedia } from "./media.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
 import { knowService, nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -137,14 +138,19 @@ export const asSent = (input: typeof request.input.Type): Sent => {
 
 /**
  * Refuses what connect would refuse before anything goes out: a path off the service's address,
- * or off the signed origin a request names, an origin it does not sign for, a header it does not
- * declare, or a signature asked of a service that has no roles.
+ * or off the signed origin or media origin a request names, an origin it does not sign for, a
+ * header it does not declare, or a signature asked of a service that has no roles.
  */
 const sendsTo = Effect.fnUntraced(function* sendsTo(
   service: Service,
   input: typeof request.input.Type
 ) {
   yield* protocolHeaders(service, input);
+  // A media origin's request: one the description lists, a GET for bytes with nothing else sent,
+  // its path checked as it would be there.
+  if (input.media !== undefined) {
+    return yield* urlOf(atMediaOrigin(service, input.media.origin), input);
+  }
   // A marker a body holds must name a declared input and stand exactly where that input fills
   // at this path, and never in a signed request, as connect requires.
   const body = Option.getOrUndefined(readJson(input.body));
@@ -255,7 +261,8 @@ export const withConnect = (
       sent.push(one);
       if (at !== undefined) {
         // A path api.secret_answers names goes through connect::request-secret alone.
-        const door = wrongDoor(at, input, secret);
+        const door =
+          whyNotMedia(at, input, secret) ?? wrongDoor(at, input, secret);
         if (door !== undefined) {
           return yield* requestRefused(door);
         }

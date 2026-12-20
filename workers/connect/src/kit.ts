@@ -155,6 +155,13 @@ export interface ServiceCall {
    * auth.sites, such as api.audible.de. Connect refuses any other before the token is added.
    */
   readonly site?: string | undefined;
+  /**
+   * For a file the API hands out at another origin, such as a Google Photos picked item's baseUrl:
+   * one of the description's api.media_origins, where the request goes with the account's own token.
+   * Only a `download` (a GET), its path a template with `params`, nothing else sent; a redirect is
+   * the answer.
+   */
+  readonly media?: { readonly origin: string } | undefined;
 }
 
 /** A file or an image as the service answered it. */
@@ -176,6 +183,21 @@ const secondsIn = (retryAfter: string | undefined) =>
   retryAfter !== undefined && SECONDS.test(retryAfter.trim())
     ? Number(retryAfter.trim())
     : undefined;
+
+/**
+ * A request with where it goes beside the service's API, when it names somewhere: a discovered
+ * target, one of an Amazon device sign-in's stores, or one of the description's media origins,
+ * which connect holds to the description. Any other goes as it always has.
+ */
+const aimedAt = <A extends object>(input: ServiceCall, sent: A) => {
+  const targeted =
+    input.target === undefined ? sent : { ...sent, target: input.target };
+  const stored =
+    input.site === undefined ? targeted : { ...targeted, site: input.site };
+  return input.media === undefined
+    ? stored
+    : { ...stored, media: { origin: input.media.origin } };
+};
 
 /** Everything a service worker shares across its functions, made from its description. */
 export const defineService = (service: Service) => {
@@ -204,12 +226,7 @@ export const defineService = (service: Service) => {
       ...(input.query === undefined ? {} : { query: queryOf(input.query) }),
       service: service.id,
     };
-    // A request to a discovered target, or to one of an Amazon device sign-in's stores, names
-    // it; any other goes as it always has.
-    const targeted =
-      input.target === undefined ? sent : { ...sent, target: input.target };
-    const aimed =
-      input.site === undefined ? targeted : { ...targeted, site: input.site };
+    const aimed = aimedAt(input, sent);
     // Protocol headers only when the request names some; connect holds them to api.send_headers.
     const headed =
       input.headers === undefined

@@ -37,6 +37,7 @@ import { keyBindingsPhrases } from "./phrases/key-bindings.ts";
 import { keysPhrases } from "./phrases/keys.ts";
 import { kitPhrases } from "./phrases/kit.ts";
 import { mcpClientsPhrases } from "./phrases/mcp-clients.ts";
+import { mediaPhrases } from "./phrases/media.ts";
 import { oauthPhrases } from "./phrases/oauth.ts";
 import { pathTemplatePhrases } from "./phrases/path-template.ts";
 import { pinSignInPhrases } from "./phrases/pin-sign-in.ts";
@@ -162,6 +163,7 @@ const PHRASES = {
   ...keysPhrases,
   ...kitPhrases,
   ...mcpClientsPhrases,
+  ...mediaPhrases,
   ...oauthPhrases,
   ...pathTemplatePhrases,
   ...pinSignInPhrases,
