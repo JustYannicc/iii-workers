@@ -60,7 +60,7 @@ credits?: [ { provider: "codex",
 
 Nothing reaches the provider at this step.
 
-**Status: `GET /v1/iii/credits/redeem/{requestId}`.** `200`, for the same key only, with one representation for every read: the fields above plus `outcome` and `warning` when they apply. A different key gets 404. While a request awaits confirmation, each status read also checks the key's visibility (below), so the client reads it at the `Retry-After` it is given, at most every 10 seconds.
+**Status: `GET /v1/iii/credits/redeem/{requestId}`.** `200`, for the same key only, with one representation for every read: the fields above plus `outcome` and `warning` when they apply. A different key gets 404. While a request awaits confirmation, each status read also checks the key's visibility (below). `Retry-After` is 10 seconds for a normal answer while it awaits, and longer on a `429`.
 
 **Same request again.**
 
@@ -80,9 +80,18 @@ Nothing reaches the provider at this step.
 
 Which models a key sees is known only by asking the proxy with that key (`GET /v1/models`), as the limits do, and the gateway never stores the key: a digest cannot make that read. So visibility is established by the key's holder, through the status read:
 
-- **Each status read** of a request awaiting confirmation asks the proxy `GET /v1/models` with the key, as a limits read does, and records the time and whether the models the key sees still overlap the scope the request was offered.
-- **A refusal is a revocation.** A key the proxy refuses (401, 403) on any status read ends every open request of that key's digest `refused`, before anything is sent.
-- **At the press,** the latest such check must be under 30 seconds old and show an overlap. If it is older, the press sends nothing and leaves the request awaiting: the Models page shows the client has not checked in and keeps **Redeem** disabled until it does. The request still expires at `confirmBy`.
+- **Each status read** of a request awaiting confirmation asks the proxy `GET /v1/models` with the key, as a limits read does, and records the check time and the intersection of visible model IDs with the offered scope.
+- **A refusal is a revocation.** A proxy 401/403 ends only awaiting_confirmation requests of that key as refused, atomically conditional on still awaiting_confirmation. It cannot change a processing, unknown or terminal request or release a hold.
+- **At the press,** the latest such check must be under 30 seconds old and its recorded intersection non-empty. If it is older, the press sends nothing and leaves the request awaiting: the Models page shows the client has not checked in and keeps **Redeem** disabled until it does. The request still expires at `confirmBy`.
+
+## What the T3 Code client does
+
+The client side of the same behaviour, as T3 Code builds it:
+
+- **Polling.** Its server reads the status every 10 seconds while a request awaits confirmation, independent of any open tab and of its general quota timer, which keeps the check inside the 30-second rule. It honours a longer `Retry-After` on `429`.
+- **Suspended or offline.** The client stops checking in; at 30 seconds the Models page disables **Redeem** and says the client has not checked in.
+- **On wake.** It reads the status again for the same `requestId` and key and checks `confirmBy`. It never asks again by itself; an expired request shows as expired.
+- **Reading the answers.** A left-out `credits` means unavailable; `credits: []` means no offer now; `409 account_busy` means refresh the limits, with no retry of the ask.
 
 ## Confirming: on the Models page only
 
@@ -100,7 +109,7 @@ Which models a key sees is known only by asking the proxy with that key (`GET /v
   - the proxy index still holds the same account: the provider identity read now is the one in the binding. An index handed to another account, or an identity that cannot be read, fails;
   - the credit is still listed as available on that account;
   - the account is enabled;
-  - the key's latest visibility check, as above, is fresh and overlaps the offered scope, and the account still serves a model in it.
+  - the key's latest visibility check, as above: the check is fresh and the account still serves at least one ID in that recorded intersection.
 
   If any of these fails, the request ends `refused` and nothing is sent, except a stale visibility check, which leaves it awaiting.
 
