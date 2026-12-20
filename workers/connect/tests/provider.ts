@@ -88,6 +88,8 @@ export interface Provider {
   asked: string[];
   /** The client secret each token request came with, or "" without one. */
   readonly clientSecrets: string[];
+  /** The client id each token request came with, or "" without one, in the same order. */
+  readonly clientIds: string[];
   /** API keys the API accepts in x-api-key, and whose each is. */
   readonly keys: Map<string, { id: string; email: string }>;
   /** The headers of every request that reached the other origin's open page. */
@@ -149,6 +151,7 @@ export const startProvider = async (): Promise<Provider> => {
     apiCalls: [] as string[],
     asked: [] as string[],
     clientSecrets: [] as string[],
+    clientIds: [] as string[],
     headers: [] as Record<string, string | string[] | undefined>[],
     keys: new Map<string, { id: string; email: string }>(),
     withhold: [] as string[],
@@ -264,10 +267,15 @@ export const startProvider = async (): Promise<Provider> => {
     state.onRefresh?.();
   };
 
+  const recordClient = (form: URLSearchParams) => {
+    state.clientSecrets.push(form.get("client_secret") ?? "");
+    state.clientIds.push(form.get("client_id") ?? "");
+  };
+
   const token = async (request: IncomingMessage, response: ServerResponse) => {
     const form = new URLSearchParams(await read(request));
     state.tokenRequests += 1;
-    state.clientSecrets.push(form.get("client_secret") ?? "");
+    recordClient(form);
     if (state.down) {
       response.writeHead(503).end("down");
       return;
