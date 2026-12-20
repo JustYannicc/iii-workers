@@ -27,6 +27,18 @@ const suite = (id: string): SuiteRow => {
   return found;
 };
 
+test("the import form uses the default OAuth client when the list includes others", () => {
+  const google = sample.clients.find((client) => client.suite === "google");
+  assert.ok(google !== undefined);
+  const rows = suitesOf(sample.services, sample.accounts, [
+    { ...google, default: true },
+    { ...google, client_id: "another-app", default: false },
+  ]);
+  assert.deepEqual(rows.find((row) => row.id === "google")?.importHere, {
+    clientId: "google-app",
+  });
+});
+
 test("only suites of listed services show, by name, an account of none left out", () => {
   assert.deepEqual(
     suites.map((each) => each.name),
@@ -608,6 +620,9 @@ const sharedMember = (id: string, url: string) => ({
 test("where a suite's app is registered shows only when every service of it says the same", () => {
   const needed = [
     {
+      accounts_bound: [],
+      default: false,
+      secret_set: false,
       name: "Shared",
       redirect_uri: "https://engine.example.com:3111/connect/callback",
       services: ["one"],

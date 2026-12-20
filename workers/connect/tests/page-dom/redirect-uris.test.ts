@@ -27,6 +27,9 @@ const google = (change: Partial<ClientEntry>): SuiteRow => {
     [
       {
         name: "Google",
+        accounts_bound: [],
+        default: false,
+        secret_set: false,
         redirect_uri: NOW,
         services: ["gmail", "google-drive"],
         state: "needed",

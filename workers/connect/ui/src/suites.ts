@@ -581,7 +581,7 @@ export const signInsOf = (
     services.filter(({ takes }) => takes !== "mcp_client"),
     (service) => service.suite
   );
-  const apps = new Map(clients.map((client) => [client.suite, client]));
+  const apps = Map.groupBy(clients, (client) => client.suite);
   return [...bySuite.entries()]
     .map(([id, members]): SuiteRow | undefined => {
       const sorted = members.toSorted((a, b) => a.name.localeCompare(b.name));
@@ -601,7 +601,14 @@ export const signInsOf = (
               a.account.localeCompare(b.account)
           )
           .map((account) => accountRow(account, sorted, peers)),
-        ...appOf(apps.get(id), first, own),
+        ...appOf(
+          apps
+            .get(id)
+            ?.find((client) => client.state === "set" && client.default) ??
+            apps.get(id)?.[0],
+          first,
+          own
+        ),
         canName: first.takes !== "key",
         connect: actionFor(first),
         id,
