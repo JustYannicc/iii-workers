@@ -18,6 +18,7 @@ import {
   NotOwnerOf,
 } from "./contracts.ts";
 import { unavailable as serviceUnavailable } from "./failures.ts";
+import { Operator } from "./operator.ts";
 import { collection } from "./records.ts";
 import { say } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -65,13 +66,23 @@ export const mcpClientsListLive = implement(mcpClientsList, () =>
 );
 
 export const mcpClientsShownLive = implement(mcpClientsShown, () =>
-  clients.list.pipe(
-    Effect.map((kept) => ({
+  Effect.gen(function* shown() {
+    const { mcpEndpoint } = yield* Operator;
+    if (mcpEndpoint && "invalid" in mcpEndpoint) {
+      const log = yield* EvlogLogger;
+      log.set({ connect: { mcp_endpoint_invalid: mcpEndpoint.invalid } });
+    }
+    const kept = yield* clients.list;
+    return {
       clients: kept.map(({ id, label, made }) =>
         made === undefined ? { id, label } : { id, label, made }
       ),
-    }))
-  )
+      endpoint:
+        mcpEndpoint && "url" in mcpEndpoint
+          ? { auth: "bearer", state: "configured", url: mcpEndpoint.url }
+          : { state: "not_configured" },
+    } satisfies typeof mcpClientsShown.output.Type;
+  })
 );
 
 export const mcpClientsCreateLive = implement(mcpClientsCreate, (input) =>

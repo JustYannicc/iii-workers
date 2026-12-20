@@ -2158,11 +2158,11 @@ export const keeperStatus = defineFunction({
   visibility: ["app"],
 });
 
-/** `connect::mcp-clients::shown`: the clients the page shows, by id, label and when each was made. */
+/** `connect::mcp-clients::shown`: the clients and MCP address for the Connections page. */
 export const mcpClientsShown = defineFunction({
   callers: "app",
   description:
-    "The clients of iii's MCP door as the Connections page shows them: id, label and when each was made, never a secret or its name. For connect's own page.",
+    "The clients of iii's MCP door by id, label and when each was made, never a secret or its name. The endpoint is the address the operator set. Configured does not mean reachable. For connect's own page.",
   id: "connect::mcp-clients::shown",
   input: Schema.Struct({}),
   internal: true,
@@ -2174,6 +2174,14 @@ export const mcpClientsShown = defineFunction({
         made: madeAt,
       })
     ),
+    endpoint: Schema.Union([
+      Schema.Struct({ state: Schema.Literal("not_configured") }),
+      Schema.Struct({
+        auth: Schema.Literal("bearer"),
+        state: Schema.Literal("configured"),
+        url: Schema.String,
+      }),
+    ]),
   }),
   readOnly: true,
   visibility: ["app"],

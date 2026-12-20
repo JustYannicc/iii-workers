@@ -11,6 +11,7 @@
 // CONNECT_HTTP_ADDRESS Where the http worker listens on the engine's own machine, which connect
 //                      makes sure iii's web worker cannot fetch while deliveries are on. Unset:
 //                      http://127.0.0.1:3111, the http worker's default.
+// CONNECT_MCP_PUBLIC_URL The HTTPS address a coding agent uses for iii's MCP door. Unset: none.
 // CONNECT_WEB_SESSION_KEEPERS The workers that keep a web account's session, by the engine's
 //                      name for them, separated by spaces or commas. Unset: web-sessions.
 // CONNECT_OWNER_READS  The key services whose own worker may read their key (auth.read_by: owner),
@@ -28,12 +29,19 @@
 //                      address. Unset: every declared address is HTTPS to a host on the internet.
 import { Context, Layer, Schema } from "effect";
 
+import { publicAddress } from "./addresses.ts";
+import { hasHostLabels } from "./site-rules.ts";
+import { tailnetOf } from "./sites.ts";
+
+type McpEndpoint = { readonly url: string } | { readonly invalid: string };
+
 export interface OperatorChoices {
   readonly deliverTo: Readonly<Record<string, readonly string[]>>;
   readonly allowLogins: readonly string[];
   readonly httpWorker: string;
   /** null when CONNECT_HTTP_ADDRESS is set to something that is not an address. */
   readonly httpAddress: string | null;
+  readonly mcpEndpoint: McpEndpoint | undefined;
   readonly webKeepers: readonly string[];
   readonly ownerReads: readonly string[];
   /** Whether an http public_url on this machine may carry a sign-in in iii's browser. */
@@ -41,6 +49,41 @@ export interface OperatorChoices {
 }
 
 const HTTP_ADDRESS = "http://127.0.0.1:3111";
+
+const mcpEndpointOf = (given: string | undefined): McpEndpoint | undefined => {
+  const value = (given ?? "").trim();
+  if (value === "") {
+    return;
+  }
+  const url = URL.parse(value);
+  if (!url || /[\\\s]/u.test(value)) {
+    return { invalid: "invalid_url" };
+  }
+  if (url.protocol !== "https:") {
+    return { invalid: "not_https" };
+  }
+  // URL accepts missing slashes and drops empty userinfo, query and fragment delimiters.
+  if (!/^https:\/\/[^/]/iu.test(value)) {
+    return { invalid: "invalid_url" };
+  }
+  if (/^https:\/\/[^/?#]*@/iu.test(value)) {
+    return { invalid: "userinfo" };
+  }
+  if (value.includes("?")) {
+    return { invalid: "query" };
+  }
+  if (value.includes("#")) {
+    return { invalid: "fragment" };
+  }
+  const host = url.hostname.replace(/\.$/u, "");
+  if (!host.startsWith("[") && !hasHostLabels(host)) {
+    return { invalid: "host" };
+  }
+  if (!publicAddress(value, false) && tailnetOf(url.origin).kind !== "set") {
+    return { invalid: "host" };
+  }
+  return { url: value };
+};
 
 /** The http worker's own address, as an origin: the default when unset, null when not one. */
 const httpAddressOf = (given: string | undefined) => {
@@ -96,6 +139,7 @@ export const operatorFromEnv = (
     deliverTo,
     httpAddress: httpAddressOf(env.CONNECT_HTTP_ADDRESS),
     httpWorker: httpWorker === "" ? "http" : httpWorker,
+    mcpEndpoint: mcpEndpointOf(env.CONNECT_MCP_PUBLIC_URL),
     ownerReads: listOf(env.CONNECT_OWNER_READS),
     signInHereLoopback:
       (env.CONNECT_SIGN_IN_HERE_LOOPBACK ?? "").trim() === "1",
