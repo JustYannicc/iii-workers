@@ -354,6 +354,8 @@ test("the source reading finds the page's own sentences", () => {
     "Outside services iii uses on your behalf",
     "Couldn't read the accounts.",
     `No account connected yet. Connect ${NAME} so iii can use it.`,
+    // Says what iii does with the account, not that it acts as it.
+    "No account connected yet. Connect one so iii can use it.",
     "Exported sign-in",
     "Add an agent",
   ]) {
