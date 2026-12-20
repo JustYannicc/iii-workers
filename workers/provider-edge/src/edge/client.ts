@@ -1,0 +1,249 @@
+// Edge's read-aloud service as the worker uses it: speak a text in turns, each turn tried again
+// with a growing wait while the failure may pass, and read the voice list. One clock correction
+// is shared by both, since both are cut from the same token.
+import { Context, Effect, Layer, Schedule } from "effect";
+import { absurd } from "effect/Function";
+import { HttpClient, HttpClientRequest } from "effect/http";
+
+import { EdgeRefused, EdgeUnavailable, NoAudio } from "../contracts.ts";
+import { ClockMoved, makeClock, muidCookie } from "./clock.ts";
+import {
+  EdgeEndpoint,
+  SOCKET_HEADERS,
+  VOICE_LIST_HEADERS,
+} from "./endpoint.ts";
+import { configMessage, connectionId, ssmlMessage } from "./protocol.ts";
+import type { OutputFormat } from "./protocol.ts";
+import { runTurn, TurnFailed } from "./turn.ts";
+import type { Turn, TurnProblem } from "./turn.ts";
+
+export interface TurnOptions {
+  readonly voice: string;
+  /** SSML rate, such as `+25%`. */
+  readonly rate: string;
+  readonly format: OutputFormat;
+  readonly attempts: number;
+  readonly silence: number;
+}
+
+/** One turn's answer and how many attempts it took. */
+export interface Spoken extends Turn {
+  readonly attempts: number;
+}
+
+export type EdgeFailure = EdgeRefused | EdgeUnavailable | NoAudio;
+
+const FIRST_WAIT = "400 millis";
+const VOICE_LIST_TIMEOUT = "15 seconds";
+
+/** Whether another attempt may pass: the network, a dropped socket, a quiet or busy service. */
+const passing = (problem: TurnProblem): boolean => {
+  switch (problem.kind) {
+    case "clock":
+    case "closed":
+    case "silent":
+    case "network": {
+      return true;
+    }
+    case "refused": {
+      return problem.status === 429 || problem.status >= 500;
+    }
+    case "unexpected": {
+      return false;
+    }
+    default: {
+      return absurd(problem);
+    }
+  }
+};
+
+const said = (problem: TurnProblem): EdgeFailure => {
+  switch (problem.kind) {
+    case "refused": {
+      return new EdgeRefused({
+        reason:
+          problem.status === 403
+            ? "token rejected (HTTP 403)"
+            : `HTTP ${problem.status}`,
+        status: problem.status,
+      });
+    }
+    case "clock": {
+      return new EdgeRefused({
+        reason: "token rejected, even with the clock corrected (HTTP 403)",
+        status: 403,
+      });
+    }
+    case "closed": {
+      const when = problem.audio
+        ? "before the audio was finished"
+        : "before any audio";
+      return new EdgeUnavailable({
+        reason: `it closed the connection (${problem.code}) ${when}`,
+      });
+    }
+    case "silent": {
+      return new EdgeUnavailable({
+        reason: `it went quiet for ${problem.seconds} s`,
+      });
+    }
+    case "network": {
+      return new EdgeUnavailable({
+        reason: `the connection failed: ${problem.detail}`,
+      });
+    }
+    case "unexpected": {
+      return new EdgeUnavailable({
+        reason: `it answered with ${problem.detail}`,
+      });
+    }
+    default: {
+      return absurd(problem);
+    }
+  }
+};
+
+export class Edge extends Context.Service<
+  Edge,
+  {
+    /** One turn of already-escaped text. */
+    readonly turn: (
+      escapedText: string,
+      options: TurnOptions
+    ) => Effect.Effect<Spoken, EdgeFailure>;
+    /** Edge's voice list as it sends it. */
+    readonly voiceList: Effect.Effect<unknown, EdgeRefused | EdgeUnavailable>;
+  }
+>()("provider-edge/Edge") {}
+
+export const edgeLayer: Layer.Layer<
+  Edge,
+  never,
+  EdgeEndpoint | HttpClient.HttpClient
+> = Layer.effect(
+  Edge,
+  Effect.gen(function* edge() {
+    const endpoint = yield* EdgeEndpoint;
+    const client = yield* HttpClient.HttpClient;
+    const clock = yield* makeClock;
+
+    const attempt = (escapedText: string, options: TurnOptions) =>
+      Effect.gen(function* attemptTurn() {
+        const query = yield* clock.query;
+        const now = new Date();
+        return yield* runTurn({
+          headers: { ...SOCKET_HEADERS, Cookie: muidCookie() },
+          messages: [
+            configMessage(options.format, now),
+            ssmlMessage(options.voice, options.rate, escapedText, now),
+          ],
+          silence: options.silence,
+          url: `${endpoint.socket}&ConnectionId=${connectionId()}${query}`,
+        });
+      }).pipe(
+        // A refused token after a clock correction is worth one more attempt.
+        Effect.catchTag("TurnFailed", (failed) =>
+          failed.problem.kind === "refused" && failed.problem.status === 403
+            ? clock
+                .correct(failed.problem.date)
+                .pipe(
+                  Effect.flatMap((moved) =>
+                    Effect.fail(
+                      moved
+                        ? new TurnFailed({ problem: { kind: "clock" } })
+                        : failed
+                    )
+                  )
+                )
+            : Effect.fail(failed)
+        )
+      );
+
+    const turn = (escapedText: string, options: TurnOptions) =>
+      Effect.gen(function* speakTurn() {
+        let attempts = 0;
+        const spoken = yield* Effect.suspend(() => {
+          attempts += 1;
+          return attempt(escapedText, options);
+        }).pipe(
+          Effect.retry({
+            schedule: Schedule.exponential(FIRST_WAIT),
+            times: options.attempts - 1,
+            while: (failed) => passing(failed.problem),
+          }),
+          Effect.mapError((failed) => said(failed.problem))
+        );
+        if (spoken.audio.length === 0) {
+          return yield* new NoAudio({
+            reason:
+              "it finished without audio; the voice may not be able to say this text",
+          });
+        }
+        return { ...spoken, attempts };
+      });
+
+    const fetchList = Effect.gen(function* fetchVoiceList() {
+      const query = yield* clock.query;
+      const response = yield* client.execute(
+        HttpClientRequest.get(`${endpoint.voices}${query}`).pipe(
+          HttpClientRequest.setHeaders({
+            ...VOICE_LIST_HEADERS,
+            Cookie: muidCookie(),
+          })
+        )
+      );
+      if (response.status === 403) {
+        const moved = yield* clock.correct(response.headers.date);
+        return yield* moved
+          ? new ClockMoved()
+          : new EdgeRefused({
+              reason: "token rejected (HTTP 403)",
+              status: 403,
+            });
+      }
+      if (response.status < 200 || response.status >= 300) {
+        return yield* new EdgeRefused({
+          reason: `the voice list answered HTTP ${response.status}`,
+          status: response.status,
+        });
+      }
+      return yield* response.json;
+    }).pipe(
+      Effect.timeout(VOICE_LIST_TIMEOUT),
+      Effect.catchTags({
+        HttpClientError: (failure) =>
+          Effect.fail(
+            new EdgeUnavailable({
+              reason: `the voice list could not be read: ${failure.reason._tag}`,
+            })
+          ),
+        TimeoutError: () =>
+          Effect.fail(
+            new EdgeUnavailable({
+              reason: "the voice list took longer than 15 s",
+            })
+          ),
+      })
+    );
+
+    return Edge.of({
+      turn,
+      // A 403 that moved the clock is tried once more.
+      voiceList: fetchList.pipe(
+        Effect.retry({
+          times: 1,
+          while: (failed) => failed._tag === "ClockMoved",
+        }),
+        Effect.catchTag("ClockMoved", () =>
+          Effect.fail(
+            new EdgeRefused({
+              reason:
+                "token rejected, even with the clock corrected (HTTP 403)",
+              status: 403,
+            })
+          )
+        )
+      ),
+    });
+  })
+);
