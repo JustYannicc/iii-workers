@@ -1,6 +1,11 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const connectionsListPhrases = {
+  "connections-list.typesafe.working": "TypeSafe returned its list of models.",
+  "connections-list.typesafe.needs_attention":
+    "Set the API key in TypeSafe's settings.",
+  "connections-list.typesafe.cant_check":
+    "Could not check TypeSafe. Try again later.",
   "connections-list.ok": "Your 1Password vault is available.",
   "connections-list.auth_failed":
     "1Password refused access. Check the service account on the server.",

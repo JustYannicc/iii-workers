@@ -136,6 +136,7 @@ import {
 } from "./steps-manage.ts";
 import { stepSignInsLayer } from "./steps-sign-ins.ts";
 import { stepsStepLive } from "./steps.ts";
+import { stockConnectionsLayer } from "./stock-connections.ts";
 import { engineTokenStore, TokenStore } from "./token-store.ts";
 import {
   syncWebSessions,
@@ -436,6 +437,7 @@ const services = amazonSignInsLive.pipe(
       publicUrl,
       operatorLayer(),
       stepSignInsLayer,
+      stockConnectionsLayer,
       tailscaleConfigurationLayer,
       declaredAttemptsLive,
       attemptsLive,

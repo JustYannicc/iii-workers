@@ -30,11 +30,12 @@ import {
   useAtomValue,
 } from "iii-effect-ui/react";
 import { CircleAlert, Plug, TriangleAlert } from "lucide-react";
-import { useCallback, useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { useInstallations } from "./app-settings.ts";
 import { OpenTailscale, useRouteReturn } from "./exit-route.tsx";
 import type { SecretField } from "./give.tsx";
 import {
@@ -63,8 +64,6 @@ import {
   giveInput,
   openingNow,
   importHere,
-  installations,
-  checkInstalledVault,
   labelHere,
   consentHere,
   linkKeyHere,
@@ -170,7 +169,7 @@ const Body = ({
   onStopWaiting: (suite: SuiteRow) => void;
   onContinue: (suite: SuiteRow, wait: Waiting) => void;
 }): ReactNode => {
-  const { apps, failed, keeper } = useAtomValue(installations);
+  const { apps, failed, keeper } = useInstallations();
   const { rows } = useMemo(
     () =>
       data === null
@@ -346,23 +345,6 @@ export const AccountsPage = ({
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
   const { pane, rootRef } = usePane();
   const refresh = useAtomRefresh(shown);
-  const checkVault = useAtomSet(checkInstalledVault);
-  // A change to a worker's own settings need not change Connect's keeper,
-  // so refresh the keeper row and the listing when Settings closes.
-  useEffect(() => {
-    const returned = (event: HashChangeEvent) => {
-      if (
-        new URL(event.oldURL).hash.startsWith("#/configuration") &&
-        !window.location.hash.startsWith("#/configuration")
-      ) {
-        checkVault("settings");
-      }
-    };
-    window.addEventListener("hashchange", returned);
-    return () => {
-      window.removeEventListener("hashchange", returned);
-    };
-  }, [checkVault]);
   const [{ waiting, undo }, dispatch] = useAtom(waitState);
   const problems = useAtomValue(suiteProblems);
   const leaving = useRouteReturn(rootRef);

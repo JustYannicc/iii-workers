@@ -1,7 +1,5 @@
-// connect::connections::list: what every installed worker says it needs to be connected, read from
-// its `<worker>::connections` (served by iii-effect's layer from its package.json). The engine's
-// function listing leaves internal functions out, so each worker the engine lists is asked by
-// name; one that serves none (an engine's own worker) or does not answer in time is left out.
+// Ask running workers for their internal declarations by name. Stock workers without a
+// declaration are listed only when connect knows how to describe them.
 import { Effect, Option, Struct } from "effect";
 import { call, connectionsContract, EvlogLogger, implement } from "iii-effect";
 
@@ -9,6 +7,8 @@ import { workersList } from "./callees.ts";
 import { listConnections } from "./contracts.ts";
 import { onePasswordAvailability } from "./keeper.ts";
 import { say } from "./said.ts";
+import { RUNNING } from "./service-owners.ts";
+import { StockConnections } from "./stock-connections.ts";
 
 /** How long one worker has to answer. */
 const ANSWER_WITHIN = "5 seconds";
@@ -44,12 +44,20 @@ export const listConnectionsLive = implement(listConnections, () =>
     const { workers } = yield* call(workersList, {}).pipe(
       Effect.orElseSucceed(() => ({ workers: [] }))
     );
+    const stock = yield* StockConnections;
     const names = [
-      ...new Set(workers.flatMap(({ name }) => (name === null ? [] : [name]))),
+      ...new Set(
+        workers.flatMap(({ name, status }) =>
+          name === null || (stock.has(name) && !RUNNING.has(status))
+            ? []
+            : [name]
+        )
+      ),
     ].toSorted();
     const answers = yield* Effect.forEach(
       names,
-      (worker) => declaration(worker).pipe(Effect.option),
+      (worker) =>
+        (stock.get(worker) ?? declaration(worker)).pipe(Effect.option),
       { concurrency: AT_ONCE }
     );
     const listed = answers.flatMap((answer) => Option.toArray(answer));

@@ -72,3 +72,28 @@ test("the vault opens the field in the configuration the app named", () => {
     "#/configuration/workers/sample-backend/vault"
   );
 });
+
+test("TypeSafe opens only a uniquely identified settings form without asking for a key", () => {
+  const app = {
+    worker: "judge-typesafe",
+    name: "TypeSafe (Jev)",
+    needs: [{ key: { setting: "api_key" } }],
+    status: {
+      state: "needs_attention",
+      said: "Set the API key in TypeSafe's settings.",
+    },
+  } as const;
+  const page = draw({
+    ...app,
+    settings: { configuration_id: "demo-judge-typesafe", field: "api_key" },
+  });
+  assert.equal(page.querySelector("h3")?.textContent, app.name);
+  assert.match(page.body.textContent, /Needs attention/u);
+  assert.ok(page.body.textContent.includes(app.status.said));
+  assert.equal(page.querySelectorAll("input, button").length, 0);
+  assert.equal(
+    page.querySelector("a")?.getAttribute("href"),
+    "#/configuration/workers/demo-judge-typesafe/api_key"
+  );
+  assert.equal(draw(app).querySelectorAll("a").length, 0);
+});

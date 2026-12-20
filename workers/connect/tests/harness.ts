@@ -51,6 +51,7 @@ import { signInTabsLayer } from "../src/sign-in-here.ts";
 import { SignIns, signInsLive } from "../src/sign-in.ts";
 import { rolesLive } from "../src/signed.ts";
 import { stepSignInsLayer } from "../src/steps-sign-ins.ts";
+import { stockConnectionsLayer } from "../src/stock-connections.ts";
 import { TokenStoreFailed } from "../src/token-store-failed.ts";
 import { TokenStore } from "../src/token-store.ts";
 import { tailscaleConfigurationLayer } from "../src/web-sign-in.ts";
@@ -336,6 +337,7 @@ const makeLayer = (
     }),
     settings.of({ ...defaults, ...settingsOnly(changed) }),
     stepSignInsLayer,
+    stockConnectionsLayer,
     tailscaleConfigurationLayer,
     declaredAttemptsLive,
     attemptsLive,

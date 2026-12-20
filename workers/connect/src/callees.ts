@@ -69,13 +69,36 @@ export const secretsList = defineFunction({
   }),
 });
 
-/** iii's configuration (the engine's own): every settings entry by id. */
+/** The stock TypeSafe provider's model selector. Ignore stats, model details and provider text. */
+export const typeSafeModels = defineFunction({
+  description: "Lists TypeSafe models without running an evaluation.",
+  id: "judge-typesafe::models::list",
+  input: Schema.Struct({ timeout_ms: Schema.Int }),
+  output: Schema.Union([
+    Schema.Struct({
+      status: Schema.Literal("ok"),
+      models: Schema.Array(Schema.Struct({ name: Schema.String })),
+    }),
+    Schema.Struct({
+      status: Schema.Literal("error"),
+      code: Schema.String,
+      http_status: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+    }),
+  ]),
+});
+
+/** The engine's settings entries and form registrations, without stored values. */
 export const configurationList = defineFunction({
   description: "Lists the engine's settings entries.",
   id: "configuration::list",
   input: Schema.Struct({}),
   output: Schema.Struct({
-    configurations: Schema.Array(Schema.Struct({ id: Schema.String })),
+    configurations: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        metadata: Schema.optionalKey(Schema.Unknown),
+      })
+    ),
   }),
 });
 
