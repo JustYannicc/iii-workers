@@ -24,7 +24,7 @@ iii call luma::watch::add id=cal-…
 
 ## Configuration
 
-Entry `luma` in iii's configuration worker. Change it with `configuration::set`; the next look uses the new value, without a restart.
+Entry `default-luma` in the default Compose namespace (`luma` when started directly). Change it with `configuration::set`; the next look uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

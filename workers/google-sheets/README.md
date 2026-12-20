@@ -35,7 +35,7 @@ iii call google-sheets::values::append account=work spreadsheet_id=<id> range=Sh
 | --- | --- | --- |
 | `maxCells` | 10000 | Most cells one read returns, over all its ranges; see [How much a read returns](#how-much-a-read-returns) |
 
-Change it with `configuration::set` on the entry `google-sheets`.
+Change it with `configuration::set` on the entry `default-google-sheets` in the default Compose namespace (`google-sheets` when started directly).
 
 ### Connect an account
 
@@ -97,7 +97,7 @@ A read returns at most `maxCells` cells (10,000 unless set) over all its ranges 
 The cap trims what the worker answers, not what Google sends it: a whole tab of a million cells still travels from Google through connect, and may run into connect's 30-second limit. Ask for a bounded range (`Sheet1!A1:F500`) when a tab is big; `google-sheets::spreadsheets::get` gives each tab's size.
 
 ```sh
-pnpm call configuration::set '{"id":"google-sheets","value":{"maxCells":2000}}'
+pnpm call configuration::set '{"id":"default-google-sheets","value":{"maxCells":2000}}'
 ```
 
 `google-sheets::values::batch-get` sends its ranges in a JSON body to `values:batchGetByDataFilter`, not to `values:batchGet`, which takes each range as a repeated `ranges` query key that `connect::request` cannot send. Google promises no order for that answer, so the worker puts the ranges back in the order asked, by the filter each answer names. `google-sheets::values::batch-get-by-data-filter` answers in Google's order, one range per match.

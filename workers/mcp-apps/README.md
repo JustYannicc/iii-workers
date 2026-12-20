@@ -28,7 +28,7 @@ Then point an MCP host at `http://127.0.0.1:3111/mcp/greeter`: it offers `greete
 
 ## Configuration
 
-Entry `mcp-apps` in iii's configuration worker. Change it with `configuration::set`; the next request uses the new value.
+Entry `default-mcp-apps` in the default Compose namespace (`mcp-apps` when started directly). Change it with `configuration::set`; the next request uses the new value.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

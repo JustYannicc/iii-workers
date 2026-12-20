@@ -27,7 +27,7 @@ iii call engine::traces::tree trace_id=<trace>
 
 ## Configuration
 
-Entry `events` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/events.yaml`); it applies without a restart.
+Entry `default-events` in the default Compose namespace (`events` when started directly). Change it with `configuration::set` (or by editing the engine's `config/default-events.yaml`); it applies without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

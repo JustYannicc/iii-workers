@@ -35,7 +35,7 @@ iii call gmail::messages::read account=work id=<id>
 | `maxMessageMegabytes` | 10 | The largest message a draft, import or insert may be; Gmail takes up to 25 |
 | `searchLimit` | 20 | Messages a search returns from each account when the caller gives no `limit` |
 
-Change them with `configuration::set` on the entry `gmail`.
+Change them with `configuration::set` on the entry `default-gmail` in the default Compose namespace (`gmail` when started directly).
 
 ### Connect an account
 

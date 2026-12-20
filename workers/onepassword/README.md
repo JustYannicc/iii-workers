@@ -13,10 +13,10 @@ It needs `secrets` with worker backends (`backend: {provider: worker, …}`), an
 ## Quickstart
 
 1. In 1Password, create a vault for the secrets and a service account that may read, create and delete items in it. Give the worker the token in its environment as `OP_SERVICE_ACCOUNT_TOKEN`, or in a file only the worker's user can read, named by `OP_SERVICE_ACCOUNT_TOKEN_FILE`: never in a file in the project.
-2. Name the vault in the worker's settings (entry `onepassword`):
+2. Name the vault in the worker's settings (entry `default-onepassword` in the default Compose namespace (`onepassword` when started directly)):
 
    ```sh
-   iii call configuration::set --json '{"id":"onepassword","value":{"vault":"iii secrets"}}'
+   iii call configuration::set --json '{"id":"default-onepassword","value":{"vault":"iii secrets"}}'
    ```
 
 3. Check that the worker reaches it:
@@ -38,7 +38,7 @@ From then on `secrets::set` on a new name stores its value as a 1Password item, 
 
 ## Configuration
 
-Entry `onepassword` in iii's configuration worker. A change applies on the next call, without a restart.
+Entry `default-onepassword` in the default Compose namespace (`onepassword` when started directly). A change applies on the next call, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

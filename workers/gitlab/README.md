@@ -25,7 +25,7 @@ iii call gitlab::job::log account=work project=team/engine job_id=5001 lines=50
 
 ## Configuration
 
-Entry `gitlab` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+Compose uses `default-gitlab` in its `default` namespace, or `<namespace>-gitlab` in another namespace, unless `config_name` is set. Outside Compose, the id defaults to `gitlab`. Change the active id with `configuration::set`; the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ Entry `gitlab` in iii's configuration worker. Change it with `configuration::set
 | `logLines` | `200` | How many of the last lines of a job's log `gitlab::job::log` returns when the caller does not say |
 
 ```json
-{ "id": "gitlab", "value": { "logLines": 500 } }
+{ "id": "default-gitlab", "value": { "logLines": 500 } }
 ```
 
 ### Set up an OAuth app, once per GitLab instance

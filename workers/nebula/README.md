@@ -28,7 +28,7 @@ iii call nebula::videos::search query=trains
 
 ## Configuration
 
-Entry `nebula` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+Entry `default-nebula` in the default Compose namespace (`nebula` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

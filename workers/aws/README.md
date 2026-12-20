@@ -30,7 +30,7 @@ iii call aws::access::check account=work aws_account=sandbox role=ReadOnly
 
 ## Configuration
 
-Entry `aws` in iii's configuration worker. Change it with `configuration::set`; the next call uses the new value, without a restart.
+Entry `default-aws` in the default Compose namespace (`aws` when started directly). Change it with `configuration::set`; the next call uses the new value, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

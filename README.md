@@ -190,6 +190,8 @@ A worker's `dev` and `pnpm call` refuse any engine but this checkout's scratch e
 
 A worker on the registry installs into any engine with `iii call compose::add worker=<name>`; its README says what else it needs.
 
+Configuration examples assume the default Compose namespace and a container named after its worker. Use the active `III_CONFIG_NAME` for reads and writes. Compose uses `<namespace>-<container-key>` unless you set `config_name`. A standalone worker without `III_CONFIG_NAME` uses its own name.
+
 ## Start one
 
 ```sh

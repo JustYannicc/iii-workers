@@ -29,7 +29,7 @@ iii call apple-health::characteristics::get bucket=imports key=export.zip
 
 ## Configuration
 
-Entry `apple-health` in iii's configuration worker. Change it with `configuration::set`; an import reads the settings when it starts, a read of the export when it starts.
+Entry `default-apple-health` in the default Compose namespace (`apple-health` when started directly). Change it with `configuration::set`; an import reads the settings when it starts, a read of the export when it starts.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Entry `apple-health` in iii's configuration worker. Change it with `configuratio
 | `time_zone` | `""` | The person's usual IANA zone, such as `America/Chicago`, for records without their own `HKTimeZone`; empty uses the offset written in the export (see [Time zones](#time-zones)) |
 
 ```json
-{ "id": "apple-health", "value": { "time_zone": "America/Chicago" } }
+{ "id": "default-apple-health", "value": { "time_zone": "America/Chicago" } }
 ```
 
 ## Getting the export

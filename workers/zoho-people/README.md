@@ -27,7 +27,7 @@ iii call zoho-people::leave::balance
 
 ## Configuration
 
-Entry `zoho-people` in iii's configuration worker; a change applies on the next call, without a restart.
+Entry `default-zoho-people` in the default Compose namespace (`zoho-people` when started directly); a change applies on the next call, without a restart.
 
 | Setting | Default | What it changes |
 | --- | --- | --- |

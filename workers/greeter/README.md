@@ -30,7 +30,7 @@ pnpm call greeter::welcome '{"name":"Ada"}'
 
 ## Configuration
 
-Entry `greeter` in iii's configuration worker. Change it with `configuration::set` (or by editing the engine's `config/greeter.yaml`); the next call uses the new value, without a restart. The configuration worker checks every change against the schema below.
+In Compose, the default configuration id is `default-greeter` in the `default` namespace, or `<namespace>-greeter` in another namespace. An explicit `config_name` replaces that id. Outside Compose, the id defaults to `greeter`. Change the active id with `configuration::set` or edit its `config/<id>.yaml` file; the next call uses the new value without a restart. The configuration worker checks every change against the schema below.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Entry `greeter` in iii's configuration worker. Change it with `configuration::se
 | `model` | empty | The model `greeter::compose` asks, an id from `router::models::list`; empty turns it off |
 
 ```json
-{ "id": "greeter", "value": { "greeting": "Hi" } }
+{ "id": "default-greeter", "value": { "greeting": "Hi" } }
 ```
 
 ## Functions

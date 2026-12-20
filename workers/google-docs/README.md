@@ -28,7 +28,7 @@ iii call google-docs::documents::text document_id=1AbC…
 
 ## Configuration
 
-Entry `google-docs` in iii's configuration worker, changed while the worker runs (`pnpm call configuration::set '{"id":"google-docs","value":{…}}'`).
+Entry `default-google-docs` in the default Compose namespace (`google-docs` when started directly), changed while the worker runs (`pnpm call configuration::set '{"id":"default-google-docs","value":{…}}'`).
 
 | Setting | Default | For |
 | --- | --- | --- |

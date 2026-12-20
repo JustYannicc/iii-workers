@@ -31,7 +31,7 @@ iii call audible::book::download asin=B0EXAMPLE1
 
 ## Configuration
 
-Every setting changes while the worker runs, with `configuration::set` on the entry `audible`.
+Every setting changes while the worker runs, with `configuration::set` on the entry `default-audible` in the default Compose namespace (`audible` when started directly).
 
 | Setting | Default | For |
 | --- | --- | --- |

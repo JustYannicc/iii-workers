@@ -25,14 +25,14 @@ iii call zendesk::comments::create ticket_id=7 public=false body='Looking into i
 
 ## Configuration
 
-Entry `zendesk` in iii's configuration worker:
+Entry `default-zendesk` in the default Compose namespace (`zendesk` when started directly):
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
 | `pageSize` | `25` | How many tickets, comments or search results a page holds when the caller does not say (at most 100) |
 
 ```json
-{ "id": "zendesk", "value": { "pageSize": 50 } }
+{ "id": "default-zendesk", "value": { "pageSize": 50 } }
 ```
 
 Accounts are connected through `connect`. Zendesk lets no app register itself, so an OAuth client is made once per Zendesk account by one of its admins, and given to connect by whoever runs the engine:

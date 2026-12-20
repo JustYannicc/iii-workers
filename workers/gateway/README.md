@@ -57,7 +57,7 @@ iii call gateway::accounts::list instance=main
 
 ## Configuration
 
-Entry `gateway` in iii's configuration worker. A change applies to the next call, without a restart. A new `listen` moves the front door at once: the old address stops taking connections, answers already streaming there finish within `streamTotalMinutes` and are then cut, and the new one opens. At shutdown, open connections get 5 seconds.
+Entry `default-gateway` in the default Compose namespace (`gateway` when started directly). A change applies to the next call, without a restart. A new `listen` moves the front door at once: the old address stops taking connections, answers already streaming there finish within `streamTotalMinutes` and are then cut, and the new one opens. At shutdown, open connections get 5 seconds.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

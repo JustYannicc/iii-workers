@@ -25,14 +25,14 @@ iii call jira::api::get-issue --json '{"issueIdOrKey":"PROJ-12","fields":["summa
 
 ## Configuration
 
-Entry `jira` in iii's configuration worker; a change applies to the next call, without a restart. An account is connected through connect (see Connect an account, below).
+Entry `default-jira` in the default Compose namespace (`jira` when started directly); a change applies to the next call, without a restart. An account is connected through connect (see Connect an account, below).
 
 | Setting | Default | What it changes |
 | --- | --- | --- |
 | `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
 | `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
 
-`pnpm call configuration::set '{"id":"jira","value":{"default_site":"example","page_size":25}}'`
+`pnpm call configuration::set '{"id":"default-jira","value":{"default_site":"example","page_size":25}}'`
 
 ## How it works
 

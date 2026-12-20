@@ -16,7 +16,7 @@ It needs iii's `storage`, `http`, `state` and `cron` workers, and an Audible acc
 ## Quickstart
 
 ```sh
-iii call configuration::set '{"id":"audiobook-feed","value":{"privateAddress":"https://<engine>.<tailnet>.ts.net"}}'
+iii call configuration::set '{"id":"default-audiobook-feed","value":{"privateAddress":"https://<engine>.<tailnet>.ts.net"}}'
 
 iii call audiobook-feed::books::add asin=B0EXAMPLE1
 # { "asin": "B0EXAMPLE1", "status": "copying", … }   minutes later, the same call:
@@ -34,7 +34,7 @@ Add the `address` in the podcast app with the `token` as the password (any usern
 
 ## Configuration
 
-Every setting changes while the worker runs, with `configuration::set` on the entry `audiobook-feed`.
+Every setting changes while the worker runs, with `configuration::set` on the entry `default-audiobook-feed` in the default Compose namespace (`audiobook-feed` when started directly).
 
 | Setting | Default | For |
 | --- | --- | --- |

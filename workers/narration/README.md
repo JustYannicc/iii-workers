@@ -31,7 +31,7 @@ A batch that takes longer than `wait_seconds` answers `{ "status": "working", "j
 
 ## Configuration
 
-Entry `narration` in iii's configuration worker; the next call uses a change, without a restart.
+Entry `default-narration` in the default Compose namespace (`narration` when started directly); the next call uses a change, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

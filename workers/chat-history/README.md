@@ -29,7 +29,7 @@ Each new export replaces what changed, adds what is new, and removes what you de
 
 ## Configuration
 
-Entry `chat-history` in iii's configuration worker; changes apply on the next call, without a restart.
+Entry `default-chat-history` in the default Compose namespace (`chat-history` when started directly); changes apply on the next call, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

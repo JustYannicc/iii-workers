@@ -34,7 +34,7 @@ Patreon accounts are connected through `connect`, which needs an OAuth client fo
 2. Give connect the client on the Accounts page in iii's console: under **Needs an app**, the client ID and its secret, pasted; the console keeps the secret in the secret store with connect as its only reader (`connect::clients::set` is the page's alone).
 3. A person opens `<public_url>/connect` and presses **Connect Patreon**. Patreon asks them to allow `identity`, `identity.memberships` and `campaigns`: who they are, their memberships, and the campaigns of those memberships.
 
-Settings, in the entry `patreon`, changed with `configuration::set` while the worker runs:
+Settings, in the entry `default-patreon` in the default Compose namespace (`patreon` when started directly), changed with `configuration::set` while the worker runs:
 
 | Setting | Default | What it changes |
 | --- | --- | --- |

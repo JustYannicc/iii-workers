@@ -40,7 +40,7 @@ iii call watching::history::import service=plex
 
 **A stand-in for plex.tv**, to try the sign-in and the servers without a Plex account: run `node tests/plex-tv-stand-in.ts <port>` and start the worker with `PLEX_TV_STAND_IN=http://127.0.0.1:<port>` in its environment. Every Plex origin is then that address, so connect's page shows the stand-in's code, `curl -X POST http://127.0.0.1:<port>/confirm` allows it, and plex.tv's list names a server the account owns and one shared with it, whose plays come from one film in the account's watch history. Only an `http://127.0.0.1:<port>` address is taken; anything else leaves Plex's own origins.
 
-**Settings**, entry `plex`, changed with `configuration::set` while the worker runs:
+**Settings**, entry `default-plex` in the default Compose namespace (`plex` when started directly), changed with `configuration::set` while the worker runs:
 
 | Setting | Default | What it does |
 | --- | --- | --- |

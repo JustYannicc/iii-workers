@@ -26,7 +26,7 @@ iii call chat-history::search query="sourdough starter"
 
 ## Configuration
 
-Entry `chat-history-chatgpt` in iii's configuration worker.
+Entry `default-chat-history-chatgpt` in the default Compose namespace (`chat-history-chatgpt` when started directly).
 
 | Setting | Default | What it does |
 | --- | --- | --- |

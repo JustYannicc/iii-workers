@@ -30,7 +30,7 @@ iii call home::states::list --json '{"kind":"light"}'
 
 ## Configuration
 
-Entry `home-assistant` in iii's configuration worker. A new `timeoutSeconds` reconnects at once.
+Compose uses `default-home-assistant` in its `default` namespace, or `<namespace>-home-assistant` in another namespace, unless `config_name` is set. Outside Compose, the id defaults to `home-assistant`. A new `timeoutSeconds` reconnects at once.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
