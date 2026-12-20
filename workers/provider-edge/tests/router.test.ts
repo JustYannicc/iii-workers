@@ -153,3 +153,20 @@ test("a router that starts again is declared to with the languages already known
   assert.deepEqual(seen.declared[0]?.models[0]?.speech.languages, []);
   assert.deepEqual(seen.declared[1]?.models[0]?.speech.languages, ["de", "en"]);
 });
+
+test("a ready event right after a round without Edge's list is served at once, not after the wait", async () => {
+  const seen = await withLink((link, fake) =>
+    Effect.gen(function* failedRound() {
+      fake.listAnswers.push(503, 503);
+      yield* waitFor("the first declaration", () => link.declared.length > 0);
+      yield* waitFor("the failed list reads", () => fake.listRequests() >= 2);
+      yield* call(onRouterReady, {});
+      yield* waitFor(
+        "the declaration the ready event asked for",
+        () => link.declared.length > 1
+      );
+      return link;
+    })
+  );
+  assert.ok(seen.declared.length >= 2);
+});

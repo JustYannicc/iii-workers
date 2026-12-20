@@ -181,6 +181,15 @@ test("an offset that wrapped at 2^32 ticks is moved on, so a long turn's times k
 
 test("a word too long for one turn is cut between whole characters, an emoji of several code points kept whole", () => {
   const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
-  const turns = turnsOf(family.repeat(3), 20);
+  // 18 bytes each: by code point a limit of 25 would cut the second one in the middle.
+  const turns = turnsOf(family.repeat(3), 25);
   assert.deepEqual(turns, [family, family, family]);
+});
+
+test("a grapheme longer than a turn by itself is cut by code point, so no turn passes the limit", () => {
+  const turns = turnsOf(`Z${"\u0301".repeat(5000)}`);
+  assert.ok(turns.length > 1);
+  for (const turn of turns) {
+    assert.ok(Buffer.byteLength(turn) <= 4096);
+  }
 });

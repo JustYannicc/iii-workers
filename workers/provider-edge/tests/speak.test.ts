@@ -80,13 +80,13 @@ const run = async <A, E>(
 /** The counts the `speak` block of a wide event carries. */
 const decodeSpeak = Schema.decodeUnknownOption(
   Schema.Struct({
-    attempts: Schema.optionalKey(Schema.Finite),
+    connections: Schema.optionalKey(Schema.Finite),
     text_length: Schema.optionalKey(Schema.Finite),
   })
 );
 const speakField = (
   event: WideEvent | undefined,
-  name: "attempts" | "text_length"
+  name: "connections" | "text_length"
 ): number | undefined =>
   Option.getOrUndefined(decodeSpeak(event?.speak))?.[name];
 
@@ -228,7 +228,7 @@ test("tries again when Edge drops the connection or goes quiet, then answers", a
   );
   assert.ok(result._tag === "Success");
   assert.equal(fake.seen.length, 3);
-  assert.equal(speakField(events.at(-1), "attempts"), 3);
+  assert.equal(speakField(events.at(-1), "connections"), 3);
 });
 
 test("stops after the attempts the settings allow, saying what Edge did", async () => {
@@ -406,4 +406,29 @@ test("without Edge's list, a named voice is checked by its form before it reache
   assert.ok(odd._tag === "Failure" && odd.failure instanceof UnknownVoice);
   assert.equal(fine.voice, "en-GB-SoniaNeural");
   assert.equal(fake.seen.length, 1);
+});
+
+test("a refused token whose answer has no Date is EdgeRefused at once: there is no clock to correct", async () => {
+  const { fake, result } = await run(() => call(speak, { text: "no" }), {
+    next: ["undated"],
+  });
+  assert.ok(result._tag === "Failure" && result.failure instanceof EdgeRefused);
+  assert.equal(result.failure.reason, "token rejected (HTTP 403)");
+  assert.equal(fake.seen.length, 1);
+});
+
+test("a locale written with an underscore matches like one with a dash", async () => {
+  const { result } = await run(() =>
+    Effect.gen(function* underscore() {
+      const spoken = yield* call(speak, { language: "de_DE", text: "hallo" });
+      const listed = yield* call(voices, { language: "de_DE" });
+      return { listed, spoken };
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.spoken.voice, "de-DE-TanjaNeural");
+  assert.deepEqual(
+    result.success.listed.voices.map(({ id }) => id),
+    ["de-DE-TanjaNeural"]
+  );
 });

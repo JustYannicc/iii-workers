@@ -34,22 +34,22 @@ export interface Clock {
 export const makeClock: Effect.Effect<Clock> = Effect.gen(function* clock() {
   const skew = yield* Ref.make(0);
   return {
-    correct: (serverDate, used) =>
-      Effect.gen(function* correctClock() {
-        const current = yield* Ref.get(skew);
+    correct: (serverDate, used) => {
+      const server =
+        serverDate === undefined ? Number.NaN : Date.parse(serverDate) / 1000;
+      // In one step: a request refused at the same moment as another sees its correction.
+      return Ref.modify(skew, (current) => {
         if (current !== used.skew) {
-          return true;
+          return [true, current];
         }
-        const server =
-          serverDate === undefined ? Number.NaN : Date.parse(serverDate) / 1000;
         if (!Number.isFinite(server)) {
-          return false;
+          return [false, current];
         }
         // Any difference, as edge-tts does: a token cut just before a five-minute window ends
         // can arrive just after it.
-        yield* Ref.set(skew, server - Date.now() / 1000);
-        return true;
-      }),
+        return [true, server - Date.now() / 1000];
+      });
+    },
     sign: Ref.get(skew).pipe(
       Effect.map((seconds) => ({
         query: `&Sec-MS-GEC=${secMsGec(Date.now() / 1000 + seconds)}&Sec-MS-GEC-Version=${SEC_MS_GEC_VERSION}`,

@@ -51,10 +51,13 @@ export const alignWords = (
     if (wanted === "") {
       continue;
     }
-    const found = letters.indexOf(wanted, cursor);
-    if (found === -1 || found - cursor > LOOKAHEAD) {
+    // Only a window ahead of the last match is searched, so a long text stays linear.
+    const window = letters.slice(cursor, cursor + LOOKAHEAD + wanted.length);
+    const offset = window.indexOf(wanted);
+    if (offset === -1) {
       continue;
     }
+    const found = cursor + offset;
     for (let at = found; at < found + wanted.length; at += 1) {
       const word = owner[at] ?? 0;
       starts[word] = Math.min(starts[word] ?? boundary.start, boundary.start);

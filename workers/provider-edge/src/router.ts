@@ -3,7 +3,7 @@
 // registration token it returns in `state` under the worker's name, declare again on every
 // `router::on-ready`, and tell the router the model's languages with `router::models::reconcile`.
 // https://github.com/iii-hq/workers/tree/main/llm-router
-import { Effect, Layer, Option, Queue, Schedule, Schema } from "effect";
+import { Effect, Layer, Option, Queue, Schedule, Schema, Scope } from "effect";
 import {
   call,
   EvlogLogger,
@@ -210,12 +210,18 @@ export const routerLink = Layer.effectDiscard(
         ])
       )
     );
-    // Without Edge's list the round ends with no languages: it is asked again after a while,
-    // so the router learns them once Edge answers.
+    // A round that ends without the languages (Edge's list unread, the router gone again) asks
+    // for another a while later, off the loop, so a ready event meanwhile is served at once.
+    const scope = yield* Scope.Scope;
     const askAgainLater = (failure: { readonly _tag: string }) =>
       sayNoLanguages(failure).pipe(
-        Effect.andThen(Effect.sleep(LANGUAGES_AGAIN)),
-        Effect.andThen(Queue.offer(kicks, "declare"))
+        Effect.andThen(
+          Effect.sleep(LANGUAGES_AGAIN).pipe(
+            Effect.andThen(Queue.offer(kicks, "declare")),
+            Effect.forkIn(scope)
+          )
+        ),
+        Effect.asVoid
       );
     const round = declareUntilAccepted.pipe(
       Effect.andThen(reconcile(false)),

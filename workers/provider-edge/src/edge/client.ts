@@ -26,14 +26,15 @@ export interface TurnOptions {
   readonly silence: number;
 }
 
-/** One turn's answer and how many attempts it took. */
+/** One turn's answer and how many connections it took, clock retries included. */
 export interface Spoken extends Turn {
-  readonly attempts: number;
+  readonly connections: number;
 }
 
 export type EdgeFailure = EdgeRefused | EdgeUnavailable | NoAudio;
 
 const FIRST_WAIT = "400 millis";
+const BUSY_WAIT = "500 millis";
 /** Under llm-router's own 10 s wait for a provider's voices. */
 const VOICE_LIST_SECONDS = 8;
 const VOICE_LIST_TIMEOUT = `${VOICE_LIST_SECONDS} seconds`;
@@ -130,8 +131,13 @@ export const edgeLayer: Layer.Layer<
     const clock = yield* makeClock;
 
     /** One signed connection; a refused token whose answer moves the clock is `ClockMoved`. */
-    const once = (escapedText: string, options: TurnOptions) =>
+    const once = (
+      escapedText: string,
+      options: TurnOptions,
+      counted: { connections: number }
+    ) =>
       Effect.gen(function* signedTurn() {
+        counted.connections += 1;
         const signed = yield* clock.sign;
         const now = new Date();
         return yield* runTurn({
@@ -159,11 +165,15 @@ export const edgeLayer: Layer.Layer<
         );
       });
 
-    // A refused token after a clock correction is tried once more, on top of the attempts.
-    const attempt = (escapedText: string, options: TurnOptions) =>
-      once(escapedText, options).pipe(
+    // A refused token is signed once more from the corrected clock, within the same attempt.
+    const attempt = (
+      escapedText: string,
+      options: TurnOptions,
+      counted: { connections: number }
+    ) =>
+      once(escapedText, options, counted).pipe(
         Effect.catchTag("ClockMoved", () =>
-          once(escapedText, options).pipe(
+          once(escapedText, options, counted).pipe(
             Effect.catchTag("ClockMoved", () =>
               Effect.fail(new TurnFailed({ problem: { kind: "clock" } }))
             )
@@ -173,11 +183,10 @@ export const edgeLayer: Layer.Layer<
 
     const turn = (escapedText: string, options: TurnOptions) =>
       Effect.gen(function* speakTurn() {
-        let attempts = 0;
-        const spoken = yield* Effect.suspend(() => {
-          attempts += 1;
-          return attempt(escapedText, options);
-        }).pipe(
+        const counted = { connections: 0 };
+        const spoken = yield* Effect.suspend(() =>
+          attempt(escapedText, options, counted)
+        ).pipe(
           Effect.retry({
             schedule: Schedule.exponential(FIRST_WAIT),
             times: options.attempts - 1,
@@ -191,7 +200,7 @@ export const edgeLayer: Layer.Layer<
               "it finished without audio; the voice may not be able to say this text",
           });
         }
-        return { ...spoken, attempts };
+        return { ...spoken, connections: counted.connections };
       });
 
     const fetchList = Effect.gen(function* fetchVoiceList() {
@@ -232,17 +241,21 @@ export const edgeLayer: Layer.Layer<
 
     return Edge.of({
       turn,
-      // A 403 that moved the clock is tried once more.
-      // A 403 that moved the clock, or a busy service, is tried once more; all of it within
-      // a bound under the router's own wait for a voice list.
+      // A 403 that moved the clock is signed once more, and a busy service (429, 5xx) asked
+      // once more after a short wait: each on its own, all within a bound under the router's own
+      // wait for a voice list.
       voiceList: fetchList.pipe(
         Effect.retry({
           times: 1,
+          while: (failed) => failed._tag === "ClockMoved",
+        }),
+        Effect.retry({
+          schedule: Schedule.spaced(BUSY_WAIT),
+          times: 1,
           while: (failed) =>
-            failed._tag === "ClockMoved" ||
-            (failed._tag === "EdgeRefused" &&
-              failed.status !== undefined &&
-              (failed.status === 429 || failed.status >= 500)),
+            failed._tag === "EdgeRefused" &&
+            failed.status !== undefined &&
+            (failed.status === 429 || failed.status >= 500),
         }),
         Effect.catchTag("ClockMoved", () =>
           Effect.fail(

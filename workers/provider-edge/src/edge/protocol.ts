@@ -102,7 +102,17 @@ export const unescapeXml = (text: string) =>
 /** Splits at whitespace and keeps it, so a turn keeps the text's own spacing. */
 const WHITESPACE_KEPT = /(?<space>\s+)/u;
 
+// On purpose by code point: the fallback for one grapheme that does not fit a turn.
+const CODE_POINT = /[\s\S]/gu;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** A word's graphemes; one too long for a turn by itself (a run of combining marks) by code point. */
+const unitsOf = (word: string, limit: number) =>
+  [...GRAPHEMES.segment(word)].flatMap(({ segment }) =>
+    Buffer.byteLength(escapeXml(segment), "utf-8") > limit
+      ? (segment.match(CODE_POINT) ?? [])
+      : [segment]
+  );
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf-8");
 
@@ -132,7 +142,7 @@ export const turnsOf = (text: string, limit = TURN_TEXT_BYTES): string[] => {
     }
     // One word longer than a turn: whole characters as a reader sees them (an emoji of several
     // code points stays whole), never half of an entity.
-    for (const { segment: char } of GRAPHEMES.segment(piece)) {
+    for (const char of unitsOf(piece, limit)) {
       const one = escapeXml(char);
       if (bytes(current) + bytes(one) > limit) {
         push();
