@@ -148,8 +148,11 @@ test("a legacy app shows only its site label while its whole sign-in address sti
   const [before] = exit.value.before.clients;
   assert.equal(before?.site, "east");
   assert.ok(!JSON.stringify(before).includes("east.example.com"));
-  const [after] = exit.value.after.clients;
+  const after = exit.value.after.clients.find(
+    (row) => row.client_id === "old-app"
+  );
   assert.ok(after);
+  assert.equal(after.default, false);
   assert.ok(!("site" in after));
 });
 
