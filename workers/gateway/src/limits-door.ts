@@ -4,7 +4,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { Effect } from "effect";
+import type { IIIWorker } from "iii-effect";
 
+import { invalidKeyHeader } from "./cap-keys.ts";
+import type { KeyCap } from "./cap-settings.ts";
+import { capSummary } from "./cap-state.ts";
 import { checkKey, clientKeyOf, keyGuard } from "./limits-keys.ts";
 import type { KeyLimits } from "./limits-keys.ts";
 import { limitsAnswer, REFRESH_MS } from "./limits-read.ts";
@@ -57,8 +61,12 @@ const refusal = (
  * The route, with its reading kept fresh on the gateway's own timer for as long as the front door
  * runs. `answer` takes any request in the reserved segment.
  */
-export const limitsDoor = (timing: LimitsTiming) =>
+export const limitsDoor = (
+  timing: LimitsTiming,
+  caps: ReadonlyMap<string, KeyCap>
+) =>
   Effect.gen(function* limitsRoute() {
+    const run = Effect.runPromiseWith(yield* Effect.context<IIIWorker>());
     const holder = poolHolder();
     const guard = keyGuard(timing);
     yield* refreshPool(holder, timing);
@@ -68,6 +76,10 @@ export const limitsDoor = (timing: LimitsTiming) =>
       res: ServerResponse,
       target: Target | undefined
     ) => {
+      if (caps.size > 0 && invalidKeyHeader(req)) {
+        refusal(res, 400, "invalid client key");
+        return;
+      }
       const key = clientKeyOf(req);
       if (key === undefined) {
         refusal(
@@ -108,6 +120,17 @@ export const limitsDoor = (timing: LimitsTiming) =>
         });
         return;
       }
+      const entry = caps.get(key.digest);
+      const cap =
+        entry === undefined
+          ? undefined
+          : await run(capSummary(entry).pipe(Effect.orElseSucceed(() => null)));
+      if (cap === null) {
+        refusal(res, 503, "the daily cap could not be read", {
+          "retry-after": String(UNCHECKED_RETRY_SECONDS),
+        });
+        return;
+      }
       const now = Date.now();
       holder.asked(now);
       const reading = holder.latest();
@@ -118,7 +141,11 @@ export const limitsDoor = (timing: LimitsTiming) =>
         timing.refreshMs
       );
       if ("answer" in outcome) {
-        reply(res, 200, outcome.answer);
+        reply(
+          res,
+          200,
+          cap === undefined ? outcome.answer : { ...outcome.answer, cap }
+        );
         return;
       }
       refusal(res, 503, "no fresh reading of the pool yet", {

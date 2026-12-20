@@ -1,31 +1,17 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from "node:http";
 
-import { Effect, Layer, Schema } from "effect";
-import type { WideEvent } from "evlog";
-import { memoryState, serve, testLayer, waitFor } from "iii-effect";
+import { Effect, Schema } from "effect";
+import { memoryState, waitFor } from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { test } from "vitest";
-import { WebSocket, WebSocketServer } from "ws";
+import { WebSocket } from "ws";
 
-import type { KeyCap } from "../src/cap-settings.ts";
 import { CAP_SCOPE } from "../src/cap-state.ts";
-import { frontDoorLayer } from "../src/front-door.ts";
-import { conversation, turnLive } from "../src/turns.ts";
-import { doorBeside, freePort, listenOn } from "./door-fixture.ts";
+import { cap, identity, key, withDoor } from "./cap-door-fixture.ts";
 import { bearer, KEYS, raw } from "./limits-door-fixture.ts";
 import { SSE } from "./relay-fixtures.ts";
 
-const key = KEYS.narrow;
-const identity = {
-  label: "Test cap",
-  period: "day",
-  sha256: createHash("sha256").update(key).digest("hex"),
-  timeZone: "UTC",
-} as const;
-const cap = { ...identity, tokens: 20 };
 const headers = bearer(key);
 const path = "/v1/messages";
 const handshake = [
@@ -36,71 +22,6 @@ const handshake = [
   "Sec-WebSocket-Version: 13",
 ];
 const inScope = Schema.is(Schema.Struct({ scope: Schema.Literal(CAP_SCOPE) }));
-
-const withDoor = async (
-  state: MemoryState,
-  check: (
-    port: number,
-    events: WideEvent[],
-    reached: string[]
-  ) => Promise<void>,
-  entries: readonly KeyCap[] = [cap]
-) => {
-  const reached: string[] = [];
-  const events: WideEvent[] = [];
-  const proxy = createServer((req, res) => {
-    reached.push(req.method ?? "");
-    const body = SSE.join("");
-    res.writeHead(200, {
-      "content-type": "text/event-stream",
-      "content-length": Buffer.byteLength(body),
-    });
-    res.end(body);
-  });
-  const sockets = new WebSocketServer({ server: proxy });
-  sockets.on("connection", (socket) => {
-    reached.push("upgrade");
-    socket.on("message", (data, binary) => {
-      socket.send(data, { binary });
-    });
-  });
-  const proxyPort = await listenOn(proxy);
-  const port = await freePort();
-  const worker = testLayer({
-    state,
-    onEvent: (event) => {
-      events.push(event);
-    },
-  });
-  const layer = Layer.mergeAll(serve(turnLive), frontDoorLayer).pipe(
-    Layer.provide(conversation.layer),
-    Layer.provide(doorBeside(port, proxyPort, entries, worker))
-  );
-  try {
-    await Effect.runPromise(
-      Effect.gen(function* run() {
-        yield* Layer.build(layer);
-        yield* waitFor(
-          "the listener",
-          Effect.promise(async () => {
-            const answer = await raw(port, "/v1/iii").catch(() => {});
-            return answer?.status === 404;
-          })
-        );
-        yield* Effect.promise(async () => {
-          await check(port, events, reached);
-        });
-      }).pipe(Effect.scoped)
-    );
-  } finally {
-    for (const client of sockets.clients) {
-      client.terminate();
-    }
-    sockets.close();
-    proxy.closeAllConnections();
-    proxy.close();
-  }
-};
 
 test("the crossing stream finishes unchanged, then HTTP and upgrades stop before the proxy, including after restart", async () => {
   const state = memoryState();
@@ -203,7 +124,8 @@ test("an open socket relays past the cap and spends one request on close", async
       try {
         await once(ws, "open");
         const crossing = await raw(port, path, headers, "POST");
-        assert.equal(crossing.status, 200);
+        assert.equal(ws.extensions, "");
+        assert.equal(crossing.status, 429);
         const refused = await raw(port, "/v1/responses", handshake);
         assert.equal(refused.status, 429);
         const reply = once(ws, "message");
@@ -215,20 +137,165 @@ test("an open socket relays past the cap and spends one request on close", async
         await once(ws, "close");
         await Effect.runPromise(
           waitFor(
-            "both turns",
+            "the closed socket",
             () =>
               events.filter((event) => event.action === "gateway::turn")
-                .length === 2
+                .length === 1
           )
         );
-        assert.deepEqual(reached, ["upgrade", "POST"]);
+        assert.deepEqual(reached, ["upgrade"]);
+        // The opaque socket did not identify its model.
+        const turns = events.filter(
+          (event) => event.action === "gateway::turn"
+        );
+        assert.partialDeepStrictEqual(turns.at(-1), {
+          gateway: {
+            turn: {
+              websocket: true,
+              usageEstimated: true,
+              estimateReason: "socket_without_usage",
+              chargedInput: null,
+              chargedOutput: null,
+              estimatedUsd: null,
+            },
+          },
+        });
       } finally {
         ws.terminate();
       }
     },
     [requests]
   );
-  await withDoor(state, expectStatus(429), [{ ...identity, requests: 2 }]);
-  await withDoor(state, expectStatus(429), [{ ...identity, tokens: 1000 }]);
-  await withDoor(state, expectStatus(200), [{ ...identity, requests: 3 }]);
+  await withDoor(state, expectStatus(429), [requests]);
+  await withDoor(state, expectStatus(429), [
+    { ...identity, tokens: 1_000_000 },
+  ]);
+  await withDoor(state, expectStatus(200), [{ ...identity, requests: 2 }]);
+});
+
+test("a capped HTTP turn without usage records the byte bound and model output limit and leaves the balance usable", async () => {
+  const body = JSON.stringify({
+    model: "private-request-model",
+    input: "A café",
+    max_output_tokens: 1,
+  });
+  const input = Buffer.byteLength(body);
+  await withDoor(
+    memoryState(),
+    async (port, events, reached) => {
+      const request = async () => {
+        const response = await fetch(`http://127.0.0.1:${port}/v1/responses`, {
+          method: "POST",
+          headers: { "x-api-key": key, "content-encoding": "identity" },
+          body,
+        });
+        await response.text();
+        return response.status;
+      };
+      assert.equal(await request(), 200);
+      await Effect.runPromise(
+        waitFor("estimated turn", () =>
+          events.some((event) => event.action === "gateway::turn")
+        )
+      );
+      const first = events.find((event) => event.action === "gateway::turn");
+      assert.partialDeepStrictEqual(first, {
+        gateway: {
+          turn: {
+            usageEstimated: true,
+            tokens: { input, output: 12 },
+            estimateReason: "usage_unreadable",
+            chargedInput: input,
+            chargedOutput: 12,
+            estimatedUsd: (input + 24) / 1e6,
+          },
+        },
+      });
+      assert.doesNotMatch(
+        JSON.stringify(events),
+        /private-request-model|café/u
+      );
+      assert.equal(await request(), 200);
+      assert.equal(await request(), 429);
+      assert.deepEqual(reached, ["POST", "POST"]);
+    },
+    [{ ...identity, tokens: 2 * (input + 12) }]
+  );
+});
+
+test("ambiguous credential spellings are rejected at HTTP and upgrade without naming a key", async () => {
+  await withDoor(memoryState(), async (port, _events, reached) => {
+    const cases = [
+      ["", `Authorization: Bearer ${key}\u00A0`],
+      ["", `Authorization: Bearer ${key}\u0085`],
+      ["", `Authorization: Bearer \u3000${key}`],
+      ["", `x-api-key: ${key}\u00A0`],
+      ["", `x-goog-api-key: ${key}\u0085`],
+      ["", `Authorization: Bearer\t${key}`],
+      ...["key", "auth_token"].flatMap((name) =>
+        ["%zz", "a;b", "other"].map((first) => [
+          `?${name}=${first}&${name}=${key}`,
+          "",
+        ])
+      ),
+      ["?key=%zz", ""],
+      ["?auth_token=a;b", ""],
+      [`?k%65y=other&key=${key}`, ""],
+    ];
+    await Promise.all(
+      cases.flatMap(([query, line]) =>
+        [[], handshake.slice(1)].map(async (extra) => {
+          const result = await raw(
+            port,
+            `/v1/responses${query}`,
+            line === undefined || line === "" ? extra : [line, ...extra]
+          );
+          assert.equal(result.status, 400);
+          assert.equal(result.text, '{"error":{"code":"invalid_client_key"}}');
+        })
+      )
+    );
+    assert.deepEqual(reached, []);
+  });
+});
+
+test("no caps leaves key handling and WebSocket extension negotiation with the proxy", async () => {
+  await withDoor(
+    memoryState(),
+    async (port) => {
+      const result = await raw(port, `${path}?key=a;b&key=b`);
+      assert.equal(result.status, 200);
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/v1/responses`);
+      try {
+        await once(ws, "open");
+        assert.equal(ws.extensions, "permessage-deflate");
+      } finally {
+        ws.terminate();
+      }
+    },
+    []
+  );
+});
+
+test("shutdown while streaming waits for the cut turn to settle before a second listener starts", async () => {
+  const state = memoryState();
+  const limit = { ...identity, requests: 2 };
+  await withDoor(
+    state,
+    async (port) => {
+      const response = await fetch(
+        `http://127.0.0.1:${port}/v1/responses?hold`,
+        {
+          method: "POST",
+          headers: { "x-api-key": key },
+          body: '{"model":"private-request-model","input":"text"}',
+        }
+      );
+      assert.equal(response.status, 200);
+      response.text().catch(() => {});
+    },
+    [limit]
+  );
+  await withDoor(state, expectStatus(200), [limit]);
+  await withDoor(state, expectStatus(429), [limit]);
 });

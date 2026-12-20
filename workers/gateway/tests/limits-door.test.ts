@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { Effect, Layer, Schema } from "effect";
 import { waitFor } from "iii-effect";
@@ -391,4 +392,55 @@ test("the gateway's own segment is no model route, in any spelling of its letter
   for (const path of ["/v1/models", "/v1/iiix/limits", "/v1beta/iii/limits"]) {
     assert.equal(isReservedRoute(path), false, path);
   }
+});
+
+test("a verified caller sees its own cap split, never the label, digest or a second key's limits", async () => {
+  const cap = {
+    period: "day",
+    timeZone: "UTC",
+    requests: 1,
+    label: "private client",
+    sha256: createHash("sha256").update(KEYS.narrow).digest("hex"),
+  } as const;
+  await withDoor({ timing: BRISK, caps: [cap] }, (door) =>
+    Effect.gen(function* readCaps() {
+      yield* ask(door.port, "/v1/models", bearer(KEYS.narrow));
+      yield* waitFor(
+        "a pool reading",
+        Effect.gen(function* available() {
+          return (
+            (yield* ask(door.port, PATH, bearer(KEYS.narrow))).status === 200
+          );
+        })
+      );
+      const answer = yield* ask(door.port, PATH, [
+        ...bearer(KEYS.narrow),
+        `x-api-key: ${KEYS.wide}`,
+      ]);
+      assert.partialDeepStrictEqual(JSON.parse(answer.text), {
+        version: 1,
+        cap: {
+          limits: { requests: 1 },
+          measured: { requests: 1, tokens: 0, costUsd: 0 },
+          estimated: {
+            requests: 0,
+            tokens: 0,
+            costUsd: 0,
+            byReason: { usage_unreadable: 0 },
+          },
+          exhausted: true,
+        },
+      });
+      for (const privateValue of [cap.label, cap.sha256, KEYS.narrow]) {
+        assert.ok(!answer.text.includes(privateValue));
+      }
+      const other = yield* ask(door.port, PATH, [
+        ...bearer(KEYS.wide),
+        `x-api-key: ${KEYS.narrow}`,
+      ]);
+      assert.equal(other.status, 200);
+      assert.doesNotMatch(other.text, /"cap"/u);
+      assert.equal((yield* ask(door.port, PATH, bearer(KEYS.bad))).status, 401);
+    })
+  );
 });

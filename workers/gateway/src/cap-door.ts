@@ -1,11 +1,13 @@
-import { createHash } from "node:crypto";
 import { STATUS_CODES } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 
-import { Effect } from "effect";
+import { Effect, FiberSet } from "effect";
 import type { IIIWorker } from "iii-effect";
 
+import { matchCap } from "./cap-keys.ts";
+import { countRequest } from "./cap-request.ts";
+import type { UsageBound } from "./cap-request.ts";
 import type { KeyCap } from "./cap-settings.ts";
 import { makeCaps } from "./cap-state.ts";
 import { refuseSocket } from "./model-routes.ts";
@@ -14,37 +16,6 @@ import type { TurnFacts } from "./turn-contract.ts";
 
 type RecordTurn = (facts: TurnFacts) => void;
 type Reply = ServerResponse | Duplex;
-
-// The proxy tries each of these locations until it finds a key it accepts. A second
-// header must not hide a capped key. Match the first value of each, as the proxy does.
-const matchCap = (req: IncomingMessage, caps: ReadonlyMap<string, KeyCap>) => {
-  const headers = req.headersDistinct;
-  const url = req.url ?? "";
-  const query = new URLSearchParams(
-    url.includes("?") ? url.slice(url.indexOf("?") + 1) : ""
-  );
-  const keys = [
-    headers.authorization?.[0]?.replace(/^bearer\s+/iu, "").trim(),
-    headers["x-goog-api-key"]?.[0],
-    headers["x-api-key"]?.[0],
-    query.get("key"),
-    query.get("auth_token"),
-  ];
-  let found: KeyCap | undefined;
-  for (const key of keys) {
-    if (key === undefined || key === null || key === "") {
-      continue;
-    }
-    const cap = caps.get(createHash("sha256").update(key).digest("hex"));
-    if (cap !== undefined) {
-      if (found !== undefined && found !== cap) {
-        return "ambiguous";
-      }
-      found = cap;
-    }
-  }
-  return found;
-};
 
 const refuse = (
   reply: Reply,
@@ -71,12 +42,15 @@ const refuse = (
 
 export const capDoor = (record: RecordTurn) =>
   Effect.gen(function* keyCaps() {
-    const run = Effect.runForkWith(
-      yield* Effect.context<IIIWorker | CurrentSettings>()
-    );
+    const turns = yield* FiberSet.make();
+    const run = yield* FiberSet.runtime(turns)<IIIWorker | CurrentSettings>();
+    // The listener drains first. A relay signals completion on the next event loop
+    // turn, so track it from admission through the last state write.
+    yield* Effect.addFinalizer(() => FiberSet.awaitEmpty(turns));
     const admit = yield* makeCaps;
     const caps = new Map<string, KeyCap>();
     return {
+      caps,
       configure: (entries: readonly KeyCap[]) => {
         caps.clear();
         for (const entry of entries) {
@@ -86,15 +60,15 @@ export const capDoor = (record: RecordTurn) =>
       relay: (
         req: IncomingMessage,
         reply: Reply,
-        start: (done: RecordTurn) => void
+        start: (done: RecordTurn, wire?: UsageBound) => void
       ) => {
         const cap = caps.size === 0 ? undefined : matchCap(req, caps);
         if (cap === undefined) {
           start(record);
           return;
         }
-        if (cap === "ambiguous") {
-          refuse(reply, 400, "multiple_client_keys");
+        if (cap === "invalid") {
+          refuse(reply, 400, "invalid_client_key");
           return;
         }
         if (!("writeHead" in reply)) {
@@ -116,10 +90,17 @@ export const capDoor = (record: RecordTurn) =>
               refuse(reply, result.status, result.code, result.retryAfter);
               return;
             }
-            start((facts) => {
-              run(result.finish(facts));
-              record(facts);
+            const http = "writeHead" in reply;
+            const bound = http ? countRequest(req) : { input: 0, output: 0 };
+            const turn = yield* Effect.callback<TurnFacts>((resume) => {
+              start(
+                (facts) => {
+                  resume(Effect.succeed(facts));
+                },
+                http ? undefined : bound
+              );
             });
+            yield* result.finish(turn, bound, record);
           })
         );
       },

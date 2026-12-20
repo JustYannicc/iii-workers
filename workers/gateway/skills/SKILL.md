@@ -46,6 +46,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::accounts::list` — every account with vendor, plan, state, cooldowns, last error, and limit windows with their reset times.
 - `gateway::models::list` — the models the instance serves, with the vendors and number of accounts behind each.
 - `gateway::turn` — private: one relayed turn's facts, called by the worker itself after each request.
+- `gateway::caps::list` — the daily limits and separate measured and estimated spend for every client label. Denied to agents by default. A client can read its own cap at `GET /v1/iii/limits`.
 - `gateway::history::status` — source, retained time range and row counts by month, last successful sync and last error.
 - `gateway::usage::overview` — daily usage by lab and the previous period, with an hourly heatmap and last-hour failures.
 - `gateway::usage::series` — daily usage by model and lab.
@@ -66,4 +67,4 @@ Internal functions are `gateway::on-config-change` for reloading settings, `gate
 
 ## Observing events
 
-Observe `gateway::turn` to run something after every model turn that went through the front door, without polling the proxy: count tokens per conversation, notice failures or slow answers. Its input is the turn's facts (see `get function info`); it never carries text or keys. It is private: observe it, do not call it.
+Observe `gateway::turn` to run something after every model turn that went through the front door, without polling the proxy: count tokens per conversation, notice failures or slow answers. Its input is the turn's facts (see `get function info`); it never carries text or keys. It is private. Observe it through the engine. For an estimated charge, read `estimateReason`, `chargedInput`, `chargedOutput` and `estimatedUsd`. A null amount has no known bound.

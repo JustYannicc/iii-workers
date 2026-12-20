@@ -1,6 +1,7 @@
 // The answer of `GET /v1/iii/limits`, worked out from the gateway's own pool reading, the models
 // the caller's key sees and the time: recovery (authoritative) and display (for showing). Pure. No
 // account identity, label or name is in it, and a reading past its freshness is never answered.
+import type { CapSummary } from "./cap-contract.ts";
 import { displayFor } from "./limits-display.ts";
 import type { DisplayWindow } from "./limits-display.ts";
 import { isoOf } from "./limits-pool.ts";
@@ -21,6 +22,7 @@ export const staleRetrySeconds = (refreshMs: number) =>
 
 export interface LimitsAnswer {
   readonly version: 1;
+  readonly cap?: CapSummary;
   readonly observedAt: string;
   readonly freshUntil: string;
   readonly complete: boolean;

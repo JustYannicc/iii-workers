@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { Server, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, FiberSet, Layer, Option, Stream } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -138,14 +138,17 @@ export const frontDoorWith = (
       const allowed = yield* AllowedDestinations;
       let target = targetOf(yield* settings.get, allowed);
       let door: Door | undefined;
-      const poolLimits = yield* limitsDoor(timing);
 
       // A turn's record must never hold up or break the relay: it is sent after the answer, and a
       // failure to record is logged, not passed on. A model turn brings the account's new limit
       // figures, so the balancer works the shares out again (turns that come together, once).
+      const records = yield* FiberSet.make();
+      const sendRecord = yield* FiberSet.runtime(records)<IIIWorker>();
+      yield* Effect.addFinalizer(() => FiberSet.awaitEmpty(records));
       const record = (facts: TurnFacts) => {
-        runFork(
+        sendRecord(
           call(turn, facts).pipe(
+            Effect.asVoid,
             Effect.catchCause((cause) =>
               Effect.logWarning("a turn was not recorded", cause)
             )
@@ -163,6 +166,7 @@ export const frontDoorWith = (
         }
       };
       const capped = yield* capDoor(record);
+      const poolLimits = yield* limitsDoor(timing, capped.caps);
       // A request after a quiet spell: stale shares are worked out again, without holding it up.
       const arrived = (instance: string) => {
         if (balancer !== undefined) {
@@ -264,9 +268,9 @@ export const frontDoorWith = (
               return;
             }
             const live = target;
-            capped.relay(req, socket, (done) => {
+            capped.relay(req, socket, (done, wire) => {
               arrived(live.instance);
-              relayUpgrade(req, socket, head, live, done);
+              relayUpgrade(req, socket, head, live, done, wire);
             });
           });
           next.maxConnections = limits.maxConnections;

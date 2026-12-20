@@ -64,11 +64,15 @@ const forwarded = (name: string, websocket: boolean) =>
 export const upstreamHeaders = (
   raw: readonly string[],
   host: string,
-  websocket = false
+  websocket = false,
+  extensions = true
 ) => {
   const kept = ["Host", host];
   for (let i = 0; i + 1 < raw.length; i += 2) {
     const name = (raw[i] ?? "").toLowerCase();
+    if (!extensions && name === "sec-websocket-extensions") {
+      continue;
+    }
     if (name !== PRIORITY_HEADER && forwarded(name, websocket)) {
       kept.push(raw[i] ?? "", raw[i + 1] ?? "");
     }

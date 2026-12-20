@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Tracer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, serve, testLayer, waitFor } from "iii-effect";
 import { test } from "vitest";
@@ -65,4 +65,57 @@ test("each turn is one wide event, and a conversation adds up its turns into one
     output: 5,
     turns: 2,
   });
+});
+
+test("a charged estimate explains its reason and amounts on the turn and its span", async () => {
+  const spans: Tracer.Span[] = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = Tracer.nativeTracer.span(options);
+      spans.push(span);
+      return span;
+    },
+  });
+  const events: WideEvent[] = [];
+  const estimate = {
+    usageEstimated: true,
+    estimateReason: "usage_unreadable",
+    chargedInput: 10,
+    chargedOutput: 4,
+    estimatedUsd: 0.00015,
+  } as const;
+  const worker = serve(turnLive).pipe(
+    Layer.provideMerge(conversation.layer),
+    Layer.provideMerge(
+      testLayer({
+        onEvent: (event) => {
+          events.push(event);
+        },
+      })
+    )
+  );
+  await Effect.runPromise(
+    Effect.gen(function* record() {
+      const { model: _model, ...withoutModel } = facts(estimate);
+      yield* call(turn, withoutModel);
+      yield* call(turn, facts());
+      yield* conversation.close("thread-0123456789abcdef", {});
+      yield* waitFor("the conversation's event", () =>
+        events.some((event) => event.action === "conversation")
+      );
+    }).pipe(Effect.scoped, Effect.provide(worker), Effect.withTracer(tracer))
+  );
+  const span = spans.find(
+    (item) => item.attributes.get("usageEstimated") === true
+  );
+  assert.ok(span);
+  assert.partialDeepStrictEqual(Object.fromEntries(span.attributes), estimate);
+  assert.partialDeepStrictEqual(
+    events.find((event) => event.action === "gateway::turn"),
+    { gateway: { turn: estimate } }
+  );
+  assert.partialDeepStrictEqual(
+    events.find((event) => event.action === "conversation"),
+    { usage: { turns: 1 }, estimatedUsage: { turns: 1 } }
+  );
 });

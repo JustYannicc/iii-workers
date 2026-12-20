@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Logger, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { memoryState, testLayer } from "iii-effect";
@@ -41,7 +41,11 @@ const catalogue = HttpClient.make((req) =>
       Response.json({
         openai: {
           models: {
-            "gpt-example": { cost: { input: 2, output: 8, cache_read: 0.2 } },
+            "gpt-example": {
+              cost: { input: 2, output: 8, cache_read: 0.2 },
+              limit: { context: 100, output: 14 },
+            },
+            unknown: { limit: { context: 100, output: 8 } },
           },
         },
         anthropic: {
@@ -97,8 +101,8 @@ test("a short local day rolls over at midnight and a late turn cannot spend the 
     Effect.gen(function* rollover() {
       yield* TestClock.setTime(Date.parse("2026-03-08T05:00:00Z"));
       const admit = yield* makeCaps;
-      const late = yield* begin(admit, cap);
-      const finish = yield* begin(admit, cap);
+      const late = yield* begin(admit, { ...cap, requests: 2 });
+      const finish = yield* begin(admit, { ...cap, requests: 2 });
       yield* finish(turn);
       assert.deepEqual(yield* admit(cap), {
         code: "cap_reached",
@@ -123,7 +127,11 @@ test("parallel turns both add up, counting cache reads once and cache creation a
       const admit = yield* makeCaps;
       const cap = { ...entry, requests: 1 };
       const first = yield* begin(admit, cap);
-      const second = yield* begin(admit, cap);
+      assert.partialDeepStrictEqual(yield* admit(cap), { status: 429 });
+      const second = yield* begin(admit, { ...cap, requests: 2 });
+      assert.partialDeepStrictEqual(yield* admit({ ...cap, requests: 2 }), {
+        status: 429,
+      });
       yield* Effect.all(
         [
           first(turn),
@@ -157,7 +165,7 @@ test("parallel turns both add up, counting cache reads once and cache creation a
   );
 });
 
-test("an unpriced turn closes only cost, incomplete counts also close tokens, and both still spend a request", async () => {
+test("an unpriced turn closes only cost and partial usage adds a bounded charge across restarts", async () => {
   const state = memoryState();
   const cap = { ...entry, requests: 2 };
   await Effect.runPromise(
@@ -169,23 +177,27 @@ test("an unpriced turn closes only cost, incomplete counts also close tokens, an
         status: 429,
       });
       const incomplete = yield* begin(admit, { ...cap, tokens: 100 });
-      yield* incomplete({ ...turn, tokens: { input: 10 } });
+      yield* incomplete(
+        { ...turn, model: "unknown", tokens: { input: 10 } },
+        { input: 18, candidates: 1 }
+      );
     }).pipe(Effect.provide(setup(state)))
   );
   await Effect.runPromise(
     Effect.gen(function* restarted() {
       const admit = yield* makeCaps;
-      for (const limit of [{ tokens: 100 }, { requests: 2 }, { costUsd: 10 }]) {
+      // 34 measured tokens plus 18 request bytes and 8 output tokens from the unpriced model.
+      for (const limit of [{ tokens: 60 }, { requests: 2 }, { costUsd: 10 }]) {
         assert.partialDeepStrictEqual(yield* admit({ ...entry, ...limit }), {
           status: 429,
         });
       }
-      yield* begin(admit, { ...entry, requests: 3 });
+      yield* begin(admit, { ...entry, requests: 3, tokens: 61 });
     }).pipe(Effect.provide(setup(state)))
   );
 });
 
-test("an uncommitted final write leaves a guard across restarts until the next day", async () => {
+test("an uncommitted final write leaves a guard across restarts until the stream timeout plus the margin", async () => {
   const state = memoryState();
   let fail = false;
   const interrupted: MemoryState = (id, payload) => {
@@ -210,7 +222,9 @@ test("an uncommitted final write leaves a guard across restarts until the next d
     Effect.gen(function* restarted() {
       const admit = yield* makeCaps;
       assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
-      yield* TestClock.adjust("1 day");
+      yield* TestClock.adjust("27 minutes");
+      assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
+      yield* TestClock.adjust("1 minute");
       yield* begin(admit, cap);
     }).pipe(Effect.provide(setup(state)))
   );
@@ -219,6 +233,7 @@ test("an uncommitted final write leaves a guard across restarts until the next d
 test("a malformed or lost tally cannot reopen a key that reached its cap", async () => {
   const state = memoryState();
   let read: "stored" | "broken" | "missing" = "stored";
+  const messages: string[] = [];
   const damaged: MemoryState = (id, payload) => {
     if (id === "state::get" && read !== "stored") {
       return { value: read === "broken" ? "invalid" : null };
@@ -237,6 +252,48 @@ test("a malformed or lost tally cannot reopen a key that reached its cap", async
       assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
       read = "stored";
       assert.partialDeepStrictEqual(yield* admit(cap), { status: 429 });
-    }).pipe(Effect.provide(setup(damaged)))
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          setup(damaged),
+          Logger.layer([
+            Logger.make(({ message }) => {
+              messages.push(JSON.stringify(message));
+            }),
+          ])
+        )
+      )
+    )
+  );
+  const failures = messages.filter((message) =>
+    message.includes("could not check a cap")
+  );
+  assert.equal(failures.length, 2);
+  for (const message of failures) {
+    assert.ok(message.includes(entry.label));
+    assert.ok(!message.includes(entry.sha256));
+    assert.doesNotMatch(message, /invalid|gateway\.caps/u);
+  }
+});
+
+test("partial usage charges bounded tokens and USD, and a larger allowance remains usable", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* estimated() {
+      const admit = yield* makeCaps;
+      const finish = yield* begin(admit, { ...entry, tokens: 25 });
+      yield* finish(
+        { ...turn, tokens: { output: 1 } },
+        { input: 10, candidates: 1 }
+      );
+      // 10*2 + 14*8 = 132 millionths.
+      assert.partialDeepStrictEqual(yield* admit({ ...entry, tokens: 24 }), {
+        status: 429,
+      });
+      assert.partialDeepStrictEqual(
+        yield* admit({ ...entry, costUsd: 0.000132 }),
+        { status: 429 }
+      );
+      yield* begin(admit, { ...entry, tokens: 25, costUsd: 0.000133 });
+    }).pipe(Effect.provide(setup()))
   );
 });
