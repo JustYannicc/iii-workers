@@ -13,14 +13,6 @@ The model front door for an iii engine, in front of CLIProxyAPI. [CLIProxyAPI](h
 
 The Models page reads retained usage from a gateway-owned store when a CPA Manager Plus history source is configured.
 
-## Team usage certificates
-
-Only the team outbox tracks contributors. Each writer serves one pool. Set the same fixed `LEDGER_ZONE` on the writer and the Ledger report service (default UTC). Ledger supplies the local midnight boundaries, including short and long days.
-
-The last quarter seal of each local day carries `poolDaySafe`. Only `true` certifies that at least three distinct owners contributed across that day. A missing flag or seal, a mid-day restart, a gap in sealed quarters, or missing or changed directory evidence leaves the day uncertified. The flag never qualifies individual quarters, teams or models. Their existing checks still apply.
-
-This costs more privacy than checking quarters alone. The writer can hold up to two owner IDs in process memory across quarters until it sees a third, loses reliable evidence or first observes the next local day on the database clock. If observations stop, cleanup waits for the next observation or process exit. No owner IDs or contributor counts go into the certificate or database. A new writer starts empty.
-
 ## Install
 
 ```sh
@@ -128,6 +120,14 @@ An import starts after startup configuration arrives. One timer is re-armed afte
 A stock `database` connection has no per-worker access control, so the history is kept in a file of the gateway's own. SQLite runs on a dedicated thread. The SQLite database stores deduplicated events, daily totals by lab, model and account, and hourly totals by lab. Changing `timeZone` groups retained events by the new calendar days in batches during the sync. Reads report that history is being rebuilt while a source has partially updated buckets. The importer uses HMAC-SHA-256 for both forms of event ID and for account identifiers other than the proxy's 16-character lowercase hex indexes. It keys the previous digests so existing rows still match on reimport. It keeps model and provider names up to 100 characters containing only letters, digits, `.`, `_`, `-`, `:` and `/`. It hashes other names and groups their usage under unknown names. The daily models.dev refresh retains the last successful catalogue, and the estimated cost counts requests with unknown prices separately. Usage projections use the observed requests, tokens and prices. Capacity forecasts require historical quota readings.
 
 Manager Plus records each proxy attempt, including front-door traffic. The importer counts those attempts once. The gateway keeps balance emails in memory from the latest account read.
+
+## Team usage certificates
+
+Only the team outbox tracks contributors. Each writer serves one pool. Set the same fixed `LEDGER_ZONE` on the writer and the Ledger report service (default UTC). Ledger supplies the local midnight boundaries, including short and long days.
+
+The last quarter seal of each local day carries `poolDaySafe`. Only `true` certifies that at least three distinct owners contributed across that day. A missing flag or seal, a mid-day restart, a gap in sealed quarters, or missing or changed directory evidence leaves the day uncertified. The flag never qualifies individual quarters, teams or models. Their existing checks still apply.
+
+This costs more privacy than checking quarters alone. The writer can hold up to two owner IDs in process memory across quarters until it sees a third, loses reliable evidence or first observes the next local day on the database clock. If observations stop, cleanup waits for the next observation or process exit. No owner IDs or contributor counts go into the certificate or database. A new writer starts empty.
 
 ## Functions
 
