@@ -351,6 +351,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "web-sign-in.route.no-tailscale",
       "web-sign-in.route.not-set-up",
       "web-sign-in.route.starting",
+      "web-sign-in.route.unknown",
       "web-sign-in.why.browser-unavailable",
       "web-sign-in.why.no-keeper",
       "web-sign-in.why.not-answered",

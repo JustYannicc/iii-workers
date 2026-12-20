@@ -2515,7 +2515,7 @@ export const WebNotReady = Schema.Literals([
 
 /**
  * Why the route a web account's site goes out through is not up, with route_unavailable: from
- * web-sessions' code, a code connect does not know read as down.
+ * web-sessions' code, with unfamiliar codes reported as unknown.
  */
 export const WebRouteState = Schema.Literals([
   "not_set_up",
@@ -2525,9 +2525,10 @@ export const WebRouteState = Schema.Literals([
   "no_tailscale",
   "browser_takes_no_proxy",
   "elsewhere",
+  "unknown",
 ]).annotate({
   description:
-    "not_set_up: the server's connection to the exit node is not set up; down: that connection is not up, cause not stated; exit_offline: the exit node itself is offline; starting: the connection is starting; no_tailscale: Tailscale on the server does not answer; browser_takes_no_proxy: iii's browser here cannot go out through it; elsewhere: the site is set to sign in from another device.",
+    "not_set_up: the server's connection to the exit node is not set up; down: that connection is not up, cause not stated; exit_offline: the exit node itself is offline; starting: the connection is starting; no_tailscale: Tailscale on the server does not answer; browser_takes_no_proxy: iii's browser here cannot go out through it; elsewhere: the site is set to sign in from another device; unknown: connect does not recognize the route state.",
 });
 
 /**
@@ -2552,7 +2553,20 @@ export const webCanSignInFn = defineFunction({
     route: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "With route_unavailable, the route's name as the person set it, such as home: the page names it only when it is a plain word.",
+          "The site's egress route from web-sessions, such as home, when the name is plain enough to show on the page.",
+      })
+    ),
+    tailscale: Schema.optionalKey(
+      Schema.Struct({
+        configuration_id: Schema.String.annotate({
+          description: "The id of the tailscale worker's settings entry.",
+        }),
+        page: Schema.Literal(true).annotate({
+          description: "The tailscale worker has a console page.",
+        }),
+      }).annotate({
+        description:
+          "Present with a route state when tailscale answers its configuration id.",
       })
     ),
   }),

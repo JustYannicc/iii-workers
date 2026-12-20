@@ -3,12 +3,17 @@
 // tab in iii's Browser app, where the person signs in and presses Continue. Only a keeper is asked,
 // and only what it answers by code reaches the person: web-sessions' own sentences (its `how` and
 // `reason`) are never decoded (callees.ts), so connect says everything in its own words.
-import { Effect, Option, Schema } from "effect";
+import { Context, Effect, Exit, Layer, Option, Schema } from "effect";
 import type { Types } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 
 import { accountFor, findService, suiteOf } from "./accounts.ts";
-import { webCanSignIn, webContinue, webSignIn } from "./callees.ts";
+import {
+  tailscaleConfigurationId,
+  webCanSignIn,
+  webContinue,
+  webSignIn,
+} from "./callees.ts";
 import {
   WebNotReady,
   WebRouteState,
@@ -122,6 +127,7 @@ const ROUTE_NOT_UP = new Map<RouteState, Said>([
   ["no_tailscale", say("web-sign-in.route.no-tailscale")],
   ["not_set_up", say("web-sign-in.route.not-set-up")],
   ["starting", say("web-sign-in.route.starting")],
+  ["unknown", say("web-sign-in.route.unknown")],
 ]);
 
 const isRouteState = Schema.is(WebRouteState);
@@ -141,14 +147,14 @@ interface RouteNotUp {
   readonly route?: string;
 }
 
-/** Why the route is not up and which, from web-sessions' answer; a code connect does not know is down. */
+/** Keep the route even when web-sessions reports a state connect does not know. */
 const routeNotUp = (given: RouteGiven | undefined): RouteNotUp => {
   if (given?.route_state === undefined) {
     return {};
   }
   const state: RouteState = isRouteState(given.route_state)
     ? given.route_state
-    : "down";
+    : "unknown";
   if (given.route === undefined || !PLAIN_ROUTE.test(given.route)) {
     return { route_state: state };
   }
@@ -171,6 +177,25 @@ const notReady = (why: string | undefined, given?: RouteGiven) => {
   };
 };
 
+const readConfiguration = call(
+  tailscaleConfigurationId,
+  {},
+  { timeout: "1 second" }
+);
+
+class TailscaleConfiguration extends Context.Service<
+  TailscaleConfiguration,
+  typeof readConfiguration
+>()("connect/TailscaleConfiguration") {}
+
+/** Share the id across rows. A failed read leaves the next row free to ask again. */
+export const tailscaleConfigurationLayer = Layer.effect(
+  TailscaleConfiguration,
+  Effect.cachedWithTTL(readConfiguration, (exit) =>
+    Exit.isSuccess(exit) ? "1 minute" : 0
+  )
+);
+
 export const webCanSignInLive = implement(webCanSignInFn, (input) =>
   Effect.gen(function* webCanSignInHandler() {
     const log = yield* EvlogLogger;
@@ -184,9 +209,23 @@ export const webCanSignInLive = implement(webCanSignInFn, (input) =>
     if (Option.isNone(answer)) {
       return notReady("not_answered");
     }
-    return answer.value.ready
-      ? { ready: true }
-      : notReady(answer.value.why, answer.value);
+    if (answer.value.ready) {
+      return { ready: true };
+    }
+    const row = notReady(answer.value.why, answer.value);
+    if (row.route_state === undefined) {
+      return row;
+    }
+    const configuration = yield* TailscaleConfiguration.use(Effect.option);
+    return Option.isSome(configuration)
+      ? {
+          ...row,
+          tailscale: {
+            configuration_id: configuration.value.id,
+            page: true as const,
+          },
+        }
+      : row;
   })
 );
 

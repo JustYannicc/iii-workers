@@ -512,6 +512,8 @@ const ROUTE_NOT_UP: Record<
     `${name} goes out through ${node}, and the server's connection to it isn't set up yet. The Tailscale setup steps say what's missing.`,
   starting: (_name, node) =>
     `The connection to ${node} is starting. Try again in a moment.`,
+  unknown: (name, node) =>
+    `${name} can't sign in through ${node} right now. Try again in a moment.`,
 };
 
 /** What connect::accounts::web-can-sign-in answered about a sign-in that cannot start. */

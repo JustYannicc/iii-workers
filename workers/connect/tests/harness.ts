@@ -52,6 +52,7 @@ import { rolesLive } from "../src/signed.ts";
 import { stepSignInsLayer } from "../src/steps-sign-ins.ts";
 import { TokenStoreFailed } from "../src/token-store-failed.ts";
 import { TokenStore } from "../src/token-store.ts";
+import { tailscaleConfigurationLayer } from "../src/web-sign-in.ts";
 import type { Provider } from "./provider.ts";
 
 /** A writable copy of a read-only shape, filled one field at a time. */
@@ -334,6 +335,7 @@ const makeLayer = (
     }),
     settings.of({ ...defaults, ...settingsOnly(changed) }),
     stepSignInsLayer,
+    tailscaleConfigurationLayer,
     declaredAttemptsLive,
     refusalsLive,
     FetchHttpClient.layer,

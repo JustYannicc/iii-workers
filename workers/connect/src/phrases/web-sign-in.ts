@@ -37,4 +37,6 @@ export const webSignInPhrases = {
     "iii's browser here can't go out through an exit node, so this site can't sign in from here yet. Nothing for you to do.",
   "web-sign-in.route.elsewhere":
     "This site is set to sign in from another device, which iii can't do yet.",
+  "web-sign-in.route.unknown":
+    "This site can't sign in through its exit node right now. Try again in a moment.",
 } as const satisfies Phrases<"web-sign-in">;
