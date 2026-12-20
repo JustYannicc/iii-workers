@@ -465,6 +465,29 @@ const whyNotErrors = ({ errors }: Service): Said | undefined => {
     : say("services.errors-at");
 };
 
+/** A code a service puts in its answers, as errors.codes takes it. */
+const CODE = /^[A-Za-z0-9_.:-]{1,64}$/u;
+
+/**
+ * Why `api.token_refused` cannot be taken: its field a dotted path of plain names or an array's
+ * index (errors.0.code), and at least one value, each a plain code. A field or a value that could
+ * never match would leave a refused token reading as something else, so it is refused here.
+ */
+const whyNotTokenRefused = ({ api }: Service): Said | undefined => {
+  const refused = api.token_refused;
+  if (refused === undefined) {
+    return undefined;
+  }
+  const fieldOk = refused.field
+    .split(".")
+    .every((part) => /^[A-Za-z0-9_-]{1,64}$/u.test(part));
+  const valuesOk =
+    refused.values.length > 0 &&
+    refused.values.length <= 32 &&
+    refused.values.every((value) => CODE.test(value));
+  return fieldOk && valuesOk ? undefined : say("services.token-refused");
+};
+
 /** Why `api.secret_answers` cannot be taken: each entry a path that selects some endpoints. */
 const whyNotSecretAnswers = ({ api }: Service): Said | undefined =>
   areSecretEntries(api.secret_answers ?? [])
@@ -480,7 +503,8 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotDevice(service) ??
   whyNotDiscoveredPinOrInputs(service) ??
   whyNotKeyFieldsOrConnecting(service) ??
-  whyNotErrors(service);
+  whyNotErrors(service) ??
+  whyNotTokenRefused(service);
 
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (given: Service): Said | undefined => {

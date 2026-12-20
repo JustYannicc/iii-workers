@@ -50,6 +50,9 @@ const base = provider.service.api.base_url;
 const SLACK_DELIVERED = "SLACK_WORK_USER_TOKEN";
 const NOTES_KEY = "k-table-notes";
 provider.keys.set(NOTES_KEY, { email: "ada@example.com", id: "u-ada" });
+/** The same person's key before it was replaced. */
+const NOTES_KEY_BEFORE = "k-table-notes-before";
+provider.keys.set(NOTES_KEY_BEFORE, { email: "ada@example.com", id: "u-ada" });
 
 /** Slack's shape, with no copy of its own: an OAuth sign-in with the operator's app. */
 const slackBare: OAuthService = {
@@ -88,6 +91,8 @@ type Start =
   | "connect-link"
   | "sign-in-here"
   | "key-paste"
+  | "key-replace"
+  | "key-replace-by-link"
   | "import"
   | "allowed-delivery"
   | "offer-unanswered"
@@ -110,6 +115,8 @@ const STARTS: readonly Start[] = [
   "connect-link",
   "sign-in-here",
   "key-paste",
+  "key-replace",
+  "key-replace-by-link",
   "import",
   "allowed-delivery",
   "offer-unanswered",
@@ -122,6 +129,7 @@ const ON_PAGE: ReadonlySet<Start> = new Set([
   "attempt-link",
   "sign-in-here",
   "key-paste",
+  "key-replace",
   "import",
   "allowed-delivery",
 ]);
@@ -134,7 +142,12 @@ const DELIVERIES: ReadonlySet<Start> = new Set([
   "account-remade",
 ]);
 
-const KEYS: ReadonlySet<Start> = new Set(["connect-link", "key-paste"]);
+const KEYS: ReadonlySet<Start> = new Set([
+  "connect-link",
+  "key-paste",
+  "key-replace",
+  "key-replace-by-link",
+]);
 
 interface Row {
   readonly file: FileKind;
@@ -389,6 +402,50 @@ const startsOf = (made: World, refreshToken: string) => ({
   ),
   "key-paste": tried(
     linkNewKeyLive.handler({ key: NOTES_KEY, service: "notes" })
+  ),
+  // A marked account's key replaced on the page: Replace key sends the account, and the copy
+  // follows the account's page mark (keys.ts link, pageMarkOf; declared-copies.ts mayCopy).
+  "key-replace": tried(
+    Effect.gen(function* keyReplace() {
+      yield* tried(
+        linkNewKeyLive.handler({ key: NOTES_KEY_BEFORE, service: "notes" })
+      );
+      const [account] = yield* accountsOf("notes");
+      // No account, no key to replace: the row's start did not connect one.
+      if (account === undefined) {
+        return;
+      }
+      yield* linkNewKeyLive.handler({
+        account: account.account,
+        key: NOTES_KEY,
+        service: "notes",
+      });
+    })
+  ),
+  // The same account's key replaced through connect's own link page instead: refused for a
+  // declared suite, and where it links, it unmarks the account, so no copy holds the new key.
+  "key-replace-by-link": tried(
+    Effect.gen(function* keyReplaceByLink() {
+      yield* tried(
+        linkNewKeyLive.handler({ key: NOTES_KEY_BEFORE, service: "notes" })
+      );
+      const [account] = yield* accountsOf("notes");
+      made.secrets.set("GIVEN_NOTES_KEY", NOTES_KEY);
+      yield* bindKey(
+        "GIVEN_NOTES_KEY",
+        "notes",
+        undefined,
+        destinationsOf(notes)
+      );
+      yield* linkPageLive.handler({
+        ...POSTED,
+        query_params: {
+          account: account?.account ?? "work",
+          secret: "secret://GIVEN_NOTES_KEY",
+          service: "notes",
+        },
+      });
+    })
   ),
   "offer-unanswered": Effect.void,
   "sign-in-here": tried(

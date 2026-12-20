@@ -79,6 +79,8 @@ export const servicesPhrases = {
   "services.key-fields-secret":
     "auth.fields names a field that reads as a secret; a plain field is never one, and the secret is the key",
   "services.key-fields-twice": "auth.fields names a field twice",
+  "services.token-refused":
+    "api.token_refused needs a field, a dotted path such as errors.0.code, and at least one value, each a plain code such as invalid_auth or 9109.",
   "services.errors-at":
     "errors.at is a JSON pointer, or a list of them: each empty, or starting with /",
   "services.secret-answers":

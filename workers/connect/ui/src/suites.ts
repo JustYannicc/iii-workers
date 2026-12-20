@@ -166,6 +166,11 @@ export interface DeclaredRow {
   readonly oneCopy?: true;
   /** The service whose logo the row wears, when its declaration names one the page has. */
   readonly logo?: string;
+  /**
+   * A key connect may not read is kept where the copy's one name goes: no paste can replace it
+   * until whoever runs the server removes it.
+   */
+  readonly keptUnreadable?: true;
 }
 
 export interface SuiteRow {
@@ -449,6 +454,9 @@ const declaredRowOf = (
   }
   if (given.logo !== undefined) {
     row.logo = given.logo;
+  }
+  if (given.kept_unreadable === true) {
+    row.keptUnreadable = true;
   }
   return row;
 };

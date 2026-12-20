@@ -16,11 +16,18 @@ interface Look {
 /** Neutral, never the connected look: what connect cannot vouch for. */
 const CANT_CHECK: Look = { label: "Can't check", status: "disconnected" };
 
+/** A key kept where the copy goes that no paste here can replace: the attention look. */
+const ALREADY_KEPT: Look = { label: "Already kept", status: "error" };
+
 /** An account whose copy waits on a key kept elsewhere: the attention look, as Needs sign-in. */
 const NOT_IN_USE: Look = { label: "Not in use yet", status: "error" };
 
 /** The person's words for a key already kept where a declared copy goes. */
 export const KEPT_ELSEWHERE = "A key for this is already kept on this server.";
+
+/** The person's words for a key kept there that connect may not read, with what has to happen. */
+export const KEPT_UNREADABLE =
+  "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.";
 
 /** What a paste over that key asks first. */
 export const REPLACE_IT = `${KEPT_ELSEWHERE} Replace it?`;
@@ -63,6 +70,9 @@ export const declaredLook = (
   if (declared.held === true || declared.owner !== "running") {
     return CANT_CHECK;
   }
+  if (declared.keptUnreadable === true) {
+    return ALREADY_KEPT;
+  }
   if (
     working.length === 0 &&
     suite.accounts.some((row) => waitsOnPage(row) && !row.needsPerson)
@@ -101,6 +111,7 @@ export const declaredStanding = (suite: SuiteRow): Standing | undefined => {
   }
   if (
     declared.held === true ||
+    declared.keptUnreadable === true ||
     suite.accounts.some((row) => row.needsPerson || waitsOnPage(row))
   ) {
     return "attention";
@@ -193,6 +204,11 @@ export const declaredLines = (suite: SuiteRow): readonly string[] => {
     lines.push(OWNER_STOPPED);
   } else if (declared.owner === "unknown") {
     lines.push(OWNER_UNKNOWN);
+  }
+  // Nothing pasted here can replace it: no line says to paste one.
+  if (declared.keptUnreadable === true) {
+    lines.push(KEPT_UNREADABLE);
+    return lines;
   }
   if (declared.keptElsewhere) {
     lines.push(KEPT_ELSEWHERE);

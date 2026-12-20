@@ -1,0 +1,19 @@
+{
+  "_about": "What api.cloudflare.com answered on 20 December 2026 to made-up tokens, status and body byte for byte. Never a real token.",
+  "zones_made_up_token": {
+    "status": 403,
+    "body": "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Invalid access token\"}],\"messages\":[],\"result\":null}"
+  },
+  "zones_three_characters": {
+    "status": 400,
+    "body": "{\"success\":false,\"errors\":[{\"code\":6003,\"message\":\"Invalid request headers\",\"error_chain\":[{\"code\":6111,\"message\":\"Invalid format for Authorization header\"}]}],\"messages\":[],\"result\":null}"
+  },
+  "zones_no_header": {
+    "status": 403,
+    "body": "{\"success\":false,\"errors\":[{\"code\":9106,\"message\":\"Missing X-Auth-Email header\"},{\"code\":9107,\"message\":\"Missing X-Auth-Key header\"}],\"messages\":[],\"result\":null}"
+  },
+  "verify_made_up_token": {
+    "status": 401,
+    "body": "{\"success\":false,\"errors\":[{\"code\":1000,\"message\":\"Invalid API Token\"}],\"messages\":[],\"result\":null}"
+  }
+}

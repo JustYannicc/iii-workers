@@ -569,14 +569,18 @@ export const withhold = (body: unknown, fields: readonly string[]): unknown => {
 
 /**
  * The status an answer stands for. An API that answers everything with 200 (Slack) says in the
- * body that the token was refused (401) or that the request failed (400).
+ * body that the token was refused (401) or that the request failed (400). One that refuses a token
+ * with another 4xx (Cloudflare's 403 with its code 9109) says so in the body too: token_refused
+ * turns that answer into a 401 as well, and only a value it lists does.
  */
 export const statusOf = (
   service: Service,
   body: unknown,
   status: number
 ): number => {
-  if (status < 200 || status >= 300) {
+  const success = status >= 200 && status < 300;
+  const refusal = status >= 400 && status < 500 && status !== 401;
+  if (!success && !refusal) {
     return status;
   }
   const { failed, token_refused: refused } = service.api;
@@ -592,7 +596,9 @@ export const statusOf = (
       return 401;
     }
   }
-  return failed !== undefined && valueAt(body, failed.field) === failed.equals
+  return success &&
+    failed !== undefined &&
+    valueAt(body, failed.field) === failed.equals
     ? 400
     : status;
 };

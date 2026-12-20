@@ -4,6 +4,8 @@ import type { Phrases } from "../said-spec.ts";
 
 export const declaredPhrases = {
   "declared.kept-elsewhere": "A key for this is already kept on this server.",
+  "declared.kept-unreadable":
+    "A key for this is already kept on this server, and this page can't replace it. Whoever runs this server needs to remove it first.",
   "declared.paste-it": "Paste the key: it is given to {{service}} as it is.",
   "declared.not-kept": "connect could not keep the key. Try again.",
   "declared.no-copy": "{{service}} keeps no copy whose key could be replaced.",

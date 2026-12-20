@@ -11,6 +11,7 @@ import {
   accountsFor,
   givenAt,
   keptElsewhere,
+  keptUnreadable,
   mayCopy,
 } from "./declared-copies.ts";
 import { nameFor } from "./declared-copy-records.ts";
@@ -101,6 +102,20 @@ export const nameRunning = (
     : "not_running";
 };
 
+/**
+ * What the row's one name holds before any account exists: a secret connect did not write
+ * (blocked), or one connect may not read, said as that since no paste can replace it.
+ */
+const oneName = Effect.fn("connect.declared.oneName")(function* oneName(
+  key: string,
+  secret: string
+) {
+  if (yield* keptUnreadable(key, secret)) {
+    return { blocked: false, unreadable: true };
+  }
+  return { blocked: yield* held(key, secret), unreadable: false };
+});
+
 /** How a declared service's row is drawn: never a worker's or a secret's name. */
 export const declaredRow = Effect.fn("connect.declaredRow")(
   function* declaredRow(
@@ -121,8 +136,9 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     const readers =
       handover.readers.length === 0 ? ("none" as const) : ("owner" as const);
     const perAccount = perAccountCopy(handover);
-    // The row's one name, known before any account exists; a name per account has none.
-    const blocked = !perAccount && (yield* held(service.id, handover.secret));
+    const { blocked, unreadable } = perAccount
+      ? { blocked: false, unreadable: false }
+      : yield* oneName(service.id, handover.secret);
     // Each account whose copy waits on a key connect did not write: it is not in use yet. And
     // each whose credential did not begin on connect's page: it writes no copy until it does.
     const waiting: string[] = [];
@@ -146,6 +162,9 @@ export const declaredRow = Effect.fn("connect.declaredRow")(
     }
     if (blocked) {
       row.kept_elsewhere = true;
+    }
+    if (unreadable) {
+      row.kept_unreadable = true;
     }
     if (waiting.length > 0) {
       row.kept_elsewhere_accounts = waiting;
