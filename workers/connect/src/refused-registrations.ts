@@ -247,6 +247,7 @@ export const refusedForPage = Effect.gen(function* refusedForPage() {
         count: entry.count,
         last_at: new Date(entry.last_at).toISOString(),
         said: entry.said,
+        said_id: entry.phrase.id,
         worker: entry.worker,
       };
       return entry.service === INVALID

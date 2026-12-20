@@ -27,16 +27,17 @@ export const countsOf = (
     counts[tab] =
       suitesUnder(suites, tab).length + stepsUnder(steps, tab).length;
   }
-  counts.all += refused;
+  // Refusals need attention, but there is no service to connect yet.
   counts.attention += refused;
   return counts;
 };
 
 /** The line under the card's title: how many of all are done, and how many need the person. */
 export const servicesLine = ({ all, attention, connected }: Counts): string => {
-  const needs =
-    attention > 0
-      ? `, ${attention} ${attention === 1 ? "needs" : "need"} attention`
-      : "";
-  return `${connected} of ${all} connected${needs}.`;
+  const status = `${connected} of ${all} connected`;
+  if (attention === 0) {
+    return `${status}.`;
+  }
+  const needs = `${attention} ${attention === 1 ? "needs" : "need"} attention.`;
+  return all === 0 ? needs : `${status}, ${needs}`;
 };

@@ -52,6 +52,7 @@ test("a comma name leaves just the refusal, visible to the app alone even after 
           count: 1,
           last_at: new Date(0).toISOString(),
           said,
+          said_id: "services.bad-name",
           service: "notes",
           worker: "notes",
         },
@@ -85,6 +86,7 @@ test("invalid ids share one entry, without the id in state or on the page", asyn
           count: 2,
           last_at: new Date(0).toISOString(),
           said,
+          said_id: "services.bad-id",
           worker: "notes",
         },
       ]);
@@ -159,6 +161,7 @@ test("only the worker's attempt to claim a declared id is recorded, never the de
       const listed = yield* rows();
       assert.equal(listed?.length, 1);
       assert.equal(listed?.[0]?.worker, "other");
+      assert.equal(listed?.[0]?.said_id, "services.declared");
       assert.match(listed?.[0]?.said ?? "", /is declared/u);
     }).pipe(
       Effect.provideService(Declared, declarations),

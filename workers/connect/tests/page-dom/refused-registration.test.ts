@@ -22,6 +22,7 @@ test("a refused service appears in All and Needs attention with the reason and n
     count: 1,
     last_at: new Date(0).toISOString(),
     said: "an address it names is not an HTTPS address",
+    said_id: "services.unsafe-address",
     service: "notes-feed",
     worker: "notes",
   };
@@ -44,10 +45,14 @@ test("a refused service appears in All and Needs attention with the reason and n
   await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
   const rows = registry.get(shown).data?.refused_registrations;
   assert.deepEqual(rows, [row]);
-  assert.equal(
-    servicesLine(countsOf([], [], rows.length)),
-    "0 of 1 connected, 1 needs attention."
-  );
+  const counts = countsOf([], [], rows.length);
+  assert.deepEqual(counts, {
+    all: 0,
+    attention: 1,
+    available: 0,
+    connected: 0,
+  });
+  assert.equal(servicesLine(counts), "1 needs attention.");
   for (const tab of ["all", "attention", "connected", "available"] as const) {
     act(() => {
       root.render(
@@ -66,4 +71,31 @@ test("a refused service appears in All and Needs attention with the reason and n
       assert.equal(list.querySelector("button, a, input"), null);
     }
   }
+});
+
+test("an invalid service id uses the page's own words for the phrase", () => {
+  const list = document.createElement("ul");
+  const root = createRoot(list);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+  });
+  act(() => {
+    root.render(
+      createElement(RefusedRegistration, {
+        row: {
+          count: 1,
+          last_at: new Date(0).toISOString(),
+          said: "the registration sentence",
+          said_id: "services.bad-id",
+          worker: "notes",
+        },
+      })
+    );
+  });
+  assert.equal(
+    list.textContent,
+    "notes tried to add a service and Connect couldn't accept it: The service id must start with a lowercase letter or digit and use up to 32 lowercase letters, digits or dashes."
+  );
 });
