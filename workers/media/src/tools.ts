@@ -153,23 +153,126 @@ export const execute = (
 // `src/` in this repository.
 const GUARD = fileURLToPath(new URL("../container/guard", import.meta.url));
 const INSIDE_GUARD = "/tmp/guard";
+// Outside the folder copied in, so no file that came with it can say the guard listens.
+const GUARD_READY = "/tmp/guard-ready";
 
 // Every program in the container is told to go out through the guard; yt-dlp is also told so on
-// its command line (programs.ts).
+// its command line (programs.ts). No address is let past it: `no_proxy` is emptied, whatever the
+// container was given, since ffmpeg and others obey it.
 const PROXY_ENV = [
-  "http_proxy",
-  "https_proxy",
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "ALL_PROXY",
-].flatMap((variable) => ["--env", `${variable}=${PROXY_URL}`]);
+  ...[
+    "http_proxy",
+    "https_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+  ].map((variable) => `${variable}=${PROXY_URL}`),
+  "no_proxy=",
+  "NO_PROXY=",
+].flatMap((assignment) => ["--env", assignment]);
+
+/** What starts a job's container. */
+export interface RunPlan {
+  readonly name: string;
+  readonly image: string;
+  readonly memoryGb: number;
+  readonly cpus: number;
+  /** After this long the container ends by itself. */
+  readonly seconds: number;
+  /** MEDIA_CONTAINER_ARGS: the network, its DNS. */
+  readonly containerArgs: readonly string[];
+}
+
+/** `podman run`'s arguments for a job's container. */
+export const runArgv = (plan: RunPlan): string[] => [
+  "run",
+  "--detach",
+  // The image is built on this host: a missing one fails here, never pulled from a registry
+  // under that name.
+  "--pull=never",
+  "--rm",
+  "--init",
+  "--name",
+  plan.name,
+  "--label",
+  "signalbox.media=job",
+  "--cap-drop",
+  "all",
+  "--security-opt",
+  "no-new-privileges",
+  "--memory",
+  `${plan.memoryGb}g`,
+  "--cpus",
+  String(plan.cpus),
+  "--pids-limit",
+  "512",
+  // The worker's own proxy settings, `no_proxy` among them, stay out of the container.
+  "--http-proxy=false",
+  // The container ends by itself, so a worker that dies leaves nothing running for long.
+  "--timeout",
+  String(plan.seconds + 60),
+  ...plan.containerArgs,
+  plan.image,
+  "sleep",
+  "infinity",
+];
+
+/**
+ * `podman exec`'s arguments for one program, with the guard in its environment. The time limit
+ * is enforced inside the container: ending `podman exec` out here would leave it running in there.
+ */
+export const execArgv = (
+  name: string,
+  program: string,
+  args: readonly string[],
+  seconds: number
+): string[] => [
+  "exec",
+  ...PROXY_ENV,
+  name,
+  "timeout",
+  "--signal=KILL",
+  String(seconds),
+  program,
+  ...args,
+];
+
+/** The three steps that start the guard in a container: copy it in, start it, wait for it. */
+export const guardArgv = (name: string, allowPrivate: boolean) => ({
+  copy: ["cp", GUARD, `${name}:${INSIDE_GUARD}`],
+  start: [
+    "exec",
+    "--detach",
+    name,
+    "node",
+    `${INSIDE_GUARD}/serve.ts`,
+    "--ready",
+    GUARD_READY,
+    ...(allowPrivate ? ["--allow-private"] : []),
+  ],
+  // A hundred looks a tenth of a second apart: it listens in well under one.
+  wait: [
+    "exec",
+    name,
+    "sh",
+    "-c",
+    `i=0; until [ -e ${GUARD_READY} ]; do i=$((i+1)); [ "$i" -gt 100 ] && exit 1; sleep 0.1; done`,
+  ],
+});
+
+/** What runs one host program: `execute`, or a test's stand-in. */
+export type Executor = (
+  command: string,
+  args: readonly string[],
+  options: RunOptions
+) => Effect.Effect<Ran>;
 
 // `timeout --signal=KILL` ends a program with this exit code.
 const KILLED = 137;
 
-export const toolsLive = Layer.effect(
-  Tools,
-  Effect.gen(function* makeTools() {
+/** The tools, running each host program through `run`. */
+const makeTools = (run: Executor) =>
+  Effect.gen(function* buildTools() {
     const host = yield* Host;
     const services = yield* Effect.context<CurrentSettings>();
     const currentSettings = Effect.provide(settings.get, services);
@@ -196,14 +299,14 @@ export const toolsLive = Layer.effect(
     );
 
     const check = Effect.gen(function* checkTools() {
-      const version = yield* execute(command, ["--version"], { seconds: 15 });
+      const version = yield* run(command, ["--version"], { seconds: 15 });
       if (!version.ok) {
         return {
           note: `The container program "${command}" does not run on the media worker's host (MEDIA_CONTAINER_COMMAND): ${version.says}`,
           ready: false,
         };
       }
-      const image = yield* execute(
+      const image = yield* run(
         command,
         ["image", "inspect", "--format", "{{.Id}}", host.mediaImage],
         { seconds: 15 }
@@ -222,41 +325,16 @@ export const toolsLive = Layer.effect(
     // Copies the guard into the container, starts it, and waits until it says it listens.
     const startGuard = (name: string, allowPrivate: boolean) =>
       Effect.gen(function* guard() {
-        const copied = yield* execute(
-          command,
-          ["cp", GUARD, `${name}:${INSIDE_GUARD}`],
-          { seconds: 30 }
-        );
+        const steps = guardArgv(name, allowPrivate);
+        const copied = yield* run(command, steps.copy, { seconds: 30 });
         if (!copied.ok) {
           return copied;
         }
-        const begun = yield* execute(
-          command,
-          [
-            "exec",
-            "--detach",
-            name,
-            "node",
-            `${INSIDE_GUARD}/serve.ts`,
-            ...(allowPrivate ? ["--allow-private"] : []),
-          ],
-          { seconds: 30 }
-        );
+        const begun = yield* run(command, steps.start, { seconds: 30 });
         if (!begun.ok) {
           return begun;
         }
-        // A hundred looks a tenth of a second apart: it listens in well under one.
-        return yield* execute(
-          command,
-          [
-            "exec",
-            name,
-            "sh",
-            "-c",
-            `i=0; until [ -e ${INSIDE_GUARD}/ready ]; do i=$((i+1)); [ "$i" -gt 100 ] && exit 1; sleep 0.1; done`,
-          ],
-          { seconds: 30 }
-        );
+        return yield* run(command, steps.wait, { seconds: 30 });
       });
 
     const session = (allowPrivate: boolean) =>
@@ -269,42 +347,20 @@ export const toolsLive = Layer.effect(
         // Registered before the container starts, so one that started as the job was interrupted
         // is removed too. Removing a container that is not there does nothing.
         yield* Effect.addFinalizer(() =>
-          execute(command, ["rm", "--force", "--time", "0", name], {
+          run(command, ["rm", "--force", "--time", "0", name], {
             seconds: 30,
           })
         );
-        const started = yield* execute(
+        const started = yield* run(
           command,
-          [
-            "run",
-            "--detach",
-            // The image is built on this host: a missing one fails here, never pulled from a
-            // registry under that name.
-            "--pull=never",
-            "--rm",
-            "--init",
-            "--name",
+          runArgv({
+            containerArgs: host.containerArgs,
+            cpus: current.cpus,
+            image: host.mediaImage,
+            memoryGb: current.memoryGb,
             name,
-            "--label",
-            "signalbox.media=job",
-            "--cap-drop",
-            "all",
-            "--security-opt",
-            "no-new-privileges",
-            "--memory",
-            `${current.memoryGb}g`,
-            "--cpus",
-            String(current.cpus),
-            "--pids-limit",
-            "512",
-            // The container ends by itself, so a worker that dies leaves nothing running for long.
-            "--timeout",
-            String(seconds + 60),
-            ...host.containerArgs,
-            host.mediaImage,
-            "sleep",
-            "infinity",
-          ],
+            seconds,
+          }),
           { seconds: 120 }
         );
         if (!started.ok) {
@@ -327,7 +383,7 @@ export const toolsLive = Layer.effect(
         }
         const inside: Session = {
           copy: (direction, hostPath, path, limit) =>
-            execute(
+            run(
               command,
               direction === "in"
                 ? ["cp", hostPath, `${name}:${path}`]
@@ -341,20 +397,10 @@ export const toolsLive = Layer.effect(
           // The time limit is enforced inside the container as well: ending `podman exec` out
           // here would leave the program running in there.
           run: (program, args, options) =>
-            execute(
-              command,
-              [
-                "exec",
-                ...PROXY_ENV,
-                name,
-                "timeout",
-                "--signal=KILL",
-                String(options.seconds),
-                program,
-                ...args,
-              ],
-              { ...options, seconds: options.seconds + 15 }
-            ).pipe(
+            run(command, execArgv(name, program, args, options.seconds), {
+              ...options,
+              seconds: options.seconds + 15,
+            }).pipe(
               Effect.map((ran) => {
                 if (!ran.ok && stopping) {
                   return { ...ran, says: STOPPING };
@@ -369,5 +415,9 @@ export const toolsLive = Layer.effect(
       });
 
     return { check, session };
-  })
-);
+  });
+
+export const toolsLive = Layer.effect(Tools, makeTools(execute));
+
+/** The tools on a stand-in executor, for tests of what the worker asks the container program. */
+export const toolsWith = (run: Executor) => Layer.effect(Tools, makeTools(run));

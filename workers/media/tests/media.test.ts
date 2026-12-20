@@ -545,14 +545,12 @@ test("a container network is held to the internet only when it says so", () => {
   for (const args of loose) {
     assert.notEqual(notHeld(args, ETH0), null, args.join(" "));
   }
-  // A host with a route table but no default route, and a proxy podman would hand over.
+  // A host with a route table but no default route.
   assert.notEqual(notHeld(HELD, { known: true, name: null }), null);
   // Without a route table (not Linux, or podman elsewhere) only no network at all is held.
   assert.notEqual(notHeld(HELD), null);
   assert.equal(notHeld(["--network=none"]), null);
-  assert.notEqual(notHeld(HELD, ETH0, true), null);
-  assert.equal(notHeld([...HELD, "--http-proxy=false"], ETH0, true), null);
-  assert.equal(notHeld(["--network=none"], ETH0, true), null);
+  assert.equal(notHeld([...HELD, "--http-proxy=false"], ETH0), null);
 });
 
 test("the default route's interface is read from Linux's route table", () => {

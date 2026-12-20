@@ -75,16 +75,17 @@ export const checkAddress = (
     return Effect.void;
   }
   const host = url.hostname.replaceAll(/^\[|\]$/gu, "");
-  const blocked = (address: string) =>
-    new AddressRefused({
-      message: `${url.hostname} is ${address}, an address on this host or a private network. Links there are not opened.`,
-      reason: "blocked_address",
-    });
+  // The message names the host asked for, never the address a name resolved to: whoever reads
+  // the refusal must not learn what a private name points at.
+  const blocked = new AddressRefused({
+    message: `${url.hostname} is on this host or a private network. Links there are not opened.`,
+    reason: "blocked_address",
+  });
   if (isIP(host) !== 0) {
-    return isPrivateAddress(host) ? Effect.fail(blocked(host)) : Effect.void;
+    return isPrivateAddress(host) ? Effect.fail(blocked) : Effect.void;
   }
   if (host === "localhost" || host.endsWith(".localhost")) {
-    return Effect.fail(blocked("localhost"));
+    return Effect.fail(blocked);
   }
   return Effect.tryPromise({
     // Only "no such name" means the site does not exist; anything else may pass.
@@ -114,9 +115,7 @@ export const checkAddress = (
     }),
     Effect.flatMap((found) => {
       const bad = found.find((each) => isPrivateAddress(each.address));
-      return bad === undefined
-        ? Effect.void
-        : Effect.fail(blocked(bad.address));
+      return bad === undefined ? Effect.void : Effect.fail(blocked);
     })
   );
 };
