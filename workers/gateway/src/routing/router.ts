@@ -27,7 +27,7 @@ import {
 } from "./reservations.ts";
 import { digest, guarded, makeStore } from "./store.ts";
 import type { Hold, State } from "./store.ts";
-import { RoutingError, blocks, refusal } from "./types.ts";
+import { RoutingError, anyProvider, blocks, refusal } from "./types.ts";
 import type {
   Hook,
   Model,
@@ -131,7 +131,16 @@ export const routerWithStore = (
   });
   const inactive = new Set(options.inactiveAccounts);
   const queue = fairQueue(options.maxQueue, options.maxWaitMs);
-  const inventory = guarded(options.inventory);
+  // The exclusion wildcard is never a provider of its own.
+  const inventory = guarded(
+    options.inventory.pipe(
+      Effect.flatMap((routes) =>
+        routes.some((r) => r.provider === anyProvider)
+          ? Effect.fail(refusal("unavailable"))
+          : Effect.succeed(routes)
+      )
+    )
+  );
   const validProvider = (
     routes: readonly Route[],
     provider: string,
@@ -468,12 +477,7 @@ export const routerWithStore = (
           ) {
             return yield* refusal("unavailable");
           }
-          if (
-            state.active.some(
-              (hold) =>
-                hold.provider === slot.provider && hold.account === slot.account
-            )
-          ) {
+          if (state.active.some((hold) => blocks(slot, hold))) {
             return yield* refusal("capacity");
           }
           const result = yield* write;

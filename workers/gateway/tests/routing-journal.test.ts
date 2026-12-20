@@ -8,15 +8,15 @@ import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import type { Route } from "pool-routing";
 import { test } from "vitest";
 
+import { holdsOn } from "../src/routing/drain.ts";
 import { routerWithStore } from "../src/routing/router.ts";
 import type { Principal, Request } from "../src/routing/router.ts";
-import { holdsOn } from "../src/routing/store.ts";
 import { anyProvider, blocks } from "../src/routing/types.ts";
 import { replayStore } from "./routing-shadow.ts";
 
 const now = Date.parse("2026-03-08T13:30:00Z");
-const route = (account: string): Route => ({
-  provider: "lab",
+const route = (account: string, provider = "lab"): Route => ({
+  provider,
   model: "version",
   account,
   aliases: [],
@@ -161,6 +161,50 @@ test("holds are counted per account, only from state the caller's generation own
       // After the replacement recovers, the interrupted hold is no longer live.
       yield* routerWithStore({ ...options, generation: 2 }, db).recover;
       assert.equal(yield* holdsOn(yield* db.current, 2, "one"), 0);
+    }).pipe(Effect.provide(environment))
+  );
+});
+
+test("an idle check for any provider sees a hold on one, and a route named for the wildcard closes admission", async () => {
+  const listed = [route("one")];
+  const options = {
+    key: Redacted.make(randomUUID()),
+    pool: "test",
+    generation: 1,
+    check: Effect.void,
+    maxWaitMs: 1000,
+    maxQueue: 4,
+    pinMs: 300_000,
+    maxAgeMs: 60_000,
+    inventory: Effect.sync(() => listed),
+    grantExclusions: Effect.succeed([]),
+  };
+  const router = routerWithStore(options, replayStore(options));
+  await Effect.runPromise(
+    Effect.gen(function* wildcard() {
+      yield* TestClock.setTime(now);
+      const live = yield* router.admit(request, open);
+      let wrote = false;
+      const intent = Effect.sync(() => {
+        wrote = true;
+      });
+      const busy = yield* Effect.flip(
+        router.withIdleAccount(
+          { provider: anyProvider, account: "one" },
+          intent
+        )
+      );
+      assert.equal(busy.reason, "capacity");
+      assert.equal(wrote, false);
+      yield* router.finish(live, { kind: "never_dispatched" });
+      yield* router.withIdleAccount(
+        { provider: anyProvider, account: "one" },
+        intent
+      );
+      assert.equal(wrote, true);
+      listed.push(route("two", anyProvider));
+      const refused = yield* Effect.flip(router.admit(request, open));
+      assert.equal(refused.reason, "unavailable");
     }).pipe(Effect.provide(environment))
   );
 });
