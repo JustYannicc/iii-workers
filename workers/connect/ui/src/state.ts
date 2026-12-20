@@ -49,6 +49,7 @@ import {
   webContinueFn,
   webSignInFn,
 } from "../../src/contracts.ts";
+import { agentAdded, agentRevoked } from "./agents.ts";
 import { vouched } from "./declared.ts";
 import {
   causeWords,
@@ -157,16 +158,6 @@ export const mcpClients = consoleRuntime.atom((get) => {
   get(mcpClientsChanged);
   return inWords(call(mcpClientsShown, {}, READ));
 });
-
-/** Makes a client of the MCP door; its bearer goes straight to the secret store. */
-export const createMcpClient = consoleRuntime.fn<
-  typeof mcpClientsCreate.input.Type
->()((input) => inWords(call(mcpClientsCreate, input)));
-
-/** Takes a client of the MCP door back. */
-export const revokeMcpClient = consoleRuntime.fn<
-  typeof mcpClientsRevoke.input.Type
->()((input) => inWords(call(mcpClientsRevoke, input)));
 
 /** Why a read failed, in connect's words or the page's own (failure-words.ts). */
 const failureText = <A, E extends Failure>(
@@ -836,6 +827,72 @@ export const canSignInHere = consoleRuntime.atom((get) =>
 
 // Setting an app or linking a key reads state only; neither waits on anything outside the engine.
 const WRITE_TIMEOUT = "20 seconds";
+
+/** What the agents card last said: what an add or a Revoke did, or why it could not. */
+export interface AgentsNotice {
+  readonly failed: boolean;
+  readonly text: string;
+}
+
+/** The agents card's last sentence; an add or a Revoke clears it when it starts. */
+export const agentsNotice = Atom.make<AgentsNotice | null>(null).pipe(
+  Atom.keepAlive
+);
+
+/**
+ * Runs one of the agents card's writes: its sentence kept for the card, said out loud when it
+ * went through, and the page's own words for why when it did not.
+ */
+const forAgents = <A, E extends Failure, R>(
+  write: Effect.Effect<A, E, R>,
+  done: (answer: A) => string,
+  failed: string
+) =>
+  Effect.gen(function* written() {
+    const registry = yield* AtomRegistry;
+    registry.set(agentsNotice, null);
+    yield* inWords(write).pipe(
+      Effect.match({
+        onFailure: ({ message }) => {
+          registry.set(agentsNotice, {
+            failed: true,
+            text: `${failed} ${message}`,
+          });
+        },
+        onSuccess: (answer) => {
+          const text = done(answer);
+          registry.set(agentsNotice, { failed: false, text });
+          registry.set(
+            announcement,
+            nextAnnouncement(registry.get(announcement), text)
+          );
+        },
+      })
+    );
+  });
+
+/** Makes a client of the MCP door; its bearer goes straight to the secret store. */
+export const createMcpClient = consoleRuntime.fn<
+  typeof mcpClientsCreate.input.Type
+>()((input) =>
+  forAgents(
+    call(mcpClientsCreate, input, { timeout: WRITE_TIMEOUT }),
+    ({ label }) => agentAdded(label),
+    `Couldn't add ${input.label}.`
+  )
+);
+
+/** Takes a client of the MCP door back, by its id, said by its label. */
+export const revokeMcpClient = consoleRuntime.fn<{
+  readonly id: string;
+  readonly label: string;
+}>()(({ id, label }) =>
+  forAgents(
+    call(mcpClientsRevoke, { id }, { timeout: WRITE_TIMEOUT }),
+    ({ revoked }) => agentRevoked(label, revoked),
+    `Couldn't revoke ${label}.`
+  )
+);
 
 /**
  * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for

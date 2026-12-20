@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 import { Effect, Exit } from "effect";
-import { CurrentInvocation } from "iii-effect";
+import { call, CurrentInvocation } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -97,4 +98,35 @@ test("a second client of the same label gets an id of its own, and a client take
   );
   assert.equal(made.secrets.has(bearerName(first.id)), false);
   assert.equal(made.secrets.has(bearerName(second.id)), true);
+});
+
+test("the page is told when each client was made, the door never; a client from before that was kept shows none", async () => {
+  const { run } = world();
+  const digest = "0".repeat(64);
+  const exit = await run(
+    Effect.gen(function* dated() {
+      // A client kept before connect kept when it was made: its record has no date.
+      yield* call(stateSet, {
+        key: "old",
+        scope: "connect.mcp-clients",
+        value: { digest, id: "old", label: "Old laptop" },
+      });
+      const created = yield* mcpClientsCreateLive.handler({ label: "Laptop" });
+      const shown = yield* mcpClientsShownLive.handler({});
+      const listed = yield* mcpClientsListLive
+        .handler({})
+        .pipe(asWorker("mcp-server"));
+      return { created, listed, shown };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { listed, shown } = exit.value;
+  const byId = new Map(shown.clients.map((client) => [client.id, client]));
+  assert.deepEqual(byId.get("old"), { id: "old", label: "Old laptop" });
+  const made = byId.get("laptop")?.made;
+  assert.ok(made !== undefined && !Number.isNaN(Date.parse(made)), made);
+  // The door reads only what it checks a bearer against.
+  for (const client of listed.clients) {
+    assert.deepEqual(Object.keys(client).toSorted(), ["digest", "id", "label"]);
+  }
 });
