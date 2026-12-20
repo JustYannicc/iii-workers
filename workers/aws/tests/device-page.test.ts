@@ -230,3 +230,40 @@ for (const state of ["failed", "over"] as const) {
     assert.deepEqual(await Effect.runPromise(read(registry)), listing);
   });
 }
+
+test("a failed status read drops the code, and dismissing leaves no code of it", async () => {
+  const asked = Promise.withResolvers<boolean>();
+  const refuse = Promise.withResolvers<boolean>();
+  const console = fakeConsole(async (id) => {
+    if (id === "aws::sign-in::start") {
+      return code;
+    }
+    if (id === "aws::sign-in::state") {
+      asked.resolve(true);
+      await refuse.promise;
+      throw typedFailure(id, {
+        _tag: "ServiceUnavailable",
+        reason: "Connect did not answer the sign-in request. Try again.",
+        service: "aws",
+      });
+    }
+    throw missing(id);
+  });
+  const registry = console.registry();
+  registry.mount(connectAws);
+  registry.mount(challenge);
+  registry.set(connectAws, input);
+  await asked.promise;
+  assert.deepEqual(registry.get(challenge), code);
+  refuse.resolve(true);
+  const failure = await Effect.runPromise(
+    Effect.flip(
+      AtomRegistry.getResult(registry, connectAws, { suspendOnWaiting: true })
+    )
+  );
+  assert.equal(failure._tag, "ServiceUnavailable");
+  assert.equal(registry.get(challenge), undefined);
+  registry.set(dismissSignIn, undefined);
+  assert.ok(AsyncResult.isInitial(registry.get(connectAws)));
+  assert.equal(registry.get(challenge), undefined);
+});
