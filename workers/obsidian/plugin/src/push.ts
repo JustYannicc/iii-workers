@@ -4,24 +4,32 @@
 // refuses for good is tried again file by file; a file refused alone waits here, named in the
 // report, until it changes, and the rest keep syncing.
 import { blobId } from "./bytes.ts";
-import { clashes } from "./spelling.ts";
+import { clashes, same, spelledHere } from "./spelling.ts";
 import type { LocalIndex } from "./spelling.ts";
 import { inOrder, withKey } from "./steps.ts";
 import {
-  chunks,
+  PUSH_FILES,
+  PUSH_WIRE_BYTES,
   decodeRefusal,
   refusalTag,
   settle,
   toWire,
-  worstWire,
 } from "./transfer.ts";
 import type { WireEdit } from "./transfer.ts";
 import type { Core, Landing, Pending } from "./types.ts";
 
+/** A file changed here: its identity, its spelling here (none for a delete), as which path it goes. */
+interface Changed {
+  readonly identity: string;
+  readonly here: string | undefined;
+  readonly path: string;
+}
+
+/** A file read and ready to send. */
 interface Ready {
+  readonly identity: string;
   readonly blob: string | null;
   readonly wire: WireEdit;
-  readonly size: number;
 }
 
 type Outcome =
@@ -51,9 +59,10 @@ export const createPush = (core: Core) => {
   };
 
   /**
-   * Sends one part. One the vault refuses for good goes again file by file (a revision the vault
-   * does not have goes again as new files, which meet whatever the vault holds as a conflict); a
-   * file refused alone is kept here with the blob that was refused.
+   * Sends one part. One the vault refuses for good goes again file by file (on a revision the
+   * vault does not have, as new files, which meet whatever the vault holds as a conflict); a file
+   * refused alone is kept here with the blob that was refused. An id the vault knows with other
+   * edits is dropped: its files stay changed here and go under a fresh id on the next run.
    */
   const deliver = async (
     base: string | null,
@@ -77,6 +86,9 @@ export const createPush = (core: Core) => {
         throw error;
       }
       await forget();
+      if (refusal === "OperationReused") {
+        return [];
+      }
       if (refusal === "RevisionNotFound" && base !== null) {
         return await deliver(null, part);
       }
@@ -91,97 +103,99 @@ export const createPush = (core: Core) => {
       const state = core.state();
       await core.save({
         ...state,
-        refused: withKey(state.refused, only.wire.path, only.blob),
+        refused: withKey(state.refused, only.identity, only.blob),
       });
       return [{ refused: only.wire.path }];
     }
   };
 
   /**
-   * Files changed here on one revision, cut into pushes by the most each can take, and read a part
-   * at a time (so what is sent and recorded is what is on disk, and a phone holds one part). A file
-   * grown past the limit since the scan stays here, named.
+   * Files changed here on one revision, each read as it is added to a push and the push sent as
+   * soon as the next file would not fit, so what is sent and recorded is what is on disk and a
+   * device holds one push at a time. A file grown past the limit since the scan stays here, named.
    */
-  const pushGroup = async (
-    base: string | null,
-    items: readonly { readonly path: string; readonly size: number }[]
-  ) => {
-    const perPart = await inOrder(chunks(items), async (part) => {
-      const read = await inOrder(part, async ({ path }) => {
-        const bytes = (await vault.read(path)) ?? null;
-        return {
-          blob: bytes === null ? null : await blobId(bytes),
-          bytes,
-          path,
-        };
-      });
-      const grown = read.filter(
-        ({ bytes }) => bytes !== null && bytes.length > core.maxFileBytes
-      );
-      const ready = read
-        .filter((item) => !grown.includes(item))
-        .map(({ blob, bytes, path }) => {
-          const wire = toWire(path, bytes);
-          return { blob, size: wire.size, wire };
-        });
-      // A file grown since the scan can make the part more than one push carries: cut it again.
-      const sent = await inOrder(
-        chunks(ready),
-        async (exact) => await deliver(base, exact)
-      );
-      return { grown: grown.map(({ path }) => path), outcomes: sent.flat() };
-    });
-    return {
-      grown: perPart.flatMap(({ grown }) => grown),
-      outcomes: perPart.flatMap(({ outcomes }) => outcomes),
+  const pushGroup = async (base: string | null, items: readonly Changed[]) => {
+    const grown: string[] = [];
+    const outcomes: Outcome[] = [];
+    let part: Ready[] = [];
+    let size = 0;
+    const flush = async () => {
+      const sending = part;
+      part = [];
+      size = 0;
+      if (sending.length > 0) {
+        outcomes.push(...(await deliver(base, sending)));
+      }
     };
+    await inOrder(items, async ({ here, identity, path }) => {
+      const bytes =
+        here === undefined ? null : ((await vault.read(here)) ?? null);
+      if (bytes !== null && bytes.length > core.maxFileBytes) {
+        grown.push(path);
+        return;
+      }
+      const wire = toWire(path, bytes);
+      if (part.length >= PUSH_FILES || size + wire.size > PUSH_WIRE_BYTES) {
+        await flush();
+      }
+      part.push({
+        blob: bytes === null ? null : await blobId(bytes),
+        identity,
+        wire,
+      });
+      size += wire.size;
+    });
+    await flush();
+    return { grown, outcomes };
   };
 
   /**
-   * What changed here, grouped by the revision each change was made on, each with the most it
-   * takes in a push; and what stays here: files too large, named like another file but for case,
-   * or refused for good and unchanged since.
+   * What changed here, grouped by the revision each change was made on; and what stays here:
+   * files too large, named like another file but for case, or refused for good and unchanged since.
    */
   const changedHere = async (index: LocalIndex) => {
-    const { files, frozen } = core.state();
-    const paths = [
-      ...new Set([...index.listed, ...Object.keys(files)]),
+    const { files, frozen, refused } = core.state();
+    const identities = [
+      ...new Set([
+        ...index.here.keys(),
+        ...Object.keys(files),
+        ...Object.keys(refused),
+      ]),
     ].toSorted();
-    const groups = new Map<string | null, { path: string; size: number }[]>();
-    const skipped: string[] = [];
+    const groups = new Map<string | null, Changed[]>();
+    // Two files here that differ only in case are one file to the vault: neither goes.
+    const skipped = [...index.clashing.values()].flat();
     const cleared: string[] = [];
-    await inOrder(paths, async (path) => {
-      if (frozen[path] !== undefined) {
+    await inOrder(identities, async (identity) => {
+      if (frozen[identity] !== undefined || clashes(index, identity)) {
         return;
       }
-      // Two files here that differ only in case are one file to the vault: neither goes.
-      if (clashes(index, path)) {
-        skipped.push(path);
-        return;
-      }
-      const bytes = await vault.read(path);
+      const here = spelledHere(index, identity);
+      const bytes = here === undefined ? undefined : await vault.read(here);
       if (bytes !== undefined && bytes.length > core.maxFileBytes) {
-        skipped.push(path);
+        skipped.push(here ?? identity);
         return;
       }
       const blob = bytes === undefined ? null : await blobId(bytes);
-      const refused = core.state().refused[path];
-      if (refused !== undefined) {
-        if (refused === blob) {
-          skipped.push(path);
+      const refusedBlob = refused[identity];
+      if (refusedBlob !== undefined) {
+        if (refusedBlob === blob) {
+          skipped.push(here ?? identity);
           return;
         }
-        cleared.push(path);
+        cleared.push(identity);
       }
-      const baseline = files[path];
+      const baseline = files[identity];
       if ((blob ?? undefined) === baseline?.blob) {
         return;
       }
       // A file new here is a change to an empty start (null), so a note the vault also has meets
-      // it as a conflict, never an overwrite.
+      // it as a conflict, never an overwrite. A delete goes by identity: the vault spells it.
       const base = baseline?.at ?? null;
-      const size = worstWire(bytes === undefined ? null : bytes.length);
-      groups.set(base, [...(groups.get(base) ?? []), { path, size }]);
+      groups.set(base, [
+        ...(groups.get(base) ?? []),
+        { here, identity, path: here ?? identity },
+      ]);
     });
     if (cleared.length > 0) {
       const state = core.state();
@@ -189,7 +203,7 @@ export const createPush = (core: Core) => {
         ...state,
         refused: Object.fromEntries(
           Object.entries(state.refused).filter(
-            ([path]) => !cleared.includes(path)
+            ([identity]) => !cleared.includes(identity)
           )
         ),
       });
@@ -197,18 +211,17 @@ export const createPush = (core: Core) => {
     return { groups, skipped };
   };
 
-  /** Pushes every file changed here, one operation per revision and per part one call can carry. */
+  /** Pushes every file changed here, one operation per revision and per push one call can carry. */
   const pushAll = async (index: LocalIndex) => {
     const { groups, skipped } = await changedHere(index);
     const perGroup = await inOrder(
       [...groups],
       async ([base, items]) => await pushGroup(base, items)
     );
-    const outcomes = perGroup.flatMap((group) => group.outcomes);
     const conflicts: string[] = [];
     const refused: string[] = [];
     let pushed = 0;
-    for (const outcome of outcomes) {
+    for (const outcome of perGroup.flatMap((group) => group.outcomes)) {
       if ("refused" in outcome) {
         refused.push(outcome.refused);
       } else if (outcome.landing.conflict === null) {
@@ -230,11 +243,12 @@ export const createPush = (core: Core) => {
 
   /**
    * A push whose answer was lost. Settled from the vault's record; when the vault does not know it
-   * as landed or conflicted, sent again under the same id if the files are still what was sent,
-   * so a push recorded but never landed lands once. Otherwise, or when the vault refuses it for
-   * good, the files are simply changed here and go with the next push.
+   * as landed or conflicted, sent again exactly as it was (same id, same paths) if the files are
+   * still what was sent, so a push recorded but never landed lands once. Otherwise (a file changed,
+   * one with two files here now, or the vault refusing it) the files are simply changed here and go
+   * with the next push.
    */
-  const recover = async () => {
+  const recover = async (index: LocalIndex) => {
     const { pending } = core.state();
     if (pending === null) {
       return;
@@ -244,16 +258,20 @@ export const createPush = (core: Core) => {
       await core.save(settle(core.state(), pending, landing));
       return;
     }
-    const read = await inOrder(
-      Object.entries(pending.sent),
-      async ([path, blob]) => {
-        const bytes = (await vault.read(path)) ?? null;
-        return {
-          same: (bytes === null ? null : await blobId(bytes)) === blob,
-          wire: toWire(path, bytes),
-        };
-      }
-    );
+    const sent = Object.entries(pending.sent);
+    if (sent.some(([path]) => clashes(index, same(path)))) {
+      await forget();
+      return;
+    }
+    const read = await inOrder(sent, async ([path, blob]) => {
+      const here = spelledHere(index, same(path));
+      const bytes =
+        here === undefined ? null : ((await vault.read(here)) ?? null);
+      return {
+        same: (bytes === null ? null : await blobId(bytes)) === blob,
+        wire: toWire(path, bytes),
+      };
+    });
     if (!read.every((item) => item.same)) {
       await forget();
       return;

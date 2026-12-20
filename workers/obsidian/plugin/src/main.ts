@@ -1,11 +1,13 @@
 // The Obsidian plugin: a device of the vault the engine holds. It connects to the engine as an iii
 // worker and syncs when the vault says it moved, when the connection comes back, when Obsidian is
-// brought back to the front, and a few seconds after the person stops typing. One sync runs at a
-// time; a sync asked for while one runs follows it.
+// brought back to the front, and a few seconds after the person stops typing. When it syncs and
+// through which connection is the runner's: one sync at a time, and none while the engine changes.
 import { Notice, Platform, Plugin } from "obsidian";
 
 import { connectEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
+import { createRunner } from "./runner.ts";
+import type { Identity } from "./runner.ts";
 import { decodeSaved, savedOrFresh } from "./saved.ts";
 import type { SavedData } from "./saved.ts";
 import { SyncSettings } from "./settings.ts";
@@ -40,20 +42,31 @@ export default class VaultSync extends Plugin {
   /** What data.json holds, kept here: every change goes through `persist`, one write at a time. */
   private saved: SavedData = { settings: {}, states: {} };
   private writing: Promise<SavedData> = Promise.resolve(this.saved);
-  private engine: Engine | undefined;
   private status: HTMLElement | undefined;
   private timer: number | undefined;
-  private running: Promise<void> | undefined;
-  private again = false;
-  /** Set while the engine or the device id changes: no sync starts then. */
-  private switching = false;
-  private updating: Promise<null> = Promise.resolve(null);
+  private readonly runner = createRunner<Engine>({
+    connect: (identity) => this.connect(identity),
+    sync: async (engine) => {
+      await this.syncOnce(engine);
+    },
+  });
 
   override async onload() {
-    this.saved = savedOrFresh(decodeSaved(await this.loadData()));
+    this.status = this.addStatusBarItem();
+    const found: unknown = await this.loadData();
+    const decoded = decodeSaved(found);
+    if (found !== null && decoded._tag === "None") {
+      // Never written over: it holds what this device agreed with the vault on.
+      this.show("its saved data could not be read, so it does not sync");
+      tell(
+        "the plugin's saved data could not be read. It is left as it is, and nothing syncs until it can be read.",
+        NOTICE_MS
+      );
+      return;
+    }
+    this.saved = savedOrFresh(decoded);
     this.settings = { ...this.settings, ...this.saved.settings };
     await this.persist({ settings: this.settings });
-    this.status = this.addStatusBarItem();
     this.addSettingTab(
       new SyncSettings(this.app, this, {
         settings: () => this.settings,
@@ -64,7 +77,7 @@ export default class VaultSync extends Plugin {
     );
     this.addCommand({
       callback: () => {
-        this.syncNow();
+        this.runner.syncNow();
       },
       id: "sync-now",
       name: "Sync now",
@@ -88,51 +101,28 @@ export default class VaultSync extends Plugin {
         this.later(0);
       }
     });
-    this.connect();
+    await this.runner.moveTo(this.identity());
   }
 
   override onunload() {
     window.clearTimeout(this.timer);
-    void this.engine?.close();
+    void this.runner.stop();
   }
 
-  /** Applies settings changes one at a time, in the order they were made. */
+  private identity(): Identity {
+    return { device: this.settings.device, url: this.settings.url };
+  }
+
+  /** Takes a settings change at once, moves to the engine it names, then saves it. */
   private async update(change: Partial<Settings>) {
-    // A change that failed does not stop the ones after it.
-    const next = this.updating
-      .catch(() => null)
-      .then(async () => {
-        await this.apply(change);
-        return null;
-      });
-    this.updating = next;
-    await next;
-  }
-
-  private async apply(change: Partial<Settings>) {
-    const reconnect =
-      (change.url !== undefined && change.url !== this.settings.url) ||
-      (change.device !== undefined && change.device !== this.settings.device);
-    if (!reconnect) {
-      this.settings = { ...this.settings, ...change };
-      await this.persist({ settings: this.settings });
-      return;
-    }
-    // A sync bound to the old engine finishes first, and none starts until the new one is
-    // connected: a sync asked for meanwhile runs after, on the new connection.
-    this.switching = true;
+    this.settings = { ...this.settings, ...change };
+    await this.runner.moveTo(this.identity());
     try {
-      await this.running;
-      this.settings = { ...this.settings, ...change };
       await this.persist({ settings: this.settings });
-      await this.engine?.close();
-      this.connect();
-    } finally {
-      this.switching = false;
-    }
-    if (this.again) {
-      this.again = false;
-      this.syncNow();
+    } catch {
+      tell(
+        "the settings could not be saved; they hold until Obsidian restarts."
+      );
     }
   }
 
@@ -153,51 +143,32 @@ export default class VaultSync extends Plugin {
     this.status?.setText(`Vault sync: ${text}`);
   }
 
-  private connect() {
-    this.engine = undefined;
-    if (this.settings.url === "") {
+  private connect(identity: Identity) {
+    if (identity.url === "") {
       this.show("set the engine's address");
       return;
     }
     this.show("connecting");
-    this.engine = connectEngine({
-      device: this.settings.device,
+    return connectEngine({
+      device: identity.device,
       onHint: () => {
         this.later(0);
       },
       onState: (state) => {
         this.show(state);
       },
-      url: this.settings.url,
+      url: identity.url,
     });
   }
 
   private later(delay: number) {
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
-      this.syncNow();
+      this.runner.syncNow();
     }, delay);
   }
 
-  private syncNow() {
-    if (this.running !== undefined || this.switching) {
-      this.again = true;
-      return;
-    }
-    this.running = this.syncOnce().finally(() => {
-      this.running = undefined;
-      if (this.again) {
-        this.again = false;
-        this.syncNow();
-      }
-    });
-  }
-
-  private async syncOnce() {
-    const { engine } = this;
-    if (engine === undefined) {
-      return;
-    }
+  private async syncOnce(engine: Engine) {
     this.show("syncing");
     // The identity the connection was opened with, for the whole sync: its state is kept under it.
     const { device, url } = engine;
@@ -217,7 +188,7 @@ export default class VaultSync extends Plugin {
           });
         },
       },
-      vault: obsidianVault(this.app),
+      vault: obsidianVault(this.app.vault),
     });
     try {
       const report = await sync.run();
@@ -239,7 +210,7 @@ export default class VaultSync extends Plugin {
   }
 
   private async showConflicts() {
-    const { engine } = this;
+    const engine = this.runner.connection();
     if (engine === undefined) {
       tell("not connected.");
       return;

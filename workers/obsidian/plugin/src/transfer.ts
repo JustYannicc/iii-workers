@@ -10,7 +10,7 @@ import type { Landing, Pending, Remote, SyncState } from "./types.ts";
 
 export const PART = 4_194_304;
 /** One push carries at most this many files, and this many bytes as sent (JSON, base64 or text). */
-const PUSH_FILES = 100;
+export const PUSH_FILES = 100;
 export const PUSH_WIRE_BYTES = 12_582_912;
 /** The largest file a push carries: base64, the worst a file is sent as, keeps it inside a push. */
 export const MAX_PUSH_FILE = Math.floor((PUSH_WIRE_BYTES / 4) * 3);
@@ -99,10 +99,6 @@ export interface WireEdit {
   readonly size: number;
 }
 
-/** What a file at most takes in a push, from its size: base64 and quotes; a delete is `null`. */
-export const worstWire = (bytes: number | null) =>
-  bytes === null ? 4 : Math.ceil(bytes / 3) * 4 + 2;
-
 /** An edit as it goes over the wire: text when that is smaller once JSON escapes it, else base64. */
 export const toWire = (path: string, bytes: Uint8Array | null): WireEdit => {
   if (bytes === null) {
@@ -119,35 +115,11 @@ export const toWire = (path: string, bytes: Uint8Array | null): WireEdit => {
     : { content: base64, encoding: "base64", path, size: base64.length + 2 };
 };
 
-/** Splits items into pushes no larger than one call can carry, by the bytes each takes. */
-export const chunks = <T extends { readonly size: number }>(
-  items: readonly T[]
-) => {
-  const out: T[][] = [];
-  let current: T[] = [];
-  let size = 0;
-  for (const item of items) {
-    if (
-      current.length > 0 &&
-      (current.length >= PUSH_FILES || size + item.size > PUSH_WIRE_BYTES)
-    ) {
-      out.push(current);
-      current = [];
-      size = 0;
-    }
-    current.push(item);
-    size += item.size;
-  }
-  if (current.length > 0) {
-    out.push(current);
-  }
-  return out;
-};
-
 // The vault's answers to a push that no retry changes: a file too large for it, a path it does not
-// take, a revision it does not have, an operation id it knows with other edits. The vault's folder
-// being unset or away is not among them: that passes, and the same push is sent again. A typed
-// failure reaches the device as JSON in the message the call rejects with.
+// take, a revision it does not have. The vault's folder being unset or away is not among them: that
+// passes, and the same push is sent again. An operation id the vault knows with other edits is not
+// either: the same files go again under a fresh id. A typed failure reaches the device as JSON in
+// the message the call rejects with.
 const Refusal = Schema.Struct({
   message: Schema.fromJsonString(
     Schema.Struct({
@@ -170,7 +142,10 @@ const Refusal = Schema.Struct({
  */
 export const decodeRefusal = Schema.decodeUnknownOption(Refusal);
 
-/** The refusal's tag, or null when what was caught is not a refusal for good. */
+/**
+ * The refusal's tag, or null when the same push may simply be sent again. For `OperationReused`
+ * the push is dropped and its files go again under a fresh id; the others are refusals for good.
+ */
 export const refusalTag = (found: ReturnType<typeof decodeRefusal>) =>
   found._tag === "Some" ? found.value.message.failure._tag : null;
 
@@ -190,17 +165,18 @@ export const settle = (
   pending: Pending,
   landing: Landing
 ): SyncState => {
+  const sent = Object.entries(pending.sent).map(
+    ([path, blob]) => [same(path), blob] as const
+  );
   if (landing.conflict !== null) {
-    // Only the paths both sides changed wait; the rest of the push stays changed here and goes
+    // Only the files both sides changed wait; the rest of the push stays changed here and goes
     // again on the next run. The vault names paths as it spells them, which may differ in case.
+    const conflicted = new Set(landing.conflict.paths.map(same));
     let { frozen } = state;
-    for (const conflicted of landing.conflict.paths) {
-      const sent = Object.entries(pending.sent).find(
-        ([path]) => same(path) === same(conflicted)
-      );
-      if (sent !== undefined) {
-        frozen = withKey(frozen, sent[0], {
-          blob: sent[1],
+    for (const [identity, blob] of sent) {
+      if (conflicted.has(identity)) {
+        frozen = withKey(frozen, identity, {
+          blob,
           commit: landing.commit,
           conflict: landing.conflict.conflict,
         });
@@ -208,14 +184,18 @@ export const settle = (
     }
     return { ...state, frozen, pending: null };
   }
-  let { files, recheck } = state;
-  for (const [path, blob] of Object.entries(pending.sent)) {
+  let { files } = state;
+  for (const [identity, blob] of sent) {
     files = withKey(
       files,
-      path,
+      identity,
       blob === null ? undefined : { at: landing.commit, blob }
     );
-    recheck = including(recheck, path);
   }
-  return { ...state, files, pending: null, recheck };
+  return {
+    ...state,
+    files,
+    pending: null,
+    recheck: including(state.recheck, ...sent.map(([identity]) => identity)),
+  };
 };

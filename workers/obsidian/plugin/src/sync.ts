@@ -1,8 +1,10 @@
-// One sync of a device with the vault on the engine: settle a push whose answer was lost, take the
-// resolutions of conflicts a person resolved, pull, push what changed here, then pull what the push
-// merged. The state is saved at every step, so a sync cut short anywhere resumes from where it was.
+// One sync of a device with the vault on the engine: settle what a run cut short was writing and a
+// push whose answer was lost, take the resolutions of conflicts a person resolved, pull, push what
+// changed here, then pull what the push merged. The state is saved at every step, so a sync cut
+// short anywhere resumes from where it was.
 import { createPull } from "./pull.ts";
 import { createPush } from "./push.ts";
+import { localIndex } from "./spelling.ts";
 import { MAX_PUSH_FILE } from "./transfer.ts";
 import { emptyState } from "./types.ts";
 import type { Core, SyncOptions, SyncState } from "./types.ts";
@@ -41,13 +43,14 @@ export const createSync = (options: SyncOptions) => {
       device: options.device.id,
       name: options.device.name,
     });
-    await pull.indexHere();
-    await push.recover();
-    await pull.thaw();
+    // The files here are listed again before each step that reads them: the one before may have
+    // written some.
+    const here = () => localIndex(options.vault.list());
+    await pull.settleApplying(here());
+    await push.recover(here());
+    await pull.thaw(here());
     const first = await pull.pullAll();
-    const { conflicts, pushed, skipped } = await push.pushAll(
-      await pull.indexHere()
-    );
+    const { conflicts, pushed, skipped } = await push.pushAll(here());
     const second = pushed > 0 ? await pull.pullAll() : 0;
     return {
       conflicts,
