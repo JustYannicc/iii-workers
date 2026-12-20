@@ -16,6 +16,7 @@ import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { storeOrigin } from "./amazon-sites.ts";
 import {
+  passedOn,
   protocolHeaders,
   statusOf,
   urlOf,
@@ -36,6 +37,24 @@ import { originFor } from "./signed.ts";
 import { atSite, sampleRegion } from "./sites.ts";
 
 const readJson = Schema.decodeUnknownOption(Schema.Json);
+
+/**
+ * The answer's headers as connect passes them on: names lowercased as its HTTP client gives them,
+ * then only those connect passes (link, location, retry-after, rate limits, and the description's
+ * api.pass_headers), counts kept to counts. Without a service, every header as given.
+ */
+const passedHeaders = (
+  service: Service | undefined,
+  headers: Readonly<Record<string, string>> | undefined
+) => {
+  const lowered = Object.fromEntries(
+    Object.entries(headers ?? {}).map(([name, value]) => [
+      name.toLowerCase(),
+      value,
+    ])
+  );
+  return service === undefined ? lowered : passedOn(service, lowered, []);
+};
 
 /** What the service answers: a status and a body, as connect::request passes it on. */
 export interface Answer {
@@ -250,7 +269,7 @@ export const withConnect = (
             ? reply.body
             : withhold(reply.body, withheldFor(at, one.path)),
         content_type: reply.content_type ?? null,
-        headers: reply.headers ?? {},
+        headers: passedHeaders(service, reply.headers),
         labels,
         status:
           at === undefined

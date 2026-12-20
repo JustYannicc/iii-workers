@@ -479,3 +479,42 @@ test("Google's reason wins over its status when it is one a worker acts on, and 
     { code: "other", status: 403 }
   );
 });
+
+test("sendWithHeaders hands a worker the answer's body and only the headers connect passes on", async () => {
+  const page = defineFunction({
+    description: "Reads one page of notes.",
+    error: notes.Failure,
+    id: "notes::notes::page",
+    input: Schema.Struct({}),
+    output: Schema.Unknown,
+  });
+  const { run } = withConnect(
+    serve(
+      implement(page, () =>
+        notes.sendWithHeaders({ method: "GET", path: "/v1/notes" })
+      )
+    ),
+    {
+      body: [{ id: 1 }],
+      headers: {
+        Link: '<https://api.notes.example.com/v1/notes?page=2>; rel="next"',
+        "Retry-After": "30",
+        "Set-Cookie": "session=abc",
+        "X-Api-Key": "key-that-must-not-pass",
+        "X-RateLimit-Remaining": "41",
+      },
+      status: 200,
+    },
+    { service: notes.service }
+  );
+  const result = await run(call(page, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success, {
+    body: [{ id: 1 }],
+    headers: {
+      link: '<https://api.notes.example.com/v1/notes?page=2>; rel="next"',
+      "retry-after": "30",
+      "x-ratelimit-remaining": "41",
+    },
+  });
+});
