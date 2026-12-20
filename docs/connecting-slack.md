@@ -1,16 +1,18 @@
 # Connecting Slack workspaces
 
-What an engine needs before iii's stock `slack` worker reads Slack as a person, in each workspace they connect, with the token handed to it by [`connect`](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect) and never typed anywhere. `slack` 0.2.9 and later take a person's user token on its own, several workspaces, and tokens by `secret://` reference ([iii-hq/workers#2111](https://github.com/iii-hq/workers/pull/2111)).
+Connect each Slack workspace as a separate account. You sign in at Slack, then decide on the Connections page whether iii's stock `slack` worker may use that account. You never have to copy a user token yourself. [`slack` 0.2.9 and later](https://github.com/iii-hq/workers/pull/2111) support user tokens without a bot, multiple workspaces and `secret://` references.
 
 ## How it fits together
 
-- **`slack`** serves Slack's functions (`slack::search::messages`, `slack::conversations::history`, …). Its settings name each workspace's token by reference, never by value: `workspaces.work.user_token: secret://SLACK_WORK_USER_TOKEN`, and one such entry per workspace.
-- **`connect`** signs the person in to each workspace through Slack's consent page, as an account of the service `slack` (`work`, `personal`), and keeps `SLACK_<ACCOUNT>_USER_TOKEN` holding that account's token, with `slack` and `connect` as its readers. Those readers are what connect asks of the secrets worker, not a wall against other workers: in iii's stock secrets worker any worker on the engine can write any secret and add itself as a reader of one ([what connect's declarations hold against](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#services-whoever-runs-the-engine-declares)). Stock `slack` registers no service with connect, so whoever runs the engine declares it, in the file connect's `CONNECT_DESCRIPTIONS_FILE` names ([Services whoever runs the engine declares](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#services-whoever-runs-the-engine-declares)), with `slack` as the entry's owner and `deliver: { worker: "slack", secret: "SLACK_{ACCOUNT}_USER_TOKEN" }`. A delivery to the entry's own owner is authorised by the declaration itself: there is no Allow step.
-- **One Slack app**, created once by whoever runs the engine, signs in every workspace. It asks only for user scopes, so it acts as the person who signs in and has no bot.
+- **Whoever runs the engine** creates one Slack app for all workspaces and declares Slack in [Connect](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#services-whoever-runs-the-engine-declares). The declaration adds the Slack row and names the worker that can receive a copy. It copies nothing on its own.
+- **The workspace member** grants the app access at Slack. Connect keeps the sign-in and waits for the member to choose **Allow slack** on its review page before copying the user token for `slack`. Each account needs its own approval.
+- **The `slack` worker** reads the copy by reference and uses it to act as the member in that workspace. For example, `slack::search::messages` searches as that person.
+
+Connect asks the secrets worker to let only `connect` and `slack` read the copy. This relies on trusting the other workers on the engine. With iii's stock secrets worker, any worker on the engine can write any secret and add itself as a reader. See [what Connect's declarations hold against](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#services-whoever-runs-the-engine-declares).
 
 ## The declaration
 
-One entry in the declarations file, beside any others:
+Add this entry to the `services` array in the JSON file named by `CONNECT_DESCRIPTIONS_FILE`. Connect reads it at startup. Put `deliver_on_allow` beside `description` and set `reader` to the entry's `owner`. Omit both `description.deliver` and `store_as`.
 
 ```json
 {
@@ -65,15 +67,22 @@ One entry in the declarations file, beside any others:
         "url": "https://github.com/JustYannicc/iii-workers/blob/main/docs/connecting-slack.md",
         "how": "Create the app from the manifest on that page, add the redirect address shown here, turn on distribution, then give its Client ID and Client Secret here."
       }
-    },
-    "deliver": { "worker": "slack", "secret": "SLACK_{ACCOUNT}_USER_TOKEN" }
+    }
+  },
+  "deliver_on_allow": {
+    "secret": "SLACK_{ACCOUNT}_USER_TOKEN",
+    "reader": "slack"
   }
 }
 ```
 
-- `scope_param` and `token_path`: Slack takes a person's own scopes as `user_scope` and answers their token under `authed_user`.
-- `checks_pkce: false`: Slack checks a PKCE verifier only for an app turned into a public client (`pkce_enabled`), which the manifest below does not do, so connect opens the sign-in in a new tab rather than in iii's browser.
-- `slack`'s settings name the same secrets: `default_workspace: work`, `workspaces.work.user_token: secret://SLACK_WORK_USER_TOKEN`, and one such entry per workspace.
+Slack takes user scopes in `user_scope` and returns the user token and granted scopes under `authed_user`. Connect uses `token_path` to read both. Keep `checks_pkce` false for the app below. Slack checks a PKCE verifier only for public clients, so Connect opens this sign-in in a new tab.
+
+### Before anyone signs in
+
+- Check the Slack entry in `connect::declared::status` for `outcome: "accepted"` and `deliver: "on_allow"`. Older versions of Connect can show the row while ignoring `deliver_on_allow` and making no copy.
+- Set up [Connect's Allow page](https://github.com/JustYannicc/iii-workers/blob/main/workers/connect/README.md#every-route-goes-through-this-page) and list the member's Tailscale login in `CONNECT_ALLOW_LOGINS`. **Review** needs a tailnet address. Set `tailnet_url` if `public_url` is outside the tailnet. Without a tailnet address, the row explains why **Review** is missing.
+- Give each workspace its own `user_token` reference in the `slack` settings. Connect substitutes the account name in capitals for `{ACCOUNT}`, changing hyphens to underscores. For an account named `work`, set `workspaces.work.user_token` to `secret://SLACK_WORK_USER_TOKEN` and, if it is the default workspace, set `default_workspace` to `work`. Connect leaves a key kept there by hand untouched.
 
 ## The app, once
 
@@ -131,8 +140,14 @@ Read scopes only, for the reads of `slack`:
 | `users:read`, `users:read.email`, `users.profile:read` | `slack::users::list`, `::info`, `::lookup-by-email`, `::profile-get` |
 | `reactions:read`, `pins:read`, `files:read` | `slack::reactions::get`, `slack::pins::list`, `slack::files::info`, `::list`, `::download` |
 
-Posting, reacting, pinning and uploading need `chat:write`, `reactions:write`, `pins:write`, `files:write` and `bookmarks:write`. Add them to the manifest only when the person wants those functions to work; every workspace connected before then signs in again to grant them.
+Posting, reacting, pinning, uploading and managing bookmarks need additional scopes (`chat:write`, `reactions:write`, `pins:write`, `files:write` and `bookmarks:write`). If you want any of these actions, add the corresponding scopes to both the app manifest and the declaration, then sign in again for each affected workspace.
 
 ## What only the workspace's member can do
 
-For each workspace, once, on the Connections page in iii's console, in the **Slack** row: press **Connect Slack** (the first account is saved as `main`; its menu's **Rename** gives it the name the `slack` worker's settings use, such as `work`) or **Add another account** with its name (`personal`), pick the workspace at Slack and agree. connect then writes that workspace's token for `slack`, and `slack` reads it at once. A workspace whose admins approve apps first shows Slack's request page instead: the app is installed once an admin approves it, and connecting again then goes through.
+Repeat these steps for each workspace.
+
+1. Open **Connections** in iii's console. In the **Slack** row, choose **Connect Slack** for the first workspace. For each additional workspace, choose **Add another Slack account** and give the account a name.
+2. In the new tab, choose the workspace and consent at Slack. If Slack asks you to request admin approval, wait for approval and connect again.
+3. Return to **Connections**. The account shows **Not in use yet**. Make sure its name matches the token reference in the `slack` settings. The first account starts as `main`. Use **Name it** or **Rename** to change it to `work` for the example above.
+4. Choose **Review** beside that account. Connect opens a new tab asking **Let slack use your Slack sign-in?** Check the account, your Slack identity, the receiving worker (`slack`) and the scopes Slack granted.
+5. Choose **Allow slack** to let Connect copy this account's token, or **Cancel** to leave it with Connect. Each workspace needs its own approval.
