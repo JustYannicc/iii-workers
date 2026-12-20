@@ -1,5 +1,8 @@
 // Synthetic list answers. The services follow page-dom/logo-services, with the site fields
 // from aws/src/connect, web rows like Luma and declared keys like ui-declared.
+import * as Schema from "effect/Schema";
+import type { fakeConsole } from "iii-effect-ui/testing";
+
 import type { Installation } from "../ui/src/page-lists.ts";
 import type { StepRow } from "../ui/src/steps.ts";
 import type { Account, ServiceEntry, Snapshot } from "../ui/src/suites.ts";
@@ -78,7 +81,7 @@ export const listed: Snapshot = {
       connecting: { part_of: "luma" },
     },
     {
-      ...service("zoho-people", "Zoho People", "sign_in"),
+      ...service("zoo", "Zoo", "sign_in"),
       connecting: { not_yet: "This sign-in isn't ready yet." },
     },
     service("nebula", "Nebula", "web"),
@@ -142,7 +145,7 @@ export const apps: Installation[] = [
 ];
 
 // connect::steps::list, as in page-dom/steps. The title belongs to the person.
-export const chat: StepRow = {
+export const several: StepRow = {
   accounts: ["Personal", "Office", "Travel"].map((title, index) => ({
     account: `account-${index}`,
     name: `+1 202 555 010${index}`,
@@ -150,41 +153,63 @@ export const chat: StepRow = {
     title,
   })),
   accounts_kept: "several",
-  id: "whatsapp",
+  id: "messages-bridges-whatsapp",
   name: "WhatsApp",
   reach: "running",
   worker: "messages-bridges",
 };
 
-export const answers = (workers: readonly Installation[]) => (id: string) => {
-  switch (id) {
-    case "connect::connections::list": {
-      return { workers };
-    }
-    case "connect::keeper::status": {
-      return { keeper: "onepassword", state: "working" };
-    }
-    case "connect::steps::list": {
-      return { services: [chat] };
-    }
-    case "connect::services::list": {
-      return { services: listed.services, unserved: listed.unserved };
-    }
-    case "connect::clients::list": {
-      return { clients: listed.clients };
-    }
-    case "connect::accounts::list": {
-      return { accounts: listed.accounts };
-    }
-    case "connect::accounts::web-can-sign-in":
-    case "connect::accounts::can-sign-in-here": {
-      return { ready: true };
-    }
-    case "connect::mcp-clients::shown": {
-      return { clients: [] };
-    }
-    default: {
-      throw new Error(`Unexpected call to ${id}`);
-    }
-  }
+// messages-bridges/src/registration.ts permits one WhatsApp account.
+export const chat: StepRow = {
+  ...several,
+  accounts: several.accounts.slice(0, 1),
+  accounts_kept: "one",
 };
+
+const awsRead = Schema.is(Schema.Struct({ service: Schema.Literal("aws") }));
+export const answers =
+  (workers: readonly Installation[]): Parameters<typeof fakeConsole>[0] =>
+  (id, payload) => {
+    switch (id) {
+      case "connect::connections::list": {
+        return { workers };
+      }
+      case "connect::keeper::status": {
+        return { keeper: "onepassword", state: "working" };
+      }
+      case "connect::steps::list": {
+        return { services: [chat] };
+      }
+      case "connect::services::list": {
+        return { services: listed.services, unserved: listed.unserved };
+      }
+      case "connect::clients::list": {
+        return { clients: listed.clients };
+      }
+      case "connect::accounts::list": {
+        return { accounts: listed.accounts };
+      }
+      case "connect::site-icons::list": {
+        return { icons: [] };
+      }
+      case "connect::accounts::can-sign-in-here": {
+        if (awsRead(payload)) {
+          return {
+            ready: false,
+            why: "not_oauth",
+            reason: "This service is not signed in through a consent page.",
+          };
+        }
+        return { ready: true };
+      }
+      case "connect::accounts::web-can-sign-in": {
+        return { ready: true };
+      }
+      case "connect::mcp-clients::shown": {
+        return { clients: [] };
+      }
+      default: {
+        throw new Error(`Unexpected call to ${id}`);
+      }
+    }
+  };

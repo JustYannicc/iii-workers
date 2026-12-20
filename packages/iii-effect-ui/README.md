@@ -2,6 +2,10 @@
 
 A worker's page in iii's console, written in Effect. The page sits in iii's own frame (`@iii-dev/console-ui`) and is drawn inside it with Dashboard Blocks from [`console-blocks`](https://github.com/JustYannicc/iii-workers/tree/main/packages/console-blocks), themed by the console's tokens, so it looks and behaves like a page of the console. Its state, reads and calls are Effect atoms (`effect/reactivity`, with `@effect/atom-react`), and it calls its worker's functions with the worker's own contracts, typed failures included.
 
+## Opening Connections from settings
+
+The shared settings form registers with the console through `registerSettings(host, worker)`. **Open Connections** calls `host.panels.open({ pageId: "connect-accounts", context: { worker } })`. The workspace opens or reuses the Connections pane. Connect selects All, scrolls to the service and focuses its row once per request. A console without the panels API shows a hint to open Connections manually.
+
 ## A page in four files
 
 ```text

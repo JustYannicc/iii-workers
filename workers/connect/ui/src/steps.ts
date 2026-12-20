@@ -4,11 +4,12 @@
 // sign-in, step-row.tsx draws it. A row says one true thing at a time, and a step nobody answered
 // is never drawn as connected or as gone.
 
-import type { stepsList, StepShown } from "../../src/contracts.ts";
+import type { StepShown } from "../../src/contracts.ts";
 import { readable } from "./account-name.ts";
+import type { withStepNames } from "./page-lists.ts";
 
 /** One service whose worker signs it in, as connect lists it. */
-export type StepRow = (typeof stepsList.output.Type)["services"][number];
+export type StepRow = ReturnType<typeof withStepNames>["services"][number];
 export type StepAccountRow = StepRow["accounts"][number];
 
 /** What a sign-in that waits for the person shows. */
@@ -214,7 +215,9 @@ export const rowLook = (row: StepRow, phase: Phase): RowLook => {
 
 /** Who an account is: its name, or the network's account when it has none to show. */
 export const accountWho = (account: StepAccountRow, network: string): string =>
-  readable(account.name) ?? `${network} account`;
+  readable(account.display_name) ??
+  readable(account.name) ??
+  `${network} account`;
 
 /** The accounts that were connected, named, as a list in words. */
 const wasConnected = (row: StepRow): string | undefined => {
@@ -288,10 +291,13 @@ export const stepAccountTitle = (
 ): StepAccountTitle => {
   const who = accountWho(account, network);
   const title = readable(account.title);
-  if (title === undefined || title === who) {
+  if (title === undefined) {
     return { title: who };
   }
-  return readable(account.name) === undefined ? { title } : { title, who };
+  const identity = readable(account.name) ?? readable(account.display_name);
+  return identity === undefined || identity === title
+    ? { title }
+    : { title, who: identity };
 };
 
 /** Why a name typed for a new account of the row cannot be used, if it cannot. */
@@ -401,7 +407,7 @@ export const stepsUnder = (
     );
   }
   if (tab === "available") {
-    return rows.filter((row) => row.accounts.length === 0 && runs(row));
+    return rows.filter((row) => row.accounts.length === 0 && startable(row));
   }
   return rows;
 };

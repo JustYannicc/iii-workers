@@ -1,12 +1,14 @@
 // An app with no sign-in here. Its requirements alone can't say whether a key works.
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
+import { useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
 
 import { ConnectionLogo } from "./connection-logo.tsx";
 import { QUIET } from "./look.ts";
 import type { Look } from "./look.ts";
 import type { Installation } from "./page-lists.ts";
 import { installationName } from "./service-list.ts";
+import { installed } from "./state.ts";
 
 const needLine = (
   need: Installation["needs"][number],
@@ -65,6 +67,16 @@ const settingsOf = ({ needs, settings, worker }: Installation) => {
   return destination.join("/");
 };
 
+const CheckAvailability = () => {
+  const refresh = useAtomRefresh(installed);
+  const checking = useAtomValue(installed).waiting;
+  return (
+    <Button size="sm" variant="outline" disabled={checking} onClick={refresh}>
+      {checking ? "Checking…" : "Check now"}
+    </Button>
+  );
+};
+
 export const AppConnection = ({ app }: { app: Installation }) => {
   const name = installationName(app);
   const look = appLook(app);
@@ -77,16 +89,23 @@ export const AppConnection = ({ app }: { app: Installation }) => {
     <ConnectionRow
       className="pt-4 pb-3"
       actions={
-        settings !== undefined && (
-          <Button
-            size="sm"
-            variant="outline"
-            nativeButton={false}
-            render={<a href={settings} aria-label={`Open ${name} settings`} />}
-          >
-            Open settings
-          </Button>
-        )
+        <>
+          {app.worker === "onepassword" && app.status !== undefined && (
+            <CheckAvailability />
+          )}
+          {settings !== undefined && (
+            <Button
+              size="sm"
+              variant="outline"
+              nativeButton={false}
+              render={
+                <a href={settings} aria-label={`Open ${name} settings`} />
+              }
+            >
+              Open settings
+            </Button>
+          )}
+        </>
       }
       logo={
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">

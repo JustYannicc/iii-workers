@@ -9,6 +9,7 @@ import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { onTestFinished, test } from "vitest";
 
+import { AppConnection } from "../../ui/src/app-connection.tsx";
 import { ConnectionLogo } from "../../ui/src/connection-logo.tsx";
 import { iconSources, siteIcons } from "../../ui/src/state.ts";
 import { SuiteLogo } from "../../ui/src/suite-logo.tsx";
@@ -70,7 +71,9 @@ test("declared and bundled marks precede a site PNG, then initials", async () =>
         service: "bulletin",
       }),
       createElement(ConnectionLogo, { service: "gmail" }),
-      createElement(ConnectionLogo, { service: "bulletin" }),
+      createElement(AppConnection, {
+        app: { worker: "bulletin", needs: ["account"] },
+      }),
       createElement(ConnectionLogo, { service: "other" })
     );
     root.render(createElement(ConsolePage, { host: console, children }));

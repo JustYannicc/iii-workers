@@ -203,6 +203,7 @@ export const SuiteView = ({
   undo,
   suite,
   waiting,
+  retry,
   problem,
   clickedHere,
   fallen,
@@ -215,6 +216,7 @@ export const SuiteView = ({
   suite: SuiteRow;
   secondary?: boolean;
   waiting: boolean;
+  retry?: Action | undefined;
   undo: Action | undefined;
   renderWay: (way: SuiteRow) => ReactNode;
   problem: string | null;
@@ -316,6 +318,7 @@ export const SuiteView = ({
         <div className="flex flex-col gap-2 pb-4 @md:pl-13">
           {progress && (
             <SignInProgress
+              retry={retry}
               undo={reopen}
               onStart={start}
               here={clickedHere !== undefined}

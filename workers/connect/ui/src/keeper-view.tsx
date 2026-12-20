@@ -27,7 +27,7 @@ import { QUIET } from "./look.ts";
 
 const Logo = ({ row }: { row: KeeperRow | null }) => (
   <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
-    {row?.logo === "onepassword" ? (
+    {row === null || row.logo === "onepassword" ? (
       <ConnectionLogo decorative service="onepassword" size={24} />
     ) : (
       <KeyRound aria-hidden className="text-muted-foreground size-5" />

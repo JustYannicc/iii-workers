@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
+
+import * as Effect from "effect/Effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Struct from "effect/Struct";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { test } from "vitest";
+
+import { keeperShown, CHECK_NOW, checkKeeper } from "../ui/src/keeper.ts";
+import { accountTitle } from "../ui/src/look.ts";
+import { catalogue } from "../ui/src/service-list.ts";
+import { canSignInHere, installations, installed } from "../ui/src/state.ts";
+import { stepRows } from "../ui/src/steps-state.ts";
+import { stepAccountTitle } from "../ui/src/steps.ts";
+import { suitesOf } from "../ui/src/suites.ts";
+import { tabsOf, countsOf } from "../ui/src/tally.ts";
+import {
+  answers,
+  apps,
+  chat,
+  listed,
+  keyAccount,
+  service,
+  vault,
+} from "./service-answers.ts";
+
+test("web placeholders are not identities, and an explicit key alias can resemble a generated label", () => {
+  const web = Struct.omit(keyAccount("luma", "main"), [
+    "identity_unknown",
+    "key_unchecked",
+  ]);
+  for (const identity of [
+    { id: "luma:main", name: "main" },
+    { id: "luma:main", name: "Other" },
+    { id: "else", name: "main" },
+  ]) {
+    const [suite] = suitesOf(
+      [service("luma", "Luma", "web")],
+      [{ ...web, identity }]
+    );
+    assert.deepEqual(suite?.accounts.map(accountTitle), [{ title: "Luma" }]);
+  }
+  const [exa] = suitesOf(
+    [service("exa", "Exa", "key")],
+    [{ ...keyAccount("exa", "exa-2"), named: true }]
+  );
+  assert.deepEqual(exa?.accounts.map(accountTitle), [{ title: "exa-2" }]);
+});
+
+test("a saved Maps member slug with a provisional identity is called Google Maps", () => {
+  const { identity_unknown: _unknown, ...saved } = keyAccount(
+    "google-maps",
+    "google-maps-air-quality"
+  );
+  const members = listed.services.filter(
+    (entry) => entry.suite === "google-maps"
+  );
+  for (const account of [
+    saved,
+    { ...saved, identity_unknown: true as const },
+  ]) {
+    const [suite] = suitesOf(members, [
+      { ...account, services: members.map(({ id }) => id) },
+    ]);
+    assert.deepEqual(suite?.accounts.map(accountTitle), [
+      { title: "Google Maps" },
+    ]);
+  }
+});
+
+const member = (name: string) => ({
+  ...service(name, name, "sign_in"),
+  suite: "group",
+  suite_name: "Group",
+});
+test("a mixed suite starts with an available member and never offers Turn on for a blocked member", () => {
+  const [suite] = suitesOf(
+    [
+      { ...member("a"), connecting: { not_yet: "Later." } },
+      member("b"),
+      member("c"),
+    ],
+    [{ ...keyAccount("group"), services: ["c"] }]
+  );
+  assert.equal(suite?.connect.input.service, "b");
+  assert.deepEqual(
+    suite?.accounts[0]?.turnOn.map(({ service: id }) => id),
+    ["b"]
+  );
+});
+
+test("an app that cannot be connected here appears under All alone", () => {
+  const { rows } = catalogue(
+    { ...listed, services: [] },
+    [],
+    [{ worker: "withings", needs: ["account"] }],
+    undefined
+  );
+  const tabs = tabsOf(rows);
+  assert.deepEqual(countsOf(tabs), {
+    all: 1,
+    attention: 0,
+    connected: 0,
+    available: 0,
+  });
+});
+
+test("the page reads step display names and AWS cannot start in a private tab", async ({
+  onTestFinished,
+}) => {
+  const reply = answers(apps);
+  const client = fakeConsole((id, payload) =>
+    id === "connect::steps::list"
+      ? {
+          services: [
+            {
+              ...chat,
+              accounts: [
+                {
+                  account: "main",
+                  name: "",
+                  status: "connected",
+                  display_name: "Chat 2",
+                },
+              ],
+            },
+          ],
+        }
+      : reply(id, payload)
+  );
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  const result = await Effect.runPromise(
+    AtomRegistry.getResult(registry, stepRows)
+  );
+  const account = result.services[0]?.accounts[0];
+  assert.ok(account);
+  assert.deepEqual(stepAccountTitle(account, "Chat"), { title: "Chat 2" });
+  const ready = await Effect.runPromise(
+    AtomRegistry.getResult(registry, canSignInHere)
+  );
+  assert.equal(ready.get("aws")?.ready, false);
+  assert.match(ready.get("aws")?.why ?? "", /new tab/u);
+});
+
+test("a failed keeper read retains one vault row until Check now succeeds", async ({
+  onTestFinished,
+}) => {
+  const reply = answers([{ worker: vault.worker, needs: vault.needs }]);
+  const client = fakeConsole((id, payload) => {
+    if (
+      id === "connect::keeper::status" &&
+      !isDeepStrictEqual(payload, CHECK_NOW)
+    ) {
+      throw new Error("unavailable");
+    }
+    return reply(id, payload);
+  });
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(installations);
+  await Effect.runPromise(AtomRegistry.getResult(registry, installed));
+  await assert.rejects(
+    Effect.runPromise(AtomRegistry.getResult(registry, keeperShown))
+  );
+  const { apps: older, keeper } = registry.get(installations);
+  const { rows } = catalogue(listed, [], older, keeper);
+  assert.deepEqual(
+    tabsOf(rows).attention.map((row) => [
+      row.name,
+      row.keeper,
+      row.apps.length,
+    ]),
+    [["1Password", null, 0]]
+  );
+  registry.set(checkKeeper, CHECK_NOW);
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, keeperShown, { suspendOnWaiting: true })
+  );
+  assert.equal(registry.get(installations).keeper?.state, "working");
+});
+
+test("the installed vault refreshes after settings change without probing the keeper", async ({
+  onTestFinished,
+}) => {
+  const workers = [vault];
+  const client = fakeConsole(answers(workers));
+  const registry = client.registry();
+  onTestFinished(() => {
+    registry.dispose();
+  });
+  registry.mount(installations);
+  const read = async () =>
+    await Effect.runPromise(
+      AtomRegistry.getResult(registry, installed, { suspendOnWaiting: true })
+    );
+  const before = await read();
+  assert.equal(before[0]?.status?.state, "needs_attention");
+  workers[0] = { ...vault, status: { state: "working" } };
+  await client.fire("connect::keeper::on-settings-changed");
+  const after = await read();
+  assert.equal(after[0]?.status?.state, "working");
+  assert.equal(
+    client.calls.filter(
+      ({ functionId }) => functionId === "connect::keeper::status"
+    ).length,
+    0
+  );
+});

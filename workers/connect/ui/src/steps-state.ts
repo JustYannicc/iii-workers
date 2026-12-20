@@ -25,12 +25,12 @@ import {
   removeService,
   stepsCancel,
   stepsForget,
-  stepsList,
   stepsRename,
   stepsStep,
   stepsWorkersChanged,
 } from "../../src/contracts.ts";
 import { inWords, NOT_CONNECTED } from "./failure-words.ts";
+import { stepsForPage, withStepNames } from "./page-lists.ts";
 import { announcement } from "./state.ts";
 import { IDLE, keepsAsking, phaseOf, signInOf } from "./steps.ts";
 import type { Phase, StepRow } from "./steps.ts";
@@ -84,7 +84,11 @@ export const stepRows = consoleRuntime.atom((get) => {
   get(listChanged);
   get(workersChanged);
   get.mount(settled);
-  return inWords(call(stepsList, {}, { timeout: READ_TIMEOUT }));
+  return inWords(
+    call(stepsForPage, {}, { timeout: READ_TIMEOUT }).pipe(
+      Effect.map(withStepNames)
+    )
+  );
 });
 
 /** What a row is now, as far as why it stopped can still be true: its accounts and its worker's reach. */

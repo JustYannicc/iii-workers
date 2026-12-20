@@ -15,10 +15,10 @@ export interface ServiceRow {
   readonly suites: SuiteRow[];
   readonly steps: StepRow[];
   readonly apps: Installation[];
-  keeper?: KeeperAnswer;
+  keeper?: KeeperAnswer | null;
 }
 
-const byName = new Intl.Collator(undefined, { sensitivity: "accent" });
+const byName = new Intl.Collator(undefined, { sensitivity: "base" });
 const keyOf = (name: string) => name.trim().normalize().toLocaleLowerCase();
 
 export const withRefusals = (
@@ -52,7 +52,7 @@ export const serviceRows = (
   suites: readonly SuiteRow[],
   steps: readonly StepRow[],
   apps: readonly Installation[] = [],
-  keeper?: KeeperAnswer
+  keeper?: KeeperAnswer | null
 ): readonly ServiceRow[] => {
   const names = new Map<string, ServiceRow>();
   const ids = new Map<string, ServiceRow>();
@@ -83,7 +83,9 @@ export const serviceRows = (
   }
   if (
     !reportsVault(apps) &&
-    (keeper?.keeper === "onepassword" || keeper?.state === "not_in_use")
+    (keeper === null ||
+      keeper?.keeper === "onepassword" ||
+      keeper?.state === "not_in_use")
   ) {
     const row = ids.get("onepassword") ?? rowFor("1Password");
     row.keeper = keeper;
@@ -105,7 +107,7 @@ export const catalogue = (
   data: Snapshot,
   steps: readonly StepRow[],
   apps: readonly Installation[],
-  keeper: KeeperAnswer | undefined,
+  keeper: KeeperAnswer | null | undefined,
   notReady?: ReadonlyMap<string, string>
 ) => {
   const suites = suitesOf(
@@ -135,7 +137,7 @@ export const catalogue = (
 
 const appUnder = (app: Installation, tab: Tab): boolean => {
   if (app.status === undefined) {
-    return tab === "available" && app.needs.length > 0;
+    return tab === "available" && app.needs.some((need) => need !== "account");
   }
   if (app.status.state === "needs_attention") {
     return tab === "attention";
@@ -157,6 +159,7 @@ export const rowsUnder = (
       stepsUnder(row.steps, tab).length > 0 ||
       row.apps.some((app) => appUnder(app, tab)) ||
       (tab === "connected" && row.keeper?.state === "working") ||
-      (tab === "attention" && row.keeper?.state === "needs_attention")
+      (tab === "attention" &&
+        (row.keeper === null || row.keeper?.state === "needs_attention"))
   );
 };

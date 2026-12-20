@@ -515,19 +515,16 @@ test("only Reconnect on a connected account asks to replace the session", () => 
   assert.deepEqual(webSignInOf(web, web.connect), { service: "network" });
 });
 
-test("AWS closes its blank tab on an unknown site and ASVZ stays on its own row after a failed start", async ({
+test("AWS returns a link and waits while ASVZ reports a failed start on its own row", async ({
   onTestFinished,
 }) => {
   const client = fakeConsole(
     connect({
-      "connect::accounts::sign-in": () => {
-        throw typedFailure("connect::accounts::sign-in", {
-          _tag: "SignInFailed",
-          kind: "site",
-          reason: PLANTED,
-          said: { args: { suite: "AWS" }, id: "sites.not-a-site" },
-        });
-      },
+      "connect::accounts::sign-in": () => ({
+        service: "aws",
+        account: "main",
+        url: `${BASE}/connect/start?service=aws`,
+      }),
       "connect::accounts::web-sign-in": () => {
         throw typedFailure("connect::accounts::web-sign-in", {
           _tag: "SignInFailed",
@@ -563,12 +560,16 @@ test("AWS closes its blank tab on an unknown site and ASVZ stays on its own row 
     { service: "asvz" },
   ]);
   assert.deepEqual(registry.get(problems), {
-    aws: "AWS does not know that site.",
     asvz: "ASVZ was not connected: the account could not be kept. Try again.",
   });
+  const [wait] = registry.get(waitState).waiting;
+  assert.ok(wait?.retry);
+  assert.deepEqual(wait.retry, { kind: "sign-in", input });
+  assert.equal(tabs.tabs[0]?.at, `${BASE}/connect/start?service=aws`);
+  await click(registry, aws, wait.retry, { browser: tabs });
+  assert.equal(tabs.tabs.length, 2);
+  assert.equal(registry.get(waitState).waiting.length, 1);
+  registry.set(waitState, { type: "stop", suite: "aws" });
   assert.deepEqual(registry.get(waitState).waiting, []);
-  assert.equal(tabs.tabs.length, 1);
-  assert.equal(tabs.tabs[0]?.closed, true);
-  assert.equal(tabs.tabs[0]?.at, null);
   assert.deepEqual(panels.opened, []);
 });
