@@ -34,7 +34,8 @@ test("settings can name an installation, a step worker, an alternative or a suit
 
 const page = (
   alternative = false,
-  refused: Snapshot["refused_registrations"] = []
+  refused: Snapshot["refused_registrations"] = [],
+  managed = false
 ) => {
   const container = document.createElement("div");
   document.body.append(container);
@@ -54,6 +55,10 @@ const page = (
         },
       ]
     : [{ ...service("example", "Example", "web"), owner: "example-worker" }];
+  if (managed) {
+    services.push(service("cloudflare", "Cloudflare", "mcp_client"));
+    services.push(service("cloudflare-dns", "Cloudflare DNS", "key"));
+  }
   const selected = () => {
     const id = container
       .querySelector('[role="tab"][aria-selected="true"]')
@@ -71,7 +76,24 @@ const page = (
         { ...listed, accounts, services },
         [],
         [],
-        undefined
+        undefined,
+        undefined,
+        managed
+          ? [
+              {
+                service: "cloudflare",
+                guard: "ready",
+                guard_glob: "mcp::cloudflare-*::*",
+                mcp_client: "ready",
+                accounts: ["home", "work"].map((label) => ({
+                  by: "connect" as const,
+                  label,
+                  server: `cloudflare-${label}`,
+                  state: "connected" as const,
+                })),
+              },
+            ]
+          : []
       );
       act(() => {
         root.render(
@@ -97,6 +119,14 @@ const page = (
                 suite.name
               ),
             onStart: constVoid,
+            renderMcp: (entry) =>
+              createElement(
+                "span",
+                { key: entry.id },
+                entry.name,
+                " ",
+                entry.row?.accounts.length
+              ),
             renderStep: () => null,
           })
         );
@@ -151,6 +181,38 @@ test("refusals sort with services and count only toward attention", () => {
     select(tab);
     assert.equal(entries().length, 0);
   }
+});
+
+test("MCP accounts share the sorted list and counts with suites and refusals", () => {
+  const { show, container, select, selected } = page(
+    false,
+    [
+      {
+        count: 1,
+        last_at: new Date(0).toISOString(),
+        said: "failed",
+        said_id: "services.bad-id",
+        worker: "delta",
+      },
+    ],
+    true
+  );
+  show([broken], false);
+  const names = () =>
+    [...selected().querySelectorAll("li")].map((row) => row.textContent);
+  assert.match(container.textContent, /1 of 2 connected, 2 need attention\./u);
+  assert.equal(names().length, 3);
+  assert.equal(names()[0], "Cloudflare 2");
+  assert.match(names()[1] ?? "", /^delta tried/u);
+  assert.equal(names()[2], "Example");
+  select("Connected");
+  assert.deepEqual(names(), ["Cloudflare 2"]);
+  select("Needs attention");
+  assert.equal(names().length, 2);
+  assert.match(names()[0] ?? "", /^delta tried/u);
+  assert.equal(names()[1], "Example");
+  select("Available");
+  assert.deepEqual(names(), []);
 });
 
 test("a workspace request reveals and focuses the service once, even after filtering", () => {

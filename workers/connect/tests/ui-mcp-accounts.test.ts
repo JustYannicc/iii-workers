@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+
+import { setUpByHand } from "connect/testing";
+import { Exit } from "effect";
+import { test } from "vitest";
+
+import { mcpAccountsListLive } from "../src/mcp-account-rows.ts";
+import { mcpAccountsAddLive } from "../src/mcp-accounts.ts";
+import { listServicesLive } from "../src/services.ts";
+import { catalogue } from "../ui/src/service-list.ts";
+import { suitesOf, signInsOf } from "../ui/src/suites.ts";
+import { countsOf, servicesLine, tabsOf } from "../ui/src/tally.ts";
+import { MCP_URL, mcpWorld } from "./mcp-world.ts";
+
+const work = { label: "work", service: "cloudflare" };
+
+test("the Services tabs count one Cloudflare row with multiple accounts and no key form", async () => {
+  const { mcp, run } = mcpWorld();
+  assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));
+  setUpByHand(mcp, "cloudflare-home", MCP_URL);
+  const services = await run(listServicesLive.handler({}));
+  const accounts = await run(mcpAccountsListLive.handler({}));
+  assert.ok(Exit.isSuccess(services) && Exit.isSuccess(accounts));
+  const offered = services.value.services;
+  const { rows } = catalogue(
+    { ...services.value, accounts: [], clients: [] },
+    [],
+    [],
+    undefined,
+    undefined,
+    accounts.value.services
+  );
+  const tabs = tabsOf(rows);
+  assert.deepEqual(signInsOf(offered, []), []);
+  const suites = suitesOf(offered, []);
+  assert.deepEqual(suites, []);
+  assert.deepEqual(countsOf(tabs), {
+    all: 1,
+    attention: 1,
+    connected: 1,
+    available: 0,
+  });
+  // A refused registration needs attention without adding a second connectable service.
+  assert.equal(
+    servicesLine(countsOf(tabs, 1)),
+    "1 of 1 connected, 2 need attention."
+  );
+  assert.equal(tabs.all[0]?.mcp[0]?.logo, "cloudflare");
+  assert.deepEqual(
+    rows[0]?.mcp[0]?.row?.accounts.map(({ label }) => label),
+    ["home", "work"]
+  );
+});

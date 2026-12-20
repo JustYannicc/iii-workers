@@ -573,7 +573,11 @@ export const signInsOf = (
   clients: readonly ClientEntry[] = [],
   readiness?: WebReadiness
 ): readonly SuiteRow[] => {
-  const bySuite = Map.groupBy(services, (service) => service.suite);
+  // Managed MCP accounts have their own actions and never use a suite's sign-in or key form.
+  const bySuite = Map.groupBy(
+    services.filter(({ takes }) => takes !== "mcp_client"),
+    (service) => service.suite
+  );
   const apps = new Map(clients.map((client) => [client.suite, client]));
   return [...bySuite.entries()]
     .map(([id, members]): SuiteRow | undefined => {
@@ -709,6 +713,7 @@ export const suitesOf = (
     const target = parent === undefined ? undefined : byService.get(parent);
     if (
       target !== undefined &&
+      target.takes !== "mcp_client" &&
       target.suite !== row.id &&
       target.connecting?.part_of === undefined
     ) {
