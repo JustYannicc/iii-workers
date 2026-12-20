@@ -26,6 +26,7 @@ import {
 } from "./failures.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs } from "./inputs.ts";
+import { atMediaOrigin } from "./media.ts";
 import { fillPath, shownTemplate } from "./path-template.ts";
 import { passedNames, sentHeaders } from "./request-headers.ts";
 import { kindSaid, nameOf, say } from "./said.ts";
@@ -54,6 +55,8 @@ export interface ApiRequest {
   readonly accept?: string | undefined;
   /** Protocol headers the service's api.send_headers names, such as mcp-session-id. */
   readonly headers?: Readonly<Record<string, string>> | undefined;
+  /** One of the service's api.media_origins, where the request goes in place of base_url. */
+  readonly media?: { readonly origin: string } | undefined;
 }
 
 export interface ApiResponse {
@@ -1348,6 +1351,12 @@ const confirmationRequest = (
     : { method: "GET", path: "/", url };
 };
 
+/** The description with an Amazon device sign-in's store in place of api.base_url, when one is named. */
+const atStore = (service: Service, store: string | undefined): Service =>
+  store === undefined
+    ? service
+    : { ...service, api: { ...service.api, base_url: store } };
+
 /**
  * Send a request as an account. Where the service has an identity endpoint, confirm a refusal there.
  * A second such refusal on the renewed token means the sign-in itself is gone.
@@ -1377,22 +1386,41 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
 ) {
   const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
-  // Where the request goes and the credential with it: the store, else the service's own address.
-  const target =
-    store === undefined
-      ? service
-      : { ...service, api: { ...service.api, base_url: store } };
-  // The person's inputs the body names, filled in here or refused before anything is sent.
-  const filled = yield* fillInputs(service, record, request);
-  const answered = (response: ApiResponse) =>
-    afterAnswer(service, record, request.path, response, filled.once).pipe(
-      Effect.map((body) => ({ ...response, body }))
+  const { media } = request;
+  // A media origin is only ever one the description lists, judged again here before any token is
+  // read; the origin is the caller's until it matches, so it is not repeated.
+  if (
+    media !== undefined &&
+    !(service.api.media_origins ?? []).includes(media.origin)
+  ) {
+    return yield* requestRefused(
+      say("media.no-such-origin", { service: nameOf(service) })
     );
+  }
+  // Where the request goes and the credential with it: a media origin, the store, else the
+  // service's own address.
+  const target =
+    media === undefined
+      ? atStore(service, store)
+      : atMediaOrigin(service, media.origin);
+  // The person's inputs the body names, filled in here or refused before anything is sent. A
+  // request to a media origin carries none and captures nothing: it fetches bytes.
+  const filled =
+    media === undefined
+      ? yield* fillInputs(service, record, request)
+      : { once: [], request, secrets: [] };
+  const answered = (response: ApiResponse) =>
+    media === undefined
+      ? afterAnswer(service, record, request.path, response, filled.once).pipe(
+          Effect.map((body) => ({ ...response, body }))
+        )
+      : Effect.succeed(response);
   const token = yield* credentials.token(service, record);
   // Item tokens to blank ride with the person's inputs: blanked whatever their length, and with
-  // them no redirect is followed.
+  // them no redirect is followed. Nor from a media origin: its redirect is the answer.
   const secrets = [...filled.secrets, ...blank];
-  const following = (redirects ?? true) && secrets.length === 0;
+  const following =
+    (redirects ?? true) && secrets.length === 0 && media === undefined;
   // One decision for every refusal: a 401 that carried the credential, or a declared key check's
   // refusal of this key. Where the service has an identity endpoint, only that endpoint refusing
   // the very same credential confirms it; a healthy or unreadable answer there leaves the account

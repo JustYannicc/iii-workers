@@ -191,6 +191,7 @@ const declaredAddresses = (service: Service): readonly string[] => {
   return [
     ...addressesOf(service),
     ...(auth.type === "mcp" ? (auth.sign_in_origins ?? []) : []),
+    ...(service.api.media_origins ?? []),
     ...pin,
   ];
 };

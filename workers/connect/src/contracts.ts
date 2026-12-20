@@ -712,6 +712,12 @@ export const Service = Schema.Struct({
       description:
         "The only origin connect::request sends this service's tokens to: https://api.todoist.com for Todoist.",
     }),
+    media_origins: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "For an OAuth service that hands out a file's bytes at another origin, as Google Photos' Picker does at https://lh3.googleusercontent.com: those origins, exact (scheme and host, no port, path or wildcard), at most 4, never base_url's own. connect::request sends the account's own token there only for a GET a call names with media, answered as base64, and follows no redirect.",
+      })
+    ),
     key_check: Schema.optionalKey(
       Schema.Struct({
         accepted: Schema.optionalKey(CheckField),
@@ -2851,6 +2857,17 @@ export const request = defineFunction({
       Schema.String.annotate({
         description:
           "For an Amazon device sign-in: the host the request goes to, one of the service's auth.sites, such as api.audible.de. Any other host is refused before the token is added. Without it, api.base_url.",
+      })
+    ),
+    media: Schema.optionalKey(
+      Schema.Struct({
+        origin: Schema.String.annotate({
+          description:
+            "One of the service's api.media_origins, as the description writes it, such as https://lh3.googleusercontent.com for Google Photos",
+        }),
+      }).annotate({
+        description:
+          "For a file the API hands out at another origin, such as a Google Photos picked item's baseUrl: send the request to that origin, one the service's api.media_origins lists, at path (a template with params, such as /{+item} for the baseUrl's path with =d). Only a GET with answer base64 and nothing else to send: no body, bytes or query. The account's own token goes with it, and a redirect is the answer. Not with target, site or sign.",
       })
     ),
     sign: Schema.optionalKey(

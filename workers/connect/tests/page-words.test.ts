@@ -69,6 +69,10 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
   ],
   ["kept-declared", "Description checks at registration by workers."],
   [
+    "media",
+    "api.media_origins checks at registration by workers, and connect::request's media origin checks.",
+  ],
+  [
     "kit",
     "Said inside service workers by connect/service (kit.ts); nothing in connect imports it.",
   ],
