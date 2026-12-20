@@ -79,6 +79,7 @@ export interface TestLayerOptions {
       readonly payload: unknown;
       /** How the caller asked for it to run: `remote` means through the engine. */
       readonly dispatch: "auto" | "remote" | undefined;
+      readonly action: Request["action"];
     },
     proceed: Effect.Effect<unknown, CallFailed>
   ) => Effect.Effect<unknown, CallFailed>;
@@ -124,6 +125,12 @@ const inMemory = (options: TestLayerOptions) =>
       Effect.gen(function* invokeInMemory() {
         const fail = (code: string, message: string) =>
           new CallFailed({ code, functionId: request.functionId, message });
+        if (request.action?.type === "enqueue") {
+          return yield* fail(
+            "enqueue_error",
+            "No queue provider on testLayer. Supply one with intercept."
+          );
+        }
         // Like the engine's own workers: answered without an invocation of their own, and a
         // failure is the caller's `CallFailed`, as the engine reports it.
         const builtin = yield* Effect.try({
@@ -203,6 +210,7 @@ const inMemory = (options: TestLayerOptions) =>
       invoke: (request) =>
         intercept(
           {
+            action: request.action,
             dispatch: request.dispatch,
             functionId: request.functionId,
             payload: request.payload,

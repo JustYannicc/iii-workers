@@ -13,7 +13,7 @@ Parts of [Effect](https://effect.website) 4.2.1 that run on an iii engine: each 
 | A lock across workers (`withLock`) | `iii-effect-adapters/lock` | `state`: `compare-and-set`; `get` when a waiter gives up | one holder at a time while the lease runs | the lease is the only guarantee: no fencing, no renewal while held |
 | A job on a `Cron` (`schedule`) | `iii-effect-adapters/schedule` | `cron`: observes `cron::on-tick`; `state` for `claim` and `missed` | each fire is one invocation with its own wide event; with `missed`, run once if this worker's clock is within `grace` of the engine host's | fires missed while nobody observed are lost, or run once with `missed` |
 | A service's changes as an event (`changes`) | `iii-effect-adapters/changes` | the event's own observers (`isObserved`); `state`: `get`, `compare-and-set` for the cursor | while observed, each change emitted at least once, in the service's order within a poll; nothing polled while nobody observes | delivery to each observer is iii's: at most once, nothing kept for one that is away |
-| A work queue (`defineQueue`) | `iii-effect-adapters/queue` | `queue`: `queue::define`, `engine::queue::enqueue` | journaled once enqueued (not fsynced), delivered at least once | no dedup, no delay, unordered unless `fifo` |
+| A work queue (`defineQueue`) | `iii-effect-adapters/queue` | `queue`: `queue::define` | journaled once enqueued (not fsynced), delivered at least once | no dedup, no delay, unordered unless `fifo` |
 | A `Stream` in a payload or result | `iii-effect-adapters/stream` | the engine's streams, through the SDK | backpressure reaches the writer; an early stop cancels it, late | read once; a writer's typed failure arrives as `STREAM_ABORTED` |
 | `Metric` | `iii-effect-adapters/metrics` | the SDK's OpenTelemetry meter, read with `engine::metrics::list` | every kind reaches the engine, last values included | in the engine's memory for one hour; histograms become counters |
 | `SqlClient`, and on it `SqlModel`, `Migrator`, SQL `Persistence`, `PersistedQueue` | `iii-effect-adapters/sql-client` | `database`: `query`, `execute`, the transaction functions | a transaction it holds the id of is ended by commit or rollback, or else by the worker's deadline | SQLite or PostgreSQL with compatible column types (see SqlClient below); no savepoints |
@@ -387,7 +387,7 @@ runMain(consumer.pipe(Layer.provide(worker)));
 **What it does not**
 
 - After a crash of the consumer or the queue worker, or a delivery past `timeout_ms`, a message runs again, possibly while the first run still runs: handlers must be idempotent. An invocation cut by an engine restart counts as a failed attempt unless `redeliver_on_engine_restart` is set.
-- Nothing retries `enqueue`: one that fails without an answer (`TIMEOUT`) may have been stored, and enqueueing it again can deliver it twice (each `enqueue` sends a new receipt id, and the queue worker does not drop a repeated one). A failed `define` may have been applied; sending the same config again is harmless.
+- Nothing retries `enqueue`: one that fails without an answer (`TIMEOUT`) may have been stored, and enqueueing it again can deliver it twice (the engine issues a new receipt id for each enqueue, and the queue worker does not drop a repeated one). A failed `define` may have been applied; sending the same config again is harmless.
 - No delayed delivery, no dedup key; `standard` queues are unordered. The dead-letter queue keeps the payload but not the error.
 - The journal is not fsynced: a crash of the queue worker keeps a message, a power loss may not.
 - `define` replaces the whole definition for everyone: another config from any worker wins until the next define, and `consume` defines on every start. A definition cannot be deleted, and `define` must run before the first `enqueue` ever, which otherwise fails.
@@ -399,7 +399,7 @@ runMain(consumer.pipe(Layer.provide(worker)));
 - Proven only in tests: an `enqueue` or `define` whose answer was lost; encoding and decoding through the contract's schema.
 - Not done: dedup; delayed delivery; deleting a queue definition; an fsynced journal.
 
-**iii functions:** `queue::define`, `engine::queue::enqueue`; the `queue` worker calls the consumer. **Live script:** `live/queue.ts` needs the `queue` worker and leaves the queue definition `signalbox-live-queue` (every run reuses it), so it exits 2 unless `III_LIVE_ALLOW_RESIDUE=1`. Run one copy at a time.
+**iii functions:** `queue::define`; the SDK sends an enqueue action to the consumer function, which the configured `queue` worker processes. **Live script:** `live/queue.ts` needs the `queue` worker and leaves the queue definition `signalbox-live-queue` (every run reuses it), so it exits 2 unless `III_LIVE_ALLOW_RESIDUE=1`. Run one copy at a time.
 
 ### Stream
 

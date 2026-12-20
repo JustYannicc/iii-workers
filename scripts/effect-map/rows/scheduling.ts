@@ -110,7 +110,7 @@ export const area: Area = {
       onIii:
         "iii's named function queue: a message is stored before `enqueue` returns, held while no consumer runs, retried with backoff, then dead-lettered.",
       backedBy:
-        "`queue::define`, `engine::queue::enqueue`, `engine::queue::dlq_messages`, `iii::queue::redrive`, `iii::queue::discard_message`",
+        "`queue::define`, `CallAction.Enqueue`, `engine::queue::dlq_messages`, `iii::queue::redrive`, `iii::queue::discard_message`",
       adapter:
         "`iii-effect-adapters/queue` `defineQueue({ name, id, payload, config })`",
       status: "adapter",

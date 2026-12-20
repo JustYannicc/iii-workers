@@ -78,6 +78,10 @@ export interface Request {
   readonly namespace: string | undefined;
   /** `remote` always goes through the engine, even for a function this worker hosts. */
   readonly dispatch: "auto" | "remote" | undefined;
+  /** Queue the call and return its receipt instead of waiting for the handler. */
+  readonly action?:
+    | { readonly type: "enqueue"; readonly queue: string }
+    | undefined;
 }
 
 /** What `observe` watches: calls of a function, set up by `args`, narrowed by `filters`, carrying what `capture` names. */
