@@ -165,3 +165,15 @@ test("a token with no letter or digit is no word: a spaced dash leaves the word 
     true
   );
 });
+
+test("an audio tag goes without a trace, as the router drops it, so a glued tag joins its words", () => {
+  assert.deepEqual(wordsOf("Really?[laughs]Yes, fine."), [
+    "Really?Yes,",
+    "fine.",
+  ]);
+});
+
+test("a tag is read as the router reads one: from the last [ before a ], on one line", () => {
+  assert.deepEqual(wordsOf("a [b c [d] e"), ["a", "[b", "c", "e"]);
+  assert.deepEqual(wordsOf("a [b\nc] d"), ["a", "[b", "c]", "d"]);
+});

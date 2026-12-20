@@ -238,6 +238,16 @@ export const batchesLive = Layer.effect(
         if (outcome.status === "failed") {
           // A batch cut short keeps nothing either.
           yield* ask(forget(request.bucket, [...tally.stored], tally));
+        } else {
+          // The files of voices it left, now that it is done and past its time limit.
+          const keys = new Set(outcome.clips.map((clip) => clip.object.key));
+          yield* ask(
+            forget(
+              request.bucket,
+              [...tally.stored].filter((key) => !keys.has(key)),
+              tally
+            )
+          );
         }
         yield* conclude(request, running, endedOf(request, outcome), startedAt);
         yield* deleteAgainLater(request.bucket, tally);
@@ -245,26 +255,30 @@ export const batchesLive = Layer.effect(
       }).pipe(
         // Stopped before it could say how it ended (the worker is stopping): what it stored goes,
         // what it billed is said on its event and to waiters, observers hear that it ended.
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit) || Deferred.isDoneUnsafe(running.finished)
-            ? Effect.void
-            : ask(forget(request.bucket, [...tally.stored], tally)).pipe(
-                Effect.andThen(
-                  conclude(
-                    request,
-                    running,
-                    // A failure it came to stands, with its own reasons; anything else was cut short.
-                    endedOf(
-                      request,
-                      came?.status === "failed"
-                        ? came
-                        : cutShort(request, tally, STOPPED, "failed")
-                    ),
-                    startedAt
-                  )
-                )
-              )
-        ),
+        Effect.onExit((exit) => {
+          if (Exit.isSuccess(exit) || Deferred.isDoneUnsafe(running.finished)) {
+            return Effect.void;
+          }
+          // What it came to stands: a finished batch keeps its files, a failure its reasons;
+          // a batch stopped before it came to anything was cut short.
+          const ending = came ?? cutShort(request, tally, STOPPED, "failed");
+          const own = new Set(
+            ending.status === "done"
+              ? ending.clips.map((clip) => clip.object.key)
+              : []
+          );
+          return ask(
+            forget(
+              request.bucket,
+              [...tally.stored].filter((key) => !own.has(key)),
+              tally
+            )
+          ).pipe(
+            Effect.andThen(
+              conclude(request, running, endedOf(request, ending), startedAt)
+            )
+          );
+        }),
         // An event of its own: the call that started it may have answered long before it ends.
         withLogger("narration.job"),
         Effect.flatMap(Effect.sleep),
