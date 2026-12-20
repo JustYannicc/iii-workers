@@ -719,7 +719,9 @@ const learningReason = (provider: ProjectionProvider): string | null => {
     provider.metered === true &&
     (!provider.sharedCapacity || provider.monthlyUsdPerAccount !== 0)
   ) {
-    return "Project spend cannot be priced by key count";
+    return provider.sharedCapacity && provider.monthlyUsdPerAccount === null
+      ? "Monthly provider costs are incomplete"
+      : "Project spend cannot be priced by key count";
   }
   if (incomparable(provider)) {
     return "Quota windows for the same model cannot be compared";

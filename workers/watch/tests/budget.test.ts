@@ -169,13 +169,29 @@ test("mixed fixed and usage costs are independent of provider order", () => {
   }
 });
 
-test("missing costs and unsupported metered pricing withhold a budget decision", () => {
+test("missing metered prices differ from unsupported key pricing", () => {
+  const unsupported = "Project spend cannot be priced by key count";
+  for (const [sharedCapacity, monthlyUsdPerAccount, reason] of [
+    [true, null, "Monthly provider costs are incomplete"],
+    [true, 1, unsupported],
+    [false, 0, unsupported],
+    [false, null, unsupported],
+  ] as const) {
+    const terms = { ...meter, sharedCapacity, monthlyUsdPerAccount };
+    const projection = plan([terms]);
+    const [current] = projection.stages;
+    assert.equal(current?.providers[0]?.quality, "learning");
+    assert.equal(current?.providers[0]?.reason, reason);
+    assert.equal(current?.annualUsd, null);
+    check(projection, 0, false);
+  }
+});
+
+test("missing costs and stale readings withhold a budget decision", () => {
   for (const projection of [
     plan([]),
     plan([subscription], null),
     plan([{ ...subscription, fixedMonthlyUsd: null }]),
-    plan([{ ...meter, monthlyUsdPerAccount: 1 }]),
-    plan([{ ...meter, sharedCapacity: false }]),
     plan([{ ...meter, stale: true }]),
     plan([{ ...subscription, monthlyUsdPerAccount: Number.MAX_VALUE }]),
   ]) {
