@@ -27,6 +27,7 @@ import {
 } from "../packages/iii-effect/src/ids.ts";
 import { viewReaderId } from "../packages/iii-effect/src/view-spec.ts";
 import { settingsAsset } from "./settings-asset.ts";
+import { isOwnId } from "./stock-workers.ts";
 import { tarball } from "./tarball.ts";
 import { TEMPLATES } from "./templates.ts";
 import { isEventId } from "./worker-docs.ts";
@@ -136,7 +137,7 @@ for (const template of TEMPLATES.filter((each) => each !== name)) {
 
 // Every function README.md and SKILL.md document under this worker's prefix is in its contracts:
 // the registry page and the skill describe what the worker offers, not what the template did.
-// The worker's name is its prefix. iii-effect adds two functions of its own under it: settings
+// The worker's name is its prefix (a router provider's `provider::<id>` too, stock-workers.ts). iii-effect adds two functions of its own under it: settings
 // bring `<name>::on-config-change`, views bring `<name>::ui-read`; and a worker may serve one
 // built from its name by hand (`${options.name}::on-log`), as check-worker also reads them.
 // iii-effect-adapters' changes() adds `<event>::poll` and `<event>::poll::reset` (below).
@@ -215,7 +216,7 @@ for (const file of ["README.md", "skills/SKILL.md"]) {
     /`(?<id>[a-z0-9-]+::[a-z0-9:_-]+)`/gu
   )) {
     const id = match.groups?.id ?? "";
-    if (id.startsWith(prefix) && !offered.has(id)) {
+    if (isOwnId(name, id) && !offered.has(id)) {
       fail(
         `workers/${folder}/${file} documents ${id}, which src/contracts.ts does not define`
       );

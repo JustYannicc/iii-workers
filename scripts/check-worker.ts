@@ -92,6 +92,7 @@ import { secretAnswerProblems, secretDoorProblems } from "./secret-answers.ts";
 import pendingSettings from "./settings-pending.json" with { type: "json" };
 import { settingsProblems } from "./settings-problems.ts";
 import { importsOf as importsIn } from "./source-tree.ts";
+import { isOwnId, ownPrefixes } from "./stock-workers.ts";
 import {
   goneUnits,
   packageProblems,
@@ -528,8 +529,9 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   const read = (file: string) => readFileSync(path.join(dir, file), "utf-8");
   const pkg = readJson(path.join(dir, "package.json"));
   const name = text(pkg.name);
-  // The worker's name is its folder, so contracts and the hooks iii-effect builds share one prefix.
-  const prefixes = [name];
+  // The worker's name is its folder, so contracts and the hooks iii-effect builds share one prefix;
+  // a model provider behind llm-router has the router's `provider::<id>` beside it.
+  const prefixes = ownPrefixes(name);
   const layered = isLayer(read("iii.worker.yaml"));
 
   const named = await namedContracts(dir);
@@ -599,8 +601,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
   // Its own events, raised only through raise().
   const ownEvents = named
     .filter(
-      ({ spec }) =>
-        spec.private && isEventId(spec.id) && spec.id.startsWith(`${name}::`)
+      ({ spec }) => spec.private && isEventId(spec.id) && isOwnId(name, spec.id)
     )
     .map(({ exported, spec }) => ({ exported, id: spec.id }));
   const sourceFiles = tsFiles(path.join(dir, "src")).map((file) => ({

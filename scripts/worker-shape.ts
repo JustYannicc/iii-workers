@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 import { parse } from "yaml";
 
-import { SLOTS, STOCK_NAMESPACES } from "./stock-workers.ts";
+import { routerPrefix, SLOTS, STOCK_NAMESPACES } from "./stock-workers.ts";
 
 /** A function a worker registers, as the engine sees it. */
 export interface Registered {
@@ -45,6 +45,8 @@ const MANIFEST_KEYS = new Set([
 ]);
 const NAME = /^[a-z0-9][a-z0-9_-]*$/u;
 const ID = /^[a-z0-9][a-z0-9-]*(?:::[a-z0-9][a-z0-9-]*)+$/u;
+// Under a router provider's `provider::<id>::`, the router's own names keep their snake_case.
+const ROUTER_ID = /^[a-z0-9][a-z0-9_-]*(?:::[a-z0-9][a-z0-9_-]*)+$/u;
 // What `registry publish` needs to show a schema instead of "unknown" (iii's interface check).
 const TYPED = [
   "type",
@@ -334,6 +336,44 @@ export const manifestProblems = (
   ];
 };
 
+/** Its id: under the worker's prefix, in kebab-case, never in a namespace a stock worker owns. */
+const idProblems = (id: string, prefixes: readonly string[]): string[] => {
+  // A stock layer's function this worker serves as the layer's backend keeps the layer's id.
+  if (SLOTS.get(id) === prefixes[0]) {
+    return [];
+  }
+  const problems: string[] = [];
+  // A model provider's functions are named as llm-router calls them (stock-workers.ts).
+  const routed = routerPrefix(prefixes[0] ?? "");
+  const routerOwn =
+    routed !== undefined &&
+    prefixes.includes(routed) &&
+    id.startsWith(`${routed}::`);
+  if (!(routerOwn ? ROUTER_ID : ID).test(id)) {
+    problems.push(
+      `${id} is not lowercase kebab-case segments joined by ::. Fix: such as ${prefixes[0]}::items::list`
+    );
+  }
+  const namespace = id.split("::")[0] ?? "";
+  // A worker named `provider-<x>` or `judge-<x>` owns its own name's namespace: the name rule
+  // refuses the names of iii's own (templates.ts, STOCK).
+  if (
+    !routerOwn &&
+    (STOCK_NAMESPACES.has(namespace) ||
+      (namespace !== prefixes[0] && /^(?:provider|judge)-/u.test(namespace)))
+  ) {
+    problems.push(
+      `${id} is in ${namespace}::, which a stock iii worker owns. Fix: call that worker, or plug into it as docs/iii-way.md's layer map says; never stand in for it`
+    );
+  }
+  if (!prefixes.some((prefix) => id.startsWith(`${prefix}::`))) {
+    problems.push(
+      `${id} does not start with ${prefixes.join(":: or ")}::. Fix: rename it under the worker's own prefix`
+    );
+  }
+  return problems;
+};
+
 /** Every function: an id under the worker's prefix, a description, typed formats. */
 export const functionProblems = (
   registered: readonly Registered[],
@@ -348,28 +388,7 @@ export const functionProblems = (
       );
     }
     seen.add(fn.id);
-    // A stock layer's function this worker serves as the layer's backend keeps the layer's id.
-    const slot = SLOTS.get(fn.id) === prefixes[0];
-    if (!slot && !ID.test(fn.id)) {
-      problems.push(
-        `${fn.id} is not lowercase kebab-case segments joined by ::. Fix: such as ${prefixes[0]}::items::list`
-      );
-    }
-    const namespace = fn.id.split("::")[0] ?? "";
-    if (
-      !slot &&
-      (STOCK_NAMESPACES.has(namespace) ||
-        /^(?:provider|judge)-/u.test(namespace))
-    ) {
-      problems.push(
-        `${fn.id} is in ${namespace}::, which a stock iii worker owns. Fix: call that worker, or plug into it as docs/iii-way.md's layer map says; never stand in for it`
-      );
-    }
-    if (!slot && !prefixes.some((prefix) => fn.id.startsWith(`${prefix}::`))) {
-      problems.push(
-        `${fn.id} does not start with ${prefixes.join(":: or ")}::. Fix: rename it under the worker's own prefix`
-      );
-    }
+    problems.push(...idProblems(fn.id, prefixes));
     // visibility only hides a function from the model; any worker, an agent's session and iii
     // call still reach it. A function marked for views says whether that matters.
     // A private function already refuses every caller but its worker.
