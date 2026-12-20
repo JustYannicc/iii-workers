@@ -10,8 +10,7 @@ export const status = defineFunction({
   output: Schema.Struct({ ready: Schema.Boolean }),
 });
 
-export const maxDays = 181;
-export const maxTeams = 128;
+export const maxDays = 192;
 
 export class DailyEnrollmentError extends Schema.TaggedError<DailyEnrollmentError>()(
   "DailyEnrollmentError",
@@ -35,18 +34,9 @@ export class DailyEnrollmentError extends Schema.TaggedError<DailyEnrollmentErro
 const Window = Schema.Struct({ from: Schema.Finite, to: Schema.Finite });
 export type EnrollmentWindow = typeof Window.Type;
 
-const DailyTeam = Schema.Struct({
-  team: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
-  enrolled: Schema.Union([
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(3)),
-    Schema.Literal("unavailable"),
-  ]),
-});
-
 export const dailyEnrollment = defineFunction({
   id: "access::enrollment::daily",
-  description:
-    "Ledger reads closing pool and team headcounts for 1 to 181 ordered, non-overlapping days of 23 to 25 hours. Supply epoch milliseconds, from inclusive and to exclusive.",
+  description: `Ledger reads closing pool headcounts for 1 to ${maxDays} ordered, non-overlapping days of 23 to 25 hours. Supply integer epoch milliseconds, from inclusive and to exclusive.`,
   internal: true,
   readOnly: true,
   input: Schema.Struct({ windows: Schema.Array(Window) }),
@@ -56,7 +46,6 @@ export const dailyEnrollment = defineFunction({
         from: Schema.Int,
         to: Schema.Int,
         total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-        teams: Schema.Array(DailyTeam).check(Schema.isMaxLength(maxTeams)),
       })
     ).check(Schema.isMaxLength(maxDays)),
   }),

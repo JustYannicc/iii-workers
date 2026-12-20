@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { call, serve, testLayer } from "iii-effect";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
 
 import { dailyEnrollment, DailyEnrollmentError } from "../src/contracts.ts";
-import {
-  dailyHandler,
-  offlineDaily,
-  summarize,
-  validateWindows,
-} from "../src/daily.ts";
+import { dailyHandler, offlineDaily, validateWindows } from "../src/daily.ts";
 
 const hour = 3_600_000;
 const day = { from: 0, to: 24 * hour };
@@ -23,11 +18,11 @@ test("accepts ordered local days including both clock changes and gaps", () => {
     { from: 52 * hour, to: 76 * hour },
   ];
   assert.equal(Effect.runSync(validateWindows(windows)), 76 * hour);
-  const limit = Array.from({ length: 181 }, (_, i) => ({
+  const limit = Array.from({ length: 192 }, (_, i) => ({
     from: i * day.to,
     to: (i + 1) * day.to,
   }));
-  assert.equal(Effect.runSync(validateWindows(limit)), 181 * day.to);
+  assert.equal(Effect.runSync(validateWindows(limit)), 192 * day.to);
   assert.equal(
     Effect.runSync(Effect.flip(validateWindows([...limit, day]))).reason,
     "range_too_long"
@@ -51,42 +46,20 @@ test("rejects empty, overlapping, reversed, fractional and out-of-range windows"
   }
 });
 
-test("pool sums include small teams without leaving a lone suppressed row", () => {
-  const visible = { team: "gamma", enrolled: 3 };
-  const small = { team: "beta", enrolled: 2 };
-  const companion = { team: "alpha", enrolled: 4 };
-  assert.deepEqual(summarize(day, [companion, small, visible]), {
-    ...day,
-    total: 9,
-    teams: [
-      { team: "alpha", enrolled: "unavailable" },
-      { team: "beta", enrolled: "unavailable" },
-      visible,
+test("the wire contract only encodes window bounds and the pool headcount", () => {
+  const result = {
+    days: [
+      {
+        ...day,
+        total: 2,
+        teams: [{ team: "example", enrolled: 2 }],
+        user: "member",
+      },
     ],
+  };
+  assert.deepEqual(Schema.encodeSync(dailyEnrollment.json.output)(result), {
+    days: [{ ...day, total: 2 }],
   });
-  assert.deepEqual(summarize(day, [small]), {
-    ...day,
-    total: 2,
-    teams: [{ team: "beta", enrolled: "unavailable" }],
-  });
-  assert.deepEqual(
-    summarize(day, [
-      { team: "alpha", enrolled: 0 },
-      small,
-      visible,
-      { team: "zeta", enrolled: 5 },
-    ]),
-    {
-      ...day,
-      total: 10,
-      teams: [
-        { team: "alpha", enrolled: "unavailable" },
-        { team: "beta", enrolled: "unavailable" },
-        { team: "gamma", enrolled: "unavailable" },
-        { team: "zeta", enrolled: 5 },
-      ],
-    }
-  );
 });
 
 test("without configuration the internal read fails closed", async () => {

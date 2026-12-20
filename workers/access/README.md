@@ -108,15 +108,15 @@ Ledger calls `access::enrollment::daily` through the `dailyEnrollment` contract 
 
 ### Daily enrollment
 
-Supply `windows`, an array of 1–181 local days in chronological order. Each has `from` (inclusive) and `to` (exclusive) in integer Unix milliseconds. Windows may have gaps but cannot overlap. Ledger determines local midnight in its reporting zone for each date. Access checks that each window lasts 23–25 hours, including both limits. It cannot check the caller's time zone or whether an endpoint really is midnight.
+Supply `windows`, an array of 1–192 local days in chronological order. Each has `from` (inclusive) and `to` (exclusive) in integer Unix milliseconds. Windows may have gaps but cannot overlap. Ledger determines local midnight in its reporting zone for each date. Access checks that each window lasts 23–25 hours, including both limits. It cannot check the caller's time zone or whether an endpoint really is midnight.
 
-The response contains `days` in request order. Each entry echoes `from` and `to` and gives the pool headcount `total` and a `teams` array ordered by team slug. Each team has `team` and `enrolled`, an integer or `"unavailable"`. Use the pool total directly. Never treat a withheld count as zero.
+The response contains `days` in request order. Each entry contains only `from`, `to` and `total`, the pool headcount immediately before `to`. Access counts every active person with exactly one distinct mapped team, including people with no usage. Multiple groups mapped to that team, keys and sessions count once. A transfer leaves the pool total unchanged if the person has one team at close. An unresolved overlap between different teams counts in neither. Additions count if still enrolled at close. Removal or deactivation before close excludes the person. A change exactly at `to` belongs to the next day.
 
-Access uses the last recorded state strictly before `to`. An active person in exactly one distinct mapped team counts once, even with multiple groups for that team, multiple keys, multiple sessions or no usage. A same-day addition counts if still enrolled at close. Removal or deactivation before close excludes the person. A transfer counts only in the closing team. An unresolved overlap between different teams counts in neither. A change exactly at `to` belongs to the next day. This is a closing headcount, so usage earlier in the day may belong to a different team.
+Access deliberately omits per-team headcounts and team names. Serving a breakdown would first require authenticated worker identity. The exact pool total includes small teams. In a one-team pool it reveals that team's size. A change between days reveals a net gain or loss of members. Comparing requests with different closing times can narrow down when the change occurred.
 
-Access records each mapped team when it first sees the mapping, even if the count is zero. A team appears from that first observation onward. This assumes intact history. Access cannot distinguish lost historical rows from a team added later. Zero, one and two all return `"unavailable"`. When any team is below three, Access also withholds the first team with at least three people in slug order so subtraction from the total cannot isolate a single hidden row. Each window is evaluated independently. Pool totals include everyone enrolled, even for a single-team pool or an empty day. Exact totals can still reveal a single team's size in a one-team pool or when combined with outside information. For example, if a two-team pool has three people and one team is known to have at least three, the other must be empty. Comparing windows can also reveal a change when the other teams are known to be stable. Keep the results private and use only team slugs suitable for disclosure to every worker.
+Access records a count for each mapped team when it first sees the mapping, even when that count is zero. The calculation assumes intact history. Access cannot distinguish lost observations from a team added later. A future closing instant or one with no earlier observation fails the whole request with `DailyEnrollmentError.reason` set to `incomplete_history`. A recorded zero is valid.
 
-Access returns at most 128 teams per window. `DailyEnrollmentError.reason` is `invalid_range` for empty, unsorted, overlapping or invalid windows, `range_too_long` for more than 181 windows, or `too_many_teams` for oversized results. A future closing instant or one without any earlier observation returns `incomplete_history` for the whole request. Missing configuration, lease loss and database failures return `unavailable`.
+Empty, unsorted, overlapping or invalid windows fail with `invalid_range`. More than 192 windows fail with `range_too_long`. If more than 128 teams would contribute to the calculation, Access returns `too_many_teams` instead of a partial total. Missing configuration, lease loss and database failures return `unavailable`.
 
 ## Private readiness
 
@@ -127,11 +127,11 @@ A probe reads the directory without taking its write lock and checks the startup
 ## Functions
 
 - `access::status` checks the current lease and directory. It takes no arguments and reports `ready`.
-- `access::enrollment::daily` reads pool and team headcounts at the close of each supplied day.
+- `access::enrollment::daily` reads the pool headcount at the close of each supplied day.
 
 ## Permissions
 
-Agents may check readiness. The daily read is internal and denied to agents. The handler accepts only calls the engine attributes to `ledger`. It refuses the console, unnamed calls and other workers. This checks a connection name. The engine does not authenticate ownership of that name when Ledger is offline. Function payload tracing is disabled. No engine function accepts credentials, makes grants or manages keys.
+Agents may check readiness. The daily read is internal and denied to agents. The handler accepts only calls the engine attributes to `ledger`. It refuses the console, unnamed calls and other workers. The connection name narrows routing by convention. It authenticates nothing, so Access limits the response to what any worker on the engine may see. Function payload tracing is disabled. No engine function accepts credentials, makes grants or manages keys.
 
 ## Verification
 

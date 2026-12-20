@@ -26,28 +26,14 @@ const removal = span(long.to, midnight(5));
 const small = span(removal.to, midnight(6));
 const empty = span(small.to, midnight(7));
 const range = { windows: [first, short, long, removal, small, empty] };
-const day = (
-  window: typeof first,
-  total: number,
-  service: number | string,
-  team: number | string
-) => ({
-  ...window,
-  total,
-  teams: [
-    { team: "service", enrolled: service },
-    { team: "team", enrolled: team },
-  ],
-});
-const hidden = "unavailable";
 const expected = {
   days: [
-    day(first, 7, 3, 4),
-    day(short, 7, 4, 3),
-    day(long, 7, 3, 4),
-    day(removal, 6, 3, 3),
-    day(small, 5, hidden, hidden),
-    day(empty, 0, hidden, hidden),
+    { ...first, total: 7 },
+    { ...short, total: 7 },
+    { ...long, total: 7 },
+    { ...removal, total: 6 },
+    { ...small, total: 5 },
+    { ...empty, total: 0 },
   ],
 };
 
@@ -101,6 +87,7 @@ export const dailyProof = (policy: Policy, token: Generation) =>
     }
     assert.equal(tx.state.credentials.length, 4);
     yield* record(tx.now);
+    // The same pool total must survive transfers in either direction.
     staff.splice(0, 1);
     support.push("a");
     yield* record(Date.UTC(2024, 3, 2, 12));
@@ -118,7 +105,13 @@ export const dailyProof = (policy: Policy, token: Generation) =>
     yield* record(Date.UTC(2024, 3, 6, 12));
     assert.deepEqual(yield* readDaily(range, token), expected);
     assert.deepEqual(yield* readDaily({ windows: [small] }, token), {
-      days: [day(small, 5, hidden, hidden)],
+      days: [{ ...small, total: 5 }],
+    });
+    const full = Array.from({ length: 192 }, (_, i) =>
+      span(midnight(i + 7), midnight(i + 8))
+    );
+    assert.deepEqual(yield* readDaily({ windows: full }, token), {
+      days: full.map(({ from, to }) => ({ from, to, total: 0 })),
     });
     const future = yield* Effect.flip(
       readDaily(
