@@ -133,7 +133,7 @@ import {
   unnamedProjects,
 } from "./worker-shape.ts";
 import type { LoadedTsconfig, Registered } from "./worker-shape.ts";
-import { uiProblems } from "./worker-ui.ts";
+import { orphanedPageExceptions, uiProblems } from "./worker-ui.ts";
 import { sweepProblems, workflowSweeps } from "./workflow-sweep.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -808,6 +808,7 @@ const problems = [
         ...lintDirectiveProblems(root),
         ...malformedModes(KEY_GUARD_MODES),
         ...goneWorkers(baseline, folders),
+        ...orphanedPageExceptions(folders),
         ...Object.keys(pendingSettings).flatMap((worker) =>
           folders.includes(worker) &&
           existsSync(path.join(root, "workers", worker, "src/settings.ts"))

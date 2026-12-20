@@ -190,14 +190,18 @@ test("PageMain accepts one literal PageScroll with whitespace around it", () => 
 });
 
 const refusal = [
-  `page.tsx: Use <PageMain><PageScroll>…</PageScroll></PageMain> with only whitespace beside PageScroll. Omit spread props and the children, className and style attributes on both tags. Import both by name in this file.\n${mainImport}\n${scrollImport}`,
+  `page.tsx: Use exactly one <PageMain><PageScroll>…</PageScroll></PageMain> with only whitespace beside PageScroll. Omit spread props and the children, className and style attributes on both tags. Import both by name in this file.\n${mainImport}\n${scrollImport}`,
 ];
 
 test.each([
   ["bare content", "<PageMain><Rows /></PageMain>"],
   ["empty pane", "<PageMain />"],
   ["text", "<PageMain>Rows</PageMain>"],
-  ["wrapper", `<PageMain><Provider>${scroll}</Provider></PageMain>`],
+  ["div wrapper", `<PageMain><div>${scroll}</div></PageMain>`],
+  ["no pane", "<main><Rows /></main>"],
+  ["two valid panes", `<>${pane}${pane}</>`],
+  ["non-breaking space", `<PageMain>&nbsp;${scroll}</PageMain>`],
+  ["numeric non-breaking space", `<PageMain>${scroll}&#160;</PageMain>`],
   ["component", `const Body = () => ${scroll}; <PageMain><Body /></PageMain>`],
   ["constant", `const body = ${scroll}; <PageMain>{body}</PageMain>`],
   ["conditional", `<PageMain>{ok ? ${scroll} : ${scroll}}</PageMain>`],
@@ -252,6 +256,12 @@ test.each([
     'export { PageScroll as Body } from "iii-effect-ui/react";',
   ],
   ["re-export", 'export { PageMain as Pane } from "@iii-dev/console-ui";'],
+  ["quoted pane", 'export { "PageMain" as Pane } from "@iii-dev/console-ui";'],
+  [
+    "quoted scroller",
+    'export { "PageScroll" as Body } from "iii-effect-ui/react";',
+  ],
+  ["namespace re-export", 'export * as UI from "@iii-dev/console-ui";'],
   ["star re-export", 'export * from "iii-effect-ui/react";'],
   ["namespace", 'import * as UI from "@iii-dev/console-ui"; <UI.PageMain />'],
   ["default", 'import PageMain from "@iii-dev/console-ui";'],
@@ -262,6 +272,26 @@ test.each([
   ],
 ])("the convention rejects %s", (_case, ...scripts) => {
   assert.deepEqual(pageScrollProblems(scripts), refusal);
+});
+
+test("component types, object keys and interface fields do not name JSX elements", () => {
+  const declarations = `
+    type Props = React.ComponentProps<typeof PageMain>;
+    const names = {PageScroll: "body", PageMain: "main"};
+    interface Report { PageScroll: string; PageMain: number }
+  `;
+  assert.deepEqual(pageScrollProblems([imports + declarations + pane]), []);
+  assert.deepEqual(pageScrollProblems([imports + pane, declarations]), []);
+});
+
+test("an 8,000-level JSX tree fails closed when it exhausts the parser stack", () => {
+  const nested = `${"<b>".repeat(8000)}rows${"</b>".repeat(8000)}`;
+  assert.match(
+    pageScrollProblems([
+      `${imports}<PageMain><PageScroll>${nested}</PageScroll></PageMain>`,
+    ]).join(""),
+    /does not parse|stack/u
+  );
 });
 
 test("unreadable files report the parser error", () => {
@@ -293,7 +323,7 @@ test("large pages never expand a component's repeated ternary branches", () => {
 const workers = path.resolve(import.meta.dirname, "../workers");
 for (const worker of readdirSync(workers)) {
   const ui = path.join(workers, worker, "ui");
-  if (existsSync(path.join(ui, "page.tsx"))) {
+  if (existsSync(ui)) {
     test(`${worker} follows the PageMain convention`, () => {
       assert.deepEqual(pageScrollProblemsIn(ui), []);
     });

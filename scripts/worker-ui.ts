@@ -4,12 +4,10 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { traverseFast } from "@babel/types";
-import type { File, ImportDeclaration, JSXElement } from "@babel/types";
 import { build } from "esbuild";
 
 import { pendingFiles, tsFiles } from "./contract-imports.ts";
-import { parseFile, UnparsedError } from "./source-tree.ts";
+import { checkPage } from "./page-convention.ts";
 import { SLOTS } from "./stock-workers.ts";
 import { isRecord } from "./worker-shape.ts";
 
@@ -228,102 +226,25 @@ export const pageBuildProblems = (
   ];
 };
 
-const PAGE_CONVENTION =
-  'Use <PageMain><PageScroll>…</PageScroll></PageMain> with only whitespace beside PageScroll. Omit spread props and the children, className and style attributes on both tags. Import both by name in this file.\nimport { PageMain } from "@iii-dev/console-ui";\nimport { PageScroll } from "iii-effect-ui/react";';
-
 // Repository-relative file → reason it needs another shape.
 const PAGE_SCROLL_EXCEPTIONS: ReadonlyMap<string, string> = new Map();
 
-const pageTags = new Map([
-  ["PageMain", "@iii-dev/console-ui"],
-  ["PageScroll", "iii-effect-ui/react"],
-]);
-
-const pageImports = (declaration: ImportDeclaration, names: Set<string>) => {
-  for (const spec of declaration.specifiers) {
-    const local = spec.local.name;
-    const imported =
-      spec.type === "ImportSpecifier" ? spec.imported : undefined;
-    const name =
-      imported?.type === "Identifier" ? imported.name : imported?.value;
-    if (!pageTags.has(local) && !pageTags.has(name ?? "")) {
-      continue;
-    }
-    if (
-      spec.type !== "ImportSpecifier" ||
-      name !== local ||
-      spec.importKind === "type" ||
-      declaration.importKind === "type" ||
-      declaration.source.value !== pageTags.get(local)
-    ) {
-      return false;
-    }
-    names.add(local);
-  }
-  return true;
-};
-
-const forbiddenProps = new Set(["children", "className", "style"]);
-const literalPane = (element: JSXElement) => {
-  const children = element.children.filter(
-    (child) => child.type !== "JSXText" || child.value.trim() !== ""
-  );
-  const [only] = children;
-  return (
-    children.length === 1 &&
-    only?.type === "JSXElement" &&
-    only.openingElement.name.type === "JSXIdentifier" &&
-    only.openingElement.name.name === "PageScroll"
-  );
-};
-
-// Only literal tags count. Never follow a binding, render a component or inspect CSS.
-const followsConvention = (tree: File) => {
-  const names = new Set<string>();
-  for (const statement of tree.program.body) {
-    if (
-      statement.type === "ImportDeclaration" &&
-      !pageImports(statement, names)
-    ) {
-      return false;
-    }
-  }
-  const invalid = traverseFast(tree, (node) => {
-    if (node.type === "ImportDeclaration") {
-      return traverseFast.skip;
-    }
-    // A reference outside JSX could alias, shadow or re-export one of the two tags.
-    if (
-      (node.type === "Identifier" && pageTags.has(node.name)) ||
-      (node.type === "JSXMemberExpression" &&
-        (pageTags.has(node.property.name) ||
-          (node.object.type === "JSXIdentifier" &&
-            pageTags.has(node.object.name)))) ||
-      (node.type === "ExportAllDeclaration" &&
-        (node.source.value === "@iii-dev/console-ui" ||
-          node.source.value === "iii-effect-ui/react"))
-    ) {
-      return traverseFast.stop;
-    }
-    if (node.type !== "JSXElement") {
-      return;
-    }
-    const { name, attributes } = node.openingElement;
-    if (name.type !== "JSXIdentifier" || !pageTags.has(name.name)) {
-      return;
-    }
-    const invalidTag =
-      !names.has(name.name) ||
-      attributes.some(
-        (attr) =>
-          attr.type === "JSXSpreadAttribute" ||
-          (attr.name.type === "JSXIdentifier" &&
-            forbiddenProps.has(attr.name.name))
-      ) ||
-      (name.name === "PageMain" && !literalPane(node));
-    return invalidTag ? traverseFast.stop : undefined;
+// A removed worker or ui directory never reaches the per-page check.
+export const orphanedPageExceptions = (
+  workers: readonly string[],
+  exceptions = PAGE_SCROLL_EXCEPTIONS
+) => {
+  const present = new Set(workers);
+  return [...exceptions.keys()].flatMap((file) => {
+    const [parent, worker, ui] = file.split("/");
+    return parent === "workers" &&
+      worker !== undefined &&
+      present.has(worker) &&
+      ui === "ui" &&
+      existsSync(path.join(root, "workers", worker, ui))
+      ? []
+      : [`${file}: stale page exception, remove it`];
   });
-  return !invalid;
 };
 
 export const pageScrollProblems = (
@@ -332,17 +253,16 @@ export const pageScrollProblems = (
     | { readonly path: string; readonly text: string }
   )[]
 ) =>
-  scripts.flatMap((source) => {
-    const file = isRecord(source) ? source : { path: "page.tsx", text: source };
-    if (PAGE_SCROLL_EXCEPTIONS.has(file.path)) {
-      return [];
-    }
-    const tree = parseFile(file.path, file.text);
-    if (tree instanceof UnparsedError) {
-      return [tree.message];
-    }
-    return followsConvention(tree) ? [] : [`${file.path}: ${PAGE_CONVENTION}`];
-  });
+  checkPage(
+    scripts.map((source, index) =>
+      isRecord(source)
+        ? source
+        : {
+            path: index === 0 ? "page.tsx" : `part-${index}.tsx`,
+            text: source,
+          }
+    )
+  );
 
 // Build output and installed packages, which are no page's own files.
 const NOT_OWN = /(?:^|[\\/])(?:dist|node_modules)(?:[\\/]|$)/u;
@@ -370,8 +290,22 @@ const pageFiles = (ui: string, kind: RegExp, skip = NOT_OWN) =>
 const pageSources = (ui: string): string[] =>
   pageFiles(ui, /\.(?:tsx?|css)$/u).map((file) => file.text);
 
-export const pageScrollProblemsIn = (ui: string) =>
-  pageScrollProblems(pageFiles(ui, /\.[jt]sx?$/u, NOT_DRAWN));
+export const pageScrollProblemsIn = (
+  ui: string,
+  exceptions = PAGE_SCROLL_EXCEPTIONS
+) => {
+  const folder = path.relative(root, ui);
+  const files = pageFiles(ui, /\.(?:[cm]?[jt]s|[jt]sx)$/u, NOT_DRAWN);
+  return checkPage(
+    files,
+    path.join(folder, "page.tsx"),
+    new Map(
+      [...exceptions].filter(([file]) =>
+        file.startsWith(`${folder}${path.sep}`)
+      )
+    )
+  );
+};
 
 /** The problems of a worker's interfaces; a worker without ui/ has only the import rule. */
 export const uiProblems = async (dir: string) => {
