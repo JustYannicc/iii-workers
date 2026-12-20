@@ -28,7 +28,7 @@ The machine runs the rest, which the deployment provides:
 ## Quickstart
 
 1. Give the worker its environment (below) and start it beside `messages` and `connect`.
-2. Sign WhatsApp in through connect's sign-in steps (below): a QR code to scan in WhatsApp's Linked devices, or a pairing code.
+2. Sign WhatsApp in through connect's sign-in steps (below): a QR code to scan in WhatsApp's Linked devices, or a pairing code. Each scan that pairs adds an entry to the phone's Linked devices list, so scanning again for the same number (after a code expired, say) leaves an older entry behind: the one in use is the newest by "last active", and the older ones can be removed on the phone.
 3. Then:
 
 ```sh
