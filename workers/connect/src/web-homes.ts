@@ -5,7 +5,7 @@ import { webAccountsList } from "./callees.ts";
 import { servedByKeeper } from "./web-keepers.ts";
 
 // Only homes are choices. Providers and other hosts also appear in origins.
-// The site's first origin can also be an implicit default without a provider.
+// The first origin is the implicit default even when it is not a sign_in_at key.
 export const homesOf = Effect.fnUntraced(function* homesOf(site: string) {
   if (!(yield* servedByKeeper(webAccountsList.id))) {
     return { homes: [] };

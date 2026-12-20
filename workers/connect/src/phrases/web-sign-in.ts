@@ -3,6 +3,8 @@ import type { Phrases } from "../said-spec.ts";
 
 export const webSignInPhrases = {
   "web-sign-in.unknown-home": "Choose a website listed for {{suite}}.",
+  "web-sign-in.choose-app":
+    "Open Connections and choose the app account for this website.",
   "web-sign-in.no-app":
     "Sign in to the app account for {{suite}} first, then choose it for this website.",
   "web-sign-in.wrong-app":
