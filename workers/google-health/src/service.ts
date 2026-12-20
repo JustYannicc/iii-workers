@@ -87,7 +87,7 @@ export const cycle = optIn("google-health-cycle", "Google Health (cycle)", [
 /** Moods, symptoms and mindfulness sessions, read. */
 export const mind = optIn(
   "google-health-mind",
-  "Google Health (moods, symptoms, mindfulness)",
+  "Google Health (mind and symptoms)",
   ["mindfulness.readonly", "logged_symptoms.readonly"]
 );
 

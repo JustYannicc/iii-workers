@@ -58,7 +58,7 @@ Google Health is several services of the Google suite in connect. `google-health
 | `google-health-location` (… (workout routes)) | `activity_and_fitness.readonly`, `location.readonly`: the TCX export takes both in one token | `exercises::route` |
 | `google-health-nutrition` (… (food and water)) | `nutrition.writeonly` (Google has no scope that reads nutrition; this one reads only what this OAuth app logged, and this worker logs nothing) | `data-points::list` and `daily::roll-up` of `nutrition-log` and `hydration-log` |
 | `google-health-cycle` (… (cycle)) | `reproductive_health.readonly` | `data-points::list` of `menstrual-period` and `ovulation-test` |
-| `google-health-mind` (… (moods, symptoms, mindfulness)) | `mindfulness.readonly`, `logged_symptoms.readonly` | `data-points::list` of `moods`, `symptoms` and `mindfulness-session` |
+| `google-health-mind` (… (mind and symptoms)) | `mindfulness.readonly`, `logged_symptoms.readonly` | `data-points::list` of `moods`, `symptoms` and `mindfulness-session` |
 | `google-health-profile` (… (profile)) | `profile.readonly` | `profile::get` |
 
 No service asks for a scope that logs or changes settings (the other `.writeonly` scopes): the ten logs and `google-health::settings::set` refuse, so nobody is asked to grant a scope nothing uses.
