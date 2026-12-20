@@ -18,6 +18,7 @@ import {
   takeSecret,
   useSecretField,
 } from "./secret-field.ts";
+import { fieldName } from "./site.ts";
 import type { Mutable, SuiteRow } from "./suites.ts";
 
 /** What the key form hands the page: the key as pasted, and the site and fields when it asks for them. */
@@ -47,9 +48,9 @@ const whyNotFields = (
 ) => {
   const siteName = suite.keyHere?.site;
   if (siteName !== undefined && site === "") {
-    return `Give the ${siteName}.`;
+    return `Give ${fieldName(siteName)}.`;
   }
-  return empty === undefined ? null : `Give the ${empty}.`;
+  return empty === undefined ? null : `Give ${fieldName(empty)}.`;
 };
 
 export const KeyForm = ({

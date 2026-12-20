@@ -1336,7 +1336,7 @@ export const makeDefault = consoleRuntime.fn<AccountAt>()(
 export const renameHere = consoleRuntime.fn<
   AccountAt & { readonly to: string }
 >()(
-  ({ account, suite, to, who }) =>
+  ({ account, suite, to }) =>
     forSuite(
       suite,
       call(
@@ -1344,7 +1344,7 @@ export const renameHere = consoleRuntime.fn<
         { account, service: suite.id, to },
         { timeout: WRITE_TIMEOUT }
       ),
-      `${personOf(suite, who)} is renamed.`
+      `The ${suite.name} account is now called ${to}.`
     ),
   { concurrent: true }
 );

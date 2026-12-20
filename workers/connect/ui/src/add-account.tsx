@@ -15,6 +15,7 @@ import { AddButton, KeyAdderView } from "./key-sheet.tsx";
 import type { KeyAdderProps } from "./key-sheet.tsx";
 import type { Manage } from "./manage.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
+import { whyNotSite } from "./site.ts";
 import { tidyName } from "./suites.ts";
 import type { Action, Mutable, SignInInput, SuiteRow } from "./suites.ts";
 
@@ -25,20 +26,6 @@ const whyNotName = (suite: SuiteRow, account: string) => {
   }
   return suite.accounts.some((row) => row.account === account)
     ? `${account} is here already. Use Reconnect beside it.`
-    : null;
-};
-
-/** Why an address typed for a new account cannot be used, if it cannot. */
-const whyNotSite = (
-  asks: NonNullable<SuiteRow["asksSite"]>,
-  site: string,
-  region: string
-) => {
-  if (site === "") {
-    return `Give the ${asks.name}.`;
-  }
-  return asks.region !== undefined && region === ""
-    ? `Give the ${asks.region}.`
     : null;
 };
 
@@ -61,8 +48,18 @@ export const NameAnother = ({
   const [name, setName] = useState(first ? "main" : "");
   const [site, setSite] = useState("");
   const [region, setRegion] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{
+    field: "name" | "site" | "region";
+    message: string;
+  } | null>(null);
   const field = useId();
+  const invalid = (part: string) =>
+    problem?.field === part
+      ? ({
+          "aria-invalid": true,
+          "aria-describedby": `${field}-problem`,
+        } as const)
+      : {};
   const readiness = useContext(ReadinessContext);
   const asks = suite.asksSite;
   const action = (account: string): Action => {
@@ -79,7 +76,8 @@ export const NameAnother = ({
     }
     return { input, kind: "sign-in" };
   };
-  const typed = action(tidyName(name));
+  const account = tidyName(name);
+  const typed = action(account);
   const title = first
     ? `Connect ${suite.name}`
     : `Add another ${suite.name} account`;
@@ -139,16 +137,23 @@ export const NameAnother = ({
         onOpenChange={setOpen}
         onSubmit={(event) => {
           event.preventDefault();
-          const account = tidyName(name);
-          const why =
-            whyNotName(suite, account) ??
-            (asks === undefined
-              ? null
-              : whyNotSite(asks, site.trim(), region.trim()));
-          setProblem(why);
-          if (why !== null) {
+          const nameProblem = whyNotName(suite, account);
+          if (nameProblem !== null) {
+            setProblem({ field: "name", message: nameProblem });
             return;
           }
+          if (asks !== undefined) {
+            const why = whyNotSite(
+              asks,
+              typed.input.site ?? "",
+              typed.input.region ?? ""
+            );
+            if (why !== null) {
+              setProblem(why);
+              return;
+            }
+          }
+          setProblem(null);
           setOpen(false);
           // Inside the submit, so the browser lets the sign-in's tab open.
           // Which button sent it: the private tab, or Connect (as Enter does).
@@ -156,19 +161,18 @@ export const NameAnother = ({
           const privately =
             sent instanceof SubmitEvent &&
             sent.submitter?.getAttribute("value") === "private";
-          onStart(suite, action(account), privately ? "private" : "here");
+          onStart(suite, typed, privately ? "private" : "here");
         }}
         open={open}
         title={title}
       >
-        <Field data-invalid={problem === null ? undefined : true}>
+        <Field data-invalid={problem?.field === "name" || undefined}>
           <FieldLabel htmlFor={field}>
             Name for the {first ? "" : "new "}
             {suite.name} account
           </FieldLabel>
           <Input
-            aria-describedby={problem === null ? undefined : `${field}-problem`}
-            aria-invalid={problem === null ? undefined : true}
+            {...invalid("name")}
             autoComplete="off"
             id={field}
             onChange={(event) => {
@@ -179,9 +183,10 @@ export const NameAnother = ({
           />
         </Field>
         {asks !== undefined && (
-          <Field>
+          <Field data-invalid={problem?.field === "site" || undefined}>
             <FieldLabel htmlFor={`${field}-site`}>{asks.name}</FieldLabel>
             <Input
+              {...invalid("site")}
               autoCapitalize="none"
               autoComplete="off"
               id={`${field}-site`}
@@ -194,9 +199,10 @@ export const NameAnother = ({
           </Field>
         )}
         {asks?.region !== undefined && (
-          <Field>
+          <Field data-invalid={problem?.field === "region" || undefined}>
             <FieldLabel htmlFor={`${field}-region`}>{asks.region}</FieldLabel>
             <Input
+              {...invalid("region")}
               autoCapitalize="none"
               autoComplete="off"
               id={`${field}-region`}
@@ -210,7 +216,7 @@ export const NameAnother = ({
           </Field>
         )}
         {problem !== null && (
-          <FieldError id={`${field}-problem`}>{problem}</FieldError>
+          <FieldError id={`${field}-problem`}>{problem.message}</FieldError>
         )}
       </FormSheet>
     </>

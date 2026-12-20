@@ -129,6 +129,8 @@ export const sample: Snapshot = {
       name: "Zendesk",
       sign_in_url: `${BASE}/connect#zendesk`,
       site: "Your Zendesk subdomain",
+      site_example: "your-company",
+      site_kind: "label",
       suite: "zendesk",
       suite_name: "Zendesk",
       takes: "sign_in",

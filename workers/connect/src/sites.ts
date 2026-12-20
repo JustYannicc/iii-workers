@@ -9,6 +9,7 @@ import type { Service, SignInFailed } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import { say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { hasHostLabels, insideHost, isLabel } from "./site-rules.ts";
 
 const PLACE = "{site}";
 const REGION_PLACE = "{region}";
@@ -38,12 +39,6 @@ export const sampleRegion = (service: Service): string | undefined =>
 /** Whether the description has an address of each account's own. */
 export const hasSite = (service: Service): boolean =>
   addressesOf(service).some((address) => address.includes(PLACE));
-
-// One part of a host name, as DNS allows it.
-const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
-// Names that would reach this machine or another on its network rather than a service.
-const PRIVATE = /^(?:localhost|.+\.local|.+\.internal|.+\.localhost)$/u;
-const NUMERIC = /^[0-9.]+$|:/u;
 
 /**
  * Where connect itself is, from its public_url: its own host, which no site may be on any port,
@@ -96,7 +91,7 @@ const inTailnet = (site: string, { tailnet }: Place): boolean => {
     rest.length === 0 &&
     PORT.test(port) &&
     Number(port) <= HIGHEST_PORT &&
-    LABEL.test(label) &&
+    isLabel(label) &&
     domain.join(".") === tailnet
   );
 };
@@ -118,11 +113,8 @@ export const isSite = (
   }
   const shaped =
     service.site.kind === "label"
-      ? LABEL.test(site)
-      : inTailnet(site, place) ||
-        (site.length <= 253 &&
-          site.includes(".") &&
-          site.split(".").every((label) => LABEL.test(label)));
+      ? isLabel(site)
+      : inTailnet(site, place) || hasHostLabels(site);
   // Judged on the addresses as the URL parser reads them, which turns 0x7f.1 into 127.0.0.1.
   // An access portal is no address connect sends to, but it is still one a person signs in at.
   const portal =
@@ -148,13 +140,7 @@ const inside = (address: string): boolean => {
   if (isLoopbackHttp(address)) {
     return false;
   }
-  const { hostname } = new URL(address);
-  return (
-    NUMERIC.test(hostname) ||
-    hostname.startsWith("[") ||
-    PRIVATE.test(hostname) ||
-    !hostname.includes(".")
-  );
+  return insideHost(new URL(address).hostname);
 };
 
 /** Why a description's site cannot be taken, if it cannot. */

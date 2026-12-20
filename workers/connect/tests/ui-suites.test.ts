@@ -157,6 +157,8 @@ test("connecting asks connect for the link; a site's row asks for its address fi
   });
   assert.equal(suite("zendesk").canName, true);
   assert.deepEqual(suite("zendesk").asksSite, {
+    kind: "label",
+    example: "your-company",
     name: "Your Zendesk subdomain",
   });
 });

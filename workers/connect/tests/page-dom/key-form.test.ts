@@ -92,7 +92,7 @@ const fibersReach = (container: HTMLElement, needle: string) => {
   return { reached: false, walked };
 };
 
-const render = (idleMs?: number) => {
+const render = (idleMs?: number, suite = notes) => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -103,7 +103,7 @@ const render = (idleMs?: number) => {
       linked.push(given);
       await Promise.resolve();
     },
-    suite: notes,
+    suite,
   };
   if (idleMs !== undefined) {
     props.idleMs = idleMs;
@@ -141,6 +141,19 @@ const hideTab = () => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
 };
+
+test("a missing Grafana address asks for it without sending the key", () => {
+  const { container, linked, submit } = render(undefined, {
+    ...notes,
+    keyHere: { service: "grafana", site: "Your Grafana's address" },
+  });
+  submit();
+  assert.deepEqual(linked, []);
+  assert.equal(
+    container.querySelector('[role="alert"]')?.textContent,
+    "Give your Grafana's address."
+  );
+});
 
 test("a sent key is handed on once, blanked in the same tick, and no fiber holds it", () => {
   const { container, key, linked, submit } = render();

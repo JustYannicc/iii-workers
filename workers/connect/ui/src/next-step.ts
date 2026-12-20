@@ -2,6 +2,7 @@
 // page's words are tested without drawing it.
 import { heldDeclared } from "./declared.ts";
 import { done } from "./look.ts";
+import { fieldName } from "./site.ts";
 import type { SuiteRow } from "./suites.ts";
 
 /** What a suite says it needs next, in one sentence, or nothing while it works as it is. */
@@ -42,7 +43,7 @@ const firstStep = (suite: SuiteRow): string => {
   }
   if (suite.keyHere !== undefined) {
     if (suite.keyHere.site !== undefined) {
-      return `No key linked yet. Give the ${suite.keyHere.site} and the ${suite.name} key.`;
+      return `No key linked yet. Give ${fieldName(suite.keyHere.site)} and the ${suite.name} key.`;
     }
     if (
       suite.alternative === true &&

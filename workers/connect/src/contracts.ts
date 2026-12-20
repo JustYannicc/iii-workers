@@ -1445,6 +1445,17 @@ export const listServices = defineFunction({
               "For a service whose address is each account's own: what the page asks a person for when connecting one, such as Your Zendesk subdomain.",
           })
         ),
+        site_kind: Schema.optionalKey(
+          Schema.Literals(["label", "host"]).annotate({
+            description:
+              "Whether the site is one part of a host name (label) or a whole host name (host).",
+          })
+        ),
+        site_example: Schema.optionalKey(
+          Schema.String.annotate({
+            description: "An example of what to enter for this site's address.",
+          })
+        ),
         site_region: Schema.optionalKey(
           Schema.String.annotate({
             description:
