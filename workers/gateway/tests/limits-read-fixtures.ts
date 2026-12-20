@@ -66,7 +66,7 @@ const claude7d = {
 } as const;
 const claudeOi = {
   constraint: "unknown",
-  id: "iii_7d_oi",
+  id: "iii_other",
   kind: "other",
   provider: "claude",
   weighting: "assumed_equal",

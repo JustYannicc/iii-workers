@@ -6,6 +6,7 @@ import { test } from "vitest";
 
 import { LIMITS_TIMING } from "../src/limits-door.ts";
 import type { LimitsTiming } from "../src/limits-door.ts";
+import { keyGuard } from "../src/limits-keys.ts";
 import { staleRetrySeconds } from "../src/limits-read.ts";
 import { isModelRoute, isReservedRoute } from "../src/model-routes.ts";
 import { bearer, KEYS, limitsDoor, raw } from "./limits-door-fixture.ts";
@@ -249,6 +250,41 @@ test("more reads than the rate in a minute are 429, per key", async () => {
       );
     })
   );
+});
+
+test("the door caps upstream checks across keys and still answers remembered refusals", async () => {
+  await withDoor({ timing: { ...IDLE, refusedMs: 60_000 } }, (door) =>
+    Effect.gen(function* checks() {
+      const refused = () => ask(door.port, PATH, bearer(KEYS.bad));
+      assert.equal((yield* refused()).status, 401);
+      assert.equal((yield* refused()).status, 401);
+      for (let index = 1; index < 300; index += 1) {
+        const answer = yield* ask(door.port, PATH, bearer(`fixture-${index}`));
+        assert.equal(answer.status, 401);
+      }
+      const limited = yield* ask(door.port, PATH, bearer(KEYS.wide));
+      assert.equal(limited.status, 429);
+      const wait = Number(limited.headers["retry-after"]);
+      assert.ok(wait >= 1 && wait <= 60);
+      assert.equal((yield* refused()).status, 401);
+      assert.equal(modelChecks(door.reached), 300);
+    })
+  );
+});
+
+test("a check slot reopens exactly a minute after that check", () => {
+  const guard = keyGuard(IDLE);
+  assert.equal(guard.admit("first", 0), "check");
+  for (let index = 1; index < 300; index += 1) {
+    assert.equal(guard.admit(String(index), 1500), "check");
+  }
+  const blocked = guard.admit("next", 59_999);
+  assert.ok(blocked !== "check" && blocked !== "refused");
+  assert.equal(blocked.wait, 1);
+  assert.equal(guard.admit("next", 60_000), "check");
+  const again = guard.admit("next", 60_000);
+  assert.ok(again !== "check" && again !== "refused");
+  assert.equal(again.wait, 2);
 });
 
 test("the door's own timer reads every 30 seconds, so a caller with no reading is told 35", () => {
