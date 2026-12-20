@@ -19,7 +19,7 @@ Each function acts in one Google account connected through `connect`; the worker
 - Reading what they picked: `google-photos::media::list` with the session's id, page by page. When done, `google-photos::sessions::delete`, as Google asks.
 - A person wants an album the agent keeps, with notes, places or a map of a trip: `google-photos::albums::create`, then `google-photos::albums::add-enrichment`.
 - Reading or describing media items this app uploaded: `google-photos::library-items::*`. This worker cannot upload yet, so for most accounts there are none; a person's own photos come from picking.
-- The person's whole library as an archive: `google-photos::exports::list` finds their scheduled Takeout exports in Drive (Google Drive must be on for the account).
+- The person's whole library as an archive: `google-photos::exports::list` finds their scheduled Takeout exports in Drive (Google Drive must be on for the account); `google-photos::exports::read` lists inside one a page at a time, by folder (an album or a year, named in the account's language), and with `path` copies one file into storage. When a photo was taken is in the JSON beside it (a `METADATA` entry), copied the same way.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries.
 
 ## Boundaries
@@ -46,6 +46,7 @@ Each function acts in one Google account connected through `connect`; the worker
 - `google-photos::library-items::update` — set an item's description.
 - `google-photos::library::trash` / `google-photos::library::update` / `google-photos::library::edit` — not built yet: fail with `NotOffered`.
 - `google-photos::my-albums::list` / `google-photos::my-albums::update` / `google-photos::albums::delete` / `google-photos::sharing::share` / `google-photos::shared-albums::join` / `google-photos::shared-albums::leave` / `google-photos::people::list` / `google-photos::memories::list` / `google-photos::creations::create` / `google-photos::prints::order` / `google-photos::settings::update` — not built yet: fail with `NotOffered`.
-- `google-photos::media::download` / `google-photos::exports::read` — wait on connect: fail with `NotOffered`.
+- `google-photos::media::download` — waits on connect: fails with `NotOffered`.
+- `google-photos::exports::read` — inside one Takeout archive, read in byte ranges; a `.tgz` archive fails with `UnreadableArchive` (choose `.zip` in Takeout).
 - `google-photos::exports::list` — the person's own Takeout archives in their Drive, where a scheduled Photos export lands.
 - `google-photos::photos::list` / `::get` / `::search` / `::add` / `::albums::list` / `::albums::create` / `::albums::add` / `::albums::remove` — the `photos` layer's backend, called by `photos::*`; call the layer instead.

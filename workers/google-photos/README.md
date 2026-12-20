@@ -16,7 +16,7 @@ Photos is two services of the Google suite. One Google sign-in serves [Gmail](ht
 iii call compose::add worker=google-photos worker=connect worker=google-drive
 ```
 
-`google-drive` is needed only by `google-photos::exports::list`.
+`google-drive` is needed only by `google-photos::exports::list` and `::exports::read`, and iii's `storage` worker by `::exports::read` to copy a file out of an archive.
 
 ## Quickstart
 
@@ -43,6 +43,8 @@ Changed while the worker runs with `configuration::set` on the worker's entry.
 | Setting | Default | For |
 | --- | --- | --- |
 | `batchConcurrency` | 10 | How many items `google-photos::library-items::batch-get` reads at once. Google's `batchGet` repeats a query key, which connect cannot send, so each item is one request against the project's Library quota |
+| `exportBucket` | `photos` | The storage bucket `google-photos::exports::read` copies a file of a Takeout archive into, under `takeout/<archive id>/` |
+| `exportEntryMaxMegabytes` | 64 | The largest file one `google-photos::exports::read` call copies, in MB. Each 4 MB is one ranged read through `google-drive`, one after another within the call, so a caller should wait at least a second for each 4 MB |
 
 ### Connect an account
 
@@ -66,7 +68,7 @@ Besides Google's own scopes for who signed in:
 
 Every function but `google-photos::photos::version` takes `account`, the name of a connected Google account, and uses the default account without it.
 
-| Through the API (25) | Through another route (17) | Not possible (2) |
+| Through the API (26) | Through another route (16) | Not possible (2) |
 | --- | --- | --- |
 | `google-photos::sessions::create`: starts picking: the link the person opens, and how often to ask whether they are done |  |  |
 | `google-photos::sessions::get`: whether the person has picked yet |  |  |
@@ -85,6 +87,7 @@ Every function but `google-photos::photos::version` takes `account`, the name of
 | `google-photos::library-items::search`: items in one of its albums, or by type, days taken and content such as `FOOD` |  |  |
 | `google-photos::library-items::update`: sets an item's description |  |  |
 | `google-photos::exports::list`: the person's own Google Takeout archives in their Drive (Drive's API, through `google-drive`) |  |  |
+| `google-photos::exports::read`: inside one Takeout archive, a page at a time by folder (an album or a year), or one of its files copied into storage; the archive is read in byte ranges through `google-drive`, so a part of any size is never downloaded whole |  |  |
 | `google-photos::photos::version`: the backend contract it serves, `photos-backend/1` (for the layer) |  |  |
 | `google-photos::photos::list`: this app's photos, or an album's (for the layer) |  |  |
 | `google-photos::photos::search`: by kind and days taken; by words it refuses, the route being web-sessions (for the layer) |  |  |
@@ -109,7 +112,6 @@ Every function but `google-photos::photos::version` takes `account`, the name of
 |  | `google-photos::prints::order`: order prints and photo books; web-sessions; runs only on the person's approval of exactly that order, paying at most `max_total` |  |
 |  | `google-photos::settings::update`: partner sharing, face groups, memories settings, every call on the person's approval (it can invite a partner); web-sessions |  |
 |  | `google-photos::media::download`: download a photo or video; connect carrying bytes from `lh3.googleusercontent.com` |  |
-|  | `google-photos::exports::read`: read inside a Takeout archive; ranged reads of the archive in Drive (a Range header on connect's requests, or a storage bucket google-drive serves, iii-hq/workers#2114) |  |
 |  |  | The **Locked Folder**: it opens only in the Photos app on a phone, behind that phone's lock, never on the web |
 |  |  | **Backup settings**: they belong to the Photos app on each phone |
 
@@ -141,9 +143,10 @@ The web-sessions route is Google Photos' own pages at photos.google.com, signed 
 | --- | --- | --- |
 | `AccountNotFound` | No Google account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | The sign-in was revoked, or Photos (or Photos Library) is not turned on for the account | A person opens its `sign_in_url` |
-| `ServiceUnavailable` | Google or connect could not be reached; the sign-in is kept | Try again later |
-| `ServiceRefused` | Google answered with an error: 400 from `google-photos::media::list` while the person is still picking, 404 for a session that ended, 403 once it expired; 404 for an unknown album or item and 400 for a malformed id; `google-photos::library-items::batch-get` answers those two per item and fails the call on any other status | Read its `reason` |
+| `ServiceUnavailable` | Google, connect or (for `google-photos::exports::read`) storage could not be reached; the sign-in is kept | Try again later |
+| `ServiceRefused` | Google answered with an error: 400 from `google-photos::media::list` while the person is still picking, 404 for a session that ended, 403 once it expired; 404 for an unknown album or item and 400 for a malformed id; `google-photos::library-items::batch-get` answers those two per item and fails the call on any other status. From `google-photos::exports::read`: storage refused the copy (a bucket it does not have, a rule), or google-drive is a version that reads no byte range | Read its `reason` |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
+| `UnreadableArchive` | `google-photos::exports::read` on what is no zip (Takeout's `.tgz` cannot be read in parts), a Google file, a broken archive, a path it does not hold or one that cannot name a file in storage (`..`), a file larger than `exportEntryMaxMegabytes`, a file that does not unpack to what the archive says, or a cursor it did not give | Read its `reason`; for a `.tgz`, schedule the export as `.zip` |
 
 ## Behind the photos layer
 
@@ -168,7 +171,7 @@ Google's Library API sees only what the same OAuth client added ([31 March 2025]
 | Route | Covers | Originals | Live | What the person does once | Status |
 | --- | --- | --- | --- | --- | --- |
 | **web-sessions** on photos.google.com (a signed-in web session) | Every photo and album as the web shows them, shared albums, search by people, places and things, edits and favourites | No: metadata and views, not bulk originals | Yes | Signs in once in that browser session | Not built: the functions refuse with this route |
-| **Google Takeout**, scheduled, to Drive | Every photo and video, with JSON metadata beside each; albums as folders | Yes | No: a snapshot every two months for a year; the person schedules it again after | Schedules a Photos-only export to Drive at takeout.google.com | Archives found: `google-photos::exports::list`; reading inside one waits on ranged reads (`google-photos::exports::read`) |
+| **Google Takeout**, scheduled, to Drive | Every photo and video, with JSON metadata beside each; albums as folders | Yes | No: a snapshot every two months for a year; the person schedules it again after | Schedules a Photos-only export to Drive at takeout.google.com | Built: `google-photos::exports::list` finds the archives, `google-photos::exports::read` lists inside one and copies files into storage |
 | **Data Portability API** | Not Google Photos: of photos, its resource groups hold only those posted on Maps, uploaded to Street View or saved to a collection |  |  |  | Not a route |
 
 Recommended: both. web-sessions for live reads behind `photos::list`, `photos::search` and `photos::get` (what is there now, albums, search by what is in a photo), and the scheduled Takeout export as the archive of originals with their metadata. Neither costs more than the person's time once: Takeout writes into the person's Drive storage, and a web session reads at a person's pace.
@@ -195,7 +198,8 @@ Open to agents: `google-photos::sessions::get` and `google-photos::media::list` 
 | `src/contracts.ts` | Every contract: the Picker's, the Library's (`src/album-contracts.ts`, `src/item-contracts.ts`), the layer's backend (`src/library-contracts.ts`), the exports (`src/export-contracts.ts`) and what is not built yet (`src/planned-contracts.ts`) |
 | `src/picker.ts`, `src/albums.ts`, `src/library-items.ts` | The handlers |
 | `src/library-backend.ts`, `src/library-failures.ts` | google-photos behind the `photos` layer: the backend contract over the Library API, and connect's failures as the contract's |
-| `src/exports.ts` | Takeout archives in the person's Drive |
+| `src/exports.ts`, `src/export-read.ts` | Takeout archives in the person's Drive; reading inside one |
+| `src/takeout-zip.ts`, `src/takeout-entries.ts`, `src/takeout-store.ts` | A zip archive read in byte ranges (zip64 included); what a file in a Takeout archive is; one file copied into storage through a signed upload, checked against the archive's size and CRC-32 |
 | `src/planned-contracts.ts`, `src/planned.ts` | What is not built yet: contracts with their final input and output, and handlers that refuse with the route |
 | `src/library-shapes.ts`, `src/note.ts` | The Library's answers and outputs; the wide event |
 | `tests/` | The handlers against a stand-in for connect |

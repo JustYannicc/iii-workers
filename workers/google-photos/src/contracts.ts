@@ -182,6 +182,7 @@ export {
   updateSettings,
 } from "./planned-contracts.ts";
 export { listExports, readExport } from "./export-contracts.ts";
+export { UnreadableArchive } from "./unreadable-archive.ts";
 
 // google-photos as a library behind the photos layer: the backend contract's functions, under
 // google-photos::photos::*. Internal: callers use photos::*.

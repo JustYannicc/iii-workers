@@ -22,7 +22,6 @@ import {
   libraryListAlbums,
   librarySearch,
   listExports,
-  readExport,
 } from "../src/contracts.ts";
 import { driveFailure } from "../src/exports.ts";
 import { functions as served } from "../src/functions.ts";
@@ -62,7 +61,15 @@ const drive = serve(
 );
 
 const functions = Layer.mergeAll(
-  served.pipe(Layer.provide(settings.of({ batchConcurrency: 10 }))),
+  served.pipe(
+    Layer.provide(
+      settings.of({
+        batchConcurrency: 10,
+        exportBucket: "photos",
+        exportEntryMaxMegabytes: 200,
+      })
+    )
+  ),
   drive
 );
 
@@ -241,13 +248,6 @@ test("Takeout archives are found in the person's Drive through google-drive", as
       name: "takeout-20261201T080000Z-001.zip",
     },
   ]);
-});
-
-test("reading inside an archive waits on ranged reads, and says so", async () => {
-  const { run } = withConnect(functions, ok({}));
-  const result = await run(call(readExport, { archive_id: "takeout-file-1" }));
-  assert.ok(result._tag === "Failure" && result.failure._tag === "NotOffered");
-  assert.match(result.failure.route, /Range header/u);
 });
 
 test("albums are asked 50 at most a page, as Google allows", async () => {
