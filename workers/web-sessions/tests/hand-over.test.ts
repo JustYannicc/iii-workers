@@ -234,6 +234,38 @@ test("sign-in cookies go once to the listed bridge and the status only carries i
   assert.equal(h.browser.opened.open, 0, "the tab closed after the one POST");
 });
 
+// mautrix-go v0.31.0 bridgev2/login.go:150,421. Only the login id leaves the nested object.
+test("a completed hand-over returns the nested login id with no other account details", async () => {
+  bridge.reset();
+  bridge.answer(() => ({
+    body: {
+      type: "complete",
+      complete: { user_login_id: "account-id", unexpected: "discarded" },
+    },
+    status: 200,
+  }));
+  const h = setup();
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      yield* registered();
+      const started = yield* call(handOverStart, input());
+      const tab = h.browser.tabs.get(started.tab);
+      assert.ok(tab);
+      yield* personSignsIn(tab);
+      return yield* until(
+        "completion",
+        call(handOverStatus, { id: started.id }),
+        (seen) => seen.state !== "waiting"
+      );
+    })
+  );
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(result.success.next, {
+    type: "complete",
+    user_login_id: "account-id",
+  });
+});
+
 test("an HTTPS bridge origin is accepted at start", async () => {
   bridge.reset();
   const origin = "https://bridge.example.com:8443";
@@ -439,6 +471,37 @@ test("missing named cookies refuse without posting values", async () => {
   assert.equal(h.browser.opened.open, 0);
 });
 
+for (const [what, expected] of [
+  ["missing", "setup"],
+  ["empty", "setup"],
+  ["timeout", "temporary"],
+  ["outage", "temporary"],
+] as const) {
+  test(`the ${what} credential result gives the caller a ${expected} failure`, async () => {
+    const h = harness({
+      handOver: { "stand-in-shop": [bridge.origin] },
+      secretsDown: ({ payload }) =>
+        what === "outage" ||
+        (what === "timeout" &&
+          Schema.is(
+            Schema.Struct({ ref: Schema.Literal("secret://BRIDGE_AUTH") })
+          )(payload)),
+      vault: what === "empty" ? { BRIDGE_AUTH: "" } : {},
+    });
+    const result = await h.run(
+      Effect.gen(function* open() {
+        yield* registered();
+        return yield* call(handOverStart, input());
+      })
+    );
+    assert.ok(
+      result._tag === "Failure" && result.failure._tag === "SiteUnavailable"
+    );
+    assert.equal(result.failure.kind, expected);
+    assert.equal(h.browser.opens.length, 0);
+  });
+}
+
 test("a bridge credential reference stays with the site and account that first used it", async () => {
   bridge.reset();
   const h = setup();
@@ -634,53 +697,61 @@ test("a valid bridge errcode is preserved separately from its fixed reason", asy
   );
 });
 
-test("a bridge next step that repeats a cookie is refused", async () => {
-  bridge.reset();
-  bridge.answer((request) => ({
-    body: { type: "m.login.password", step_id: request.body.session },
-    status: 200,
-  }));
-  const completion: unknown[] = [];
-  const h = setup({
-    onCall: ({ functionId, payload }) => {
-      if (functionId === handOverOnDone.id) {
-        completion.push(payload);
-      }
-    },
+for (const field of ["step_id", "complete"] as const) {
+  test(`a bridge next step that repeats a cookie in ${field} is refused`, async () => {
+    bridge.reset();
+    bridge.answer((request) => ({
+      body:
+        field === "complete"
+          ? {
+              type: "complete",
+              complete: { user_login_id: request.body.session },
+            }
+          : { type: "m.login.password", step_id: request.body.session },
+      status: 200,
+    }));
+    const completion: unknown[] = [];
+    const h = setup({
+      onCall: ({ functionId, payload }) => {
+        if (functionId === handOverOnDone.id) {
+          completion.push(payload);
+        }
+      },
+    });
+    const result = await h.run(
+      Effect.gen(function* flow() {
+        yield* registered();
+        const started = yield* call(handOverStart, input());
+        const tab = h.browser.tabs.get(started.tab);
+        assert.ok(tab);
+        yield* personSignsIn(tab);
+        return yield* until(
+          "the malformed bridge answer",
+          call(handOverStatus, { id: started.id }),
+          (seen) =>
+            seen.state === "refused" &&
+            completion.length > 0 &&
+            h.events.some((event) =>
+              JSON.stringify(event).includes(handOverOnDone.id)
+            )
+        );
+      })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    const [request] = bridge.requests;
+    assert.ok(request);
+    const { session: cookieValue } = request.body;
+    assert.ok(cookieValue !== undefined && cookieValue !== "");
+    if (result._tag === "Success") {
+      assert.equal(result.success.reason, "the bridge's answer was not a step");
+      assert.equal(result.success.next, undefined);
+      assert.equal(JSON.stringify(result.success).includes(cookieValue), false);
+      assert.deepEqual(completion, [result.success]);
+    }
+    assert.equal(eventText(h.events).includes(cookieValue), false);
+    assert.equal(h.browser.opened.open, 0);
   });
-  const result = await h.run(
-    Effect.gen(function* flow() {
-      yield* registered();
-      const started = yield* call(handOverStart, input());
-      const tab = h.browser.tabs.get(started.tab);
-      assert.ok(tab);
-      yield* personSignsIn(tab);
-      return yield* until(
-        "the malformed bridge answer",
-        call(handOverStatus, { id: started.id }),
-        (seen) =>
-          seen.state === "refused" &&
-          completion.length > 0 &&
-          h.events.some((event) =>
-            JSON.stringify(event).includes(handOverOnDone.id)
-          )
-      );
-    })
-  );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  const [request] = bridge.requests;
-  assert.ok(request);
-  const { session: cookieValue } = request.body;
-  assert.ok(cookieValue !== undefined && cookieValue !== "");
-  if (result._tag === "Success") {
-    assert.equal(result.success.reason, "the bridge's answer was not a step");
-    assert.equal(result.success.next, undefined);
-    assert.equal(JSON.stringify(result.success).includes(cookieValue), false);
-    assert.deepEqual(completion, [result.success]);
-  }
-  assert.equal(eventText(h.events).includes(cookieValue), false);
-  assert.equal(h.browser.opened.open, 0);
-});
+}
 
 test("a next step with an invalid step_id is refused with a fixed reason", async () => {
   const invalidStepId = "step id with spaces";

@@ -30,6 +30,13 @@ export const settings = defineSettings({
       "Wait for each bridge's logins (seconds)",
       "How long finding the logins no account keeps waits for each bridge's list; a bridge slower than that is named as not looked at, so the account check always answers."
     ),
+    handOverHours: between(
+      5,
+      168,
+      24,
+      "Browser sign-in cleanup limit (hours)",
+      "How long to retry cleanup after a restart. Older records are forgotten. Any login left at the bridge is listed as found."
+    ),
     logoutSeconds: between(
       1,
       45,

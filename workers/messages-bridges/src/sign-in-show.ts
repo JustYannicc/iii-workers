@@ -15,7 +15,9 @@ import type { KeptLogin } from "./sign-in-state.ts";
 import { ENDS } from "./sign-in-words.ts";
 
 export type Answer = typeof StepAnswer.Type;
-export type Failed = BackendUnavailable | Refused;
+export type Failed =
+  | BackendUnavailable
+  | (Refused & { readonly errcode?: string | undefined });
 
 /** The most a refusal says, as connect takes it. */
 export const MOST_WHY = 300;

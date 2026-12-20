@@ -163,6 +163,7 @@ const bridge = async (first = passcode("Passcode")) => {
         reportMinutes: 60,
         retrySeconds: 15,
         stepWaitSeconds: 1,
+        handOverHours: 24,
         sweepMinutes: 30,
         syncSeconds: 1,
       })
@@ -235,7 +236,7 @@ test("cancelling the PIN stops the sign-in and a stale answer cannot reopen it",
   const stale = await advance({
     ...row,
     sign_in_id: first.sign_in_id,
-    input: { pin: "0000" },
+    input: { pin: String(randomInt(1000, 10_000)) },
   });
   assert.ok("refused" in stale);
   assert.deepEqual(paths, [

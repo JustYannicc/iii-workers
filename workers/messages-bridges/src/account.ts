@@ -15,7 +15,7 @@ import { accountCheck } from "./contracts.ts";
 import { askJson, BACKEND } from "./http.ts";
 import { homeserver, Machine, notSetUp } from "./machine.ts";
 import { note } from "./shared.ts";
-import { heldInMemory } from "./sign-in.ts";
+import { heldInMemory } from "./sign-in-registry.ts";
 import { foundLogins } from "./sweep.ts";
 
 const WHOAMI = "/_matrix/client/v3/account/whoami";

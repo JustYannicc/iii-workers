@@ -4,7 +4,7 @@ import { Cause, Exit } from "effect";
 import { eventText } from "iii-effect";
 import { test } from "vitest";
 
-import { signInsHeld } from "../../src/sign-in.ts";
+import { signInsHeld } from "../../src/sign-in-registry.ts";
 import {
   COOKIE_MARKER,
   COOKIES,
@@ -139,20 +139,12 @@ test("cancelling a browser sign-in cancels its hand-over and stops the login at 
 });
 
 test("a login the hand-over finished at the bridge is ended by its id when the sign-in is cancelled", async () => {
-  const { advance, paths, stop, web } = await xBrowser();
+  const { advance, paths, stop, web } = await xBrowser({
+    afterCookies: "complete",
+  });
   const first = await advance(row);
   assert.ok("browser" in first);
-  // As the contract lets web-sessions answer a submit the bridge completed.
-  web.settle({
-    id: "hand-over-1",
-    next: {
-      step_id: `${PREFIX}complete`,
-      type: "complete",
-      user_login_id: LOGIN,
-    },
-    state: "submitted",
-    status: 200,
-  });
+  await web.submit();
   assert.deepEqual(await stop(first.sign_in_id), { cancelled: true });
   assert.deepEqual(web.cancelled, ["hand-over-1"]);
   assert.ok(paths.includes(`/logout/${LOGIN}`));

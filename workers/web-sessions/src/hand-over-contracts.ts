@@ -24,6 +24,7 @@ const ErrorCode = Schema.String.check(
 );
 
 export const NextStep = Schema.Struct({
+  complete: Schema.optionalKey(Schema.Struct({ user_login_id: StepId })),
   step_id: Schema.optionalKey(StepId),
   type: StepType,
   user_login_id: Schema.optionalKey(StepId),

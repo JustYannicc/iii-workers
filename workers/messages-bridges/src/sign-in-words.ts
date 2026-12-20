@@ -8,6 +8,17 @@ export const ENDS = {
   // A row this worker cannot sign in, or a sign-in it no longer holds.
   ended: () => "this sign-in ended; start again.",
   noNetwork: () => "This network can't be signed in on this machine.",
+  setup: (label: string) =>
+    `${label} sign-in is not set up on this machine yet.`,
+  declined: (label: string) =>
+    `${label} did not take the sign-in. Start again.`,
+  unexpectedPin: () =>
+    "X asked for an unexpected sign-in step. Start again in the browser.",
+  setPin: () => "Set up your X Chat PIN in X first, then sign in again.",
+  checkPin: () =>
+    "X could not verify your PIN. Check your X Chat PIN in X before trying again.",
+  upgrade: () =>
+    "X Chat sign-in needs an update on this machine. Ask whoever runs it to update it.",
   // The account itself (sign-in.ts).
   anotherAccount: (label: string) =>
     `${label} keeps one account on this machine, and one is there already. Sign it in again, or remove it first, then connect again.`,
@@ -59,7 +70,7 @@ export const ENDS = {
   tabLeft: (label: string) =>
     `The ${label} sign-in in the browser ended before ${label} had finished signing in; start again.`,
   tabLost: (label: string) =>
-    `The ${label} sign-in in the browser was lost when iii restarted; start again.`,
+    `The ${label} sign-in in the browser was lost. Start again.`,
   unreachable: (label: string) =>
     `${label} could not be reached on this machine to finish the sign-in; try again.`,
   // What came after the browser (sign-in.ts).
@@ -86,7 +97,7 @@ export const CANNOT_START = {
 } as const;
 
 /**
- * What a network that refused the sign-in says, by the HTTP status it answered with: what
+ * What X says at the end of the browser hand-over, by the HTTP status it answered with: what
  * mautrix-twitter v0.2609.0 answers each with (pkg/connector/login.go L276-L344, the cookies
  * step's at L316-L366) and bridgev2's own (mautrix-go v0.31.0 bridgev2/matrix/provisioninglogin.go
  * L80-L83). The status and the error code go on the wide event, never in the words.
@@ -98,7 +109,7 @@ const BY_STATUS = new Map<number, (label: string) => string>([
     (label) =>
       `${label} did not take the sign-in from the browser; sign in to ${label} there again and start again.`,
   ],
-  // ACCOUNT_SUSPENDED, ACCOUNT_LOCKED, JUICEBOX_LOCKED, TOO_MANY_LOGINS.
+  // ACCOUNT_SUSPENDED, ACCOUNT_LOCKED.
   [
     403,
     (label) =>
@@ -128,4 +139,4 @@ export const STATUSES_SAID = [...BY_STATUS.keys()];
 
 export const refusedWith = (label: string, status: number | undefined) =>
   (status === undefined ? undefined : BY_STATUS.get(status))?.(label) ??
-  `${label} did not take the sign-in; start again.`;
+  ENDS.declined(label);

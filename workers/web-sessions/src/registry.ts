@@ -54,6 +54,7 @@ const listSecrets = defineFunction({
 
 const unavailable = (site: string) => (failure: { readonly message: string }) =>
   new SiteUnavailable({
+    kind: "temporary",
     reason: `iii's secrets worker: ${failure.message}`,
     site,
   });
@@ -206,6 +207,7 @@ export const noteAccount = (site: string, account: string, present: boolean) =>
     }
     return yield* Effect.fail(
       new SiteUnavailable({
+        kind: "temporary",
         reason: "the site's entry kept changing; try again",
         site,
       })

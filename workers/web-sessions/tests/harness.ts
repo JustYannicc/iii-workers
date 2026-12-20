@@ -12,6 +12,7 @@ import {
   waitFor,
 } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 
 import {
   changedLive,
@@ -154,6 +155,7 @@ export const SHOP = "stand-in-shop";
 
 export const harness = (
   options: {
+    readonly secretsDown?: (request: Intercepted) => boolean;
     readonly vault?: Readonly<Record<string, string>> | Map<string, string>;
     readonly settings?: Partial<Settings>;
     /** Told of every call the worker makes to another worker, before it is answered. */
@@ -236,6 +238,18 @@ export const harness = (
         ...callerOf(options.caller),
         intercept: (request, proceed) => {
           options.onCall?.(request);
+          if (
+            request.functionId === "secrets::resolve" &&
+            options.secretsDown?.(request) === true
+          ) {
+            return Effect.fail(
+              new CallFailed({
+                code: "TIMEOUT",
+                functionId: request.functionId,
+                message: "timed out",
+              })
+            );
+          }
           return secrets(request, proceed);
         },
         name: SHOP,

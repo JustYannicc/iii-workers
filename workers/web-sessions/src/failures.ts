@@ -106,7 +106,12 @@ export class TooFast extends Schema.TaggedError<TooFast>()("TooFast", {
 /** The site, the browser or the session store could not be reached; the account is untouched. */
 export class SiteUnavailable extends Schema.TaggedError<SiteUnavailable>()(
   "SiteUnavailable",
-  { reason: Schema.String, site: Schema.String }
+  {
+    /** A hand-over can tell a missing setting from a temporary outage. */
+    kind: Schema.optionalKey(Schema.Literals(["setup", "temporary"])),
+    reason: Schema.String,
+    site: Schema.String,
+  }
 ) {
   override get message() {
     return `${this.site} could not be reached: ${this.reason}`;

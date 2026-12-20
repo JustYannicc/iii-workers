@@ -43,7 +43,9 @@ export interface Bytes {
 class Failed {
   readonly status: number | undefined;
   readonly reason: string;
-  constructor(status: number | undefined, reason: string) {
+  readonly errcode: string | undefined;
+  constructor(status: number | undefined, reason: string, errcode?: string) {
+    this.errcode = errcode;
     this.status = status;
     this.reason = reason;
   }
@@ -75,7 +77,7 @@ const ERRCODE = /^[A-Za-z][A-Za-z0-9_.]{0,63}$/u;
  * of the right form. Never the server's error text: it can name a room, a contact or a login, and a
  * failure's fields reach the engine's traces.
  */
-const reasonOf = async (response: Response) => {
+const refusalOf = async (response: Response) => {
   const code = Schema.decodeUnknownOption(ErrorBody)(
     await response.text()
   ).pipe(
@@ -85,9 +87,11 @@ const reasonOf = async (response: Response) => {
     Option.filter((each) => ERRCODE.test(each)),
     Option.getOrUndefined
   );
-  return code === undefined
-    ? `it answered ${response.status}`
-    : `it answered ${response.status} (${code})`;
+  const reason =
+    code === undefined
+      ? `it answered ${response.status}`
+      : `it answered ${response.status} (${code})`;
+  return new Failed(response.status, reason, code);
 };
 
 /** Reads the rest of a body; past `most` bytes it stops, refused. */
@@ -151,9 +155,7 @@ const exchange = async (
     init.body = request.bytes.data;
   }
   const response = await fetch(urlOf(where.base, request), init);
-  return response.ok
-    ? response
-    : new Failed(response.status, await reasonOf(response));
+  return response.ok ? response : await refusalOf(response);
 };
 
 const answerJson = async (
@@ -206,11 +208,15 @@ const settle = (where: Where, failure: Failed) => {
       reason: `${where.what} did not answer: ${reason}`,
     });
   }
-  return new Refused({
-    backend: BACKEND,
-    reason: `${where.what} refused: ${reason}`,
-    status,
-  });
+  // Keep the validated code for local callers. The public failure schema stays unchanged.
+  return Object.assign(
+    new Refused({
+      backend: BACKEND,
+      reason: `${where.what} refused: ${reason}`,
+      status,
+    }),
+    { errcode: failure.errcode }
+  );
 };
 
 /** What a request that threw says: a timeout, or nothing answering at the address. */

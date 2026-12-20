@@ -12,32 +12,10 @@
 // A network that signs in in a browser (X) has its cookies step handed over at web-sessions
 // (sign-in-browser.ts): connect's page opens the tab in iii's Browser panel and asks again until
 // the tab's cookies reached the bridge; the bridge's next step (X's PIN) is then asked as any other.
-//
-// A login a sign-in started and then abandoned (cancelled, a code asked for in place of the QR,
-// nobody finishing it in time, a keep that fails or is refused) is ended by its id in the same
-// flow that abandons it: the id the completed step or the background wait holds, in memory. A
-// sign-in stays in memory, as ending, until that flow has settled. Every such logout attempt and
-// every keep runs under its bridge's lock, and a logout goes ahead only while no other sign-in is
-// at that bridge at all and no name keeps the login, read again at that moment. A logout the
-// bridge does not answer is tried again a few times; a login not logged out is left and found
-// (sweep.ts), never silently gone. Nothing of a sign-in is kept in iii's state, so
-// a worker that stops mid-sign-in leaves its login found too. One messages-bridges runs per engine,
-// since these sign-ins live in its memory. What a person types goes into one request
-// to the bridge and nowhere else: never a log, a wide event or the state.
 import { randomUUID } from "node:crypto";
 
 import { fromConnect, StepUnavailable } from "connect/worker-steps";
-import {
-  Cause,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Schedule,
-  Semaphore,
-} from "effect";
+import { Cause, Effect, Exit, Fiber, Option } from "effect";
 import { implement } from "iii-effect";
 
 import {
@@ -50,7 +28,7 @@ import {
 import type { Step } from "./bridges.ts";
 import { cancel, forget, step } from "./contracts.ts";
 import type { Bridge } from "./environment.ts";
-import { reportHealth, shownConnected, shownNothing } from "./health.ts";
+import { shownConnected, shownNothing } from "./health.ts";
 import { Machine, provisioning } from "./machine.ts";
 import { networkOf, serviceIdOf } from "./networks/index.ts";
 import { settings } from "./settings.ts";
@@ -59,38 +37,32 @@ import {
   endedAs,
   handOverNow,
   handOverOver,
-  LET_GO_SECONDS,
-  letGoOfHandOver,
   planFor,
   startHandOver,
 } from "./sign-in-browser.ts";
 import type { HandOverNext } from "./sign-in-browser.ts";
-import { keptHandOvers, stepOf } from "./sign-in-hand-overs.ts";
+import {
+  abandoning,
+  keepFinished,
+  letGo,
+  prune,
+  remember,
+  signInFor,
+} from "./sign-in-registry.ts";
 import { answersFor, refused, shownFor } from "./sign-in-show.ts";
 import type { Answer, Failed, SignIn } from "./sign-in-show.ts";
 import {
   anotherAccountKept,
   forgetAccount,
-  keepAccount,
   liveLoginOf,
-  logOutUnkept,
   recordAtStart,
-  stopProcess,
 } from "./sign-in-state.ts";
-import { ENDS, refusedWith } from "./sign-in-words.ts";
-import { sweepOnce } from "./sweep.ts";
-import type { InMemory } from "./sweep.ts";
+import { ENDS } from "./sign-in-words.ts";
 
-/** How long a sign-in nobody finishes is kept: the bridge gives up on its login after 30 minutes. */
-const KEPT_MS = 30 * 60 * 1000;
 /** How long a background wait at the bridge may hold its request. */
 const WAIT_SECONDS = 120;
 /** How long submitting answers waits for the bridge's next step. */
 const SUBMIT_SECONDS = 45;
-/** How many more times a logout the bridge did not answer is tried within the flow. */
-const LOGOUT_RETRIES = 2;
-/** The wait before each of those tries. */
-const LOGOUT_RETRY_WAIT = "500 millis";
 const ENDED = ENDS.ended();
 /** What the bridge answers a login that timed out or was stopped. */
 const GONE = 410;
@@ -105,209 +77,6 @@ const NOT_KEPT: Record<
   changed: ENDS.changed,
   live: ENDS.live,
 };
-
-/** Sign-ins in progress, by id. */
-const signIns = new Map<string, SignIn>();
-/** Sign-ins abandoned or finished whose flow is still ending their logins, by id. */
-const ending = new Map<string, SignIn>();
-/** Logins whose keep is in progress (`<network>/<login>`), with the sign-in keeping each. */
-const keeping = new Map<string, SignIn>();
-
-const inMemory = () => [...signIns.values(), ...ending.values()];
-
-/** The sign-ins held in memory now, in progress or ending: for a test to read what each keeps. */
-export const signInsHeld = (): readonly SignIn[] => inMemory();
-
-const atBridge = (bridge: Bridge | undefined, other: Bridge) =>
-  bridge?.network === other.network && bridge.url === other.url;
-
-/** One lock per bridge: every in-flow logout attempt and every keep there runs under it. */
-const locks = new Map<string, Semaphore.Semaphore>();
-const underLock = <A, E, R>(bridge: Bridge, effect: Effect.Effect<A, E, R>) =>
-  Effect.suspend(() => {
-    const key = `${bridge.network} ${bridge.url}`;
-    const lock = locks.get(key) ?? Semaphore.makeUnsafe(1);
-    locks.set(key, lock);
-    return lock.withPermits(1)(effect);
-  });
-
-/**
- * Whether any sign-in other than `sign` is at the bridge: running, ending, keeping, or with a
- * wait or a submit outstanding, which all belong to a sign-in held in memory.
- */
-const othersAt = (sign: SignIn, bridge: Bridge) =>
-  inMemory().some((other) => other !== sign && atBridge(other.bridge, bridge));
-
-/** What the sign-ins in memory hold, for what the sweep lists as found and the claims it lets go. */
-export const heldInMemory: InMemory = {
-  holds: (bridge, login) =>
-    keeping.has(`${bridge.network}/${login}`) ||
-    inMemory().some(
-      (each) => atBridge(each.bridge, bridge) && each.made.has(login)
-    ),
-  keepingIn: (service) =>
-    [...keeping.keys()].some(
-      (each) => serviceIdOf(each.slice(0, each.indexOf("/"))) === service
-    ),
-};
-
-/**
- * Ends a login this sign-in made, by its id. Each attempt runs under the bridge's lock, and logs
- * out only while no other sign-in is at the bridge at all and no name keeps the login, read again
- * at that moment: the same phone signing in again comes back under the same id, and a login left
- * is safer than one ended under another sign-in. A logout the bridge does not answer is tried
- * LOGOUT_RETRIES more times. A login not logged out is left at the bridge, found and listed, and
- * this says so. Either way the sign-in no longer holds it.
- */
-const endOwn = (sign: SignIn, bridge: Bridge, login: string) =>
-  Effect.gen(function* endingOwn() {
-    const attempt = underLock(
-      bridge,
-      Effect.suspend(() =>
-        othersAt(sign, bridge)
-          ? Effect.succeed(false)
-          : logOutUnkept(bridge, { login, network: bridge.network }, 0).pipe(
-              Effect.as(true)
-            )
-      )
-    );
-    const ended = yield* attempt.pipe(
-      Effect.retry({
-        schedule: Schedule.spaced(LOGOUT_RETRY_WAIT),
-        times: LOGOUT_RETRIES,
-      }),
-      // Swallowed on purpose: a login not logged out is said just below, and listed as found.
-      Effect.catchTag("StepUnavailable", () => Effect.succeed(false))
-    );
-    if (!ended) {
-      yield* Effect.logWarning(
-        "A login a sign-in made was not logged out (another sign-in is at the bridge, or the bridge did not answer); it is left there, listed as found"
-      );
-    }
-    sign.made.delete(login);
-  });
-
-/** Ends every login the sign-in made by its id (endOwn). */
-const settleOwn = (sign: SignIn, bridge: Bridge) =>
-  Effect.gen(function* settling() {
-    for (const login of sign.made) {
-      yield* endOwn(sign, bridge, login);
-    }
-  });
-
-/**
- * Runs the flow that abandons or finishes a sign-in with the sign-in moved from in progress to
- * ending, so it stays visible in memory until the flow has settled.
- */
-const abandoning = <A, E, R>(
-  id: string,
-  sign: SignIn,
-  flow: Effect.Effect<A, E, R>
-) =>
-  Effect.suspend(() => {
-    signIns.delete(id);
-    ending.set(id, sign);
-    return flow.pipe(Effect.ensuring(Effect.sync(() => ending.delete(id))));
-  });
-
-/**
- * Lets go of what a sign-in has going at the bridge: its browser sign-in at web-sessions, its login
- * process, then its background wait. The browser sign-in is cancelled first, which closes its tab,
- * or awaited when its cookies are already on their way (a login the bridge finished with them is
- * then held, and ended by its id below). The process is stopped next, which answers a wait the bridge still holds; the wait is then
- * awaited, not cut short, so a login the bridge finished just before (scanned as the person
- * switched to a code, cancelled, or closed the page) is seen with its id. A wait the bridge does
- * not answer within LET_GO_SECONDS is interrupted. Every login the sign-in made is then ended by
- * its id (endOwn). A login the bridge finished without this worker seeing its id is found.
- */
-const letGo = (sign: SignIn) =>
-  Effect.gen(function* lettingGo() {
-    const { bridge, waiting } = sign;
-    sign.waiting = undefined;
-    yield* letGoOfHandOver(sign);
-    const stopped = yield* Effect.result(
-      bridge !== undefined && sign.step !== undefined
-        ? stopProcess(bridge, sign.step.login_id)
-        : Effect.succeed(true)
-    );
-    if (waiting !== undefined) {
-      const answered = yield* Fiber.await(waiting).pipe(
-        Effect.timeoutOption(`${LET_GO_SECONDS} seconds`)
-      );
-      if (Option.isNone(answered)) {
-        yield* Fiber.interrupt(waiting);
-      }
-    }
-    if (bridge !== undefined) {
-      yield* settleOwn(sign, bridge);
-    }
-    if (stopped._tag === "Failure") {
-      return yield* Effect.fail(stopped.failure);
-    }
-  });
-
-/**
- * Lets go of the browser sign-ins a worker that stopped mid-sign-in left, each kept in iii's state
- * (sign-in-hand-overs.ts) whose sign-in is not in memory: as the sign-in itself would have been let
- * go of (letGo), so its hand-over is cancelled at web-sessions, closing its tab before it can send
- * cookies to a login nobody holds; the bridge's login process is stopped; and a login it finished
- * meanwhile is ended by its id under the same rules (endOwn), never one a name keeps. One
- * web-sessions did not answer for stays kept, and is let go of on the next sweep.
- */
-export const letGoOfLeft = Effect.gen(function* lettingGoOfLeft() {
-  const left = yield* keptHandOvers;
-  const { bridges } = yield* Machine;
-  for (const held of left) {
-    if (signIns.has(held.sign_in) || ending.has(held.sign_in)) {
-      continue;
-    }
-    const sign: SignIn = {
-      account: "",
-      atStart: Option.none(),
-      bridge: bridges.find((each) => each.network === held.network),
-      codes: 0,
-      fields: new Map(),
-      handOver: { id: held.hand_over, signIn: held.sign_in },
-      made: new Set(),
-      service: serviceIdOf(held.network),
-      shown: undefined,
-      startedAt: Date.now(),
-      step: stepOf(held),
-      waiting: undefined,
-    };
-    yield* abandoning(
-      held.sign_in,
-      sign,
-      letGo(sign).pipe(
-        Effect.catchTag("StepUnavailable", () =>
-          Effect.logWarning(
-            "A browser sign-in left by a restart could not be stopped at the bridge"
-          )
-        )
-      )
-    );
-  }
-});
-
-/** Lets go of the sign-ins nobody finished in time, ending what they made by its id. */
-const prune = (now: number) =>
-  Effect.gen(function* pruning() {
-    for (const [id, each] of signIns) {
-      if (now - each.startedAt > KEPT_MS) {
-        yield* abandoning(
-          id,
-          each,
-          letGo(each).pipe(
-            Effect.catchTag("StepUnavailable", () =>
-              Effect.logWarning(
-                "A sign-in nobody finished could not be stopped at the bridge"
-              )
-            )
-          )
-        );
-      }
-    }
-  });
 
 /**
  * Ends a sign-in without done: its login stops at the bridge first, then it is forgotten, so no
@@ -337,39 +106,14 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
     id,
     sign,
     Effect.gen(function* keepingIt() {
-      sign.made.add(login);
-      const held = `${bridge.network}/${login}`;
-      keeping.set(held, sign);
-      const kept = yield* underLock(
-        bridge,
-        keepAccount(
-          bridge,
-          sign,
-          { login, network: bridge.network },
-          sign.atStart,
-          () => !othersAt(sign, bridge)
-        )
-      ).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (keeping.get(held) === sign) {
-              keeping.delete(held);
-            }
-          })
-        ),
-        Effect.tapError(() => settleOwn(sign, bridge))
-      );
+      const kept = yield* keepFinished(sign, bridge, login);
       if (!kept.kept) {
-        yield* settleOwn(sign, bridge);
         yield* note({ not_kept: kept.why });
         return refused(NOT_KEPT[kept.why](networkOf(bridge.network).label));
       }
       yield* note({ replaced: kept.replaced });
       // Connect shows the account connected once it takes this done: a later death is told at once.
       yield* shownConnected(bridge, sign.service, sign.account);
-      // Kept: that login is the name's now; any other this sign-in made is ended by its id.
-      sign.made.delete(login);
-      yield* settleOwn(sign, bridge);
       const logins = yield* loginsOf(bridge).pipe(
         Effect.orElseSucceed(() => [])
       );
@@ -432,6 +176,39 @@ const answerFor = (id: string, sign: SignIn, next: Step) =>
     );
   });
 
+/** Direct requests can fail before the network even sees the sign-in. */
+const directRefusal = (
+  label: string,
+  failure: Extract<Failed, { _tag: "Refused" }>
+) => {
+  const { errcode: code } = failure;
+  if (
+    failure.status === 401 ||
+    (failure.status === 403 && code === "M_FORBIDDEN")
+  ) {
+    return ENDS.setup(label);
+  }
+  if (label === "X" && code !== undefined) {
+    switch (code) {
+      case "FI.MAU.TWITTER.JUICEBOX_NOT_REGISTERED": {
+        return ENDS.setPin();
+      }
+      case "FI.MAU.TWITTER.JUICEBOX_INVALID_AUTH": {
+        return ENDS.checkPin();
+      }
+      case "FI.MAU.TWITTER.JUICEBOX_UPGRADE_REQUIRED": {
+        return ENDS.upgrade();
+      }
+      default: {
+        break;
+      }
+    }
+  }
+  return failure.status === GONE
+    ? ENDS.goneBefore(label)
+    : ENDS.declined(label);
+};
+
 /** What a failure at the bridge answers: unreachable is StepUnavailable, a refusal ends the sign-in. */
 const answerToFailure =
   (id: string, sign: SignIn) => (failure: Failed | StepUnavailable) => {
@@ -445,15 +222,7 @@ const answerToFailure =
       const { label } = networkOf(sign.bridge?.network ?? "");
       // How the network answered goes on the wide event; the person reads what it means.
       return note({ refused_status: failure.status ?? "none" }).pipe(
-        Effect.andThen(
-          end(
-            id,
-            sign,
-            failure.status === GONE
-              ? ENDS.goneBefore(label)
-              : refusedWith(label, failure.status)
-          )
-        )
+        Effect.andThen(end(id, sign, directRefusal(label, failure)))
       );
     }
     return Effect.fail(failure);
@@ -547,12 +316,8 @@ const waitFor = (id: string, sign: SignIn, bridge: Bridge, current: Step) =>
   }).pipe(settled(id, sign));
 
 /**
- * What the bridge went on to once the hand-over sent it the cookies, read again from the bridge by
- * the cookies step's transaction id, since web-sessions hands back only the next step's type and
- * top-level ids: a complete step's login is nested (`complete.user_login_id`), so only the bridge
- * names it. Done with that login; the step after (X's PIN); or the end of the sign-in when the
- * bridge answers another step than web-sessions saw. The hand-over stays the sign-in's until that
- * step is read, so a bridge that did not answer is asked again next time.
+ * Completion deletes the process (mautrix-go v0.31.0 provisioninglogin.go:552-560).
+ * Only a live step such as X's PIN can be read again by transaction id.
  */
 const wentOn = (
   id: string,
@@ -564,11 +329,15 @@ const wentOn = (
   Effect.gen(function* goingOn() {
     const { label } = networkOf(bridge.network);
     const { txn_id } = submitted;
+    if (next?.type === "complete") {
+      yield* handOverOver(sign);
+      return next.user_login_id === undefined
+        ? yield* end(id, sign, ENDS.whichAccount(label))
+        : yield* finished(id, sign, bridge, next.user_login_id);
+    }
     if (next === undefined || txn_id === undefined) {
       yield* handOverOver(sign);
-      return next?.type === "complete" && next.user_login_id !== undefined
-        ? yield* finished(id, sign, bridge, next.user_login_id)
-        : yield* end(id, sign, ENDS.noNext(label));
+      return yield* end(id, sign, ENDS.noNext(label));
     }
     const { user } = yield* Machine;
     const where = yield* provisioning(bridge);
@@ -584,12 +353,6 @@ const wentOn = (
     ) {
       yield* note({ went_on: "unexpected" });
       return yield* end(id, sign, ENDS.unexpected(label));
-    }
-    if (after.type === "complete") {
-      const login = after.complete?.user_login_id ?? next.user_login_id;
-      return login === undefined
-        ? yield* end(id, sign, ENDS.whichAccount(label))
-        : yield* finished(id, sign, bridge, login);
     }
     return yield* answerFor(id, sign, after);
   });
@@ -699,7 +462,7 @@ const started = (
       step: undefined,
       waiting: undefined,
     };
-    signIns.set(id, sign);
+    remember(id, sign);
     return yield* begin(id, sign, bridge, wantsCode);
   });
 
@@ -714,7 +477,7 @@ export const stepLive = implement(step, (input) =>
       return yield* started(randomUUID().replaceAll("-", ""), input, wantsCode);
     }
     const id = input.sign_in_id;
-    const sign = signIns.get(id);
+    const sign = signInFor(id);
     if (
       sign?.bridge === undefined ||
       sign.account !== input.account ||
@@ -743,7 +506,7 @@ export const stepLive = implement(step, (input) =>
 export const cancelLive = implement(cancel, (input) =>
   Effect.gen(function* cancelling() {
     yield* fromConnect;
-    const sign = signIns.get(input.sign_in_id);
+    const sign = signInFor(input.sign_in_id);
     if (
       sign === undefined ||
       sign.account !== input.account ||
@@ -773,37 +536,4 @@ export const forgetLive = implement(forget, (input) =>
     yield* note({ forgotten });
     return { forgotten };
   })
-);
-
-/**
- * When the worker starts and every `sweepMinutes`: the sign-ins nobody finished in time are let go
- * of (ending what each made, by its id), and so are the browser sign-ins a restart left
- * (letGoOfLeft); then the sweep (sweep.ts) finds what no account keeps and
- * nothing in memory holds, and lets go of a network's claim whose name keeps no account; then
- * connect is told how each kept account's login is (health.ts). The sweep logs nothing out.
- */
-export const sweeping = Layer.effectDiscard(
-  Effect.forkScoped(
-    Effect.forever(
-      Effect.gen(function* sweepingNow() {
-        yield* prune(Date.now());
-        yield* letGoOfLeft.pipe(
-          Effect.catchCause(() =>
-            Effect.logWarning(
-              "The browser sign-ins a restart left could not be read; they are let go of on the next sweep"
-            )
-          )
-        );
-        yield* sweepOnce(heldInMemory).pipe(
-          Effect.catchCause(() =>
-            Effect.logWarning("The sweep stopped short; it runs again later")
-          )
-        );
-        // Connect is told how each kept account's login is, where that changed or is due again.
-        yield* reportHealth;
-        const { sweepMinutes } = yield* settings.get;
-        yield* Effect.sleep(Duration.minutes(sweepMinutes));
-      })
-    )
-  )
 );

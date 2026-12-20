@@ -3,6 +3,7 @@
 // ct0 and auth_token cookies go straight to the bridge. Only the existing
 // X Chat PIN belongs on the Connections page.
 // https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/connector/login.go
+import { ENDS } from "../sign-in-words.ts";
 import type { NetworkModule } from "./network.ts";
 
 export const twitter: NetworkModule = {
@@ -37,14 +38,12 @@ export const twitter: NetworkModule = {
   network: "twitter",
   refuseField: (field) => {
     if (field.id === "pin" && field.name === "Create your PIN code") {
-      return "Set up your X Chat PIN in X first, then sign in again.";
+      return ENDS.setPin();
     }
     const existingPin =
       field.id === "pin" &&
       field.type === "2fa_code" &&
       field.name === "Passcode";
-    return existingPin
-      ? undefined
-      : "X asked for an unexpected sign-in step. Start again in the browser.";
+    return existingPin ? undefined : ENDS.unexpectedPin();
   },
 };

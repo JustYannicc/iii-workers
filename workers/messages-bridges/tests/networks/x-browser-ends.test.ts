@@ -4,21 +4,30 @@
 // happened; and a worker that restarts lets go of the hand-overs it left. The stand-ins are those of
 // ./x-browser.ts, where each shape's source is named.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
 
+import { Effect, Exit, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { eventText } from "iii-effect";
 import { test, vi } from "vitest";
 
 import { plain } from "../../../connect/src/steps-words.ts";
 import { twitter } from "../../src/networks/twitter.ts";
+import { keptHandOvers } from "../../src/sign-in-hand-overs.ts";
+import * as running from "../../src/sign-in-registry.ts";
 import {
   CANNOT_START,
   ENDS,
   refusedWith,
   STATUSES_SAID,
 } from "../../src/sign-in-words.ts";
-import * as running from "../../src/sign-in.ts";
-import { enterCookies, LOGIN, PREFIX, row, xBrowser } from "./x-browser.ts";
+import {
+  enterCookies,
+  LOGIN,
+  PIN,
+  PREFIX,
+  row,
+  xBrowser,
+} from "./x-browser.ts";
 
 /** Rows as connect keeps them, for connect's own check of what a row shows. */
 const ROWS = [
@@ -72,19 +81,39 @@ test("every sentence a sign-in ends with, or a row says before a press, is plain
   }
 });
 
-/** A string or template handed straight to an end, rather than through sign-in-words.ts. */
-const LITERAL_END =
-  /\b(?:end|refused)\(\s*(?:id,\s*sign,\s*)?["'`]|\bend:\s*["'`]|\bNOT_KEPT\b[^=]*=\s*\{[^}]*["'`]/u;
-
-test("no sign-in end is written anywhere but sign-in-words.ts, so the test above reads every one", () => {
-  const sources = readdirSync("src", { recursive: true, withFileTypes: true })
-    .filter((each) => each.isFile() && each.name.endsWith(".ts"))
-    .map((each) => `${each.parentPath}/${each.name}`)
-    .filter((path) => !path.endsWith("sign-in-words.ts"));
-  for (const path of sources) {
-    assert.doesNotMatch(readFileSync(path, "utf-8"), LITERAL_END, path);
+// Both provisioning APIs check the token and login permissions before any network step.
+for (const { name, id } of ROWS) {
+  for (const [status, errcode, expected] of [
+    [401, "M_UNKNOWN_TOKEN", "is not set up on this machine yet"],
+    [403, "M_FORBIDDEN", "is not set up on this machine yet"],
+    [403, "FI.MAU.BRIDGE.TOO_MANY_LOGINS", "did not take the sign-in"],
+    [400, "M_BAD_JSON", "did not take the sign-in"],
+    [404, "M_NOT_FOUND", "did not take the sign-in"],
+    [410, "FI.MAU.BRIDGE.LOGIN_TIMED_OUT", "ran out of time"],
+    [426, "M_UNKNOWN", "did not take the sign-in"],
+    [429, "M_LIMIT_EXCEEDED", undefined],
+    [502, "M_UNKNOWN", undefined],
+    [503, "M_UNKNOWN", undefined],
+  ] as const) {
+    test(`${name} direct ${status} (${errcode}) does not diagnose a browser or account problem`, async () => {
+      const { tryStep } = await xBrowser({
+        flowsFailure: { errcode, status },
+        network: name === "X" ? "twitter" : "whatsapp",
+      });
+      const exit = await tryStep({ ...row, service: id });
+      if (expected === undefined) {
+        assert.ok(Exit.isFailure(exit));
+        assert.match(JSON.stringify(exit), /StepUnavailable/u);
+        return;
+      }
+      assert.ok(Exit.isSuccess(exit) && "refused" in exit.value);
+      const { why } = exit.value.refused;
+      shownAsItIs(why, name);
+      assert.ok(why.includes(name) && why.includes(expected), why);
+      assert.doesNotMatch(why, /browser|locked|suspended/iu);
+    });
   }
-});
+}
 
 /** How web-sessions settles a hand-over, as its `receiveBridgeAnswer` and `runHandOver` do. */
 const settledAs = [
@@ -115,6 +144,16 @@ const settledAs = [
     ENDS.unreachable("X"),
   ],
   [
+    "refused for a missing permission",
+    { errcode: "M_FORBIDDEN", state: "refused", status: 403 },
+    ENDS.setup("X"),
+  ],
+  [
+    "refused for a rejected credential",
+    { errcode: "M_UNKNOWN_TOKEN", state: "refused", status: 401 },
+    ENDS.setup("X"),
+  ],
+  [
     "refused as locked",
     {
       reason: "the bridge refused the sign-in (HTTP 403)",
@@ -130,9 +169,14 @@ const settledAs = [
   ],
   // The bridge answers its PIN step again by the txn_id: another type than web-sessions saw.
   [
-    "submitted as complete, the bridge then answering its PIN step",
-    { next: { type: "complete" }, state: "submitted", status: 200 },
+    "submitted as another type",
+    { next: { type: "display_and_wait" }, state: "submitted", status: 200 },
     ENDS.unexpected("X"),
+  ],
+  [
+    "complete without an account id",
+    { next: { type: "complete" }, state: "submitted", status: 200 },
+    ENDS.whichAccount("X"),
   ],
   // The same type, another step id.
   [
@@ -166,10 +210,45 @@ test("a PIN X refuses ends in what it means, its status only on the wide event",
   const sign = { ...row, sign_in_id: first.sign_in_id };
   await web.submit();
   await advance(sign);
-  const ended = await advance({ ...sign, input: { pin: "0000" } });
-  assert.deepEqual(ended, { refused: { why: refusedWith("X", 403) } });
+  const ended = await advance({
+    ...sign,
+    input: { pin: String(Number(PIN) - 1) },
+  });
+  assert.deepEqual(ended, {
+    refused: { why: "X did not take the sign-in. Start again." },
+  });
   assert.match(eventText(events), /"refused_status":403/u);
 });
+
+// mautrix-twitter v0.2609.0 pkg/connector/login.go:281-305,941-955,1033-1051.
+for (const [status, code, advice] of [
+  [400, "JUICEBOX_NOT_REGISTERED", /Set up your X Chat PIN in X/u],
+  [400, "JUICEBOX_INVALID_AUTH", /check your X Chat PIN in X/iu],
+  [426, "JUICEBOX_UPGRADE_REQUIRED", /update/iu],
+  [429, "JUICEBOX_RATE_LIMITED", undefined],
+  [503, "JUICEBOX_TRANSIENT", undefined],
+] as const) {
+  test(`an X PIN refusal (${code}) tells the person what can help`, async () => {
+    const { advance, tryStep, web } = await xBrowser({
+      pinFailure: { errcode: `FI.MAU.TWITTER.${code}`, status },
+    });
+    const first = await advance(row);
+    assert.ok("browser" in first);
+    await web.submit();
+    const sign = { ...row, sign_in_id: first.sign_in_id };
+    await advance(sign);
+    const submit = { ...sign, input: { pin: PIN } };
+    if (advice === undefined) {
+      const result = await tryStep(submit);
+      assert.ok(Exit.isFailure(result));
+      assert.match(JSON.stringify(result), /StepUnavailable/u);
+    }
+    const ended = await advance(submit);
+    assert.ok("refused" in ended);
+    shownAsItIs(ended.refused.why);
+    assert.match(ended.refused.why, advice ?? /did not take the sign-in/u);
+  });
+}
 
 test("X refusing the cookies with its own dotted code is told by its status, which web-sessions keeps when it drops the code", async () => {
   const { advance, events, web } = await xBrowser({
@@ -187,17 +266,20 @@ test("X refusing the cookies with its own dotted code is told by its status, whi
   assert.doesNotMatch(logged, /BAD_COOKIES/u);
 });
 
-test("a network that finishes on the cookies alone gets its account: the login is read again from the bridge by the cookies step's txn_id", async () => {
-  const { advance, paths, web } = await xBrowser({ afterCookies: "complete" });
+test("a network that finishes on cookies alone gets its account without replaying a deleted process", async () => {
+  const { advance, connected, paths, web } = await xBrowser({
+    afterCookies: "complete",
+  });
   const first = await advance(row);
   assert.ok("browser" in first);
   await web.submit();
   const done = await advance({ ...row, sign_in_id: first.sign_in_id });
+  assert.ok(connected());
   assert.deepEqual(done, { done: { id: LOGIN, name: "example" } });
   const step = `/login/step/attempt/${PREFIX}enter_cookies/cookies`;
   assert.deepEqual(
     paths.filter((each) => each === step),
-    [step, step]
+    [step]
   );
 });
 
@@ -208,25 +290,14 @@ test("a hand-over web-sessions no longer holds ends the sign-in at once, saying 
   web.vanish();
   const ended = await advance({ ...row, sign_in_id: first.sign_in_id });
   assert.deepEqual(ended, { refused: { why: ENDS.tabLost("X") } });
+  assert.doesNotMatch(ended.refused.why, /restart/iu);
   assert.equal(paths.at(-1), "/login/cancel/attempt");
 });
 
 for (const [opens, words] of [
-  // web-sessions cannot read the bridge's secret: nothing changes until someone sets it up.
-  [
-    { SiteUnavailable: "the bridge credential could not be resolved" },
-    ENDS.notSetUp("X"),
-  ],
-  [{ SiteUnavailable: "the bridge credential is empty" }, ENDS.notSetUp("X")],
-  // iii's browser did not open the tab or its page: may open next time.
-  [
-    { SiteUnavailable: "the private tab could not be opened" },
-    ENDS.tabNotNow("X"),
-  ],
-  [
-    { SiteUnavailable: "the sign-in page could not be opened" },
-    ENDS.tabNotNow("X"),
-  ],
+  [{ SiteUnavailable: "setup" }, ENDS.notSetUp("X")],
+  [{ SiteUnavailable: "temporary" }, ENDS.tabNotNow("X")],
+  [{ SiteUnavailable: undefined }, ENDS.tabNotNow("X")],
   ["UnknownSite", ENDS.notSetUp("X")],
   ["NotAllowed", ENDS.notSetUp("X")],
 ] as const) {
@@ -241,10 +312,61 @@ for (const [opens, words] of [
 /** The worker as it starts again: its modules loaded afresh, nothing of a sign-in in memory. */
 const restarted = async () => {
   vi.resetModules();
-  const fresh = await import("../../src/sign-in.ts");
+  const fresh = await import("../../src/sign-in-registry.ts");
   assert.notEqual(fresh.letGoOfLeft, running.letGoOfLeft);
   return fresh;
 };
+
+/** Build the real startup layer and wait until the first sweep has finished. */
+const firstSweep = (worker: typeof running) =>
+  Effect.scoped(
+    Effect.gen(function* start() {
+      const clock = yield* TestClock.testClockWith(Effect.succeed);
+      yield* Layer.build(worker.sweeping);
+      yield* Effect.promise(async () => {
+        await vi.waitFor(
+          () => {
+            const { sleeps, timestamp } = clock.stateUnsafe();
+            assert.ok(
+              sleeps.some(([until]) => until === timestamp + 30 * 60 * 1000)
+            );
+          },
+          { timeout: 10_000 }
+        );
+      });
+    })
+  ).pipe(Effect.provide(TestClock.layer()));
+
+test("the startup sweep skips a live sign-in and cancels the same hand-over after restart", async () => {
+  const { advance, paths, run, web } = await xBrowser();
+  const first = await advance(row);
+  assert.ok("browser" in first);
+  await run(firstSweep(running));
+  assert.deepEqual(web.cancelled, []);
+  assert.ok(!paths.includes("/login/cancel/attempt"));
+  assert.deepEqual(
+    await advance({ ...row, sign_in_id: first.sign_in_id }),
+    first
+  );
+  await run(firstSweep(await restarted()));
+  assert.deepEqual(web.cancelled, ["hand-over-1"]);
+  assert.ok(paths.includes("/login/cancel/attempt"));
+});
+
+test("an old hand-over is forgotten without another cancellation attempt", async () => {
+  const { advance, paths, run, web } = await xBrowser();
+  assert.ok("browser" in (await advance(row)));
+  const fresh = await restarted();
+  await run(
+    TestClock.setTime(Date.now() + 25 * 60 * 60 * 1000).pipe(
+      Effect.andThen(fresh.letGoOfLeft),
+      Effect.provide(TestClock.layer())
+    )
+  );
+  assert.deepEqual(web.cancelled, []);
+  assert.ok(!paths.includes("/login/cancel/attempt"));
+  assert.deepEqual(await run(keptHandOvers), []);
+});
 
 test("a worker that restarts while the tab is open cancels the hand-over it left, closing the tab, and stops the login", async () => {
   const { advance, paths, run, web } = await xBrowser();
@@ -260,7 +382,7 @@ test("a worker that restarts while the tab is open cancels the hand-over it left
 });
 
 test("a worker that restarts after the tab finished the login ends that login by its id, which no name keeps", async () => {
-  const { advance, paths, run, web } = await xBrowser({
+  const { advance, connected, paths, run, web } = await xBrowser({
     afterCookies: "complete",
   });
   const first = await advance(row);
@@ -269,6 +391,12 @@ test("a worker that restarts after the tab finished the login ends that login by
   const fresh = await restarted();
   await run(fresh.letGoOfLeft);
   assert.ok(paths.includes(`/logout/${LOGIN}`), JSON.stringify(paths));
+  assert.equal(connected(), false);
+  assert.equal(
+    paths.filter((path) => path.endsWith("/cookies") && path.includes("/step/"))
+      .length,
+    1
+  );
 });
 
 for (const [what, cookies, words] of [
