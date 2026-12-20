@@ -20,4 +20,7 @@ export const drafts = Atom.make<Record<string, readonly Reply[]>>({});
 export const showHistory = Atom.make(false);
 
 /** A separate request state per item keeps one answer's wait or error on its own row. */
-export const answerItem = Atom.family((_id: string) => action(answer));
+export const answerItem = Atom.family((_id: string) =>
+  // History unmounts the form. Keep its pending call in this page's registry.
+  action(answer).pipe(Atom.keepAlive)
+);

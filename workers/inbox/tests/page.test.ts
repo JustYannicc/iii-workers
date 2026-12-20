@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
-import { AtomRegistry } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { test } from "vitest";
 
 import { InboxError, answer } from "../src/contracts.ts";
 import type { Item } from "../src/contracts.ts";
-import { choose, ready, write } from "../ui/src/answer-draft.ts";
+import {
+  answerErrorMessage,
+  choose,
+  ready,
+  write,
+} from "../ui/src/answer-draft.ts";
 import { emptyStateFor, errorStateFor } from "../ui/src/list-state.ts";
-import { answerItem, drafts, queue } from "../ui/src/state.ts";
+import { answerItem, drafts, queue, showHistory } from "../ui/src/state.ts";
 
 const question: Item = {
   asker: "automation",
@@ -156,19 +161,57 @@ test("typing and choosing stay mutually exclusive in a prompt reply", () => {
   assert.equal(ready(prompts, []), false);
 });
 
-test("a page-level draft mount preserves answers while a row unmounts", () => {
-  const console = fakeConsole(() => ({}));
+test("returning from History cannot submit a second answer while the first is pending", async () => {
+  const pending = Promise.withResolvers<Item>();
+  const console = fakeConsole(async () => await pending.promise);
   const registry = console.registry();
-  const pageMount = registry.mount(drafts);
-  const rowMount = registry.mount(drafts);
-  const saved = {
-    [question.id]: [write("Keep this draft")],
+  const { id, prompts } = question;
+  const replies = [{ choices: ["Keep"] }];
+  registry.mount(showHistory);
+  registry.mount(drafts);
+  const hideDraft = registry.mount(drafts);
+  const hideAction = registry.mount(answerItem(id));
+  registry.set(drafts, { [id]: replies });
+  const submitIfEnabled = () => {
+    const current = answerItem(id);
+    const saved = registry.get(drafts)[id] ?? [];
+    if (ready(prompts, saved) && !registry.get(current).waiting) {
+      registry.set(current, { id, replies: saved });
+    }
   };
-  registry.set(drafts, saved);
+  submitIfEnabled();
+  assert.equal(registry.get(answerItem(id)).waiting, true);
+  registry.set(showHistory, true);
+  hideDraft();
+  hideAction();
 
-  rowMount();
-  assert.deepEqual(registry.get(drafts), saved);
-  pageMount();
+  // Wait for the registry to finish removing unmounted row atoms.
+  const removed = Promise.withResolvers<boolean>();
+  const hideRow = registry.mount(
+    Atom.make((get) => {
+      get.addFinalizer(() => {
+        removed.resolve(true);
+      });
+      return id;
+    })
+  );
+  hideRow();
+  await removed.promise;
+
+  registry.set(showHistory, false);
+  registry.mount(drafts);
+  registry.mount(answerItem(id));
+  assert.deepEqual(registry.get(drafts)[id], replies);
+  submitIfEnabled();
+  assert.deepEqual(console.calls, [
+    { functionId: answer.id, payload: { id, replies } },
+  ]);
+  pending.resolve({ ...question, status: "answered", replies });
+  const saved = await Effect.runPromise(
+    AtomRegistry.getResult(registry, answerItem(id), { suspendOnWaiting: true })
+  );
+  assert.equal(saved.status, "answered");
+  registry.dispose();
 });
 
 test("each item's answer state keeps its own pending and failure result", async () => {
@@ -211,7 +254,7 @@ test("each item's answer state keeps its own pending and failure result", async 
   assert.equal(registry.get(firstAction).waiting, true);
 
   pending.reject(
-    typedFailure(answer.id, { _tag: "InboxError", reason: "closed" })
+    typedFailure(answer.id, { _tag: "InboxError", reason: "forbidden" })
   );
   const firstError = await Effect.runPromise(
     Effect.flip(
@@ -220,7 +263,10 @@ test("each item's answer state keeps its own pending and failure result", async 
       })
     )
   );
-  assert.equal(firstError._tag, "InboxError");
+  assert.equal(
+    answerErrorMessage(firstError),
+    "This console connection does not have permission to answer questions."
+  );
   assert.deepEqual(
     await Effect.runPromise(AtomRegistry.getResult(registry, secondAction)),
     answeredSecond

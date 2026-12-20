@@ -1,3 +1,4 @@
+import { InboxError } from "../../src/contracts.ts";
 import type { Reply } from "../../src/contracts.ts";
 
 interface Prompt {
@@ -39,3 +40,18 @@ export const ready = (prompts: readonly Prompt[], replies: readonly Reply[]) =>
     const hasText = prompt.freeText && (reply.text?.trim().length ?? 0) > 0;
     return hasChoice || hasText;
   });
+
+export const answerErrorMessage = (error: Error) => {
+  if (error instanceof InboxError) {
+    if (error.reason === "forbidden") {
+      return "This console connection does not have permission to answer questions.";
+    }
+    if (error.reason === "expired") {
+      return "This question has expired.";
+    }
+    if (error.reason === "closed" || error.reason === "conflict") {
+      return "This question is already closed.";
+    }
+  }
+  return "Couldn’t save this answer. Refresh the page and check its status.";
+};
