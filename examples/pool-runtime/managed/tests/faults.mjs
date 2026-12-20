@@ -20,23 +20,29 @@ const options = {
 };
 
 async function exercise() {
-  let closedByFixture = false;
   if (fault === "other-platform") {
     Object.defineProperty(process, "platform", { value: "darwin" });
   }
+  let clientSocket;
+  let acceptedSocket;
+  let release;
+  const waiting = [];
   if (fault === "closed") {
-    // Close while verification is in flight, before the successful helper can reply.
     requirePeerSupport();
     subscribe("net.client.socket", ({ socket }) => {
-      socket.once("connect", () => {
-        subscribe("child_process", ({ process: child }) => {
-          child.once("spawn", () => {
-            socket.destroy();
-            closedByFixture = true;
-          });
-        });
-      });
+      clientSocket = socket;
     });
+    release = createServer((helper) => {
+      waiting.push(helper);
+      if (waiting.length === 2) {
+        // Both checks started. Neither can answer until both streams close.
+        clientSocket.destroy();
+        acceptedSocket.destroy();
+        for (const channel of waiting) channel.end("closed");
+      }
+    });
+    release.listen("/tmp/release.sock");
+    await once(release, "listening");
   } else {
     assert.throws(requirePeerSupport, /verification unavailable/u);
   }
@@ -49,17 +55,26 @@ async function exercise() {
     const client = connectManaged(options);
     const denied = assert.rejects(client, /Managed service unavailable/u);
     const [stream] = await accepted;
+    acceptedSocket = stream;
     stream.on("error", () => stream.destroy());
     const verified = verifyPeer(stream, options);
-    if (fault === "closed") stream.destroy();
     const [result] = await Promise.all([verified, denied]);
     assert.equal(result, false);
     assert.equal(stream.destroyed, true);
     assert.equal(stream.bytesWritten, 0);
-    if (fault === "closed") assert.equal(closedByFixture, true);
+    if (fault === "closed") {
+      assert.equal(clientSocket.destroyed, true);
+      assert.equal(clientSocket.bytesWritten, 0);
+      assert.equal(waiting.length, 2);
+      assert.deepEqual(
+        readFileSync("/tmp/released", "utf8").trim().split("\n").sort(),
+        ["client", "server"]
+      );
+    }
     const calls = readFileSync("/tmp/calls", "utf8").trim().split("\n").sort();
     assert.deepEqual(calls, ["client", "server", "startup"]);
   } finally {
+    release?.close();
     server.close();
   }
 }
