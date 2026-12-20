@@ -32,7 +32,7 @@ import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
 import * as State from "./state.ts";
 import { HealthPanel } from "./team/health-panel.tsx";
-import { pageFor } from "./team/mount.ts";
+import { pageFor, teamPanelsFor } from "./team/mount.ts";
 import { OperatorPage } from "./team/page.tsx";
 import type { AccountList, BalanceExplain, SignInProvider } from "./types.ts";
 
@@ -271,7 +271,7 @@ export const GatewayPage = (props: PageRenderProps) => {
         <div className="gateway-ui-content">
           {page === "team" ? (
             <>
-              <HealthPanel />
+              {teamPanelsFor(page).includes("health") && <HealthPanel />}
               <OperatorPage />
             </>
           ) : (

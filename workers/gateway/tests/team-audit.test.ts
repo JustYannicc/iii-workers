@@ -236,3 +236,74 @@ test("a day total over every quarter beside readings either side of a single-mem
     []
   );
 });
+
+const cell = (id: string, variables: readonly string[]): Figure => ({
+  id,
+  terms: Object.fromEntries(variables.map((variable) => [variable, 1])),
+});
+
+// Quarters q1 and q2 of one day; a reading after q1 sums q1, the day total sums both.
+const seats = ["a", "b", "c", "d", "e"];
+
+test("a reading after a busy quarter beside the day total isolates whoever drew after it", () => {
+  for (const [late, target] of [
+    [["a"], "a"],
+    [["a", "b"], "a+b"],
+  ] as const) {
+    const members = drew({ q1: ["a", "b", "c"], q2: late });
+    const reading = over("reading", members, ["q1"], seats, -1);
+    const day = over("day", members, ["q1", "q2"], seats);
+    // A per-head average over a fixed enrolment is the day total scaled.
+    const average = over("average", members, ["q1", "q2"], seats, 3);
+    assert.deepEqual(named(members, [day]), []);
+    assert.deepEqual(named(members, [reading]), []);
+    assert.deepEqual(named(members, [reading, day]), [target]);
+    assert.deepEqual(named(members, [reading, average]), [target]);
+  }
+});
+
+test("every ordered pair of active sets in a five-seat pool: only a certified quarter followed by an uncertified one leaks", () => {
+  const sets = Array.from({ length: 31 }, (_, index) =>
+    seats.filter(
+      (_seat, place) => Math.floor((index + 1) / 2 ** place) % 2 === 1
+    )
+  );
+  let leaks = 0;
+  for (const first of sets) {
+    for (const last of sets) {
+      const members = drew({ q1: first, q2: last });
+      const union = new Set([...first, ...last]);
+      // A reading is published only while every quarter since the reset is certified; the day
+      // total whenever the day had three distinct members.
+      const figures = [
+        ...(first.length >= 3 ? [over("r1", members, ["q1"], seats)] : []),
+        ...(first.length >= 3 && last.length >= 3
+          ? [over("r2", members, ["q1", "q2"], seats)]
+          : []),
+        ...(union.size >= 3 ? [over("day", members, ["q1", "q2"], seats)] : []),
+      ];
+      const found = named(members, figures);
+      const expected =
+        first.length >= 3 && last.length < 3 ? [last.join("+")] : [];
+      assert.deepEqual(
+        found,
+        expected,
+        `${first.join("")} then ${last.join("")}`
+      );
+      leaks += found.length;
+    }
+  }
+  assert.equal(leaks, 240);
+});
+
+test("a provider's cell must match the quarter's certificate: a pool-wide yes does not cover a provider of one", () => {
+  // In one quarter a, b and c draw on provider p, d alone on provider q.
+  const members = drew({ "q.p": ["a", "b", "c"], "q.q": ["d"] });
+  const p = cell("p", ["a.q.p", "b.q.p", "c.q.p"]);
+  const q = cell("q", ["d.q.q"]);
+  const all = cell("all", Object.keys(members));
+  assert.deepEqual(named(members, [q]), ["d"]);
+  assert.deepEqual(named(members, [p]), []);
+  assert.deepEqual(named(members, [all, p]), ["d"]);
+  assert.deepEqual(named(members, [all]), []);
+});

@@ -19,7 +19,7 @@ export { StatusView } from "./panels-contract.ts";
 
 export const watchStatus = defineFunction({
   description:
-    "The pool's health: per provider its level, account counts, next reset and, where published, exact figures; incidents without times.",
+    "The pool's health: per provider its level, account counts and next reset, exact capacity figures always null in v1; incidents without times.",
   id: "watch::status",
   input: Schema.Struct({}),
   output: StatusView,

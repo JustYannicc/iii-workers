@@ -24,15 +24,15 @@ const viewAt = (healthy: number): StatusView => ({
   incidents: [],
   providers: [
     {
-      deficit: 12,
-      exactAt: AT,
-      exhaustionAt: AT + 60_000,
+      deficit: null,
+      exactAt: null,
+      exhaustionAt: null,
       healthy,
       level: "ok",
       nextResetAt: AT + 3_600_000,
       paid: 4,
       provider: "claude",
-      unit: "tokens",
+      unit: null,
     },
   ],
 });
