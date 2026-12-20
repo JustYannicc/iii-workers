@@ -151,7 +151,7 @@ export const setupOAuthClientsLive = implement(
           branding: page("auth/branding"),
           audience: page("auth/audience"),
           clients: page("auth/clients"),
-          credentials: page("apis/credentials"),
+          api_credentials_page: page("apis/credentials"),
           create_client: page("auth/clients/create"),
           scopes: page("auth/scopes"),
           iam: page("iam-admin/iam"),
