@@ -1,0 +1,137 @@
+import * as Schema from "effect/Schema";
+import { defineFunction } from "iii-effect/contract";
+
+export class InboxError extends Schema.TaggedError<InboxError>()("InboxError", {
+  reason: Schema.Literals([
+    "invalid",
+    "closed",
+    "expired",
+    "missing",
+    "conflict",
+    "unavailable",
+    "external",
+  ]),
+}) {
+  override get message() {
+    return `Inbox request failed (${this.reason})`;
+  }
+}
+
+export const Prompt = Schema.Struct({
+  label: Schema.String,
+  choices: Schema.Array(Schema.String),
+  multiple: Schema.Boolean,
+  freeText: Schema.Boolean,
+});
+export const ReplySchema = Schema.Struct({
+  choices: Schema.Array(Schema.String),
+  text: Schema.optionalKey(Schema.String),
+});
+export type Reply = typeof ReplySchema.Type;
+export const ItemSchema = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["question", "agent", "approval", "external"]),
+  title: Schema.String,
+  body: Schema.String,
+  asker: Schema.String,
+  sessionId: Schema.optionalKey(Schema.String),
+  raisedAt: Schema.Int,
+  expiresAt: Schema.optionalKey(Schema.Int),
+  prompts: Schema.Array(Prompt),
+  functionId: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+  status: Schema.Literals(["open", "answered", "expired"]),
+  replies: Schema.optionalKey(Schema.Array(ReplySchema)),
+});
+export type Item = typeof ItemSchema.Type;
+export const AnswerSchema = Schema.Struct({
+  id: Schema.String,
+  replies: Schema.Array(ReplySchema),
+});
+export type Answer = typeof AnswerSchema.Type;
+export const list = defineFunction({
+  id: "inbox::list",
+  description:
+    "List pending questions and calls across sessions. Include saved automation outcomes on request.",
+  input: Schema.Struct({ includeClosed: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({
+    items: Schema.Array(ItemSchema),
+    stockAvailable: Schema.Boolean,
+  }),
+  error: InboxError,
+  readOnly: true,
+});
+export const answer = defineFunction({
+  id: "inbox::answer",
+  description: "Answer an open question once. Cannot release a call.",
+  callers: "app",
+  visibility: ["app"],
+  input: AnswerSchema,
+  output: ItemSchema,
+  error: InboxError,
+  onBehalf: "nobody_else",
+});
+
+export const ask = defineFunction({
+  id: "inbox::raise",
+  description:
+    "Ask a question once per worker and request id. Omit choices for a written reply. A deadline is Unix milliseconds.",
+  input: Schema.Struct({
+    requestId: Schema.String,
+    title: Schema.String,
+    body: Schema.optionalKey(Schema.String),
+    choices: Schema.optionalKey(Schema.Array(Schema.String)),
+    expiresAt: Schema.optionalKey(Schema.Int),
+  }),
+  output: ItemSchema,
+  error: InboxError,
+  onBehalf: "nobody_else",
+});
+export type Question = typeof ask.input.Type;
+
+const Key = Schema.Struct({ id: Schema.String });
+export const get = defineFunction({
+  id: "inbox::get",
+  description: "Read a saved automation question and its outcome by id.",
+  input: Key,
+  output: ItemSchema,
+  error: InboxError,
+  readOnly: true,
+});
+export const take = defineFunction({
+  id: "inbox::take",
+  description:
+    "Claim a saved outcome once, as the worker that asked. A repeated claim is refused.",
+  input: Key,
+  output: ItemSchema,
+  error: InboxError,
+  onBehalf: "nobody_else",
+});
+
+const Change = Schema.Struct({ id: Schema.String, event_id: Schema.String });
+export const raised = defineFunction({
+  id: "inbox::on-raised",
+  description: "A question was saved. Observe and read it by id.",
+  input: Change,
+  output: Change,
+  private: true,
+});
+export const settled = defineFunction({
+  id: "inbox::on-settled",
+  description:
+    "A question was answered or expired. Observe and read the saved outcome by id.",
+  input: Change,
+  output: Change,
+  private: true,
+});
+
+export const refresh = defineFunction({
+  id: "inbox::refresh",
+  description:
+    "Reconcile notifications with the harness after its waiting items change.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+  internal: true,
+  error: InboxError,
+  onBehalf: "nobody_else",
+});
