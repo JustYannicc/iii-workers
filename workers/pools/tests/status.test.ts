@@ -63,6 +63,10 @@ test("a ready team answers ready and nothing else", async () => {
   };
   const { result, events } = await run(holder, call(status, {}));
   assert.ok(result._tag === "Success");
+  assert.deepEqual(Object.keys(result.success).toSorted(), [
+    "protocol",
+    "ready",
+  ]);
   assert.deepEqual(result.success, { protocol: 1, ready: true });
   assert.deepEqual(events[0]?.pools, { ready: true, reason: null });
 });
@@ -104,3 +108,24 @@ test("a rejected lease probe exposes no owner, generation or row in status, logs
     assert.ok(!output.includes(String(value)));
   }
 });
+
+for (const reason of [
+  "starting",
+  "access_unavailable",
+  "ledger_unavailable",
+  "draining",
+  "stopped",
+] as const) {
+  test(`the ${reason} reply contains exactly the readiness fields`, async () => {
+    const holder = statusHolder();
+    holder.probe = async () => await Promise.resolve(reason);
+    const { result } = await run(holder, call(status, {}));
+    assert.ok(result._tag === "Success");
+    assert.deepEqual(Object.keys(result.success).toSorted(), [
+      "protocol",
+      "ready",
+      "reason",
+    ]);
+    assert.deepEqual(result.success, { protocol: 1, ready: false, reason });
+  });
+}

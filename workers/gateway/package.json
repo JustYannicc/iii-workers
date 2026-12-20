@@ -28,6 +28,7 @@
     "iii-effect": "workspace:*",
     "iii-effect-adapters": "workspace:*",
     "ledger": "workspace:*",
+    "managed-contract": "workspace:*",
     "pool-routing": "workspace:*",
     "watch": "workspace:*",
     "ws": "8.23.1"

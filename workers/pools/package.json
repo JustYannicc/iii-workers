@@ -17,6 +17,7 @@
     "evlog": "2.39.0",
     "gateway": "workspace:*",
     "iii-effect": "workspace:*",
+    "managed-contract": "workspace:*",
     "unix-peer": "workspace:*"
   },
   "devDependencies": {
