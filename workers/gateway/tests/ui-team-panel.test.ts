@@ -1,120 +1,141 @@
-// What the Health panel says, and where it is mounted. A withheld figure and one with no data read
-// alike, as Unavailable, never as zero; incidents carry no times; the personal page mounts no team
-// panel and reads nothing of the team pool.
+// What the Health panel draws, and where it is mounted. It draws the level, the account counts,
+// the next reset and health incidents in fixed words, and no capacity figure, whatever the view
+// carries; only a gateway reporting team mode mounts it, never the personal page.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { onTestFinished, test } from "vitest";
+import { test } from "vitest";
 
-import type { ProviderView } from "../src/team/panels-contract.ts";
-import { fixtureConsole } from "../ui/fixtures/client.ts";
-import * as State from "../ui/src/state.ts";
+import type { StatusView } from "../src/team/panels-contract.ts";
 import {
+  healthModel,
   incidentText,
   providerLines,
   UNAVAILABLE,
 } from "../ui/src/team/health-words.ts";
-import { pageFor } from "../ui/src/team/mount.ts";
+import { pageFor, teamPanelsFor } from "../ui/src/team/mount.ts";
 
 const AT = Date.UTC(2026, 11, 14, 12, 0);
 const UTC = { locale: "en-GB", timeZone: "UTC" };
 
-const provider = (figures: Partial<ProviderView>): ProviderView => ({
-  deficit: null,
-  exactAt: null,
-  exhaustionAt: null,
-  healthy: 2,
-  level: "ok",
-  nextResetAt: AT,
-  paid: 3,
-  provider: "claude",
-  unit: "tokens",
-  ...figures,
-});
-
-test("a withheld figure and one with no data both read Unavailable, and a zero reads as zero", () => {
-  const withheld = providerLines(provider({}), UTC);
-  const noData = providerLines(
-    provider({ nextResetAt: null, unit: null }),
-    UTC
-  );
-  assert.deepEqual(
-    [withheld.deficit, withheld.exhaustion, withheld.asOf],
-    [UNAVAILABLE, UNAVAILABLE, null]
-  );
-  assert.deepEqual(
-    [noData.deficit, noData.exhaustion, noData.nextReset],
-    [UNAVAILABLE, UNAVAILABLE, UNAVAILABLE]
-  );
-  const zero = providerLines(
-    provider({ deficit: 0, exactAt: AT, exhaustionAt: AT + 3_600_000 }),
-    UTC
-  );
-  assert.equal(zero.deficit, "0 tokens");
-  assert.notEqual(zero.exhaustion, UNAVAILABLE);
-});
-
-test("exact figures show how old they are, and the level and counts always show", () => {
-  const lines = providerLines(
-    provider({
-      deficit: 1250.5,
-      exactAt: AT - 15 * 60_000,
-      exhaustionAt: AT + 3_600_000,
-      level: "tight",
-    }),
-    UTC
-  );
-  assert.equal(lines.asOf, "as of Mon 11:45");
-  assert.equal(lines.exhaustion, "Mon 13:00");
-  assert.equal(lines.nextReset, "Mon 12:00");
-  assert.deepEqual(lines.level, { label: "Tight", tone: "warn" });
-  assert.equal(lines.accounts, "2 healthy · 3 paid");
-});
-
-test("an incident names what and where, and no time", () => {
-  assert.equal(
-    incidentText({
+const view: StatusView = {
+  asOf: AT,
+  incidents: [
+    {
       kind: "heartbeat",
       openedAt: null,
       provider: "claude",
       severity: "warning",
       updatedAt: null,
-    }),
-    "No heartbeat · Claude"
-  );
-});
+    },
+    {
+      kind: "heartbeat",
+      openedAt: null,
+      provider: "claude",
+      severity: "critical",
+      updatedAt: null,
+    },
+  ],
+  providers: [
+    {
+      deficit: null,
+      exactAt: null,
+      exhaustionAt: null,
+      healthy: 2,
+      level: "tight",
+      nextResetAt: AT,
+      paid: 3,
+      provider: "claude",
+      unit: null,
+    },
+  ],
+};
 
-test("only a gateway reporting a team mode mounts the team panels", () => {
-  assert.equal(pageFor(AsyncResult.success({ mode: "personal" })), "personal");
-  assert.equal(pageFor(AsyncResult.success({ mode: "team" })), "team");
-  assert.equal(pageFor(AsyncResult.initial(true)), "checking");
-  assert.equal(pageFor(AsyncResult.fail(new Error("unread"))), "checking");
-});
-
-test("the personal page reads nothing of the team pool", async () => {
-  const console = fixtureConsole();
-  const registry = console.registry();
-  onTestFinished(() => {
-    registry.dispose();
+test("a provider shows its level, its account counts and its next reset, and nothing else", () => {
+  const [lines] = healthModel(view, UTC).providers;
+  assert.deepEqual(lines, {
+    accounts: "2 healthy · 3 paid",
+    key: "claude",
+    level: { label: "Tight", tone: "warn" },
+    name: "Claude",
+    nextReset: "Mon 12:00",
   });
-  registry.mount(State.mode);
-  const mode = await Effect.runPromise(
-    AtomRegistry.getResult(registry, State.mode)
+  const unknown = providerLines(
+    { healthy: 0, level: "unknown", nextResetAt: null, paid: 0, provider: "x" },
+    UTC
   );
-  assert.equal(pageFor(AsyncResult.success(mode)), "personal");
-  // What the personal page reads when it mounts.
-  registry.mount(State.accounts);
-  registry.mount(State.balance);
-  registry.mount(State.history);
-  await Effect.runPromise(AtomRegistry.getResult(registry, State.accounts));
-  await Effect.runPromise(AtomRegistry.getResult(registry, State.balance));
-  await Effect.runPromise(AtomRegistry.getResult(registry, State.history));
-  const read = console.calls.map((call) => call.functionId);
-  assert.ok(read.length > 1, read.join(", "));
+  assert.equal(unknown.nextReset, UNAVAILABLE);
+});
+
+test("no capacity figure reaches what the panel draws, even from a view that carries one", () => {
+  // As a source might send them, though the gateway refuses such an answer: digits that occur
+  // nowhere else in the view.
+  const carrying = {
+    ...view,
+    providers: view.providers.map((provider) => ({
+      ...provider,
+      deficit: 987_654.5,
+      exactAt: Date.UTC(2026, 11, 14, 4, 29),
+      exhaustionAt: Date.UTC(2026, 11, 14, 3, 17),
+      unit: "tokens",
+    })),
+  };
+  const drawn = healthModel(carrying, UTC);
+  assert.deepEqual(drawn, healthModel(view, UTC));
+  const [lines] = drawn.providers;
+  assert.deepEqual(Object.keys(lines ?? {}).toSorted(), [
+    "accounts",
+    "key",
+    "level",
+    "name",
+    "nextReset",
+  ]);
+  const text = JSON.stringify(drawn);
+  for (const figure of ["987", "654", "04:29", "03:17", "tokens"]) {
+    assert.ok(!text.includes(figure), `${figure} in ${text}`);
+  }
+});
+
+test("an incident names what and where in fixed words, with no time, and each has its own key", () => {
+  const [first, second] = view.incidents;
+  assert.ok(first && second);
+  assert.equal(incidentText(first), "No heartbeat · Claude");
+  const keys = healthModel(view, UTC).incidents.map((incident) => incident.key);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.doesNotMatch(
+    JSON.stringify(healthModel(view, UTC).incidents),
+    /\d{2}:\d{2}/u
+  );
+});
+
+test("only a gateway reporting team mode mounts a team panel", () => {
+  const personal = pageFor(AsyncResult.success({ mode: "personal" } as const));
+  const team = pageFor(AsyncResult.success({ mode: "team" } as const));
+  assert.equal(personal, "personal");
+  assert.equal(team, "team");
+  assert.deepEqual(teamPanelsFor(personal), []);
+  assert.deepEqual(teamPanelsFor(team), ["health"]);
+  assert.deepEqual(teamPanelsFor(pageFor(AsyncResult.initial(true))), []);
   assert.deepEqual(
-    read.filter((id) => id.startsWith("gateway::team::")),
+    teamPanelsFor(pageFor(AsyncResult.fail(new Error("unread")))),
     []
   );
+});
+
+test("the personal page's own source names no team panel", () => {
+  // The personal page is the component from `const PersonalPage` to the routing below it; a
+  // team panel rendered anywhere in it would be named there.
+  const page = readFileSync(
+    new URL("../ui/src/page.tsx", import.meta.url),
+    "utf-8"
+  );
+  const start = page.indexOf("const PersonalPage");
+  const end = page.indexOf("export const GatewayPage");
+  assert.ok(start !== -1 && end > start, "the page's layout changed");
+  const personal = new Set(page.slice(start, end));
+  for (const name of ["HealthPanel", "teamPanelsFor", "team/"]) {
+    assert.ok(!personal.has(name), `the personal page names ${name}`);
+  }
+  assert.match(page.slice(end), /teamPanelsFor\(page\)/u);
 });

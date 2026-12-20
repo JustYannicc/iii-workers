@@ -1,18 +1,16 @@
+// A synthetic pool and a stand-in for watch::status that answers from it as v1 does.
+//
+// Ground truth: who drew how much on which provider in each 15-minute quarter. Teams of one, two,
+// three and five members; one provider used by eight members, the other only by the team of two
+// minus one, a slice under three. The stand-in publishes the live availability level, the account
+// counts, the next reset and incidents from independent checks, and no exact capacity figure:
+// `deficit`, `exhaustionAt`, `exactAt` and `unit` are always null; readings.ts says where a gated
+// exact reading would fall, for the audit's controls.
 import type {
   IncidentView,
   ProviderView,
   StatusView,
 } from "../../src/team/panels-contract.ts";
-// A synthetic pool and a stand-in for watch::status that answers from it by the agreed rule.
-//
-// Ground truth: who drew how much on which provider in each 15-minute quarter. Teams of one, two,
-// three and five members; one provider used by eight members, the other only by the team of two
-// minus one, a slice under three. The stand-in always publishes the level, the account counts, the
-// next reset and incidents from independent checks. Exact figures that move with draw are readings
-// at quarter ends, published only when every quarter since the provider's last reset is certified
-// (three or more distinct members active); after an uncertified quarter they stay null until the
-// next reset. Withheld is null, exactly as no data.
-import type { Figure } from "./audit.ts";
 
 export const QUARTER = 15 * 60_000;
 const HOUR = 60 * 60_000;
@@ -77,8 +75,8 @@ export const PROVIDERS = new Map<string, Provider>([
   ],
 ]);
 
-const START = T - DAY;
-const END = T + DAY + 2 * HOUR;
+export const START = T - DAY;
+export const END = T + DAY + 2 * HOUR;
 
 /** One member's draw on one provider in one quarter: the audit's variable. */
 export const variable = (member: string, provider: string, quarter: number) =>
@@ -95,14 +93,14 @@ const generator = (start: number) => {
   };
 };
 
-const quarters = (from: number, to: number) =>
+export const quarters = (from: number, to: number) =>
   Array.from({ length: Math.max(0, (to - from) / QUARTER) }, (_, index) => {
     const at = from + index * QUARTER;
     return at;
   });
 
 // The next day's claude period opens at 10:00; its second quarter has one member alone.
-const ALONE = T + DAY - 2 * HOUR + QUARTER;
+export const ALONE = T + DAY - 2 * HOUR + QUARTER;
 
 export const basePool = (): Pool => {
   const random = generator(20_261_214);
@@ -125,6 +123,29 @@ export const basePool = (): Pool => {
   return draws;
 };
 
+/** The same pool with one member's draw on one provider in one quarter set, or removed (0). */
+export const withDraw = (
+  pool: Pool,
+  member: string,
+  provider: string,
+  quarter: number,
+  amount: number
+): Pool => {
+  const next = new Map(pool);
+  if (amount === 0) {
+    next.delete(variable(member, provider, quarter));
+  } else {
+    next.set(variable(member, provider, quarter), amount);
+  }
+  return next;
+};
+
+/** The same pool without any of one member's draws on one provider. */
+export const idle = (pool: Pool, member: string, provider: string): Pool =>
+  new Map(
+    [...pool].filter(([key]) => !key.startsWith(`${member}|${provider}|`))
+  );
+
 /** The same pool with one member's draws on one provider scaled. */
 export const scaled = (
   pool: Pool,
@@ -142,7 +163,7 @@ export const scaled = (
 
 const MEMBERS = Object.values(TEAMS).flat();
 
-const activeIn = (pool: Pool, provider: string, quarter: number) =>
+export const activeIn = (pool: Pool, provider: string, quarter: number) =>
   MEMBERS.filter((member) => pool.has(variable(member, provider, quarter)));
 
 const drawIn = (pool: Pool, provider: string, quarter: number) =>
@@ -154,7 +175,7 @@ const drawIn = (pool: Pool, provider: string, quarter: number) =>
 export const certified = (pool: Pool, provider: string, quarter: number) =>
   activeIn(pool, provider, quarter).length >= 3;
 
-const periodOf = (provider: Provider, now: number) => {
+export const periodOf = (provider: Provider, now: number) => {
   const start =
     provider.firstReset +
     Math.floor((now - provider.firstReset) / provider.period) * provider.period;
@@ -162,91 +183,84 @@ const periodOf = (provider: Provider, now: number) => {
 };
 
 /**
- * How readings are gated: `every-quarter` is the agreed rule; `distinct` publishes a reading when
- * the interval since the previous one has three distinct members, whatever its quarters, and is
- * kept only to show what the audit catches.
+ * The remaining share of the limit at which the level changes: above `ok` it is ok, above `tight`
+ * tight, else exhausted. Stand-in values, replaced by the source's exact thresholds when it lands.
  */
-export type Gate = "every-quarter" | "distinct";
-
-/** The quarter end of the latest published reading at `now`, or null. */
-export const readingAt = (
-  pool: Pool,
-  name: string,
-  now: number,
-  gate: Gate
-): number | null => {
-  const provider = PROVIDERS.get(name);
-  if (provider === undefined) {
-    return null;
-  }
-  const { start } = periodOf(provider, now);
-  const floor = Math.floor(now / QUARTER) * QUARTER;
-  let published: number | null = null;
-  const since = new Set<string>();
-  for (const quarter of quarters(start, floor)) {
-    if (gate === "every-quarter" && !certified(pool, name, quarter)) {
-      return null;
-    }
-    for (const member of activeIn(pool, name, quarter)) {
-      since.add(member);
-    }
-    if (since.size >= 3) {
-      published = quarter + QUARTER;
-      since.clear();
-    }
-  }
-  return published;
-};
+export const LEVEL_THRESHOLDS = { ok: 0.5, tight: 0 } as const;
 
 const levelFor = (left: number): ProviderView["level"] => {
-  if (left > 0.5) {
+  if (left > LEVEL_THRESHOLDS.ok) {
     return "ok";
   }
-  return left > 0 ? "tight" : "exhausted";
+  return left > LEVEL_THRESHOLDS.tight ? "tight" : "exhausted";
 };
 
-const providerAt = (
-  pool: Pool,
-  name: string,
-  provider: Provider,
-  now: number,
-  gate: Gate
-): ProviderView => {
-  const { start, end } = periodOf(provider, now);
+/** What the level is computed from: the live remaining share of the limit at `now`. */
+export const levelInput = (pool: Pool, name: string, now: number) => {
+  const provider = PROVIDERS.get(name);
+  if (provider === undefined) {
+    return Number.NaN;
+  }
+  const { start } = periodOf(provider, now);
   const floor = Math.floor(now / QUARTER) * QUARTER;
   const done = quarters(start, floor).reduce(
     (sum, quarter) => sum + drawIn(pool, name, quarter),
     0
   );
   const live = done + (drawIn(pool, name, floor) * (now - floor)) / QUARTER;
-  const left = (provider.limit - live) / provider.limit;
-  const exactAt = readingAt(pool, name, now, gate);
-  const exact =
-    exactAt === null
-      ? null
-      : quarters(start, exactAt).reduce(
-          (sum, quarter) => sum + drawIn(pool, name, quarter),
-          0
-        );
-  const rate =
-    exact === null || exactAt === null ? 0 : exact / (exactAt - start);
-  const remaining = exact === null ? 0 : provider.limit - exact;
-  return {
-    deficit:
-      exactAt === null ? null : Math.round(rate * (end - exactAt) - remaining),
-    exactAt,
-    exhaustionAt:
-      exactAt === null
-        ? null
-        : Math.floor((exactAt + remaining / rate) / 60_000) * 60_000,
-    healthy: provider.healthy,
-    level: levelFor(left),
-    nextResetAt: end,
-    paid: provider.paid,
-    provider: name,
-    unit: "tokens",
-  };
+  return (provider.limit - live) / provider.limit;
 };
+
+/** Whether some level threshold lies between two level inputs. */
+export const crossesThreshold = (a: number, b: number) =>
+  Object.values(LEVEL_THRESHOLDS).some(
+    (threshold) => Math.min(a, b) <= threshold && threshold < Math.max(a, b)
+  );
+
+/** Whether every quarter since the provider's last reset at `now` had three or more members. */
+export const chainHolds = (pool: Pool, name: string, now: number) => {
+  const provider = PROVIDERS.get(name);
+  if (provider === undefined) {
+    return false;
+  }
+  const floor = Math.floor(now / QUARTER) * QUARTER;
+  return quarters(periodOf(provider, now).start, floor).every((quarter) =>
+    certified(pool, name, quarter)
+  );
+};
+
+/** The fewest members active in a quarter since the provider's last reset at `now`. */
+export const fewestActive = (pool: Pool, name: string, now: number) => {
+  const provider = PROVIDERS.get(name);
+  if (provider === undefined) {
+    return 0;
+  }
+  const floor = Math.floor(now / QUARTER) * QUARTER;
+  return Math.min(
+    ...quarters(periodOf(provider, now).start, floor).map(
+      (quarter) => activeIn(pool, name, quarter).length
+    )
+  );
+};
+
+// Healthy counts accounts by connection and health-check state only: quota exhaustion, rate-limit
+// holds and saturation never change it, so it is fixed per provider here.
+const providerAt = (
+  pool: Pool,
+  name: string,
+  provider: Provider,
+  now: number
+): ProviderView => ({
+  deficit: null,
+  exactAt: null,
+  exhaustionAt: null,
+  healthy: provider.healthy,
+  level: levelFor(levelInput(pool, name, now)),
+  nextResetAt: periodOf(provider, now).end,
+  paid: provider.paid,
+  provider: name,
+  unit: null,
+});
 
 // From an independent health check, with no member's requests behind it.
 const HEARTBEAT: IncidentView = {
@@ -257,77 +271,11 @@ const HEARTBEAT: IncidentView = {
   updatedAt: null,
 };
 
-/** What the stand-in answers at `now`. */
-export const statusAt = (pool: Pool, now: number, gate: Gate): StatusView => {
-  const providers = [...PROVIDERS].map(([name, provider]) =>
-    providerAt(pool, name, provider, now, gate)
-  );
-  // A usage incident only where the exact figures behind it are published.
-  const quota = providers.flatMap((view): IncidentView[] =>
-    view.deficit !== null && view.deficit > 0
-      ? [
-          {
-            kind: "quota",
-            openedAt: null,
-            provider: view.provider,
-            severity: "critical",
-            updatedAt: null,
-          },
-        ]
-      : []
-  );
-  return {
-    asOf: Math.floor(now / QUARTER) * QUARTER,
-    incidents: [HEARTBEAT, ...quota],
-    providers,
-  };
-};
-
-/** Each variable's member, for the audit. */
-export const owners = (pool: Pool) =>
-  Object.fromEntries(
-    [...pool.keys()].map((key) => [key, key.split("|")[0] ?? key])
-  );
-
-/** A published reading as the ground truth's draws it sums: every draw since the reset. */
-export const readingFigure = (
-  pool: Pool,
-  name: string,
-  now: number,
-  exactAt: number
-): Figure => {
-  const provider = PROVIDERS.get(name);
-  const start =
-    provider === undefined ? exactAt : periodOf(provider, now).start;
-  return {
-    id: `${name}@${exactAt}`,
-    terms: Object.fromEntries(
-      quarters(start, exactAt).flatMap((quarter) =>
-        activeIn(pool, name, quarter).map((member) => [
-          variable(member, name, quarter),
-          1,
-        ])
-      )
-    ),
-  };
-};
-
-/** Every certified quarter's pool draw per provider, as the finest figure another function may publish. */
-export const certifiedQuarterFigures = (pool: Pool): Figure[] =>
-  [...PROVIDERS.keys()].flatMap((name) =>
-    quarters(START, END).flatMap((quarter) =>
-      certified(pool, name, quarter)
-        ? [
-            {
-              id: `${name}#${quarter}`,
-              terms: Object.fromEntries(
-                activeIn(pool, name, quarter).map((member) => [
-                  variable(member, name, quarter),
-                  1,
-                ])
-              ),
-            },
-          ]
-        : []
-    )
-  );
+/** What the stand-in answers at `now`: no usage incident, since no exact figure is published. */
+export const statusAt = (pool: Pool, now: number): StatusView => ({
+  asOf: Math.floor(now / QUARTER) * QUARTER,
+  incidents: [HEARTBEAT],
+  providers: [...PROVIDERS].map(([name, provider]) =>
+    providerAt(pool, name, provider, now)
+  ),
+});
