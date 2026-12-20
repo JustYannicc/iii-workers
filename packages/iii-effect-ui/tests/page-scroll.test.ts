@@ -68,9 +68,9 @@ test("PageScroll is the column that fills PageMain and scrolls, so nothing past 
   assert.equal(scroller.style.overscrollBehavior, "contain");
 });
 
-test("PageScroll names its section with the page title", () => {
+test("PageScroll names its section and keeps it out of the Tab order", () => {
   const scroller = draw();
   assert.equal(scroller.tagName, "SECTION");
   assert.equal(scroller.getAttribute("aria-label"), "Connections");
-  assert.equal(scroller.hasAttribute("tabindex"), false);
+  assert.equal(scroller.getAttribute("tabindex"), "-1");
 });
