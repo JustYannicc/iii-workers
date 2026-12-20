@@ -39,15 +39,18 @@ const respond = (res: ServerResponse, reply: AdminReply, limit: number) => {
 };
 
 export const adminRoute =
-  (login: AdminAction): DoorOptions["console"] =>
+  (login: AdminAction, models: AdminAction): DoorOptions["console"] =>
   async (req, res) => {
     const path = req.url;
+    const policy = path === "/pool/v1/models/policy";
+    const modelRoute = policy || path === "/pool/v1/models/set-enabled";
     const send = (reply: AdminReply) => {
-      respond(res, reply, 16_384);
+      respond(res, reply, policy ? 65_536 : 16_384);
     };
     if (
       req.method !== "POST" ||
-      (path !== "/pool/v1/sign-in/start" &&
+      (!modelRoute &&
+        path !== "/pool/v1/sign-in/start" &&
         path !== "/pool/v1/sign-in/complete")
     ) {
       send(refused(404, "not_found"));
@@ -64,7 +67,7 @@ export const adminRoute =
     });
     const signal = AbortSignal.any([
       closed.signal,
-      AbortSignal.timeout(30_000),
+      AbortSignal.timeout(modelRoute ? 15_000 : 30_000),
     ]);
     try {
       const parsed = await readJson(req, 4096, signal);
@@ -72,7 +75,13 @@ export const adminRoute =
         send(refused(parsed.status, "invalid_request"));
         return;
       }
-      const answer = await login({ path, handle, body: parsed.value, signal });
+      const handler = modelRoute ? models : login;
+      const answer = await handler({
+        path,
+        handle,
+        body: parsed.value,
+        signal,
+      });
       if (!res.destroyed) {
         send(answer);
       }

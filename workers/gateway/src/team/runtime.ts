@@ -3,6 +3,7 @@ import { boundAccessClient } from "access/client";
 import { Data, Deferred, Effect, Layer, Redacted, References } from "effect";
 import type { Scope } from "effect";
 import { SqlClient } from "effect/sql";
+import { deliverAdminAudit } from "events/admin";
 import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { serveEgress } from "iii-effect-adapters/pool-egress";
@@ -21,6 +22,7 @@ import { requireNoGrantStore } from "./grant-recovery.ts";
 import { usageReporter } from "./health-file.ts";
 import { boundAccessRoute } from "./identity.ts";
 import { adminRoute } from "./managed-http.ts";
+import { modelPolicy } from "./model-policy.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
 import { signIn, signInJournal } from "./sign-in.ts";
@@ -99,6 +101,8 @@ const recover = (config: TeamConfig, token: Generation) =>
       catch: unavailable,
     }).pipe(Effect.timeout(10_000));
     yield* requireNoGrantStore;
+    // accountAudit runs initializeAdminAuditInTransaction under this lease
+    // before either the router or the vault can record a change.
     const audit = yield* accountAudit(token, {
       liveHolds,
       slots: config.slots,
@@ -241,6 +245,15 @@ const runTeam = (
     const { router, proxy, outbox, token, access } = state;
     state.owner.stopped = runtime.isStopped;
     yield* Effect.forkScoped(state.tick);
+    // Retry delivery only. The original change is never replayed.
+    yield* Effect.forkScoped(
+      deliverAdminAudit(check(token)).pipe(
+        privateSql,
+        Effect.matchCause({ onSuccess: () => 1000, onFailure: () => 5000 }),
+        Effect.flatMap((ms) => Effect.sleep(ms)),
+        Effect.forever
+      )
+    );
     const context = yield* Effect.context<SqlClient.SqlClient>();
     const runPromise = Effect.runPromiseWith(context);
     const run = async <A, E>(
@@ -311,7 +324,7 @@ const runTeam = (
           }
         );
       },
-      console: adminRoute(login),
+      console: adminRoute(login, modelPolicy(access, router, run)),
       authorize: authorization({
         fault: stopOnFault(runtime, loggers),
         stopped: runtime.isStopped,

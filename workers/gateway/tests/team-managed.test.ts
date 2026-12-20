@@ -42,10 +42,19 @@ const recorder = () => {
         return await Promise.resolve(Response.json({ pending: true }));
       });
     },
-    console: adminRoute(async () => {
-      reached.push("sign-in");
-      return await Promise.resolve({ status: 200, body: { connected: true } });
-    }),
+    console: adminRoute(
+      async () => {
+        reached.push("sign-in");
+        return await Promise.resolve({
+          status: 200,
+          body: { connected: true },
+        });
+      },
+      async () => {
+        reached.push("models");
+        return await Promise.resolve({ status: 200, body: { revision: 0 } });
+      }
+    ),
     health: async (probe) => {
       reached.push(probe);
       return await Promise.resolve(true);
@@ -256,7 +265,11 @@ test("only an accepted peer reaches the bound access and sign-in handlers", asyn
   assert.equal(response.status, 200);
   assert.equal(login.status, 200);
   assert.equal(other.status, 404);
-  assert.deepEqual(reached, ["access", "sign-in"]);
+  const read = await post(path, "/pool/v1/models/policy", "s".repeat(43));
+  const write = await post(path, "/pool/v1/models/set-enabled", "s".repeat(43));
+  assert.equal(read.status, 200);
+  assert.equal(write.status, 200);
+  assert.deepEqual(reached, ["access", "sign-in", "models", "models"]);
 });
 
 test("a hanging peer check closes the socket without reading a request", async () => {
