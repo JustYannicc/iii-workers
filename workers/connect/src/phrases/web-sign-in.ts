@@ -2,6 +2,15 @@
 import type { Phrases } from "../said-spec.ts";
 
 export const webSignInPhrases = {
+  "web-sign-in.unknown-home": "Choose a website listed for {{suite}}.",
+  "web-sign-in.no-app":
+    "Sign in to the app account for {{suite}} first, then choose it for this website.",
+  "web-sign-in.wrong-app":
+    "This website account cannot be linked to that app account. Remove the website account first to start a new link.",
+  "web-sign-in.linked":
+    "Remove the linked website account before removing this app account.",
+  "web-sign-in.no-tab":
+    "The website did not open a sign-in for you to finish. Try again.",
   "web-sign-in.not-web":
     "{{suite}} is not signed in through a site's own pages",
   "web-sign-in.no-keeper":

@@ -453,7 +453,7 @@ const NO_TAB =
 /**
  * A web account's sign-in: connect::accounts::web-sign-in keeps the account waiting and answers
  * the Browser app's tab, which opens in a panel beside this page; the row then waits for Continue.
- * An account signed in at once ends the wait. Why it could not start is kept for the suite.
+ * Only a final account change announces success. A start answer alone cannot do that.
  */
 const signInInPanel = (
   suite: SuiteRow,
@@ -488,10 +488,9 @@ const signInInPanel = (
           });
         },
         onSuccess: ({ account, state, attempt }) => {
-          const who = whoIn(registry.get(snapshot), suite.id, account);
           const said =
             state === "connected"
-              ? `${who === undefined ? suite.name : `${suite.name}: ${who}`} is connected.`
+              ? `Check the connection status for ${suite.name}.`
               : `The ${suite.name} sign-in opened in the Browser panel. Sign in there, then press Continue here.`;
           registry.set(
             waitState,
@@ -974,7 +973,9 @@ export const webReadiness = consoleRuntime.atom((get) =>
             ready: false,
             why: "not_answered" as const,
           })),
-          Effect.map((answer) => [suite, webBlock(answer, name)] as const)
+          Effect.map(
+            (answer) => [suite, webBlock(answer, name) ?? { options: answer }] as const
+          )
         )
       ),
       { concurrency: 4 }

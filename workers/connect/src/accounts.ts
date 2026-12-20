@@ -124,6 +124,14 @@ const RecordFields = {
   // For a web account: when web-sessions last checked it, by its own clock, so an older state of
   // web-sessions' never overwrites a newer one.
   web_checked_at: Schema.optionalKey(Schema.String),
+  // Only the website stores the link. App names can change and be reused.
+  web_app: Schema.optionalKey(
+    Schema.Struct({
+      service: Schema.String,
+      account_id: Schema.String,
+    })
+  ),
+  web_pending: Schema.optionalKey(Schema.Literal(true)),
   // For a web account: when connect first told a keeper where its session is kept. Until then
   // no state connects it, so a state read before an account was removed cannot connect the one
   // made under its name since.
@@ -1417,6 +1425,8 @@ const shown = (
       // A worker's own key for the account: connect::accounts::get and the kit answer it, never
       // a listing or the page.
       "account_id",
+      "web_app",
+      "web_pending",
       "client_id",
       "grant_generation",
       "identity_hashed",

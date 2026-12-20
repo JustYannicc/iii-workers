@@ -80,6 +80,7 @@ import { atSite } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { WORKER } from "./token-store.ts";
 import { webSites } from "./web-accounts.ts";
+import { changingLinks, requireUnlinked, websitesOf } from "./web-links.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
 import {
   deleteWebSessions,
@@ -248,6 +249,7 @@ export const removeAccountLive = implement(removeAccount, (input) =>
   Effect.gen(function* removeAccountHandler() {
     const log = yield* EvlogLogger;
     const { name, record, service, suite } = yield* resolveAccount(input);
+    yield* requireUnlinked(record);
     // The sites of a web account's suite; none for any other account, which skips every step here.
     const sites = yield* sitesOf(suite);
     // A web account's session goes first, and nothing else goes when it cannot: a session that
@@ -326,7 +328,7 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     yield* forgetAtWebSessions(sites, record.account);
     yield* removed(name, suite, record.account);
     return { account: record.account, service: suite };
-  })
+  }).pipe(changingLinks)
 );
 
 export const renameAccountLive = implement(renameAccount, (input) =>
@@ -389,7 +391,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
         : { reason: fromSaying(record.reason).text }),
     });
     return { account: input.to, service: suite };
-  })
+  }).pipe(changingLinks)
 );
 
 /** connect::accounts::on-sign-in-ended: what it is raised with is what observers see. */
@@ -425,12 +427,16 @@ export const accountChangedLive = implement(accountChanged, (event) =>
 
 export const getAccountLive = implement(getAccount, (input) =>
   Effect.gen(function* getAccountHandler() {
-    const { record } = yield* resolve(input);
+    const { record, service } = yield* resolve(input);
     const shown = yield* publicAccount(record);
     // The account's own id, for the worker that asked; no listing or page carries it.
     return record.account_id === undefined
       ? shown
-      : { ...shown, account_id: record.account_id };
+      : {
+          ...shown,
+          account_id: record.account_id,
+          ...(yield* websitesOf(service, record)),
+        };
   })
 );
 

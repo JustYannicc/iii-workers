@@ -11,8 +11,10 @@ export interface WebBlock {
   readonly exit?: ExitRoute;
 }
 
+export type WebOptions = typeof webCanSignInFn.output.Type;
+
 // Only a positive answer enables the row. A missing entry is still being checked.
-export type WebReadiness = ReadonlyMap<string, WebBlock | null>;
+export type WebReadiness = ReadonlyMap<string, WebBlock | { readonly options: WebOptions }>;
 
 export const webBlock = (
   answer: typeof webCanSignInFn.output.Type,

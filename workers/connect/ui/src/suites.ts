@@ -13,7 +13,7 @@ import type {
 } from "../../src/contracts.ts";
 import { accountNames, readable } from "./account-name.ts";
 import type { Installation } from "./page-lists.ts";
-import type { WebBlock, WebReadiness } from "./web-readiness.ts";
+import type { WebBlock, WebOptions, WebReadiness } from "./web-readiness.ts";
 
 export type { Account } from "../../src/contracts.ts";
 
@@ -50,6 +50,8 @@ export interface Snapshot {
  * the console does not (an API key's reference, a site's address).
  */
 export interface Action {
+  readonly origin?: string;
+  readonly appAccount?: string;
   readonly kind: "sign-in";
   readonly input: SignInInput;
   /**
@@ -274,6 +276,7 @@ export interface SuiteRow {
    * words (connect::accounts::web-can-sign-in). The row offers no sign-in while it is set.
    */
   readonly cannotStart?: WebBlock;
+  readonly webOptions?: WebOptions;
   /** For a service whoever runs the engine declared: how its row is drawn. */
   readonly declared?: DeclaredRow;
 }
@@ -670,9 +673,11 @@ export const signInsOf = (
         });
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
-      const block = readiness?.get(id);
-      if (first.takes === "web" && readiness !== undefined && block !== null) {
-        row.cannotStart = block ?? {
+      const site = readiness?.get(id);
+      if (site !== undefined && "options" in site) {
+        row.webOptions = site.options;
+      } else if (first.takes === "web" && readiness !== undefined) {
+        row.cannotStart = site ?? {
           message: "Checking whether sign-in is available.",
         };
         row.accounts = row.accounts.map((account) => ({

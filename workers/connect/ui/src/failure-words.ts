@@ -272,6 +272,28 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   ],
   // A web account's sign-in and its Continue (web-sign-in, web-continue).
   [
+    "web-sign-in.unknown-home",
+    (name) => `Choose a website listed for ${name}.`,
+  ],
+  [
+    "web-sign-in.no-app",
+    (name) =>
+      `Sign in to the app account for ${name} first, then choose it for this website.`,
+  ],
+  [
+    "web-sign-in.wrong-app",
+    () =>
+      "This website account cannot be linked to that app account. Remove the website account first to start a new link.",
+  ],
+  [
+    "web-sign-in.linked",
+    () => "Remove the linked website account before removing this app account.",
+  ],
+  [
+    "web-sign-in.no-tab",
+    () => "The website did not open a sign-in for you to finish. Try again.",
+  ],
+  [
     "web-sign-in.not-web",
     (name) => `${name} is not signed in through a site's own pages.`,
   ],

@@ -178,6 +178,7 @@ export const webSignIn = defineFunction({
   input: Schema.Struct({
     account: Schema.String,
     again: Schema.optionalKey(Schema.Boolean),
+    origin: Schema.optionalKey(Schema.String),
     site: Schema.String,
   }),
   output: Schema.Struct({
@@ -258,7 +259,20 @@ export const webAccountsList = defineFunction({
   description: "Lists web-sessions' accounts and their state.",
   id: "web-sessions::accounts::list",
   input: Schema.Struct({ site: Schema.optionalKey(Schema.String) }),
-  output: Schema.Struct({ accounts: Schema.Array(WebAccountState) }),
+  output: Schema.Struct({
+    accounts: Schema.Array(WebAccountState),
+    sites: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          site: Schema.String,
+          origins: Schema.Array(Schema.String),
+          sign_in_at: Schema.optionalKey(
+            Schema.Record(Schema.String, Schema.String)
+          ),
+        })
+      )
+    ),
+  }),
 });
 
 /** web-sessions: forget an account's saved session (the site itself is not told). */

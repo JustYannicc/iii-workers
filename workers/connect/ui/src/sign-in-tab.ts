@@ -95,10 +95,20 @@ export const webSignInOf = (
     return undefined;
   }
   const { account, service, again } = action.input;
-  if (account === undefined) {
-    return { service };
+  const input: Mutable<WebSignInInput> = { service };
+  if (account !== undefined) {
+    input.account = account;
+    if (again === true) {
+      input.again = true;
+    }
   }
-  return again === true ? { account, service, again } : { account, service };
+  if (action.origin !== undefined) {
+    input.origin = action.origin;
+  }
+  if (action.appAccount !== undefined) {
+    input.app_account = action.appAccount;
+  }
+  return input;
 };
 
 /**
