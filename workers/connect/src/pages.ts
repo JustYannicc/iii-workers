@@ -443,11 +443,36 @@ export const confirmPage = (
     `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>The link you followed sends you to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="post" action="${escape(base)}/connect/start">${carried(params)}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
   );
 
-/** A link's own fields for a form on these pages, without services to turn on: only the page's
- * own form ticks those. */
+/**
+ * A sign-in connect's page began in the console, shown before it goes to the service: the
+ * attempt's id is all the form carries, and, when a key connect did not write is kept where this
+ * account's copy goes, the question whose box alone says replace.
+ */
+export const attemptPage = (
+  base: string,
+  serviceName: string,
+  address: string,
+  attempt: string,
+  askReplace: boolean
+): PageResponse =>
+  page(
+    200,
+    `Sign in to ${serviceName}?`,
+    `<h1>Sign in to ${escape(serviceName)} at ${escape(address)}?</h1><p>This goes to <code>${escape(address)}</code> to sign in. Continue only if that is your ${escape(serviceName)}.</p><form method="post" action="${escape(base)}/connect/start"><input type="hidden" name="attempt" value="${escape(attempt)}"><input type="hidden" name="go" value="1">${askReplace ? REPLACE_FIELD : ""}<p class="actions"><button class="button" type="submit">Continue to ${escape(address)}</button><a class="button again" href="${escape(base)}/connect">Cancel</a></p></form>`
+  );
+
+/**
+ * The question a sign-in whose declared copy would replace a key kept elsewhere asks on this
+ * page: only the person ticking it, on this page's own form, says replace.
+ */
+const REPLACE_FIELD =
+  '<label class="check"><input type="checkbox" name="replace" value="1"> A key for this is already kept on this server. Replace it?</label>';
+
+/** A link's own fields for a form on these pages, without services to turn on and without a
+ * replace: only the page's own form ticks those. */
 const carried = (params: Readonly<Record<string, string>>) =>
   Object.entries(params)
-    .filter(([name]) => !name.startsWith("on."))
+    .filter(([name]) => !name.startsWith("on.") && name !== "replace")
     .map(
       ([name, value]) =>
         `<input type="hidden" name="${escape(name)}" value="${escape(value)}">`

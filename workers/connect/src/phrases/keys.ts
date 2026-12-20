@@ -21,6 +21,7 @@ export const keysPhrases = {
     "had trouble answering (HTTP {{status}}). Try again later",
   "keys.answered-other":
     "answered HTTP {{status}} when connect asked whose the key is",
+  "keys.refused": "{{service}} refused the key. Check it was copied whole.",
   "keys.refused-401":
     "{{service}} refused the key (HTTP 401). Check it was copied whole.",
   "keys.check-answered":
@@ -41,6 +42,8 @@ export const keysPhrases = {
     "Give every field {{service}} asks for beside the key; one is empty.",
   "keys.wrong-person":
     "This account is another person's, not the one this key is for.",
+  "keys.other-account":
+    "{{service}} says this key is for another account than the one it would replace. Remove this account first, then paste the key again.",
   "keys.already-linked":
     "This key is already linked as another account of {{suite}}.",
   "keys.meanwhile":

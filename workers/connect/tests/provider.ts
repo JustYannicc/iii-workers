@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { OAuthService } from "../src/contracts.ts";
+import CLOUDFLARE from "./fixtures/cloudflare-answers.json" with { type: "json" };
 
 /** What the stand-in service does, and what it has seen. */
 export interface Provider {
@@ -52,6 +53,17 @@ export interface Provider {
   readonly consent: (authorizeUrl: string) => Record<string, string>;
   /** Answer as Slack does: tokens under authed_user, scopes in user_scope, a refused token as 200. */
   slack: boolean;
+  /** Cloudflare's recorded answers for a key the stand-in does not know. */
+  cloudflare: boolean;
+  /**
+   * A token or key the stand-in does not know (an access token expired included) answered as
+   * Cloudflare answers a token that is no token: its 403 saying "Invalid access token".
+   */
+  refusesInBody: boolean;
+  /** Keys it knows that may not list zones: a 403 with a code no entry lists. */
+  zonesDenied: Set<string>;
+  /** The zones a key sees, in the order the service lists them, where not the one example zone. */
+  zonesOf: Map<string, readonly { id: string; name: string }[]>;
   /** Clients of a person's own that may get tokens by themselves, by id. */
   readonly clients: Map<
     string,
@@ -133,6 +145,14 @@ export const startProvider = async (): Promise<Provider> => {
     withhold: [] as string[],
     grantExtra: Array.of<string>(),
     slack: false,
+    /**
+     * Cloudflare's answers (fixtures/cloudflare-answers.json, as api.cloudflare.com gave them to
+     * made-up tokens) for a key it does not know; and the keys it knows that may not list zones.
+     */
+    cloudflare: false,
+    refusesInBody: false,
+    zonesDenied: new Set<string>(),
+    zonesOf: new Map<string, readonly { id: string; name: string }[]>(),
     clients: new Map<
       string,
       { secret: string; person: { id: string; email: string } }
@@ -374,8 +394,51 @@ export const startProvider = async (): Promise<Provider> => {
       response.end(FILE);
     },
     // What a delete answers that worked: no body at all.
+    // An endpoint that answers every key, a valid one included, as Cloudflare answers a token that
+    // is no token: a caller may ask a path whose 4xx body says so.
+    "/api/says-no-token": (_request, response) => {
+      response
+        .writeHead(CLOUDFLARE.zones_made_up_token.status, {
+          "content-type": "application/json",
+        })
+        .end(CLOUDFLARE.zones_made_up_token.body);
+    },
     "/api/gone": (_request, response) => {
       response.writeHead(204).end();
+    },
+    // Who a token with no user in it is, by what it can see: its zones, as a DNS provider lists them.
+    "/api/zones": (request, response) => {
+      // A token the service knows that may not list zones: Cloudflare's answer for a refusal of
+      // permission, written by hand from its documented message (no real one was recorded). It
+      // shares its code, 9109, with the answer to a token that is no token.
+      if (state.zonesDenied.has(String(request.headers["x-api-key"] ?? ""))) {
+        const denied = CLOUDFLARE.zones_valid_token_without_permission;
+        response
+          .writeHead(denied.status, { "content-type": "application/json" })
+          .end(denied.body);
+        return;
+      }
+      json(response, 200, {
+        result: state.zonesOf.get(
+          String(request.headers["x-api-key"] ?? "")
+        ) ?? [{ id: "zone-1", name: "example.com" }],
+        success: true,
+      });
+    },
+    // A redirect to a host of the local network over plain HTTP, which connect never follows.
+    "/api/to-near": (_request, response) => {
+      response
+        // check-public: allow-next-line a made-up host of a local network, which connect never follows to
+        .writeHead(302, { location: "http://printer.local/api/me" })
+        .end();
+    },
+    // A redirect over HTTPS to this machine on a closed port: a near host connect may never reach
+    // for a declared service.
+    "/api/to-near-https": (_request, response) => {
+      response
+        // check-public: allow-next-line loopback on a closed port, a near host the test needs refused
+        .writeHead(302, { location: "https://127.0.0.1:1/api/me" })
+        .end();
     },
     // A redirect within the API, and one to another origin (localhost against 127.0.0.1).
     "/api/hop": (_request, response) => {
@@ -543,6 +606,27 @@ export const startProvider = async (): Promise<Provider> => {
       return;
     }
     const { bearer, person } = personOf(request);
+    if (person === undefined && state.refusesInBody) {
+      response
+        .writeHead(CLOUDFLARE.zones_made_up_token.status, {
+          "content-type": "application/json",
+        })
+        .end(CLOUDFLARE.zones_made_up_token.body);
+      return;
+    }
+    if (person === undefined && state.cloudflare) {
+      const key = String(request.headers["x-api-key"] ?? "");
+      let answer = CLOUDFLARE.zones_made_up_token;
+      if (key === "") {
+        answer = CLOUDFLARE.zones_no_header;
+      } else if (key.length <= 3) {
+        answer = CLOUDFLARE.zones_three_characters;
+      }
+      response
+        .writeHead(answer.status, { "content-type": "application/json" })
+        .end(answer.body);
+      return;
+    }
     if (state.revoked || person === undefined) {
       if (state.slack) {
         json(response, 200, { error: "invalid_auth", ok: false });

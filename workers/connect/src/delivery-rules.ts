@@ -6,8 +6,11 @@ import { call, saidOnce } from "iii-effect";
 import { accountFor, accountsOf, suiteName, suiteOf } from "./accounts.ts";
 import { configurationGet, configurationList } from "./callees.ts";
 import type { Service } from "./contracts.ts";
+import { acceptedFor, declaredNames } from "./declared-entries.ts";
+import { overlap, patternOf } from "./declared-names.ts";
 import { operatorClients } from "./oauth.ts";
 import { Operator } from "./operator.ts";
+import { IMPORT_PREFIX } from "./secret-names.ts";
 import { keyName, secretRef } from "./token-store.ts";
 
 /** What a delivery hands over: whose sign-in, to whom, under which name. */
@@ -32,7 +35,7 @@ export const perAccount = (service: Service) =>
   service.deliver?.secret.includes(ACCOUNT) === true;
 
 /** The secret's name for an account: its name in capitals, every other character as _. */
-const secretFor = (template: string, account: string) =>
+export const secretFor = (template: string, account: string) =>
   template.replaceAll(
     ACCOUNT,
     account.toUpperCase().replaceAll(/[^A-Z0-9]/gu, "_")
@@ -44,14 +47,19 @@ export const deliveryKey = (service: string, account: string, each: boolean) =>
 
 /**
  * What a service proposes for an account (one per account), or for the account it names or the
- * suite's default; none when it proposes nothing.
+ * suite's default; none when it proposes nothing. A declared service proposes nothing a person
+ * allows: its declaration hands its credential over itself (declared-copies.ts), and a delivery a
+ * person allowed before is taken back.
  */
 export const proposalOf = Effect.fn("connect.proposalOf")(function* proposalOf(
   service: Service,
   account?: string
 ) {
   const proposed = service.deliver;
-  if (proposed === undefined) {
+  if (
+    proposed === undefined ||
+    (yield* acceptedFor(service.id)) !== undefined
+  ) {
     return Option.none<Target & { readonly suiteName: string }>();
   }
   const suite = suiteOf(service);
@@ -148,26 +156,49 @@ const refuse = (why: string, unreadable = false) => ({
  */
 export const checkBasics = Effect.fn("connect.checkBasics")(
   function* checkBasics(service: string, target: Target) {
+    // A name a declared copy could be is whoever runs the engine's.
+    const declared = (yield* declaredNames()).some(({ pattern }) =>
+      overlap(pattern, patternOf(target.secret))
+    );
+    if (declared) {
+      return Option.some(
+        `${secretRef(target.secret)} is a name whoever runs the engine keeps a declared copy under.`
+      );
+    }
     if (!(yield* readerAllowed(service, target.worker))) {
       return Option.some(
         `${target.worker} is not a worker ${service} may hand its credential to (CONNECT_DELIVER_TO, set by whoever runs the engine).`
       );
     }
     const reference = secretRef(target.secret);
-    if (
-      keyName(reference) === undefined ||
-      target.secret.startsWith("IMPORT_")
-    ) {
+    const taken = yield* nameTaken(target.secret);
+    if (taken === "connect") {
       return Option.some(`${reference} is a name connect keeps for itself.`);
     }
-    const clients = yield* operatorClients.list;
-    const linked = yield* accountsOf();
-    return clients.some((client) => client.client_secret === reference) ||
-      linked.some((record) => record.secret === reference)
+    return taken === "key"
       ? Option.some(`${reference} already holds a key or an app's secret.`)
       : Option.none<string>();
   }
 );
+
+/**
+ * Whether a name may hold a copy of a credential: not one connect keeps for itself (a sign-in,
+ * an import), and not one that holds an account's key or an OAuth app's secret.
+ */
+export const nameTaken = Effect.fn("connect.nameTaken")(function* nameTaken(
+  secret: string
+) {
+  const reference = secretRef(secret);
+  if (keyName(reference) === undefined || secret.startsWith(IMPORT_PREFIX)) {
+    return "connect" as const;
+  }
+  const clients = yield* operatorClients.list;
+  const linked = yield* accountsOf();
+  return clients.some((client) => client.client_secret === reference) ||
+    linked.some((record) => record.secret === reference)
+    ? ("key" as const)
+    : undefined;
+});
 
 /**
  * Why this delivery cannot be allowed, if it cannot; and the settings entries that read the

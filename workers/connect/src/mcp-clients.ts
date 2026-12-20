@@ -8,8 +8,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { Effect, Option, Redacted } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
+import { now } from "./accounts.ts";
 import {
-  McpClient,
+  KeptMcpClient,
   mcpClientsCreate,
   mcpClientsList,
   mcpClientsRevoke,
@@ -24,7 +25,7 @@ import { TokenStore } from "./token-store.ts";
 /** The worker that checks bearers, and the only one answered. */
 const DOOR = "mcp-server";
 
-const clients = collection("connect.mcp-clients", McpClient);
+const clients = collection("connect.mcp-clients", KeptMcpClient);
 
 /** Where a client's bearer is kept in the secret store. */
 export const bearerName = (id: string) =>
@@ -55,14 +56,20 @@ export const mcpClientsListLive = implement(mcpClientsList, () =>
     if (caller !== DOOR) {
       return yield* new NotOwnerOf({ worker: DOOR });
     }
-    return { clients: yield* clients.list };
+    // The door's fields alone: what it checks a bearer against, and nothing it does not need.
+    const kept = yield* clients.list;
+    return {
+      clients: kept.map(({ digest, id, label }) => ({ digest, id, label })),
+    };
   })
 );
 
 export const mcpClientsShownLive = implement(mcpClientsShown, () =>
   clients.list.pipe(
     Effect.map((kept) => ({
-      clients: kept.map(({ id, label }) => ({ id, label })),
+      clients: kept.map(({ id, label, made }) =>
+        made === undefined ? { id, label } : { id, label, made }
+      ),
     }))
   )
 );
@@ -85,7 +92,13 @@ export const mcpClientsCreateLive = implement(mcpClientsCreate, (input) =>
       return yield* unavailable();
     }
     const digest = createHash("sha256").update(bearer, "ascii").digest("hex");
-    const made = yield* clients.create(id, { digest, id, label: input.label });
+    const at = yield* now;
+    const made = yield* clients.create(id, {
+      digest,
+      id,
+      label: input.label,
+      made: at,
+    });
     if (!made) {
       // Another client took the id meanwhile: its bearer is not this one, so this one goes.
       yield* store.remove(name).pipe(Effect.ignore);

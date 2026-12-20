@@ -23,6 +23,12 @@ export const servicesPhrases = {
     "api.client_id_header may not be a header that belongs to the request or carries the credential",
   "services.client-id-header-oauth":
     "api.client_id_header is for a service people sign in to with an OAuth app",
+  "services.declared":
+    "{{service}} is declared by whoever runs the engine: no worker registers it.",
+  "services.declared-suite":
+    "{{service}} would join a sign-in whoever runs the engine declared for {{service2}}: only the declaration adds services to it.",
+  "services.store-as-declared":
+    "store_as is named only beside a description whoever runs the engine declares, never in one a worker registers.",
   "services.deliver-secret":
     "deliver.secret names where connect keeps a sign-in",
   "services.deliver-account":
@@ -73,6 +79,8 @@ export const servicesPhrases = {
   "services.key-fields-secret":
     "auth.fields names a field that reads as a secret; a plain field is never one, and the secret is the key",
   "services.key-fields-twice": "auth.fields names a field twice",
+  "services.token-refused":
+    "api.token_refused needs a field, a dotted path such as errors.0.message, and at least one value, each a code or a message as the service writes it, such as invalid_auth or Invalid access token.",
   "services.errors-at":
     "errors.at is a JSON pointer, or a list of them: each empty, or starting with /",
   "services.secret-answers":

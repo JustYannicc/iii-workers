@@ -532,6 +532,20 @@ const Delivery = Schema.Struct({
   }),
 });
 
+/**
+ * Where whoever runs the engine has connect keep a copy of a declared service's credential: a
+ * secret's name and who besides connect reads it. Only a declaration names one
+ * (CONNECT_DESCRIPTIONS_FILE); a worker's registration that carries it is refused.
+ */
+export const StoreAs = Schema.Struct({
+  secret: Delivery.fields.secret,
+  readers: Schema.Array(Schema.String).annotate({
+    description:
+      "Who besides connect reads the copy: nobody ([]), or exactly the declaration's owner ([owner]).",
+  }),
+});
+export type StoreAs = typeof StoreAs.Type;
+
 /** How a service signs people in and where its API lives. A service worker registers one. */
 /** A JSON pointer into an answer, such as /connections; "" is the answer itself. */
 const Pointer = (description: string) =>
@@ -700,7 +714,7 @@ export const Service = Schema.Struct({
         values: Schema.Array(Schema.String),
       }).annotate({
         description:
-          "For an API that answers a refused token with 200: the answer's field and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked. Connect treats such an answer as a 401.",
+          "For an API that says in the body that it refused the token: the answer's field (a dotted path, an array's items by their index) and the values that mean the token was refused, such as Slack's error with invalid_auth and token_revoked in a 200, or Cloudflare's errors.0.message with Invalid access token in a 403. Each value is compared with the field exactly, a code or a message as the service writes it; a number counts as its digits. Connect treats such a 2xx as a 401 on every answer, and such a 4xx only in its own identity check (when a key is linked or signed in, and at the scheduled check), never on a request a caller makes: the key's check then says the service refused the key, and nothing is kept.",
       })
     ),
     inputs: Schema.optionalKey(
@@ -772,6 +786,12 @@ export const Service = Schema.Struct({
     Delivery.annotate({
       description:
         "For a service a stock worker carries, such as iii's slack or github: connect signs the person in or links the key here, and hands the credential to that worker by reference.",
+    })
+  ),
+  store_as: Schema.optionalKey(
+    StoreAs.annotate({
+      description:
+        "Never in a description: whoever runs the engine names it beside a declared one (CONNECT_DESCRIPTIONS_FILE). A registration that carries it is refused.",
     })
   ),
   errors: Schema.optionalKey(
@@ -1095,6 +1115,7 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()(
       "busy",
       "service",
       "store",
+      "kept_elsewhere",
     ]),
     reason: SaidReason,
     said: Schema.optionalKey(SaidSpec),
@@ -1146,6 +1167,161 @@ export const registerService = defineFunction({
   onBehalf: "nobody_else",
   input: ServiceDescription,
   output: Schema.Struct({ service: ServiceId, sign_in_url: Schema.String }),
+});
+
+/** A consent to replace one declared copy's key: an id nobody can guess, usable once. */
+export const ConsentId = Schema.String.check(
+  Schema.isMinLength(16),
+  Schema.isMaxLength(64)
+);
+
+export const replaceConsent = defineFunction({
+  callers: "app",
+  description:
+    "For connect's own page: a consent to replace the key kept, by someone other than connect, where one declared copy goes, for the service and the account (the default when none is named). Usable once, within five minutes, by the paste or sign-in that presents it, for that copy's name alone. Answers only its id, never the name.",
+  error: Schema.Union([UnknownService, SignInFailed]),
+  id: "connect::accounts::replace-consent",
+  input: Schema.Struct({
+    account: Schema.optionalKey(AccountLabel),
+    service: ServiceId,
+  }),
+  internal: true,
+  // Keeps a consent in memory for the person's own copy; it reaches nobody.
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ consent: ConsentId }),
+});
+
+/**
+ * One service whoever runs the engine declares in CONNECT_DESCRIPTIONS_FILE, for a worker that does
+ * not register with connect itself (a stock worker, or a credential no worker reads): the worker it
+ * belongs to, the description connect::services::register would take, and where a copy of its
+ * credential is kept.
+ */
+export const DeclaredEntry = Schema.Struct({
+  owner: Schema.String.check(Schema.isMinLength(1)).annotate({
+    description:
+      "The worker it belongs to, by the name the engine knows it under, such as slack.",
+  }),
+  version: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1)).annotate({
+      description:
+        "The version the owner reports when it connects: it counts as running only at that version, when the engine says one.",
+    })
+  ),
+  description: Service,
+  store_as: Schema.optionalKey(StoreAs),
+  value: Schema.optionalKey(
+    Schema.Struct({
+      prefix: Schema.optionalKey(
+        Schema.String.check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(64),
+          Schema.isPattern(/^[\u0021-\u007E]+$/u)
+        ).annotate({
+          description:
+            "What every key pasted for it begins with, as the service documents it.",
+        })
+      ),
+      characters: Schema.optionalKey(
+        Schema.Literals(["alphanumeric", "alphanumeric_dash", "hex"]).annotate({
+          description:
+            "What the rest of it holds: letters and digits; those with - and _; or hex digits.",
+        })
+      ),
+    }).annotate({
+      description:
+        "The shape a key pasted for it must have; one that does not is refused before anything is kept. It catches a wrong paste, never a caller that means it.",
+    })
+  ),
+  kind: Schema.optionalKey(
+    Schema.Literals(["key", "one_time"]).annotate({
+      description:
+        "key (the default): an account connect keeps and checks, with a copy. one_time: a key its owner uses once, such as an auth key: only the copy is kept, never checked.",
+    })
+  ),
+  logo: Schema.optionalKey(
+    Schema.Unknown.annotate({
+      description:
+        "Whose logo its row wears: a key service-logos knows exactly, such as cloudflare or tailscale; without it, the row's own id. Anything else, a key it does not know or a value that is not text, is left out, never refused, and the row shows its initials.",
+    })
+  ),
+});
+export type DeclaredEntry = typeof DeclaredEntry.Type;
+
+/** Why connect did not take a declared entry. */
+export const DeclaredReason = Schema.Literals([
+  "entry_unreadable",
+  "id_twice",
+  "description_refused",
+  "store_as_and_deliver",
+  "store_as_name",
+  "store_as_auth",
+  "readers_not_owner",
+  "deliver_not_owner",
+  "one_time_not_key",
+  "one_time_without_store_as",
+  "one_time_identity",
+  "one_time_per_account",
+  "address_not_public",
+  "address_chosen_later",
+  "name_reserved",
+  "name_overlaps",
+  "name_delivered",
+  "delivery_elsewhere",
+  "file_unreadable",
+  "suite_shared",
+  "not_registered_yet",
+]);
+export type DeclaredReason = typeof DeclaredReason.Type;
+
+export const declaredStatus = defineFunction({
+  description:
+    "Where each service declared in CONNECT_DESCRIPTIONS_FILE stands: its id, its owner, whether connect took it (or why not, as a code), and whether its owner runs now. Never a secret's name or the description. For whoever runs the engine; not for agents.",
+  id: "connect::declared::status",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({
+    file: Schema.Literals(["unset", "read", "unreadable"]).annotate({
+      description:
+        "unset: CONNECT_DESCRIPTIONS_FILE names no file. read: read at start. unreadable: named, but not JSON of { services: [...] }, so nothing is declared.",
+    }),
+    services: Schema.Array(
+      Schema.Struct({
+        id: Schema.NullOr(Schema.String).annotate({
+          description: "The service's id; null for an entry that has none.",
+        }),
+        owner: Schema.NullOr(Schema.String),
+        outcome: Schema.Literals(["accepted", "refused"]),
+        reason: Schema.optionalKey(DeclaredReason),
+        phrase: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For description_refused: the id of connect's phrase that says why, such as services.unsafe-address.",
+          })
+        ),
+        leftover_copies: Schema.optionalKey(
+          Schema.Int.annotate({
+            description:
+              "How many copies are still kept under a name the declaration moved them away from, which connect could not delete yet and tries again at every check. Never their names.",
+          })
+        ),
+        owner_running: Schema.Literals(["yes", "no", "unknown"]),
+        worker_refused: Schema.optionalKey(
+          Schema.Literal(true).annotate({
+            description:
+              "A worker registered this id, before the declaration or since: the declaration won and the worker's registration was refused.",
+          })
+        ),
+        suite_refused: Schema.optionalKey(
+          Schema.Array(Schema.String).annotate({
+            description:
+              "The ids of services workers registered into this declaration's suite since connect started, each refused because this declaration closes the suite.",
+          })
+        ),
+      })
+    ),
+  }),
+  readOnly: true,
 });
 
 /** A description connect keeps, because removing it would let any worker take its id. */
@@ -1271,6 +1447,80 @@ export const listServices = defineFunction({
           description:
             "The sign-in it shares; accounts belong to the suite. The service's own id when it shares none.",
         }),
+        declared: Schema.optionalKey(
+          Schema.Struct({
+            owner: Schema.Literals([
+              "running",
+              "not_running",
+              "unknown",
+            ]).annotate({
+              description:
+                "Whether the worker it belongs to runs now; unknown when the engine could not say.",
+            }),
+            kind: Schema.Literals(["key", "one_time"]),
+            readers: Schema.Literals(["owner", "none", "no_copy"]).annotate({
+              description:
+                "Who reads the copy connect keeps: its owner, nobody in iii, or no copy is kept.",
+            }),
+            kept_elsewhere: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "A secret connect did not write is kept where the copy goes: a paste replaces it only when it says replace.",
+              })
+            ),
+            kept_unreadable: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "A secret connect may not read is kept where the copy's one name goes, connect's own copy written over included: connect cannot tell what it holds, so it never writes or deletes it, and every paste is refused until whoever runs the server removes it.",
+              })
+            ),
+            kept_unknown: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "The store could not say what is kept where the copy's one name goes (a timeout, a backend away): a paste is tried as usual.",
+              })
+            ),
+            held: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "Declared, but connect cannot keep it current now: its entry was refused, or the file did not read. Its accounts and copies stay as they were.",
+              })
+            ),
+            kept_elsewhere_accounts: Schema.optionalKey(
+              Schema.Array(AccountLabel).annotate({
+                description:
+                  "The accounts whose copy waits on a key connect did not write, kept where it goes: they are connected, but nothing uses them yet. Signing one in again with replace writes the copy.",
+              })
+            ),
+            sign_in_again_accounts: Schema.optionalKey(
+              Schema.Array(AccountLabel).annotate({
+                description:
+                  "The accounts whose sign-in or key did not begin on connect's page in the console, so connect writes no copy of them: each needs signing in again from that page.",
+              })
+            ),
+            given_at: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "For a one_time key: when it was given, while the copy is still what connect wrote.",
+              })
+            ),
+            one_copy: Schema.optionalKey(
+              Schema.Literal(true).annotate({
+                description:
+                  "For a key: its copy has one name, whatever the account, and holds the suite's default account alone. A second account would never be read, so the page offers to replace the key instead.",
+              })
+            ),
+            logo: Schema.optionalKey(
+              Schema.String.annotate({
+                description:
+                  "The service id whose logo the row wears, as the declaration names it; only one the page has a mark for.",
+              })
+            ),
+          }).annotate({
+            description:
+              "For a service whoever runs the engine declared: how its row is drawn. It never names a worker or a secret.",
+          })
+        ),
         suite_name: Schema.String.annotate({
           description:
             "What people call that sign-in, such as Google. The service's own name when it shares none.",
@@ -1313,12 +1563,14 @@ export const listAccounts = defineFunction({
 export const signIn = defineFunction({
   description:
     "Returns the link a person opens to connect an account, sign one in again, or turn this service on for an account its suite already has. Give the link to the person; nothing is connected until they finish in their browser. Name the account to add another one; without account the link is for the default account, or connects the first one as main.",
-  error: UnknownService,
+  error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::sign-in",
-  // Only makes a link. Service workers call it (aws, zoho-people); agents are denied it, since a
-  // link it makes may name a site of the caller's choosing.
+  // Makes a link, and for a suite that keeps a declared copy, when connect's page asks, keeps a
+  // sign-in attempt in memory for that link: the person's own, reaching nobody. Service workers
+  // call it (aws); agents are denied it, since a link it makes may name a site of the caller's
+  // choosing.
   callers: "any",
-  readOnly: true,
+  onBehalf: "nobody_else",
   input: Schema.Struct({
     ...AccountRef.fields,
     again: Schema.optionalKey(
@@ -1524,6 +1776,12 @@ export const linkNewKey = defineFunction({
   observable: false,
   onBehalf: "nobody_else",
   input: Schema.Struct({
+    account: Schema.optionalKey(
+      AccountLabel.annotate({
+        description:
+          "The account whose key this replaces: kept under that account only while the service says the key is that account's person's. Left out, the account is named for whom the key is, and one already there refuses it.",
+      })
+    ),
     fields: Schema.optionalKey(
       Schema.Record(
         Schema.String,
@@ -1539,13 +1797,28 @@ export const linkNewKey = defineFunction({
           "The key as the person pasted it; left out, the one they saved and never connected.",
       })
     ),
+    replace: Schema.optionalKey(
+      ConsentId.annotate({
+        description:
+          "For a declared service: the consent connect::accounts::replace-consent gave for the copy's name, which the person's yes on the page presents. The copy replaces a key kept there that connect did not write only with it; once, for that name alone.",
+      })
+    ),
     service: ServiceId,
     site: Schema.optionalKey(Schema.String),
     user: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(254))
     ),
   }),
-  output: Account,
+  output: Schema.Union([
+    Account,
+    Schema.Struct({
+      given_at: Schema.String,
+      service: ServiceId,
+    }).annotate({
+      description:
+        "For a declared one_time key: kept only where its owner reads it, unchecked, with no account.",
+    }),
+  ]),
 });
 
 /** A call only one named worker may make. */
@@ -1567,6 +1840,20 @@ export const McpClient = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(MOST_FIELD_LENGTH)
   ).annotate({ description: "What the person calls it, such as laptop." }),
+});
+
+/** When a client of the MCP door was made, as an ISO 8601 instant; clients made before it was kept have none. */
+const madeAt = Schema.optional(
+  Schema.String.annotate({
+    description:
+      "When the client was made, as an ISO 8601 instant; absent for clients made before this was kept.",
+  })
+);
+
+/** One client of the MCP door as connect stores it: the door's fields and when it was made. */
+export const KeptMcpClient = Schema.Struct({
+  ...McpClient.fields,
+  made: madeAt,
 });
 
 /**
@@ -1624,11 +1911,11 @@ export const mcpClientsRevoke = defineFunction({
   visibility: ["app"],
 });
 
-/** `connect::mcp-clients::shown`: the clients the page shows, by id and label. */
+/** `connect::mcp-clients::shown`: the clients the page shows, by id, label and when each was made. */
 export const mcpClientsShown = defineFunction({
   callers: "app",
   description:
-    "The clients of iii's MCP door as the Connections page shows them: id and label, never a secret or its name. For connect's own page.",
+    "The clients of iii's MCP door as the Connections page shows them: id, label and when each was made, never a secret or its name. For connect's own page.",
   id: "connect::mcp-clients::shown",
   input: Schema.Struct({}),
   internal: true,
@@ -1637,6 +1924,7 @@ export const mcpClientsShown = defineFunction({
       Schema.Struct({
         id: slug("The client's id."),
         label: Schema.String,
+        made: madeAt,
       })
     ),
   }),
@@ -1912,6 +2200,23 @@ export const WebNotReady = Schema.Literals([
 });
 
 /**
+ * Why the route a web account's site goes out through is not up, with route_unavailable: from
+ * web-sessions' code, a code connect does not know read as down.
+ */
+export const WebRouteState = Schema.Literals([
+  "not_set_up",
+  "down",
+  "exit_offline",
+  "starting",
+  "no_tailscale",
+  "browser_takes_no_proxy",
+  "elsewhere",
+]).annotate({
+  description:
+    "not_set_up: the server's connection to the exit node is not set up; down: that connection is not up, cause not stated; exit_offline: the exit node itself is offline; starting: the connection is starting; no_tailscale: Tailscale on the server does not answer; browser_takes_no_proxy: iii's browser here cannot go out through it; elsewhere: the site is set to sign in from another device.",
+});
+
+/**
  * `connect::accounts::web-can-sign-in`: whether the Connections page can offer a web account's
  * sign-in now, and if not, why in connect's words. web-sessions' own words are never passed on.
  */
@@ -1929,6 +2234,13 @@ export const webCanSignInFn = defineFunction({
       SaidReason.annotate({ description: "Why not, in connect's words." })
     ),
     why: Schema.optionalKey(WebNotReady),
+    route_state: Schema.optionalKey(WebRouteState),
+    route: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "With route_unavailable, the route's name as the person set it, such as home: the page names it only when it is a plain word.",
+      })
+    ),
   }),
   readOnly: true,
   visibility: ["app"],
@@ -2059,6 +2371,12 @@ export const signInHereFn = defineFunction({
       Schema.Boolean.annotate({
         description:
           "A private tab, which shares no sign-in with the browser's profile: for signing in as another account of the service.",
+      })
+    ),
+    replace: Schema.optionalKey(
+      ConsentId.annotate({
+        description:
+          "For a declared service: the consent connect::accounts::replace-consent gave for this account's copy, which the person's yes on the page presents. It goes with this sign-in alone, and is used as it starts.",
       })
     ),
     service: ServiceId,

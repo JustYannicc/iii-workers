@@ -11,11 +11,12 @@ import {
 import type { HttpClientResponse } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
-import { isLoopbackHttp, safeAddress } from "./addresses.ts";
+import { isLoopbackHttp, publicAddress, safeAddress } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { RequestRefused, Service, Withheld } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { Declared, declaredFor } from "./declared-entries.ts";
 import {
   fromSaid,
   requestRefused,
@@ -221,7 +222,11 @@ export const urlOf = (
 const field = (body: unknown, name: string): string | undefined => {
   let value: unknown = body;
   for (const part of name.split(".")) {
-    value = Predicate.hasProperty(value, part) ? value[part] : undefined;
+    // Own properties only: errors.constructor.name names nothing the service wrote.
+    value =
+      Predicate.hasProperty(value, part) && Object.hasOwn(value, part)
+        ? value[part]
+        : undefined;
   }
   if (typeof value === "string" && value !== "") {
     return value;
@@ -341,16 +346,23 @@ export const whoIs = (
   return asked === undefined
     ? Effect.succeed(Option.none<WhoAnswer>())
     : send(withClientId(service, clientId), token, asked).pipe(
-        Effect.map(({ body, status }) => {
+        Effect.map(({ body, status: sent }) => {
+          const status = statusOf(service, body, sent, "identity-check");
           const found = status === 200 ? identityOf(service, body) : undefined;
           const identity =
             found === undefined
               ? undefined
               : keptIdentity(service, found, token);
-          return Option.some<WhoAnswer>(
+          // A refusal the body says (token_refused): its own status is not said, only that.
+          const inBody =
+            status === 401 &&
+            statusOf(service, body, 400, "identity-check") === 401;
+          const answer: WhoAnswer =
             found !== undefined && identity === undefined
               ? { identity, status, withheld: true }
-              : { identity, status }
+              : { identity, status };
+          return Option.some<WhoAnswer>(
+            inBody ? { ...answer, refusedInBody: true } : answer
           );
         })
       );
@@ -358,6 +370,8 @@ export const whoIs = (
 
 export interface WhoAnswer {
   readonly status: number;
+  /** The service said in the body that the token is refused (api.token_refused). */
+  readonly refusedInBody?: true;
   readonly identity: { readonly id: string; readonly name: string } | undefined;
   /** The service named someone, but in words connect will not keep: the key, or one like it. */
   readonly withheld?: true;
@@ -568,14 +582,23 @@ export const withhold = (body: unknown, fields: readonly string[]): unknown => {
 
 /**
  * The status an answer stands for. An API that answers everything with 200 (Slack) says in the
- * body that the token was refused (401) or that the request failed (400).
+ * body that the token was refused (401) or that the request failed (400). For a request as an
+ * account (`from` "request", the default) any other status is what it is: a 4xx whose body names
+ * the token refused stays that 4xx, so no request a caller chooses can make connect take an account
+ * for signed out. Only connect's own identity check (`from` "identity-check": a key's check when it
+ * is linked, a sign-in's, and the scheduled check) reads such a 4xx (Cloudflare's 403 saying
+ * "Invalid access token") as a 401 too.
  */
 export const statusOf = (
   service: Service,
   body: unknown,
-  status: number
+  status: number,
+  from: "request" | "identity-check" = "request"
 ): number => {
-  if (status < 200 || status >= 300) {
+  const success = status >= 200 && status < 300;
+  const readsRefusal =
+    success || (from === "identity-check" && status >= 400 && status < 500);
+  if (!readsRefusal) {
     return status;
   }
   const { failed, token_refused: refused } = service.api;
@@ -591,7 +614,9 @@ export const statusOf = (
       return 401;
     }
   }
-  return failed !== undefined && valueAt(body, failed.field) === failed.equals
+  return success &&
+    failed !== undefined &&
+    valueAt(body, failed.field) === failed.equals
     ? 400
     : status;
 };
@@ -600,7 +625,11 @@ export const statusOf = (
 const valueAt = (body: unknown, path: string): unknown => {
   let value: unknown = body;
   for (const part of path.split(".")) {
-    value = Predicate.hasProperty(value, part) ? value[part] : undefined;
+    // Own properties only: errors.constructor.name names nothing the service wrote.
+    value =
+      Predicate.hasProperty(value, part) && Object.hasOwn(value, part)
+        ? value[part]
+        : undefined;
   }
   return value;
 };
@@ -648,6 +677,9 @@ const follow = Effect.fnUntraced(function* follow(
   first: HttpClientRequest.HttpClientRequest
 ) {
   const own = new URL(service.api.base_url).origin;
+  // A declared service never reaches a near host, a redirect to one over HTTPS included.
+  const declared = (yield* declaredFor(service.id)) !== undefined;
+  const { loopback } = yield* Declared;
   let response = yield* manual(client.execute(first));
   let at = new URL(first.url);
   // Once a redirect has left the service, nothing of the credential goes out again, even if a
@@ -673,6 +705,9 @@ const follow = Effect.fnUntraced(function* follow(
       next.protocol !== "https:" &&
       !(isLoopbackHttp(next.href) && isLoopbackHttp(service.api.base_url))
     ) {
+      break;
+    }
+    if (declared && !publicAddress(next.href, loopback)) {
       break;
     }
     carried &&= next.origin === own;
@@ -1155,7 +1190,13 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
    * Whether a redirect is followed when nothing is blanked: never for a service that lists
    * discovered items, whose answer is only what its worker declared, a redirect's included.
    */
-  redirects?: boolean
+  redirects?: boolean,
+  /**
+   * How the answer is judged (statusOf): "request" for a request a caller makes, where a 4xx stays
+   * that 4xx; "identity-check" for connect's own scheduled check, where a 4xx whose body names the
+   * token refused is a 401, renewed once and then broken as any 401 is.
+   */
+  from: "request" | "identity-check" = "request"
 ) {
   const service = withClientId(given, record.client_id);
   const credentials = yield* Credentials;
@@ -1166,6 +1207,14 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       : { ...service, api: { ...service.api, base_url: store } };
   // The person's inputs the body names, filled in here or refused before anything is sent.
   const filled = yield* fillInputs(service, record, request);
+  // The scheduled check's 4xx whose body says the token is refused is a 401 here.
+  const judged = <Answer extends ApiResponse>(response: Answer): Answer =>
+    from === "identity-check"
+      ? {
+          ...response,
+          status: statusOf(service, response.body, response.status, from),
+        }
+      : response;
   const answered = (response: ApiResponse) =>
     afterAnswer(service, record, request.path, response, filled.once).pipe(
       Effect.map((body) => ({ ...response, body }))
@@ -1175,17 +1224,15 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
   // them no redirect is followed.
   const secrets = [...filled.secrets, ...blank];
   const following = (redirects ?? true) && secrets.length === 0;
-  const first = yield* send(target, token, filled.request, secrets, following);
+  const first = judged(
+    yield* send(target, token, filled.request, secrets, following)
+  );
   if (first.status !== 401 || !first.credentialed) {
     return yield* answered(first);
   }
   const renewed = yield* credentials.token(service, record, token);
-  const second = yield* send(
-    target,
-    renewed,
-    filled.request,
-    secrets,
-    following
+  const second = judged(
+    yield* send(target, renewed, filled.request, secrets, following)
   );
   if (second.status !== 401 || !second.credentialed) {
     return yield* answered(second);

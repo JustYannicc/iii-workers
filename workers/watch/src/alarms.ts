@@ -5,6 +5,7 @@ import { Effect } from "effect";
 
 import { WatchUnavailable } from "./failure.ts";
 import type { Signal } from "./incidents.ts";
+import { exceedsBudget } from "./projection.ts";
 import type { Projection, Status } from "./report.ts";
 
 interface Flags {
@@ -55,7 +56,7 @@ const count = (n: number | null | undefined) =>
   n === null || n === undefined ? "unknown" : String(n);
 
 const poolAlerts = (
-  annual: number | null,
+  current: Projection["stages"][number] | undefined,
   limit: number | null,
   missing: boolean
 ): Signal[] => {
@@ -68,12 +69,22 @@ const poolAlerts = (
       details: "No recent provider inventory.",
     });
   }
-  if (annual !== null && limit !== null && annual > limit) {
+  if (
+    current &&
+    current.annualUsd !== null &&
+    limit !== null &&
+    exceedsBudget(current, limit)
+  ) {
+    const spend = current.annualUsd.toFixed(2);
+    const budget = limit.toFixed(2);
     signals.push({
       provider: "pool",
       kind: "budget",
       severity: "warning",
-      details: `Projected annual spend USD ${annual.toFixed(2)} exceeds USD ${limit.toFixed(2)}.`,
+      details:
+        spend === budget
+          ? "Projected annual spend exceeds the budget before rounding."
+          : `Projected annual spend USD ${spend} exceeds USD ${budget}.`,
     });
   }
   return signals;
@@ -135,7 +146,7 @@ export const alerts = ({
   const signals: Signal[] = [];
   // Only the current enrollment may page. Later stages are what-if scenarios.
   const [current] = projection.stages;
-  signals.push(...poolAlerts(current?.annualUsd ?? null, annualLimit, missing));
+  signals.push(...poolAlerts(current, annualLimit, missing));
   for (const p of status.providers) {
     const { provider } = p;
     const plan = current?.providers.find((row) => row.provider === provider);

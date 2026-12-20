@@ -226,7 +226,7 @@ test("a sign-in the browser would not open says why in the page's words, never c
   const said = registry.get(problems).todoist;
   assert.ok(said !== undefined);
   assert.ok(
-    said.startsWith("iii's browser does not let connect's sign-in open there"),
+    said.startsWith("iii's browser doesn't let this sign-in open there"),
     said
   );
   assert.equal(said.includes(PLANTED), false);
@@ -414,7 +414,7 @@ test("after the browser refuses, the row offers a new tab with the reason, and t
   assert.ok(read._tag === "Success");
   const why = read.value.get("todoist")?.why ?? "";
   assert.ok(
-    why.startsWith("iii's browser does not let connect's sign-in open there"),
+    why.startsWith("iii's browser doesn't let this sign-in open there"),
     why
   );
   assert.deepEqual(registry.get(hereFallback), { todoist: true });

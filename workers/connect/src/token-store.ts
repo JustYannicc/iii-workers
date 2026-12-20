@@ -62,6 +62,15 @@ export interface TokenStoreShape {
   readonly soleReader: (
     name: string
   ) => Effect.Effect<boolean, TokenStoreFailed>;
+  /**
+   * Whether connect may read what is stored under `name`, from the store's metadata alone and never
+   * its value: readable (connect is among its consumers), forbidden (it is kept for other workers
+   * only, which a read would answer SECRET_FORBIDDEN), or absent. A store that cannot answer, a
+   * timeout or a backend away, is a TokenStoreFailed: it could not say.
+   */
+  readonly access: (
+    name: string
+  ) => Effect.Effect<"readable" | "forbidden" | "absent", TokenStoreFailed>;
   /** Who besides connect may read the secret stored under `name`, or none when nothing is. */
   readonly readersOf: (
     name: string
@@ -90,6 +99,20 @@ const PREFIX = "connect.";
 // The only reader of each sign-in: this worker, by the name the engine knows it under.
 /** connect's own name, as a reader of the secrets it keeps. */
 export const WORKER = manifest.name;
+
+/**
+ * Whether connect may read a secret, from what secrets::get answered for it: null is absent;
+ * connect among its consumers is readable; any other list, an empty one included (the stock
+ * worker then lets nobody read it), is forbidden.
+ */
+export const accessOf = (
+  found: { readonly consumers: readonly string[] } | null
+): "readable" | "forbidden" | "absent" => {
+  if (found === null) {
+    return "absent";
+  }
+  return found.consumers.includes(WORKER) ? "readable" : "forbidden";
+};
 
 /** The name a sign-in is stored under. */
 export const tokenName = (service: string, account: string): string =>
@@ -218,6 +241,15 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
               () => Effect.succeed(Option.none<Redacted.Redacted>())
             ),
             Effect.mapError(failed("read a sign-in")),
+            provide
+          ),
+        // secrets::get answers a secret's consumers, or null, without its value and without
+        // making connect its last resolver (as the stock secrets worker answered on a scratch
+        // engine: tests/fixtures/secrets-get-answers.json).
+        access: (name) =>
+          call(getSecret, { name }).pipe(
+            Effect.map((found) => accessOf(found)),
+            Effect.mapError(failed("read who may read a secret")),
             provide
           ),
         readersOf: (name) =>

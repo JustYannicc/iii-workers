@@ -87,6 +87,26 @@ def catalog_providers(path):
     return json.dumps(entries, separators=(",", ":"), sort_keys=True)
 
 
+def backend_configuration(template, backend, vault):
+    if vault is None:
+        return template
+    # Only a non-sensitive label can be part of the staged project.
+    if (backend != "onepassword" or not isinstance(vault, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", vault)):
+        raise ValueError("Expected a public vault label for onepassword")
+    anchor = '  "onepassword":\n    worker: path://./workers/onepassword\n'
+    if template.count(anchor) != 1:
+        raise ValueError("Expected one onepassword container")
+    block = re.split(r"(?m)^  [^ ]", template.partition(anchor)[2], maxsplit=1)[0]
+    if block != "    scripts:\n      run: node dist/index.js\n    restart: always\n":
+        raise ValueError("Unexpected onepassword container settings")
+    return template.replace(anchor, anchor +
+                            "    environment:\n"
+                            "      OP_SERVICE_ACCOUNT_TOKEN_FILE: /private/onepassword/bootstrap\n"
+                            "    config_override:\n"
+                            f"      vault: '{vault}'\n")
+
+
 def compose_text(backend, ledger_catalog):
     template = (HERE / "worker-compose.yaml").read_text().replace("__BACKEND__", backend)
     start = "  ledger:\n"
@@ -104,11 +124,19 @@ def compose_text(backend, ledger_catalog):
                             f"      LEDGER_RATE_PROVIDERS: '{mappings}'\n")
 
 
-def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False,
-          ledger_zone=None, ledger_interval_days=None):
+def validate_backend(backend):
     if (not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", backend)
             or backend in WORKERS or backend in {"cron", "secrets", "state", "tailscale", "configuration", "engine"}):
         raise ValueError("Expected a distinct secrets backend worker name")
+
+
+def backend_guard(backend):
+    return f'test "${{POOL_SECRETS_BACKEND:-}}" = "{backend}"'
+
+
+def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False,
+          ledger_zone=None, ledger_interval_days=None, onepassword_vault=None):
+    validate_backend(backend)
     if workers.is_symlink():
         raise ValueError("Expected a worker directory")
     workers = workers.resolve(strict=True)
@@ -134,6 +162,7 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
                 or anchor not in re.split(r"(?m)^  [^ ]", rendered.partition("  ledger:\n")[2], maxsplit=1)[0]):
             raise ValueError("Expected one Ledger maintenance setting")
         rendered = rendered.replace(anchor, anchor + f"      LEDGER_INTERVAL_DAYS: '{ledger_interval_days}'\n")
+    rendered = backend_configuration(rendered, backend, onepassword_vault)
     project = pool / "project"
     for name, keys in {**WORKERS, backend: ()}.items():
         build = workers / name / "build"
@@ -192,7 +221,7 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
         '#!/bin/sh\nset -eu\n'
         'test "${GATEWAY_MODE:-}" = team\n'
         'test "${III_URL:-}" = ws://127.0.0.1:39869\n'
-        f'test "${{POOL_SECRETS_BACKEND:-}}" = "{backend}"\n'
+        f"{backend_guard(backend)}\n"
         f'{history}{calendar}'
         'cd "$(dirname "$0")/project/workers/gateway"\n'
         'exec node dist/index.js\n'
@@ -201,7 +230,7 @@ def stage(workers, tailscale, pool, tailscale_sha256, backend, *, ledger_catalog
 
 
 def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledger_catalog=None, watch_alias=False,
-          ledger_zone=None, ledger_interval_days=None):
+          ledger_zone=None, ledger_interval_days=None, onepassword_vault=None):
     releases = json.loads((HERE.parents[1] / "scripts/iii-release.json").read_bytes())
     arch = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine(), platform.machine())
     system = platform.system().lower()
@@ -216,7 +245,8 @@ def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledg
         if hashlib.sha256(binary.read_bytes()).hexdigest() != digest:
             raise ValueError("Unexpected iii binary")
         stage(workers, tailscale, pool, tailscale_sha256, backend, ledger_catalog=ledger_catalog, watch_alias=watch_alias,
-              ledger_zone=ledger_zone, ledger_interval_days=ledger_interval_days)
+              ledger_zone=ledger_zone, ledger_interval_days=ledger_interval_days,
+              onepassword_vault=onepassword_vault)
         copy(HERE / "Base.Dockerfile", context / "Base.Dockerfile")
         home = pool / "home"
         home.mkdir()
@@ -229,7 +259,7 @@ def assemble(workers, tailscale, iii, output, tailscale_sha256, backend, *, ledg
         context.rename(output)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in ("workers", "tailscale", "iii", "output"):
         parser.add_argument(argument, type=Path)
@@ -243,7 +273,14 @@ if __name__ == "__main__":
                         help="Fix Gateway and Watch reports to the same zone as the mounted Watch policy.")
     parser.add_argument("--ledger-interval-days", type=int,
                         help="Keep Ledger summaries and rates for 30 to 366 days. Omit for 181.")
-    args = parser.parse_args()
+    parser.add_argument("--onepassword-vault", metavar="LABEL",
+                        help="Embed a public vault label and the fixed bootstrap file path for onepassword only.")
+    args = parser.parse_args(argv)
     assemble(args.workers, args.tailscale, args.iii, args.output.absolute(), args.tailscale_sha256, args.secrets_backend,
              ledger_catalog=args.ledger_catalog, watch_alias=args.watch_alias,
-             ledger_zone=args.ledger_zone, ledger_interval_days=args.ledger_interval_days)
+             ledger_zone=args.ledger_zone, ledger_interval_days=args.ledger_interval_days,
+             onepassword_vault=args.onepassword_vault)
+
+
+if __name__ == "__main__":
+    main()

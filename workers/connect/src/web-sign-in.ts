@@ -11,6 +11,7 @@ import { accountFor, findService, suiteOf } from "./accounts.ts";
 import { webCanSignIn, webContinue, webSignIn } from "./callees.ts";
 import {
   WebNotReady,
+  WebRouteState,
   webCanSignInFn,
   webContinueFn,
   webSignInFn,
@@ -110,13 +111,63 @@ const NOT_READY = new Map<NotReady, Said>([
 
 const isNotReady = Schema.is(WebNotReady);
 
+type RouteState = typeof WebRouteState.Type;
+
+/** What each reason a route is not up is said as, by connect's code for it. */
+const ROUTE_NOT_UP = new Map<RouteState, Said>([
+  ["browser_takes_no_proxy", say("web-sign-in.route.browser-takes-no-proxy")],
+  ["down", say("web-sign-in.route.down")],
+  ["elsewhere", say("web-sign-in.route.elsewhere")],
+  ["exit_offline", say("web-sign-in.route.exit-offline")],
+  ["no_tailscale", say("web-sign-in.route.no-tailscale")],
+  ["not_set_up", say("web-sign-in.route.not-set-up")],
+  ["starting", say("web-sign-in.route.starting")],
+]);
+
+const isRouteState = Schema.is(WebRouteState);
+
+/** A route's name as the page may say it: a plain word or two the person chose, else nothing. */
+const PLAIN_ROUTE = /^[a-z0-9][a-z0-9 _-]{0,31}$/iu;
+
+/** What web-sessions says of a route that is not up, as its answer carries it. */
+interface RouteGiven {
+  readonly route_state?: string;
+  readonly route?: string;
+}
+
+/** Why a route is not up, as connect's code, and the route's name when the page may say it. */
+interface RouteNotUp {
+  readonly route_state?: RouteState;
+  readonly route?: string;
+}
+
+/** Why the route is not up and which, from web-sessions' answer; a code connect does not know is down. */
+const routeNotUp = (given: RouteGiven | undefined): RouteNotUp => {
+  if (given?.route_state === undefined) {
+    return {};
+  }
+  const state: RouteState = isRouteState(given.route_state)
+    ? given.route_state
+    : "down";
+  if (given.route === undefined || !PLAIN_ROUTE.test(given.route)) {
+    return { route_state: state };
+  }
+  return { route: given.route, route_state: state };
+};
+
 /** Not ready, and why in connect's words; a code of web-sessions' connect does not know is `other`. */
-const notReady = (why: string | undefined) => {
+const notReady = (why: string | undefined, given?: RouteGiven) => {
   const code: NotReady = isNotReady(why) ? why : "other";
+  const route = code === "route_unavailable" ? routeNotUp(given) : {};
+  const said =
+    route.route_state === undefined
+      ? NOT_READY.get(code)
+      : ROUTE_NOT_UP.get(route.route_state);
   return {
     ready: false,
-    reason: (NOT_READY.get(code) ?? say("web-sign-in.why.other")).text,
+    reason: (said ?? say("web-sign-in.why.other")).text,
     why: code,
+    ...route,
   };
 };
 
@@ -133,7 +184,9 @@ export const webCanSignInLive = implement(webCanSignInFn, (input) =>
     if (Option.isNone(answer)) {
       return notReady("not_answered");
     }
-    return answer.value.ready ? { ready: true } : notReady(answer.value.why);
+    return answer.value.ready
+      ? { ready: true }
+      : notReady(answer.value.why, answer.value);
   })
 );
 

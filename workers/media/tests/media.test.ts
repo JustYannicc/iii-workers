@@ -425,6 +425,25 @@ test("a link that redirects to this host or a private network is refused before 
   assert.equal(world.calls.sessions, 0);
 });
 
+// The same guard holds for the functions that fetch the file itself, not only for details: should
+// one of them ever stop going through the worker's own check, these fail.
+test("a download or a transcript whose link redirects to this host is refused before any container starts", async (t) => {
+  const world = await makeWorld(t, {
+    allowPrivateAddresses: false,
+    program: withCaptions,
+    redirects: { [`${SOMEWHERE}/v`]: LOOPBACK_VIDEO },
+  });
+  const fetched = failure(
+    await world.ask(call(download, { link: `${SOMEWHERE}/v`, what: "video" }))
+  );
+  assert.equal(fetched.reason, "blocked_address");
+  const heard = failure(
+    await world.ask(call(transcript, { link: `${SOMEWHERE}/v` }))
+  );
+  assert.equal(heard.reason, "blocked_address");
+  assert.equal(world.calls.sessions, 0);
+});
+
 test("strict refuses a redirect to this host even where the host allows private addresses", async (t) => {
   const world = await makeWorld(t, {
     allowPrivateAddresses: true,
@@ -526,14 +545,12 @@ test("a container network is held to the internet only when it says so", () => {
   for (const args of loose) {
     assert.notEqual(notHeld(args, ETH0), null, args.join(" "));
   }
-  // A host with a route table but no default route, and a proxy podman would hand over.
+  // A host with a route table but no default route.
   assert.notEqual(notHeld(HELD, { known: true, name: null }), null);
   // Without a route table (not Linux, or podman elsewhere) only no network at all is held.
   assert.notEqual(notHeld(HELD), null);
   assert.equal(notHeld(["--network=none"]), null);
-  assert.notEqual(notHeld(HELD, ETH0, true), null);
-  assert.equal(notHeld([...HELD, "--http-proxy=false"], ETH0, true), null);
-  assert.equal(notHeld(["--network=none"], ETH0, true), null);
+  assert.equal(notHeld([...HELD, "--http-proxy=false"], ETH0), null);
 });
 
 test("the default route's interface is read from Linux's route table", () => {

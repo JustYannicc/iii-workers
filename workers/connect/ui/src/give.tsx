@@ -80,8 +80,8 @@ const SecretInput = ({
         type="password"
       />
       <FieldDescription>
-        Keep it in iii&rsquo;s secrets worker, readable by connect, and give its
-        reference here.
+        Keep it as a secret on this server that Connections may read, and give
+        its reference here.
       </FieldDescription>
     </Field>
   );

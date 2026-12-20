@@ -239,7 +239,7 @@ export const AccountMenu = ({
       </DropdownMenu>
       <OneLine
         check={(typed) => whyNotRename(suite, row.account, tidyName(typed))}
-        description="Workers that name this account have to use the new name. The sign-in stays as it is."
+        description="Anything set to use this account by its name has to use the new name. The sign-in stays as it is."
         initial={renameStart(row).initial}
         label="New name"
         onOpenChange={closeOr("rename")}
@@ -267,7 +267,7 @@ export const AccountMenu = ({
       />
       <ConfirmDialog
         confirmLabel="Remove"
-        description={`Connect forgets the account and deletes its saved sign-in. ${suite.name} still lists the app as allowed until you remove it there. Connecting the account again brings it back.`}
+        description={`The account and its saved sign-in are deleted here. ${suite.name} still lists the app as allowed until you remove it there. Connecting the account again brings it back.`}
         onConfirm={() => {
           manage.remove(suite, row);
         }}

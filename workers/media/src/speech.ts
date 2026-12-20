@@ -4,7 +4,7 @@
 import { Effect } from "effect";
 
 import { clock, fromWhisper } from "./captions.ts";
-import { FROM_DETAILS, fromSite, fromTool, WORK } from "./programs.ts";
+import { FROM_DETAILS, GUARDED, fromSite, fromTool, WORK } from "./programs.ts";
 import { stage } from "./progress.ts";
 import { settings } from "./settings.ts";
 import type { Session } from "./tools.ts";
@@ -25,6 +25,12 @@ export const whisperLanguage = (language: string | null): string => {
   return WHISPER_LANGUAGES.has(base) ? base : "auto";
 };
 
+/**
+ * The audio as the speech model takes it. ffmpeg opens local files only: a downloaded "audio"
+ * that is really a playlist must not make it fetch anything.
+ */
+export const DECODE = `ffmpeg -v error -nostdin -protocol_whitelist file -i ${WORK}/audio.* -vn -ar 16000 -ac 1 -c:a pcm_s16le ${WORK}/speech.wav`;
+
 /** Where a file to be put into words is copied in the container. */
 export const INPUT = `${WORK}/audio.input`;
 
@@ -43,6 +49,7 @@ const fetchAudio = (session: Session) =>
       .run(
         "yt-dlp",
         [
+          ...GUARDED,
           "--no-warnings",
           "--no-playlist",
           "--no-part",
@@ -79,32 +86,23 @@ const fetchAudio = (session: Session) =>
 const decode = (session: Session) =>
   Effect.gen(function* decodeAudio() {
     yield* stage("decoding the audio");
-    yield* session
-      .run(
-        "sh",
-        [
-          "-c",
-          `ffmpeg -v error -nostdin -i ${WORK}/audio.* -vn -ar 16000 -ac 1 -c:a pcm_s16le ${WORK}/speech.wav`,
-        ],
-        { seconds: 300 }
-      )
-      .pipe(
-        Effect.flatMap((ran) =>
-          fromTool(ran, "Its audio could not be decoded").pipe(
-            // A file that is not audio is the caller's, not the worker's failure.
-            Effect.mapError((trouble) =>
-              /invalid data|no audio|does not contain any stream|output file #0 does not contain/iu.test(
-                trouble.message
-              )
-                ? new Trouble({
-                    message: `${trouble.message}. It holds no sound that can be decoded.`,
-                    reason: "no_text",
-                  })
-                : trouble
+    yield* session.run("sh", ["-c", DECODE], { seconds: 300 }).pipe(
+      Effect.flatMap((ran) =>
+        fromTool(ran, "Its audio could not be decoded").pipe(
+          // A file that is not audio is the caller's, not the worker's failure.
+          Effect.mapError((trouble) =>
+            /invalid data|no audio|does not contain any stream|output file #0 does not contain/iu.test(
+              trouble.message
             )
+              ? new Trouble({
+                  message: `${trouble.message}. It holds no sound that can be decoded.`,
+                  reason: "no_text",
+                })
+              : trouble
           )
         )
-      );
+      )
+    );
   });
 
 /**

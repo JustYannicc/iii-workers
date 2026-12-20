@@ -111,10 +111,13 @@ export const HELD = [
 
 /** A world to work in. `calls` records what reached each stand-in. */
 export const makeWorld = async (test: TestContext, world: World = {}) => {
+  /** What each session's guard was told: may this job reach private addresses. */
+  const guards: boolean[] = [];
   const calls = {
     announced: [] as JobEvent[],
     copies: [] as string[],
     events: [] as WideEvent[],
+    guards,
     programs: [] as string[],
     sessions: 0,
   };
@@ -159,32 +162,34 @@ export const makeWorld = async (test: TestContext, world: World = {}) => {
   });
   const tools = Layer.succeed(Tools, {
     check: Effect.succeed(world.tools ?? { note: "stand-in", ready: true }),
-    session: Effect.sync(() => {
-      calls.sessions += 1;
-      const run = (program: string, args: readonly string[]) =>
-        Effect.suspend(() => {
-          calls.programs.push(`${program} ${args.join(" ")}`);
-          const answer =
-            world.program?.(program, args) ??
-            ran("", false, "no such program in this test");
-          return Effect.isEffect(answer) ? answer : Effect.succeed(answer);
-        });
-      const session: Session = {
-        // A copy out leaves a small file where it was asked to.
-        copy: (direction, hostPath, inside) =>
-          Effect.promise(async () => {
-            calls.copies.push(`${direction} ${inside}`);
-            if (direction === "out" && world.copiedOut === "link") {
-              await symlink("/etc/hosts", hostPath);
-            } else if (direction === "out") {
-              await writeFile(hostPath, `the file at ${inside}`);
-            }
-            return ran();
-          }),
-        run,
-      };
-      return session;
-    }),
+    session: (allowPrivate: boolean) =>
+      Effect.sync(() => {
+        calls.sessions += 1;
+        calls.guards.push(allowPrivate);
+        const run = (program: string, args: readonly string[]) =>
+          Effect.suspend(() => {
+            calls.programs.push(`${program} ${args.join(" ")}`);
+            const answer =
+              world.program?.(program, args) ??
+              ran("", false, "no such program in this test");
+            return Effect.isEffect(answer) ? answer : Effect.succeed(answer);
+          });
+        const session: Session = {
+          // A copy out leaves a small file where it was asked to.
+          copy: (direction, hostPath, inside) =>
+            Effect.promise(async () => {
+              calls.copies.push(`${direction} ${inside}`);
+              if (direction === "out" && world.copiedOut === "link") {
+                await symlink("/etc/hosts", hostPath);
+              } else if (direction === "out") {
+                await writeFile(hostPath, `the file at ${inside}`);
+              }
+              return ran();
+            }),
+          run,
+        };
+        return session;
+      }),
   });
   const announce = Layer.succeed(Announce, {
     send: (event) =>

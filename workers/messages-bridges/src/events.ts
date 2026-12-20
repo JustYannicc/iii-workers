@@ -58,7 +58,12 @@ const portals = () => {
           ?.some(
             (login) => accountId(cached.network, login.id) === cached.account
           );
-        return kept === true ? cached : null;
+        if (kept === true) {
+          return cached;
+        }
+        // Its account is no longer kept (removed, or its name signed in as another login): the
+        // room is asked again, since a room shared by the network's logins is the new one's now.
+        known.delete(room);
       }
       const found = yield* onePortalWith(room, logins).pipe(Effect.option);
       const portal = Option.match(found, {
@@ -76,16 +81,24 @@ const portals = () => {
     });
 };
 
-/** The new messages a sync answered, in order, ids only; whether a room's were cut short. */
+/**
+ * The new messages a sync answered, in order, ids only; whether a room's were cut short; and how
+ * many were older than the line of the account they belong to (`lineOf`, in milliseconds; none
+ * for an account without one): sent before it was signed in here, such as the history its bridge
+ * copies in at a sign-in. Those are not taken: they never wait and are never given up, and the
+ * sync token moves past them.
+ */
 const foundIn = (
   answer: Synced,
   portalOf: ReturnType<typeof portals>,
-  logins: ReadonlyMap<string, readonly BridgeLogin[]>
+  logins: ReadonlyMap<string, readonly BridgeLogin[]>,
+  lineOf: (account: string) => number | undefined
 ) =>
   Effect.gen(function* reading() {
     const { user } = yield* Machine;
     const found: Found[] = [];
     let cutShort = false;
+    let older = 0;
     for (const [room, joined] of Object.entries(answer.rooms?.join ?? {})) {
       const events = (joined.timeline?.events ?? []).filter(
         (each) => !isEdit(each) && each.unsigned?.redacted_because === undefined
@@ -99,8 +112,11 @@ const foundIn = (
         continue;
       }
       const self = selfOf(user, portal.account);
+      const line = lineOf(portal.account);
       for (const each of events) {
-        if (!botOf(portal.network)(each.sender)) {
+        if (line !== undefined && each.origin_server_ts < line) {
+          older += 1;
+        } else if (!botOf(portal.network)(each.sender)) {
           found.push({
             account: portal.account,
             chat: room,
@@ -113,7 +129,7 @@ const foundIn = (
         }
       }
     }
-    return { cutShort, found };
+    return { cutShort, found, older };
   });
 
 /**
@@ -131,6 +147,7 @@ export const lookLive = (() => {
         readonly first: boolean;
         readonly given_up: readonly string[];
         readonly new: number;
+        readonly older: number;
         readonly raised: number;
         readonly waiting: number;
       }) =>
@@ -146,6 +163,7 @@ export const lookLive = (() => {
         first: false,
         given_up: [],
         new: 0,
+        older: 0,
         raised: 0,
         waiting: 0,
       };
@@ -193,6 +211,7 @@ export const lookLive = (() => {
       }
       let next: FollowedRecord = kept.record;
       let taken = 0;
+      let older = 0;
       const room = mostWaiting - next.waiting.length;
       // Only portals of logins an account here keeps are the hub's, as iii's state says: no bridge
       // is asked, so one that is slow or away never costs its network's messages. When the state
@@ -213,11 +232,17 @@ export const lookLive = (() => {
         if (Option.isNone(answer)) {
           codes.push("homeserver_unavailable");
         } else {
-          const { cutShort, found } = yield* foundIn(
+          const seen = yield* foundIn(
             answer.value,
             portalOf,
-            logins.value
+            logins.value.byNetwork,
+            // An account's line is when it was kept, a stored time: never when this look's answer
+            // came back. One kept before keep times were recorded has none, and everything after the
+            // stored sync token is raised, since that token is already past its sign-in's history.
+            (account) => logins.value.since.get(account)
           );
+          const { cutShort, found } = seen;
+          ({ older } = seen);
           if (cutShort) {
             codes.push("cut_short");
           }
@@ -250,6 +275,7 @@ export const lookLive = (() => {
         first: false,
         given_up: unwritten ? [] : kept.given,
         new: unwritten ? 0 : taken,
+        older: unwritten ? 0 : older,
         raised: run.took,
         waiting: run.waiting,
       });

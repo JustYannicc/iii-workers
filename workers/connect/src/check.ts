@@ -76,7 +76,8 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
     return "needs_sign_in";
   }
   const asked = identityRequest(service);
-  // A key with nothing to ask is as good as its presence in the store.
+  // A key with nothing to ask is as good as its presence in the store. The check's own request is
+  // judged as the identity check: a 4xx whose body names the token refused is a 401 there.
   const answer = yield* (
     asked === undefined
       ? credentials.token(service, record).pipe(
@@ -88,7 +89,15 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
             status: 200,
           })
         )
-      : sendAs(service, record, asked)
+      : sendAs(
+          service,
+          record,
+          asked,
+          undefined,
+          [],
+          undefined,
+          "identity-check"
+        )
   ).pipe(Effect.result);
   const at = yield* now;
   if (answer._tag === "Failure") {

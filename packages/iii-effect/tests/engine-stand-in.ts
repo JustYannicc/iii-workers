@@ -8,6 +8,8 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 
 import { Effect, Layer, Option, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
+import type { HttpClient } from "effect/http";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
 
@@ -171,8 +173,11 @@ export const engineStandIn = async (options: StandInOptions = {}) => {
       });
       await closed.promise;
     },
-    /** Invoke `functionId` on the worker, as the engine does, and wait for its result. */
-    invoke: async (functionId: string, data: unknown) => {
+    /**
+     * Invoke `functionId` on the worker, as the engine does, and wait for its result. `trace` is
+     * the caller's trace context, which the engine passes on with the invocation.
+     */
+    invoke: async (functionId: string, data: unknown, trace?: CallerTrace) => {
       await when(() => registered.has(functionId));
       const invocationId = randomUUID();
       const result = Promise.withResolvers<unknown>();
@@ -182,6 +187,7 @@ export const engineStandIn = async (options: StandInOptions = {}) => {
         function_id: functionId,
         invocation_id: invocationId,
         type: "invokefunction",
+        ...trace,
       });
       return await result.promise;
     },
@@ -214,6 +220,12 @@ const greet = defineFunction({
   output: Schema.Struct({ greeting: Schema.String }),
 });
 
+/** A caller's trace context as the engine sends it with an invocation. */
+export interface CallerTrace {
+  readonly traceparent?: string;
+  readonly baggage?: string;
+}
+
 /**
  * Run a worker on `layer()` against a fresh stand-in, invoke `stand-in::greet` once and return
  * its answer and the `engine::log::*` call its wide event became. `greeting` answers the call,
@@ -221,13 +233,23 @@ const greet = defineFunction({
  */
 export const greetThroughLayer = async (
   greeting: (name: string) => string = (name) => `Hi ${name}`
+) => await answerThroughLayer((name) => Effect.sync(() => greeting(name)));
+
+/** `greetThroughLayer`, answered by an Effect that runs in the handler, called with `trace`. */
+export const answerThroughLayer = async (
+  greeting: (
+    name: string
+  ) => Effect.Effect<string, never, HttpClient.HttpClient>,
+  trace?: CallerTrace
 ) => {
   const engine = await engineStandIn();
   const served = serve(
     implement(greet, ({ name }) =>
-      Effect.sync(() => ({ greeting: greeting(name) }))
+      Effect.map(greeting(name), (text) => ({ greeting: text }))
     )
   ).pipe(
+    // A worker builds its client as connect does; what it sends is up to the worker's layer.
+    Layer.provide(FetchHttpClient.layer),
     Layer.provideMerge(
       layer({
         description: "The stand-in's worker.",
@@ -239,7 +261,7 @@ export const greetThroughLayer = async (
     )
   );
   const run = Effect.promise(async () => {
-    const answer = await engine.invoke(greet.id, { name: "Ada" });
+    const answer = await engine.invoke(greet.id, { name: "Ada" }, trace);
     await engine.when(() =>
       engine.logs.some((call) => functionOf(call) === greet.id)
     );

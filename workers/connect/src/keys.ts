@@ -8,7 +8,7 @@ import {
   accountsOf,
   announceConnected,
   createAccount,
-  withNewAccountId,
+  findAccount,
   findService,
   membersOf,
   modifyAccount,
@@ -16,25 +16,32 @@ import {
   now,
   onOf,
   originOf,
+  pageMarkOf,
   personConflict,
   publicAccount,
+  publicUrl,
   services,
   setDefault,
   signInBinding,
   suiteName,
   suiteOf,
-  publicUrl,
   unnamedId,
+  withNewAccountId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { identityBinding, whoIs } from "./api.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { copyPasted, giveOnce, keptAccess } from "./declared-copies.ts";
+import { acceptedFor, perAccountCopy } from "./declared-entries.ts";
+import type { Handover } from "./declared-entries.ts";
+import { consented, fitsValue, mayPaste } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import {
   bindKey,
+  bindings,
   isReserved,
   releaseKey,
   reserveKey,
@@ -48,6 +55,7 @@ import {
 import { operatorClients } from "./oauth.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { keptKeyName } from "./secret-names.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
 
@@ -86,7 +94,10 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     )
   );
   if (Option.isSome(answer) && answer.value.identity === undefined) {
-    const { status, withheld } = answer.value;
+    const { refusedInBody, status, withheld } = answer.value;
+    if (refusedInBody === true) {
+      return yield* refused(say("keys.refused", { service: serviceName }));
+    }
     return yield* refused(
       withheld === true
         ? say("keys.withheld", { service: serviceName })
@@ -242,8 +253,15 @@ const fieldsOf = Effect.fnUntraced(function* fieldsOf(
 /** How a link names the account: as asked (the default), or for whom the service says the key is. */
 interface LinkOptions {
   readonly nameByIdentity?: boolean;
+  /**
+   * Whether the key was given on connect's page in the console (a page-only function), so the
+   * account carries the page's mark: never for connect's own HTML page, which any request reaches.
+   */
+  readonly onPage?: boolean;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
+  /** A key that replaces the named account's: refused if that account is gone by now. */
+  readonly replacing?: boolean;
   /**
    * Whether the person chose the name (`named` on a new account): by default, when the caller
    * gave one. Connect's own form passes whether the person changed the name it suggested.
@@ -348,6 +366,10 @@ const PLACE_ATTEMPTS = 5;
 
 const meanwhile = () => signInFailed("busy", say("keys.meanwhile"));
 
+/** A key that replaces an account's: refused when that account is gone by now. */
+const stillThere = (replacing: boolean, existing: AccountRecord | undefined) =>
+  replacing && existing === undefined ? Effect.fail(meanwhile()) : Effect.void;
+
 /**
  * Stores a linked account without overwriting one written meanwhile: a new name is created only
  * if nobody holds it, an account linked again is replaced only while it is still the one the link
@@ -416,6 +438,8 @@ export const link = (
     const asked = yield* askedName(suite, input.account, byIdentity, others);
     log.set({ connect: { account: asked, service: given.id } });
     const existing = others.find((record) => record.account === asked);
+    // Replace key never makes the account again under its old name: gone meanwhile, refused.
+    yield* stillThere(options.replacing === true, existing);
     const account = asked;
     yield* stillFree(input.secret, suite, account);
     const site = yield* siteOf(
@@ -454,6 +478,7 @@ export const link = (
       },
       ...identityBinding(service),
       ...(existing?.labels === undefined ? {} : { labels: existing.labels }),
+      ...pageMarkOf(options.onPage === true),
       ...namedBy(
         existing,
         !byIdentity && (options.named ?? input.account !== undefined)
@@ -479,12 +504,20 @@ export const link = (
       { ...trial, checked_at: at, identity },
       { byIdentity, existing, given, secret: input.secret, site, suite }
     );
-    // From now on the key goes only to these services, at this site and these origins.
+    // From now on the key goes only to these services, at this site and these origins. A key this
+    // call kept from a paste, or one connect kept before, keeps the mark that it is connect's.
+    const keptByConnect =
+      options.fresh === keptAs ||
+      Option.exists(
+        yield* bindings.get(keptAs),
+        (bound) => bound.kept === true
+      );
     yield* bindKey(
       keptAs,
       given.id,
       site,
-      [service, ...together].flatMap(destinationsOf)
+      [service, ...together].flatMap(destinationsOf),
+      keptByConnect
     );
     if (placed.first) {
       yield* setDefault(suite, placed.record.account);
@@ -493,16 +526,59 @@ export const link = (
     return yield* publicAccount(placed.record);
   });
 
+/**
+ * Before a declared service's account is linked to a key kept by reference: refused for a one_time
+ * key, which keeps no account and is given by pasting it, and for a key whose shape the declaration
+ * states when the one named has another. A key that cannot be read is refused by the link itself.
+ */
+const declaredLinkRefused = Effect.fnUntraced(function* declaredLinkRefused(
+  serviceId: string,
+  reference: string
+) {
+  const declared = yield* acceptedFor(serviceId);
+  if (declared === undefined) {
+    return;
+  }
+  const said = nameOf({ id: serviceId });
+  if (declared.entry.kind === "one_time") {
+    return yield* signInFailed(
+      "key",
+      say("declared.one-time-link", { service: said })
+    );
+  }
+  const name = keyName(reference);
+  if (declared.entry.value === undefined || name === undefined) {
+    return;
+  }
+  const value = yield* (yield* TokenStore)
+    .read(name)
+    .pipe(
+      Effect.mapError(() => signInFailed("store", say("declared.not-kept")))
+    );
+  if (
+    Option.isSome(value) &&
+    !fitsValue(declared.entry.value, Redacted.value(value.value))
+  ) {
+    return yield* signInFailed(
+      "key",
+      say("declared.not-shaped", { service: said })
+    );
+  }
+});
+
 export const linkKeyLive = implement(linkKey, (input) =>
-  link(input).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
+  declaredLinkRefused(input.service, input.secret).pipe(
+    Effect.andThen(() => link(input, { onPage: true })),
+    Effect.tap(() => deliverAll().pipe(Effect.ignore))
+  )
 );
 
-/** A key kept for the page: named for the suite and nothing the person is shown. */
-const keptKeyName = (suite: string) =>
-  `${suite.toUpperCase().replaceAll(/[^A-Z0-9]+/gu, "_")}_KEY_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-
-/** What a link takes besides the key: the site, the plain fields and the user, when given. */
+/**
+ * What a link takes besides the key: the account whose key it replaces, the site, the plain fields
+ * and the user, when given.
+ */
 interface LinkExtras {
+  account?: string;
   fields?: Readonly<Record<string, string>>;
   site?: string;
   user?: string;
@@ -510,6 +586,9 @@ interface LinkExtras {
 
 const extrasOf = (input: typeof linkNewKey.input.Type): LinkExtras => {
   const extras: LinkExtras = {};
+  if (input.account !== undefined) {
+    extras.account = input.account;
+  }
   if (input.fields !== undefined) {
     extras.fields = input.fields;
   }
@@ -522,21 +601,70 @@ const extrasOf = (input: typeof linkNewKey.input.Type): LinkExtras => {
   return extras;
 };
 
-export const linkNewKeyLive = implement(linkNewKey, (input) =>
-  Effect.gen(function* linkNewKeyHandler() {
-    const service = yield* findService(input.service);
+/**
+ * After Replace key: the key the account held before, deleted from the store, but only one connect
+ * kept itself from a paste (its binding says so: `kept`, for this service's key, not reserved)
+ * that no account holds any more. A key a person keeps, whatever its name looks like, and a key
+ * bound before the mark existed, stay. A delete that fails is said and left: the account already
+ * holds the new key.
+ */
+const dropReplaced = (
+  service: Service,
+  before: string | undefined,
+  kept: string
+) =>
+  Effect.gen(function* dropReplacedKey() {
+    const old = before === undefined ? undefined : keyName(before);
+    if (old === undefined || before === kept) {
+      return;
+    }
+    const binding = yield* bindings.get(old);
+    const ours = Option.exists(
+      binding,
+      (bound) =>
+        bound.kept === true &&
+        bound.service === service.id &&
+        bound.purpose === undefined &&
+        bound.pending !== true
+    );
+    const held = (yield* accountsOf()).some(
+      (record) => record.secret === before
+    );
+    if (!ours || held) {
+      return;
+    }
+    yield* (yield* TokenStore).remove(old);
+    yield* bindings.remove(old);
+    yield* Effect.logInfo("replaced key removed from the store");
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("the replaced key could not be removed", cause)
+    )
+  );
+
+/** Keeps a pasted key and connects it: the page's one step for a key, declared or not. */
+const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
+  Effect.gen(function* pasteNewKey() {
     const store = yield* TokenStore;
     const extras = extrasOf(input);
+    // A key that replaces one account's (Replace key, Reconnect) keeps to that account while it
+    // is there: link refuses it once the account is gone (stillThere), on both paths below, and
+    // connect's identity check holds it to that account's person (placeAccount).
+    const replacing = extras.account !== undefined;
+    // The key Replace key replaces, as the account held it before; dropped once the account holds
+    // the new one (dropReplaced), on both paths below.
+    const before = replacing
+      ? (yield* accountsOf(suiteOf(service))).find(
+          (record) => record.account === extras.account
+        )?.secret
+      : undefined;
     // A key saved on the page before, and never connected: connected now as it is.
     if (input.key === undefined) {
+      const saved = `secret://${savedKeyName(service.id)}`;
       return yield* link(
-        {
-          ...extras,
-          secret: `secret://${savedKeyName(service.id)}`,
-          service: service.id,
-        },
-        { nameByIdentity: true }
-      );
+        { ...extras, secret: saved, service: service.id },
+        { nameByIdentity: true, onPage: true, replacing }
+      ).pipe(Effect.tap(() => dropReplaced(service, before, saved)));
     }
     const name = keptKeyName(suiteOf(service));
     // The name is reserved first: no other call uses it until this one binds or releases it.
@@ -558,8 +686,21 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
     const secret = `secret://${name}`;
     return yield* link(
       { ...extras, secret, service: service.id },
-      { fresh: name, nameByIdentity: true }
+      { fresh: name, nameByIdentity: true, onPage: true, replacing }
     ).pipe(
+      Effect.tap(() => dropReplaced(service, before, secret)),
+      // Replacing one account's key with one the service names someone or something else for (a
+      // DNS token listing another zone first): said of accounts, not people, with what to do.
+      Effect.mapError((failure) =>
+        extras.account !== undefined &&
+        failure._tag === "SignInFailed" &&
+        failure.kind === "wrong_person"
+          ? signInFailed(
+              "wrong_person",
+              say("keys.other-account", { service: nameOf(service) })
+            )
+          : failure
+      ),
       Effect.tapError(() =>
         Effect.gen(function* takeBack() {
           // Only while still reserved, which nobody else can use, and never a key an account
@@ -575,5 +716,112 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
         }).pipe(Effect.ignore)
       )
     );
+  });
+
+/** A key whose copy's name holds one connect did not write, which the person did not say to replace. */
+const keptElsewhere = () =>
+  signInFailed("kept_elsewhere", say("declared.kept-elsewhere"));
+
+/** A copy that could not be kept, said without its name. */
+const notKept = () => signInFailed("store", say("declared.not-kept"));
+
+/** What a copy that could not be written is said as: never its name. */
+const copyRefused = (put: string) =>
+  put === "kept_elsewhere" ? keptElsewhere() : notKept();
+
+/** A declared one_time key: kept only as its copy, unchecked, with no account. */
+const givenOnce = Effect.fnUntraced(function* givenOnce(
+  service: Service,
+  handover: Handover,
+  key: string | undefined,
+  replace: boolean
+) {
+  if (key === undefined) {
+    return yield* signInFailed(
+      "key",
+      say("declared.paste-it", { service: nameOf(service) })
+    );
+  }
+  const given = yield* giveOnce(
+    service,
+    handover,
+    Redacted.make(key),
+    replace
+  ).pipe(Effect.mapError(notKept));
+  if (given.result !== "written" && given.result !== "same") {
+    return yield* copyRefused(given.result);
+  }
+  if (Option.isNone(given.at)) {
+    return yield* notKept();
+  }
+  return { given_at: given.at.value, service: service.id };
+});
+
+export const linkNewKeyLive = implement(linkNewKey, (input) =>
+  Effect.gen(function* linkNewKeyHandler() {
+    const service = yield* findService(input.service);
+    const declared = yield* acceptedFor(service.id);
+    // The person's yes, as a consent connect gave for one copy's name: used once, for it alone.
+    const consent = input.replace;
+    // A key whose shape the declaration states is refused, before anything is kept, when it has
+    // another: a wrong paste, never a caller that means it.
+    if (
+      declared !== undefined &&
+      input.key !== undefined &&
+      !fitsValue(declared.entry.value, input.key)
+    ) {
+      return yield* signInFailed(
+        "key",
+        say("declared.not-shaped", { service: nameOf(service) })
+      );
+    }
+    // A secret connect may not read under the copy's one name: no paste replaces it, and nothing
+    // is written or deleted. Whoever runs the server removes it first.
+    if (
+      declared?.handover !== undefined &&
+      !perAccountCopy(declared.handover) &&
+      (yield* keptAccess(declared.handover.secret)) === "forbidden"
+    ) {
+      return yield* signInFailed(
+        "kept_elsewhere",
+        say("declared.kept-unreadable")
+      );
+    }
+    if (
+      declared?.entry.kind === "one_time" &&
+      declared.handover !== undefined
+    ) {
+      return yield* givenOnce(
+        service,
+        declared.handover,
+        input.key,
+        yield* consented(service, "", consent).pipe(Effect.mapError(notKept))
+      );
+    }
+    // A copy whose one name holds a key connect did not write: nothing is kept until the person
+    // says to replace it.
+    const may = yield* mayPaste(service, consent).pipe(
+      Effect.mapError(notKept)
+    );
+    if (!may) {
+      return yield* keptElsewhere();
+    }
+    const account = yield* pasteNew(service, input);
+    if (declared?.handover === undefined) {
+      return account;
+    }
+    // The account's key is kept as for any key; then its copy where the declaration says.
+    const put = yield* findAccount(suiteOf(service), account.account).pipe(
+      Effect.flatMap((record) =>
+        consented(service, record.account, consent).pipe(
+          Effect.flatMap((replace) => copyPasted(service, record, replace))
+        )
+      ),
+      Effect.mapError(notKept)
+    );
+    if (put !== "written" && put !== "same") {
+      return yield* copyRefused(put);
+    }
+    return account;
   }).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
 );

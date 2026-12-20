@@ -11,6 +11,7 @@ import { WatchUnavailable } from "./failure.ts";
 import { aggregateHistory } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { openIncidents } from "./incidents.ts";
+import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { readPolicy } from "./policy.ts";
 import { growthBreach, projectCapacity } from "./projection.ts";
 import type { ProjectionInput, ProjectionReplay } from "./projection.ts";
@@ -114,7 +115,7 @@ export const plan = (input: ProjectInput) =>
     const { teamSizes } =
       yield* Schema.decodeUnknownEffect(ProjectInput)(input);
     const { now, policy, roster, counters, history } = yield* evidence;
-    const aggregate = aggregateHistory({
+    const options = {
       now,
       periodCount: 4,
       providers: policy.prices,
@@ -123,45 +124,69 @@ export const plan = (input: ProjectInput) =>
       otherMonthlyUsd: policy.otherMonthlyUsd,
       enrollment: roster,
       operations: counters,
-      readings: history,
-    });
+    };
+    // Keep current inventory, enrollment and pricing. Compute demand only
+    // from closed readings: a quota cycle can span the week boundary and
+    // otherwise spread the next debit back across the last minute.
+    const aggregate = aggregateHistory({ ...options, readings: history });
+    const cutoff = aggregate.currentWeek.from;
+    const closed = history.filter((row) => row.at < cutoff);
+    const training = aggregateHistory({ ...options, readings: closed });
+    const inventoryNow = history.at(-1);
+    const end = closed.at(-1);
     const checks = new Map<string, ProjectionReplay>();
-    const providers = aggregate.providers.map((provider) => {
-      if (
-        provider.stale ||
-        provider.periods.some((period) => !period.complete)
-      ) {
-        return { ...provider, periods: [], unknownLimit: true };
-      }
-      const start = aggregate.periods.find(
-        (p) => p.providers[provider.provider]?.complete === true
-      )?.from;
-      if (start === undefined) {
-        return { ...provider, unknownLimit: true };
-      }
-      const samples = history.filter(
-        (row) => row.at >= start && row.at <= aggregate.currentWeek.from
+    const providers = aggregate.providers.map((current) => {
+      const prior = training.providers.find(
+        (p) => p.provider === current.provider
       );
+      const start = prior && training.periods.at(-prior.periods.length)?.from;
+      // Check the source timestamps as well as the poll. A window may
+      // reset exactly at the cutoff, but its age must stay below two minutes.
+      if (
+        !inventoryNow ||
+        !end ||
+        !prior ||
+        !prior.periods.length ||
+        start === undefined ||
+        current.stale ||
+        prior.unknownLimit ||
+        prior.resetsAmbiguous ||
+        prior.periods.some((period) => !period.complete) ||
+        !freshAtClose(current.provider, end, cutoff)
+      ) {
+        return { ...current, periods: [], unknownLimit: true };
+      }
+      const provider = { ...current, periods: prior.periods };
+      const samples = closed.filter((row) => row.at >= start);
       const reference = policy.prices.find(
         (p) => p.provider === provider.provider
       )?.equivalentAccount;
-      const eligible =
-        history
-          .at(-1)
-          ?.routes.some(
-            (r) =>
-              r.provider === provider.provider &&
-              r.account === reference &&
-              r.billing === "quota" &&
-              r.healthy &&
-              r.connected
-          ) === true;
+      const eligible = inventoryNow.routes.some(
+        (r) =>
+          r.provider === provider.provider &&
+          r.account === reference &&
+          r.billing === "quota" &&
+          r.healthy &&
+          r.connected
+      );
+      const template = eligible ? reference : undefined;
+      if (
+        !compatibleInventory(
+          provider.provider,
+          end,
+          history[closed.length],
+          inventoryNow,
+          template
+        )
+      ) {
+        return { ...provider, unknownLimit: true };
+      }
       const replay = makeReplay(
         provider,
         samples,
         enrolledAt(roster),
-        eligible ? reference : undefined,
-        history.at(-1)
+        template,
+        inventoryNow
       );
       if (!replay) {
         return { ...provider, unknownLimit: true };
@@ -170,7 +195,7 @@ export const plan = (input: ProjectInput) =>
       return provider;
     });
     const request: ProjectionInput = {
-      asOf: history.at(-1)?.at ?? null,
+      asOf: inventoryNow?.at ?? null,
       enrolled: aggregate.currentEnrolled,
       reserve: policy.reserve,
       otherMonthlyUsd: aggregate.otherMonthlyUsd,

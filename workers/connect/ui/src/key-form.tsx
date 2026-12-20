@@ -9,6 +9,7 @@ import { useId, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import type { AppControls } from "./app-needed.tsx";
+import { pasteWords } from "./declared.ts";
 import { GetIt } from "./get-it.tsx";
 import { useOneSend } from "./one-send.ts";
 import {
@@ -26,6 +27,10 @@ export interface KeyInput {
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
+  /** For a declared service: the consent connect gave, after the person's yes, to replace a key kept where its copy goes. */
+  readonly replace?: string;
+  /** The account whose key this replaces (Replace key on its row). */
+  readonly account?: string;
 }
 
 const LABEL = "text-sm font-medium";
@@ -54,6 +59,7 @@ export const KeyForm = ({
   onLink,
   footer,
   pending = false,
+  replacing = false,
 }: {
   suite: SuiteRow;
   controls: AppControls;
@@ -64,6 +70,8 @@ export const KeyForm = ({
   footer?: ReactNode;
   /** Whether the page has a send of this key in flight already. */
   pending?: boolean;
+  /** Whether it replaces an account's key, rather than connecting or giving one. */
+  replacing?: boolean;
 }) => {
   const [site, setSite] = useState("");
   const asked = suite.keyHere?.fields ?? [];
@@ -175,7 +183,7 @@ export const KeyForm = ({
       </div>
       <div className="mt-auto flex flex-col gap-2 p-4 sm:flex-row-reverse sm:justify-start">
         <SendButton disabled={busy || pending} type="submit">
-          Connect {suite.name}
+          {pasteWords(suite, replacing).button}
         </SendButton>
       </div>
     </form>

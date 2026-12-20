@@ -11,7 +11,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { EvlogLogger } from "evlog/effect";
-import { call } from "iii-effect/client";
+import { call, sayOnChange } from "iii-effect/client";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { readAnswerJson } from "./answer-json.ts";
@@ -293,11 +293,17 @@ export const defineService = (service: Service) => {
      */
     registered: Layer.effectDiscard(
       call(registerService, service).pipe(
-        // A failure's message may carry the engine's or connect's text: only its tag and code.
+        // Said once per change, not on every try: a connect that cannot answer for long would
+        // otherwise be one line every five seconds. A failure's message may carry the engine's or
+        // connect's text: only its tag and code.
         Effect.tapError((failure) =>
-          Effect.logWarning(
-            `connect is not answering yet (${failure._tag}${failure._tag === "CallFailed" ? `, ${failure.code}` : ""})`
+          sayOnChange(
+            `Registering ${service.id} with connect`,
+            `${failure._tag}${failure._tag === "CallFailed" ? `, ${failure.code}` : ""}`
           )
+        ),
+        Effect.tap(() =>
+          sayOnChange(`Registering ${service.id} with connect`, undefined)
         ),
         Effect.retry({
           schedule: Schedule.spaced("5 seconds"),

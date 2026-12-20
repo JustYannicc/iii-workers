@@ -1,6 +1,6 @@
 # service-logos
 
-The logo of each service a worker of this repository offers, by its service id (`todoist`, `google-drive`, `zoho-people`), for any page that shows services: a page in iii's console or one outside it.
+The logo of each service a worker of this repository offers, by its service id (`todoist`, `google-drive`, `zoho-people`), for any page that shows services: a page in iii's console or one outside it. It also has the marks a service declared to Connect may wear (`cloudflare`, `tailscale`): a declared entry names one with `logo` (Connect's README, "Services whoever runs the engine declares").
 
 ```tsx
 import { ServiceLogo } from "service-logos/react";
@@ -22,7 +22,7 @@ import { ServiceLogo } from "service-logos/react";
 
 From [Simple Icons](https://simpleicons.org), the version `package.json` pins.
 
-- **What is copied:** `scripts/generate.ts` copies only the icons `src/services.ts` names into `src/icons.ts`. A page carries all 36 in 29,468 bytes minified by esbuild (React left out), about 12.7 KB gzipped. A test holds `src/icons.ts` to what the pinned version renders.
+- **What is copied:** `scripts/generate.ts` copies only the icons `src/services.ts` names into `src/icons.ts`. A page carries all 38 in 31,264 bytes minified by esbuild (React left out), about 13.3 KB gzipped. A test holds `src/icons.ts` to what the pinned version renders.
 - **Licence:** Simple Icons is released under CC0-1.0, and its disclaimer says that does not imply every icon in it is. Its data gives a licence for some icons. The generator refuses any icon whose data names a licence other than CC0-1.0; none of the icons copied here has one.
 - **Trademarks:** the marks are their owners' trademarks, shown only to name each service beside its name. Anyone showing them elsewhere should read the brand's own guidelines; Simple Icons' data links them where it has them.
 

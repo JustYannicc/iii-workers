@@ -1,7 +1,11 @@
 import { DateTime, Option } from "effect";
 
+import { boundaryUsage } from "./boundary-usage.ts";
+import type { BoundaryUsage } from "./boundary-usage.ts";
 import { dateStart } from "./calendar.ts";
+import { recordPeak, withWeeklyRate, weightedTotal } from "./projection.ts";
 import type {
+  WeightedTotal,
   ProjectionPeak,
   ProjectionProvider,
   ProjectionWeek,
@@ -12,6 +16,12 @@ import {
   observedInTime,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
+import {
+  comparableWindows,
+  fixedLimits,
+  splitWindows,
+} from "./window-capacity.ts";
+import type { FixedLimits } from "./window-capacity.ts";
 
 const MINUTE_MS = 60_000;
 const QUARTER_MS = 15 * MINUTE_MS;
@@ -66,7 +76,7 @@ export interface AggregateHistoryOptions {
   readonly weekStartsOn?: number;
   /** Number of completed week boundaries to include, oldest first. Defaults to six. */
   readonly periodCount?: number;
-  /** Group matching reset cycles for the offline stress scenario only. */
+  /** Exclude opening usage and evaluate the last closed sample at the cutoff. */
   readonly coincident?: boolean;
   readonly maxSampleGapMs?: number;
   readonly priceMaxAgeMs?: number;
@@ -134,11 +144,15 @@ interface WindowSample {
   readonly periodMs: number | null;
   readonly resetAt: number | null;
   readonly observedAt: number;
+  readonly fixed: boolean;
   readonly models: readonly string[];
 }
 
 interface WindowDelta {
-  readonly modelScope: string;
+  readonly undated?: boolean;
+  readonly pooled?: boolean;
+  readonly fixed: boolean;
+  readonly modelScope: readonly string[];
   readonly provider: string;
   readonly key: string;
   readonly bucket: string;
@@ -158,6 +172,7 @@ interface ProviderWindowFacts {
   readonly weeklyKeys: ReadonlySet<string>;
   readonly sharedWeekly: boolean;
   readonly weeklyCapacity: number | null;
+  readonly inferred?: boolean | undefined;
   readonly unknownLimit: boolean;
   readonly ambiguous: boolean;
 }
@@ -450,7 +465,8 @@ const headcountAt = (
 const personDaysFor = (
   intervals: readonly EnrollmentInterval[],
   boundaries: readonly number[],
-  timezone: string
+  timezone: string,
+  days?: WeightedTotal
 ): number => {
   let personDays = 0;
   for (let index = 1; index < boundaries.length; index += 1) {
@@ -462,8 +478,9 @@ const personDaysFor = (
     const date = localDate(start, timezone);
     const dayStart = localMidnight(date.year, date.month, date.day, timezone);
     const dayEnd = addLocalDays(dayStart, 1, timezone);
-    personDays +=
-      (headcountAt(intervals, start) * (end - start)) / (dayEnd - dayStart);
+    const count = headcountAt(intervals, start);
+    days?.add(count, end - start, dayEnd - dayStart);
+    personDays += (count * (end - start)) / (dayEnd - dayStart);
   }
   return personDays;
 };
@@ -473,7 +490,8 @@ export const enrollmentExposure = (
   timeline: EnrollmentTimeline,
   from: number,
   to: number,
-  timezone = "UTC"
+  timezone = "UTC",
+  days?: WeightedTotal
 ): EnrollmentExposure => {
   const { intervals } = timeline;
   const covered =
@@ -487,7 +505,7 @@ export const enrollmentExposure = (
   const boundaries = enrollmentBoundaries(intervals, from, to, timezone);
   return {
     covered: true,
-    personDays: personDaysFor(intervals, boundaries, timezone),
+    personDays: personDaysFor(intervals, boundaries, timezone, days),
     enrolled: headcountAt(intervals, to - 1),
   };
 };
@@ -543,6 +561,7 @@ const windowsInReading = (reading: Reading, provider: string) => {
         periodMs: window.periodMs,
         resetAt: window.resetAt,
         observedAt: window.observedAt,
+        fixed: window.cadence === "fixed",
         models: [route.model],
       };
       if (prior === undefined) {
@@ -639,6 +658,7 @@ const transitionUsage = (
     current.periodMs !== null &&
     current.limit !== null &&
     previous.resetAt <= afterAt &&
+    previous.resetAt <= current.observedAt &&
     current.resetAt > previous.resetAt &&
     Math.abs(current.resetAt - previous.resetAt - current.periodMs) <= MINUTE_MS
   ) {
@@ -648,13 +668,14 @@ const transitionUsage = (
   } else {
     ambiguous = true;
   }
-  if (used <= 0 || afterAt <= from) {
+  if (used <= 0 || afterAt < from) {
     return { delta: null, ambiguous };
   }
   return {
     ambiguous,
     delta: {
-      modelScope: JSON.stringify(current.models.toSorted()),
+      modelScope: current.models.toSorted(),
+      fixed: current.fixed,
       provider,
       key,
       bucket: current.bucket,
@@ -671,11 +692,163 @@ const transitionUsage = (
   };
 };
 
+const dated = (
+  rows: WindowDelta[],
+  delta: WindowDelta,
+  at: number,
+  { prior, next }: { prior: number; next: number }
+) => {
+  if (prior > 0) {
+    rows.push({ ...delta, from: at - 1, to: at - 1, used: prior });
+  }
+  if (next > 0) {
+    rows.push({ ...delta, from: at, used: next });
+  }
+};
+
+const splitDebits = (
+  rows: WindowDelta[],
+  first: number,
+  previous: ReadonlyMap<string, WindowSample>,
+  boundary: BoundaryUsage,
+  atWeekStart: boolean
+) => {
+  const priorAt = boundary.at - 1;
+  const changed = rows.splice(first);
+  const seen = new Set<object>();
+  for (const delta of changed) {
+    if (boundary.undatedMeters.has(delta.bucket)) {
+      // A continuing balance still measured the debit in this week.
+      // Only the allocation across the sibling's refill is unknown.
+      if (!atWeekStart) {
+        rows.push({ ...delta, undated: true });
+      }
+      continue;
+    }
+    const combined = boundary.combined.get(delta.bucket);
+    if (combined && atWeekStart) {
+      if (!seen.has(combined)) {
+        seen.add(combined);
+        dated(rows, { ...delta, pooled: true }, boundary.at, combined);
+      }
+      continue;
+    }
+    const split = boundary.split.get(delta.bucket);
+    if (!split) {
+      rows.push(delta);
+      continue;
+    }
+    // The entire shared debit belongs to its continuing cycle. At a
+    // week boundary only the amounts on proven sides can be dated.
+    if (!atWeekStart && split.prior + split.next < delta.used) {
+      rows.push(delta);
+      continue;
+    }
+    dated(rows, delta, boundary.at, split);
+  }
+  for (const meter of previous.values()) {
+    const extra = boundary.recovered.get(meter.bucket);
+    if (!extra) {
+      continue;
+    }
+    rows.push({
+      provider: meter.provider,
+      account: meter.account,
+      key: meter.key,
+      bucket: meter.bucket,
+      modelScope: meter.models.toSorted(),
+      fixed: meter.fixed,
+      unit: meter.unit,
+      shared: meter.shared,
+      from: priorAt,
+      to: priorAt,
+      cycleEnd: meter.resetAt,
+      periodMs: meter.periodMs,
+      limit: meter.limit,
+      pooled: extra.pooled,
+      used: extra.used,
+    });
+  }
+};
+
+// A refill can erase spend at any point in a reporting week. If
+// several different boundaries fall between observations, the same
+// pair cannot date every debit. The meter check rejects that case.
+const refillAt = (
+  current: ReadonlyMap<string, WindowSample>,
+  previous: ReadonlyMap<string, WindowSample>,
+  weekStartAt: number | undefined
+) => {
+  let cut = weekStartAt;
+  let continuing = false;
+  for (const m of current.values()) {
+    const prior = previous.get(m.key);
+    if (m.kind !== "quota" || !prior) {
+      continue;
+    }
+    if (prior.resetAt === m.resetAt) {
+      continuing = true;
+    } else if (prior.resetAt !== null) {
+      cut ??= prior.resetAt;
+    }
+  }
+  return continuing ? cut : undefined;
+};
+
+const crossingIndices = (
+  weeks: readonly EpochRange[],
+  readings: readonly Reading[]
+) => {
+  const crossings = new Map<number, number>();
+  for (const { from } of weeks) {
+    const index = readings.findIndex((r) => r.at >= from);
+    if (index > 0) {
+      crossings.set(index, from);
+    }
+  }
+  return crossings;
+};
+
+const recordChanges = (
+  provider: string,
+  previous: ReadonlyMap<string, WindowSample>,
+  current: ReadonlyMap<string, WindowSample>,
+  before: Reading,
+  after: Reading,
+  deltas: WindowDelta[],
+  ambiguous: Set<number>
+) => {
+  for (const [key, now] of current) {
+    const prior = previous.get(key);
+    if (!prior) {
+      continue;
+    }
+    const usage = transitionUsage(
+      provider,
+      key,
+      prior,
+      now,
+      before.at,
+      after.at
+    );
+    if (usage.ambiguous) {
+      ambiguous.add(after.at);
+    }
+    if (usage.delta) {
+      deltas.push(usage.delta);
+    }
+  }
+};
+
 const collectDeltas = (
+  weeks: readonly EpochRange[],
   readings: readonly Reading[],
   providers: readonly string[],
   maxSampleGapMs: number
 ) => {
+  const boundaries = new Map<string, BoundaryUsage[]>();
+  const cutoff = weeks.at(-1)?.to ?? 0;
+  const crossings = crossingIndices(weeks, readings);
   const samples = collectWindowSamples(readings, providers);
   const deltasByProvider = new Map<string, WindowDelta[]>();
   const ambiguousAt = new Map<string, Set<number>>();
@@ -685,6 +858,8 @@ const collectDeltas = (
       continue;
     }
     const deltas: WindowDelta[] = [];
+    const splits: BoundaryUsage[] = [];
+    boundaries.set(provider, splits);
     const ambiguous = new Set(data.ambiguousAt);
     for (let index = 1; index < readings.length; index += 1) {
       const before = readings[index - 1];
@@ -699,31 +874,44 @@ const collectDeltas = (
       if (after.at - before.at > maxSampleGapMs) {
         ambiguous.add(after.at);
       }
-      for (const [key, now] of current) {
-        const prior = previous.get(key);
-        if (!prior) {
-          continue;
-        }
-        const usage = transitionUsage(
-          provider,
-          key,
-          prior,
-          now,
-          before.at,
-          after.at
-        );
-        if (usage.ambiguous) {
-          ambiguous.add(after.at);
-        }
-        if (usage.delta) {
-          deltas.push(usage.delta);
-        }
+      const first = deltas.length;
+      recordChanges(
+        provider,
+        previous,
+        current,
+        before,
+        after,
+        deltas,
+        ambiguous
+      );
+      if (first === deltas.length || after.at >= cutoff) {
+        continue;
       }
+      const cut = refillAt(current, previous, crossings.get(index));
+      if (cut === undefined) {
+        continue;
+      }
+      const split = boundaryUsage(before, after, provider, cut);
+      if (!split) {
+        ambiguous.add(after.at);
+        continue;
+      }
+      // Ledger counts terminal requests by admission quarter. Neither
+      // those counts nor a momentary stream count can identify which
+      // accounts spent an aggregate before their balances refilled.
+      if (
+        split.unplaceable ||
+        [...split.recovered.values()].some((entry) => entry.pooled)
+      ) {
+        ambiguous.add(after.at);
+      }
+      splitDebits(deltas, first, previous, split, crossings.has(index));
+      splits.push(split);
     }
     deltasByProvider.set(provider, deltas);
     ambiguousAt.set(provider, ambiguous);
   }
-  return { deltasByProvider, ambiguousAt, samples };
+  return { deltasByProvider, ambiguousAt, samples, boundaries };
 };
 
 const selectSharedWeeklyKeys = (
@@ -913,40 +1101,65 @@ const latestWindowSamples = (
     : [];
 };
 
-const median = (values: readonly number[]): number | null => {
-  if (values.length === 0) {
-    return null;
+// Use exactly the counters selected for weekly burn. A bucket can
+// appear on several models, but contributes only once per account.
+// Keep individual limits until the exact reserve comparison.
+const weeklyInventory = (
+  routes: readonly RouteReading[],
+  facts: ProviderWindowFacts
+) => {
+  if (facts.inferred !== true) {
+    return;
   }
-  const ordered = [...values].toSorted((left, right) => left - right);
-  const middle = Math.floor(ordered.length / 2);
-  if (ordered.length % 2 === 1) {
-    return ordered[middle] ?? null;
+  const seen = new Set<string>();
+  const accounts = new Map<string, number[]>();
+  for (const route of routes) {
+    for (const window of route.windows) {
+      const key = logicalWindowKey(route, window);
+      if (
+        !facts.weeklyKeys.has(key) ||
+        seen.has(key) ||
+        window.limit === null
+      ) {
+        continue;
+      }
+      seen.add(key);
+      const limits = accounts.get(route.account) ?? [];
+      limits.push(window.limit);
+      accounts.set(route.account, limits);
+    }
   }
-  const lower = ordered[middle - 1];
-  const upper = ordered[middle];
-  return lower === undefined || upper === undefined
-    ? null
-    : (lower + upper) / 2;
+  return accounts;
 };
 
-const inferredWeeklyCapacity = (
-  samples: readonly WindowSample[],
+// Keep the last observed common limit available even for stale input.
+// Unequal allowances have no single representative account.
+const weeklyTerms = (
+  declared: number | null | undefined,
+  latest: readonly WindowSample[],
   shared: boolean
-): number | null => {
-  if (samples.length === 0 || samples.some((sample) => sample.limit === null)) {
-    return null;
+) => {
+  if (declared !== undefined) {
+    return {
+      weeklyCapacity: declared,
+      missing: declared === null || !Number.isFinite(declared) || declared < 0,
+    };
   }
-  if (shared) {
-    return samples.reduce((total, sample) => total + (sample.limit ?? 0), 0);
+  const totals = new Map<string, number>();
+  for (const sample of latest) {
+    if (sample.limit === null) {
+      return { weeklyCapacity: null, missing: true };
+    }
+    const key = shared ? "shared" : sample.account;
+    totals.set(key, (totals.get(key) ?? 0) + sample.limit);
   }
-  const perAccount = new Map<string, number>();
-  for (const sample of samples) {
-    perAccount.set(
-      sample.account,
-      (perAccount.get(sample.account) ?? 0) + (sample.limit ?? 0)
-    );
-  }
-  return median([...perAccount.values()]);
+  const unique = new Set(totals.values());
+  const [first] = unique;
+  return {
+    weeklyCapacity: unique.size === 1 ? (first ?? null) : null,
+    inferred: !shared,
+    missing: !latest.length,
+  };
 };
 
 const providerFacts = (
@@ -992,11 +1205,11 @@ const providerFacts = (
   const sharedWeekly =
     terms?.sharedCapacity === true || relevant.some((sample) => sample.shared);
   const latest = latestWindowSamples(provider, chosen, samples, readings, now);
-  const derivedCapacity = inferredWeeklyCapacity(latest, sharedWeekly);
-  const weeklyCapacity =
-    terms?.weeklyCapacityPerAccount === undefined
-      ? derivedCapacity
-      : terms.weeklyCapacityPerAccount;
+  const { weeklyCapacity, inferred, missing } = weeklyTerms(
+    terms?.weeklyCapacityPerAccount,
+    latest,
+    sharedWeekly
+  );
   const ambiguous =
     relevant.some(
       (sample) =>
@@ -1012,6 +1225,7 @@ const providerFacts = (
     weeklyKeys: chosen,
     sharedWeekly,
     weeklyCapacity,
+    inferred,
     unknownLimit:
       unit === null ||
       units.length > 1 ||
@@ -1019,9 +1233,7 @@ const providerFacts = (
         (sample) => sample.kind === "quota" && sample.unit !== unit
       ) ||
       observed.some((sample) => sample.limit === null) ||
-      weeklyCapacity === null ||
-      !Number.isFinite(weeklyCapacity) ||
-      weeklyCapacity < 0,
+      missing,
     ambiguous,
   };
 };
@@ -1114,12 +1326,23 @@ const routeCoverage = (
 const overlapFraction = (
   delta: WindowDelta,
   from: number,
-  to: number
+  to: number,
+  burn?: WeightedTotal
 ): number => {
+  // A debit already visible at refill has no elapsed duration. Count it
+  // once in the half-open period containing the start of the new cycle.
+  if (delta.from === delta.to) {
+    const inside = from <= delta.from && delta.from < to;
+    if (inside) {
+      burn?.add(delta.used, 1, 1);
+    }
+    return inside ? 1 : 0;
+  }
   const overlap = Math.max(
     0,
     Math.min(delta.to, to) - Math.max(delta.from, from)
   );
+  burn?.add(delta.used, overlap, delta.to - delta.from);
   return delta.to > delta.from ? overlap / (delta.to - delta.from) : 0;
 };
 
@@ -1130,21 +1353,37 @@ const localHourKey = (epochMs: number, timezone: string): string => {
 };
 
 interface CycleUsage {
+  readonly pooled?: boolean | undefined;
+  readonly pool?: string | undefined;
   readonly account: string;
-  readonly modelScope: string;
+  readonly modelScope: readonly string[];
   readonly shared: boolean;
   readonly window: string;
   readonly cycleEnd: number;
   readonly periodMs: number;
-  readonly demand: number;
+  readonly demand: WeightedTotal;
   readonly capacity: number;
 }
+
+const cycleKey = (
+  delta: WindowDelta,
+  slice: { key: string; from: number } | undefined
+) => {
+  if (slice) {
+    return JSON.stringify([slice.key, slice.from]);
+  }
+  return delta.pooled === true
+    ? JSON.stringify(["recovered", delta.modelScope, delta.cycleEnd])
+    : `${delta.bucket}\u0000${delta.cycleEnd}`;
+};
 
 const collectCycleUsage = (
   range: EpochRange,
   deltas: readonly WindowDelta[],
-  unit: string | null
+  unit: string | null,
+  limits: FixedLimits
 ): ReadonlyMap<string, CycleUsage> => {
+  const split = splitWindows(limits);
   const usage = new Map<string, CycleUsage>();
   for (const delta of deltas) {
     if (
@@ -1155,20 +1394,32 @@ const collectCycleUsage = (
     ) {
       continue;
     }
-    const fraction = overlapFraction(delta, range.from, range.to);
-    if (fraction <= 0) {
+    if (delta.from >= range.to || delta.to < range.from) {
       continue;
     }
-    const key = `${delta.bucket}\u0000${delta.cycleEnd}`;
+    const slice =
+      delta.fixed && !delta.shared
+        ? split(delta.modelScope, delta.unit, delta.periodMs, delta.to)
+        : undefined;
+    if (slice && delta.undated === true) {
+      continue;
+    }
+    const key = cycleKey(delta, slice);
     const previous = usage.get(key);
+    const demand = previous?.demand ?? weightedTotal();
+    if (overlapFraction(delta, range.from, range.to, demand) <= 0) {
+      continue;
+    }
     usage.set(key, {
       account: delta.account,
+      pooled: delta.pooled,
       modelScope: delta.modelScope,
       shared: delta.shared,
-      window: delta.bucket,
-      cycleEnd: delta.cycleEnd,
+      pool: slice?.key,
+      window: slice ? key : delta.bucket,
+      cycleEnd: slice ? slice.from + delta.periodMs : delta.cycleEnd,
       periodMs: delta.periodMs,
-      demand: (previous?.demand ?? 0) + delta.used * fraction,
+      demand,
       capacity: Math.min(previous?.capacity ?? delta.limit, delta.limit),
     });
   }
@@ -1182,6 +1433,7 @@ const coincidentCycles = (cycles: ReadonlyMap<string, CycleUsage>) => {
   const groups = Map.groupBy(cycles.values(), (cycle) =>
     JSON.stringify([
       cycle.shared,
+      cycle.pool,
       cycle.modelScope,
       cycle.cycleEnd,
       cycle.periodMs,
@@ -1195,14 +1447,15 @@ const coincidentCycles = (cycles: ReadonlyMap<string, CycleUsage>) => {
       !first ||
       first.shared ||
       group.length === 1 ||
-      new Set(group.map((item) => item.account)).size !== group.length
+      new Set(group.map((item) => (item.pooled === true ? item : item.account)))
+        .size !== group.length
     ) {
       result.push(...group);
       continue;
     }
-    let demand = 0;
+    const demand = weightedTotal();
     for (const item of group) {
-      demand += item.demand;
+      demand.combine(item.demand.total);
     }
     result.push({
       ...first,
@@ -1214,26 +1467,42 @@ const coincidentCycles = (cycles: ReadonlyMap<string, CycleUsage>) => {
 };
 
 const peaksFromCycles = (
+  range: EpochRange,
   cycles: ReadonlyMap<string, CycleUsage>,
   enrollment: EnrollmentTimeline,
-  timezone: string,
-  coincident: boolean
+  timezone: string
 ): Map<string, ProjectionPeak> => {
   const peaks = new Map<string, ProjectionPeak>();
-  for (const cycle of coincident ? coincidentCycles(cycles) : cycles.values()) {
+  for (const cycle of coincidentCycles(cycles)) {
     const at = cycle.cycleEnd - cycle.periodMs;
-    const peak: ProjectionPeak = {
-      window: cycle.window,
-      interval: `reset:${localHourKey(at, timezone)}:${cycle.periodMs}`,
-      at,
-      enrolled: headcountAt(enrollment.intervals, at),
-      demand: cycle.demand,
-      capacityPerAccount: cycle.capacity,
-    };
-    const prior = peaks.get(cycle.window);
-    if (prior === undefined || peak.demand > prior.demand) {
-      peaks.set(cycle.window, peak);
-    }
+    // A week can cut a single balance in two. Identify the actual cycle
+    // independently of which eligible accounts spent in either half.
+    const crossing =
+      cycle.pool === undefined && (at < range.from || cycle.cycleEnd > range.to)
+        ? JSON.stringify([
+            "cycle",
+            cycle.shared ? cycle.window : cycle.modelScope,
+            cycle.capacity,
+            at,
+            cycle.cycleEnd,
+          ])
+        : undefined;
+    recordPeak(
+      peaks,
+      {
+        window: cycle.window,
+        cycleEnd: cycle.cycleEnd,
+        shared: cycle.shared,
+        models: cycle.modelScope,
+        pool: cycle.pool,
+        crossing,
+        interval: `reset:${localHourKey(at, timezone)}:${cycle.periodMs}`,
+        at,
+        enrolled: headcountAt(enrollment.intervals, Math.max(at, range.from)),
+        capacityPerAccount: cycle.capacity,
+      },
+      cycle.demand
+    );
   }
   return peaks;
 };
@@ -1273,9 +1542,11 @@ const appendZeroUsagePeaks = (
       const at = window.resetAt - window.periodMs;
       peaks.set(window.bucket, {
         window: window.bucket,
+        shared: window.shared,
+        models: [route.model],
         interval: `reset:${localHourKey(at, timezone)}:${window.periodMs}`,
         at,
-        enrolled: headcountAt(enrollment.intervals, at),
+        enrolled: headcountAt(enrollment.intervals, Math.max(at, range.from)),
         demand: 0,
         capacityPerAccount: window.limit,
       });
@@ -1283,24 +1554,31 @@ const appendZeroUsagePeaks = (
   }
 };
 
+const meteredProject = (facts: ProviderWindowFacts) =>
+  facts.sharedWeekly &&
+  facts.unit === "micros" &&
+  facts.weeklyCapacity === null;
+
 const weeklyMetrics = (
   provider: string,
   range: EpochRange,
   readings: readonly Reading[],
   deltas: readonly WindowDelta[],
   facts: ProviderWindowFacts,
+  burn: WeightedTotal,
   enrollment: EnrollmentTimeline,
   timezone: string,
-  coincident: boolean
+  limits: FixedLimits
 ): WeeklyMetrics => {
   let weeklyBurn = 0;
   for (const delta of deltas) {
     if (facts.weeklyKeys.has(delta.key) && delta.unit === facts.unit) {
-      weeklyBurn += delta.used * overlapFraction(delta, range.from, range.to);
+      weeklyBurn +=
+        delta.used * overlapFraction(delta, range.from, range.to, burn);
     }
   }
-  const cycleUsage = collectCycleUsage(range, deltas, facts.unit);
-  const peaks = peaksFromCycles(cycleUsage, enrollment, timezone, coincident);
+  const cycleUsage = collectCycleUsage(range, deltas, facts.unit, limits);
+  const peaks = peaksFromCycles(range, cycleUsage, enrollment, timezone);
   appendZeroUsagePeaks(
     provider,
     range,
@@ -1311,19 +1589,35 @@ const weeklyMetrics = (
     cycleUsage,
     peaks
   );
-  return { burn: weeklyBurn, peaks: [...peaks.values()] };
+  return {
+    burn: weeklyBurn,
+    peaks: [...peaks.values()].toSorted((a, b) => a.at - b.at),
+  };
 };
 
 const currentInventory = (
+  facts: ProviderWindowFacts,
   readings: readonly Reading[],
   provider: string,
   now: number,
   maxSampleGapMs: number
 ) => {
   const accounts = latestRoutes(readings, provider, now, maxSampleGapMs);
+  const healthy = accounts.filter((account) => account.healthy);
+  const routes = healthy.flatMap((account) => account.routes);
+  const weeklyByAccount = weeklyInventory(routes, facts);
   return {
+    weeklyByAccount,
+    weeklyLimits: weeklyByAccount && [...weeklyByAccount.values()].flat(),
+    missingWeekly:
+      weeklyByAccount !== undefined && weeklyByAccount.size !== healthy.length,
     paid: accounts.length,
-    healthy: accounts.filter((account) => account.healthy).length,
+    healthy: healthy.length,
+    limits: fixedLimits(routes),
+    incomparable: !comparableWindows(routes),
+    healthyModels: healthy.map(
+      (account) => new Set(account.routes.map((r) => r.model))
+    ),
   };
 };
 
@@ -1393,7 +1687,12 @@ export const aggregateHistory = (
     input.providers.map((terms) => [terms.provider, terms])
   );
   const ranges = weekRanges(input.now, periodCount, timezone, weekStartsOn);
-  const deltas = collectDeltas(readings, providers, maxSampleGapMs);
+  const deltas = collectDeltas(
+    ranges.completed,
+    readings,
+    providers,
+    maxSampleGapMs
+  );
   const providerSamples = deltas.samples;
   // A sample at the forecast origin may change the current inventory.
   // Its balance change is outside the offline replay's training interval.
@@ -1417,12 +1716,18 @@ export const aggregateHistory = (
       ),
     ])
   );
+  const totals = new Map<
+    ProviderPeriod,
+    { days: WeightedTotal; burn: WeightedTotal }
+  >();
   const periodRows: HistoricalPeriod[] = ranges.completed.map((range) => {
+    const days = weightedTotal();
     const enrollment = enrollmentExposure(
       input.enrollment,
       range.from,
       range.to,
-      timezone
+      timezone,
+      days
     );
     const operationRows = operationsForPeriod(
       input.operations,
@@ -1459,15 +1764,24 @@ export const aggregateHistory = (
       if (facts === undefined) {
         throw new Error(`No quota facts for provider ${provider}`);
       }
+      const inventory = currentInventory(
+        facts,
+        readings.filter((reading) => reading.at < range.to),
+        provider,
+        range.to - 1,
+        maxSampleGapMs
+      );
+      const burn = weightedTotal();
       const metrics = weeklyMetrics(
         provider,
         range,
         readings,
         deltas.deltasByProvider.get(provider) ?? [],
         facts,
+        burn,
         input.enrollment,
         timezone,
-        input.coincident === true
+        inventory.limits
       );
       const ambiguityTimes =
         deltas.ambiguousAt.get(provider) ?? new Set<number>();
@@ -1476,14 +1790,11 @@ export const aggregateHistory = (
         [...ambiguityTimes].some((at) => at >= range.from && at < range.to);
       const complete =
         range.to <= input.now && covered && enrollment.covered && opsComplete;
-      const inventory = currentInventory(
-        readings.filter((reading) => reading.at < range.to),
-        provider,
-        range.to - 1,
-        maxSampleGapMs
-      );
       providerRows[provider] = {
         ...metrics,
+        boundaries: deltas.boundaries
+          .get(provider)
+          ?.filter((b) => b.at >= range.from && b.at < range.to),
         from: range.from,
         to: range.to,
         complete,
@@ -1492,13 +1803,18 @@ export const aggregateHistory = (
           enrollment.personDays === null ? 0 : enrollment.personDays / 7,
         paid: inventory.paid,
         healthy: inventory.healthy,
+        healthyModels: inventory.healthyModels,
+        weeklyLimits: inventory.weeklyLimits,
+        limits: inventory.limits,
+        incomparable: inventory.incomparable,
         resetsAmbiguous,
-        unknownLimit: facts.unknownLimit,
+        unknownLimit: facts.unknownLimit || inventory.missingWeekly,
         blockedWorkUnquantified:
           !opsComplete || operationHasBlocked(relevantOps, provider),
         readings: providerReadings,
         operations: relevantOps,
       };
+      totals.set(providerRows[provider], { days, burn });
     }
     const complete =
       range.to <= input.now &&
@@ -1536,7 +1852,7 @@ export const aggregateHistory = (
         throw new Error(`No quota facts for provider ${provider}`);
       }
       const terms = termsByProvider.get(provider);
-      const inventory = currentInventory(readings, provider, asOf, gap);
+      const inventory = currentInventory(facts, readings, provider, asOf, gap);
       const stale =
         latest === undefined || !sampleFresh(latest, provider, asOf, gap);
       const monthlyUsdPerAccount =
@@ -1563,14 +1879,23 @@ export const aggregateHistory = (
       );
       const providerPeriods = eligiblePeriods.map((period) => {
         const record = period.providers[provider];
-        return {
-          complete: record?.complete ?? false,
-          healthy: record?.healthy,
-          enrolled: record?.enrolled ?? 0,
-          personWeeks: record?.personWeeks ?? 0,
-          burn: record?.burn ?? 0,
-          peaks: record?.peaks ?? [],
-        } satisfies ProjectionWeek;
+        return withWeeklyRate(
+          {
+            complete: record?.complete ?? false,
+            healthy: record?.healthy,
+            healthyModels: record?.healthyModels,
+            weeklyLimits: record?.weeklyLimits,
+            limits: record?.limits,
+            incomparable: record?.incomparable,
+            boundaries: record?.boundaries,
+            resetsAmbiguous: record?.resetsAmbiguous ?? false,
+            enrolled: record?.enrolled ?? 0,
+            personWeeks: record?.personWeeks ?? 0,
+            burn: record?.burn ?? 0,
+            peaks: record?.peaks ?? [],
+          },
+          record && totals.get(record)
+        );
       });
       const resetsAmbiguous = eligiblePeriods.some(
         (period) => period.providers[provider]?.resetsAmbiguous ?? false
@@ -1582,18 +1907,25 @@ export const aggregateHistory = (
         provider,
         paid: inventory.paid,
         healthy: inventory.healthy,
+        healthyModels: inventory.healthyModels,
+        weeklyLimits: inventory.weeklyLimits,
+        limits: inventory.limits,
+        incomparable: inventory.incomparable,
         monthlyUsdPerAccount,
         fixedMonthlyUsd,
         sharedCapacity: facts.sharedWeekly,
-        metered:
-          facts.sharedWeekly &&
-          facts.unit === "micros" &&
-          facts.weeklyCapacity === null,
+        metered: meteredProject(facts),
+        weeklyByAccount: inventory.weeklyByAccount,
         weeklyCapacityPerAccount: facts.weeklyCapacity,
         periods: providerPeriods,
         stale,
         resetsAmbiguous,
-        unknownLimit: facts.unknownLimit,
+        unknownLimit:
+          facts.unknownLimit ||
+          inventory.missingWeekly ||
+          eligiblePeriods.some(
+            (period) => period.providers[provider]?.unknownLimit === true
+          ),
         blockedWorkUnquantified,
       };
     }

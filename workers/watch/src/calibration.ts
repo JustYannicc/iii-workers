@@ -1,16 +1,16 @@
 // Offline only. Keep the identities used for matching inside the comparison.
-import { nextBoundary } from "./calendar.ts";
+import { heldPeakGap, openingBalance } from "./held-peak.ts";
 import { addLocalDays, aggregateHistory, weekStart } from "./history.ts";
 import type { EpochRange, OperationalBucket } from "./history.ts";
 import {
-  buildPlan,
+  planWithHistory as buildPlan,
   enrolledAt,
   orderedReadings,
   planSignature,
 } from "./planning.ts";
 import type { Evidence } from "./planning.ts";
 import type { PolicyValues } from "./policy.ts";
-import type { Reading, WindowReading } from "./readings.ts";
+import type { Reading } from "./readings.ts";
 import { observedReplay, routeKey } from "./replay.ts";
 
 const minute = 60_000;
@@ -45,23 +45,6 @@ const completeCounters = (
   return seen.size === (range.to - range.from) / quarter;
 };
 
-// The first observation must continue the old balance or start a
-// verified new cycle. A debit across this boundary cannot be attributed.
-const openingBalance = (window: WindowReading, from: number) => {
-  const { resetAt, cadence, periodMs, limit } = window;
-  if (resetAt === null || limit === null || !cadence || periodMs === null) {
-    return;
-  }
-  if (resetAt > from) {
-    return { resetAt, remaining: window.remaining };
-  }
-  const next =
-    cadence === "fixed"
-      ? resetAt + periodMs
-      : nextBoundary(resetAt, cadence, window.timeZone);
-  return { resetAt: next, remaining: limit };
-};
-
 const inventory = (last: Reading, provider: string, from: number) => {
   const routes = last.routes.filter((route) => route.provider === provider);
   const accounts = Map.groupBy(routes, (route) => route.account);
@@ -74,8 +57,7 @@ const inventory = (last: Reading, provider: string, from: number) => {
       return;
     }
   }
-  // The planner scales every peak by the healthy account count. This
-  // comparison needs equivalent independent quotas in one common unit.
+  // This comparison requires equivalent independent quotas in one common unit.
   for (const route of routes) {
     if (route.billing !== "quota") {
       return;
@@ -228,20 +210,16 @@ const comparison =
       period.resetsAmbiguous ||
       period.unknownLimit ||
       period.blockedWorkUnquantified ||
-      !observedReplay(held.history, provider, enrolledAt(held.roster))
+      !observedReplay(held.history, provider, enrolledAt(held.roster), [period])
     ) {
       return;
     }
-    let actualPeakGap = 0;
-    for (const peak of period.peaks) {
-      if (peak.capacityPerAccount === null) {
-        return;
-      }
-      actualPeakGap = Math.max(
-        actualPeakGap,
-        peak.demand -
-          peak.capacityPerAccount * expected.accounts * (1 - reserve)
-      );
+    if (period.healthy !== expected.accounts) {
+      return;
+    }
+    const actualPeakGap = heldPeakGap(period, provider, reserve);
+    if (actualPeakGap === undefined) {
+      return;
     }
     return {
       ...forecast,
@@ -319,7 +297,7 @@ export const predictWeek = (
   if (!expected || !matches(training.history, provider, expected, false)) {
     return;
   }
-  const { projection } = buildPlan(
+  const { projection, aggregate } = buildPlan(
     { ...training, now: from, policy: prior },
     []
   );
@@ -329,7 +307,12 @@ export const predictWeek = (
     !current ||
     plan?.quality !== "ready" ||
     plan.peakGap === null ||
-    !observedReplay(training.history, provider, enrolledAt(training.roster))
+    !observedReplay(
+      training.history,
+      provider,
+      enrolledAt(training.roster),
+      aggregate.providers.find((p) => p.provider === provider)?.periods
+    )
   ) {
     return;
   }
@@ -342,4 +325,37 @@ export const predictWeek = (
     unit: expected.unit,
   });
   return { forecast, compare: comparison(forecast, provider, expected, prior) };
+};
+
+// The last balance closes the last minute, but membership and operational
+// counters belong to the half-open range. Keep the same checks as calibration.
+export const quotaSeries = (
+  source: Observations,
+  range: EpochRange,
+  provider: string
+) => {
+  const period = observations(source, range);
+  const first = period?.history[0];
+  if (!period || !first) {
+    return;
+  }
+  const expected = inventory(first, provider, range.from);
+  const closing = orderedReadings(
+    source.history.filter((row) => row.at === range.to)
+  );
+  const [last] = closing.history;
+  if (!expected || !last || last.unavailable === true || closing.conflict) {
+    return;
+  }
+  const prior = orderedReadings(
+    source.history.filter((row) => row.at === range.from - minute)
+  );
+  if (prior.conflict || prior.history[0]?.unavailable === true) {
+    return;
+  }
+  const history = [...prior.history, ...period.history, last];
+  if (!matches(history, provider, expected, false)) {
+    return;
+  }
+  return { ...period, history };
 };

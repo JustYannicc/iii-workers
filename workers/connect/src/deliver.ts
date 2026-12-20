@@ -25,6 +25,8 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { copies, grantOf } from "./declared-copy-records.ts";
+import { acceptedFor, closedToWorkers } from "./declared-entries.ts";
 import {
   checkBasics,
   checkDelivery,
@@ -53,8 +55,20 @@ const Allowed = Schema.Struct({
   key: Schema.String,
   service: Schema.String,
   written: Schema.String,
+  /**
+   * The id of the account the person allowed it for (account_id), as it was on the Allow page: an
+   * account removed and made again under the same name is not the one allowed. Missing on a
+   * delivery allowed before connect recorded it.
+   */
+  account_id: Schema.optionalKey(Schema.String),
+  /**
+   * Which credential the account held when the person allowed it (grantOf): one signed in, renewed
+   * or linked again since is not the one allowed, for a declared id. Missing on a delivery allowed
+   * before connect recorded it.
+   */
+  grant: Schema.optionalKey(Schema.String),
 });
-type AllowedDelivery = typeof Allowed.Type;
+export type AllowedDelivery = typeof Allowed.Type;
 
 /** Allowed deliveries, by service, and by account when one per account. */
 export const deliveries = collection("connect.deliveries", Allowed);
@@ -89,14 +103,20 @@ export const deliveryStates = Effect.fn("connect.deliveryStates")(
               why: Option.some(""),
             }))
           );
+          const confirmed =
+            Option.isSome(allowed) &&
+            sameTarget(target, allowed.value) &&
+            (Option.isNone(checked.why) || checked.unreadable);
+          // Not offered where the confirm would refuse it: an id a file names or a declaration
+          // took before, or one connect cannot tell. One allowed already is still shown.
+          if (!confirmed && Option.isSome(yield* declaredHere(service))) {
+            return [];
+          }
           return [
             {
               account: target.account,
               // Still allowed while settings cannot all be read: it keeps running meanwhile.
-              confirmed:
-                Option.isSome(allowed) &&
-                sameTarget(target, allowed.value) &&
-                (Option.isNone(checked.why) || checked.unreadable),
+              confirmed,
               secret: target.secret,
               worker: target.worker,
             },
@@ -118,7 +138,7 @@ const dropSecret = Effect.fn("connect.dropSecret")(function* dropSecret(
 });
 
 /** Delete the secret connect made, and forget the delivery. */
-const takeBack = Effect.fn("connect.takeBack")(function* takeBack(
+export const takeBack = Effect.fn("connect.takeBack")(function* takeBack(
   allowed: AllowedDelivery
 ) {
   yield* dropSecret(allowed);
@@ -157,6 +177,25 @@ const whyNotOver = (
 };
 
 /**
+ * Why no new Allow is given here, if it is not: an id a file names or a declaration took before,
+ * the very test that closes it to workers, or one connect cannot tell, since the file decides where
+ * it goes whether it reads now or not. A delivery allowed already is kept current as before; an
+ * Allow that is already in place and intact has answered before this is asked.
+ */
+export const declaredHere = Effect.fn("connect.declaredHere")(
+  function* declaredHere(service: Service) {
+    const declared = yield* closedToWorkers(service.id).pipe(
+      Effect.catchCause(() => Effect.succeed(true))
+    );
+    return declared
+      ? Option.some(
+          `${service.name} is kept where whoever runs this server declared it, so it is not allowed here.`
+        )
+      : Option.none<string>();
+  }
+);
+
+/**
  * Allow a delivery, as a person does on the accounts page: exactly `shown`, with the settings
  * entries that read it as they were shown, all of which must still be so. The secret is made now,
  * and only if it does not exist yet, so a secret someone else made is never written. Some(reason)
@@ -193,6 +232,10 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
     if (Option.isSome(already) && sameTarget(already.value, shown) && intact) {
       return Option.none<string>();
     }
+    const declared = yield* declaredHere(service);
+    if (Option.isSome(declared)) {
+      return declared;
+    }
     const over = whyNotOver(service, already, shown);
     if (Option.isSome(over)) {
       return over;
@@ -226,14 +269,22 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
     }
     // The new record first: a failure after it leaves an old secret to delete, never a new one
     // nobody keeps.
-    yield* deliveries.set(key, {
+    const allowed = {
       ...shown,
       bindings: checked.bindings,
       confirmed_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
       key,
       service: service.id,
       written: yield* fingerprintOf(token),
-    });
+    };
+    const accountId = found.value.account_id;
+    const grant = grantOf(found.value);
+    yield* deliveries.set(
+      key,
+      accountId === undefined
+        ? { ...allowed, grant }
+        : { ...allowed, account_id: accountId, grant }
+    );
     if (Option.isSome(already) && already.value.secret !== shown.secret) {
       yield* dropSecret(already.value);
     }
@@ -351,10 +402,74 @@ export const takeBackService = Effect.fn("connect.takeBackService")(
   }
 );
 
+/**
+ * Whether the account a delivery was allowed for is still there and still that account with that
+ * credential: the same account_id the Allow page saw, holding the same grant. One allowed before
+ * connect recorded them counts as there while an account of its name is. Asked only for a declared
+ * id: a delivery no declaration holds follows its account wherever it is signed in.
+ */
+export const allowAlive = Effect.fn("connect.allowAlive")(function* allowAlive(
+  allowed: AllowedDelivery
+) {
+  const stored = yield* storedAccount({
+    account: allowed.account,
+    service: allowed.suite,
+  });
+  if (Option.isNone(stored)) {
+    return false;
+  }
+  return (
+    (allowed.account_id === undefined ||
+      stored.value.account_id === allowed.account_id) &&
+    (allowed.grant === undefined || grantOf(stored.value) === allowed.grant)
+  );
+});
+
+/**
+ * Takes back a delivery of a declared id whose allow died. Its secret is deleted only when no
+ * declared copy is kept under that name: there the copy's own rules decide, and a value a
+ * sign-in on the page wrote there is never deleted by a delivery's record, even when it happens
+ * to match what the delivery wrote.
+ */
+const takeBackDead = Effect.fn("connect.takeBackDead")(function* takeBackDead(
+  allowed: AllowedDelivery
+) {
+  // The store keys a secret by its exact name: only a copy under that very name keeps it.
+  const copied = (yield* copies.list).some(
+    (copy) => copy.secret === allowed.secret
+  );
+  if (!copied) {
+    yield* takeBack(allowed);
+    return;
+  }
+  yield* deliveries.remove(allowed.key);
+  yield* Effect.logInfo(
+    `delivery forgotten, its name kept by a declared copy: ${allowed.service}`
+  );
+});
+
 /** Keep every allowed delivery current, or take it back. Runs with connect's scheduled check. */
 export const deliverAll = Effect.fn("connect.deliverAll")(
   function* deliverAll() {
-    const allowed = yield* deliveries.list;
+    // A delivery of a declared id is the declaration's to hand over (declared-copies.ts), never
+    // this check's to keep current: only one whose account is gone, or made again since the
+    // person allowed it, is taken back here, since an allow dies with its account.
+    const listed = yield* deliveries.list;
+    const allowed: AllowedDelivery[] = [];
+    for (const each of listed) {
+      if ((yield* acceptedFor(each.service)) === undefined) {
+        allowed.push(each);
+        continue;
+      }
+      // One delivery whose account cannot be read now stops nothing else: it is looked at again
+      // at the next check, and kept meanwhile.
+      yield* allowAlive(each).pipe(
+        Effect.flatMap((alive) => (alive ? Effect.void : takeBackDead(each))),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`could not take back ${each.service}`, cause)
+        )
+      );
+    }
     if (allowed.length === 0) {
       return;
     }

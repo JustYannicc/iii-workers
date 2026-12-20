@@ -20,10 +20,20 @@ const KeyBindingRecord = Schema.Struct({
   origins: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Reserved by the call that is storing it: used by nobody else until that call binds it. */
   pending: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * Connect kept this key itself, from a key pasted on the page, under a name it made: only such
+   * a key is connect's to delete once its account holds another (Replace key). A binding from
+   * before this field, or of a key a person keeps and linked by reference, has none, and stays.
+   * A connect from before it reads such a record as it always did.
+   */
+  kept: Schema.optionalKey(Schema.Literal(true)),
 });
 
 /** What a secret was kept for. */
 export type KeyBinding = typeof KeyBindingRecord.Type;
+
+/** A binding as it is put together before it is written. */
+type MutableBinding = { -readonly [K in keyof KeyBinding]: KeyBinding[K] };
 
 export const bindings = collection("connect.key-bindings", KeyBindingRecord);
 
@@ -46,19 +56,29 @@ export const isReserved = (name: string) =>
 export const releaseKey = (name: string) =>
   bindings.takeIf(name, (binding) => binding.pending === true);
 
-/** Binds a key to its service, site and the origins approved now: from now on it goes nowhere else. */
+/**
+ * Binds a key to its service, site and the origins approved now: from now on it goes nowhere else.
+ * `kept` marks a key connect kept itself from a paste (see the record's `kept`).
+ */
 export const bindKey = (
   name: string,
   service: string,
   site: string | undefined,
-  origins: readonly string[]
-) =>
-  bindings.set(
-    name,
-    site === undefined
-      ? { origins: [...origins], service }
-      : { origins: [...origins], service, site }
-  );
+  origins: readonly string[],
+  kept = false
+) => {
+  const binding: MutableBinding = {
+    origins: [...origins],
+    service,
+  };
+  if (site !== undefined) {
+    binding.site = site;
+  }
+  if (kept) {
+    binding.kept = true;
+  }
+  return bindings.set(name, binding);
+};
 
 /**
  * Binds an unbound OAuth app's client secret to its suite and exactly where the app signs in (its

@@ -2,6 +2,7 @@
 // and the file itself. Its failures are sorted into the reasons a caller can branch on.
 import { Effect } from "effect";
 
+import { BLOCKED, PROXY_URL } from "../container/guard/proxy.ts";
 import { fromJson3, fromVtt } from "./captions.ts";
 import type { Track } from "./captions.ts";
 import { parseObject } from "./json.ts";
@@ -13,10 +14,25 @@ const INFO = `${WORK}/info.json`;
 
 // The details are kept in the container as well as printed: the later yt-dlp runs of the same
 // read start from that file, which spares each of them a second lookup of the video.
-const DETAILS = `yt-dlp --dump-json --skip-download --no-warnings --no-playlist "$1" > ${INFO}; status=$?; cat ${INFO}; exit $status`;
+/**
+ * Every yt-dlp run is told to go out through the guarded proxy (container/guard), and to fetch
+ * streams itself where it can. It still hands some to ffmpeg (an HLS playlist with features its
+ * own downloader lacks, RTMP): ffmpeg takes the proxy for http(s) from its environment (argv.ts),
+ * and reaches nothing by any other protocol, since the tools' container has no network.
+ */
+export const GUARDED = ["--proxy", PROXY_URL, "--downloader", "native"];
+
+const DETAILS = `yt-dlp ${GUARDED.join(" ")} --dump-json --skip-download --no-warnings --no-playlist "$1" > ${INFO}; status=$?; cat ${INFO}; exit $status`;
 
 /** The arguments that make yt-dlp work on what `details` found, in place of the link. */
 export const FROM_DETAILS = ["--load-info-json", INFO];
+
+// The guard's own refusal, which a tool's error carries as the reason phrase of a 403.
+const BLOCKED_BY_GUARD = new RegExp(BLOCKED, "iu");
+
+// A 403 to CONNECT is the guard's alone (a site answers inside the tunnel), and some clients drop
+// its phrase: curl_cffi says "CONNECT tunnel failed, response 403".
+const TUNNEL_REFUSED = /tunnel (?:connection )?failed[:,]? (?:response )?403/iu;
 
 const NOT_MEDIA =
   /unsupported url|no (?:video|media) (?:formats )?found|no video could be found|unable to extract/iu;
@@ -30,6 +46,10 @@ const GONE =
 const whyNot = (ran: Ran): Trouble["reason"] => {
   if (ran.timedOut) {
     return "timeout";
+  }
+  // Before the refusals: a 403 from the guard is an address it would not open, not a sign-in.
+  if (BLOCKED_BY_GUARD.test(ran.says) || TUNNEL_REFUSED.test(ran.says)) {
+    return "blocked_address";
   }
   if (SITE_ERROR.test(ran.says)) {
     return "failed";
@@ -110,6 +130,7 @@ export const captions = (session: Session, youtube: boolean, track: Track) =>
       .run(
         "yt-dlp",
         [
+          ...GUARDED,
           "--skip-download",
           "--no-warnings",
           "--no-playlist",
@@ -205,6 +226,7 @@ export const fetchFile = (
       .run(
         "yt-dlp",
         [
+          ...GUARDED,
           "--no-warnings",
           "--no-playlist",
           "--no-part",

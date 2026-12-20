@@ -170,3 +170,15 @@ test("an id this package does not know takes the name it registered under, never
   );
   assert.equal(logoOf("messages-bridges-whatsapp").kind, "icon");
 });
+
+test("a declared row's marks are here: Cloudflare's and Tailscale's, and an id that starts with one wears it", () => {
+  for (const [service, title] of [
+    ["cloudflare", "Cloudflare"],
+    ["cloudflare-dns", "Cloudflare"],
+    ["tailscale", "Tailscale"],
+  ] as const) {
+    const logo = logoOf(service);
+    assert.equal(logo.kind, "icon", service);
+    assert.equal(logo.title, title, service);
+  }
+});

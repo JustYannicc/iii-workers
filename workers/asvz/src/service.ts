@@ -11,5 +11,5 @@ export const web = defineService({
   api: { base_url: "https://schalter.asvz.ch" },
   auth: { site: SITE_ID, type: "web_session" },
   id: SITE_ID,
-  name: "ASVZ (signed in on schalter.asvz.ch)",
+  name: "ASVZ",
 });

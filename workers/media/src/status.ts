@@ -44,7 +44,7 @@ export const statusLive = implement(status, () =>
         : { ...checked, note: web, ready: false };
     // A strict transcript, the one the reader asks for, starts only on a held network.
     const host = yield* Host;
-    const loose = notHeld(host.containerArgs, yield* host.route, host.proxied);
+    const loose = notHeld(host.containerArgs, yield* host.route);
     const stored = yield* storage.check(current.bucket);
     // Files need both: say each one that is missing.
     const missing = [container, stored].filter((each) => !each.ready);

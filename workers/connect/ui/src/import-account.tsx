@@ -76,9 +76,9 @@ const DryRun = ({ checked }: { checked: ImportChecked }) => (
     )}
     {checked.rotating && (
       <p className="text-muted-foreground text-sm text-pretty">
-        This service replaces its refresh token at every renewal: the copy the
-        other system holds stops working once connect renews it. Stop the other
-        system using it first.
+        This service replaces its sign-in at every renewal: the other
+        product&rsquo;s sign-in stops working once it is renewed here. Stop the
+        other product using it first.
       </p>
     )}
   </div>
@@ -175,7 +175,7 @@ export const ImportAccount = ({
   const check = (event: { readonly preventDefault: () => void }) => {
     event.preventDefault();
     if (typed.reference.trim() === "") {
-      setProblem("Give the reference the refresh token was exported to.");
+      setProblem("Give the reference the sign-in was exported to.");
       return;
     }
     const asked = typed;
@@ -203,7 +203,7 @@ export const ImportAccount = ({
         Bring in an account
       </Button>
       <FormSheet
-        description="An account another product signed in, without signing in again. Its refresh token must have been issued to the app set here, and exported into the secret store under a name starting IMPORT_, with connect as its only reader. Connect renews it once, keeps the account as if it had been signed in here, and deletes the export."
+        description="An account another product signed in, brought in without signing in again. Its sign-in must have been made with the app set here, and kept as a secret on this server under a name starting IMPORT_ that only Connections reads. It is renewed once, kept as if it had been signed in here, and the export is deleted."
         footer={
           <>
             <Button disabled={busy || !ready} onClick={bringIn} type="button">
@@ -221,12 +221,12 @@ export const ImportAccount = ({
         onOpenChange={change}
         onSubmit={check}
         open={open}
-        title={`Bring in a ${suite.name} account`}
+        title={`Bring in your ${suite.name} account`}
       >
         <div className="flex flex-col gap-4">
           <Field
-            hint="The reference, never the token itself."
-            label="Exported refresh token"
+            hint="The reference, never the sign-in itself."
+            label="Exported sign-in"
             onChange={type("reference")}
             placeholder="The export's reference"
             value={typed.reference}

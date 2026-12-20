@@ -2,64 +2,27 @@
 // one thing to do next, and under it each account. Every click hands an Action to the page, which
 // opens the sign-in in iii's browser where it can and in a tab of its own where not; a key or an
 // OAuth app is given in a sheet. Nothing here calls the engine.
+import { useConfirm } from "@iii-dev/console-ui";
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Button } from "console-blocks/ui/button";
 import { useContext, useState } from "react";
 import type { ReactNode } from "react";
-import { ServiceLogo } from "service-logos/react";
 
 import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { AddAccount, KeyAdder } from "./add-account.tsx";
-import { ReadinessContext, hereNotes } from "./here.ts";
+import { declaredLines, startReplacing } from "./declared.ts";
+import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
 import { QUIET, suiteLook } from "./look.ts";
 import type { Manage } from "./manage.tsx";
+import { nextStep, rowOffers } from "./next-step.ts";
 import { useOneSend } from "./one-send.ts";
 import { AppSheet } from "./sheets.tsx";
 import { HereProblem, NewTab, PrivateTab } from "./sign-in-buttons.tsx";
+import { SuiteLogo } from "./suite-logo.tsx";
 import type { Action, SuiteRow } from "./suites.ts";
-
-/** The suite's logo, in settings-04's square; its name is written beside it. */
-const Logo = ({ suite }: { suite: SuiteRow }) => (
-  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
-    <ServiceLogo decorative service={suite.id} size={24} />
-  </span>
-);
-
-/** What a suite says it needs next, in one sentence, or nothing while it works as it is. */
-const nextStep = (suite: SuiteRow): string | null => {
-  if (suite.notYet !== undefined) {
-    return suite.notYet;
-  }
-  if (suite.needsApp !== undefined) {
-    return suite.accounts.length === 0
-      ? `Nobody can connect ${suite.name} until this instance has its OAuth app.`
-      : "New sign-ins need the OAuth app.";
-  }
-  if (suite.accounts.length > 0) {
-    return null;
-  }
-  // A web account's sign-in that cannot start now: why, and no button that cannot work.
-  if (suite.cannotStart !== undefined) {
-    return `Cannot connect right now. ${suite.cannotStart}`;
-  }
-  if (suite.keyHere?.saved === true) {
-    return `You saved a ${suite.name} key here before. Connect it, or paste a new one.`;
-  }
-  if (suite.keyHere?.savedUnusable === true) {
-    return `The ${suite.name} key you saved before can't be used here: connect sends a key only where it was given. Paste it again.`;
-  }
-  if (suite.keyHere !== undefined) {
-    return suite.keyHere.site === undefined
-      ? `No key linked yet. Give the ${suite.name} API key.`
-      : `No key linked yet. Give the ${suite.keyHere.site} and the ${suite.name} key.`;
-  }
-  return suite.takes === "key"
-    ? "No key linked yet. Connect opens the form that takes it."
-    : "No account connected yet. Connect one so your workers can act as it.";
-};
 
 /** Connects the key saved before, once: inert until connect has answered. */
 const SavedKeyButton = ({ suite, give }: { suite: SuiteRow; give: Give }) => {
@@ -197,6 +160,53 @@ const Waiting = ({
   </div>
 );
 
+/** The row's buttons, or none: a held declared row offers no key to paste and nothing to connect. */
+const rowActions = ({
+  suite,
+  give,
+  manage,
+  start,
+  problem,
+  setUp,
+}: {
+  suite: SuiteRow;
+  give: Give;
+  manage: Manage;
+  start: Start;
+  problem: string | null;
+  setUp: () => void;
+}): ReactNode => {
+  const offers = rowOffers(suite);
+  if (offers === "none") {
+    return null;
+  }
+  if (offers === "first") {
+    return (
+      <FirstActions
+        give={give}
+        manage={manage}
+        onSetUp={setUp}
+        onStart={start}
+        problem={problem}
+        suite={suite}
+      />
+    );
+  }
+  return offers === "another" ? (
+    <AddAccount
+      give={give}
+      manage={manage}
+      onStart={start}
+      problem={problem}
+      suite={suite}
+    />
+  ) : (
+    <Button onClick={setUp} size="sm">
+      Set up the app
+    </Button>
+  );
+};
+
 export const SuiteView = ({
   suite,
   waiting,
@@ -224,6 +234,27 @@ export const SuiteView = ({
   onContinue?: () => void;
 }) => {
   const [settingUp, setSettingUp] = useState(false);
+  // A sign-in over a key connect did not write asks the person first (startReplacing).
+  const { confirm, dialog } = useConfirm();
+  const readiness = useContext(ReadinessContext);
+  const start: Start = (row, action, way = "here") => {
+    void startReplacing(
+      row,
+      action,
+      goesHere(readiness, row, action, way),
+      async (title) =>
+        await confirm({
+          confirmLabel: "Replace",
+          description: "This sign-in's key takes its place.",
+          title,
+          tone: "danger",
+        }),
+      async (account) => await give.consent(row, account),
+      (sent) => {
+        onStart(row, sent, way);
+      }
+    );
+  };
   // The app was given (here or in another tab): the sheet is done, and stays shut if it is needed again.
   if (settingUp && suite.needsApp === undefined) {
     setSettingUp(false);
@@ -232,7 +263,7 @@ export const SuiteView = ({
   // Why its sign-in opens in a new tab, said quietly under the row; and after one in iii's browser
   // failed, the same in a new tab instead.
   const { instead, why } = hereNotes(
-    useContext(ReadinessContext),
+    readiness,
     suite,
     problem,
     clickedHere,
@@ -241,53 +272,33 @@ export const SuiteView = ({
   const servicesText = suite.services.map((service) => service.name).join(", ");
   // A suite with accounts still says when its app is missing.
   const step = nextStep(suite);
-  let actions: ReactNode = null;
-  if (suite.accounts.length === 0) {
-    actions = (
-      <FirstActions
-        give={give}
-        manage={manage}
-        onSetUp={() => {
-          setSettingUp(true);
-        }}
-        onStart={onStart}
-        problem={problem}
-        suite={suite}
-      />
-    );
-  } else if (suite.notYet === undefined && suite.cannotStart === undefined) {
-    actions =
-      // Another account can sign in only once the app is set.
-      suite.needsApp === undefined ? (
-        <AddAccount
-          give={give}
-          manage={manage}
-          onStart={onStart}
-          problem={problem}
-          suite={suite}
-        />
-      ) : (
-        <Button
-          onClick={() => {
-            setSettingUp(true);
-          }}
-          size="sm"
-        >
-          Set up the app
-        </Button>
-      );
-  }
+  const actions = rowActions({
+    give,
+    manage,
+    problem,
+    setUp: () => {
+      setSettingUp(true);
+    },
+    start,
+    suite,
+  });
   return (
     <li>
+      {dialog}
       <ConnectionRow
         actions={actions}
         className="pt-4 pb-3"
         description={servicesText === suite.name ? undefined : servicesText}
-        logo={<Logo suite={suite} />}
+        logo={<SuiteLogo suite={suite} />}
         name={<h3 className="inline text-sm font-medium">{suite.name}</h3>}
         status={look.status}
         statusLabel={look.label}
       >
+        {declaredLines(suite).map((line) => (
+          <p className={QUIET} key={line}>
+            {line}
+          </p>
+        ))}
         {step !== null && <p className={QUIET}>{step}</p>}
         {why !== undefined && <p className={QUIET}>{why}</p>}
       </ConnectionRow>
@@ -300,7 +311,8 @@ export const SuiteView = ({
                   give={give}
                   key={row.account}
                   manage={manage}
-                  onStart={onStart}
+                  onStart={start}
+                  problem={problem}
                   row={row}
                   suite={suite}
                 />
@@ -323,7 +335,7 @@ export const SuiteView = ({
           {problem !== null && (
             <HereProblem
               instead={instead}
-              onStart={onStart}
+              onStart={start}
               problem={problem}
               suite={suite}
             />

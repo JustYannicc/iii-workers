@@ -36,6 +36,7 @@ import {
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
+  PageScroll,
   useAtom,
   useAtomRefresh,
   useAtomSet,
@@ -78,6 +79,7 @@ import {
   openingNow,
   importHere,
   labelHere,
+  consentHere,
   linkKeyHere,
   makeDefault,
   problems as suiteProblems,
@@ -96,6 +98,7 @@ import type { StepRow } from "./steps.ts";
 import { SuiteView } from "./suite-view.tsx";
 import { suitesOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
+import { countsOf, servicesLine } from "./tally.ts";
 import type { Waiting } from "./waiting.ts";
 
 /**
@@ -186,21 +189,14 @@ const Services = ({
     }),
     [steps]
   );
-  const countOf = (each: Tab) => under[each].length + stepsIn[each].length;
-  const connected = countOf("connected");
-  const attention = countOf("attention");
+  const counts = useMemo(() => countsOf(suites, steps), [suites, steps]);
   return (
     <Card>
       <CardHeader>
         <CardTitle>
           <h2>Services</h2>
         </CardTitle>
-        <CardDescription>
-          {connected} of {suites.length + steps.length} connected
-          {attention > 0 &&
-            `, ${attention} ${attention === 1 ? "needs" : "need"} attention`}
-          .
-        </CardDescription>
+        <CardDescription>{servicesLine(counts)}</CardDescription>
       </CardHeader>
       <CardContent>
         <Tabs
@@ -214,7 +210,7 @@ const Services = ({
         >
           <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
             {TABS.map((each) => {
-              const count = countOf(each.value);
+              const count = counts[each.value];
               return (
                 <TabsTrigger key={each.value} value={each.value}>
                   {each.label}
@@ -308,7 +304,7 @@ const Body = ({
           action={tryAgain}
           description={error}
           icon={<CircleAlert />}
-          title="Couldn't read connect's accounts."
+          title="Couldn't read the accounts."
           tone="error"
         />
       </Card>
@@ -329,7 +325,7 @@ const Body = ({
     return (
       <Card>
         <BlockMessage
-          description="Start a worker that registers a service, such as todoist, and it shows here."
+          description="Install a service, such as todoist, and it shows here."
           icon={<Plug />}
           title="Nothing to connect yet"
         />
@@ -343,8 +339,8 @@ const Body = ({
           detail={`${data.warning.reason} (${data.warning.code})`}
           headline={
             data.warning.code === "http_exposed"
-              ? "Connect's pages can be reached around the address that checks who you are."
-              : "Handing sign-ins to other workers is off."
+              ? "The sign-in pages here can be reached without the check of who you are. Ask whoever runs this server to close that."
+              : "Handing sign-ins to other parts of this server is off. Ask whoever runs this server to turn it back on."
           }
           tone={data.warning.code === "http_exposed" ? "bad" : "warning"}
         />
@@ -450,6 +446,7 @@ export const AccountsPage = ({
   // Promises, so a form that sends a credential stays inert until its call settles.
   const save = useAtomSet(saveApp, { mode: "promise" });
   const link = useAtomSet(linkKeyHere, { mode: "promise" });
+  const askConsent = useAtomSet(consentHere, { mode: "promise" });
   const giveOne = useAtomSet(giveInput, { mode: "promise" });
   const forgetOne = useAtomSet(forgetInput);
   const give = useMemo<Give>(
@@ -458,6 +455,21 @@ export const AccountsPage = ({
       // A pasted key, an input's reference or a file's bytes go in a holder the call empties, as
       // an app's secret does, so the atom keeps nothing of them.
       pending: (key) => sends.has(key),
+      // The service whose copy it is: a key's, or the one the row's sign-in starts with.
+      consent: async (suite, account) => {
+        const service =
+          suite.keyHere?.service ??
+          (suite.connect.kind === "sign-in"
+            ? suite.connect.input.service
+            : suite.id);
+        return Option.getOrUndefined(
+          await askConsent(
+            account === undefined
+              ? { service, suite }
+              : { account, service, suite }
+          )
+        );
+      },
       // Each send runs once per key at a time on the page, whatever is drawn again meanwhile.
       linkKey: async (suite, { key, ...given }) => {
         const service = suite.keyHere?.service ?? suite.id;
@@ -514,7 +526,7 @@ export const AccountsPage = ({
         });
       },
     }),
-    [forgetOne, giveOne, link, save, secretField, sends]
+    [askConsent, forgetOne, giveOne, link, save, secretField, sends]
   );
 
   const setDefault = useAtomSet(makeDefault);
@@ -594,49 +606,51 @@ export const AccountsPage = ({
   return (
     <PageShell>
       <PageHeader
-        description="Outside services your workers act as"
+        description="Outside services iii uses on your behalf"
         icon={<Plug size={16} />}
         onClose={onRequestClose}
         title="Connections"
       />
       <PageMain>
-        <Blocks>
-          <div
-            className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"
-            ref={rootRef}
-          >
-            <PaneContext value={pane}>
-              <ReadinessContext value={readiness}>
-                <Body
-                  clickedHere={clickedHere}
-                  data={data}
-                  panels={panels}
-                  steps={steps}
-                  fallen={fallen}
-                  error={error}
-                  give={give}
-                  manage={manage}
-                  notReady={notReady}
-                  onContinue={onContinue}
-                  onStart={onStart}
-                  onStopWaiting={onStopWaiting}
-                  problems={problems}
-                  refresh={refresh}
-                  waiting={waiting}
-                />
-              </ReadinessContext>
-              <McpClientsView />
-              {declared !== undefined && (
-                <InstalledView
-                  installed={installedOf(
-                    declared,
-                    new Set(steps.rows.map((row) => row.worker))
-                  )}
-                />
-              )}
-            </PaneContext>
-          </div>
-        </Blocks>
+        <PageScroll>
+          <Blocks>
+            <div
+              className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"
+              ref={rootRef}
+            >
+              <PaneContext value={pane}>
+                <ReadinessContext value={readiness}>
+                  <Body
+                    clickedHere={clickedHere}
+                    data={data}
+                    panels={panels}
+                    steps={steps}
+                    fallen={fallen}
+                    error={error}
+                    give={give}
+                    manage={manage}
+                    notReady={notReady}
+                    onContinue={onContinue}
+                    onStart={onStart}
+                    onStopWaiting={onStopWaiting}
+                    problems={problems}
+                    refresh={refresh}
+                    waiting={waiting}
+                  />
+                </ReadinessContext>
+                <McpClientsView />
+                {declared !== undefined && (
+                  <InstalledView
+                    installed={installedOf(
+                      declared,
+                      new Set(steps.rows.map((row) => row.worker))
+                    )}
+                  />
+                )}
+              </PaneContext>
+            </div>
+          </Blocks>
+        </PageScroll>
       </PageMain>
       <LiveRegion announcement={announcement} />
     </PageShell>

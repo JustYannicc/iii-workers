@@ -8,7 +8,9 @@ This optional Linux ARM64 example packages an iii gateway and a CLIProxyAPI exec
 - Each new task gets a new random owner id and a new proxy authentication key. The supervisor copies the trusted inventory once for both processes before publishing the key. It rejects duplicate fields, unexpected providers and a host list that differs from the active profiles. Never reuse task volumes.
 - Keep the engine on loopback. The task exposes only the gateway port. Use a private IP target group checking `GET /readyz`, an internal TLS listener and a security group admitting only that listener. Supply private subnets in two zones. Check client authentication independently of the network. The gateway must reject traffic itself even if a load balancer routes to an unhealthy target.
 - Container health uses `/livez` for the gateway and the proxy's `check` command. Health does not establish readiness. The gateway must check its generation, restore durable state, verify the active grants and matching inventory, reconcile interrupted reservations and check the verified exit before admitting work. Missing state closes admission. Never replay a potentially billed request on replacement.
-- Deployment stops the old task first. ECS reverses the startup dependency at shutdown. The gateway has 90 seconds to drain on SIGTERM before the supervisor stops Compose. Longer streams may be interrupted. Configure the target's deregistration delay and idle timeout explicitly. Measure downtime and stream interruption before relying on a recovery time.
+- Deployment stops the old task first. ECS reverses the startup dependency at shutdown. The gateway is configured to drain for up to 90 seconds once it starts draining. Even a shorter stream can be interrupted. Configure the target's deregistration delay and idle timeout explicitly. Measure downtime and stream interruption before relying on a recovery time.
+- The engine container's 120-second stop timeout includes work in progress when the supervisor receives the signal. The supervisor asks the gateway to stop and waits up to 96 seconds, then asks Compose to stop and waits up to 8 seconds. On either timeout it kills that child and waits for it to exit before proceeding. That final wait has no timeout. A slow check, blocked output or cleanup can exhaust the time available. No minimum drain time is guaranteed.
+- Both children should handle SIGTERM and exit zero. The supervisor reports failure for an unexpected exit during monitoring, a nonzero child status or a forced stop. A zero supervisor exit cannot confirm that a stream finished. Check the request outcome separately.
 - The supervisor sends only readiness, the two capacity monitor flags, usage retention and audit delivery health to stdout as CloudWatch embedded metrics. Both monitor metrics fall to zero if the heartbeat is missing, malformed, dated in the future or older than two minutes. Missing metrics alarm independently of the task. Use a unique service name as the dimension. A minimum of zero during startup can also trigger an alarm.
 
 ## Build inputs
@@ -29,6 +31,8 @@ With BuildKit, the default `docker build -f Proxy.Dockerfile .` skips the `with-
 
 ### Assemble the engine image locally
 
+The gateway entry point in this repository serves personal traffic and refuses team mode. For this example, supply a team gateway that initializes Watch history, schedules quota captures, runs the audit monitor and reports usage after committed flushes. Packaging the workers alone does not start those jobs.
+
 Use a clean Linux ARM64 checkout with compatible team builds of the five application workers and a secrets backend. Set `SECRETS_BACKEND` to the package name of a trusted, self-contained Node worker implementing the [stock worker backend contract](https://github.com/iii-hq/workers/tree/main/secrets#worker-backends). It must authenticate independently of the vault, accept only the secrets worker as caller and keep values and references out of telemetry. Provide its bootstrap through a protected file on the engine mount or a workload identity supported by the worker. Never put credentials in the image or Compose environment. Events must support signed administrative records in both live ingestion and catch-up. The gateway must sign deliveries and check that the index accepted them. The gateway must support private team mode and verify Access on its exact listener. Watch and Ledger must wait for their own generation and tables before starting scheduled work. Ledger must honor offline pricing. Use a trusted build of the Tailscale worker described below. Set `III` to the iii 0.28.0 executable and `TAILSCALE_WORKER` to the worker executable. Set `TAILSCALE_SHA256` to the lowercase SHA-256 from a trusted build of the pinned worker commit for the target platform. Set `RUNTIME` to a digest-pinned Linux ARM64 image with a shell, Node 26.15.0, Python 3, CA certificates, the Tailscale CLI and tailscaled. From the repository root run
 
 ```sh
@@ -37,7 +41,7 @@ for name in gateway access ledger watch events "$SECRETS_BACKEND"; do
   pnpm pack-worker "$name"
 done
 dir=$(mktemp -d)
-python3 -B examples/pool-runtime/assemble.py workers "$TAILSCALE_WORKER" "$III" "$dir/base" --tailscale-sha256 "$TAILSCALE_SHA256" --secrets-backend "$SECRETS_BACKEND"
+python3 -B examples/pool-runtime/assemble.py workers "$TAILSCALE_WORKER" "$III" "$dir/base" --tailscale-sha256 "$TAILSCALE_SHA256" --secrets-backend "$SECRETS_BACKEND" --watch-alias
 docker build -f "$dir/base/Base.Dockerfile" --build-arg RUNTIME="$RUNTIME" -t pool-base:local "$dir/base"
 mkdir "$dir/engine"
 cp examples/pool-runtime/Engine.Dockerfile examples/pool-runtime/supervise.py "$dir/engine/"
@@ -50,9 +54,37 @@ The supervisor starts one gateway outside Compose. Its launcher requires team mo
 
 The `onepassword` backend needs `dist/core_bg.wasm` beside `dist/index.js`. The assembler accepts only the module shipped in `@1password/sdk-core` 0.5.0 and checks its SHA-256 before staging it read-only. When upgrading the SDK, verify the digest of `nodejs/core_bg.wasm` in the pinned dependency and update the assembler with it. Other backends still supply a self-contained JavaScript bundle.
 
+### Check the task parameters offline
+
+Before packing, set `CONSOLE_HOST` and `SECRETS_BACKEND` to the exact strings you plan to pass as `ConsoleHost` and `SecretsBackend`. From the repository root with Python 3, PyYAML and Node 26.15.0 on PATH, run
+
+```sh
+python3 -B examples/pool-runtime/check_parameters.py -- "$CONSOLE_HOST" "$SECRETS_BACKEND"
+```
+
+Use a lowercase host, optionally with a port, without a scheme or path. Gateway requires the exact HTTPS origin that Node serializes. Use `example.org` in place of `example.org:443`. An explicit nondefault port such as `example.org:8443` works. Padded ports and abbreviated IPv4 addresses can pass the template pattern but change during parsing.
+
+Use the backend package name, starting with a lowercase letter and containing up to 48 lowercase letters, digits or hyphens in total. The assembler reserves `gateway`, `events`, `access`, `ledger`, `watch`, `cron`, `secrets`, `state`, `tailscale`, `configuration` and `engine`.
+
+After assembly, check the same task values against the trusted build before using it
+
+```sh
+python3 -B examples/pool-runtime/check_parameters.py --pool "$dir/base/pool" -- "$CONSOLE_HOST" "$SECRETS_BACKEND"
+```
+
+A zero exit status confirms the two name checks. With `--pool` the checker also compares the backend declarations in Compose and the generated launcher without executing them. The task does not run this check. Verify DNS, TLS, port reachability, image contents and backend operation separately.
+
+### Optional 1Password settings
+
+For a compatible build using 1Password and private Watch history, use `--secrets-backend onepassword --watch-alias --onepassword-vault example-vault` in the assembly command. Replace the example label with a vault name or ID safe to publish in the image. Use 1–128 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Other backends reject this option.
+
+Only the `onepassword` stanza gets the `vault` override and `OP_SERVICE_ACCOUNT_TOKEN_FILE=/private/onepassword/bootstrap`. The operator supplies the protected file separately on the read-only engine mount. Follow the [backend file requirements](../../workers/onepassword/README.md#configuration). The assembler never reads or copies that file. All engine workers share the same uid and mount, so the path setting provides no file isolation.
+
+Omitting the option leaves both declarations out of the package. It does not clear an active or saved vault setting. Changing the vault can make existing records inaccessible. Neither staging nor worker registration proves the backend is ready.
+
 ### Private Watch history
 
-For Gateway and Watch builds using authenticated quota history, add `--watch-alias` to the assembly command. This sets `POOL_WATCH_ALIAS_FILE=/private/watch-alias.key` in the Gateway launcher and Watch environment only. Legacy builds without this feature omit the option. The builder checks for matching configuration and history markers in both bundles. These checks cannot establish their provenance or guarantee compatibility.
+The assembly command includes `--watch-alias` for Gateway and Watch builds using authenticated quota history. This sets `POOL_WATCH_ALIAS_FILE=/private/watch-alias.key` in the Gateway launcher and Watch environment only. Legacy builds without this feature omit the option. The builder checks for matching configuration and history markers in both bundles. These checks cannot establish their provenance or guarantee compatibility.
 
 The operator must supply the existing pool-specific file on the read-only engine mount. It must be a regular file with one link, owned by uid 10001, mode 0400 or 0600, containing exactly 32 independent random bytes in binary form. Keep it separate from the other keys and stable across replacements and restores of the same pool. Never share it between pools. The builder takes no material and neither provisions nor replaces the file. If it is missing or the history scope differs, stop and reconcile the original file with its matching database before recovery.
 
@@ -92,7 +124,7 @@ Configure a named route with ordered exit nodes, failover, active probes, delaye
 
 ## Bootstrap files
 
-The three encrypted access points must have disjoint roots. For both bootstrap roots use read-only mounts, private files owned by the runtime uid and least-privilege filesystem policies. Restrict task role permissions to what the task requires. The engine root supplies `secrets.key`, `access.json`, `gateway.dsn`, `watch.dsn`, `ledger.dsn`, `watch.json`, `tailscale.yaml`, `routing.key`, `accounts.json` and `egress.json`. The proxy root supplies only `vault.key`. Keep both persistent keys independent and stable across restarts. Each is 64 lowercase hex digits. With `--watch-alias`, the engine root also supplies `watch-alias.key` in the separate 32-byte binary format described above. Credentials belong in the secrets backend, never the inventory.
+The three encrypted access points must have disjoint roots. For both bootstrap roots use read-only mounts, private files owned by the runtime uid and least-privilege filesystem policies. Restrict task role permissions to what the task requires. The engine root supplies `secrets.key`, `access.json`, `gateway.dsn`, `watch.dsn`, `ledger.dsn`, `watch.json`, `tailscale.yaml`, `routing.key`, `accounts.json` and `egress.json`. The proxy root supplies only `vault.key`. Keep both persistent keys independent and stable across restarts. Each is 64 lowercase hex digits. With `--watch-alias`, the engine root also supplies `watch-alias.key` in the separate 32-byte binary format described above. With `--onepassword-vault`, the engine root also supplies [`onepassword/bootstrap`](#optional-1password-settings). Credentials belong in the secrets backend, never the inventory.
 
 | Active profile | Required destinations, TCP 443 only    |
 | -------------- | -------------------------------------- |
@@ -110,9 +142,17 @@ Use owner-only files (0400 or 0600). Supply four PostgreSQL logins on the same w
 - Watch reads `/private/watch.json` and `/private/watch.dsn`. It writes the heartbeat to `/run/pool/state/watch.json`. Only `checkedAt` in Unix milliseconds and the booleans `healthy` and `deliveryFailed` inform the alarms. For an offline test use `{"delivery":null,"policy":{"annualLimit":null,"otherMonthlyUsd":0,"prices":[],"weekStartsOn":1,"zone":"UTC"}}`. No delivery worker is included.
 - Ledger uses `/private/ledger.dsn` for maintenance. `LEDGER_PRICING=offline` disables remote price updates. Retention remains enabled. Gateway ingestion and forced recovery use the gateway connection.
 
+### Watch heartbeat and delivery
+
+The gateway must initialize Watch history before monitoring starts and capture inventory in a generation-checked transaction every minute. Watch evaluates those captures at second 15 of each minute and skips overlapping checks. When a check finds inventory missing or at least two minutes old, Watch writes an unhealthy heartbeat. The supervisor then reports `Capacity=0`.
+
+The supervisor accepts a heartbeat up to and including two minutes old. An older heartbeat makes both `Capacity` and `Delivery` zero.
+
+With `delivery` set to `null`, Watch records incident events and sends no notifications. `Delivery=1` means the supervisor read a current heartbeat and Watch found no unsent event with a recorded failure at the time of the check. Events can remain pending without a delivery attempt. This metric cannot confirm receipt. `AuditDelivery` covers administrative events separately.
+
 ### Operational readiness history
 
-The supervisor reuses each completed `/readyz` probe for Watch. It checks locally, waits ten seconds after each result and checks again. Only HTTP 200 succeeds. A timeout or connection failure counts as a failed check. A minute without a completed probe is missing. These observations measure gateway readiness at the time of each check. They cannot establish continuous uptime or provider availability.
+The supervisor shares local `/readyz` results with Watch and waits ten seconds after each reporting cycle. On shutdown it skips remaining monitoring steps, so the last result may never reach Watch or the metric log. Only HTTP 200 succeeds. A timeout or connection failure counts as a failed check. A minute without a recorded probe is missing. These observations measure gateway readiness at the time of each check. They cannot establish continuous uptime or provider availability.
 
 `POOL_AVAILABILITY_FILE` points Watch to `/run/pool/state/availability.json`, separate from the other health files. The supervisor atomically replaces this 0600 file with the task owner, the completion time in Unix milliseconds and the observed UTC minutes for the current minute and the preceding two. A failure takes precedence over any successes in the same minute. The supervisor skips clock reversals and never fills gaps. Failed file writes leave the gateway running and the next publication can still include recent observations.
 
@@ -122,7 +162,9 @@ A completed UTC hour needs 60 distinct closed minutes for full coverage. Missing
 
 ### Usage retention
 
-The gateway writes `checkedAt` (Unix milliseconds) and `expiredPending` to `POOL_USAGE_HEALTH` at `/run/pool/state/usage.json` after successful usage flushes. It refreshes this private file every 30 seconds and reports a committed expiration immediately. If undelivered usage ages out, `expiredPending` stays true for that generation. `UsageRetention` is one only for a current, well-formed 0600 sample explicitly reporting false. An unreadable, missing, future or more than 90-second-old sample reports zero. Missing metrics also alarm. Readiness and audit delivery are independent.
+The gateway must call one usage reporter per generation, serially after each committed usage flush. The reporter writes `checkedAt` (Unix milliseconds) and `expiredPending` to `POOL_USAGE_HEALTH` at `/run/pool/state/usage.json`. It tries to publish the first known reading. Subsequent updates use the first known reading whose `checkedAt` is at least 30 seconds after the last published timestamp. A clock reading earlier than that timestamp also triggers an update. If no flush commits or the reading is unknown, the timestamp stays unchanged.
+
+When the reporter first detects that undelivered usage expired in a committed flush, it tries to publish the loss immediately. It retries on each known reading until the write succeeds, even within those 30 seconds. `expiredPending` stays true for that generation. `UsageRetention` is one only for a current, well-formed 0600 sample explicitly reporting false. An unreadable, missing, future or more than 90-second-old sample reports zero. Missing metrics also alarm. Readiness and audit delivery are independent.
 
 Investigate a zero against private delivery receipts and coverage intervals. Keep the incident open across replacement. A fresh generation starts a new observation period and cannot certify prior coverage. An expired entry may represent a billable attempt. Do not replay it to reconstruct usage.
 
@@ -130,7 +172,9 @@ Investigate a zero against private delivery receipts and coverage intervals. Kee
 
 Compose runs Events with `EVENTS_MODE=admin-only`. Keep this mode enabled. The general recorder stores wide events from unrelated calls. The supervisor prepares a fresh directory at `/run/pool/state/events` and an independent 32-byte random key at `/run/pool/state/admin.key` before starting either process. Only the gateway and Events receive `EVENTS_ADMIN_KEY_FILE`. The proxy cannot mount the key or the index. The shared engine uid makes every engine worker part of the trust boundary.
 
-The gateway writes only `checkedAt` (Unix milliseconds) and `healthy` to `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json` every 30 seconds. The supervisor reads this atomic, owner-only (0600) file separately from Watch. It reports `AuditDelivery` as zero for an unhealthy, missing, unreadable, malformed, future or more than 90-second-old sample. Missing metrics also alarm. An overdue projection does not change gateway readiness. Raw child logs stay suppressed.
+The gateway's audit monitor checks the administrative outbox immediately on startup. It writes only `checkedAt` (Unix milliseconds) and `healthy` to `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json`. After each check and publication attempt, the monitor waits 30 seconds before starting the next check. Slow checks can therefore put more than 30 seconds between updates.
+
+The supervisor reads this atomic, owner-only (0600) file separately from Watch. It reports `AuditDelivery` as zero for an unhealthy, missing, unreadable, malformed, future or more than 90-second-old sample. Missing metrics also alarm. An overdue projection does not change gateway readiness. Raw child logs stay suppressed.
 
 A producer records the operation and outcome in the same PostgreSQL transaction as the authoritative change and its private audit. The gateway delivers signed records in the background. Search exposes the operation, outcome, delivery identifier and time under the action `administration`. Keep the engine and the index private. Anyone who can reach the worker port can call `events::search`.
 

@@ -26,6 +26,7 @@ import {
 } from "./callees.ts";
 import { canSignInHereFn, isOAuth, signInHereFn } from "./contracts.ts";
 import type { NotHere, Service } from "./contracts.ts";
+import { BegunOnPage, consented } from "./declared-gate.ts";
 import { Operator } from "./operator.ts";
 import { servedBy } from "./redirects.ts";
 import { say } from "./said.ts";
@@ -411,15 +412,20 @@ export const signInHereLive = implement(signInHereFn, (input) =>
     }
     const signIns = yield* SignIns;
     const tabs = yield* SignInTabs;
-    const started = yield* signIns.start(
-      service,
-      account,
-      [],
-      input.site?.toLowerCase(),
-      input.account !== undefined,
-      base.value,
-      input.again === true
-    );
+    // Begun on the page: only connect's page may call this function.
+    const started = yield* signIns
+      .start(
+        service,
+        account,
+        [],
+        input.site?.toLowerCase(),
+        input.account !== undefined,
+        base.value,
+        input.again === true,
+        // The person's yes on the row, a consent for this account's copy, used now.
+        yield* consented(service, account, input.replace)
+      )
+      .pipe(Effect.provideService(BegunOnPage, true));
     // Known before the browser answers, so a callback that comes first still finds its tab.
     yield* tabs.opening(started.state, started.expiresAt, { account, suite });
     const at = yield* Clock.currentTimeMillis;

@@ -33,8 +33,9 @@ import {
 } from "../src/accounts.ts";
 import { amazonSignInsLive } from "../src/amazon-sign-in.ts";
 import { amazonLayer } from "../src/amazon.ts";
-import type { AccountEvent, Service } from "../src/contracts.ts";
+import type { AccountEvent, linkNewKey, Service } from "../src/contracts.ts";
 import { credentialsLive } from "../src/credentials.ts";
+import { declaredAttemptsLive } from "../src/declared-attempts.ts";
 import { deviceSignInsLive } from "../src/device-sign-in.ts";
 import { discoveryLive } from "../src/discovered.ts";
 import { identityCenterLayer } from "../src/identity-center.ts";
@@ -97,6 +98,11 @@ export interface World {
   readsDown: boolean;
   /** Names the token store refuses to read, as a store failing on one would. */
   readonly refuseReads: Set<string>;
+  /**
+   * Names the store keeps for other workers only: it refuses connect their value as iii's secrets
+   * worker does, SECRET_FORBIDDEN, which access tells apart from a store that could not answer.
+   */
+  readonly forbidden: Set<string>;
   /** The token store refuses to list what it holds while this is set. */
   listsDown: boolean;
   /** The token store refuses the next write only. */
@@ -109,6 +115,8 @@ export interface World {
   beforeWrite: ((name: string) => void) | undefined;
   /** Names whose readers the token store refuses to set, as a store failing on one would. */
   readonly refuseReaders: Set<string>;
+  /** Names the token store refuses to delete, as a store failing on one would. */
+  readonly refuseRemoves: Set<string>;
   /** How many values the token store has taken. */
   writes: number;
   /** How many times the token store has been read. */
@@ -144,6 +152,7 @@ type StoreWorld = Pick<
   | "afterWrite"
   | "beforeWrite"
   | "refuseReaders"
+  | "refuseRemoves"
   | "failNextWrite"
   | "readersOf"
   | "openSecrets"
@@ -151,6 +160,7 @@ type StoreWorld = Pick<
   | "storeDown"
   | "readsDown"
   | "refuseReads"
+  | "forbidden"
   | "listsDown"
   | "writes"
 >;
@@ -170,7 +180,9 @@ const makeLayer = (
     read: (name) =>
       Effect.suspend(() => {
         world.reads += 1;
-        return world.readsDown || world.refuseReads.has(name)
+        return world.readsDown ||
+          world.refuseReads.has(name) ||
+          world.forbidden.has(name)
           ? Effect.fail(
               new TokenStoreFailed({
                 operation: "read a sign-in",
@@ -180,6 +192,25 @@ const makeLayer = (
           : Effect.succeed(
               Option.map(Option.fromNullishOr(secrets.get(name)), Redacted.make)
             );
+      }),
+    access: (name) =>
+      Effect.suspend(() => {
+        if (world.readsDown || world.refuseReads.has(name)) {
+          return Effect.fail(
+            new TokenStoreFailed({
+              operation: "read a sign-in",
+              reason: "down",
+            })
+          );
+        }
+        if (!secrets.has(name)) {
+          return Effect.succeed("absent" as const);
+        }
+        return Effect.succeed(
+          world.forbidden.has(name)
+            ? ("forbidden" as const)
+            : ("readable" as const)
+        );
       }),
     // As iii's secrets worker keeps them: readers set when a secret is written, gone with it.
     readersOf: (name) =>
@@ -231,7 +262,7 @@ const makeLayer = (
       }),
     remove: (name) =>
       Effect.suspend(() => {
-        if (world.storeDown) {
+        if (world.storeDown || world.refuseRemoves.has(name)) {
           return Effect.fail(
             new TokenStoreFailed({
               operation: "delete a sign-in",
@@ -297,6 +328,7 @@ const makeLayer = (
     }),
     settings.of({ ...defaults, ...settingsOnly(changed) }),
     stepSignInsLayer,
+    declaredAttemptsLive,
     FetchHttpClient.layer,
     Layer.sync(EvlogLogger, () => createLogger()),
     changed.onLog === undefined
@@ -395,6 +427,7 @@ export const makeWorld = (
     afterWrite: undefined,
     beforeWrite: undefined,
     refuseReaders: new Set<string>(),
+    refuseRemoves: new Set<string>(),
     failNextWrite: false,
     reads: 0,
     readersOf: new Map<string, readonly string[]>(),
@@ -402,6 +435,7 @@ export const makeWorld = (
     storeDown: false,
     readsDown: false,
     refuseReads: new Set<string>(),
+    forbidden: new Set<string>(),
     listsDown: false,
     writes: 0,
   };
@@ -481,3 +515,9 @@ export const connect = (
     const url = yield* signIns.begin(service, account, turnOn);
     return yield* signIns.finish(provider.consent(url));
   });
+
+/** A pasted key's answer as the account it connected: a declared one_time key's answer is none. */
+export const asAccount = (answer: typeof linkNewKey.output.Type) =>
+  "account" in answer
+    ? Effect.succeed(answer)
+    : Effect.die(new Error("the paste answered no account"));

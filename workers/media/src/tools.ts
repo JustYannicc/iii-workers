@@ -1,14 +1,25 @@
 // The media tools (yt-dlp, ffmpeg, whisper.cpp) as programs in a container: one container per
-// job, started for it and removed with it, with nothing of the host mounted. The worker passes
-// arguments in and reads text out; a file crosses only by `podman cp`, one at a time, into or
-// out of the container's /work. Written for Podman's command line.
+// job, with no network, beside a container of the job's own guard, both started for it and
+// removed with it, with nothing of the host mounted. The worker passes arguments in and reads text
+// out; a file crosses only by `podman cp`, one at a time, into or out of the container's /work.
+// Written for Podman's command line; argv.ts has every argument list.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 import { Context, Effect, Layer, Semaphore } from "effect";
 import type { Scope } from "effect";
 
+import {
+  execArgv,
+  forwardArgv,
+  guardArgv,
+  guardName,
+  guardRunArgv,
+  removeArgv,
+  runArgv,
+} from "./argv.ts";
 import { Host } from "./host.ts";
+import { guardNetwork } from "./network.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { Trouble } from "./trouble.ts";
@@ -51,8 +62,15 @@ export interface Session {
 export class Tools extends Context.Service<
   Tools,
   {
-    /** Start a container; it is removed when the scope closes. Waits for a free slot first. */
-    readonly session: Effect.Effect<Session, Trouble, Scope.Scope>;
+    /**
+     * Start a job's two containers; both are removed when the scope closes. Waits for a free slot
+     * first. The tools' container has no network: every program in it reaches out only through
+     * the job's guard, which refuses private addresses unless `allowPrivate` (the host allows
+     * them, and the job is not strict).
+     */
+    readonly session: (
+      allowPrivate: boolean
+    ) => Effect.Effect<Session, Trouble, Scope.Scope>;
     /** Whether the container program and the image are there. */
     readonly check: Effect.Effect<{
       readonly ready: boolean;
@@ -141,12 +159,22 @@ export const execute = (
     });
   });
 
+/** What runs one host program: `execute`, or a test's stand-in. */
+export type Executor = (
+  command: string,
+  args: readonly string[],
+  options: RunOptions
+) => Effect.Effect<Ran>;
+
 // `timeout --signal=KILL` ends a program with this exit code.
 const KILLED = 137;
 
-export const toolsLive = Layer.effect(
-  Tools,
-  Effect.gen(function* makeTools() {
+const unavailable = (message: string) =>
+  new Trouble({ message, reason: "unavailable" });
+
+/** The tools, running each host program through `run`. */
+const makeTools = (run: Executor) =>
+  Effect.gen(function* buildTools() {
     const host = yield* Host;
     const services = yield* Effect.context<CurrentSettings>();
     const currentSettings = Effect.provide(settings.get, services);
@@ -173,14 +201,18 @@ export const toolsLive = Layer.effect(
     );
 
     const check = Effect.gen(function* checkTools() {
-      const version = yield* execute(command, ["--version"], { seconds: 15 });
+      const network = guardNetwork(host.containerArgs);
+      if (!network.ok) {
+        return { note: network.why, ready: false };
+      }
+      const version = yield* run(command, ["--version"], { seconds: 15 });
       if (!version.ok) {
         return {
           note: `The container program "${command}" does not run on the media worker's host (MEDIA_CONTAINER_COMMAND): ${version.says}`,
           ready: false,
         };
       }
-      const image = yield* execute(
+      const image = yield* run(
         command,
         ["image", "inspect", "--format", "{{.Id}}", host.mediaImage],
         { seconds: 15 }
@@ -196,104 +228,123 @@ export const toolsLive = Layer.effect(
           };
     });
 
-    const session = Effect.gen(function* startSession() {
-      // Waiting for a slot can be interrupted: a job that runs out of time while queued ends.
-      yield* Semaphore.takeScoped(slots, 1);
-      const current = yield* currentSettings;
-      const name = `media-${randomUUID().slice(0, 12)}`;
-      const seconds = Math.ceil(current.timeoutMinutes * 60);
-      // Registered before the container starts, so one that started as the job was interrupted
-      // is removed too. Removing a container that is not there does nothing.
-      yield* Effect.addFinalizer(() =>
-        execute(command, ["rm", "--force", "--time", "0", name], {
-          seconds: 30,
-        })
-      );
-      const started = yield* execute(
-        command,
-        [
-          "run",
-          "--detach",
-          // The image is built on this host: a missing one fails here, never pulled from a
-          // registry under that name.
-          "--pull=never",
-          "--rm",
-          "--init",
-          "--name",
-          name,
-          "--label",
-          "signalbox.media=job",
-          "--cap-drop",
-          "all",
-          "--security-opt",
-          "no-new-privileges",
-          "--memory",
-          `${current.memoryGb}g`,
-          "--cpus",
-          String(current.cpus),
-          "--pids-limit",
-          "512",
-          // The container ends by itself, so a worker that dies leaves nothing running for long.
-          "--timeout",
-          String(seconds + 60),
-          ...host.containerArgs,
-          host.mediaImage,
-          "sleep",
-          "infinity",
-        ],
-        { seconds: 120 }
-      );
-      if (!started.ok) {
+    // Runs a program's three steps (copy it in, start it, wait until it says it listens), stopping
+    // at the first that fails.
+    const bringUp = (steps: {
+      readonly copy: readonly string[];
+      readonly start: readonly string[];
+      readonly wait: readonly string[];
+    }) =>
+      Effect.gen(function* upTo() {
+        for (const step of [steps.copy, steps.start, steps.wait]) {
+          const done = yield* run(command, step, { seconds: 30 });
+          if (!done.ok) {
+            return done;
+          }
+        }
+        return { ...steps, ok: true as const };
+      });
+
+    // A container that did not start: the container program or the image is missing, or it says why.
+    const failed = (what: string, says: string) =>
+      Effect.gen(function* notStarted() {
         const state = yield* check;
-        return yield* new Trouble({
-          message: state.ready
-            ? `The media tools' container did not start: ${started.says}`
-            : state.note,
-          reason: "unavailable",
+        return yield* unavailable(
+          state.ready ? `${what} did not start: ${says}` : state.note
+        );
+      });
+
+    const session = (allowPrivate: boolean) =>
+      Effect.gen(function* startSession() {
+        const network = guardNetwork(host.containerArgs);
+        if (!network.ok) {
+          return yield* unavailable(network.why);
+        }
+        // Waiting for a slot can be interrupted: a job that runs out of time while queued ends.
+        yield* Semaphore.takeScoped(slots, 1);
+        const current = yield* currentSettings;
+        const name = `media-${randomUUID().slice(0, 12)}`;
+        const plan = {
+          cpus: current.cpus,
+          guardNetwork: network.value,
+          image: host.mediaImage,
+          memoryGb: current.memoryGb,
+          name,
+          seconds: Math.ceil(current.timeoutMinutes * 60),
+        };
+        // Registered before each container starts, so one that started as the job was interrupted
+        // is removed too, the tools' first (finalizers run last to first), then the guard's with
+        // its volume. Removing a container that is not there does nothing.
+        yield* Effect.addFinalizer(() =>
+          run(command, removeArgv(guardName(name)), { seconds: 30 })
+        );
+        yield* Effect.addFinalizer(() =>
+          run(command, removeArgv(name), { seconds: 30 })
+        );
+        const guardStarted = yield* run(command, guardRunArgv(plan), {
+          seconds: 120,
         });
-      }
-      const inside: Session = {
-        copy: (direction, hostPath, path, limit) =>
-          execute(
-            command,
-            direction === "in"
-              ? ["cp", hostPath, `${name}:${path}`]
-              : ["cp", `${name}:${path}`, hostPath],
-            { seconds: limit }
-          ).pipe(
-            Effect.map((ran) =>
-              !ran.ok && stopping ? { ...ran, says: STOPPING } : ran
-            )
-          ),
-        // The time limit is enforced inside the container as well: ending `podman exec` out
-        // here would leave the program running in there.
-        run: (program, args, options) =>
-          execute(
-            command,
-            [
-              "exec",
-              name,
-              "timeout",
-              "--signal=KILL",
-              String(options.seconds),
-              program,
-              ...args,
-            ],
-            { ...options, seconds: options.seconds + 15 }
-          ).pipe(
-            Effect.map((ran) => {
-              if (!ran.ok && stopping) {
-                return { ...ran, says: STOPPING };
-              }
-              return ran.code === KILLED
-                ? { ...ran, says: overTime(options.seconds), timedOut: true }
-                : ran;
-            })
-          ),
-      };
-      return inside;
-    });
+        if (!guardStarted.ok) {
+          return yield* failed(
+            "The media tools' link guard container",
+            guardStarted.says
+          );
+        }
+        // The guard first, then the tools' container and its forwarder: no tool runs until the
+        // way out answers, and the tools' container has no other.
+        const guarded = yield* bringUp(guardArgv(name, allowPrivate));
+        if (!guarded.ok) {
+          return yield* unavailable(
+            `The media tools' link guard did not start: ${guarded.says}`
+          );
+        }
+        const started = yield* run(command, runArgv(plan), { seconds: 120 });
+        if (!started.ok) {
+          return yield* failed("The media tools' container", started.says);
+        }
+        const forwarded = yield* bringUp(forwardArgv(name));
+        if (!forwarded.ok) {
+          return yield* unavailable(
+            `The media tools' way to their link guard did not start: ${forwarded.says}`
+          );
+        }
+        const inside: Session = {
+          copy: (direction, hostPath, path, limit) =>
+            run(
+              command,
+              direction === "in"
+                ? ["cp", hostPath, `${name}:${path}`]
+                : ["cp", `${name}:${path}`, hostPath],
+              { seconds: limit }
+            ).pipe(
+              Effect.map((ran) =>
+                !ran.ok && stopping ? { ...ran, says: STOPPING } : ran
+              )
+            ),
+          // The time limit is enforced inside the container as well: ending `podman exec` out
+          // here would leave the program running in there.
+          run: (program, args, options) =>
+            run(command, execArgv(name, program, args, options.seconds), {
+              ...options,
+              seconds: options.seconds + 15,
+            }).pipe(
+              Effect.map((ran) => {
+                if (!ran.ok && stopping) {
+                  return { ...ran, says: STOPPING };
+                }
+                return ran.code === KILLED
+                  ? { ...ran, says: overTime(options.seconds), timedOut: true }
+                  : ran;
+              })
+            ),
+        };
+        return inside;
+      });
 
     return { check, session };
-  })
-);
+  });
+
+export const toolsLive = Layer.effect(Tools, makeTools(execute));
+
+/** The tools on a stand-in executor, for tests of what the worker asks the container program. */
+export const toolsWith = (run: Executor) => Layer.effect(Tools, makeTools(run));

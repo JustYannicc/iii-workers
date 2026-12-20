@@ -37,6 +37,7 @@ import {
   removeInput,
   removeService,
   renameAccount,
+  replaceConsent,
   keepClientSecretFn,
   setClient,
   setDefaultAccount,
@@ -48,6 +49,8 @@ import {
   webContinueFn,
   webSignInFn,
 } from "../../src/contracts.ts";
+import { agentAdded, agentRevoked } from "./agents.ts";
+import { vouched } from "./declared.ts";
 import {
   causeWords,
   GENERIC,
@@ -155,16 +158,6 @@ export const mcpClients = consoleRuntime.atom((get) => {
   get(mcpClientsChanged);
   return inWords(call(mcpClientsShown, {}, READ));
 });
-
-/** Makes a client of the MCP door; its bearer goes straight to the secret store. */
-export const createMcpClient = consoleRuntime.fn<
-  typeof mcpClientsCreate.input.Type
->()((input) => inWords(call(mcpClientsCreate, input)));
-
-/** Takes a client of the MCP door back. */
-export const revokeMcpClient = consoleRuntime.fn<
-  typeof mcpClientsRevoke.input.Type
->()((input) => inWords(call(mcpClientsRevoke, input)));
 
 /** Why a read failed, in connect's words or the page's own (failure-words.ts). */
 const failureText = <A, E extends Failure>(
@@ -753,14 +746,16 @@ export const cannotStart = consoleRuntime.atom((get) =>
     });
     const asked = suitesOf(services, accounts, clients).flatMap((suite) => {
       const service = webServiceOf(suite);
-      return service === undefined ? [] : [{ service, suite: suite.id }];
+      return service === undefined
+        ? []
+        : [{ name: suite.name, service, suite: suite.id }];
     });
     const answers = yield* Effect.all(
-      asked.map(({ service, suite }) =>
+      asked.map(({ name, service, suite }) =>
         call(webCanSignInFn, { service }, READ).pipe(
-          // The page's own sentence for connect's code, never the reason that came with it.
-          Effect.map(({ ready, why }): readonly [string, string][] =>
-            ready ? [] : [[suite, notReadyWords(why)]]
+          // The page's own sentence for connect's codes, never the reason that came with it.
+          Effect.map((answer): readonly [string, string][] =>
+            answer.ready ? [] : [[suite, notReadyWords(answer, name)]]
           ),
           // Not known is not refused: the sign-in itself says why when it fails.
           Effect.orElseSucceed((): readonly [string, string][] => [])
@@ -833,10 +828,79 @@ export const canSignInHere = consoleRuntime.atom((get) =>
 // Setting an app or linking a key reads state only; neither waits on anything outside the engine.
 const WRITE_TIMEOUT = "20 seconds";
 
+/** What the agents card last said: what an add or a Revoke did, or why it could not. */
+export interface AgentsNotice {
+  readonly failed: boolean;
+  readonly text: string;
+}
+
+/** The agents card's last sentence; an add or a Revoke clears it when it starts. */
+export const agentsNotice = Atom.make<AgentsNotice | null>(null).pipe(
+  Atom.keepAlive
+);
+
+/**
+ * Runs one of the agents card's writes: its sentence kept for the card, said out loud when it
+ * went through, and the page's own words for why when it did not.
+ */
+const forAgents = <A, E extends Failure, R>(
+  write: Effect.Effect<A, E, R>,
+  done: (answer: A) => string,
+  failed: string
+) =>
+  Effect.gen(function* written() {
+    const registry = yield* AtomRegistry;
+    registry.set(agentsNotice, null);
+    yield* inWords(write).pipe(
+      Effect.match({
+        onFailure: ({ message }) => {
+          registry.set(agentsNotice, {
+            failed: true,
+            text: `${failed} ${message}`,
+          });
+        },
+        onSuccess: (answer) => {
+          const text = done(answer);
+          registry.set(agentsNotice, { failed: false, text });
+          registry.set(
+            announcement,
+            nextAnnouncement(registry.get(announcement), text)
+          );
+        },
+      })
+    );
+  });
+
+/** Makes a client of the MCP door; its bearer goes straight to the secret store. */
+export const createMcpClient = consoleRuntime.fn<
+  typeof mcpClientsCreate.input.Type
+>()((input) =>
+  forAgents(
+    call(mcpClientsCreate, input, { timeout: WRITE_TIMEOUT }),
+    ({ label }) => agentAdded(label),
+    `Couldn't add ${input.label}.`
+  )
+);
+
+/** Takes a client of the MCP door back, by its id, said by its label. */
+export const revokeMcpClient = consoleRuntime.fn<{
+  readonly id: string;
+  readonly label: string;
+}>()(({ id, label }) =>
+  forAgents(
+    call(mcpClientsRevoke, { id }, { timeout: WRITE_TIMEOUT }),
+    ({ revoked }) => agentRevoked(label, revoked),
+    `Couldn't revoke ${label}.`
+  )
+);
+
 /**
  * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for
  * the suite, and what it did said out loud. The page reads again when it lands (CHANGES).
  */
+/** A sentence that ends by saying to paste the key again. */
+const PASTE_AGAIN_END = /paste the key again\.?\s*$/iu;
+
 const forSuite = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
@@ -856,7 +920,11 @@ const forSuite = <A, E extends Failure, R>(
         onFailure: ({ message }) => {
           registry.set(problems, {
             ...registry.get(problems),
-            [suite.id]: next === undefined ? message : `${message} ${next}`,
+            // A sentence that says to paste the key again already says what to do next: once.
+            [suite.id]:
+              next === undefined || PASTE_AGAIN_END.test(message)
+                ? message
+                : `${message} ${next}`,
           });
         },
         onSuccess: () => {
@@ -1026,6 +1094,49 @@ export const saveApp = consoleRuntime.fn<AppGiven>()(
   { concurrent: true }
 );
 
+/** A consent the page asks connect for, after the person said replace on a declared row. */
+export interface ConsentAsked {
+  readonly suite: SuiteRow;
+  readonly service: string;
+  /** The account whose copy it is for; the default when none. */
+  readonly account?: string;
+}
+
+/**
+ * Asks connect for a consent to replace the key kept where one account's copy goes
+ * (connect::accounts::replace-consent): its id, which the paste or sign-in then presents, or
+ * none, with why kept for the suite, when connect gave none.
+ */
+export const consentHere = consoleRuntime.fn<ConsentAsked>()(
+  ({ account, service, suite }) =>
+    Effect.gen(function* consentAsked() {
+      const registry = yield* AtomRegistry;
+      return yield* connectedFirst.pipe(
+        Effect.andThen(
+          inWords(
+            call(
+              replaceConsent,
+              account === undefined ? { service } : { account, service },
+              { timeout: WRITE_TIMEOUT }
+            ),
+            suite.name
+          )
+        ),
+        Effect.map(({ consent }) => Option.some(consent)),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            registry.set(problems, {
+              ...registry.get(problems),
+              [suite.id]: error.message,
+            });
+            return Option.none<string>();
+          })
+        )
+      );
+    }),
+  { concurrent: true }
+);
+
 /** A key service's key, given on the page, pasted into a masked field. */
 export interface KeyGiven {
   readonly suite: SuiteRow;
@@ -1036,9 +1147,23 @@ export interface KeyGiven {
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
+  /** For a declared service: the consent connect gave, after the person's yes, to replace a key kept where its copy goes. */
+  readonly replace?: string;
+  /** The account whose key this replaces: Replace key on that account's row. */
+  readonly account?: string;
 }
 
 const PASTE_KEY_AGAIN = "Paste the key again.";
+
+/** What a pasted key's row says once connect took it: given, kept, or connected. */
+const pastedWords = (suite: SuiteRow): string => {
+  if (suite.declared?.kind === "one_time") {
+    return `Given to ${suite.name}.`;
+  }
+  return suite.declared === undefined || vouched(suite)
+    ? `${suite.name} is connected.`
+    : `The ${suite.name} key is kept.`;
+};
 
 const TRY_KEY_AGAIN = "To try again, paste the key again.";
 
@@ -1047,8 +1172,11 @@ const TRY_KEY_AGAIN = "To try again, paste the key again.";
  * the key, checks it with the service and names the account for whom the service says it is.
  */
 export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
-  whileConnected(({ fields, key, service, site, suite }) => {
+  whileConnected(({ account, fields, key, replace, service, site, suite }) => {
     const input: Mutable<typeof linkNewKey.input.Type> = { service };
+    if (account !== undefined) {
+      input.account = account;
+    }
     if (key !== undefined) {
       const value = takeOnce(key);
       if (value === undefined) {
@@ -1066,11 +1194,22 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
     if (fields !== undefined) {
       input.fields = fields;
     }
+    if (replace !== undefined) {
+      input.replace = replace;
+    }
     // The key was taken from the field when it was sent, so trying again means pasting it again.
+    // Nobody can observe link-new-key, and a key given once makes no account, so connect raises
+    // nothing CHANGES hears: the lists are read again here, which closes the sheet that sent it.
     return forSuite(
       suite,
-      call(linkNewKey, input, { timeout: WRITE_TIMEOUT }),
-      `${suite.name} is connected.`,
+      call(linkNewKey, input, { timeout: WRITE_TIMEOUT }).pipe(
+        Effect.tap(() =>
+          Effect.gen(function* readAgain() {
+            (yield* AtomRegistry).refresh(snapshot);
+          })
+        )
+      ),
+      pastedWords(suite),
       key === undefined ? undefined : TRY_KEY_AGAIN
     );
   }),

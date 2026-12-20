@@ -16,6 +16,7 @@ import {
   namedBy,
   now,
   originOf,
+  pageMarkOf,
   personConflict,
   publicAccount,
   publicUrl,
@@ -35,6 +36,7 @@ import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
 import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { IMPORT_PREFIX } from "./secret-names.ts";
 import { atSite, siteOf, placeOf } from "./sites.ts";
 import {
   keyName,
@@ -54,10 +56,6 @@ const refused = (
     | "already_connected",
   reason: Said
 ): SignInFailed => signInFailed(kind, reason);
-
-// Only a secret made for the import is read as a refresh token, and deleted once connect has its
-// own: never a key, a client secret or a token another worker reads.
-export const IMPORT_PREFIX = "IMPORT_";
 
 /** The refresh token the export put in the store, read by reference. */
 export const exported = Effect.fnUntraced(function* exported(
@@ -344,6 +342,8 @@ export const importLive = implement(importAccount, (input) =>
         ...signInBinding(service),
         ...labelsOf(input.labels, current),
         ...namedBy(current, input.account !== undefined),
+        // An import is the page's alone (callers: "app"): what it brings in carries its mark.
+        ...pageMarkOf(true),
         on: Object.fromEntries(
           on.map((member) => [member.id, originOf(member.api.base_url)])
         ),

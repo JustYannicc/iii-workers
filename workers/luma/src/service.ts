@@ -44,5 +44,5 @@ export const web = defineService({
   api: { base_url: "https://luma.com" },
   auth: { site: manifest.name, type: "web_session" },
   id: manifest.name,
-  name: "Luma (signed in on luma.com)",
+  name: "Luma account",
 });

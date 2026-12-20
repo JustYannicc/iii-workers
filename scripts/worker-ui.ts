@@ -225,20 +225,77 @@ export const pageBuildProblems = (
   ];
 };
 
-/** The page's own files under ui/: what its build lints, without its build output. */
-const pageSources = (ui: string): string[] =>
+// iii's PageMain, opening (not self-closing), with its attributes; and what follows it.
+const PAGE_MAIN =
+  /<PageMain\b(?<attributes>[^>]*?)(?<!\/)>(?<after>\s*<?[\w.]*)/gu;
+const CLASS_NAME = /\bclassName\s*=\s*["'](?<names>[^"']+)["']/u;
+
+/** Whether a page's stylesheet makes the class scroll: its rule sets overflow(-y) to auto or scroll. */
+const scrollsByClass = (name: string, sheets: readonly string[]) => {
+  const rule = new RegExp(
+    `\\.${name.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*\\{(?<body>[^}]*)\\}`,
+    "gu"
+  );
+  return sheets.some((sheet) =>
+    [...sheet.matchAll(rule)].some((match) =>
+      /\boverflow(?:-y)?\s*:\s*(?:auto|scroll)\b/u.test(
+        match.groups?.body ?? ""
+      )
+    )
+  );
+};
+
+/**
+ * Whether a page's content can scroll in the console. iii's PageMain fills the pane and clips what
+ * overflows it (`overflow: hidden`), so what is directly inside it must scroll: `<PageScroll>`
+ * from iii-effect-ui/react, or a PageMain whose own class the page's stylesheet makes scroll, as
+ * the pages on iii's own components did before PageScroll. `scripts` are the page's TypeScript
+ * files, `sheets` its CSS; read from the text, comments left out.
+ */
+export const pageScrollProblems = (
+  scripts: readonly string[],
+  sheets: readonly string[]
+) => {
+  const css = sheets.map((sheet) => sheet.replaceAll(/\/\*[\s\S]*?\*\//gu, ""));
+  const unscrolled = scripts.flatMap((script) =>
+    [...uncommented(script).matchAll(PAGE_MAIN)].filter((match) => {
+      if (/^\s*<PageScroll\b/u.test(match.groups?.after ?? "")) {
+        return false;
+      }
+      const names =
+        CLASS_NAME.exec(match.groups?.attributes ?? "")?.groups?.names ?? "";
+      return !names
+        .split(/\s+/u)
+        .some((name) => name !== "" && scrollsByClass(name, css));
+    })
+  );
+  return unscrolled.length === 0
+    ? []
+    : [
+        `its page puts what it draws straight inside <PageMain>, which clips what overflows the pane (overflow: hidden), so what lies below the window cannot be reached. Fix: put it inside <PageScroll> from "iii-effect-ui/react", directly in <PageMain>, as workers/greeter/ui/src/page.tsx does`,
+      ];
+};
+
+// Build output and installed packages, which are no page's own files.
+const NOT_OWN = /(?:^|[\\/])(?:dist|node_modules)(?:[\\/]|$)/u;
+// What the console draws: the page's own files, its fixtures (previews outside the console) left out.
+const NOT_DRAWN = /(?:^|[\\/])(?:dist|node_modules|fixtures)(?:[\\/]|$)/u;
+
+/** The page's own files under ui/ of one kind, outside the folders `skip` names. */
+const pageFiles = (ui: string, kind: RegExp, skip = NOT_OWN): string[] =>
   readdirSync(ui, { recursive: true, withFileTypes: true })
     .filter(
       (entry) =>
         entry.isFile() &&
-        /\.(?:tsx?|css)$/u.test(entry.name) &&
-        !/(?:^|[\\/])(?:dist|node_modules)(?:[\\/]|$)/u.test(
-          path.relative(ui, entry.parentPath)
-        )
+        kind.test(entry.name) &&
+        !skip.test(path.relative(ui, entry.parentPath))
     )
     .map((entry) =>
       readFileSync(path.join(entry.parentPath, entry.name), "utf-8")
     );
+
+/** The page's own files under ui/: what its build lints, without its build output. */
+const pageSources = (ui: string): string[] => pageFiles(ui, /\.(?:tsx?|css)$/u);
 
 /** The problems of a worker's interfaces; a worker without ui/ has only the import rule. */
 export const uiProblems = async (dir: string) => {
@@ -263,6 +320,10 @@ export const uiProblems = async (dir: string) => {
         pageSources(path.join(dir, "ui"))
       )
     : [];
+  const scrolls = pageScrollProblems(
+    pageFiles(path.join(dir, "ui"), /\.tsx?$/u, NOT_DRAWN),
+    pageFiles(path.join(dir, "ui"), /\.css$/u, NOT_DRAWN)
+  );
   // A stock layer's slot this worker serves (SLOTS) is its own function, under the layer's id.
   const foreign = foreignIds(text, worker).filter(
     (id) => SLOTS.get(id) !== worker
@@ -270,6 +331,7 @@ export const uiProblems = async (dir: string) => {
   return [
     ...imports,
     ...builds,
+    ...scrolls,
     ...(foreign.length === 0
       ? []
       : [

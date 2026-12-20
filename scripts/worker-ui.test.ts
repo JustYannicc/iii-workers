@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { foreignIds, pageBuildProblems } from "./worker-ui.ts";
+import {
+  foreignIds,
+  pageBuildProblems,
+  pageScrollProblems,
+} from "./worker-ui.ts";
 
 test("a page's own ids and its browser handlers pass; another worker's id is named, a mention in a sentence is not", () => {
   const bundle = `
@@ -164,4 +168,54 @@ test("a page on the kit draws inside <Blocks>, and the rule reads lint options a
   const elsewhere =
     'await buildWorkerUi({ lint: {}, root, scope: "x", other: { strict: true } });';
   assert.match(pageBuildProblems(elsewhere, []).join(""), /less than/u);
+});
+
+test("what a page draws in iii's PageMain scrolls: PageScroll directly inside it, or a class the page's sheet makes scroll", () => {
+  const clipped = `
+    <PageShell>
+      <PageHeader title="Connections" />
+      <PageMain>
+        <Blocks><ul>{rows}</ul></Blocks>
+      </PageMain>
+    </PageShell>`;
+  assert.equal(pageScrollProblems([clipped], []).length, 1);
+  assert.equal(
+    pageScrollProblems(["<PageMain><Summary /></PageMain>"], []).length,
+    1,
+    "a page on iii's own components too"
+  );
+  assert.deepEqual(
+    pageScrollProblems(
+      [
+        clipped
+          .replace("<Blocks>", "<PageScroll><Blocks>")
+          .replace("</Blocks>", "</Blocks></PageScroll>"),
+      ],
+      []
+    ),
+    []
+  );
+  assert.deepEqual(
+    pageScrollProblems(
+      ['<PageMain className="aws-ui-main"><Content /></PageMain>'],
+      ['[data-iii-ui="aws"] .aws-ui-main { min-height: 0; overflow: auto; }']
+    ),
+    []
+  );
+  // A class the sheet does not make scroll, or makes scroll only in a comment, is no scroller.
+  assert.equal(
+    pageScrollProblems(
+      ['<PageMain className="aws-ui-main"><Content /></PageMain>'],
+      [".aws-ui-main { min-height: 0; } /* .aws-ui-main { overflow: auto } */"]
+    ).length,
+    1
+  );
+  // PageScroll named only in a comment does not count.
+  assert.equal(
+    pageScrollProblems(
+      ["<PageMain>{/* <PageScroll> */}<Rows /></PageMain>"],
+      []
+    ).length,
+    1
+  );
 });

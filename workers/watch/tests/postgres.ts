@@ -38,6 +38,7 @@ import { savePolicy } from "../src/policy.ts";
 import { readProject, readStatus } from "../src/queries.ts";
 import { startupGeneration } from "../src/runtime.ts";
 import { settings } from "../src/settings.ts";
+import { verifyCutoff } from "./postgres-cutoff.ts";
 import { verifyRecovery } from "./postgres-grants.ts";
 import { verifyReadiness } from "./postgres-readiness.ts";
 
@@ -121,12 +122,14 @@ await Effect.runPromise(
     const retry = yield* sql.withTransaction(
       claim({ owner, now: at, leaseMs: 30_000 })
     );
-    assert.equal(retry?.eventId, lost.eventId);
+    assert.ok(retry);
+    assert.equal(retry.eventId, lost.eventId);
     assert.equal(retry?.attempt, 2);
     const success = { kind: "sent", threadTs: "1234567890.123456" } as const;
     const ack = (id: string) =>
       sql.withTransaction(
         acknowledge({
+          attempt: retry.attempt,
           owner: id,
           now: at,
           eventId: lost.eventId,
@@ -608,3 +611,5 @@ await Effect.runPromise(
 );
 
 await Effect.runPromise(verifyReadiness.pipe(Effect.provide(db)));
+
+await Effect.runPromise(verifyCutoff.pipe(Effect.provide(db)));

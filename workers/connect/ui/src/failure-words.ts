@@ -12,7 +12,11 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { NotHere, WebNotReady } from "../../src/contracts.ts";
+import type {
+  NotHere,
+  WebNotReady,
+  WebRouteState,
+} from "../../src/contracts.ts";
 import { SaidSpec } from "../../src/said-spec.ts";
 import type { Saying } from "../../src/said-spec.ts";
 
@@ -23,7 +27,7 @@ export class SaidHere extends Data.TaggedError("SaidHere")<{
 
 /** What any failure the page has no sentence of its own for is said as. */
 export const GENERIC =
-  "It did not go through, for a reason connect cannot repeat here. Try again.";
+  "It didn't go through, and the reason can't be shown here. Try again.";
 
 const Status = Schema.Int;
 const statusOf = (said: Saying | undefined): number | undefined =>
@@ -48,7 +52,7 @@ const checkMeant = (meant: Saying | undefined): string => {
       return "does not let this key ask whose it is (HTTP 403)";
     }
     case "keys.answered-404": {
-      return "has nothing where connect asks whose the key is (HTTP 404)";
+      return "has nothing where it is asked whose the key is (HTTP 404)";
     }
     case "keys.answered-429": {
       return "is too busy to answer now (HTTP 429). Try again in a minute";
@@ -60,11 +64,11 @@ const checkMeant = (meant: Saying | undefined): string => {
     }
     case "keys.answered-other": {
       return status === undefined
-        ? "did not answer as expected when connect asked whose the key is"
-        : `answered HTTP ${status} when connect asked whose the key is`;
+        ? "did not answer as expected when asked whose the key is"
+        : `answered HTTP ${status} when asked whose the key is`;
     }
     default: {
-      return "did not answer as expected when connect asked whose the key is";
+      return "did not answer as expected when asked whose the key is";
     }
   }
 };
@@ -79,19 +83,25 @@ const PLAIN = new Map<string, string>([
   // A key given on the page (link-new-key, link).
   [
     "keys.not-found",
-    "connect could not find this key in the secret store. Paste it again.",
+    "This key isn't kept on this server any more. Paste it again.",
   ],
-  ["keys.unreadable", "connect could not read this key."],
+  [
+    "keys.unreadable",
+    "This key couldn't be read just now. Try again in a moment.",
+  ],
   ["keys.user-colon", "A user cannot hold a colon."],
   ["keys.client-secret", "This is an OAuth app's client secret, not a key."],
   [
     "keys.linked-elsewhere",
     "This key is already linked to another account. Remove that account first to use the key here.",
   ],
-  ["keys.is-sign-in", "This is where connect keeps a sign-in, not a key."],
+  [
+    "keys.is-sign-in",
+    "That is a sign-in kept here, not a key. Paste the key itself.",
+  ],
   [
     "keys.shared",
-    "This key is not given to connect alone. Paste it here instead.",
+    "Other parts of this server can read this key too. Paste it here instead.",
   ],
   [
     "keys.wrong-person",
@@ -102,13 +112,20 @@ const PLAIN = new Map<string, string>([
     "This account was connected or changed while the key was checked. Look at it, then try again.",
   ],
   ["keys.not-kept", "The key could not be kept. Try again in a moment."],
+  // A declared service's copy (declared-copies.ts): never the name it is kept under.
+  ["declared.kept-elsewhere", "A key for this is already kept on this server."],
+  [
+    "declared.kept-unreadable",
+    "A key for this is already kept on this server, and this page can't replace it. Ask whoever runs this server to remove it first.",
+  ],
+  ["declared.not-kept", "The key could not be kept. Try again in a moment."],
   [
     "keys.store-refused",
-    "The key could not be kept in the secret store. Try again in a moment.",
+    "The key couldn't be kept on this server. Try again in a moment.",
   ],
   [
     "key-bindings.nowhere",
-    "connect has no record that this key was given here, so it sends it nowhere. Paste the key again.",
+    "There's no record that this key was given here for this site, so it isn't sent. Paste the key again.",
   ],
   // An OAuth app given on the page (keep-secret, clients::set).
   [
@@ -131,12 +148,15 @@ const PLAIN = new Map<string, string>([
   // An account's inputs (inputs::set, inputs::remove).
   [
     "input-functions.store-silent",
-    "The secret store did not answer. Try again in a moment.",
+    "Something on this server didn't answer just now. Try again in a moment.",
   ],
   ["input-functions.not-kept", "The file could not be kept. Give it again."],
   ["input-functions.file-needed", "This input is a file: choose one."],
   ["input-functions.given-on-page", "Give this input in its field here."],
-  ["input-functions.not-alone", "That secret is not given to connect alone."],
+  [
+    "input-functions.not-alone",
+    "Other parts of this server can read that secret too. Give it in its field here.",
+  ],
   [
     "functions.not-removed",
     "It could not be removed: its session could not be deleted. Remove it again.",
@@ -144,24 +164,27 @@ const PLAIN = new Map<string, string>([
   // An account brought in (import, import-check).
   [
     "importer.not-export",
-    "This is not an export: name it IMPORT_ and something, a secret made for this import.",
+    "This isn't an export: an export's name starts with IMPORT_. Give the name of a secret made for this import.",
   ],
   [
     "importer.shared",
-    "This export is not given to connect alone: keep it in the secret store with connect as its only reader.",
+    "Other parts of this server can read this export too. Keep it as a secret only Connections reads, then bring it in again.",
   ],
   [
     "importer.store-silent",
-    "connect could not read the export: the secret store did not answer.",
+    "This server didn't answer when asked for the export. Try again in a moment.",
   ],
-  ["importer.not-found", "The export is not in the secret store."],
+  [
+    "importer.not-found",
+    "There's no export of that name on this server. Check its name.",
+  ],
   [
     "importer.renewed-not-kept",
-    "The sign-in was renewed, but its new refresh token could not be kept; it has to be signed in again.",
+    "The sign-in was renewed, but it couldn't be kept here. Sign in again.",
   ],
   [
     "importer.parked",
-    "The renewed sign-in is kept beside the export, under its name followed by _RENEWED: bring it in from there.",
+    "The renewed sign-in is kept beside the export, under its name with _RENEWED at the end. Bring it in under that name.",
   ],
   [
     "importer.other-site",
@@ -175,15 +198,54 @@ const PLAIN = new Map<string, string>([
     "importer.not-saved",
     "The sign-in could not be saved here; the export still holds it, so bring it in again.",
   ],
+  // Renaming an account moves its sign-in (Credentials.move).
+  [
+    "credentials.not-saved-renamed",
+    "The sign-in couldn't be moved to the new name. Rename it again.",
+  ],
+  [
+    "credentials.sign-in-finishing",
+    "A sign-in of this account is still finishing; try again in a moment.",
+  ],
+  [
+    "credentials.store-silent",
+    "Something on this server didn't answer just now. Try again in a moment.",
+  ],
+  // A file given for an account's input (inputs::set).
+  ["inputs.not-base64", "That file didn't arrive whole. Choose it again."],
+  [
+    "inputs.too-large",
+    "That file is too large for this input. Choose a smaller one.",
+  ],
+  // A sign-in started in iii's browser, or an account brought in.
+  [
+    "sign-in.busy",
+    "Too many sign-ins were started and not finished. Wait a few minutes and try again.",
+  ],
+  [
+    "sign-in.not-saved",
+    "The sign-in worked but could not be saved here. Try again in a moment.",
+  ],
+  // Removing an account deletes the web sessions kept for it.
+  [
+    "web-session-custody.store-silent",
+    "Something on this server didn't answer just now. Try again in a moment.",
+  ],
   // The MCP door's clients.
   [
     "mcp-clients.store-refused",
-    "The secret store did not take the agent's key; nothing was made.",
+    "The agent's key couldn't be kept on this server, so nothing was made. Try again.",
   ],
 ]);
 
 /** The page's sentence for each phrase that names the suite, from the name on the page's own row. */
 const NAMED = new Map<string, (name: string, said: Saying) => string>([
+  // A declared one_time key sent without a key (declared-copies.ts).
+  ["declared.paste-it", (name) => `Paste the key to give it to ${name}.`],
+  [
+    "declared.not-shaped",
+    (name) => `That doesn't look like a key for ${name}.`,
+  ],
   // Signing an account in again asked for a service it does not have on (sign-in.ts).
   [
     "sign-in.renew-widens",
@@ -198,7 +260,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "web-sign-in.no-keeper",
     (name) =>
-      `${name}'s sign-in could not be started: the worker that keeps web sessions is not running.`,
+      `${name}'s sign-in could not be started: signing in to websites is not running on this machine. Nothing for you to do; try again once it runs.`,
   ],
   [
     "web-sign-in.not-kept",
@@ -208,11 +270,12 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "web-sign-in.not-started",
     (name) =>
-      `${name}'s sign-in could not be started: web-sessions did not answer, or does not know the site.`,
+      `${name}'s sign-in could not be started: signing in to websites did not answer. Try again in a moment.`,
   ],
   [
     "web-sign-in.not-continued",
-    (name) => `${name}'s sign-in could not go on: web-sessions did not answer.`,
+    (name) =>
+      `${name}'s sign-in could not go on: signing in to websites did not answer. Try again in a moment.`,
   ],
   [
     "keys.unreachable",
@@ -222,11 +285,60 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "keys.withheld",
     (name) =>
-      `${name} said who the key is for in a form connect will not keep. Try once more.`,
+      `${name} said who the key is for in a form this page can't keep. Try once more.`,
   ],
   [
     "keys.refused-401",
     (name) => `${name} refused the key (HTTP 401). Check it was copied whole.`,
+  ],
+  // A key check of a service that signs in as a client: what it refused with is not repeated.
+  [
+    "credentials.client-refused",
+    (name) =>
+      `${name} refused the client ID or secret. Check both were copied whole.`,
+  ],
+  // A sign-in started in iii's browser, or an account brought in.
+  [
+    "sign-in.account-changed",
+    (name) =>
+      `${name}'s setup changed while you were signing in, so nothing was kept. Start the sign-in again.`,
+  ],
+  [
+    "sign-in.finishing",
+    (name) =>
+      `Another sign-in of this ${name} account is still finishing. Try again in a moment.`,
+  ],
+  [
+    "sign-in.not-reached",
+    (name) =>
+      `${name} could not be reached to start the sign-in. Try again in a moment.`,
+  ],
+  [
+    "sign-in.not-set-up",
+    (name) =>
+      `Nobody can sign in to ${name} here yet: its app has to be set up once. Set it up from its row; reload the page if it isn't there.`,
+  ],
+  [
+    "sign-in.renewal-lost-kept",
+    (name) =>
+      `${name}'s setup changed while this account was being signed in again, so it wasn't saved. Sign in again from its row.`,
+  ],
+  // The service said in the body that the key is refused (api.token_refused): no status said.
+  [
+    "keys.refused",
+    (name) => `${name} refused the key. Check it was copied whole.`,
+  ],
+  // Replace key with a key the service names another account for.
+  [
+    "keys.other-account",
+    (name) =>
+      `${name} says this key is for another account than the one it would replace. Remove this account first, then paste the key again.`,
+  ],
+  // Replace key on a declared row whose copy's name holds nothing to replace (replace-consent).
+  [
+    "declared.no-copy",
+    (name) =>
+      `There's no ${name} key here to replace. Reload the page to see what its row offers.`,
   ],
   [
     "keys.check-answered",
@@ -255,7 +367,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     (name) => `${name} is connected by signing in, not with a key.`,
   ],
   ["sites.say-which", (name) => `Say which ${name} site to connect.`],
-  ["sites.not-a-site", (name) => `That is not a ${name} site.`],
+  ["sites.not-a-site", (name) => `${name} does not know that site.`],
   [
     "sites.kept-elsewhere",
     (name) =>
@@ -264,7 +376,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "services.apps-one-site",
     (name) =>
-      `${name}'s apps belong to one site: give the site this one was registered at.`,
+      `${name}'s apps belong to one site: give the site this app was made at.`,
   ],
   ["services.takes-key", (name) => `${name} takes a key; it has no OAuth app.`],
   ["services.no-services", (name) => `${name} has no services.`],
@@ -281,7 +393,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "functions.rename-web",
     (name) =>
-      `${name} is signed in by web-sessions under this name: remove it and connect it again under the new one.`,
+      `${name} is signed in through its site under this name, so it can't be renamed: remove it and connect it again under the new one.`,
   ],
   [
     "importer.no-longer-accepted",
@@ -296,7 +408,7 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "importer.no-new-token",
     (name) =>
-      `${name} renewed the sign-in without a new refresh token, and the one it replaced is spent.`,
+      `${name} renewed the sign-in but gave nothing to renew it with next time, so it can't be kept. Sign in again.`,
   ],
   [
     "importer.takes-key",
@@ -327,18 +439,76 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
 const NOT_READY = new Map<typeof WebNotReady.Type, string>([
   [
     "browser_unavailable",
-    "iii's browser does not answer. Start it, then come back.",
+    "iii's browser is not answering, so the sign-in page cannot open. Nothing for you to do; this comes back once the browser runs.",
   ],
-  ["no_keeper", "The worker that keeps web sessions is not running."],
-  ["not_answered", "web-sessions did not answer."],
-  ["other", "web-sessions cannot start a sign-in now."],
-  ["route_unavailable", "The network route this site needs is not up."],
-  ["unknown_site", "No worker has described this site to web-sessions yet."],
+  [
+    "no_keeper",
+    "Signing in to websites is not running on this machine. Nothing for you to do; this comes back once it runs.",
+  ],
+  [
+    "not_answered",
+    "Signing in to websites did not answer just now. Try again in a moment.",
+  ],
+  ["other", "This sign-in cannot start right now. Try again in a moment."],
+  [
+    "route_unavailable",
+    "This site goes out through an exit node, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.",
+  ],
+  [
+    "unknown_site",
+    "Signing in to this site isn't set up on this server yet. Ask whoever runs this server to set it up.",
+  ],
 ]);
 
-/** Why a web sign-in cannot start, in the page's words, from connect's code; none is `other`. */
-export const notReadyWords = (why: typeof WebNotReady.Type | undefined) =>
-  NOT_READY.get(why ?? "other") ?? "web-sessions cannot start a sign-in now.";
+/** The exit node a site goes out through, as the person named its route: "your home exit node". */
+const exitNode = (route: string | undefined) =>
+  route === undefined ? "your exit node" : `your ${route} exit node`;
+
+/**
+ * Why the route a site goes out through is not up, by connect's code for it, naming the site and
+ * the exit node. The exit node is the subject only when it is the one that is offline: otherwise
+ * what is not up is the server's connection to it, which is all the code can vouch for.
+ */
+const ROUTE_NOT_UP: Record<
+  typeof WebRouteState.Type,
+  (name: string, node: string) => string
+> = {
+  browser_takes_no_proxy: (name, node) =>
+    `iii's browser here can't go out through ${node}, so ${name} can't sign in from here yet. Nothing for you to do.`,
+  down: (name, node) =>
+    `${name} goes out through ${node}, and the server's connection to it isn't up. The Tailscale setup steps say what's missing.`,
+  elsewhere: (name) =>
+    `${name} is set to sign in from another device, which iii can't do yet. Ask whoever runs this server to change where it signs in from.`,
+  exit_offline: (_name, node) =>
+    `${node.charAt(0).toUpperCase()}${node.slice(1)} is offline. This comes back when it does.`,
+  no_tailscale: (name, node) =>
+    `Tailscale on the server isn't answering, so ${name} can't go out through ${node}. This comes back once it runs.`,
+  not_set_up: (name, node) =>
+    `${name} goes out through ${node}, and the server's connection to it isn't set up yet. The Tailscale setup steps say what's missing.`,
+  starting: (_name, node) =>
+    `The connection to ${node} is starting. Try again in a moment.`,
+};
+
+/** What connect::accounts::web-can-sign-in answered about a sign-in that cannot start. */
+export interface NotReadyAnswer {
+  readonly why?: typeof WebNotReady.Type;
+  readonly route_state?: typeof WebRouteState.Type;
+  readonly route?: string;
+}
+
+/**
+ * Why a web sign-in cannot start, in the page's words, from connect's codes, naming the site `name`;
+ * none is `other`.
+ */
+export const notReadyWords = (answer: NotReadyAnswer, name: string) => {
+  if (answer.why === "route_unavailable" && answer.route_state !== undefined) {
+    return ROUTE_NOT_UP[answer.route_state](name, exitNode(answer.route));
+  }
+  return (
+    NOT_READY.get(answer.why ?? "other") ??
+    "This sign-in cannot start right now. Try again in a moment."
+  );
+};
 
 /**
  * What a write that carries a pasted value says when the console's own connection is down: it was
@@ -360,11 +530,11 @@ const NOT_HERE = new Map<typeof NotHere.Type, string>([
   ["no_browser", "iii's browser is not running, so it opens in a new tab."],
   [
     "not_configured",
-    "connect's public address is not an https address, so it opens in a new tab.",
+    "This server's public address isn't an https address, so it opens in a new tab.",
   ],
   [
     "unsupported",
-    "iii's browser has no sign-in tabs connect can close, so it opens in a new tab.",
+    "iii's browser can't close a sign-in tab when it's done, so it opens in a new tab.",
   ],
   [
     "unknown",
@@ -372,11 +542,11 @@ const NOT_HERE = new Map<typeof NotHere.Type, string>([
   ],
   [
     "no_pkce",
-    "This service does not say it protects its sign-in code with PKCE, so it opens in a new tab.",
+    "This service doesn't say its sign-in is safe to finish in iii's browser, so it opens in a new tab.",
   ],
   [
     "not_allowed",
-    "iii's browser does not let connect's sign-in open there, so it opens in a new tab.",
+    "iii's browser doesn't let this sign-in open there, so it opens in a new tab.",
   ],
   ["other", "It cannot open in iii's browser now, so it opens in a new tab."],
 ]);
@@ -430,7 +600,7 @@ const WITHOUT_PHRASE = new Map<string, string>([
   ["NameTaken", "Another account of this sign-in already has that name."],
   [
     "UnknownService",
-    "That service is not registered any more. Reload the page to see what can be connected.",
+    "That service isn't here any more. Reload the page to see what can be connected.",
   ],
 ]);
 

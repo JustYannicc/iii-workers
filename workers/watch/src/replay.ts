@@ -1,8 +1,17 @@
-import { select } from "pool-routing";
+import { select, spendable } from "pool-routing";
 import type { Route, Snapshot, Window } from "pool-routing";
 
+import type { BoundaryUsage } from "./boundary-usage.ts";
 import { nextBoundary } from "./calendar.ts";
+import {
+  measurePeaks,
+  reserveUnits,
+  scaledBalance,
+  usageOf,
+  weeklyShortfall,
+} from "./projection.ts";
 import type {
+  Balance,
   ProjectionProvider,
   ProjectionReplay,
   ProjectionReplayRequest,
@@ -10,6 +19,8 @@ import type {
 import { replayPosition } from "./reading-order.ts";
 import { consistentScopes, observedInTime } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
+import { fixedLimits } from "./window-capacity.ts";
+import type { FixedLimits } from "./window-capacity.ts";
 
 type ObservedWindow = WindowReading &
   Window & {
@@ -78,7 +89,20 @@ const expectedReset = (last: ObservedWindow, crossed: boolean) => {
     ? last.resetAt + last.periodMs
     : nextBoundary(last.resetAt, last.cadence, last.timeZone);
 };
-const workload = (before: Frame, after: Frame): readonly Load[] | undefined => {
+const consumedAt = (
+  boundary: BoundaryUsage | undefined,
+  w: ObservedWindow,
+  last: ObservedWindow,
+  crossed: boolean
+) =>
+  boundary?.split.get(w.bucket)?.next ??
+  (crossed ? w.limit : last.remaining) - w.remaining;
+
+const workload = (
+  before: Frame,
+  after: Frame,
+  boundary?: BoundaryUsage
+): readonly Load[] | undefined => {
   const prior = new Map(
     before.routes.flatMap((route) =>
       route.windows.map((w) => [w.bucket, w] as const)
@@ -108,7 +132,7 @@ const workload = (before: Frame, after: Frame): readonly Load[] | undefined => {
       if (expectedReset(last, crossed) !== w.resetAt) {
         return;
       }
-      const consumed = (crossed ? w.limit : last.remaining) - w.remaining;
+      const consumed = consumedAt(boundary, w, last, crossed);
       if (consumed < 0) {
         return;
       }
@@ -131,11 +155,31 @@ const workload = (before: Frame, after: Frame): readonly Load[] | undefined => {
   return work;
 };
 
+const beforeRefill = (previous: Frame, boundary: BoundaryUsage): Step[] => {
+  if (boundary.priorLoads.length === 0) {
+    return [];
+  }
+  // Use the closing inventory and enrollment for the part of the load that
+  // the opening counter proves preceded its refill.
+  return [{ ...previous, at: boundary.at - 1, work: boundary.priorLoads }];
+};
+const indexedBoundaries = (periods: ProjectionProvider["periods"]) => {
+  const boundaries = new Map<number, BoundaryUsage>();
+  for (const period of periods) {
+    for (const boundary of period.boundaries ?? []) {
+      boundaries.set(boundary.observedAt, boundary);
+    }
+  }
+  return boundaries;
+};
+
 const timeline = (
   history: readonly Reading[],
   provider: string,
-  enrollmentAt: (at: number) => number
+  enrollmentAt: (at: number) => number,
+  periods: ProjectionProvider["periods"] = []
 ) => {
+  const boundaries = indexedBoundaries(periods);
   const steps: Step[] = [];
   let previous: Frame | undefined;
   for (const minute of history) {
@@ -170,7 +214,11 @@ const timeline = (
       if (frame.at <= previous.at || frame.at - previous.at >= 120_000) {
         return;
       }
-      const work = workload(previous, frame);
+      const boundary = boundaries.get(frame.at);
+      if (boundary) {
+        steps.push(...beforeRefill(previous, boundary));
+      }
+      const work = workload(previous, frame, boundary);
       if (!work) {
         return;
       }
@@ -183,8 +231,7 @@ const timeline = (
   return steps.length > 1 ? steps : undefined;
 };
 
-interface Credit {
-  remaining: number;
+interface Credit extends Balance {
   resetAt: number;
 }
 
@@ -265,7 +312,8 @@ const minuteSupply = (
       if (!balance || balance.resetAt <= step.at) {
         const opening = balance ? w.limit : w.remaining;
         balances.set(w.bucket, {
-          remaining: Math.max(0, opening - Math.ceil(w.limit * reserve)),
+          remaining: Math.max(0, opening - reserveUnits(w.limit, reserve)),
+          enrolled: 1,
           resetAt: w.resetAt,
         });
       }
@@ -309,7 +357,7 @@ const admits = (
       coincident
     );
     if (!supply) {
-      return step.at;
+      return { at: step.at, indivisible: false };
     }
     const { inventory, occupied, slots, charges } = supply;
     for (const load of step.work) {
@@ -320,7 +368,7 @@ const admits = (
       // An observed account-minute is a coincident burst. Replay each copy
       // against the balances left by earlier bursts, including this minute.
       if (!Number.isSafeInteger(members) || members > 10_000 * step.enrolled) {
-        return step.at;
+        return { at: step.at, indivisible: false };
       }
       while (members > 0) {
         const share = Math.min(step.enrolled, members);
@@ -332,9 +380,7 @@ const admits = (
           windows: route.windows.map((w) => ({
             ...w,
             limit: w.limit * step.enrolled,
-            remaining: Math.floor(
-              (balances.get(w.bucket)?.remaining ?? 0) * step.enrolled + 1e-8
-            ),
+            remaining: scaledBalance(balances.get(w.bucket), step.enrolled),
           })),
         }));
         const selected = select({
@@ -354,7 +400,34 @@ const admits = (
         });
         const slot = selected && slots.get(selected.account);
         if (!selected || slot === undefined) {
-          return step.at;
+          // More copies cannot split a load that exceeds every full
+          // eligible route even before reservations and other work.
+          const indivisible = matching.every((route) =>
+            route.windows.some(
+              (w) =>
+                (estimate[w.unit] ?? 0) >
+                (w.limit - reserveUnits(w.limit, request.reserve)) *
+                  step.enrolled
+            )
+          );
+          const shared =
+            routes.length > 0 &&
+            routes.every((route) =>
+              route.windows.some(
+                (w) =>
+                  w.shared &&
+                  spendable(route.provider, w, { charges, streams: [] }) <
+                    (estimate[w.unit] ?? 0)
+              )
+            );
+          // Observed occupancy precedes replay. A template for another
+          // model cannot free an already occupied stream.
+          const saturated =
+            matching.every((route) => route.streams >= route.maxStreams) &&
+            !step.routes.some(
+              (r) => r.account === reference && r.model === load.model
+            );
+          return { at: step.at, indivisible, shared, saturated };
         }
         if (coincident) {
           occupied.set(slot, (occupied.get(slot) ?? 0) + 1);
@@ -362,9 +435,9 @@ const admits = (
         for (const w of selected.windows) {
           const b = balances.get(w.bucket);
           if (!b) {
-            return step.at;
+            return { at: step.at, indivisible: false };
           }
-          b.remaining -= (estimate[w.unit] ?? 0) / step.enrolled;
+          b.remaining -= estimate[w.unit] ?? 0;
         }
         members -= share;
       }
@@ -379,9 +452,13 @@ const admits = (
 export const observedReplay = (
   readings: readonly Reading[],
   provider: string,
-  enrollmentAt: (at: number) => number
+  enrollmentAt: (at: number) => number,
+  periods: ProjectionProvider["periods"] = []
 ) => {
-  const steps = timeline(readings, provider, enrollmentAt);
+  if (periods.some((p) => p.resetsAmbiguous === true)) {
+    return false;
+  }
+  const steps = timeline(readings, provider, enrollmentAt, periods);
   return (
     steps !== undefined &&
     !steps.some((step) =>
@@ -464,6 +541,52 @@ const currentRoutesCover = (
   return true;
 };
 
+const canExpand = (
+  request: ProjectionReplayRequest,
+  provider: ProjectionProvider,
+  models: ReadonlySet<string>
+) =>
+  request.accountCount <= provider.paid ||
+  (models.size > 0 &&
+    provider.metered !== true &&
+    (!request.sharedCapacity ||
+      request.peaks.some((peak) => peak.shared === false)));
+
+const peakShortfall = (
+  request: ProjectionReplayRequest,
+  provider: ProjectionProvider,
+  templateModels: ReadonlySet<string>,
+  template: FixedLimits
+) => {
+  const extra = request.accountCount - provider.paid;
+  const measure = measurePeaks(
+    provider,
+    request.sharedCapacity,
+    request.reserve,
+    extra,
+    template
+  );
+  let sharedMiss = false;
+  let missingTemplate = !templateModels.size;
+  let peakGap = 0;
+  let bindingAt: number | null = null;
+  for (const peak of request.peaks) {
+    const shared = peak.shared ?? request.sharedCapacity;
+    const matches =
+      !peak.models || peak.models.some((model) => templateModels.has(model));
+    const { gap, at } = measure(peak, peak.capacityPerAccount, matches);
+    if (gap > 0) {
+      sharedMiss ||= shared;
+      missingTemplate ||= !matches;
+    }
+    if (gap > peakGap) {
+      peakGap = gap;
+      bindingAt = at;
+    }
+  }
+  return { sharedMiss, missingTemplate, peakGap, bindingAt };
+};
+
 const replayFor =
   (coincident: boolean) =>
   (
@@ -473,10 +596,15 @@ const replayFor =
     reference?: string,
     latest = history.at(-1)
   ): ProjectionReplay | undefined => {
-    const steps = timeline(history, provider.provider, enrollmentAt);
-    const weekly = provider.weeklyCapacityPerAccount;
+    const steps = timeline(
+      history,
+      provider.provider,
+      enrollmentAt,
+      provider.periods
+    );
     if (
       !steps ||
+      provider.resetsAmbiguous ||
       provider.unknownLimit ||
       !latest ||
       !currentRoutesCover(
@@ -488,36 +616,63 @@ const replayFor =
     ) {
       return;
     }
+    const template = latest.routes.filter(
+      (route) =>
+        route.provider === provider.provider &&
+        route.account === reference &&
+        route.billing === "quota"
+    );
+    const templateModels = new Set(template.map((route) => route.model));
+    const limits = fixedLimits(template);
+    const cloned =
+      reference === undefined
+        ? undefined
+        : provider.weeklyByAccount?.get(reference);
     return (request) => {
-      const adding = request.accountCount > provider.paid;
-      if (adding && (reference === undefined || request.sharedCapacity)) {
+      if (!canExpand(request, provider, templateModels)) {
         return { feasible: false, weeklyGap: 0, peakGap: 0, bindingAt: null };
       }
-      const usable =
-        (request.sharedCapacity ? 1 : request.accountCount) *
-        (1 - request.reserve);
       const weeklyGap =
-        weekly === null
-          ? 0
-          : Math.max(0, request.weeklyDemand - weekly * usable);
-      let peakGap = 0;
-      let bindingAt: number | null = null;
-      for (const peak of request.peaks) {
-        const gap = peak.demand - peak.capacityPerAccount * usable;
-        if (gap > peakGap) {
-          peakGap = gap;
-          bindingAt = peak.at;
+        weeklyShortfall(
+          usageOf(request),
+          provider,
+          request.reserve,
+          provider,
+          request.accountCount - provider.paid,
+          cloned
+        ) ?? 0;
+      const { sharedMiss, missingTemplate, peakGap, bindingAt } = peakShortfall(
+        request,
+        provider,
+        templateModels,
+        limits
+      );
+      if (weeklyGap > 0 || peakGap > 0) {
+        const result = { feasible: false, weeklyGap, peakGap, bindingAt };
+        if (sharedMiss || (request.sharedCapacity && weeklyGap > 0)) {
+          return { ...result, blocked: "shared" };
         }
+        return missingTemplate ? { ...result, blocked: "template" } : result;
       }
-      if (weeklyGap === 0 && peakGap === 0) {
-        bindingAt = admits(steps, request, reference, coincident);
-      }
-      return {
-        feasible: weeklyGap === 0 && peakGap === 0 && bindingAt === null,
+      const failure = admits(steps, request, reference, coincident);
+      const result = {
+        feasible: !failure,
         weeklyGap,
         peakGap,
-        bindingAt,
+        bindingAt: failure?.at ?? null,
       };
+      if (failure?.shared === true) {
+        return { ...result, blocked: "shared" };
+      }
+      if (failure?.saturated === true) {
+        return { ...result, blocked: "template" };
+      }
+      if (failure?.indivisible === true) {
+        return { ...result, blocked: "indivisible" };
+      }
+      return failure && !templateModels.size
+        ? { ...result, blocked: "template" }
+        : result;
     };
   };
 

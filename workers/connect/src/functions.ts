@@ -1,7 +1,7 @@
 // The functions other workers and agents call. Each puts what it learns on its wide event: the
 // service, the account by its name, the outcome. Never a token.
 import { Effect, Option } from "effect";
-import { EvlogLogger, implement } from "iii-effect";
+import { appCaller, callerIs, EvlogLogger, implement } from "iii-effect";
 
 import {
   accountFor,
@@ -52,10 +52,18 @@ import {
 } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { DeclaredAttempts } from "./declared-attempts.ts";
+import { syncDeclared } from "./declared-copies.ts";
+import { startsOnPageOnly } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
-import { fromSaid, notRenamed, requestRefused } from "./failures.ts";
+import {
+  fromSaid,
+  notRenamed,
+  requestRefused,
+  signInFailed,
+} from "./failures.ts";
 import { forgetInputs, moveInputs } from "./inputs.ts";
 import { ownerOnly } from "./owner-only.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -64,6 +72,7 @@ import type { Said } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite, placeOf } from "./sites.ts";
+import { WORKER } from "./token-store.ts";
 import { webSites } from "./web-accounts.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
 import {
@@ -119,6 +128,30 @@ export const signInLive = implement(signIn, (input) =>
     const service = yield* findService(input.service);
     const account = yield* accountFor(suiteOf(service), input.account);
     log.set({ connect: { account, service: service.id } });
+    // A sign-in that ends in writing a declared copy begins only here, for connect's own page:
+    // its link carries an id the page alone was given, and nothing else.
+    // Refused for anyone but connect's page (appCaller: the worker itself or a console page),
+    // as callers: "app" refuses: a link anyone else asked for would start a declared write.
+    const declared = yield* startsOnPageOnly(service);
+    if (declared && !(yield* callerIs(appCaller(WORKER)))) {
+      return yield* signInFailed(
+        "not_set_up",
+        say("declared.start-in-console", { service: nameOf(service) })
+      );
+    }
+    if (declared) {
+      const attempt = yield* (yield* DeclaredAttempts).begin({
+        account,
+        named: input.account !== undefined,
+        renew: input.again === true,
+        service: service.id,
+      });
+      return {
+        account,
+        service: service.id,
+        url: `${yield* publicUrl}/connect/start?attempt=${attempt}`,
+      };
+    }
     return {
       account,
       service: service.id,
@@ -154,6 +187,8 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     const result = yield* checkAll(input.force === true);
     // Stock workers read their credential themselves: keep each delivered one current.
     yield* deliverAll();
+    // The copies whoever runs the engine declared: kept current, or taken back.
+    yield* syncDeclared();
     yield* syncWebSessions;
     log.set({ connect: result });
     return result;
@@ -258,6 +293,15 @@ export const removeAccountLive = implement(removeAccount, (input) =>
       Effect.catchCause((cause) =>
         Effect.logWarning(
           "its deliveries were not taken back yet; the next check does",
+          cause
+        )
+      )
+    );
+    // A declared copy of its credential goes with it now.
+    yield* syncDeclared().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "its declared copies were not taken back yet; the next check does",
           cause
         )
       )

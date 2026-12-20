@@ -1,0 +1,430 @@
+// Where a declared row stands for the person, and what it says: the Services card counts Kept,
+// Given and Connected as connected and files every row under exactly one tab by whether it still
+// needs the person, in every state; each sentence says what its badge does not; a day from another
+// year says its year; a key given once reads the lists again; and a copy of one name offers no
+// second account, only to replace its key.
+import assert from "node:assert/strict";
+
+import * as Effect from "effect/Effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { fakeConsole } from "iii-effect-ui/testing";
+import { onTestFinished, test, vi } from "vitest";
+
+import { declaredLines, declaredStanding } from "../ui/src/declared.ts";
+import type { Standing } from "../ui/src/declared.ts";
+import {
+  suiteLook,
+  needsAttention,
+  reconnectPlace,
+  suitesUnder,
+} from "../ui/src/look.ts";
+import { nextStep, rowOffers } from "../ui/src/next-step.ts";
+import { linkKeyHere, pastedOnce, shown, snapshot } from "../ui/src/state.ts";
+import type { AccountRow, DeclaredRow, SuiteRow } from "../ui/src/suites.ts";
+import { countsOf, servicesLine } from "../ui/src/tally.ts";
+
+const ACCOUNT: AccountRow = {
+  account: "example-com",
+  again: { kind: "page", url: "https://engine.example.com/connect#dns" },
+  details: [],
+  inputs: [],
+  isDefault: true,
+  labels: [],
+  named: false,
+  needsPerson: false,
+  on: ["DNS"],
+  turnOn: [],
+  who: "example.com",
+};
+
+const row = (
+  declared: DeclaredRow,
+  accounts: readonly AccountRow[] = [],
+  name = "DNS"
+): SuiteRow => ({
+  accounts,
+  canName: false,
+  connect: { kind: "page", url: "https://engine.example.com/connect#dns" },
+  declared,
+  id: name.toLowerCase().replaceAll(" ", "-"),
+  keyHere: { service: name.toLowerCase().replaceAll(" ", "-") },
+  name,
+  services: [{ id: "dns", name: "DNS" }],
+  takes: "key",
+});
+
+const KEY: DeclaredRow = {
+  keptElsewhere: false,
+  kind: "key",
+  owner: "running",
+  readers: "owner",
+};
+const KEPT: DeclaredRow = { ...KEY, oneCopy: true, readers: "none" };
+const ONCE: DeclaredRow = { ...KEY, kind: "one_time" };
+const GIVEN_AT = "2026-12-19T12:00:00.000Z";
+
+/** Every state a declared row is drawn in, with where it stands for the person. */
+const STATES: readonly (readonly [string, SuiteRow, Standing])[] = [
+  ["one_time, not given yet", row(ONCE), "available"],
+  ["one_time, given", row({ ...ONCE, givenAt: GIVEN_AT }), "done"],
+  [
+    "one_time, given, its worker stopped",
+    row({ ...ONCE, givenAt: GIVEN_AT, owner: "not_running" }),
+    "done",
+  ],
+  [
+    "one_time, not given, its worker not known to run",
+    row({ ...ONCE, owner: "unknown" }),
+    "available",
+  ],
+  [
+    "one_time, a key kept by hand where it goes",
+    row({ ...ONCE, keptElsewhere: true }),
+    "available",
+  ],
+  ["key, no account yet", row(KEY), "available"],
+  ["key, connected", row(KEY, [ACCOUNT]), "done"],
+  ["kept", row(KEPT, [ACCOUNT]), "done"],
+  [
+    "kept, its worker stopped",
+    row({ ...KEY, owner: "not_running" }, [ACCOUNT]),
+    "done",
+  ],
+  [
+    "key, its worker not known to run, no account",
+    row({ ...KEY, owner: "unknown" }),
+    "available",
+  ],
+  [
+    "needs sign-in",
+    row(KEPT, [{ ...ACCOUNT, needsPerson: true }]),
+    "attention",
+  ],
+  [
+    "not in use yet: its copy waits on a key kept elsewhere",
+    row(KEY, [{ ...ACCOUNT, keptElsewhere: true }]),
+    "attention",
+  ],
+  [
+    "not in use yet: signed in somewhere other than this page",
+    row(KEY, [{ ...ACCOUNT, signInAgain: true }]),
+    "attention",
+  ],
+  [
+    "held, with its key in",
+    row({ ...KEPT, held: true }, [ACCOUNT]),
+    "attention",
+  ],
+  ["held, a key given once", row({ ...ONCE, held: true }), "attention"],
+  [
+    "a sign-in that waits for an app nobody gave yet",
+    {
+      ...row({ ...KEY, readers: "owner" }),
+      needsApp: { redirect: "https://engine.example.com/connect/callback" },
+    },
+    "attention",
+  ],
+  [
+    "a key kept by hand that this page may not read, its worker stopped",
+    row({ ...ONCE, keptUnreadable: true, owner: "not_running" }),
+    "attention",
+  ],
+  [
+    "a key given once where the store could not say what is kept",
+    row({ ...ONCE, keptUnknown: true }),
+    "available",
+  ],
+  [
+    "a key kept by hand that this page may not read, a key given once",
+    row({ ...ONCE, keptUnreadable: true }),
+    "attention",
+  ],
+  [
+    "a key kept by hand that this page may not read, a token",
+    row({ ...KEPT, keptUnreadable: true }),
+    "attention",
+  ],
+];
+
+const TAB_OF: Readonly<
+  Record<Standing, "connected" | "attention" | "available">
+> = { attention: "attention", available: "available", done: "connected" };
+
+test("every declared row stands under exactly one tab, by whether it still needs the person, never by its badge", () => {
+  for (const [name, suite, standing] of STATES) {
+    assert.equal(declaredStanding(suite), standing, name);
+    const under = (["connected", "attention", "available"] as const).filter(
+      (tab) => suitesUnder([suite], tab).length === 1
+    );
+    assert.deepEqual(under, [TAB_OF[standing]], name);
+    assert.equal(needsAttention(suite), standing === "attention", name);
+    assert.deepEqual(suitesUnder([suite], "all"), [suite], name);
+  }
+});
+
+test("the Services card counts Kept and Given as connected, and each tab's number is its rows", () => {
+  const kept = row(KEPT, [ACCOUNT], "Cloudflare DNS");
+  const given = row({ ...ONCE, givenAt: GIVEN_AT }, [], "Home exit node");
+  assert.equal(servicesLine(countsOf([kept, given], [])), "2 of 2 connected.");
+  const fresh = row(KEPT, [], "Cloudflare DNS");
+  const notGiven = row(ONCE, [], "Home exit node");
+  assert.deepEqual(countsOf([fresh, notGiven], []), {
+    all: 2,
+    attention: 0,
+    available: 2,
+    connected: 0,
+  });
+  assert.equal(
+    servicesLine(countsOf([fresh, notGiven], [])),
+    "0 of 2 connected."
+  );
+  const suites = STATES.map(([, suite]) => suite);
+  const wanted = (standing: Standing) =>
+    STATES.filter((state) => state[2] === standing).length;
+  assert.deepEqual(countsOf(suites, []), {
+    all: STATES.length,
+    attention: wanted("attention"),
+    available: wanted("available"),
+    connected: wanted("done"),
+  });
+  assert.equal(
+    servicesLine(countsOf(suites, [])),
+    `${wanted("done")} of ${STATES.length} connected, ${wanted("attention")} need attention.`
+  );
+  assert.equal(
+    servicesLine({ all: 3, attention: 1, available: 0, connected: 2 }),
+    "2 of 3 connected, 1 needs attention."
+  );
+});
+
+test("each sentence says what its badge does not: Not given yet and Can't check are said once", () => {
+  assert.deepEqual(declaredLines(row(ONCE, [], "Home exit node")), [
+    "Paste the key to give it to Home exit node.",
+  ]);
+  assert.deepEqual(
+    declaredLines(row({ ...KEY, owner: "not_running" }, [ACCOUNT])),
+    [
+      "The part of the server that uses this isn't running right now. This comes back by itself once it runs.",
+    ]
+  );
+  assert.deepEqual(declaredLines(row({ ...KEY, owner: "unknown" })), [
+    "The server didn't say whether the part that uses this is running. Look again in a moment.",
+  ]);
+  for (const [name, suite] of STATES) {
+    for (const line of declaredLines(suite)) {
+      assert.doesNotMatch(line, /^(?:Not given yet|Can't check)/u, name);
+    }
+  }
+});
+
+test("a copy nothing in iii reads says it is kept for the server's own setup, never where", () => {
+  assert.deepEqual(declaredLines(row(KEPT, [ACCOUNT])), [
+    "Kept for the server's own setup to use; nothing on this page uses it.",
+  ]);
+  for (const line of declaredLines(row(KEPT, [ACCOUNT]))) {
+    assert.doesNotMatch(line, /on this server|outside iii|1Password|store/iu);
+  }
+});
+
+test("a key given on 30 December says its year when read on 3 January, and not when read that December", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const given = row(
+    { ...ONCE, givenAt: "2026-12-30T12:00:00.000Z" },
+    [],
+    "Home exit node"
+  );
+  vi.setSystemTime(new Date("2027-01-03T09:00:00.000Z"));
+  assert.deepEqual(declaredLines(given), [
+    "Given to Home exit node on 30 December 2026.",
+  ]);
+  vi.setSystemTime(new Date("2026-12-31T09:00:00.000Z"));
+  assert.deepEqual(declaredLines(given), [
+    "Given to Home exit node on 30 December.",
+  ]);
+});
+
+test("a key given once reads the lists again: connect raises nothing the page hears for it", async () => {
+  const console = fakeConsole((functionId) => {
+    switch (functionId) {
+      case "connect::accounts::link-new-key": {
+        return { given_at: GIVEN_AT, service: "home-exit-node" };
+      }
+      case "connect::services::list": {
+        return { services: [] };
+      }
+      case "connect::accounts::list": {
+        return { accounts: [] };
+      }
+      case "connect::clients::list": {
+        return { clients: [] };
+      }
+      default: {
+        throw new Error(`not connect's: ${functionId}`);
+      }
+    }
+  });
+  const registry = console.registry();
+  registry.mount(shown);
+  await Effect.runPromise(AtomRegistry.getResult(registry, snapshot));
+  const reads = () =>
+    console.calls.filter(
+      ({ functionId }) => functionId === "connect::services::list"
+    ).length;
+  assert.equal(reads(), 1);
+  const exitNode = row(ONCE, [], "Home exit node");
+  registry.set(linkKeyHere, {
+    key: pastedOnce("tskey-auth-made-up-0000"),
+    service: exitNode.id,
+    suite: exitNode,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, snapshot, { suspendOnWaiting: true })
+  );
+  assert.equal(reads(), 2);
+});
+
+test("a copy of one name offers no other account: its account's row offers Replace key instead of the menu's Reconnect", () => {
+  const kept = row(KEPT, [ACCOUNT]);
+  assert.equal(rowOffers(kept), "none");
+  assert.deepEqual(reconnectPlace(kept, ACCOUNT), {
+    byKey: false,
+    inMenu: false,
+    onRow: false,
+    replaceKey: true,
+  });
+  // Connected as well as Kept.
+  assert.equal(
+    reconnectPlace(row({ ...KEY, oneCopy: true }, [ACCOUNT]), ACCOUNT)
+      .replaceKey,
+    true
+  );
+  // A copy per account keeps another account, and its menu's Reconnect.
+  const perAccount = row(KEY, [ACCOUNT]);
+  assert.equal(rowOffers(perAccount), "another");
+  assert.deepEqual(reconnectPlace(perAccount, ACCOUNT), {
+    byKey: false,
+    inMenu: true,
+    onRow: false,
+    replaceKey: false,
+  });
+  // Not while it needs a sign-in (Reconnect is on the row), nor when it is held.
+  const failed = { ...ACCOUNT, needsPerson: true };
+  assert.equal(reconnectPlace(row(KEPT, [failed]), failed).replaceKey, false);
+  assert.equal(
+    reconnectPlace(row({ ...KEPT, held: true }, [ACCOUNT]), ACCOUNT).replaceKey,
+    false
+  );
+  // A sign-in's row has no key to replace.
+  const { keyHere: _key, ...signsIn } = kept;
+  assert.equal(reconnectPlace(signsIn, ACCOUNT).replaceKey, false);
+});
+
+test("Replace key sends the key for its account, so connect keeps it there rather than naming one anew", async () => {
+  const console = fakeConsole(() => ({
+    account: "example-com",
+    connected_at: GIVEN_AT,
+    default: true,
+    identity: { id: "zone-1", name: "example.com" },
+    labels: [],
+    service: "dns",
+    services: ["dns"],
+    status: "connected",
+  }));
+  const registry = console.registry();
+  const kept = row(KEPT, [ACCOUNT]);
+  registry.set(linkKeyHere, {
+    account: ACCOUNT.account,
+    key: pastedOnce("made-up-key-0002"),
+    service: kept.id,
+    suite: kept,
+  });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, linkKeyHere, { suspendOnWaiting: true })
+  );
+  assert.deepEqual(
+    console.calls.filter(
+      ({ functionId }) => functionId === "connect::accounts::link-new-key"
+    ),
+    [
+      {
+        functionId: "connect::accounts::link-new-key",
+        payload: {
+          account: "example-com",
+          key: "made-up-key-0002",
+          service: "dns",
+        },
+      },
+    ]
+  );
+});
+
+test("a key kept where the copy goes that this page may not read says so and what has to happen, and offers no paste", () => {
+  for (const declared of [
+    { ...ONCE, keptUnreadable: true as const },
+    { ...KEPT, keptUnreadable: true as const },
+  ]) {
+    const suite = row(declared, [], "Home exit node");
+    assert.deepEqual(declaredLines(suite), [
+      "A key for this is already kept on this server, and this page can't replace it. Ask whoever runs this server to remove it first.",
+    ]);
+    assert.deepEqual(suiteLook(suite), {
+      label: "Already kept",
+      status: "error",
+    });
+    assert.equal(rowOffers(suite), "none");
+    assert.equal(nextStep(suite), null);
+  }
+});
+
+test("a key kept where the copy goes that this page may not read wins over a stopped or unknown worker, in one line; a store that could not say is said as that, with the paste still offered", () => {
+  for (const owner of ["not_running", "unknown"] as const) {
+    const suite = row({ ...ONCE, keptUnreadable: true, owner });
+    assert.deepEqual(suiteLook(suite), {
+      label: "Already kept",
+      status: "error",
+    });
+    assert.deepEqual(declaredLines(suite), [
+      "A key for this is already kept on this server, and this page can't replace it. Ask whoever runs this server to remove it first.",
+    ]);
+  }
+  const unknown = row({ ...ONCE, keptUnknown: true }, [], "Home exit node");
+  assert.deepEqual(declaredLines(unknown), [
+    "This page couldn't check whether a key for this is already kept on this server. A paste is tried as usual; look again in a moment.",
+    "Paste the key to give it to Home exit node.",
+  ]);
+  assert.equal(rowOffers(unknown), "first");
+});
+
+test("an account's row offers nothing connect would refuse: Already kept and held offer nothing; a stopped worker or a store that could not say still offers Replace key", () => {
+  const nothing = {
+    byKey: false,
+    inMenu: false,
+    onRow: false,
+    replaceKey: false,
+  };
+  for (const declared of [
+    { ...KEPT, keptUnreadable: true as const },
+    { ...KEPT, held: true as const },
+  ]) {
+    assert.deepEqual(
+      reconnectPlace(row(declared, [ACCOUNT]), ACCOUNT),
+      nothing
+    );
+  }
+  for (const declared of [
+    { ...KEPT, owner: "not_running" as const },
+    { ...KEPT, owner: "unknown" as const },
+    { ...KEPT, keptUnknown: true as const },
+  ]) {
+    assert.equal(
+      reconnectPlace(row(declared, [ACCOUNT]), ACCOUNT).replaceKey,
+      true
+    );
+  }
+});

@@ -62,7 +62,7 @@ const whyNotApp = (clientId: string, site: string | undefined) => {
   if (clientId === "") {
     return "Give the app's client ID.";
   }
-  return site === "" ? "Give the site the app was registered at." : null;
+  return site === "" ? "Give the site the app was made at." : null;
 };
 
 /** What a save says when the page blanked a pasted secret that was never sent. */
@@ -135,9 +135,8 @@ const AppForm = ({
     <form className="flex min-h-0 flex-1 flex-col" noValidate onSubmit={submit}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
         <p className="text-muted-foreground text-sm text-pretty">
-          Nobody can connect {name} until this instance has its OAuth app.
-          Register one at {name} with this redirect address, then give its
-          client ID and secret here.
+          Nobody can connect {name} until it has an app here. Make one at {name}{" "}
+          with this redirect address, then give its client ID and secret here.
         </p>
         <GetIt from={needs.from} what="the app" />
         <div className="bg-muted flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5">

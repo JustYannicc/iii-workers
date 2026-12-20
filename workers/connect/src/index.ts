@@ -41,6 +41,14 @@ import {
   webAccountChanged,
 } from "./contracts.ts";
 import { credentialsLive } from "./credentials.ts";
+import { declaredAttemptsLive } from "./declared-attempts.ts";
+import { declaredChanged } from "./declared-copies.ts";
+import { Declared, loadDeclarations } from "./declared-entries.ts";
+import {
+  declaredStatusLive,
+  registerDeclared,
+  replaceConsentLive,
+} from "./declared.ts";
 import { deliverAllowPageLive, deliverPageLive } from "./deliver-page.ts";
 import { deviceSignInsLive } from "./device-sign-in.ts";
 import { discoveryLive } from "./discovered.ts";
@@ -240,7 +248,9 @@ const functions = serve(
   stepsStepLive,
   stepsCancelLive,
   stepsForgetLive,
-  stepsWorkersChangedLive
+  stepsWorkersChangedLive,
+  declaredStatusLive,
+  replaceConsentLive
 );
 
 const route = (path: string, method = "GET") => ({
@@ -287,6 +297,15 @@ const observers = Layer.effectDiscard(
       ),
       Effect.forkScoped
     );
+    // At start, the services whoever runs the engine declared: registered as their owners would,
+    // then their copies made current, or taken back for an entry no longer declared.
+    yield* registerDeclared.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("the declared services were not registered", cause)
+      ),
+      withLogger("connect.start-declared"),
+      Effect.forkScoped
+    );
     // At start, only what web sessions need; the cron does the rest of the scheduled check.
     yield* syncWebSessions.pipe(
       // One wide event of its own, as an invocation would be.
@@ -331,7 +350,9 @@ const recovery = Layer.effectDiscard(
     const store = yield* TokenStore;
     yield* store.changes.pipe(
       Stream.runForEach((name) =>
-        Effect.all([recover(name), recoverKeys(name)], { discard: true }).pipe(
+        Effect.all([recover(name), recoverKeys(name), declaredChanged(name)], {
+          discard: true,
+        }).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning(`could not try ${name} again`, cause)
           ),
@@ -366,7 +387,10 @@ const services = amazonSignInsLive.pipe(
       announce,
       publicUrl,
       operatorLayer(),
-      stepSignInsLayer
+      stepSignInsLayer,
+      declaredAttemptsLive,
+      // CONNECT_DESCRIPTIONS_FILE, read once, now.
+      Layer.succeed(Declared, loadDeclarations(process.env))
     )
   ),
   Layer.provideMerge(settings.layer),

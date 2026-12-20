@@ -1,19 +1,19 @@
 // Another account of a suite that has one: named here and signed in (a sign-in the console starts
 // by itself), its key given in a sheet (a key service), or the sign-in page opened (one that asks
 // for more than the console can); and one signed in elsewhere, brought in.
+import { useConfirm } from "@iii-dev/console-ui";
 import { FormSheet } from "console-blocks/blocks/forms";
 import { Button } from "console-blocks/ui/button";
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
-import { Plus } from "lucide-react";
 import { useContext, useId, useState } from "react";
 
-import { keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { ReadinessContext, goesHere } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
+import { AddButton, KeyAdderView } from "./key-sheet.tsx";
+import type { KeyAdderProps } from "./key-sheet.tsx";
 import type { Manage } from "./manage.tsx";
-import { KeySheet } from "./sheets.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
 import { tidyName } from "./suites.ts";
 import type { Action, SuiteRow } from "./suites.ts";
@@ -27,31 +27,6 @@ const whyNotName = (suite: SuiteRow, account: string) => {
     ? `${account} is here already. Use Reconnect beside it.`
     : null;
 };
-
-const AddButton = ({
-  suite,
-  onClick,
-  newTab = false,
-}: {
-  suite: SuiteRow;
-  onClick: () => void;
-  /** Whether it opens the sign-in in a tab of its own. */
-  newTab?: boolean;
-}) => (
-  <Button
-    aria-label={`Add another account at ${suite.name}`}
-    onClick={onClick}
-    size="sm"
-    variant="outline"
-  >
-    {newTab ? (
-      <NewTab action={suite.connect} suite={suite} />
-    ) : (
-      <Plus aria-hidden data-icon="inline-start" />
-    )}
-    Add another account
-  </Button>
-);
 
 /** Another account of a suite the console can sign in by itself: the person names it first. */
 const NameAnother = ({
@@ -158,60 +133,25 @@ const NameAnother = ({
   );
 };
 
-/** Another key, given in a sheet: the same one step as the first. */
-export const KeyAdder = ({
-  suite,
-  give,
-  problem,
-  label,
-}: {
-  suite: SuiteRow;
-  give: Give;
-  problem: string | null;
-  /**
-   * The button's words and look: the first key's, a new key's beside a saved one (a link, so the
-   * saved key stays the one action), or another account's.
-   */
-  label: "first" | "paste" | "another";
-}) => {
-  // The number of accounts when the sheet was opened: it closes once one more is connected.
-  const [openAt, setOpenAt] = useState<number | null>(null);
-  // Once the count moved (this key connected, or another tab changed the suite), the sheet is done
-  // and stays shut until it is opened again.
-  if (openAt !== null && suite.accounts.length !== openAt) {
-    setOpenAt(null);
-  }
-  const open = () => {
-    setOpenAt(suite.accounts.length);
-  };
-  let button = <AddButton onClick={open} suite={suite} />;
-  if (label === "first") {
-    button = (
-      <Button onClick={open} size="sm">
-        Connect {suite.name}
-      </Button>
-    );
-  } else if (label === "paste") {
-    button = (
-      <Button onClick={open} size="sm" variant="link">
-        Paste a new key
-      </Button>
-    );
-  }
+/**
+ * Another key, given in a sheet: the same one step as the first. The confirm a paste over a key
+ * kept elsewhere asks is iii's console's own; everything else is KeyAdderView's.
+ */
+export const KeyAdder = (props: KeyAdderProps) => {
+  const { confirm, dialog } = useConfirm();
   return (
     <>
-      {button}
-      <KeySheet
-        onLink={async (key) => {
-          await give.linkKey(suite, key);
-        }}
-        onOpenChange={(next) => {
-          setOpenAt(next ? suite.accounts.length : null);
-        }}
-        open={openAt !== null}
-        pending={give.pending(keySend(suite))}
-        problem={problem}
-        suite={suite}
+      {dialog}
+      <KeyAdderView
+        {...props}
+        ask={async (title) =>
+          await confirm({
+            confirmLabel: "Replace",
+            description: "This key takes its place.",
+            title,
+            tone: "danger",
+          })
+        }
       />
     </>
   );

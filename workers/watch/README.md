@@ -45,9 +45,55 @@ Settings control the capacity reserve, failure threshold, and history retention.
 
 Watch checks weekly and peak demand against the healthy account count at the close of each week. A recorded zero means no healthy accounts. Without a count, that week cannot establish a per-account reserve miss. A shared quota counts once regardless of account count. Two consecutive reserve misses can raise a warning. Forward projections still replay demand against current inventory.
 
+## Check a configuration offline
+
+From the repository root with dependencies installed and Node 26.15.0, pipe one synthetic JSON document to the source command. It takes no arguments, reads only stdin for configuration and starts no worker.
+
+```sh
+printf '%s\n' '{"delivery":null,"policy":{"zone":"UTC","weekStartsOn":1,"annualLimit":null,"otherMonthlyUsd":0,"prices":[]}}' | node workers/watch/src/check-config.ts
+```
+
+Exit 0 means the monitor accepts the JSON shape and Node recognizes the time zone. Exit 1 means invalid input. Exit 2 means unexpected arguments or a read failure. Messages never include input values. Keep `delivery` set to JSON null.
+
+Use UTF-8 and unique keys. Like the monitor, the command replaces malformed UTF-8 with replacement characters and takes the last duplicate key. The pool supervisor rejects malformed UTF-8 and duplicate keys. It also requires the exact packaged zone, including UTC by default.
+
+The command does not check file permissions, the supervisor's calendar rules, account aliases, price freshness or service readiness. Extra fields can pass this check. Worker settings still supply the reserve and failure threshold.
+
+## Check metered runway offline
+
+From the source repository with dependencies installed and Node 26.15.0, run this anonymous example. It starts no worker and calls no service.
+
+```sh
+node workers/watch/tests/metered-example.ts | node workers/watch/src/check-runway.ts
+```
+
+```json
+{
+  "firstMissAfterMinutes": 4,
+  "oneLimitResetAfterMinutes": 8,
+  "fullMinuteAfterPauseMinutes": 18,
+  "bindingLimits": 3,
+  "requiredRefills": 3
+}
+```
+
+All times count from the final observation. Three limits bind together at minute 4. The first one listed resets at minute 8. The others reset at minutes 14 and 18. Changing their order can change the single reset shown. A whole new minute fits at minute 18 if the feasible part of the first miss runs, further use pauses, nothing queues and each reset restores its full limit before work. Even a limit that did not bind may need a refill. These times cannot establish service recovery.
+
+For another synthetic example, pipe a single UTF-8 JSON document of at most 2 MiB to the same command with no arguments. Use JSON.stringify spelling for strings and integers. Line breaks and indentation are fine. The three required fields are shown in [the example](tests/metered-example.ts).
+
+- `schema` is `"watch-metered-v1"`.
+- `expected` declares the complete limits independently of the readings. Supply `complete: true`, one provider and model, the aliases of one project and every shared spend and rate window with its bucket, unit, limit and schedule. Fixed schedules use a period and a known boundary in epoch milliseconds. Calendar schedules use a time zone. Copying the list from the readings can hide a missing limit. The command cannot verify the source of the declaration.
+- `readings` uses the `watch::runway` input shape with the provider, `now` and 61 consecutive minute observations ending at `now`. Use anonymous labels, integer counts, UTC epoch milliseconds and matching observations for every alias. Each alias repeats the same shared balances and reservations.
+
+The check compares balances and demand in integer sixtieths of a unit. Even a one-unit shortage counts before a reset. It withholds the estimate when a sample needs prorating at a cutoff, the peak rate for a unit cannot be expressed in sixtieths or a usage total or scaled rate exceeds the safe integer range.
+
+Exit 0 prints only relative times and counts. Exit 1 withholds the entire estimate for invalid or unsupported input, incomplete evidence, no future miss within 48 hours or no established full minute. This includes a limit too small even when full. Exit 2 means unexpected arguments or an I/O failure. Errors omit the input. The source command is separate from the packaged worker.
+
 ## Private monitoring
 
 A gateway integrating Watch must run `initialize` from `watch/collector` before starting the monitor. Call `capture(routes, snapshot, capabilities, "regular")` inside the gateway’s generation-checked transaction on a fixed one-minute schedule. Include outstanding reservations and settled project debits. Omit disabled or restricted models and inactive slots from the available inventory. Mark additional observations at resets with `"extra"`. They remain available to quota replay but cannot advance the monitor. The original three-argument call still works for untagged histories.
+
+Stop writers before upgrading or restoring. Keep delivery disabled. Each pool schema tracks one destination. Restore `watch_outbox`, `watch_migrations` and `watch_delivery_gate` with history, alias scope, incidents and signal state from one snapshot. Preserve the migration marker and `blocked_until` even when the queue is empty. Never reset a missing deadline to zero. Losing both gate tables looks like a first upgrade. Verify the snapshot and any outstanding delay independently because item retries cannot establish a shared deadline. Lock waits consume the caller’s lease time. A sender must recheck authority and remaining time before acting. Lost acknowledgments can cause repeats.
 
 If the route or capability read fails or the caller knows the inventory is incomplete, call `captureUnavailable(token, "regular")` for that tick. It checks the writer generation in its own transaction and records the time and a failure marker without routes, balances or error text. Never use it to retry an uncertain write. A different observation at the same timestamp is rejected. The caller must verify the expected inventory. Watch cannot infer a missing account from routes and capabilities that both omit it.
 
@@ -57,7 +103,7 @@ Only an authenticated administrator service should use `readStatus()` and `readP
 
 The monitor writes only `checkedAt`, `healthy` and `deliveryFailed` to the alarm file. An independent reader must alarm on failed delivery, an unhealthy reading, or a missing or stale file.
 
-Watch opens an incident when a provider’s readings are two minutes old, even if the gateway has stopped sampling. An expired inventory also raises the pool heartbeat alarm. Rechecking the same capture cannot advance warning or recovery counts. Warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. Keep `delivery` set to `null`. The monitor records pending incident events and sends no notifications.
+Watch opens an incident when a provider’s readings are two minutes old, even if the gateway has stopped sampling. An expired inventory also raises the pool heartbeat alarm. Rechecking the same capture cannot advance warning or recovery counts. Watch opens a warning the first time it observes a provider’s failure rate above the configured threshold for the last completed 15-minute interval. Other warnings require two observations. Critical incidents open immediately. Unresolved incidents record reminders after six hours and recovery requires three healthy readings. Keep `delivery` set to `null`. The monitor records pending incident events and sends no notifications.
 
 Grant simulations compare holding and redeeming a banked offer. The tests use synthetic inventory and an injected redemption boundary. No live grant adapter or redemption function is registered.
 
@@ -113,11 +159,15 @@ for (const stage of projection.stages) {
 JS
 ```
 
-The columns show headcount, provider, data quality, required accounts and total projected monthly cost across providers in USD. Run `pnpm --filter watch test tests/planning-growth.test.ts` for the regression checks.
+The columns show headcount, provider, data quality, required accounts and the normalized monthly run rate across providers in USD. See [Calendar spend](#calendar-spend) for a forecast using actual dates. Run `pnpm --filter watch test tests/planning-growth.test.ts` for the regression checks.
 
 ### Compare a forecast with the following week
 
 Use the offline example below to check the peak shortfall predicted at current enrollment. Supply two to four complete local weeks and the policy known before the next week starts. The forecast excludes readings and membership changes at the cutoff. Its comparison uses only the next complete local week, with that earlier reserve and calendar. It returns aggregate exposure and shortfalls in the original quota unit. Simulated teams stay separate.
+
+A quota can outlast the local week. Within completed weeks, Watch compares a refilled quota with a continuing quota covering the same work. The continuing debit less the usage on the fresh balance counts against the previous allowance. Watch replays this portion before refill, including when the roster changes at a week boundary. Sealed quarters establish coverage. They count terminal requests by admission time, so retries can consume quota without adding a request. If several accounts refill together and only a shared balance shows their earlier spend, Watch retains the measured total but withholds sizing, cost and reserve conclusions. An independent balance can identify an account’s debit. When one account refills, an unchanged sibling can also rule out spend on that sibling. Watch withholds sizing when the counters disagree or the side of the refill matters and remains uncertain. The comparison checks each opening balance against the last reading before the cutoff. It deducts the earlier reserve from the original limit once per bucket, caps spendable credit at the remaining allowance above that reserve and replaces it at the actual refill. If Sunday exhausted the usable balance, one more unit on Monday before refill counts as a one-unit shortfall. An existing deficit alone counts as zero. Only new work contributes to the week's burn. The comparison uses actual usage without scaling for enrollment. The projection scales the portions on either side of the week boundary by their respective opening headcounts.
+
+For the same model, independent fixed quotas need matching durations but may have different amounts or reset times. Calendar quotas need matching limits and local reset schedules. Two independent caps in the same unit with the same duration on one account for one model cannot establish separate capacity. Where these comparisons fail, Watch reports Learning for that provider and withholds combined cost and unsupported reserve and budget conclusions. Other providers and independent incident evidence remain available. The offline comparison still requires equivalent independent plans.
 
 ```sh
 pnpm exec node --input-type=module <<'JS'
@@ -132,3 +182,61 @@ JS
 The synthetic example predicts a five-token peak shortfall and observes fifteen. Each phase needs an observation at every minute boundary, complete enrollment and sealed quarter-hour totals. Matching accounts must have equivalent independent quotas in one unit. A missing observation, conflicting inventory, ambiguous reset or unattributable opening debit can leave the forecast or comparison undefined. Shared quotas and metered spend are outside this comparison.
 
 Set `capturedAt` to the Unix millisecond timestamp when the entire policy was recorded, strictly before the cutoff. The selected catalog price must be dated no later than that snapshot. For the forecast, use only the policy, readings, enrollment history and sealed totals available before the cutoff. Use the following week’s observations only for comparison. The caller must verify when each record was available. This in-memory calculation checks event times but cannot detect late arrivals, backfills or later corrections. It adds nothing to worker reports.
+
+## Compare two observed weeks offline
+
+Run this example from the repository root with dependencies installed.
+
+```sh
+pnpm exec node --input-type=module <<'JS'
+import { compareWeeklyBurn } from "./workers/watch/src/week-change.ts";
+import { normal, basis } from "./workers/watch/tests/week-change-data.ts";
+
+console.log(compareWeeklyBurn(normal, basis));
+JS
+```
+
+Quota burn rises from 40 to 45 while exposure rises from four to six enrolled person-weeks. At the first week's rate of 10 units per person-week, enrollment accounts for +20. The rate falls to 7.5 at the new exposure, contributing −15. This order assigns the interaction to usage. The two effects sum to +5 before rounding. They describe measured movement without establishing its cause. Growth percentages use unrounded totals and rates. A zero baseline gives `New` when usage starts and `—` when both values are zero.
+
+Supply synthetic `Evidence` and a separately verified basis for one provider over two consecutive completed local weeks. The policy supplies the zone and first weekday. Each day contributes one day of exposure, including idle members. Partial days use their actual elapsed fraction. The basis gives the opening and closing instants, the common unit and every expected account, weekly bucket and limit. Verify stable allowance terms, complete inventory, roster, observations across refills and sealed quarters independently. Samples alone cannot establish those facts or recover consumption hidden between samples.
+
+The comparison accepts equivalent independent accounts with one route and one fixed seven-day quota each. Shorter windows do not add to burn. It requires aligned minute observations through the closing boundary and an earlier observation for a debit at the first refill. A boundary debit needs a verified reset and belongs to the new week. Missing evidence, ambiguous changes or totals that fail to reconcile return `undefined`. A measured zero remains zero. Prices, invoices, metered spend, shared balances and forecasts are outside this calculation. It has no worker function or delivery path.
+
+## Calendar spend
+
+The capacity stages report run rates. `annualUsd` counts twelve months of required subscriptions, provider fees and other recurring commitments, plus 52 weeks of projected metered spend. Despite its name, `monthEndUsd` is that annual rate divided by twelve. Neither uses accrued charges or renewal dates. `incrementalMonthlyUsd` is the added monthly rate relative to the previous stage, starting with additional subscriptions needed at current enrollment.
+
+For a separate offline scenario, call `projectCalendarSpend` from `src/calendar-spend.ts` with one pool's aggregate USD costs. Supply UTC epoch milliseconds for the start of each local date in the policy zone. Each interval includes `from` and excludes `to`. Mark it complete only when it covers the entire pool and all charges in that interval, including explicit zeroes.
+
+- Before the cutoff, supply incurred subscriptions, provider fees and other commitments together as `fixedUsd`, plus actual project spend in integer USD micros as `meteredMicros`. Count each shared project once across all its keys.
+- From the cutoff onward, group known fixed charges by due date into one USD total per date. Use an empty list only for a verified absence of charges. Supply a separate assumption for the combined project spend in whole USD micros per week. Each remaining local date contributes one seventh, even across a clock change.
+- Keep accrued costs out of the remaining schedule. Never add a capacity stage total, proposed purchase, invoice covering charges already counted, or token price comparison. No currency conversion or purchase approval is implied.
+
+This example uses UTC. The first fourteen dates cost USD 165. The remaining fourteen add USD 140 in projected usage and one USD 15 commitment. The month comes to USD 320. The year stays unknown.
+
+```ts
+import { projectCalendarSpend } from "./workers/watch/src/calendar-spend.ts";
+
+const asOf = Date.parse("2027-02-15T00:00Z");
+const result = projectCalendarSpend({
+  scope: "pool",
+  zone: "UTC",
+  asOf,
+  monthToDate: {
+    from: Date.parse("2027-02-01T00:00Z"),
+    to: asOf,
+    complete: true,
+    fixedUsd: 25,
+    meteredMicros: 140_000_000,
+  },
+  monthRemaining: {
+    from: asOf,
+    to: Date.parse("2027-03-01T00:00Z"),
+    complete: true,
+    commitments: [{ at: Date.parse("2027-02-25T00:00Z"), usd: 15 }],
+    meteredMicrosPerWeek: 70_000_000,
+  },
+});
+```
+
+For the calendar year, also supply `beforeMonth` from January 1 to month start in the accrued format and `afterMonth` from next month to next January 1 in the remaining format. Give empty intervals explicit zeroes. The results `calendarMonthUsd` and `calendarYearUsd` are exact Effect rationals. Missing or invalid month evidence leaves both null. A gap confined to the rest of the year leaves only the year null. The helper checks dates and amounts. It cannot independently verify completeness.

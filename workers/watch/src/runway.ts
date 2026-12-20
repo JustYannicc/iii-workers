@@ -1,4 +1,8 @@
 import { nextBoundary } from "./calendar.ts";
+import { sharedFixedProject } from "./fixed-project.ts";
+import { projectBudget } from "./metered-budget.ts";
+import { coversMetered } from "./metered-coverage.ts";
+import type { MeteredInventory } from "./metered-coverage.ts";
 import {
   consistentOwnership,
   consistentScopes,
@@ -98,6 +102,7 @@ const consumed = (before: Known, after: Known) => {
     before.shared !== after.shared ||
     before.kind !== after.kind ||
     before.cadence !== after.cadence ||
+    (before.cadence === "fixed" && before.periodMs !== after.periodMs) ||
     before.timeZone !== after.timeZone ||
     after.observedAt < before.observedAt
   ) {
@@ -153,10 +158,53 @@ const sampleMeters = (
   return meters(routes);
 };
 
+// A verified refill can already show usage at the reset instant.
+// Count it in (cutoff, end] without adding any observed time.
+const addOpeningDebit = (sample: Usage, change: number, age: number) => {
+  if (age < 15 * minute) {
+    sample.recent += change;
+  }
+  if (age < hour) {
+    sample.total += change;
+  }
+};
+
+const recordInterval = (
+  sample: Usage,
+  change: number,
+  at: number,
+  start: number,
+  end: number,
+  whole: boolean
+) => {
+  const elapsed = at - start;
+  if (elapsed === 0) {
+    addOpeningDebit(sample, change, end - at);
+    return true;
+  }
+  const recent = Math.max(0, at - Math.max(start, end - 15 * minute));
+  const total = Math.max(0, at - Math.max(start, end - hour));
+  if (whole) {
+    // Prorating a sample across a cutoff could round away a deficit.
+    if (total !== elapsed || (recent !== 0 && recent !== elapsed)) {
+      return false;
+    }
+    sample.total += change;
+    sample.recent += recent === 0 ? 0 : change;
+  } else {
+    sample.total += (change * total) / elapsed;
+    sample.recent += (change * recent) / elapsed;
+  }
+  sample.duration += total;
+  sample.recentDuration += recent;
+  return true;
+};
+
 const measure = (
   provider: string,
   history: readonly Reading[],
-  end: number
+  end: number,
+  whole = false
 ) => {
   let prior: Map<string, Meter> | undefined;
   let previousAt = 0;
@@ -205,16 +253,9 @@ const measure = (
         last.window.resetAt === meter.window.resetAt
           ? previousAt
           : last.window.resetAt;
-      const elapsed = at - start;
-      if (elapsed <= 0) {
-        continue;
+      if (!recordInterval(sample, change, at, start, end, whole)) {
+        return;
       }
-      const recent = Math.max(0, at - Math.max(start, end - 15 * minute));
-      const total = Math.max(0, at - Math.max(start, end - hour));
-      sample.total += (change * total) / elapsed;
-      sample.duration += total;
-      sample.recent += (change * recent) / elapsed;
-      sample.recentDuration += recent;
     }
     prior = current;
     previousAt = at;
@@ -478,12 +519,82 @@ const statusOf = (
   return null;
 };
 
-export const forecast = (
+// Call only after checking a single model with identical shared counters.
+// Validate every alias before selecting one copy of the balances.
+export const sharedProjection = (
   provider: string,
   history: readonly Reading[],
   now: number
+) => {
+  const ordered = history.toSorted((a, b) => a.at - b.at);
+  const last = ordered.at(-1);
+  if (!last || last.at > now || now > Number.MAX_SAFE_INTEGER - horizon) {
+    return;
+  }
+  const routes = last.routes.filter((r) => r.provider === provider);
+  if (!routes.every((r) => observedInTime(r, last.at, now, 2 * minute))) {
+    return;
+  }
+  const route =
+    routes.find((r) => r.healthy && r.streams < r.maxStreams) ?? routes[0];
+  const start = ordered.findLastIndex((row) => row.at <= last.at - hour);
+  if (!route || start === -1 || !route.windows.every(verified)) {
+    return;
+  }
+  const samples = measure(provider, ordered.slice(start), last.at, true);
+  if (
+    !samples ||
+    samples.length === 0 ||
+    samples.some(
+      (s) => s.duration < hour - minute || s.recentDuration < 14 * minute
+    )
+  ) {
+    return;
+  }
+  return projectBudget(samples, route.windows, now, horizon, advance);
+};
+
+const checkedProjection = (
+  provider: string,
+  history: readonly Reading[],
+  now: number,
+  expected: MeteredInventory | null
+) =>
+  Number.isSafeInteger(now) &&
+  now >= 0 &&
+  coversMetered(provider, history, expected)
+    ? sharedProjection(provider, history, now)?.status
+    : undefined;
+
+// Keep the general allocator for other scopes and measurements that require
+// prorating or a peak that cannot be expressed in sixtieths.
+const fixedBudget = (
+  provider: string,
+  ordered: readonly Reading[],
+  now: number
+) => {
+  const last = ordered.at(-1);
+  if (!last || !Number.isSafeInteger(now)) {
+    return;
+  }
+  const start = ordered.findLastIndex((row) => row.at <= last.at - hour);
+  if (start === -1) {
+    return;
+  }
+  const rows = ordered.slice(start);
+  return sharedFixedProject(provider, rows)
+    ? sharedProjection(provider, rows, now)?.status
+    : undefined;
+};
+
+export const forecast = (
+  provider: string,
+  history: readonly Reading[],
+  now: number,
+  ...coverage: [] | [expected: MeteredInventory | null]
 ): typeof ProviderStatus.Type => {
-  const last = history.toSorted((a, b) => a.at - b.at).at(-1);
+  const ordered = history.toSorted((a, b) => a.at - b.at);
+  const last = ordered.at(-1);
   const routes =
     last?.routes.filter((route) => route.provider === provider) ?? [];
   const paid = new Set(routes.map((r) => r.account)).size;
@@ -518,6 +629,17 @@ export const forecast = (
     routes.some((r) => r.unavailable === true)
       ? "stale"
       : statusOf(routes, last.at, now, consistent);
+  // Check the independent inventory before a saturated route can report an ETA.
+  const checked = coverage.length
+    ? checkedProjection(provider, history, now, coverage[0])
+    : undefined;
+  if (coverage.length && !checked) {
+    return {
+      ...status,
+      healthy: 0,
+      state: state === null || state === "exhausted" ? "learning" : state,
+    };
+  }
   if (state !== null) {
     return {
       ...status,
@@ -528,11 +650,10 @@ export const forecast = (
   if (!consistentScopes(routes)) {
     return { ...status, state: "learning" };
   }
-  const simulation = simulate(
-    routes,
-    estimateBurn(provider, history, now),
-    now
-  );
+  const simulation =
+    checked ??
+    fixedBudget(provider, ordered, now) ??
+    simulate(routes, estimateBurn(provider, history, now), now);
   if (!simulation) {
     return { ...status, state: "learning" };
   }

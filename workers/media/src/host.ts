@@ -15,12 +15,10 @@ export class Host extends Context.Service<
   {
     /** The container program: `podman`, or the path to it. */
     readonly containerCommand: string;
-    /** Extra arguments for `podman run`, such as the network the container may use. */
+    /** MEDIA_CONTAINER_ARGS: the network of each job's guard container (network.ts, guardNetwork). */
     readonly containerArgs: readonly string[];
     /** The host's default route as it is now, read each time it is asked. */
     readonly route: Effect.Effect<Route>;
-    /** A proxy is set in the worker's environment, which podman hands to the container. */
-    readonly proxied: boolean;
     /** The image with yt-dlp, ffmpeg and whisper.cpp. */
     readonly mediaImage: string;
     /** Where kept results and files in passing are stored. */
@@ -37,7 +35,6 @@ export const HOST_DEFAULTS: Host["Service"] = {
   concurrency: 2,
   containerArgs: [],
   containerCommand: "podman",
-  proxied: false,
   route: Effect.succeed({ known: false }),
   dataDir: "data/media",
   mediaImage: "localhost/media:1",
@@ -47,16 +44,6 @@ const text = (name: string, fallback: string) =>
   Config.String(name).pipe(Config.withDefault(fallback));
 
 const Args = Schema.fromJsonString(Schema.Array(Schema.String));
-
-// The variables podman copies into the container unless told --http-proxy=false.
-const PROXIES = [
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "FTP_PROXY",
-  "http_proxy",
-  "https_proxy",
-  "ftp_proxy",
-];
 
 export const hostLive = Layer.effect(
   Host,
@@ -86,7 +73,6 @@ export const hostLive = Layer.effect(
         HOST_DEFAULTS.containerCommand
       ),
       dataDir: yield* text("MEDIA_DATA_DIR", HOST_DEFAULTS.dataDir),
-      proxied: PROXIES.some((name) => (process.env[name] ?? "") !== ""),
       route: Effect.tryPromise(
         async () => await readFile("/proc/net/route", "utf-8")
       ).pipe(

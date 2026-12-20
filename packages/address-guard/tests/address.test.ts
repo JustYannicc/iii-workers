@@ -36,6 +36,11 @@ test("a private address is refused before anything is looked up; allowed when th
     Effect.flip(checkAddress(new URL("http://app.localhost/"), false))
   );
   assert.equal(localhost.reason, "blocked_address");
+  // The refusal names the host asked for, never an address it stands for.
+  assert.equal(
+    localhost.message,
+    "app.localhost is on this host or a private network. Links there are not opened."
+  );
   await Effect.runPromise(checkAddress(new URL("http://127.0.0.1/"), true));
   // A public address given as a number needs no lookup.
   // check-public: allow-next-line a documentation address, nobody's machine

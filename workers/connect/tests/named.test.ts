@@ -30,7 +30,7 @@ import { tokenName } from "../src/token-store.ts";
 import { sample } from "../ui/fixtures/sample.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { Mutable } from "../ui/src/suites.ts";
-import { connect, makeWorld, open, POSTED } from "./harness.ts";
+import { asAccount, connect, makeWorld, open, POSTED } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -157,10 +157,9 @@ test("a key named by connect from whom it is is not named; a key linked under a 
   const exit = await run(
     Effect.gen(function* keys() {
       yield* registerServiceLive.handler(notes).pipe(asWorker);
-      const byIdentity = yield* linkNewKeyLive.handler({
-        key: "k-ada",
-        service: "notes",
-      });
+      const byIdentity = yield* linkNewKeyLive
+        .handler({ key: "k-ada", service: "notes" })
+        .pipe(Effect.flatMap(asAccount));
       yield* bindKey("NOTES_WORK", "notes", undefined, destinationsOf(notes));
       const given = yield* link({
         account: "work",

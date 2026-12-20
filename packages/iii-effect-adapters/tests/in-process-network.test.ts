@@ -1,6 +1,6 @@
 // HttpClient, HttpServer and sockets from @effect/platform-node next to functions served on
-// `testLayer`: whether a request leaves in the invocation's trace, and whether what listens on a
-// port of the worker's own stops with the worker.
+// `testLayer`: that a request leaves with none of the invocation's trace, and whether what listens
+// on a port of the worker's own stops with the worker.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -80,7 +80,7 @@ const clientTest = (
   name: string,
   client: Layer.Layer<HttpClient.HttpClient>
 ) => {
-  test(`${name} sends a request in the invocation's trace`, async () => {
+  test(`${name} sends a request with no trace header`, async () => {
     const server = await recordingServer();
     try {
       const { events, exit } = await runServed(
@@ -89,13 +89,10 @@ const clientTest = (
       );
       assert.ok(Exit.isSuccess(exit), String(exit));
       assert.equal(exit.value.body, "pong");
-      const traceparent = server.seen[0]?.traceparent;
-      assert.equal(typeof traceparent, "string");
-      // version-traceid-spanid-flags: the request carries the invocation's trace id.
-      assert.equal(
-        String(traceparent).split("-")[1],
-        eventOf(events, fetchUrl.id).traceId
-      );
+      // The invocation ran in a trace, and the request carried none of it.
+      assert.equal(typeof eventOf(events, fetchUrl.id).traceId, "string");
+      assert.equal(server.seen[0]?.traceparent, undefined);
+      assert.equal(server.seen[0]?.b3, undefined);
     } finally {
       await server.close();
     }

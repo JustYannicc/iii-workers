@@ -39,7 +39,16 @@ export interface Snapshot {
  * the console does not (an API key's reference, a site's address).
  */
 export type Action =
-  | { readonly kind: "sign-in"; readonly input: SignInInput }
+  | {
+      readonly kind: "sign-in";
+      readonly input: SignInInput;
+      /**
+       * The consent connect gave, after the person's yes, to replace a key kept where this
+       * account's declared copy goes that connect did not write: sent with a sign-in in iii's
+       * browser, for it alone.
+       */
+      readonly replace?: string;
+    }
   | {
       readonly kind: "page";
       readonly url: string;
@@ -79,6 +88,16 @@ export interface AccountRow {
   readonly turnOn: readonly TurnOn[];
   /** The inputs its services ask of the person, and whether each is given. */
   readonly inputs: readonly InputRow[];
+  /**
+   * For a declared service: a key connect did not write is kept where this account's copy goes,
+   * so nothing uses its credential yet. Signing it in again, saying replace, writes it.
+   */
+  readonly keptElsewhere?: true;
+  /**
+   * For a declared service: this account's sign-in or key did not begin on connect's page here, so
+   * nothing uses its credential until it is signed in again from this page.
+   */
+  readonly signInAgain?: true;
 }
 
 /** One secret of the person's a service's requests may carry, for one account. */
@@ -121,6 +140,39 @@ export interface KeyHere {
   readonly saved?: boolean;
   /** A key saved here before that connect will not send for this service: give it again. */
   readonly savedUnusable?: boolean;
+}
+
+/**
+ * A service whoever runs the engine declared, for a worker that does not register with connect: no
+ * worker's or secret's name, only how its row is drawn.
+ */
+export interface DeclaredRow {
+  /** Whether the worker it belongs to runs on the server now; unknown when connect could not ask. */
+  readonly owner: "running" | "not_running" | "unknown";
+  /** key: accounts connect keeps and checks; one_time: a key given once, with no account. */
+  readonly kind: "key" | "one_time";
+  /** Who reads the copy: its worker, nothing in iii, or no copy is kept. */
+  readonly readers: "owner" | "none" | "no_copy";
+  /** A key connect did not write is kept where the copy goes: a paste asks before replacing it. */
+  readonly keptElsewhere: boolean;
+  /** For a one_time key: when it was given. */
+  readonly givenAt?: string;
+  /** Connect cannot keep it current now (its declaration was refused, or did not read). */
+  readonly held?: true;
+  /**
+   * Its copy has one name, whatever the account: it holds the default account alone, so the row
+   * offers no other account, only to replace the key.
+   */
+  readonly oneCopy?: true;
+  /** The service whose logo the row wears, when its declaration names one the page has. */
+  readonly logo?: string;
+  /**
+   * A key connect may not read is kept where the copy's one name goes: no paste can replace it
+   * until whoever runs the server removes it.
+   */
+  readonly keptUnreadable?: true;
+  /** The store could not say what is kept where the copy's one name goes: a paste is tried as usual. */
+  readonly keptUnknown?: true;
 }
 
 export interface SuiteRow {
@@ -170,6 +222,8 @@ export interface SuiteRow {
    * words (connect::accounts::web-can-sign-in). The row offers no sign-in while it is set.
    */
   readonly cannotStart?: string;
+  /** For a service whoever runs the engine declared: how its row is drawn. */
+  readonly declared?: DeclaredRow;
 }
 
 /**
@@ -381,6 +435,37 @@ const keyHereOf = (first: ServiceEntry): KeyHere => {
   return keyHere;
 };
 
+/** A declared service's row, as connect::services::list says it. */
+const declaredRowOf = (
+  given: NonNullable<ServiceEntry["declared"]>
+): DeclaredRow => {
+  const row: Mutable<DeclaredRow> = {
+    keptElsewhere: given.kept_elsewhere === true,
+    kind: given.kind,
+    owner: given.owner,
+    readers: given.readers,
+  };
+  if (given.given_at !== undefined) {
+    row.givenAt = given.given_at;
+  }
+  if (given.held === true) {
+    row.held = true;
+  }
+  if (given.one_copy === true) {
+    row.oneCopy = true;
+  }
+  if (given.logo !== undefined) {
+    row.logo = given.logo;
+  }
+  if (given.kept_unreadable === true) {
+    row.keptUnreadable = true;
+  }
+  if (given.kept_unknown === true) {
+    row.keptUnknown = true;
+  }
+  return row;
+};
+
 /**
  * The suites to show, by name, each with its accounts: the default first, then by name. A web
  * suite named in `cannotStart` says why its sign-in cannot start now.
@@ -465,6 +550,19 @@ export const suitesOf = (
       }
       if (first.sign_in_with !== undefined) {
         row.signInWith = first.sign_in_with;
+      }
+      if (first.declared !== undefined) {
+        row.declared = declaredRowOf(first.declared);
+        const waiting = new Set(first.declared.kept_elsewhere_accounts);
+        const again = new Set(first.declared.sign_in_again_accounts);
+        row.accounts = row.accounts.map((account) => {
+          if (again.has(account.account)) {
+            return { ...account, signInAgain: true as const };
+          }
+          return waiting.has(account.account)
+            ? { ...account, keptElsewhere: true as const }
+            : account;
+        });
       }
       // A web sign-in that cannot start now: why, and nothing on the row that would start one.
       const why = cannotStart.get(id);

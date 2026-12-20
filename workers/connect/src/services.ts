@@ -1,7 +1,5 @@
 // Services and the OAuth apps they sign in with: a service worker registers its description, and
 // whoever runs the engine gives connect an app for a suite that cannot register one itself.
-import { isIP } from "node:net";
-
 import { Effect, Option, Redacted, Schema } from "effect";
 import { CurrentInvocation, EvlogLogger, implement } from "iii-effect";
 
@@ -19,7 +17,7 @@ import {
   suitesOf,
   takesOf,
 } from "./accounts.ts";
-import { isNearName, safeAddress } from "./addresses.ts";
+import { publicHost, safeAddress } from "./addresses.ts";
 import { whyNotAmazon } from "./amazon-sites.ts";
 import { keepClientSecret } from "./client-secrets.ts";
 import { whyNotConnecting } from "./connecting.ts";
@@ -34,7 +32,22 @@ import {
   MOST_KEY_FIELDS,
 } from "./contracts.ts";
 import type { KeyField, Service } from "./contracts.ts";
-import { classOf, groupsIn } from "./discovered-bounds.ts";
+import {
+  acceptedFor,
+  Declaring,
+  heldBack,
+  suiteRefused,
+  inFile,
+} from "./declared-entries.ts";
+import { closedSuite } from "./declared-gate.ts";
+import {
+  declaredRow,
+  heldRow,
+  listedWorkers,
+  nameRunning,
+  ownerState,
+} from "./declared-rows.ts";
+import { groupsIn } from "./discovered-bounds.ts";
 import { serviceRejected } from "./failures.ts";
 import { whyNotInputs } from "./inputs.ts";
 import { keptName } from "./kept-client-secrets.ts";
@@ -59,6 +72,7 @@ import {
   liveServices,
   ownerOf,
   PinnedOwners,
+  recordedOwnerOf,
   servesSite,
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
@@ -301,15 +315,6 @@ const whyNotDiscovered = ({ api, auth }: Service): Said | undefined => {
   return whyNotKept(api);
 };
 
-/** Whether a host is one on the internet: a public address, or a name not kept for near hosts. */
-const publicHost = (hostname: string): boolean => {
-  const bare = hostname.replace(/^\[(?<inside>.*)\]$/u, "$<inside>");
-  if (isIP(bare) !== 0) {
-    return classOf(bare) === "public";
-  }
-  return !isNearName(bare) && bare.includes(".");
-};
-
 /**
  * Why a sign-in by code cannot be taken: the person confirms the code at an https address that
  * shows it, connect asks for the token at a path that names the code's id, its three headers are
@@ -460,6 +465,35 @@ const whyNotErrors = ({ errors }: Service): Said | undefined => {
     : say("services.errors-at");
 };
 
+/**
+ * A value a service puts in a refusal's body: a code (invalid_auth) or a message as it writes it
+ * (Invalid access token), 1 to 200 characters, no control character, and nothing blank or
+ * invisible (a space, a zero-width or other format character) at either end.
+ */
+const REFUSAL_VALUE =
+  /^[^\s\p{Cc}\p{Cf}\p{Z}](?:[^\p{Cc}]{0,198}[^\s\p{Cc}\p{Cf}\p{Z}])?$/u;
+
+/**
+ * Why `api.token_refused` cannot be taken: its field a dotted path of plain names or an array's
+ * index (errors.0.message), and at least one value, each a code or a message as the service writes
+ * it. A field or a value that could never match would leave a refused token reading as something
+ * else, so it is refused here.
+ */
+const whyNotTokenRefused = ({ api }: Service): Said | undefined => {
+  const refused = api.token_refused;
+  if (refused === undefined) {
+    return undefined;
+  }
+  const fieldOk = refused.field
+    .split(".")
+    .every((part) => /^[A-Za-z0-9_-]{1,64}$/u.test(part));
+  const valuesOk =
+    refused.values.length > 0 &&
+    refused.values.length <= 32 &&
+    refused.values.every((value) => REFUSAL_VALUE.test(value));
+  return fieldOk && valuesOk ? undefined : say("services.token-refused");
+};
+
 /** Why `api.secret_answers` cannot be taken: each entry a path that selects some endpoints. */
 const whyNotSecretAnswers = ({ api }: Service): Said | undefined =>
   areSecretEntries(api.secret_answers ?? [])
@@ -475,7 +509,8 @@ const whyNotParts = (service: Service): Said | undefined =>
   whyNotDevice(service) ??
   whyNotDiscoveredPinOrInputs(service) ??
   whyNotKeyFieldsOrConnecting(service) ??
-  whyNotErrors(service);
+  whyNotErrors(service) ??
+  whyNotTokenRefused(service);
 
 /** Why a service's description cannot be taken, if it cannot. */
 export const whyNot = (given: Service): Said | undefined => {
@@ -504,6 +539,11 @@ export const whyNot = (given: Service): Said | undefined => {
   const badHeaders = whyNotParts(service);
   if (badHeaders !== undefined) {
     return badHeaders;
+  }
+  // Where a declared service's copy goes is named beside its description, by whoever runs the
+  // engine: never in a description, whoever gives it.
+  if (given.store_as !== undefined) {
+    return say("services.store-as-declared");
   }
   const badDelivery = whyNotDelivery(given);
   if (badDelivery !== undefined) {
@@ -638,6 +678,33 @@ export const registerServiceLive = implement(registerService, (service) =>
     if (reason !== undefined) {
       return yield* serviceRejected(reason);
     }
+    // A suite a declaration closed takes no worker's service, so none can sign an account in for
+    // it, or turn its declared service on, from anywhere else; the refusal names the declaration
+    // by its id, and connect::declared::status lists it under that declaration. (An id the file
+    // names is refused by its owner's claim, below.)
+    const closed =
+      (yield* Declaring) || (yield* inFile(service.id))
+        ? undefined
+        : yield* closedSuite(suiteOf(service));
+    // Connect could not read what closes a suite: a hiccup, not a refusal. It fails the call as
+    // one the caller's kit tries again (a defect reaches it as CallFailed), never as
+    // ServiceRejected, which a kit takes as final and so would leave an unrelated service
+    // unregistered until its worker restarts.
+    if (closed?.by === null) {
+      return yield* Effect.die(
+        new Error("connect could not read which suites a declaration closes")
+      );
+    }
+    if (closed !== undefined) {
+      log.set({ connect: { closed_by: closed.by } });
+      yield* suiteRefused(closed.by, service.id);
+      return yield* serviceRejected(
+        say("services.declared-suite", {
+          service: nameOf(service),
+          service2: nameOf({ id: closed.by }),
+        })
+      );
+    }
     // A site's services come only from the site's own worker, so no other worker takes a site's
     // suite or adds a service to its accounts.
     const { auth } = service;
@@ -739,6 +806,10 @@ const ownedBy = (id: string, owners: ReadonlyMap<string, string>) => {
   return owner === undefined ? {} : { owner };
 };
 
+/** A declared service's row, when it is one. */
+const declaredOf = <A>(row: A | undefined): { declared?: A } =>
+  row === undefined ? {} : { declared: row };
+
 /**
  * What the page tells a person about connecting a service, with `part_of` kept only when that
  * service is the same worker's: another worker cannot draw its service on someone else's row.
@@ -790,6 +861,33 @@ export const listServicesLive = implement(listServices, () =>
         saved.set(service.id, savedKeyUsable(service, known));
       }
     }
+    // A declared service's row: whether its owner runs, and where its copy stands. The engine is
+    // asked who runs only when something is declared.
+    const declaredRows = new Map<
+      string,
+      Effect.Success<ReturnType<typeof declaredRow>>
+    >();
+    let workers: Effect.Success<typeof listedWorkers> | undefined;
+    for (const service of known) {
+      const declared = yield* acceptedFor(service.id);
+      if (declared !== undefined) {
+        workers ??= yield* listedWorkers;
+        declaredRows.set(
+          service.id,
+          yield* declaredRow(service, declared, ownerState(declared, workers))
+        );
+      } else if (yield* heldBack(service.id)) {
+        // Refused, or declared before a file that did not read: kept, and said so.
+        workers ??= yield* listedWorkers;
+        const owner = yield* recordedOwnerOf(service.id);
+        declaredRows.set(
+          service.id,
+          heldRow(nameRunning(Option.getOrUndefined(owner), workers))
+        );
+      }
+    }
+    // The workers a row may name: none for a declared service.
+    const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
     const listed = {
       services: known
@@ -808,9 +906,11 @@ export const listServicesLive = implement(listServices, () =>
           ...(service.site === undefined ? {} : { site: service.site.name }),
           ...signInWithOf(service),
           ...inputsOf(service),
-          ...keyOf(service, owners.get(service.id)),
+          // A declared row names no worker: not its owner, nor the one that reads its key.
+          ...keyOf(service, named.get(service.id)),
           ...connectingOf(service, owners),
-          ...ownedBy(service.id, owners),
+          ...ownedBy(service.id, named),
+          ...declaredOf(declaredRows.get(service.id)),
           ...savedKeyOf(service.id, saved),
           suite: suiteOf(service),
           suite_name: suiteName(service),

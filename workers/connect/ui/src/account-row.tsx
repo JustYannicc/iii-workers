@@ -10,8 +10,16 @@ import { ServiceLogo } from "service-logos/react";
 
 import { inputSend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
+import { KeyAdder } from "./add-account.tsx";
+import { declaredAccountLine } from "./declared.ts";
 import { InputForm } from "./give.tsx";
-import { QUIET, accountLook, accountTags, servicesOn } from "./look.ts";
+import {
+  QUIET,
+  accountLook,
+  accountTags,
+  reconnectPlace,
+  servicesOn,
+} from "./look.ts";
 import { AccountMenu } from "./manage.tsx";
 import type { Manage } from "./manage.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
@@ -31,7 +39,7 @@ const Inputs = ({
   const forget = async (input: InputRow) => {
     const sure = await confirm({
       confirmLabel: "Forget",
-      description: `Connect deletes what you gave for ${row.who}. Requests that need it are refused until you give it again.`,
+      description: `What you gave for ${row.who} is deleted. Requests that need it are refused until you give it again.`,
       title: `Forget ${input.label}?`,
       tone: "danger",
     });
@@ -75,7 +83,7 @@ const Inputs = ({
             </div>
             {input.once && (
               <p className={QUIET}>
-                Used once: connect forgets it after the first request that
+                Used once: it&rsquo;s forgotten after the first request that
                 carries it goes through.
               </p>
             )}
@@ -101,17 +109,17 @@ const AccountActions = ({
   suite,
   onStart,
   manage,
+  give,
+  problem,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
   manage: Manage;
+  give: Give;
+  problem: string | null;
 }) => {
-  // A web account whose sign-in cannot start now offers none; its suite's row says why.
-  const canStart = suite.cannotStart === undefined;
-  // The row's button only while the account needs the person; else it waits in the menu.
-  const onRow = row.needsPerson && canStart;
-  const inMenu = !row.needsPerson && canStart;
+  const { byKey, inMenu, onRow, replaceKey } = reconnectPlace(suite, row);
   const again =
     suite.signInWith !== undefined && row.needsPerson
       ? "Sign in again"
@@ -132,7 +140,25 @@ const AccountActions = ({
           Turn on {service.name}
         </Button>
       ))}
-      {onRow && (
+      {byKey && (
+        <KeyAdder
+          account={row.account}
+          give={give}
+          label="reconnect"
+          problem={problem}
+          suite={suite}
+        />
+      )}
+      {replaceKey && (
+        <KeyAdder
+          account={row.account}
+          give={give}
+          label="replace"
+          problem={problem}
+          suite={suite}
+        />
+      )}
+      {onRow && !byKey && (
         <Button
           aria-label={`${again} for ${row.who} at ${suite.name}`}
           onClick={() => {
@@ -144,7 +170,7 @@ const AccountActions = ({
           {again}
         </Button>
       )}
-      {onRow && (
+      {onRow && !byKey && (
         <PrivateTab
           action={row.again}
           label={`${again} for ${row.who} at ${suite.name} in a private tab`}
@@ -168,14 +194,17 @@ export const AccountItem = ({
   onStart,
   give,
   manage,
+  problem,
 }: {
   row: AccountRow;
   suite: SuiteRow;
   onStart: Start;
   give: Give;
   manage: Manage;
+  /** What connect said of the suite's last try, shown in a sheet the account's row opened. */
+  problem: string | null;
 }) => {
-  const look = accountLook(row);
+  const look = accountLook(suite, row);
   const on = servicesOn(suite, row);
   const tags = accountTags(suite, row);
   return (
@@ -222,7 +251,12 @@ export const AccountItem = ({
         )}
         {suite.readBy !== undefined && (
           <p className={QUIET}>
-            Its key is read by its own worker, and by no other.
+            Its key is read only by the part of this server it belongs to.
+          </p>
+        )}
+        {declaredAccountLine(suite, row) !== undefined && (
+          <p className={`text-sm text-pretty ${statusToneClasses.bad}`}>
+            {declaredAccountLine(suite, row)}
           </p>
         )}
         {row.note !== undefined && (
@@ -235,8 +269,10 @@ export const AccountItem = ({
         )}
       </div>
       <AccountActions
+        give={give}
         manage={manage}
         onStart={onStart}
+        problem={problem}
         row={row}
         suite={suite}
       />

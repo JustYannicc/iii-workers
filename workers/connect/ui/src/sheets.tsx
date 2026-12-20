@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 
 import { AppNeeded } from "./app-needed.tsx";
 import type { AppControls, AppInput } from "./app-needed.tsx";
+import { pasteWords, withPasteAgain } from "./declared.ts";
 import { KeyForm } from "./key-form.tsx";
 import type { KeyInput } from "./key-form.tsx";
 import {
@@ -145,6 +146,7 @@ export const KeySheet = ({
   problem,
   onLink,
   pending,
+  replacing = false,
 }: {
   suite: SuiteRow;
   open: boolean;
@@ -153,24 +155,27 @@ export const KeySheet = ({
   onLink: (key: KeyInput) => Promise<void>;
   /** Whether the page has a send of this key in flight already. */
   pending: boolean;
+  /** Whether it replaces an account's key. */
+  replacing?: boolean;
 }) => {
   const pane = useContext(PaneContext);
   return (
     <FormFrame
       onOpenChange={onOpenChange}
       open={open}
-      title={`Connect ${suite.name}`}
+      title={pasteWords(suite, replacing).title}
     >
       <KeyForm
         controls={KIT_CONTROLS}
         idleMs={idleFor(pane)}
         footer={
           problem === null ? null : (
-            <FieldError>{problem} Paste the key again.</FieldError>
+            <FieldError>{withPasteAgain(problem)}</FieldError>
           )
         }
         onLink={onLink}
         pending={pending}
+        replacing={replacing}
         suite={suite}
       />
     </FormFrame>

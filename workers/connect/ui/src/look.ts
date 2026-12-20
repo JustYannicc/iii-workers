@@ -4,6 +4,13 @@
 import type { ConnectionStatus } from "console-blocks/blocks/settings";
 import { serviceOf } from "service-logos";
 
+import {
+  declaredAccountLook,
+  declaredLook,
+  declaredStanding,
+  vouched,
+  waitsOnPage,
+} from "./declared.ts";
 import type { AccountRow, SuiteRow } from "./suites.ts";
 
 /** Quiet text under a row: what it needs next, where a thing comes from. */
@@ -45,12 +52,18 @@ export const renameStart = (
     ? { initial: row.account, placeholder: "work" }
     : { initial: "", placeholder: row.who };
 
-export const accountLook = (row: AccountRow): Look =>
-  row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" };
+/** An account's status: never connected on a declared row connect cannot vouch for. */
+export const accountLook = (suite: SuiteRow, row: AccountRow): Look =>
+  declaredAccountLook(suite, row) ??
+  (row.needsPerson ? NEEDS_SIGN_IN : { status: "connected" });
 
-/** Whether an account of the suite works now. */
+/** Whether an account of the suite works now, as connect can vouch for it. */
+/** An account that works and whose credential is in use: not one whose copy waits on another key. */
+const inUse = (row: AccountRow): boolean =>
+  !row.needsPerson && !waitsOnPage(row);
+
 const works = (suite: SuiteRow): boolean =>
-  suite.accounts.some((row) => !row.needsPerson);
+  vouched(suite) && suite.accounts.some(inUse);
 
 /**
  * A suite's status: Connected while any account works, even when new sign-ins wait for an app;
@@ -59,6 +72,11 @@ const works = (suite: SuiteRow): boolean =>
 export const suiteLook = (suite: SuiteRow): Look => {
   if (suite.notYet !== undefined) {
     return { label: "Not connectable yet", status: "disconnected" };
+  }
+  // A failed check on a declared row still says Needs sign-in, below.
+  const declared = declaredLook(suite, suite.accounts.filter(inUse));
+  if (declared !== undefined) {
+    return declared;
   }
   if (works(suite)) {
     return { status: "connected" };
@@ -72,11 +90,82 @@ export const suiteLook = (suite: SuiteRow): Look => {
   return { status: "disconnected" };
 };
 
-/** Whether a suite needs the person: an app to give, or an account to sign in again. */
-export const needsAttention = (suite: SuiteRow): boolean =>
-  suite.notYet === undefined &&
-  (suite.needsApp !== undefined ||
-    suite.accounts.some((row) => row.needsPerson));
+/**
+ * Where an account's Reconnect is: on its row while it needs the person (a sign-in, or a key kept
+ * elsewhere to replace), else in its menu; nowhere while a web sign-in cannot start.
+ */
+export interface ReconnectPlace {
+  readonly onRow: boolean;
+  readonly inMenu: boolean;
+  /** A key's account waiting on a key kept elsewhere: Reconnect is pasting its key again. */
+  readonly byKey: boolean;
+  /**
+   * A key's account whose declared copy has one name, Kept or Connected: Replace key on its row,
+   * in place of the menu's Reconnect, as the only way to change the one key read.
+   */
+  readonly replaceKey: boolean;
+}
+
+export const reconnectPlace = (
+  suite: SuiteRow,
+  row: AccountRow
+): ReconnectPlace => {
+  // A held declared row offers nothing: its entry is not one connect can keep current. Nor does
+  // one whose copy's name holds a key connect may not read (Already kept): connect refuses every
+  // key pasted for it until whoever runs the server removes that key, and a sign-in, which would
+  // connect the account, writes no copy over it.
+  const canStart =
+    suite.cannotStart === undefined &&
+    suite.declared?.held !== true &&
+    suite.declared?.keptUnreadable !== true;
+  const wanted = row.needsPerson || waitsOnPage(row);
+  const byKey =
+    canStart &&
+    suite.keyHere !== undefined &&
+    waitsOnPage(row) &&
+    !row.needsPerson;
+  const replaceKey =
+    canStart &&
+    !wanted &&
+    suite.keyHere !== undefined &&
+    suite.declared?.oneCopy === true;
+  return {
+    byKey,
+    inMenu: !wanted && canStart && !replaceKey,
+    onRow: wanted && canStart,
+    replaceKey,
+  };
+};
+
+/**
+ * Whether a suite needs the person: an app to give, or an account to sign in again; a declared
+ * row by where it stands (declaredStanding).
+ */
+export const needsAttention = (suite: SuiteRow): boolean => {
+  const standing = declaredStanding(suite);
+  if (standing !== undefined) {
+    return standing === "attention";
+  }
+  return (
+    suite.notYet === undefined &&
+    (suite.needsApp !== undefined ||
+      suite.accounts.some((row) => row.needsPerson || waitsOnPage(row)))
+  );
+};
+
+/** Whether a suite is done: an account works; a declared row's key Kept, Given or Connected. */
+const done = (suite: SuiteRow): boolean => {
+  const standing = declaredStanding(suite);
+  return standing === undefined ? works(suite) : standing === "done";
+};
+
+/** Whether a suite is the person's to start: nothing connected yet, and they can. */
+const available = (suite: SuiteRow): boolean => {
+  const standing = declaredStanding(suite);
+  return standing === undefined
+    ? suite.accounts.length === 0 && suite.notYet === undefined
+    : standing === "available";
+};
 
 /** The page's tabs, each with the suites under it. */
 export type Tab = "all" | "attention" | "connected" | "available";
@@ -97,12 +186,10 @@ export const suitesUnder = (
     return suites.filter(needsAttention);
   }
   if (tab === "connected") {
-    return suites.filter(works);
+    return suites.filter(done);
   }
   if (tab === "available") {
-    return suites.filter(
-      (suite) => suite.accounts.length === 0 && suite.notYet === undefined
-    );
+    return suites.filter(available);
   }
   // toSorted is stable: within a rank the suites keep suitesOf's order, by name.
   return suites.toSorted((a, b) => rank(a) - rank(b));

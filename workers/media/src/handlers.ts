@@ -253,10 +253,10 @@ export const transcriptLive = implement(transcript, (input) =>
     }
     const host = yield* Host;
     // yt-dlp follows redirects and opens addresses after the worker's check: a strict read starts
-    // only where the container's network keeps those off this host and its private networks.
+    // only where the guard's network keeps those off this host and its private networks.
     const loose =
       input.strict === true
-        ? notHeld(host.containerArgs, yield* host.route, host.proxied)
+        ? notHeld(host.containerArgs, yield* host.route)
         : null;
     if (loose !== null) {
       return yield* new MediaFailed({
