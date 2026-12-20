@@ -46,7 +46,7 @@ For historical requests, tokens and estimated API costs, use the usage history f
 - `gateway::status` — an instance's version, whether usage statistics are on, its routing strategy, and its accounts counted by vendor.
 - `gateway::accounts::list` — every account with vendor, plan, state, cooldowns, last error, and limit windows with their reset times.
 - `gateway::models::list` — the models the instance serves, with the vendors and number of accounts behind each.
-- `gateway::turn` — the worker’s private record of one HTTP request or generating WebSocket turn.
+- `gateway::turn` — private record of a request, Responses turn, failed upstream handshake or other WebSocket session.
 - `gateway::caps::list` — the daily limits and separate measured and estimated spend for every client label. Denied to agents by default. A client can read its own cap at `GET /v1/iii/limits`.
 - `gateway::history::status` — source, retained time range and row counts by month, last successful sync and last error.
 - `gateway::usage::overview` — daily usage by lab and the previous period, with an hourly heatmap and last-hour failures.
@@ -68,7 +68,7 @@ Internal functions are `gateway::on-config-change` for reloading settings, `gate
 
 ## Observing events
 
-Observe the private `gateway::turn` to count tokens per conversation or notice failures and slow answers. Never call it yourself. Filter on `input.transport` for HTTP or WebSocket traffic. One socket can yield many turns. Preparation (`generate: false`) is logged separately and never reaches the observer. A missing token count means usage is unknown. For an estimated charge, read `estimateReason`, `chargedInput`, `chargedOutput` and `estimatedUsd`. A null amount has no known bound.
+Observe the private `gateway::turn` to count tokens per conversation or notice failures and slow answers. Never call it yourself. Filter on `input.transport` for HTTP or WebSocket traffic. Count generating creates and appends on `/v1/responses` with status 101. A failed handshake gets its own record. Other model sockets yield one record at close. Preparation (`generate: false`) is logged separately and never reaches the observer. A missing token count means usage is unknown. For an estimated charge, read `estimateReason`, `chargedInput`, `chargedOutput` and `estimatedUsd`. A null amount has no known bound.
 
 ```ts
 worker.registerFunction("meter::record", async ({ input }) => {

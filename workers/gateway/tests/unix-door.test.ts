@@ -21,6 +21,7 @@ import { test, vi } from "vitest";
 import type { TestContext } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 
+import { bind } from "../src/door-listener.ts";
 import { frontDoorWith } from "../src/front-door.ts";
 import { conversation, turnLive } from "../src/turns.ts";
 import { doorBeside, freePort, listenOn } from "./door-fixture.ts";
@@ -166,3 +167,22 @@ test.for(["file", "link", "live socket"])(
     assert.equal(lstatSync(socket).ino, old.ino);
   }
 );
+
+test("binding a Unix socket preserves owner access before chmod and restores the process mask", async (ctx) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "gw-"));
+  const socket = path.join(dir, "bind");
+  const server = createServer();
+  ctx.onTestFinished(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const mask = process.umask(0o027);
+  ctx.onTestFinished(() => {
+    process.umask(mask);
+  });
+  const ready = once(server, "listening");
+  await bind(server, socket, "unix");
+  await ready;
+  assert.equal(process.umask(0o027), 0o027);
+  assert.equal(lstatSync(socket).mode % 0o1000, 0o600);
+});

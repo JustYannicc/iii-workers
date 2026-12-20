@@ -28,7 +28,6 @@ import {
   refuseSocket,
 } from "./model-routes.ts";
 import type { DoorLimits } from "./model-routes.ts";
-import { pathOf } from "./relay-headers.ts";
 import { isWebSocketHandshake, relayUpgrade } from "./relay-upgrade.ts";
 import { relayHttp } from "./relay.ts";
 import type { Target } from "./relay.ts";
@@ -199,11 +198,7 @@ export const frontDoorWith = (
             refuseSocket(socket, "404 Not Found", NOT_A_MODEL_ROUTE);
             return;
           }
-          if (
-            pathOf(req.url) !== "/v1/responses" ||
-            !isWebSocketHandshake(req) ||
-            req.headers["sec-websocket-version"] !== "13"
-          ) {
+          if (!isWebSocketHandshake(req)) {
             refuseSocket(socket, "400 Bad Request", NOT_A_WEBSOCKET);
             return;
           }

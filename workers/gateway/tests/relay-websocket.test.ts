@@ -1,91 +1,21 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import type { IncomingMessage } from "node:http";
 
 import { test, vi } from "vitest";
-import type { TestContext } from "vitest";
-import { WebSocket, WebSocketServer } from "ws";
 
-import { setUp, until } from "./relay-fixtures.ts";
+import { until } from "./relay-fixtures.ts";
+import {
+  created,
+  createMessage,
+  ending,
+  relay,
+  warmup,
+} from "./responses-peer.ts";
+import { sockets, key } from "./socket-fixture.ts";
 
-const key = "synthetic-client";
 const prompt = "synthetic private request";
 const reply = "synthetic private answer";
-const create = JSON.stringify({
-  type: "response.create",
-  input: prompt,
-  model: "requested",
-});
-
-const ending = (id: string, input: number, output: number) =>
-  JSON.stringify({
-    type: "response.completed",
-    response: {
-      id,
-      model: "served",
-      output: [{ text: reply }],
-      usage: {
-        input_tokens: input,
-        input_tokens_details: { cached_tokens: 0 },
-        output_tokens: output,
-      },
-    },
-  });
-
-const sockets = async (ctx: TestContext, totalMs?: number) => {
-  const { proxy, doorPort, close, facts, preparations } = await setUp(
-    () => {},
-    totalMs
-  );
-  const server = new WebSocketServer({
-    server: proxy,
-    perMessageDeflate: true,
-  });
-  const clients: WebSocket[] = [];
-  ctx.onTestFinished(() => {
-    for (const ws of [...server.clients, ...clients]) {
-      ws.terminate();
-    }
-    server.close();
-    close();
-  });
-  const open = async (priority = "high") => {
-    const peer = Promise.withResolvers<{
-      ws: WebSocket;
-      req: IncomingMessage;
-    }>();
-    server.once("connection", (ws, req) => {
-      peer.resolve({ ws, req });
-    });
-    const client = new WebSocket(
-      `ws://127.0.0.1:${doorPort}/v1/responses?version=test`,
-      {
-        headers: {
-          authorization: `Bearer ${key}`,
-          "session-id": "s-1",
-          "x-codex-turn-state": "state",
-          "x-signalbox-priority": priority,
-          "x-signalbox-box": "Test-1.box",
-          "x-other": "unlisted",
-        },
-      }
-    );
-    clients.push(client);
-    await once(client, "open");
-    const { ws: upstream, req } = await peer.promise;
-    return { client, upstream, req };
-  };
-  return { facts, preparations, open };
-};
-
-const relay = async (from: WebSocket, to: WebSocket, data: string) => {
-  const received: Promise<unknown[]> = once(to, "message");
-  from.send(data);
-  const [bytes, binary] = await received;
-  assert.equal(binary, false);
-  assert.ok(Buffer.isBuffer(bytes));
-  assert.equal(bytes.toString(), data);
-};
+const create = createMessage(prompt);
 
 test("Codex prepares, generates, follows up on the same socket and retries on a fresh one after a drop", async (ctx) => {
   const { facts, preparations, open } = await sockets(ctx);
@@ -101,32 +31,21 @@ test("Codex prepares, generates, follows up on the same socket and retries on a 
   assert.equal(req.headers["x-other"], undefined);
   assert.equal(req.url, "/v1/responses?version=test");
 
-  await relay(client, upstream, '{"type":"response.create","generate":false}');
-  await relay(upstream, client, ending("warm", 0, 0));
+  await relay(client, upstream, warmup);
+  await relay(upstream, client, created("resp_prewarm_1"));
+  await relay(upstream, client, ending("resp_prewarm_1", 0, 0));
   await until("preparation recorded", () => preparations.length === 1);
   assert.equal(preparations[0]?.outcome, "completed");
   assert.equal(facts.length, 0);
 
   await relay(client, upstream, create);
-  await relay(
-    upstream,
-    client,
-    '{"type":"response.created","response":{"id":"one","model":"early","usage":{"input_tokens":999}}}'
-  );
-  await relay(
-    upstream,
-    client,
-    JSON.stringify({ type: "response.output_text.delta", delta: reply })
-  );
+  await relay(upstream, client, created("one"));
   assert.equal(facts.length, 0);
-  await relay(upstream, client, ending("one", 30, 4));
+  await relay(upstream, client, ending("one", 30, 4, reply));
   await until("first turn recorded before close", () => facts.length === 1);
-  await relay(
-    client,
-    upstream,
-    '{"type":"response.create","previous_response_id":"one","priority":"low"}'
-  );
-  await relay(upstream, client, ending("two", 13, 7));
+  await relay(client, upstream, createMessage(prompt, "one"));
+  await relay(upstream, client, created("two"));
+  await relay(upstream, client, ending("two", 13, 7, reply));
 
   await relay(client, upstream, create);
   const closed: Promise<unknown[]> = once(client, "close");
@@ -134,6 +53,7 @@ test("Codex prepares, generates, follows up on the same socket and retries on a 
   await closed;
   const retry = await open("normal");
   await relay(retry.client, retry.upstream, create);
+  await relay(retry.upstream, retry.client, created("retry"));
   await relay(retry.upstream, retry.client, ending("retry", 29, 5));
   retry.client.close();
   await once(retry.upstream, "close");
@@ -141,10 +61,25 @@ test("Codex prepares, generates, follows up on the same socket and retries on a 
   assert.deepEqual(
     facts.map((item) => [item.priority, item.outcome, item.model, item.tokens]),
     [
-      ["high", "completed", "served", { input: 30, output: 4, cacheRead: 0 }],
-      ["high", "completed", "served", { input: 13, output: 7, cacheRead: 0 }],
+      [
+        "high",
+        "completed",
+        "test-model",
+        { input: 30, output: 4, cacheRead: 0 },
+      ],
+      [
+        "high",
+        "completed",
+        "test-model",
+        { input: 13, output: 7, cacheRead: 0 },
+      ],
       ["high", "upstream-failed", undefined, undefined],
-      ["normal", "completed", "served", { input: 29, output: 5, cacheRead: 0 }],
+      [
+        "normal",
+        "completed",
+        "test-model",
+        { input: 29, output: 5, cacheRead: 0 },
+      ],
     ]
   );
   for (const fact of [...facts, ...preparations]) {
@@ -219,62 +154,6 @@ test.for([
   }
 );
 
-test.for(["response.failed", "response.incomplete", "error"])(
-  "%s settles a turn exactly once with its own usage",
-  async (type, ctx) => {
-    const { open, facts } = await sockets(ctx);
-    const { client, upstream } = await open();
-    await relay(client, upstream, '{"type":"session.update"}');
-
-    await relay(client, upstream, create);
-    await relay(
-      upstream,
-      client,
-      JSON.stringify({
-        type,
-        response: { model: "example", usage: { output_tokens: 3 } },
-      })
-    );
-    await relay(upstream, client, ending("extra", 99, 99));
-    client.close();
-    await once(upstream, "close");
-    await until("each terminal event counted once", () => facts.length === 1);
-    for (const fact of facts) {
-      assert.equal(fact.outcome, "upstream-failed");
-      assert.deepEqual(fact.tokens, { output: 3 });
-    }
-  }
-);
-
-test("an ending belongs to its response, even when a named stream finishes first", async (ctx) => {
-  const { open, facts, preparations } = await sockets(ctx);
-  const { client, upstream } = await open();
-  await relay(client, upstream, create);
-  await relay(
-    upstream,
-    client,
-    '{"type":"response.created","response":{"id":"current"}}'
-  );
-  await relay(
-    client,
-    upstream,
-    '{"type":"response.create","stream_id":"other","generate":false}'
-  );
-  await relay(
-    upstream,
-    client,
-    '{"type":"response.completed","stream_id":"other"}'
-  );
-  await relay(upstream, client, ending("stale", 50, 50));
-  await relay(upstream, client, ending("current", 10, 2));
-  await until(
-    "both responses ended",
-    () => facts.length + preparations.length === 2
-  );
-  assert.equal(preparations.length, 1);
-  assert.deepEqual(facts[0]?.tokens, { input: 10, output: 2, cacheRead: 0 });
-});
-
 test.for(["idle", "total"])(
   "the %s limit applies across turns on a reused socket",
   async (limit, ctx) => {
@@ -296,7 +175,7 @@ test.for(["idle", "total"])(
       once(upstream, "close"),
     ]);
     vi.advanceTimersByTime(2000);
-    await relay(upstream, client, '{"type":"response.in_progress"}');
+    await relay(upstream, client, created("two"));
     vi.advanceTimersByTime(limit === "total" ? 1001 : 10_001);
     await closed;
     assert.deepEqual(

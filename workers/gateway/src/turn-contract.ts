@@ -34,6 +34,7 @@ export const Turn = Schema.Struct({
     "interrupted",
     "upstream-failed",
     "timed-out",
+    "unknown",
   ]),
   priority: Schema.optionalKey(
     Schema.Literals(["high", "normal", "low"]).annotate({

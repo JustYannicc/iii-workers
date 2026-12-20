@@ -42,21 +42,32 @@ const FORWARDED_PREFIXES = [
   "x-stainless-",
 ];
 
-// ws builds the WebSocket handshake itself, including a fresh key. Neither
-// the caller's extensions nor the door's priority and box headers are allowed.
-const forwarded = (name: string) =>
+/** Only raw upgrades forward these. The Responses relay builds both handshakes itself. */
+const WEBSOCKET = new Set([
+  "sec-websocket-extensions",
+  "sec-websocket-key",
+  "sec-websocket-protocol",
+  "sec-websocket-version",
+]);
+
+const forwarded = (name: string, websocket: boolean) =>
   FORWARDED.has(name) ||
-  FORWARDED_PREFIXES.some((prefix) => name.startsWith(prefix));
+  FORWARDED_PREFIXES.some((prefix) => name.startsWith(prefix)) ||
+  (websocket && WEBSOCKET.has(name));
 
 /**
  * The caller's headers the proxy gets, as a raw list starting with `Host`: only names on the
  * allowlist, never one about framing, the connection or where the request came from.
  */
-export const upstreamHeaders = (raw: readonly string[], host: string) => {
+export const upstreamHeaders = (
+  raw: readonly string[],
+  host: string,
+  websocket = false
+) => {
   const kept = ["Host", host];
   for (let i = 0; i + 1 < raw.length; i += 2) {
     const name = (raw[i] ?? "").toLowerCase();
-    if (forwarded(name)) {
+    if (forwarded(name, websocket)) {
       kept.push(raw[i] ?? "", raw[i + 1] ?? "");
     }
   }
