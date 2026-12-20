@@ -180,10 +180,12 @@ export const whatIsSensitive = (
   setting: Rules,
   action: string,
   reached: readonly Judged[],
-  nobodyHome: boolean
+  nobodyHome: boolean | "withheld"
 ): string[] => {
   const rules = withFloor(setting);
-  const away = (name: string) => matchesAny(rules.away, name) && nobodyHome;
+  // When people are withheld, neither the decision nor the reason may depend on presence.
+  const away = (name: string) =>
+    nobodyHome !== false && matchesAny(rules.away, name);
   const kind = kindOf(action);
   const verb = action.slice(kind.length + 1);
   const matched: string[] = [];
@@ -214,7 +216,9 @@ export const whatIsSensitive = (
     matched.push(action);
   }
   if (away(action)) {
-    matched.push(`${action} while nobody is home`);
+    matched.push(
+      nobodyHome === "withheld" ? action : `${action} while nobody is home`
+    );
   }
   for (const entity of reached) {
     const foreign = entity.kind !== kind && !READ_ONLY.has(entity.kind);

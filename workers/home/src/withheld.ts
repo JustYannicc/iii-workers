@@ -1,17 +1,17 @@
 // Who is home is not handed out: the entities of the kinds the `withheld` setting names (person
-// and device_tracker by default) leave home by no door. Every door asks this one rule. home's own
-// judging reads presence from the backends' reach (`nobodyHome`), which never comes through here.
+// and device_tracker by default) leave home by no door. The away rule checks the same setting.
 import { Effect } from "effect";
 
 import { NotFound } from "./contracts/errors.ts";
 import { kindOfId } from "./model.ts";
 import { settings } from "./settings.ts";
 
+export const isKindWithheld = (withheld: readonly string[], kind: string) =>
+  withheld.some((each) => each.trim().toLowerCase() === kind.toLowerCase());
+
 /** Whether home keeps this entity to itself: its id's kind is withheld, case aside. */
-export const isWithheld = (withheld: readonly string[], id: string) => {
-  const kind = kindOfId(id).toLowerCase();
-  return withheld.some((each) => each.trim().toLowerCase() === kind);
-};
+export const isWithheld = (withheld: readonly string[], id: string) =>
+  isKindWithheld(withheld, kindOfId(id));
 
 /** The rule as the settings say it now: whether an entity id is withheld. */
 export const withheldNow = settings.get.pipe(
