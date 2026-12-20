@@ -27,7 +27,8 @@ import {
   keepClientSecretLive,
   setClientLive,
 } from "../src/oauth-client-functions.ts";
-import { clientsOf } from "../src/oauth-clients.ts";
+import { listClientsLive } from "../src/oauth-client-list.ts";
+import { clientsOf, operatorClients } from "../src/oauth-clients.ts";
 import { operatorFor } from "../src/oauth.ts";
 import { atSite } from "../src/sites.ts";
 import { inScope, makeWorld, open } from "./harness.ts";
@@ -101,6 +102,8 @@ test("each site has its own default, even with several clients and the same clie
     [true, true, false, false]
   );
   assert.equal(v.changed.default, true);
+  assert.equal(v.changed.site, "east.example.com");
+  assert.equal(v.second.site, "west.example.com");
   assert.equal(
     Option.getOrUndefined(v.selected)?.client_ref,
     v.other.client_ref
@@ -114,6 +117,40 @@ test("each site has its own default, even with several clients and the same clie
     Option.getOrUndefined(v.promoted)?.client_ref,
     v.first.client_ref
   );
+});
+
+test("a legacy app shows only its site label while its whole sign-in address still matches", async () => {
+  const run = world();
+  const issuer = "https://{site}.example.com";
+  const service: OAuthService = {
+    ...forge,
+    api: { base_url: issuer },
+    auth: { ...forge.auth, issuer, token_endpoint: `${issuer}/token` },
+    site: { example: "east", kind: "label", name: "subdomain" },
+  };
+  const exit = await run(
+    Effect.gen(function* legacySite() {
+      yield* services.set(service.id, service);
+      yield* operatorClients.set(service.id, {
+        client_id: "old-app",
+        signs_in_at: "https://east.example.com https://east.example.com/token",
+      });
+      const before = yield* listClientsLive.handler({});
+      yield* services.set(service.id, {
+        ...service,
+        auth: { ...service.auth, token_endpoint: `${issuer}/other` },
+      });
+      const after = yield* listClientsLive.handler({});
+      return { before, after };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [before] = exit.value.before.clients;
+  assert.equal(before?.site, "east");
+  assert.ok(!JSON.stringify(before).includes("east.example.com"));
+  const [after] = exit.value.after.clients;
+  assert.ok(after);
+  assert.ok(!("site" in after));
 });
 
 const setAt = (site: string, reference: string) =>
