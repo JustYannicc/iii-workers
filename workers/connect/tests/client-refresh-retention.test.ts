@@ -36,6 +36,8 @@ const moved: OAuthService = {
 test.each([
   "unchanged",
   "legacy",
+  "legacy without address",
+  "legacy moved",
   "new address",
   "new ref",
   "different stored address",
@@ -49,6 +51,9 @@ test.each([
     onTestFinished(() => {
       provider.omitRefreshOnConsent = false;
     });
+    const legacy = change.startsWith("legacy");
+    const addressChanged =
+      change === "new address" || change === "legacy moved";
     const input = { service: original.id, client_id: "shared" };
     const hasRefresh = () => {
       const stored = world.secrets.get(tokenName(original.id, "main"));
@@ -60,7 +65,7 @@ test.each([
     const exit = await run(
       Effect.gen(function* reconnect() {
         yield* services.set(original.id, original);
-        if (change === "legacy") {
+        if (legacy) {
           yield* operatorClients.set(original.id, {
             client_id: input.client_id,
             signs_in_at: issuer,
@@ -76,6 +81,13 @@ test.each([
             original.id,
             "main",
             ({ client_ref: _ref, ...record }) => record
+          );
+        }
+        if (change === "legacy without address" || change === "legacy moved") {
+          world.changeAccount(
+            original.id,
+            "main",
+            ({ client_ref: _ref, signed_in_at: _at, ...record }) => record
           );
         }
         if (change === "new ref") {
@@ -94,12 +106,12 @@ test.each([
             grant_generation: "other",
           }));
         }
-        const current = change === "new address" ? moved : original;
+        const current = addressChanged ? moved : original;
         yield* services.set(current.id, current);
         const next = yield* setClientLive.handler(input);
         assert.equal(
           first.client_ref === next.client_ref,
-          change !== "new address" && change !== "new ref"
+          !addressChanged && change !== "new ref"
         );
         provider.omitRefreshOnConsent = true;
         const url = yield* signIns.begin(
@@ -118,6 +130,9 @@ test.each([
       })
     );
     assert.ok(Exit.isSuccess(exit), String(exit));
-    assert.equal(exit.value, change === "unchanged" || change === "legacy");
+    assert.equal(
+      exit.value,
+      change === "unchanged" || (legacy && !addressChanged)
+    );
   }
 );
