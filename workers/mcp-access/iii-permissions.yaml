@@ -1,0 +1,4 @@
+version: 1
+rules:
+  - "!mcp-access::on-config-change"
+  - mcp-access::read
