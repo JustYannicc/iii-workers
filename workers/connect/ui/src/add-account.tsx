@@ -16,7 +16,7 @@ import type { KeyAdderProps } from "./key-sheet.tsx";
 import type { Manage } from "./manage.tsx";
 import { NewTab, PrivateTab } from "./sign-in-buttons.tsx";
 import { tidyName } from "./suites.ts";
-import type { Action, SuiteRow } from "./suites.ts";
+import type { Action, Mutable, SignInInput, SuiteRow } from "./suites.ts";
 
 /** Why a name typed for another account cannot be used, if it cannot. */
 const whyNotName = (suite: SuiteRow, account: string) => {
@@ -28,38 +28,86 @@ const whyNotName = (suite: SuiteRow, account: string) => {
     : null;
 };
 
-/** Another account of a suite the console can sign in by itself: the person names it first. */
-const NameAnother = ({
+/** Why an address typed for a new account cannot be used, if it cannot. */
+const whyNotSite = (
+  asks: NonNullable<SuiteRow["asksSite"]>,
+  site: string,
+  region: string
+) => {
+  if (site === "") {
+    return `Give the ${asks.name}.`;
+  }
+  return asks.region !== undefined && region === ""
+    ? `Give the ${asks.region}.`
+    : null;
+};
+
+/**
+ * An account of a suite the console can sign in: the person names it, and gives its address first
+ * where each account has its own (AWS's start address and region, a GitLab or Zendesk site). The
+ * first account's button says Connect; another's, Add another account.
+ */
+export const NameAnother = ({
   suite,
   onStart,
+  first = false,
 }: {
   suite: SuiteRow;
   onStart: Start;
+  /** The suite's first account: the button says Connect <suite> and the name may be left as it is. */
+  first?: boolean;
 }) => {
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(first ? "main" : "");
+  const [site, setSite] = useState("");
+  const [region, setRegion] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const field = useId();
   const readiness = useContext(ReadinessContext);
-  const [first] = suite.services;
-  if (first === undefined) {
-    return null;
-  }
-  const action = (account: string): Action => ({
-    input: { account, service: first.id },
-    kind: "sign-in",
-  });
+  const asks = suite.asksSite;
+  const action = (account: string): Action => {
+    const input: Mutable<SignInInput> = {
+      account,
+      service: suite.connect.input.service,
+    };
+    const given = site.trim().toLowerCase();
+    if (asks !== undefined && given !== "") {
+      input.site = given;
+    }
+    if (asks?.region !== undefined && region.trim() !== "") {
+      input.region = region.trim().toLowerCase();
+    }
+    return { input, kind: "sign-in" };
+  };
   const typed = action(tidyName(name));
+  const title = first
+    ? `Connect ${suite.name}`
+    : `Add another ${suite.name} account`;
   return (
     <>
-      <AddButton
-        suite={suite}
-        onClick={() => {
-          setName("");
-          setProblem(null);
-          setOpen(true);
-        }}
-      />
+      {first ? (
+        <Button
+          onClick={() => {
+            setProblem(null);
+            setOpen(true);
+          }}
+          size="sm"
+        >
+          <NewTab action={typed} suite={suite} />
+          {suite.signInWith === undefined
+            ? `Connect ${suite.name}`
+            : `Sign in with ${suite.signInWith}`}
+        </Button>
+      ) : (
+        <AddButton
+          suite={suite}
+          onClick={() => {
+            setName("");
+            setProblem(null);
+            setOpen(true);
+          }}
+        />
+      )}
       <FormSheet
         footer={
           <>
@@ -92,7 +140,11 @@ const NameAnother = ({
         onSubmit={(event) => {
           event.preventDefault();
           const account = tidyName(name);
-          const why = whyNotName(suite, account);
+          const why =
+            whyNotName(suite, account) ??
+            (asks === undefined
+              ? null
+              : whyNotSite(asks, site.trim(), region.trim()));
           setProblem(why);
           if (why !== null) {
             return;
@@ -107,11 +159,12 @@ const NameAnother = ({
           onStart(suite, action(account), privately ? "private" : "here");
         }}
         open={open}
-        title={`Add another ${suite.name} account`}
+        title={title}
       >
         <Field data-invalid={problem === null ? undefined : true}>
           <FieldLabel htmlFor={field}>
-            Name for the new {suite.name} account
+            Name for the {first ? "" : "new "}
+            {suite.name} account
           </FieldLabel>
           <Input
             aria-describedby={problem === null ? undefined : `${field}-problem`}
@@ -124,10 +177,41 @@ const NameAnother = ({
             placeholder="work"
             value={name}
           />
-          {problem !== null && (
-            <FieldError id={`${field}-problem`}>{problem}</FieldError>
-          )}
         </Field>
+        {asks !== undefined && (
+          <Field>
+            <FieldLabel htmlFor={`${field}-site`}>{asks.name}</FieldLabel>
+            <Input
+              autoCapitalize="none"
+              autoComplete="off"
+              id={`${field}-site`}
+              onChange={(event) => {
+                setSite(event.currentTarget.value);
+              }}
+              spellCheck={false}
+              value={site}
+            />
+          </Field>
+        )}
+        {asks?.region !== undefined && (
+          <Field>
+            <FieldLabel htmlFor={`${field}-region`}>{asks.region}</FieldLabel>
+            <Input
+              autoCapitalize="none"
+              autoComplete="off"
+              id={`${field}-region`}
+              onChange={(event) => {
+                setRegion(event.currentTarget.value);
+              }}
+              placeholder="us-east-1"
+              spellCheck={false}
+              value={region}
+            />
+          </Field>
+        )}
+        {problem !== null && (
+          <FieldError id={`${field}-problem`}>{problem}</FieldError>
+        )}
       </FormSheet>
     </>
   );

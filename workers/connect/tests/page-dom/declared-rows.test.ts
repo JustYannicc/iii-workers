@@ -35,7 +35,7 @@ const PASTED = "made-up-key-of-the-right-shape-0001";
 
 const ACCOUNT: AccountRow = {
   account: "example-zone-test",
-  again: { kind: "page", url: "https://engine.example.com/connect#dns" },
+  again: { input: { service: "dns" }, kind: "sign-in" },
   details: [],
   inputs: [],
   isDefault: true,
@@ -62,7 +62,7 @@ const row = (
 ): SuiteRow => ({
   accounts,
   canName: false,
-  connect: { kind: "page", url: `https://engine.example.com/connect#${id}` },
+  connect: { input: { service: id }, kind: "sign-in" },
   declared,
   id,
   keyHere: { service: id },

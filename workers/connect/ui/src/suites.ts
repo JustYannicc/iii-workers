@@ -38,23 +38,16 @@ export interface Snapshot {
  * opens it. `page`: a link the page already has, to the sign-in page itself, which asks for what
  * the console does not (an API key's reference, a site's address).
  */
-export type Action =
-  | {
-      readonly kind: "sign-in";
-      readonly input: SignInInput;
-      /**
-       * The consent connect gave, after the person's yes, to replace a key kept where this
-       * account's declared copy goes that connect did not write: sent with a sign-in in iii's
-       * browser, for it alone.
-       */
-      readonly replace?: string;
-    }
-  | {
-      readonly kind: "page";
-      readonly url: string;
-      /** The account the page signs in, when the link names one. */
-      readonly account?: string;
-    };
+export interface Action {
+  readonly kind: "sign-in";
+  readonly input: SignInInput;
+  /**
+   * The consent connect gave, after the person's yes, to replace a key kept where this
+   * account's declared copy goes that connect did not write: sent with a sign-in in iii's
+   * browser, for it alone.
+   */
+  readonly replace?: string;
+}
 
 export interface TurnOn {
   readonly service: string;
@@ -181,8 +174,17 @@ export interface SuiteRow {
   readonly takes: ServiceEntry["takes"];
   readonly services: readonly { readonly id: string; readonly name: string }[];
   readonly accounts: readonly AccountRow[];
-  /** Connects the first account, or another one; a page link when the console cannot name it. */
+  /**
+   * Connects the first account, or another one: always a sign-in the page starts, never connect's
+   * own page of every service. A suite that asks for its address first (asksSite) is started with
+   * the address the person gave in the row.
+   */
   readonly connect: Action;
+  /**
+   * For a sign-in whose address is each account's own (AWS's start address, a GitLab or Zendesk
+   * site): what the row asks for before it starts, and the region beside it where there is one.
+   */
+  readonly asksSite?: { readonly name: string; readonly region?: string };
   /** Whether another account can be named here (a sign-in that asks the console nothing more). */
   readonly canName: boolean;
   /**
@@ -244,61 +246,46 @@ export const signInServiceOf = (suite: SuiteRow): string | undefined =>
 /** A writable copy of a read-only shape, filled one field at a time. */
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-/** A service the console can start a sign-in for by itself: no key to pick, no site to ask for. */
-const startsHere = (service: ServiceEntry) =>
-  (service.takes === "sign_in" || service.takes === "web") &&
-  service.site === undefined;
-
-const actionFor = (service: ServiceEntry, account?: string): Action => {
-  if (!startsHere(service)) {
-    return { kind: "page", url: service.sign_in_url };
+/** The sign-in a click starts, for a new account or one already there; never a link to connect's page. */
+export const actionFor = (
+  service: ServiceEntry,
+  account?: string,
+  site?: string
+): Action => {
+  const input: Mutable<SignInInput> = { service: service.id };
+  if (account !== undefined) {
+    input.account = account;
   }
-  return {
-    input:
-      account === undefined
-        ? { service: service.id }
-        : { account, service: service.id },
-    kind: "sign-in",
-  };
+  if (site !== undefined) {
+    input.site = site;
+  }
+  return { input, kind: "sign-in" };
 };
 
 /**
- * Signing an account in again. A key's account picks its key again on the sign-in page, and an MCP
- * server's account starts mcp-client's sign-in there; a web account signs in again in iii's
- * Browser panel, from the page itself.
+ * Signing an account in again, from the page itself: a web account in iii's Browser panel, any
+ * other sign-in renewing one of the services the account has on (`again`), never the suite's first:
+ * signing in again asks for what the account holds and nothing more, which connect holds it to as
+ * well. An account with nothing of the suite on signs in to the suite's first service, as turning
+ * it on would. A key's account is reconnected by pasting its key in the row, not by this.
  */
 const againOf = (
   account: Account,
   first: ServiceEntry | undefined,
   firstOn: ServiceEntry | undefined
 ): Action => {
-  if (first?.takes === "web" && first.site === undefined) {
-    return {
-      input: { account: account.account, service: first.id },
-      kind: "sign-in",
-    };
+  const renewing = firstOn !== undefined && first?.takes !== "web";
+  const input: Mutable<SignInInput> = {
+    account: account.account,
+    service: (renewing ? firstOn : first)?.id ?? account.service,
+  };
+  if (renewing) {
+    input.again = true;
   }
-  if (first !== undefined && first.takes !== "sign_in") {
-    return { kind: "page", url: first.sign_in_url };
+  if (account.site !== undefined) {
+    input.site = account.site;
   }
-  // A sign-in the click starts itself, so it may open in iii's browser where connect says it can;
-  // else connect makes the same link, for the account and its site, and a new tab opens on it. It
-  // renews one of the services the account has on (`again`), never the suite's first: signing in
-  // again asks for what the account holds and nothing more, which connect holds it to as well.
-  if (firstOn !== undefined) {
-    const input: Mutable<SignInInput> = {
-      account: account.account,
-      again: true,
-      service: firstOn.id,
-    };
-    if (account.site !== undefined) {
-      input.site = account.site;
-    }
-    return { input, kind: "sign-in" };
-  }
-  // Nothing of the suite on, so nothing to renew: connect's link is the suite's section of its page,
-  // where turning a service on is a choice of its own.
-  return { account: account.account, kind: "page", url: account.sign_in_url };
+  return { input, kind: "sign-in" };
 };
 
 const accountRow = (
@@ -321,7 +308,7 @@ const accountRow = (
     turnOn: members
       .filter((member) => !account.services.includes(member.id))
       .map((member) => ({
-        action: actionFor(member, account.account),
+        action: actionFor(member, account.account, account.site),
         name: member.name,
         service: member.id,
       })),
@@ -517,7 +504,7 @@ export const suitesOf = (
               a.account.localeCompare(b.account)
           )
           .map((account) => accountRow(account, sorted)),
-        canName: startsHere(first),
+        canName: first.takes !== "key",
         connect: actionFor(first),
         id,
         name: first.suite_name,
@@ -544,6 +531,11 @@ export const suitesOf = (
       }
       if (first.takes === "key") {
         row.keyHere = keyHereOf(first);
+      } else if (first.site !== undefined) {
+        row.asksSite =
+          first.site_region === undefined
+            ? { name: first.site }
+            : { name: first.site, region: first.site_region };
       }
       if (first.read_by_owner !== undefined) {
         row.readBy = first.read_by_owner;

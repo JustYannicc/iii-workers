@@ -97,7 +97,7 @@ test.each([
 
 const ACCOUNT: AccountRow = {
   account: "example-com",
-  again: { kind: "page", url: "https://server.example.com/connect#dns" },
+  again: { input: { service: "dns" }, kind: "sign-in" },
   details: [],
   inputs: [],
   isDefault: true,
@@ -115,7 +115,7 @@ const row = (
 ): SuiteRow => ({
   accounts,
   canName: false,
-  connect: { kind: "page", url: "https://server.example.com/connect#dns" },
+  connect: { input: { service: "dns" }, kind: "sign-in" },
   declared,
   id: "dns",
   keyHere: { service: "dns" },

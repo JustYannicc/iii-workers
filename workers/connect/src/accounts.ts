@@ -313,7 +313,9 @@ export const signInUrl = (
   site?: string,
   named = false,
   /** A renewal of the account: what it has on, nothing more (SignIns.start's `renew`). */
-  again = false
+  again = false,
+  /** For an Identity Center sign-in: its region, carried with the site. */
+  region?: string
 ) => {
   if (account === undefined) {
     return `${base}/connect#${service}`;
@@ -329,6 +331,9 @@ export const signInUrl = (
   }
   if (again) {
     url.searchParams.set("again", "1");
+  }
+  if (region !== undefined) {
+    url.searchParams.set("region", region);
   }
   return url.href;
 };

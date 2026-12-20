@@ -162,7 +162,8 @@ export const signInLive = implement(signIn, (input) =>
         account,
         input.site,
         input.account !== undefined,
-        input.again === true
+        input.again === true,
+        input.region
       ),
     };
   })

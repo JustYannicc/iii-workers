@@ -270,8 +270,16 @@ test("signInHereOf and openSignInHere: only a sign-in click that can open there,
     kind: "sign-in" as const,
   };
   assert.equal(signInHereOf(action, false, false), undefined);
+  // An Identity Center sign-in carries its region, which iii's browser does not take: a tab.
   assert.equal(
-    signInHereOf({ kind: "page", url: `${BASE}/connect` }, true, false),
+    signInHereOf(
+      {
+        input: { region: "us-east-1", service: "aws", site: "acme" },
+        kind: "sign-in",
+      },
+      true,
+      false
+    ),
     undefined
   );
   // A renewal stays one in iii's browser.

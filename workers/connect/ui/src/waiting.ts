@@ -156,7 +156,6 @@ export const waits = (state: WaitState, action: WaitAction): WaitState => {
 
 /** The account a click signs in, when the click already names it. */
 export const accountOf = (action: Action): { readonly account?: string } => {
-  const account =
-    action.kind === "page" ? action.account : action.input.account;
+  const { account } = action.input;
   return account === undefined ? {} : { account };
 };
