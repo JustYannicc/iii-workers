@@ -2,6 +2,7 @@
 // in as the account, and what the pages requested is kept as method, host and path pattern,
 // for whoever writes the site's description. No body, header or query is ever kept.
 import { Clock, Deferred, Effect, Option, Schema } from "effect";
+import { withLogger } from "evlog/effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 
@@ -179,7 +180,12 @@ export const discoverLive = implement(
         string,
         RouteUnavailable | "closed"
       >();
-      yield* Effect.forkDetach(browse(site, rec.account, saved, opened));
+      // Its own wide event: this call's is emitted when it answers, while the person browses on.
+      yield* Effect.forkDetach(
+        browse(site, rec.account, saved, opened).pipe(
+          withLogger(`${discover.id}#person`, { fields: { web: { site: id } } })
+        )
+      );
       const tab = yield* Deferred.await(opened).pipe(
         Effect.mapError((why) =>
           why === "closed"

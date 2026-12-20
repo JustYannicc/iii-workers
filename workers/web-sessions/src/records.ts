@@ -3,6 +3,7 @@
 // may sign in with. No secret is kept here, and nothing that decides where a session goes or
 // where a password is typed (that is the registry's, registry.ts).
 import { Effect, Option, Schema } from "effect";
+import type { RequestLogger } from "evlog";
 import { call, EvlogLogger } from "iii-effect";
 import {
   stateGet,
@@ -150,24 +151,15 @@ export const publicState = (a: Account): AccountState => {
   return shown;
 };
 
-/** Additional tab results can become available without changing the account. */
-export const announceAccount = (account: Account) =>
-  call(changed, publicState(account)).pipe(
-    Effect.catch((error_) =>
-      Effect.serviceOption(EvlogLogger).pipe(
-        Effect.flatMap((found) =>
-          Option.isSome(found)
-            ? Effect.sync(() => {
-                found.value.set({
-                  web: {
-                    changed_not_raised:
-                      error_._tag === "CallFailed" ? error_.code : error_._tag,
-                  },
-                });
-              })
-            : Effect.void
-        )
-      )
+/** Fields for the wide event the work runs in, when it runs in one. */
+const onCurrentEvent = (fields: Parameters<RequestLogger["set"]>[0]) =>
+  Effect.serviceOption(EvlogLogger).pipe(
+    Effect.flatMap((found) =>
+      Option.isSome(found)
+        ? Effect.sync(() => {
+            found.value.set(fields);
+          })
+        : Effect.void
     )
   );
 
@@ -211,6 +203,9 @@ export const saveAccount = (
     if (finished !== undefined) {
       yield* finished(next);
     }
+    yield* onCurrentEvent({
+      web: { saved: { state: next.state, why: next.why } },
+    });
     const moved = Option.match(before, {
       onNone: () => true,
       onSome: (b) =>
@@ -223,7 +218,16 @@ export const saveAccount = (
     // the engine naming their caller), the call's wide event says why: observers reconcile from
     // web-sessions::accounts::list, which carries the same fields.
     if (moved || finished !== undefined) {
-      yield* announceAccount(next);
+      yield* call(changed, publicState(next)).pipe(
+        Effect.catch((error) =>
+          onCurrentEvent({
+            web: {
+              changed_not_raised:
+                error._tag === "CallFailed" ? error.code : error._tag,
+            },
+          })
+        )
+      );
     }
   });
 
