@@ -8,7 +8,7 @@ import { test, vi } from "vitest";
 
 import { look } from "../src/contracts.ts";
 import { events } from "../src/events.ts";
-import { KEY, SCOPE } from "../src/raising.ts";
+import { KEY, readRecord, SCOPE, swap } from "../src/raising.ts";
 import { Followed } from "../src/record.ts";
 import { LOGIN } from "./bridge.ts";
 import { ALICE, GROUP } from "./homeserver.ts";
@@ -62,6 +62,89 @@ const requests = (w: World, stale: string) => {
   return { main, held, snapshots, whoami };
 };
 
+const parked = (until: number) =>
+  TestClock.testClockWith((clock) =>
+    Effect.promise(async () => {
+      await vi.waitFor(
+        () => {
+          assert.ok(clock.stateUnsafe().sleeps.some(([at]) => at === until));
+        },
+        { interval: 5, timeout: 3000 }
+      );
+    })
+  );
+
+// Commit as a different process would, without opening the local latch.
+const holdElsewhere = (network: string, retryAt: number) =>
+  Effect.gen(function* holding() {
+    const read = yield* readRecord;
+    assert.equal(read.found, "record");
+    const { record: before, stored } = read.current;
+    const held = [{ network, since: before.since, retry_at: retryAt }];
+    const saved = yield* swap(stored, { ...before, held }, before.seq + 1);
+    assert.equal(saved.code, undefined);
+    return held;
+  });
+
+test("a local hold wakes the timer before a later deadline from another worker", async () => {
+  const w = await ready();
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* following() {
+        yield* holdElsewhere("signal", 60_000);
+        yield* Layer.build(events);
+        yield* parked(1000);
+        yield* parked(15_000);
+        assert.deepEqual(
+          (yield* record).held?.map((each) => each.retry_at),
+          [60_000, 15_000]
+        );
+      })
+    ).pipe(
+      Effect.provide(Layer.provideMerge(w.layer("messages"), TestClock.layer()))
+    )
+  );
+});
+
+test("an idle timer finds another worker's hold within one retry interval", async () => {
+  // Leave the main loop asleep through both timer ticks.
+  const w = await world({
+    settings: { events: true, lookGapSeconds: 60, retrySeconds: 15 },
+  });
+  w.wa.logins.push(live(LOGIN));
+  await w.keep("work");
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* following() {
+        yield* Layer.build(events);
+        yield* parked(60_000);
+        const requestsBefore = w.hs.recorded.length;
+        yield* TestClock.adjust("15 seconds");
+        assert.equal(w.hs.recorded.length, requestsBefore);
+
+        const held = yield* holdElsewhere("whatsapp", 30_000);
+        const pending = w.hs.arrive(GROUP, ALICE, sample);
+        // Even with the same token, a main look must skip the deferred network.
+        assert.equal((yield* call(look, { only: "main" })).raised, 0);
+        assert.deepEqual((yield* record).held, held);
+        yield* TestClock.adjust("15 seconds");
+        yield* Effect.promise(async () => {
+          await vi.waitFor(() => {
+            assert.deepEqual(
+              w.handed.map((event) => event.message_id),
+              [pending.event_id]
+            );
+          });
+        });
+        yield* parked(45_000);
+        assert.deepEqual((yield* record).held, []);
+      })
+    ).pipe(
+      Effect.provide(Layer.provideMerge(w.layer("messages"), TestClock.layer()))
+    )
+  );
+});
+
 for (const busy of [true, false]) {
   test(`a held network retries every 15 seconds while the main poll ${busy ? "delivers immediately" : "waits its full 25 seconds"}`, async () => {
     let expire: (() => void) | undefined;
@@ -76,17 +159,6 @@ for (const busy of [true, false]) {
       Effect.scoped(
         Effect.gen(function* following() {
           const clock = yield* TestClock.testClockWith(Effect.succeed);
-          const parked = (until: number) =>
-            Effect.promise(async () => {
-              await vi.waitFor(
-                () => {
-                  assert.ok(
-                    clock.stateUnsafe().sleeps.some(([at]) => at === until)
-                  );
-                },
-                { interval: 5, timeout: 3000 }
-              );
-            });
           const stale = (yield* record).since;
           yield* Layer.build(events);
           yield* parked(1000);

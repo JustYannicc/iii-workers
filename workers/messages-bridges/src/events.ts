@@ -31,7 +31,10 @@ const retryHeld = (changed: Latch.Latch) =>
           ? read.value.current.record.held
           : undefined;
       if (held === undefined || held.length === 0) {
-        yield* changed.await;
+        // Another worker can commit a hold without opening this latch.
+        yield* changed.await.pipe(
+          Effect.timeoutOption(Duration.seconds(retrySeconds))
+        );
         return;
       }
       const now = yield* Clock.currentTimeMillis;
