@@ -71,7 +71,71 @@ test("writing a trace header by hand, or Effect's trace context module, is refus
     problems.map((problem) => problem.split(",")[0]),
     [
       'src/api.ts:1 names `"traceparent"`',
+      "src/api.ts:2 names `Baggage`",
       "src/api.ts:3 names `HttpTraceContext`",
     ]
   );
+});
+
+/** The first name each problem says, as `<line> <name>`. */
+const namesIn = (text: string) =>
+  traceHeaderProblems([file(text)]).map((problem) =>
+    problem.replace(
+      /^src\/api\.ts:(?<line>\d+) names `(?<name>[^`]+)`.*$/u,
+      "$<line> $<name>"
+    )
+  );
+
+test("a header written as an unquoted key, a shorthand property, a property or a string spelled in pieces is refused", () => {
+  assert.deepEqual(
+    namesIn(
+      [
+        "fetch(u, { headers: { traceparent: tp, baggage: b } });",
+        "const tracestate = s;\nfetch(u, { headers: { tracestate } });",
+        "headers.b3 = value;",
+        `headers.set(\`trace\${"parent"}\`, v);`,
+        'headers.set("x-b3-" + "traceid", v);',
+      ].join("\n")
+    ),
+    [
+      "1 traceparent",
+      "3 tracestate",
+      "4 b3",
+      '5 "traceparent"',
+      '6 "x-b3-traceid"',
+    ]
+  );
+});
+
+test("OpenTelemetry's propagation writing the headers into a carrier is refused, where it is imported and where it is called", () => {
+  assert.deepEqual(
+    namesIn(
+      'import { context, propagation } from "@opentelemetry/api";\npropagation.inject(context.active(), carrier);\napi.propagation.setGlobalPropagator(p);'
+    ),
+    [
+      "1 propagation",
+      "2 propagation.inject",
+      "3 api.propagation.setGlobalPropagator",
+    ]
+  );
+});
+
+test("a string holding // is a string: the line goes on, and what follows it is read", () => {
+  assert.deepEqual(namesIn('const a = "x //"; h.set("baggage", b);'), [
+    '1 "baggage"',
+  ]);
+});
+
+test("a variable named like a header, a word that holds one, or another propagation is not counted", () => {
+  assert.deepEqual(
+    namesIn(
+      'const baggage = 1;\nconst propagation = dnsPropagation(zone);\nconst label = "traceparent header";\n/* traceparent: x */'
+    ),
+    []
+  );
+});
+
+test("a file that does not parse is refused, since what it sends cannot be read", () => {
+  const [problem] = traceHeaderProblems([file("const = ;")]);
+  assert.match(problem ?? "", /^src\/api\.ts:1: does not parse/u);
 });
