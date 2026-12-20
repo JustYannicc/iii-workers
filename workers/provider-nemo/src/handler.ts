@@ -7,11 +7,14 @@ import { recognize } from "./recognition.ts";
 import type { Endpoint } from "./recognition.ts";
 import { recording } from "./recording.ts";
 
-export const transcribeLive = (server: Endpoint) => {
+export const transcribeLive = (server: Endpoint | undefined) => {
   const capacity = Semaphore.makeUnsafe(1);
   return implement(transcribe, (input) =>
     Effect.gen(function* transcribeWave() {
       const log = yield* EvlogLogger;
+      if (!server) {
+        return yield* new RecognitionFailed({ reason: "unavailable" });
+      }
       if ((input.model ?? server.model) !== server.model) {
         return yield* new RecognitionFailed({ reason: "unknown_model" });
       }

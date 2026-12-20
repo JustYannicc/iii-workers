@@ -27,7 +27,7 @@ Call `router::transcribe` with `provider: "nemo"`, `audio_base64` containing the
 | `NEMO_ASR_PORT` | Local HTTP port serving `POST /v1/audio/transcriptions`. Redirects fail. |
 | `NEMO_ASR_MODEL` | Exact model id advertised by the recognizer. The router lists it under `nemo`. |
 
-Both are required. The host controls the audio destination. Restart the worker when that binding changes.
+Both are required for recognition. If either is missing or invalid, the worker still serves its functions but advertises no model, answers router readiness with `ok: false` and refuses transcription as `unavailable` without sending audio. The host controls the audio destination. Restart the worker when that binding changes.
 
 ## Functions
 
