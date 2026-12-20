@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 
+import { isModelRoute } from "./model-routes.ts";
 import { isTimeZone } from "./usage/time-zone.ts";
 
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -20,7 +21,13 @@ const Cap = Schema.Struct({
       "List the exact model IDs this key can request, including any reasoning suffix.",
   }),
   endpoints: Schema.NonEmptyArray(
-    Schema.String.check(Schema.isPattern(/^\/[^?#\s]+$/u))
+    Schema.String.check(
+      Schema.isPattern(/^\/[^?#\s]+$/u),
+      Schema.makeFilter(isModelRoute, {
+        expected:
+          "a model route the front door relays, such as /v1/chat/completions",
+      })
+    )
   ).annotate({
     title: "Allowed endpoint paths",
     description:

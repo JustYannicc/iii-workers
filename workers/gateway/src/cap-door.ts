@@ -104,7 +104,7 @@ export const capDoor = (record: RecordTurn) =>
               return;
             }
             if (body === null) {
-              refuse(reply, 403, "cap_not_allowed");
+              refuse(reply, 400, "invalid_request");
               return;
             }
             const bound = requestBound(body);

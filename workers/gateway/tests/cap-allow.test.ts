@@ -41,6 +41,10 @@ test("a cap must name both lists, including on an existing key", () => {
     { ...cap, models: [""] },
     { ...cap, endpoints: [""] },
     { ...cap, endpoints: ["/v1/chat/completions?other"] },
+    { ...cap, endpoints: ["/v1/chat/completions/"] },
+    { ...cap, endpoints: ["/v1//chat/completions"] },
+    { ...cap, endpoints: ["/v1/chat%2Fcompletions"] },
+    { ...cap, endpoints: ["/v1/iii/limits"] },
   ]) {
     const result = Schema.decodeUnknownResult(settings.schema)({
       caps: [entry],
