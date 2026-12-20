@@ -59,6 +59,14 @@ export const signInFailed = (kind: SignInFailed["kind"], reason: Said) =>
 export const unavailable = (service: string, reason: Said) =>
   kept(new ServiceUnavailable({ service, ...carried(reason) }));
 
+/** What a refusal says beside its reason: the service, the status, and what the service declared. */
+interface RefusedFields {
+  code?: string;
+  retry_after?: number;
+  service: string;
+  status: number;
+}
+
 /**
  * A service that answered a request with a refusal: its status, connect's words for it, and the
  * service's code when its description declares it.
@@ -67,15 +75,18 @@ export const serviceRefused = (
   service: string,
   status: number,
   reason: Said,
-  code?: string
-) =>
-  kept(
-    new ServiceRefused(
-      code === undefined
-        ? { service, status, ...carried(reason) }
-        : { code, service, status, ...carried(reason) }
-    )
-  );
+  code?: string,
+  retryAfter?: number
+) => {
+  const fields: RefusedFields = { service, status };
+  if (code !== undefined) {
+    fields.code = code;
+  }
+  if (retryAfter !== undefined) {
+    fields.retry_after = retryAfter;
+  }
+  return kept(new ServiceRefused({ ...fields, ...carried(reason) }));
+};
 
 /** An answer that is not what the function expected, and why. */
 export const unexpectedAnswer = (service: string, reason: Said) =>

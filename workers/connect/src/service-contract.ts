@@ -92,6 +92,13 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
     // when it is not one of them. What a worker branches on, never the service's words.
     code: Schema.optionalKey(Schema.String),
     reason: SaidReason,
+    // How long the service asked to be left alone, in seconds, when it said so in Retry-After.
+    retry_after: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description:
+          "Seconds the service asked to wait before trying again (its Retry-After), when it said.",
+      })
+    ),
     said: Schema.optionalKey(SaidSpec),
     service: Schema.String,
     status: Schema.Int,

@@ -57,7 +57,10 @@ export const searchCode = defineFunction({
       "Within a project: search this branch or tag."
     ),
   }).check(within),
-  output: Schema.Struct({ hits: Schema.Array(CodeHit), next_page: NextPage }),
+  output: Schema.Struct({
+    hits: Schema.Array(CodeHit),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 
@@ -66,7 +69,10 @@ export const searchIssues = defineFunction({
   error: Failure,
   id: "gitlab::search::issues",
   input: Schema.Struct(where).check(within),
-  output: Schema.Struct({ issues: Schema.Array(Issue), next_page: NextPage }),
+  output: Schema.Struct({
+    issues: Schema.Array(Issue),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 
@@ -78,7 +84,7 @@ export const searchMrs = defineFunction({
   input: Schema.Struct(where).check(within),
   output: Schema.Struct({
     merge_requests: Schema.Array(MergeRequest),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });
@@ -95,7 +101,7 @@ export const searchRepos = defineFunction({
   }),
   output: Schema.Struct({
     projects: Schema.Array(Project),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });
@@ -106,7 +112,10 @@ export const searchCommits = defineFunction({
   error: Failure,
   id: "gitlab::search::commits",
   input: Schema.Struct(where).check(within),
-  output: Schema.Struct({ commits: Schema.Array(Commit), next_page: NextPage }),
+  output: Schema.Struct({
+    commits: Schema.Array(Commit),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 
@@ -127,7 +136,7 @@ export const listReleases = defineFunction({
   input: Schema.Struct({ account, project: ProjectId, ...paging }),
   output: Schema.Struct({
     releases: Schema.Array(Release),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });

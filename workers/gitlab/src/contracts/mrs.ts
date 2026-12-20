@@ -103,7 +103,7 @@ export const listMrs = defineFunction({
   }),
   output: Schema.Struct({
     merge_requests: Schema.Array(MergeRequest),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });
@@ -129,7 +129,10 @@ export const diffMr = defineFunction({
   error: Failure,
   id: "gitlab::mr::diff",
   input: Schema.Struct({ ...mr, ...paging }),
-  output: Schema.Struct({ diffs: Schema.Array(Diff), next_page: NextPage }),
+  output: Schema.Struct({
+    diffs: Schema.Array(Diff),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 
@@ -141,7 +144,7 @@ export const listMrCommits = defineFunction({
   input: Schema.Struct({ ...mr, ...paging }),
   output: Schema.Struct({
     commits: Schema.Array(Commit),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });
@@ -154,7 +157,7 @@ export const listMrDiscussions = defineFunction({
   input: Schema.Struct({ ...mr, ...paging }),
   output: Schema.Struct({
     discussions: Schema.Array(Discussion),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });

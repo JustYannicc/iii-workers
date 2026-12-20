@@ -1,4 +1,4 @@
-import { AnswerTooLarge } from "connect/service";
+import { AnswerTooLarge, UnexpectedAnswer } from "connect/service";
 import type { ServiceCall } from "connect/service";
 // What every handler shares: where a project or group lives in the API, a page of a list, one
 // GET decoded, and telling text from bytes.
@@ -81,51 +81,174 @@ export const get = <A>(
     .send({ account, method: "GET", ...where, query })
     .pipe(service.as(schema));
 
-const LINK_ENTRY = /<(?<url>[^>]*)>\s*;(?<params>[^,]*)/gu;
-const NEXT_REL = /\brel\s*=\s*"?next"?/iu;
+/** One entry of a `link` header: its address and its relation types, lowercased. */
+interface LinkEntry {
+  readonly url: string;
+  readonly rels: readonly string[];
+}
 
-/**
- * The page after this one, from the answer's `link` header (rel="next", its `page` parameter), or
- * null when GitLab names none: the last page.
- */
-const nextPageIn = (link: string | undefined): number | null => {
-  for (const { groups } of (link ?? "").matchAll(LINK_ENTRY)) {
-    const url = groups?.url;
-    const params = groups?.params;
-    if (url !== undefined && params !== undefined && NEXT_REL.test(params)) {
-      // check-public: allow-next-line a placeholder base, never fetched
-      const page = new URL(url, "https://gitlab.example.com").searchParams.get(
-        "page"
-      );
-      const parsed = page === null ? Number.NaN : Number(page);
-      return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : null;
+const SPACE = /\s/u;
+const TOKEN_END = /[\s;,=]/u;
+
+/** Skip spaces from `at`. */
+const pastSpaces = (text: string, at: number) => {
+  let i = at;
+  while (i < text.length && SPACE.test(text.charAt(i))) {
+    i += 1;
+  }
+  return i;
+};
+
+/** A quoted parameter value from the `"` at `at`: its text and where it ends, or null when unclosed. */
+const quoted = (text: string, at: number) => {
+  let value = "";
+  let i = at + 1;
+  while (i < text.length) {
+    const c = text.charAt(i);
+    if (c === '"') {
+      return { end: i + 1, value };
     }
+    if (c === "\\") {
+      i += 1;
+    }
+    value += text.charAt(i);
+    i += 1;
   }
   return null;
 };
 
+/** A token from `at` up to a space, `;`, `,` or `=`. */
+const token = (text: string, at: number) => {
+  let i = at;
+  while (i < text.length && !TOKEN_END.test(text.charAt(i))) {
+    i += 1;
+  }
+  return { end: i, value: text.slice(at, i) };
+};
+
+/** One entry's parameters from `at`: its relation types and where the entry ends, or null. */
+const parameters = (text: string, at: number) => {
+  const rels: string[] = [];
+  let i = pastSpaces(text, at);
+  while (i < text.length && text.charAt(i) !== ",") {
+    if (text.charAt(i) !== ";") {
+      return null;
+    }
+    const name = token(text, pastSpaces(text, i + 1));
+    i = pastSpaces(text, name.end);
+    let value = "";
+    if (text.charAt(i) === "=") {
+      i = pastSpaces(text, i + 1);
+      const read = text.charAt(i) === '"' ? quoted(text, i) : token(text, i);
+      if (read === null) {
+        return null;
+      }
+      ({ value } = read);
+      i = pastSpaces(text, read.end);
+    }
+    if (name.value.toLowerCase() === "rel") {
+      rels.push(...value.toLowerCase().split(SPACE).filter(Boolean));
+    }
+  }
+  return { end: i, rels };
+};
+
+/**
+ * The entries of a `link` header (RFC 8288), read once from left to right: `<url>; name=value`,
+ * values quoted or not, entries apart by commas. Null when it does not read as one.
+ */
+const linkEntries = (header: string): LinkEntry[] | null => {
+  const entries: LinkEntry[] = [];
+  let i = 0;
+  while (i < header.length) {
+    i = pastSpaces(header, i);
+    if (header.charAt(i) === ",") {
+      i += 1;
+      continue;
+    }
+    if (i >= header.length) {
+      break;
+    }
+    const close = header.indexOf(">", i);
+    if (header.charAt(i) !== "<" || close === -1) {
+      return null;
+    }
+    const read = parameters(header, close + 1);
+    if (read === null) {
+      return null;
+    }
+    entries.push({ rels: read.rels, url: header.slice(i + 1, close) });
+    i = read.end;
+  }
+  return entries;
+};
+
+const PAGE = /^[1-9]\d{0,8}$/u;
+
+/**
+ * The page after `asked`, as the answer's `link` header names it in its rel="next" entry; null
+ * when it names none, which is the last page. A next page it names but this worker cannot read (no
+ * `page`, a keyset cursor, a page that does not move forward) or a header that does not read is
+ * `undefined`: never taken for the last page.
+ */
+const nextPageIn = (
+  link: string | undefined,
+  asked: number
+): number | null | undefined => {
+  if (link === undefined) {
+    return null;
+  }
+  const entries = linkEntries(link);
+  if (entries === null) {
+    return undefined;
+  }
+  const next = entries.find(({ rels }) => rels.includes("next"));
+  if (next === undefined) {
+    return null;
+  }
+  // check-public: allow-next-line a placeholder base, never fetched
+  const base = "https://gitlab.example.com";
+  const page = URL.canParse(next.url, base)
+    ? new URL(next.url, base).searchParams.get("page")
+    : null;
+  const number = page !== null && PAGE.test(page) ? Number(page) : undefined;
+  return number !== undefined && number > asked ? number : undefined;
+};
+
 /**
  * One page of a list as the account, decoded with the item's schema, and the number of the page
- * after it (null on the last), as GitLab's `link` header names it.
+ * after it (null on the last), as GitLab's `link` header names it. A next page named but
+ * unreadable fails as `UnexpectedAnswer`, so a caller never stops early unknowing.
  */
 export const getPage = <A>(
   account: string | undefined,
   where: At,
   item: Schema.Codec<A, unknown>,
-  query?: Query
+  query: Query & { readonly page?: number | undefined } = {}
 ) =>
   service.sendWithHeaders({ account, method: "GET", ...where, query }).pipe(
     Effect.flatMap(({ body, headers }) =>
-      Effect.succeed(body).pipe(
-        service.as(Schema.Array(item)),
-        Effect.map((items) => ({ items, next_page: nextPageIn(headers.link) }))
-      )
+      Effect.gen(function* readPage() {
+        const items = yield* Effect.succeed(body).pipe(
+          service.as(Schema.Array(item))
+        );
+        const next_page = nextPageIn(headers.link, query.page ?? 1);
+        if (next_page === undefined) {
+          return yield* new UnexpectedAnswer({
+            reason:
+              "GitLab named a next page this worker cannot read: its link header has no plain page number after this one",
+            service: "GitLab",
+          });
+        }
+        return { items, next_page };
+      })
     )
   );
 
 /**
- * Every item of a list GitLab pages, up to `pages` pages of 100: a pipeline's jobs or a commit's
- * files, where a caller wants all of them. `more` says whether some were left.
+ * Every item of a list GitLab pages, up to `pages` pages of 100, following the next page GitLab
+ * names: a pipeline's jobs or a commit's files, where a caller wants all of them. `more` says
+ * whether GitLab named a page after the last one read.
  */
 export const everyPage = <A>(
   account: string | undefined,
@@ -135,17 +258,14 @@ export const everyPage = <A>(
 ) =>
   Effect.gen(function* allPages() {
     const items: A[] = [];
-    for (let page = 1; page <= pages; page += 1) {
-      const found = yield* get(account, where, Schema.Array(schema), {
-        page,
-        per_page: 100,
-      });
-      items.push(...found);
-      if (found.length < 100) {
-        return { items, more: false };
-      }
+    let page: number | null = 1;
+    for (let read = 0; read < pages && page !== null; read += 1) {
+      const found: { items: readonly A[]; next_page: number | null } =
+        yield* getPage(account, where, schema, { page, per_page: 100 });
+      items.push(...found.items);
+      page = found.next_page;
     }
-    return { items, more: true };
+    return { items, more: page !== null };
   });
 
 /** One write as the account, decoded with the schema. Fields left undefined are not sent. */

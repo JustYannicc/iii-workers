@@ -107,7 +107,7 @@ export const listPipelines = defineFunction({
   ),
   output: Schema.Struct({
     pipelines: Schema.Array(PipelineSummary),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });

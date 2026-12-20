@@ -257,16 +257,20 @@ test("a job that has not started has an empty log, not two quote marks", async (
   });
 });
 
-test("a pipeline's view reads every page of its jobs", async () => {
+test("a pipeline's view reads every page of its jobs, following the next page GitLab names", async () => {
   const many = Array.from({ length: 100 }, (_, index) => ({
     ...job,
     id: index + 1,
   }));
+  const next =
+    '<https://gitlab.example.com/api/v4/projects/42/pipelines/900/jobs?page=2&per_page=100>; rel="next"';
   const { run, sent } = gitlab((request) => {
     if (!request.path.endsWith("/jobs")) {
       return ok(pipeline);
     }
-    return ok(request.query?.page === "1" ? many : [job]);
+    return request.query?.page === "1"
+      ? { ...ok(many), headers: { link: next } }
+      : ok([job]);
   });
   const result = await run(
     call(viewPipeline, { pipeline_id: 900, project: "42" })
