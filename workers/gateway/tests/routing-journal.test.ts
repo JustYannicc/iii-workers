@@ -8,13 +8,10 @@ import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import type { Route } from "pool-routing";
 import { test } from "vitest";
 
-import {
-  journalExclusions,
-  unresolvedSlots,
-} from "../src/proxy/account-audit.ts";
-import { RoutingError, routerWithStore } from "../src/routing/router.ts";
+import { routerWithStore } from "../src/routing/router.ts";
 import type { Principal, Request } from "../src/routing/router.ts";
 import { holdsOn } from "../src/routing/store.ts";
+import { anyProvider, blocks } from "../src/routing/types.ts";
 import { replayStore } from "./routing-shadow.ts";
 
 const now = Date.parse("2026-03-08T13:30:00Z");
@@ -60,22 +57,25 @@ const request: Request = {
   estimate: { requests: 1 },
 };
 const open = () => Effect.void;
-const slots = [
-  { provider: "lab", account: "one" },
-  { provider: "other", account: "one" },
-  { provider: "lab", account: "two" },
-];
 const environment = Layer.merge(
   TestClock.layer(),
   sqlLayer().pipe(Layer.provide(testLayer()))
 );
 
-test("an unresolved account excludes it on every configured provider and ignores unknown accounts", () => {
-  assert.deepEqual(unresolvedSlots(["one", "ghost"], slots), [
-    { provider: "lab", account: "one" },
-    { provider: "other", account: "one" },
-  ]);
-  assert.deepEqual(unresolvedSlots([], slots), []);
+test("an exclusion for any provider blocks the account everywhere, a specific one only there", () => {
+  const lab = { provider: "lab", account: "one" };
+  const other = { provider: "other", account: "one" };
+  const any = { provider: anyProvider, account: "one" };
+  assert.deepEqual(
+    [
+      blocks(any, lab),
+      blocks(any, other),
+      blocks(lab, lab),
+      blocks(lab, other),
+    ],
+    [true, true, true, false]
+  );
+  assert.equal(blocks(any, { provider: "lab", account: "two" }), false);
 });
 
 test("a draining vault sees each live hold until it settles and no new hold starts on the slot", async () => {
@@ -93,12 +93,15 @@ test("a draining vault sees each live hold until it settles and no new hold star
     pinMs: 300_000,
     maxAgeMs: 60_000,
     inventory: Effect.sync(() => listed),
-    grantExclusions: Effect.sync(() => unresolvedSlots([...journal], slots)),
+    grantExclusions: Effect.sync(() =>
+      [...journal].map((account) => ({ provider: anyProvider, account }))
+    ),
   };
   const db = replayStore(options);
   const router = routerWithStore(options, db);
-  const one = { provider: "lab", account: "one" };
-  const count = db.current.pipe(Effect.map((state) => holdsOn(state, 1, one)));
+  const count = db.current.pipe(
+    Effect.flatMap((state) => holdsOn(state, 1, "one"))
+  );
   await Effect.runPromise(
     Effect.gen(function* drain() {
       yield* TestClock.setTime(now);
@@ -132,7 +135,7 @@ test("a draining vault sees each live hold until it settles and no new hold star
   );
 });
 
-test("holds are counted only from state the caller's generation owns", async () => {
+test("holds are counted per account, only from state the caller's generation owns", async () => {
   const options = {
     key: Redacted.make(randomUUID()),
     pool: "test",
@@ -146,51 +149,18 @@ test("holds are counted only from state the caller's generation owns", async () 
   };
   const db = replayStore(options);
   const router = routerWithStore(options, db);
-  const one = { provider: "lab", account: "one" };
   await Effect.runPromise(
     Effect.gen(function* replace() {
       yield* TestClock.setTime(now);
       yield* router.admit(request, open);
       const state = yield* db.current;
-      assert.equal(holdsOn(state, 1, one), 1);
-      assert.equal(holdsOn(state, 1, { provider: "other", account: "one" }), 0);
-      const stale = holdsOn(state, 2, one);
-      assert.ok(stale instanceof RoutingError);
+      assert.equal(yield* holdsOn(state, 1, "one"), 1);
+      assert.equal(yield* holdsOn(state, 1, "two"), 0);
+      const stale = yield* Effect.flip(holdsOn(state, 2, "one"));
       assert.equal(stale.reason, "unavailable");
       // After the replacement recovers, the interrupted hold is no longer live.
       yield* routerWithStore({ ...options, generation: 2 }, db).recover;
-      assert.equal(holdsOn(yield* db.current, 2, one), 0);
-    }).pipe(Effect.provide(environment))
-  );
-});
-
-test("a journal feed built for another pool or generation closes admission instead of excluding nothing", async () => {
-  const options = {
-    key: Redacted.make(randomUUID()),
-    pool: "test",
-    generation: 2,
-    check: Effect.void,
-    maxWaitMs: 1000,
-    maxQueue: 4,
-    pinMs: 300_000,
-    maxAgeMs: 60_000,
-    inventory: Effect.succeed([route("one")]),
-  };
-  await Effect.runPromise(
-    Effect.gen(function* mismatch() {
-      yield* TestClock.setTime(now);
-      for (const token of [
-        { pool: "elsewhere", owner: "owner", generation: 2 },
-        { pool: "test", owner: "owner", generation: 1 },
-      ]) {
-        const feed = {
-          ...options,
-          grantExclusions: journalExclusions(token, slots, options),
-        };
-        const router = routerWithStore(feed, replayStore(feed));
-        const refused = yield* Effect.flip(router.admit(request, open));
-        assert.equal(refused.reason, "unavailable");
-      }
+      assert.equal(yield* holdsOn(yield* db.current, 2, "one"), 0);
     }).pipe(Effect.provide(environment))
   );
 });

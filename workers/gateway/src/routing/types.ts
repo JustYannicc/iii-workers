@@ -50,6 +50,12 @@ export interface Slot {
   readonly provider: string;
   readonly account: string;
 }
+/** An exclusion with this provider blocks its account on every provider. */
+export const anyProvider = "*";
+/** Whether an exclusion blocks this provider's account. */
+export const blocks = (exclusion: Slot, slot: Slot) =>
+  exclusion.account === slot.account &&
+  (exclusion.provider === slot.provider || exclusion.provider === anyProvider);
 export interface RouterOptions {
   /** Check admission prerequisites under the pool lock, without gating settlement. */
   readonly admissionCheck?: Hook;

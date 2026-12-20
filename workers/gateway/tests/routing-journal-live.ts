@@ -26,16 +26,17 @@ import { liveHolds } from "../src/routing/store.ts";
 
 const url = new URL(process.env.ROUTING_PG_URL ?? "");
 assert.equal(url.hostname, "127.0.0.1", "loopback PostgreSQL only");
-const pool = (name: string) =>
+const pool = (name: string, startupParameters?: Record<string, string>) =>
   PgClient.layer({
     url: Redacted.make(url.href),
     applicationName: name,
     maxConnections: 2,
+    startupParameters,
   });
 
 const reading = Date.now();
-const route = (account: string): Route => ({
-  provider: "lab",
+const route = (account: string, provider = "lab"): Route => ({
+  provider,
   model: "version",
   account,
   aliases: [],
@@ -76,7 +77,6 @@ const request: Request = {
   estimate: { requests: 1 },
 };
 const open = () => Effect.void;
-const one = { provider: "lab", account: "one" };
 
 type On = <A, E>(
   effect: Effect.Effect<A, E, SqlClient.SqlClient>
@@ -86,7 +86,7 @@ const on =
   (effect) =>
     Effect.provideContext(effect, context);
 
-const start = (router: On, accounts: readonly string[]) =>
+const start = (router: On, routes: readonly Route[], exclusions = true) =>
   Effect.gen(function* openRouter() {
     const token: Generation = yield* router(
       Effect.gen(function* lease() {
@@ -95,25 +95,25 @@ const start = (router: On, accounts: readonly string[]) =>
       })
     );
     yield* router(accountAudit(token));
-    const routing = makeRouter({
+    const options = {
       pool: token.pool,
       generation: token.generation,
       check: check(token),
       key: Redacted.make(randomUUID() + randomUUID()),
-      inventory: Effect.succeed(accounts.map(route)),
+      inventory: Effect.succeed(routes),
       maxQueue: 4,
       maxWaitMs: 10_000,
       pinMs: 300_000,
       maxAgeMs: 120_000,
-      grantExclusions: journalExclusions(
-        token,
-        accounts.map((account) => ({ provider: "lab", account })),
-        token
-      ),
-    });
+    };
+    const routing = makeRouter(
+      exclusions
+        ? { ...options, grantExclusions: journalExclusions(options) }
+        : options
+    );
     yield* router(routing.initialize);
     yield* router(routing.recover);
-    return { token, routing };
+    return { token, routing, options };
   });
 
 const journal = (token: Generation, account: string, outcome: string | null) =>
@@ -134,7 +134,10 @@ const main = Effect.scoped(
 
     // The journal predicate: open and uncertain rows exclude, others do not.
     {
-      const { token, routing } = yield* start(router, ["one", "two"]);
+      const { token, routing } = yield* start(router, [
+        route("one"),
+        route("two"),
+      ]);
       yield* vault(journal(token, "one", null));
       assert.equal(
         (yield* router(routing.admit(request, open))).account,
@@ -169,7 +172,7 @@ const main = Effect.scoped(
     // The vault's lock serializes against an admission: a turn that waits
     // behind the draining intent sees it and is refused.
     {
-      const { token, routing } = yield* start(router, ["one"]);
+      const { token, routing } = yield* start(router, [route("one")]);
       const live = yield* router(routing.admit(request, open));
       yield* router(routing.checkDispatch(live, who, "version"));
       const locked = yield* Deferred.make<number>();
@@ -181,7 +184,7 @@ const main = Effect.scoped(
             return yield* sql.withTransaction(
               Effect.gen(function* underLock() {
                 yield* check(token);
-                const held = yield* liveHolds(token, one);
+                const held = yield* liveHolds(token, "one");
                 yield* journal(token, "one", null);
                 yield* Deferred.succeed(locked, held);
                 yield* Deferred.await(commit);
@@ -226,7 +229,7 @@ const main = Effect.scoped(
       const settled = yield* vault(
         Effect.gen(function* recount() {
           const sql = yield* SqlClient.SqlClient;
-          return yield* sql.withTransaction(liveHolds(token, one));
+          return yield* sql.withTransaction(liveHolds(token, "one"));
         })
       );
       assert.equal(settled, 0);
@@ -237,15 +240,15 @@ const main = Effect.scoped(
 
     // Refusals: no transaction, another generation, a missing journal.
     {
-      const { token, routing } = yield* start(router, ["one"]);
-      const bare = yield* Effect.flip(vault(liveHolds(token, one)));
+      const { token, routing } = yield* start(router, [route("one")]);
+      const bare = yield* Effect.flip(vault(liveHolds(token, "one")));
       assert.equal(reason(bare), "unavailable");
       const stale = yield* Effect.flip(
         vault(
           Effect.gen(function* otherGeneration() {
             const sql = yield* SqlClient.SqlClient;
             return yield* sql.withTransaction(
-              liveHolds({ ...token, generation: token.generation + 1 }, one)
+              liveHolds({ ...token, generation: token.generation + 1 }, "one")
             );
           })
         )
@@ -271,6 +274,79 @@ const main = Effect.scoped(
       assert.deepEqual((yield* router(routing.snapshot)).streams, []);
       console.log(
         "PASS refusals outside a transaction, for another generation and without a journal"
+      );
+    }
+
+    // A hold on one provider counts for the account, and a journal row
+    // blocks the account on every provider.
+    {
+      const { token, routing } = yield* start(router, [
+        route("one"),
+        route("one", "other"),
+      ]);
+      const elsewhere = yield* router(
+        routing.admit({ ...request, provider: "other" }, open)
+      );
+      assert.deepEqual(
+        [elsewhere.provider, elsewhere.account],
+        ["other", "one"]
+      );
+      const count = yield* vault(
+        Effect.gen(function* countBoth() {
+          const sql = yield* SqlClient.SqlClient;
+          return yield* sql.withTransaction(liveHolds(token, "one"));
+        })
+      );
+      assert.equal(count, 1);
+      yield* vault(journal(token, "one", null));
+      for (const provider of ["lab", "other"]) {
+        const refused = yield* Effect.flip(
+          router(routing.admit({ ...request, provider }, open))
+        );
+        assert.equal(reason(refused), "capacity");
+      }
+      yield* router(routing.finish(elsewhere, { kind: "completed" }));
+      console.log(
+        "PASS holds count per account and a row blocks every provider"
+      );
+    }
+
+    // REPEATABLE READ would read the journal from a snapshot taken before the
+    // lock wait, so both the feed and the count refuse it. So does a pool
+    // whose routers never read exclusions.
+    {
+      const stale = on(
+        yield* Layer.build(
+          pool("router-rr", {
+            default_transaction_isolation: "repeatable read",
+          })
+        )
+      );
+      const { token, routing } = yield* start(router, [route("one")]);
+      const refused = yield* Effect.flip(stale(routing.admit(request, open)));
+      assert.equal(reason(refused), "unavailable");
+      const counted = yield* Effect.flip(
+        stale(
+          Effect.gen(function* countUnderSnapshot() {
+            const sql = yield* SqlClient.SqlClient;
+            return yield* sql.withTransaction(liveHolds(token, "one"));
+          })
+        )
+      );
+      assert.equal(reason(counted), "unavailable");
+      assert.deepEqual((yield* router(routing.snapshot)).streams, []);
+      const plain = yield* start(router, [route("one")], false);
+      const unmarked = yield* Effect.flip(
+        vault(
+          Effect.gen(function* countUnmarked() {
+            const sql = yield* SqlClient.SqlClient;
+            return yield* sql.withTransaction(liveHolds(plain.token, "one"));
+          })
+        )
+      );
+      assert.equal(reason(unmarked), "unavailable");
+      console.log(
+        "PASS REPEATABLE READ and a pool without exclusions are refused"
       );
     }
   })
