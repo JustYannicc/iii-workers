@@ -4,17 +4,19 @@ Lets agents read a managed MCP account when the person has granted access on the
 
 ## Install
 
-From the repository root after `pnpm install`, pack and start the worker on a scratch engine.
+After `pnpm install` at the repository root, pack Connect and this worker, then start both bundles on the scratch engine.
 
 ```sh
-bundle="$(pnpm pack-worker mcp-access)"
+connect_bundle="$(pnpm pack-worker connect)"
+access_bundle="$(pnpm pack-worker mcp-access)"
 dir="$(mktemp -d)"
-mkdir "$dir/mcp-access"
-tar -xzf "$bundle" -C "$dir/mcp-access"
-pnpm engine --with "$dir/mcp-access"
+mkdir "$dir/connect" "$dir/mcp-access"
+tar -xzf "$connect_bundle" -C "$dir/connect"
+tar -xzf "$access_bundle" -C "$dir/mcp-access"
+pnpm engine --with "$dir/connect" --with "$dir/mcp-access"
 ```
 
-Reads require a version of Connect that lists MCP grants and an mcp-client that supports managed bindings and checks them at invocation. Include `mcp-access` in the client's `III_MCP_CLIENT_BINDING_READERS` array. If either worker lacks these functions, reads fail closed.
+Reads also need iii's mcp-client in a version that offers managed bindings and checks them when it runs a tool, started with `III_MCP_CLIENT_BINDING_READERS='["mcp-access"]'`, and a Connect that lists MCP grants. Without either, every read fails closed with `Unavailable`.
 
 ## Quickstart
 
@@ -32,7 +34,7 @@ The function returns the tool's response under `result`. A missing grant gives `
 
 ## What a grant covers
 
-The grant must name the requested server and allow exactly `["*"]`. The live sign-in must have a generation and match the granted fingerprint. A new generation requires a stable identity with the same issuer, subject and account id, covering every granted zone. Clients that report no identity require a fresh grant after signing in again.
+The grant must name the requested server and allow exactly `["*"]`. The live sign-in must match the granted fingerprint and generation, so signing in again needs a fresh grant. The broker sends that fingerprint and generation with the call, and mcp-client refuses it if the sign-in changed in between.
 
 Only model-visible tools registered by mcp-client with a true read-only hint qualify. A tool can have a view. The view reader and app-only helpers are excluded.
 

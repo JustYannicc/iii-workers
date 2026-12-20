@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 
 import { listGrants } from "./connect-grants.ts";
-import type { Identity } from "./connect-grants.ts";
 import {
   AccountChanged,
   InvalidEntry,
@@ -17,14 +16,6 @@ import {
 } from "./contracts.ts";
 import { binding, invoke, markedRead } from "./managed.ts";
 import { allowedTool, settings } from "./settings.ts";
-
-const covers = (live: typeof Identity.Type, granted: typeof Identity.Type) =>
-  live !== null &&
-  granted !== null &&
-  live.issuer === granted.issuer &&
-  live.subject === granted.subject &&
-  live.account_id === granted.account_id &&
-  granted.zone_ids.every((zone) => live.zone_ids.includes(zone));
 
 const unavailable = () => new Unavailable();
 
@@ -44,15 +35,19 @@ const authorize = (server: string, tool: string) =>
     if ("error" in live) {
       return yield* new Unavailable();
     }
-    if (!live.signed_in || live.generation === null) {
+    if (
+      !live.signed_in ||
+      live.generation === undefined ||
+      live.generation === null
+    ) {
       return yield* new NotSignedIn();
     }
     const expected = grant.binding;
     if (
       live.server !== server ||
       live.fingerprint !== expected.fingerprint ||
-      (live.generation !== expected.generation &&
-        !covers(live.identity, expected.identity))
+      // A sign-in since the grant needs a fresh grant.
+      live.generation !== expected.generation
     ) {
       return yield* new AccountChanged();
     }
@@ -72,7 +67,11 @@ const authorize = (server: string, tool: string) =>
     if (!(yield* markedRead(server, tool))) {
       return yield* new NotMarkedReadOnly();
     }
-    return expected;
+    return {
+      fingerprint: expected.fingerprint,
+      generation: expected.generation,
+      identity: null,
+    };
   });
 
 const refusals = {
