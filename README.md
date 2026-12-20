@@ -55,6 +55,7 @@ Layers and tools beside iii's own workers.
 | [mcp-apps](workers/mcp-apps) | Offers each app's functions that have a view to MCP hosts, one MCP address per app. |
 | [media](workers/media) | Gets video and audio from a link - its details, the file, its captions and its speech put into words. |
 | [messages](workers/messages) | One door to a person's own chats on every network, with each network a backend behind it. |
+| [narration](workers/narration) | Turns script lines into audio files with exact durations and word timings, one clip per line, in one voice. |
 | [nebula](workers/nebula) | Nebula behind the watching layer, where every function that reads or changes something in Nebula refuses with NotOffered and names the web sessions route it needs. |
 | [notify](workers/notify) | Tells the person something on a chat they already read, with a title, a body, how urgent it is, a link and actions. |
 | [obsidian](workers/obsidian) | An Obsidian vault as a Git repository the engine holds, with search, links, tags, writes, history and device sync. |
