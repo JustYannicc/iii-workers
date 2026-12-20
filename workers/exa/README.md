@@ -52,7 +52,7 @@ An agent can link one the same way:
 
 On the Accounts page in iii's console, under the service, give the key: the console keeps it in the secret store with connect as its only reader, the one kind of key connect links (`connect::accounts::link` is the page's alone).
 
-Connect checks the key when it is linked and once a day by reading the key's team (`GET /websets/v0/teams/me`), and names the account after the team. The team is who the key belongs to, so one account per Exa team: a second key of the same team is refused as the same account again. Keys of different teams connect side by side under their own names. A key Exa refuses makes the account need a person; putting a working key in the store under the same name connects it again by itself.
+Connect links the key without checking it. Exa has no request that says whose a key is and spends nothing: its team request, under the Websets API, refuses an ordinary key with the same 401 as a made-up one. So each key is an account under the name the person gives it, such as `personal` or `work`, and a key Exa refuses shows on its first call as `SignInRequired`: the account then needs a person, and putting a working key in the store under the same name connects it again by itself.
 
 ## Functions
 
