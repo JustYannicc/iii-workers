@@ -98,7 +98,7 @@ The text of every `speak` call goes to Microsoft's service, with the voice and t
 
 ## Permissions
 
-`provider::edge::speak` and `provider::edge::voices` change nothing and cost nothing; agents may call them, though they should call `router::speak`. `provider::edge::refresh_models` and `provider::edge::on_router_ready` are for the router, and `provider-edge::on-config-change` for the configuration worker; agents may not call them.
+`provider::edge::voices` only reads Edge's list. `provider::edge::speak` is not read-only: every call sends its text to Microsoft, so a grant of read-only access does not cover it. It costs nothing and reaches no person (`onBehalf: "nobody_else"`). Agents should call `router::speak` rather than either. `provider::edge::refresh_models` and `provider::edge::on_router_ready` are for the router, and `provider-edge::on-config-change` for the configuration worker; agents may not call them.
 
 ## Tests
 

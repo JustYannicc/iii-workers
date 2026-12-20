@@ -155,8 +155,10 @@ export const speak = defineFunction({
   id: "provider::edge::speak",
   input: SpeakInput,
   output: SpeakOutput,
-  // Edge's voices cost nothing and reach nobody; the audio comes back to the caller.
-  readOnly: true,
+  // Not read-only: every call sends the caller's text to Microsoft, which a read-only grant
+  // should not hand out. It costs nothing and reaches no person, as a model call through the
+  // router does not (greeter::compose), so it acts in nobody else's name.
+  onBehalf: "nobody_else",
 });
 
 export const Voice = Schema.Struct({
