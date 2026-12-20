@@ -1,0 +1,34 @@
+---
+name: google-cloud
+description: >-
+  Find or create Google Cloud projects, enable APIs, check progress or guide someone through Google Sign-In Web client setup for Connect and mcp-client.
+---
+
+# google-cloud
+
+Cloud calls use one Google account in Connect. Supply `account` to choose it or omit it for the default. Each service is opt-in. Google’s discovery document omits the narrow project scopes this worker requests. Their availability is unverified. Turn on project reads to poll creation and resolve project IDs to numbers for Service Usage.
+
+## When to Use
+
+- Search visible projects, then use `projects::get` for the latest state. Continue either list with `next_page_token` as `page_token` until null.
+- Enable one to twenty distinct APIs in `services` on a known project.
+- Poll either write with its `api` and `name` on the same account. Wait for `done` and check `error.code` before reporting success. Check current state before retrying a write whose answer was lost.
+- For `AccountNotFound` or `SignInRequired`, give the person the returned sign-in link.
+
+## Boundaries
+
+- `unavailable_by_api` means a person must use the console links. Google Sign-In Web clients and their redirect URIs cannot be managed through a public API. IAM workforce and IAP clients do not work for this.
+- When `connect_client.state` is `set`, select the existing client in Clients by its ID. If the Google suite is missing, check registration first. Only the console can confirm saved redirects. Changes can take minutes to hours.
+- For Google MCP servers, enable the product API and hand off `roles/mcp.toolUser` and resource permissions to an administrator through the IAM link.
+- Use only the exact `available` redirect URIs in `callbacks.connect` and `callbacks.mcp_client`. For `no_public_callback` or `unknown`, show the reason and recheck with the named worker. Never guess a callback.
+- Use a separate Web application in the same project for mcp-client across all accounts and Google MCP servers. A shared Web application can instead register both URIs. The operator stores the secret directly and gives mcp-client a reference. Never ask for a secret in chat.
+
+## Functions
+
+- `google-cloud::projects::list` — Search the account's visible projects.
+- `google-cloud::projects::get` — Read one project by ID or number.
+- `google-cloud::projects::create` — Start creating a project with a permanent ID.
+- `google-cloud::operations::get` — Check project creation or API enablement.
+- `google-cloud::services::list` — Find enabled APIs on a project.
+- `google-cloud::services::enable` — Start enabling one API or a batch.
+- `google-cloud::oauth-clients::setup` — Get console steps, links and callback states without changing anything.
