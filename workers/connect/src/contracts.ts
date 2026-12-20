@@ -1430,6 +1430,12 @@ export const listServices = defineFunction({
               "For a service whose address is each account's own: what the page asks a person for when connecting one, such as Your Zendesk subdomain.",
           })
         ),
+        site_region: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "For an Identity Center sign-in: what the page asks a person for beside the site, such as Identity Center region.",
+          })
+        ),
         inputs: Schema.optionalKey(
           Schema.Array(
             Schema.Struct({
@@ -1583,6 +1589,12 @@ export const signIn = defineFunction({
       Schema.String.annotate({
         description:
           "For a service whose address is each account's own, such as a Zendesk subdomain: the new account's. Left out, the page asks the person.",
+      })
+    ),
+    region: Schema.optionalKey(
+      Schema.String.check(Schema.isMaxLength(32)).annotate({
+        description:
+          "For an Identity Center sign-in: the region its Identity Center lives in, such as us-east-1, given with the site. Left out, the page asks the person.",
       })
     ),
   }),

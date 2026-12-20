@@ -39,6 +39,8 @@ export const goesHere = (
   way: SignInWay
 ): boolean =>
   way !== "tab" &&
+  // A key's row takes the key in the row: nothing of it signs in anywhere.
+  suite.takes !== "key" &&
   webSignInOf(suite, action) === undefined &&
   signInHereOf(action, readyHere(readiness, suite), way === "private") !==
     undefined;

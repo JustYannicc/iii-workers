@@ -25,7 +25,7 @@ import { countsOf, servicesLine } from "../ui/src/tally.ts";
 
 const ACCOUNT: AccountRow = {
   account: "example-com",
-  again: { kind: "page", url: "https://engine.example.com/connect#dns" },
+  again: { input: { service: "dns" }, kind: "sign-in" },
   details: [],
   inputs: [],
   isDefault: true,
@@ -44,7 +44,7 @@ const row = (
 ): SuiteRow => ({
   accounts,
   canName: false,
-  connect: { kind: "page", url: "https://engine.example.com/connect#dns" },
+  connect: { input: { service: "dns" }, kind: "sign-in" },
   declared,
   id: name.toLowerCase().replaceAll(" ", "-"),
   keyHere: { service: name.toLowerCase().replaceAll(" ", "-") },

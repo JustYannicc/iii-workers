@@ -46,7 +46,7 @@ const INTERNAL =
 
 const ACCOUNT: AccountRow = {
   account: "example-com",
-  again: { kind: "page", url: "https://engine.example.com/connect#notes" },
+  again: { input: { service: "notes" }, kind: "sign-in" },
   details: [],
   inputs: [],
   isDefault: true,
@@ -64,7 +64,7 @@ const row = (
 ): SuiteRow => ({
   accounts,
   canName: false,
-  connect: { kind: "page", url: "https://engine.example.com/connect#notes" },
+  connect: { input: { service: "notes" }, kind: "sign-in" },
   declared,
   id: "notes",
   keyHere: { service: "notes" },

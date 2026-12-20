@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { AccountItem } from "./account-row.tsx";
 import { appSend, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
-import { AddAccount, KeyAdder } from "./add-account.tsx";
+import { AddAccount, KeyAdder, NameAnother } from "./add-account.tsx";
 import { declaredLines, startReplacing } from "./declared.ts";
 import { ReadinessContext, goesHere, hereNotes } from "./here.ts";
 import { ImportAccount } from "./import-account.tsx";
@@ -85,6 +85,15 @@ const FirstActions = ({
   if (suite.keyHere !== undefined) {
     return (
       <KeyAdder give={give} label="first" problem={problem} suite={suite} />
+    );
+  }
+  // A sign-in whose address is each account's own asks for it, with a name, before it starts.
+  if (suite.asksSite !== undefined) {
+    return (
+      <>
+        <NameAnother first onStart={onStart} suite={suite} />
+        {bringIn}
+      </>
     );
   }
   return (

@@ -427,6 +427,16 @@ interface KeyShown {
   read_by_owner?: string;
 }
 
+/** What the page asks for a service whose address is each account's own: the site, and its region. */
+const siteOf = ({ site }: Service) => {
+  if (site === undefined) {
+    return {};
+  }
+  return site.region === undefined
+    ? { site: site.name }
+    : { site: site.name, site_region: site.region };
+};
+
 /** For an Amazon device sign-in: whose account the page's button signs in with. */
 const signInWithOf = (service: Service): { readonly sign_in_with?: string } =>
   service.auth.type === "amazon_device" ? { sign_in_with: "Amazon" } : {};
@@ -903,7 +913,7 @@ export const listServicesLive = implement(listServices, () =>
           id: service.id,
           name: service.name,
           sign_in_url: signInUrl(base, service.id),
-          ...(service.site === undefined ? {} : { site: service.site.name }),
+          ...siteOf(service),
           ...signInWithOf(service),
           ...inputsOf(service),
           // A declared row names no worker: not its owner, nor the one that reads its key.

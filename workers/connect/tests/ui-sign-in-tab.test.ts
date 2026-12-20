@@ -71,23 +71,10 @@ test("a sign-in connect links to opens in a tab cut from the console", async () 
   );
 });
 
-test("a page link opens without asking connect", async () => {
-  const seen: SignInInput[] = [];
-  const at = browser();
-  const account = await openSignIn(
-    { kind: "page", url: `${BASE}/connect#notes` },
-    api("unused", seen),
-    at
-  );
-  assert.equal(account, undefined);
-  assert.deepEqual(seen, []);
-  assert.equal(at.tabs[0]?.at, `${BASE}/connect#notes`);
-});
-
 test("a blocked tab, a link nobody can open, or a tab closed early says why and leaves no tab", async () => {
   await assert.rejects(
     openSignIn(
-      { kind: "page", url: `${BASE}/connect#notes` },
+      { input: { service: "notes" }, kind: "sign-in" },
       api(""),
       browser("console.example.com", true)
     ),

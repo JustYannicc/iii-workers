@@ -132,31 +132,54 @@ test("Turn on Gmail still asks for Gmail, as no renewal", () => {
   });
 });
 
-test("an account with nothing of the suite on goes to its suite's section of the page, as connect links it", () => {
+test("an account with nothing of the suite on signs in to the suite's first service from the row, never connect's page", () => {
   const row = googleSuite([{ account: "none", services: [] }]);
-  assert.deepEqual(row.accounts[0]?.again, {
-    account: "none",
-    kind: "page",
-    url: "https://engine.example.com:3111/connect#google",
-  });
+  const again = row.accounts[0]?.again;
+  assert.equal(again?.kind, "sign-in");
+  assert.equal(again?.input.account, "none");
+  assert.equal(again?.input.again, undefined);
 });
 
-test("connecting a sign-in asks connect for the link; a key or a site goes to the page, which asks", () => {
+test("connecting asks connect for the link; a site's row asks for its address first; a key's row takes the key", () => {
   assert.deepEqual(suite("todoist").connect, {
     input: { service: "todoist" },
     kind: "sign-in",
   });
   assert.equal(suite("todoist").canName, true);
-  assert.deepEqual(suite("notes").connect, {
-    kind: "page",
-    url: "https://engine.example.com:3111/connect#notes",
-  });
+  assert.equal(suite("todoist").asksSite, undefined);
+  assert.notEqual(suite("notes").keyHere, undefined);
   assert.equal(suite("notes").canName, false);
   assert.deepEqual(suite("zendesk").connect, {
-    kind: "page",
-    url: "https://engine.example.com:3111/connect#zendesk",
+    input: { service: "zendesk" },
+    kind: "sign-in",
   });
-  assert.equal(suite("zendesk").canName, false);
+  assert.equal(suite("zendesk").canName, true);
+  assert.deepEqual(suite("zendesk").asksSite, {
+    name: "Your Zendesk subdomain",
+  });
+});
+
+test("no row, account or Turn on opens connect's page of every service: each is a sign-in the page starts", () => {
+  for (const row of suitesOf(
+    sample.services,
+    sample.accounts,
+    sample.clients
+  )) {
+    const actions = [
+      row.connect,
+      ...row.accounts.flatMap((account) => [
+        account.again,
+        ...account.turnOn.map((each) => each.action),
+      ]),
+    ];
+    for (const action of actions) {
+      assert.equal(action.kind, "sign-in", row.id);
+      assert.ok(
+        row.services.some(({ id }) => id === action.input.service),
+        row.id
+      );
+    }
+  }
 });
 
 test("a service of the suite an account lacks is one click to turn on, for that account", () => {
@@ -173,7 +196,7 @@ test("a service of the suite an account lacks is one click to turn on, for that 
   ]);
 });
 
-test("a key's account picks its key again on the page", () => {
+test("a key's account is reconnected in its row, never on connect's page", () => {
   const keyed: Account = {
     account: "main",
     connected_at: "2026-02-01T00:00:00Z",
@@ -192,10 +215,8 @@ test("a key's account picks its key again on the page", () => {
   const notes = suitesOf(sample.services, [keyed]).find(
     (each) => each.id === "notes"
   );
-  assert.deepEqual(notes?.accounts[0]?.again, {
-    kind: "page",
-    url: "https://engine.example.com:3111/connect#notes",
-  });
+  // Reconnected by pasting its key in the row (byKey), never through connect's page.
+  assert.equal(notes?.accounts[0]?.again.kind, "sign-in");
 });
 
 test("a site used through its own pages connects and reconnects like a sign-in", () => {

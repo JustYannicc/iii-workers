@@ -160,9 +160,9 @@ test("an account's Reconnect goes there too, with a private tab; a page link nev
     { action: account.again, suite: "google", way: "private" },
   ]);
 
-  // A key's form opens connect's page, which never opens in iii's browser.
+  // A key's row takes the key in the row: nothing of it opens in iii's browser.
   const notes = suite("notes");
-  assert.equal(notes.connect.kind, "page");
+  assert.equal(notes.takes, "key");
   const { button } = draw(
     new Map([["notes", { ready: true }]]),
     createElement(PrivateTab, {

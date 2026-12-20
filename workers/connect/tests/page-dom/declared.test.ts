@@ -36,10 +36,7 @@ const controls: AppControls = { Button: PlainButton, Input: PlainInput };
 const row = (declared: DeclaredRow): SuiteRow => ({
   accounts: [],
   canName: false,
-  connect: {
-    kind: "page",
-    url: "https://engine.example.com/connect#network-join",
-  },
+  connect: { input: { service: "network-join" }, kind: "sign-in" },
   declared,
   id: "network-join",
   keyHere: { service: "network-join" },

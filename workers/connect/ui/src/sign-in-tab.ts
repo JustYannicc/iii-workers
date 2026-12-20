@@ -50,10 +50,7 @@ export const openSignIn = async (
   }
   tab.opener = null;
   try {
-    const link =
-      action.kind === "page"
-        ? { account: action.account, url: action.url }
-        : await api.signIn(action.input);
+    const link = await api.signIn(action.input);
     const where = whyNotOpen(link.url, browser.host);
     if ("why" in where) {
       throw new SaidHere({ message: where.why });
@@ -94,7 +91,7 @@ export const webSignInOf = (
   suite: SuiteRow,
   action: Action
 ): WebSignInInput | undefined => {
-  if (suite.takes !== "web" || action.kind !== "sign-in") {
+  if (suite.takes !== "web") {
     return undefined;
   }
   const { account, service } = action.input;
@@ -140,7 +137,9 @@ export const signInHereOf = (
   ready: boolean,
   privateTab: boolean
 ): SignInHereInput | undefined => {
-  if (!ready || action.kind !== "sign-in") {
+  // An Identity Center sign-in takes its region with its site, which the sign-in in iii's
+  // browser does not: it opens in a tab of the person's own.
+  if (!ready || action.input.region !== undefined) {
     return undefined;
   }
   const { account, again, service, site } = action.input;
