@@ -36,6 +36,12 @@ import {
   stepsWorkersChanged,
   listSiteIcons,
   siteIconsChanged,
+  McpAccountRefused,
+  mcpAccountsAdd,
+  mcpAccountsList,
+  mcpAccountsRemove,
+  mcpAccountsSignIn,
+  mcpAccountsSignOut,
   mcpClientsCreate,
   mcpClientsRevoke,
   registerService,
@@ -73,6 +79,7 @@ import {
 } from "./failure-words.ts";
 import type { Failure } from "./failure-words.ts";
 import { CHECK_NOW, checkKeeper, keeperFresh, keeperShown } from "./keeper.ts";
+import { refusalWords } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import {
   accountsForPage,
@@ -271,6 +278,9 @@ export const installations = Atom.make((get) => {
 const mcpClientsChanged = consoleRuntime.atom(
   changes([mcpClientsCreate, mcpClientsRevoke])
 );
+
+// OAuth finishes in mcp-client's tab. Read its state again on return even when no Connect call ran.
+export const mcpAccountRows = query(mcpAccountsList, {}, [], READ);
 
 /** The clients of iii's MCP door, read again whenever one is made or taken back. */
 export const mcpClients = consoleRuntime.atom((get) => {
@@ -1726,4 +1736,56 @@ export const importHere = consoleRuntime.fn<ImportGiven>()(
       return account;
     }),
   { concurrent: true }
+);
+
+/** What the page asks of one MCP account. */
+export interface McpAsked {
+  readonly service: string;
+  readonly label: string;
+}
+
+/** One of the MCP accounts' calls, its refusal in the page's own words from connect's code. */
+const mcpCall = <A, E extends Failure, R>(write: Effect.Effect<A, E, R>) =>
+  connectedFirst.pipe(
+    Effect.andThen(() =>
+      inWords(
+        write.pipe(
+          Effect.mapError((failure) =>
+            failure instanceof McpAccountRefused
+              ? new SaidHere({ message: refusalWords(failure) })
+              : failure
+          )
+        )
+      )
+    ),
+    // A failed approval or removal can still change the list.
+    Effect.ensuring(
+      Effect.gen(function* refreshMcpAccounts() {
+        (yield* AtomRegistry).refresh(mcpAccountRows);
+      })
+    )
+  );
+
+/** Adds an MCP account (connect::mcp-accounts::add): the address where the person signs it in. */
+export const addMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
+  mcpCall(call(mcpAccountsAdd, asked, { timeout: WRITE_TIMEOUT })).pipe(
+    Effect.map(({ authorize_url: url }) => url)
+  )
+);
+
+/** Signs an MCP account in again: the address where the person does. */
+export const signInMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
+  mcpCall(call(mcpAccountsSignIn, asked, { timeout: WRITE_TIMEOUT })).pipe(
+    Effect.map(({ authorize_url: url }) => url)
+  )
+);
+
+/** Signs an MCP account out in mcp-client. */
+export const signOutMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
+  mcpCall(call(mcpAccountsSignOut, asked, { timeout: WRITE_TIMEOUT }))
+);
+
+/** Removes an MCP account connect added. */
+export const removeMcpAccount = consoleRuntime.fn<McpAsked>()((asked) =>
+  mcpCall(call(mcpAccountsRemove, asked, { timeout: WRITE_TIMEOUT }))
 );

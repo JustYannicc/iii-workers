@@ -21,6 +21,7 @@ import type { Start } from "./actions.ts";
 import { AppConnection } from "./app-connection.tsx";
 import { KeeperView } from "./keeper-view.tsx";
 import type { Tab } from "./look.ts";
+import type { McpServiceShown } from "./mcp-accounts.ts";
 import { RefusedRegistration, refusedUnder } from "./refused-registration.tsx";
 import { withRefusals } from "./service-list.ts";
 import type { ServiceRow } from "./service-list.ts";
@@ -66,6 +67,7 @@ export const targetRow = (
     (row) =>
       (row.keeper !== undefined && worker === "onepassword") ||
       row.apps.some((app) => app.worker === worker) ||
+      row.mcp.some((service) => targets.has(service.id)) ||
       row.steps.some((step) => step.worker === worker || step.id === worker) ||
       row.suites.some((suite) =>
         [suite, ...(suite.otherWays ?? [])].some(
@@ -108,6 +110,7 @@ export const Services = ({
   refused,
   render,
   onStart,
+  renderMcp,
   renderStep,
 }: {
   panelContext?: PageRenderProps["panelContext"];
@@ -117,6 +120,7 @@ export const Services = ({
   refused: NonNullable<Snapshot["refused_registrations"]>;
   render: (suite: SuiteRow, start: Start, secondary: boolean) => ReactNode;
   onStart: Start;
+  renderMcp: (service: McpServiceShown) => ReactNode;
   renderStep: (row: StepRow, secondary: boolean) => ReactNode;
 }) => {
   const [tab, setTab] = useState<Tab>("all");
@@ -241,6 +245,7 @@ export const Services = ({
                           {row.steps.map((step, index): ReactNode =>
                             renderStep(step, row.suites.length + index > 0)
                           )}
+                          {row.mcp.map(renderMcp)}
                           {row.apps.map((app) => (
                             <AppConnection app={app} key={app.worker} />
                           ))}

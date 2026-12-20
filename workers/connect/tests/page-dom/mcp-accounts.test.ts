@@ -1,0 +1,396 @@
+// @vitest-environment happy-dom
+// An MCP server's card on the Connections page, rendered with React in a DOM: each account by its
+// label and state, actions only for one added here, the label's rule, Add opening the sign-in in a
+// tab opened in the click, why accounts can't be added (the guard, mcp-client), and Remove asked
+// once. It calls connect's own functions only, and says refusals in the page's own words.
+import assert from "node:assert/strict";
+
+import * as Effect from "effect/Effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { ConsolePage } from "iii-effect-ui/react";
+import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { onTestFinished, test, vi } from "vitest";
+
+import type { McpAccountRefused } from "../../src/contracts.ts";
+import { McpAccountsCard } from "../../ui/src/mcp-accounts-view.tsx";
+import type { McpRow } from "../../ui/src/mcp-accounts.ts";
+import type { Opener, SignInTab } from "../../ui/src/sign-in-tab.ts";
+import { mcpAccountRows, signOutMcpAccount } from "../../ui/src/state.ts";
+
+declare global {
+  // React's switch for act() outside a test library.
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const ROW: McpRow = {
+  accounts: [
+    { by: "hand", label: "lab", server: "cloudflare-lab", state: "connected" },
+    {
+      by: "conflict",
+      label: "ops",
+      server: "cloudflare-ops",
+      state: "sign_in_again",
+    },
+    {
+      by: "connect",
+      label: "work",
+      server: "cloudflare-work",
+      state: "connected",
+    },
+  ],
+  guard: "ready",
+  guard_glob: "mcp::cloudflare-*::*",
+  mcp_client: "ready",
+  service: "cloudflare",
+};
+
+const SERVICE = { id: "cloudflare", logo: "cloudflare", name: "Cloudflare" };
+
+/** A tab as the browser opens it, recording where it was sent. */
+const tabStandIn = () => {
+  const sent: string[] = [];
+  let closed = false;
+  const tab: SignInTab = {
+    close: () => {
+      closed = true;
+    },
+    get closed() {
+      return closed;
+    },
+    location: {
+      replace: (url) => {
+        sent.push(url);
+      },
+    },
+    opener: "the console",
+  };
+  const opener: Opener = { host: "console.example.com", open: () => tab };
+  return { isClosed: () => closed, opener, sent, tab };
+};
+
+/** Waits, inside act, until `check` holds: the card's state settles as its calls answer. */
+const settled = async (check: () => void) => {
+  await vi.waitFor(async () => {
+    // Each look first lets React apply what answered meanwhile.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    check();
+  });
+};
+
+/** How the stand-in console answers a call, as fakeConsole takes it. */
+type Answer = Parameters<typeof fakeConsole>[0];
+
+const draw = (row: McpRow | undefined, answer: Answer) => {
+  const client = fakeConsole(answer);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  onTestFinished(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+  });
+  const asked: string[] = [];
+  let yes = false;
+  const tab = tabStandIn();
+  act(() => {
+    root.render(
+      createElement(ConsolePage, {
+        children: createElement(McpAccountsCard, {
+          confirm: async ({ title }) => {
+            asked.push(title);
+            return await Promise.resolve(yes);
+          },
+          openTab: () => tab.opener,
+          row,
+          service: SERVICE,
+        }),
+        host: client,
+      })
+    );
+  });
+  const button = (name: string) => {
+    const found = [...container.querySelectorAll("button")].find(
+      (each) => (each.getAttribute("aria-label") ?? each.textContent) === name
+    );
+    assert.ok(found, `no button ${name}`);
+    return found;
+  };
+  const press = (name: string) => {
+    act(() => {
+      button(name).click();
+    });
+  };
+  const typeLabel = (text: string) => {
+    const field = container.querySelector("input");
+    assert.ok(field);
+    const native:
+      | { readonly set?: (this: HTMLInputElement, next: string) => void }
+      | undefined = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    );
+    assert.ok(native?.set, "the DOM has an input value setter");
+    const { set } = native;
+    act(() => {
+      set.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const submit = () => {
+    const form = container.querySelector("form");
+    assert.ok(form);
+    act(() => {
+      form.requestSubmit();
+    });
+  };
+  return {
+    answerYes: (to: boolean) => {
+      yes = to;
+    },
+    asked,
+    button,
+    calls: client.calls,
+    container,
+    press,
+    submit,
+    tab,
+    typeLabel,
+  };
+};
+
+const refusing =
+  (refusal: Pick<McpAccountRefused, "_tag" | "code" | "step">): Answer =>
+  (id) => {
+    throw typedFailure(id, refusal);
+  };
+
+test("each account says its state; only one added here offers Sign in again, Sign out and Remove", () => {
+  const page = draw(ROW, () => ({}));
+  const text = page.container.textContent;
+  assert.match(text, /Cloudflare/u);
+  assert.match(text, /labSet up by hand in mcp-client/u);
+  assert.match(
+    text,
+    /opsAnother entry set up by hand in mcp-client has this name/u
+  );
+  assert.match(text, /workConnected/u);
+  const labels = [...page.container.querySelectorAll("button")].map(
+    (each) => each.getAttribute("aria-label") ?? each.textContent
+  );
+  assert.deepEqual(labels, [
+    "Sign in again to work",
+    "Sign out of work",
+    "Remove work",
+    "Add account",
+  ]);
+  assert.match(text, /Lowercase letters, digits and dashes, such as work\./u);
+});
+
+test("Add checks the label first, then opens the sign-in in the tab opened in the click", async () => {
+  const page = draw(ROW, (id) =>
+    id === "connect::mcp-accounts::add"
+      ? {
+          authorize_url:
+            "https://mcp.example.com/authorize?server=cloudflare-home",
+          label: "home",
+        }
+      : {}
+  );
+  page.typeLabel("Home Office");
+  page.submit();
+  assert.deepEqual(page.calls, []);
+  assert.ok(page.container.querySelector('[aria-invalid="true"]'));
+  page.typeLabel("a".repeat(14));
+  page.submit();
+  assert.deepEqual(page.calls, []);
+  assert.match(page.container.textContent, /at most 13 characters/u);
+  page.typeLabel("home");
+  page.submit();
+  await settled(() => {
+    assert.deepEqual(page.tab.sent, [
+      "https://mcp.example.com/authorize?server=cloudflare-home",
+    ]);
+  });
+  assert.deepEqual(page.calls, [
+    {
+      functionId: "connect::mcp-accounts::add",
+      payload: { label: "home", service: "cloudflare" },
+    },
+  ]);
+  assert.equal(page.tab.tab.opener, null);
+  await settled(() => {
+    assert.match(
+      page.container.textContent,
+      /Added home\. Finish signing in to Cloudflare in the new tab\./u
+    );
+  });
+});
+
+/** The alert the card shows, once it does. */
+const alertOf = async (page: ReturnType<typeof draw>) => {
+  await settled(() => {
+    assert.ok(page.container.querySelector('[role="alert"]'));
+  });
+  return page.container.querySelector('[role="alert"]')?.textContent ?? "";
+};
+
+test("a refusal is said in the page's words and its tab is closed", async () => {
+  const page = draw(
+    ROW,
+    refusing({ _tag: "McpAccountRefused", code: "set_up_by_hand" })
+  );
+  page.typeLabel("lab");
+  page.submit();
+  assert.equal(
+    await alertOf(page),
+    "An entry with that name was set up by hand in mcp-client, so it's left alone. Pick another name."
+  );
+  assert.ok(page.tab.isClosed());
+});
+
+test("NOT_OWNER on mcp-client's side reads as not set up to let this page manage accounts", async () => {
+  const page = draw(
+    ROW,
+    refusing({ _tag: "McpAccountRefused", code: "not_managing" })
+  );
+  page.typeLabel("home");
+  page.submit();
+  assert.match(
+    await alertOf(page),
+    /isn't set up to let this page manage accounts, or it was just starting\. Try again in a moment\./u
+  );
+});
+
+test("waiting for the guard names the deny entry, and Add is off until it is there", () => {
+  const page = draw({ ...ROW, guard: "missing" }, () => ({}));
+  assert.match(
+    page.container.textContent,
+    /Waiting for the guard: add mcp::cloudflare-\*::\* to agent-guard's deny list, then add an account\./u
+  );
+  assert.equal(page.button("Add account").disabled, true);
+});
+
+test("mcp-client not answering, or too old, is said, and Add is off", () => {
+  const stopped = draw({ ...ROW, mcp_client: "cant_check" }, () => ({}));
+  assert.match(
+    stopped.container.textContent,
+    /Can't check: mcp-client isn't answering/u
+  );
+  assert.equal(stopped.button("Add account").disabled, true);
+  const old = draw({ ...ROW, mcp_client: "unsupported" }, () => ({}));
+  assert.match(old.container.textContent, /can't add or remove accounts yet/u);
+});
+
+test("Remove asks once, respects Cancel, and says where an incomplete removal stopped", async () => {
+  const page = draw(
+    ROW,
+    refusing({
+      _tag: "McpAccountRefused",
+      code: "removal_incomplete",
+      step: "sign_out",
+    })
+  );
+  page.press("Remove work");
+  await settled(() => {
+    assert.deepEqual(page.asked, ["Remove work?"]);
+  });
+  assert.deepEqual(page.calls, []);
+  page.answerYes(true);
+  page.press("Remove work");
+  assert.equal(
+    await alertOf(page),
+    "Removal stopped: signing out didn't go through. Press Remove again."
+  );
+  assert.deepEqual(page.calls, [
+    {
+      functionId: "connect::mcp-accounts::remove",
+      payload: { label: "work", service: "cloudflare" },
+    },
+  ]);
+});
+
+test("Sign out calls connect and says so", async () => {
+  const page = draw(ROW, () => ({ state: "sign_in_again" }));
+  page.press("Sign out of work");
+  await settled(() => {
+    assert.match(page.container.textContent, /Signed out of work\./u);
+  });
+  assert.deepEqual(page.calls, [
+    {
+      functionId: "connect::mcp-accounts::sign-out",
+      payload: { label: "work", service: "cloudflare" },
+    },
+  ]);
+});
+
+test("Sign in again opens a tab for the selected account", async () => {
+  const authorize_url =
+    "https://mcp.example.com/authorize?server=cloudflare-work";
+  const page = draw(ROW, () => ({ authorize_url }));
+  page.press("Sign in again to work");
+  await settled(() => {
+    assert.deepEqual(page.tab.sent, [authorize_url]);
+  });
+  assert.deepEqual(page.calls, [
+    {
+      functionId: "connect::mcp-accounts::sign-in-again",
+      payload: { label: "work", service: "cloudflare" },
+    },
+  ]);
+});
+
+test("the row reads again after sign-out and when the person returns from OAuth", async () => {
+  let connected = true;
+  const client = fakeConsole((id) => {
+    if (id === "connect::mcp-accounts::sign-out") {
+      connected = false;
+      return { state: "sign_in_again" };
+    }
+    assert.equal(id, "connect::mcp-accounts::list");
+    return {
+      services: [
+        {
+          ...ROW,
+          accounts: [
+            {
+              by: "connect",
+              label: "work",
+              server: "cloudflare-work",
+              state: connected ? "connected" : "sign_in_again",
+            },
+          ],
+        },
+      ],
+    };
+  });
+  const registry = client.registry();
+  onTestFinished(registry.mount(mcpAccountRows));
+  const read = async () => {
+    const { services } = await Effect.runPromise(
+      AtomRegistry.getResult(registry, mcpAccountRows, {
+        suspendOnWaiting: true,
+      })
+    );
+    return services[0]?.accounts[0]?.state;
+  };
+  assert.equal(await read(), "connected");
+  registry.set(signOutMcpAccount, { service: "cloudflare", label: "work" });
+  await Effect.runPromise(
+    AtomRegistry.getResult(registry, signOutMcpAccount, {
+      suspendOnWaiting: true,
+    })
+  );
+  assert.equal(await read(), "sign_in_again");
+  connected = true;
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(async () => {
+    assert.equal(await read(), "connected");
+  });
+});

@@ -49,6 +49,7 @@ import {
 } from "./here.ts";
 import { accountTitle, renameInput } from "./look.ts";
 import type { Manage } from "./manage.tsx";
+import { McpAccountsCard } from "./mcp-accounts-view.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
 import { RowDialogs } from "./row-dialogs.ts";
@@ -71,6 +72,7 @@ import {
   consentHere,
   linkKeyHere,
   makeDefault,
+  mcpAccountRows,
   problems as suiteProblems,
   removeHere,
   renameHere,
@@ -173,13 +175,22 @@ const Body = ({
   onStopWaiting: (suite: SuiteRow) => void;
   onContinue: (suite: SuiteRow, wait: Waiting) => void;
 }): ReactNode => {
+  const { confirm, dialog } = useConfirm();
+  const mcp = useAtomValue(mcpAccountRows);
   const { apps, failed, keeper } = useInstallations();
   const { rows } = useMemo(
     () =>
       data === null
         ? { rows: [] }
-        : catalogue(data, steps.rows, apps, keeper, sites),
-    [data, steps.rows, apps, keeper, sites]
+        : catalogue(
+            data,
+            steps.rows,
+            apps,
+            keeper,
+            sites,
+            AsyncResult.isSuccess(mcp) ? mcp.value.services : []
+          ),
+    [data, steps.rows, apps, keeper, sites, mcp]
   );
   const tryAgain = (
     <Button onClick={refresh} size="sm" variant="outline">
@@ -277,6 +288,7 @@ const Body = ({
   };
   return (
     <>
+      {dialog}
       {data.warning !== undefined && (
         <Notice
           detail={`${data.warning.reason} (${data.warning.code})`}
@@ -316,6 +328,15 @@ const Body = ({
           panelContext={panelContext}
           services={data.services}
           active={new Set([...waiting, ...undo].map((entry) => entry.suite))}
+          renderMcp={(service) => (
+            <McpAccountsCard
+              key={service.id}
+              confirm={confirm}
+              openTab={openedNow}
+              row={service.row}
+              service={service}
+            />
+          )}
           renderStep={(row, secondary) => (
             <StepRowView
               key={row.id}

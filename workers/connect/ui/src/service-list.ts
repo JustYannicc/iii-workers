@@ -4,6 +4,8 @@
 import type { KeeperAnswer } from "./keeper.ts";
 import { suitesUnder, workerName } from "./look.ts";
 import type { Tab } from "./look.ts";
+import { mcpServicesOf, mcpUnder } from "./mcp-accounts.ts";
+import type { McpRow, McpServiceShown } from "./mcp-accounts.ts";
 import type { Installation } from "./page-lists.ts";
 import { stepsUnder } from "./steps.ts";
 import type { StepRow } from "./steps.ts";
@@ -16,6 +18,7 @@ export interface ServiceRow {
   readonly suites: SuiteRow[];
   readonly steps: StepRow[];
   readonly apps: Installation[];
+  readonly mcp: McpServiceShown[];
   keeper?: KeeperAnswer | null;
 }
 
@@ -53,7 +56,8 @@ export const serviceRows = (
   suites: readonly SuiteRow[],
   steps: readonly StepRow[],
   apps: readonly Installation[] = [],
-  keeper?: KeeperAnswer | null
+  keeper?: KeeperAnswer | null,
+  managed: readonly McpServiceShown[] = []
 ): readonly ServiceRow[] => {
   const names = new Map<string, ServiceRow>();
   const ids = new Map<string, ServiceRow>();
@@ -63,7 +67,7 @@ export const serviceRows = (
     if (current !== undefined) {
       return current;
     }
-    const row: ServiceRow = { apps: [], name, steps: [], suites: [] };
+    const row: ServiceRow = { apps: [], mcp: [], name, steps: [], suites: [] };
     names.set(key, row);
     return row;
   };
@@ -76,6 +80,11 @@ export const serviceRows = (
         ids.set(service.id, row);
       }
     }
+  }
+  for (const service of managed) {
+    const row = ids.get(service.id) ?? rowFor(service.name);
+    row.mcp.push(service);
+    ids.set(service.id, row);
   }
   for (const step of steps) {
     const row = ids.get(step.id) ?? rowFor(step.name);
@@ -96,7 +105,11 @@ export const serviceRows = (
     const row = ids.get(app.worker) ?? rowFor(installationName(app));
     if (
       row.keeper === undefined &&
-      row.suites.length + row.steps.length + row.apps.length === 0
+      row.suites.length +
+        row.steps.length +
+        row.mcp.length +
+        row.apps.length ===
+        0
     ) {
       row.apps.push(app);
     }
@@ -109,19 +122,14 @@ export const catalogue = (
   steps: readonly StepRow[],
   apps: readonly Installation[],
   keeper: KeeperAnswer | null | undefined,
-  readiness?: WebReadiness
+  readiness?: WebReadiness,
+  mcp: readonly McpRow[] = []
 ) => {
-  const suites = suitesOf(
-    data.services.filter((service) => !setupOnly(service.id)),
-    data.accounts,
-    data.clients,
-    readiness
-  );
+  const services = data.services.filter((service) => !setupOnly(service.id));
+  const suites = suitesOf(services, data.accounts, data.clients, readiness);
   const offered = steps.filter((step) => !setupOnly(step.id));
   const owners = new Set([
-    ...data.services
-      .filter((service) => !setupOnly(service.id))
-      .map((service) => service.owner ?? service.id),
+    ...services.map((service) => service.owner ?? service.id),
     ...offered.map((step) => step.worker),
   ]);
   return {
@@ -131,7 +139,8 @@ export const catalogue = (
       [...(data.unavailable ?? []), ...apps].filter(
         (app) => !owners.has(app.worker) || app.worker === "onepassword"
       ),
-      keeper
+      keeper,
+      mcpServicesOf(services, mcp)
     ),
   };
 };
@@ -158,6 +167,7 @@ export const rowsUnder = (
     (row) =>
       suitesUnder(row.suites, tab, keep).length > 0 ||
       stepsUnder(row.steps, tab).length > 0 ||
+      mcpUnder(row.mcp, tab).length > 0 ||
       row.apps.some((app) => appUnder(app, tab)) ||
       (tab === "connected" && row.keeper?.state === "working") ||
       (tab === "attention" &&
