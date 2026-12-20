@@ -66,7 +66,7 @@ The router sends `null` for every field its caller left out; each is taken as ab
 - **`duration_secs`**: read from the audio itself: MP3 frames counted, or Opus samples less the stream's pre-skip. It is what a decoder plays.
 - **`words`**: with `words: true`, one entry per word of the input text split on whitespace, same count and order, each `{text, start, end}` in seconds from the start of the returned audio. Edge reports the words it speaks; they are matched to the input by their letters and digits, so punctuation stays on its word, and a word Edge does not speak (a dash) gets the gap between its neighbours. A wrap of Edge's 32-bit offsets, past 429 s of one part, is undone; one part of 367 s was seen with no wrap.
 - **`characters_billed`**: always 0.
-- **`voice`**: an Edge id such as `en-US-AndrewNeural`, case aside. A voice Edge does not list is `UnknownVoice`: Edge still answers some ids it has taken off its list, but in another voice, so the worker refuses rather than speak in someone else's. When the list cannot be read, a named voice goes as given.
+- **`voice`**: an Edge id such as `en-US-AndrewNeural`, case aside. A voice Edge does not list is `UnknownVoice`: Edge still answers some ids it has taken off its list, but in another voice, so the worker refuses rather than speak in someone else's. When no list has been read yet, a named voice is checked only by the form of an Edge id.
 
 Text longer than one request to Edge (4096 bytes once escaped) is spoken in several, cut at whitespace, and put back together as one file; word times and the duration follow the audio of each part.
 
@@ -76,7 +76,7 @@ Each failure says what happened in its `message`, built from its fields; the tex
 
 | Failure | Means | What to do |
 | --- | --- | --- |
-| `EdgeRefused` | Edge refused the connection: `token rejected (HTTP 403)`, or another HTTP status in `status` | A token rejected after the clock was corrected means Edge changed its handshake again: update this worker |
+| `EdgeRefused` | Edge refused the connection: `token rejected, even with the clock corrected (HTTP 403)`, `token rejected (HTTP 403)` when its answer had no Date, or another HTTP status in `status` | A token rejected after the clock was corrected means Edge changed its handshake again: update this worker |
 | `EdgeUnavailable` | Edge could not be reached, dropped the connection, or went quiet, on every attempt; `reason` says which | Try again later, or fall back to another provider |
 | `NoAudio` | Edge finished without audio | The voice cannot say this text; try another voice |
 | `UnknownVoice` | The voice is not on Edge's list now | Pick one from `provider::edge::voices` |
@@ -86,7 +86,7 @@ Edge's online service is not a published API: Microsoft can change or close it w
 
 ## How it works
 
-Each request is one WebSocket to `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1`, carrying a configuration frame (the output format, word boundaries on) and an SSML frame (the voice, the rate, the escaped text); Edge answers with audio frames, `audio.metadata` frames holding word boundaries, and `turn.end`. The token in the address is computed from the current time, as the Edge browser computes it; the algorithm is ported from [edge-tts](https://github.com/rany2/edge-tts) 7.4.2, and the tests hold it to the values edge-tts produces. A refused token whose answer shows the host's clock is off corrects the clock and is tried once more, beyond `attempts`. The voice list comes from `…/readaloud/voices/list` over HTTPS with the same token, within 8 s (under the router's 10 s), with one more try after a 429 or 5xx. When it cannot be read, the last list read still answers; a failed read is remembered for 30 s, so requests arriving meanwhile do not each wait for it. A request that names a voice while no list has ever been read is checked only by the voice id's form.
+Each request is one WebSocket to `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1`, carrying a configuration frame (the output format, word boundaries on) and an SSML frame (the voice, the rate, the escaped text); Edge answers with audio frames, `audio.metadata` frames holding word boundaries, and `turn.end`. The token in the address is computed from the current time, as the Edge browser computes it; the algorithm is ported from [edge-tts](https://github.com/rany2/edge-tts) 7.4.2, and the tests hold it to the values edge-tts produces. A refused token corrects the clock from the Date of Edge's answer and is tried once more, beyond `attempts`, as edge-tts does. The voice list comes from `…/readaloud/voices/list` over HTTPS with the same token, within 8 s (under the router's 10 s), with one more try after a 429 or 5xx. When it cannot be read, the last list read still answers; a failed read is remembered for 30 s, so requests arriving meanwhile do not each wait for it. A request that names a voice while no list has ever been read is checked only by the voice id's form.
 
 A dropped connection, a quiet service, a network failure or an HTTP 429 or 5xx is tried again, after 0.4 s, then 0.8 s, and so on, up to `attempts`; nothing is returned until a part is whole, so a retry never repeats audio. One request takes at most 110 s from start to answer, the voice list included, under the router's 120 s.
 

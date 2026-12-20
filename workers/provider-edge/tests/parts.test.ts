@@ -178,3 +178,9 @@ test("an offset that wrapped at 2^32 ticks is moved on, so a long turn's times k
     1.2
   );
 });
+
+test("a word too long for one turn is cut between whole characters, an emoji of several code points kept whole", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const turns = turnsOf(family.repeat(3), 20);
+  assert.deepEqual(turns, [family, family, family]);
+});

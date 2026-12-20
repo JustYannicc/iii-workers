@@ -102,6 +102,8 @@ export const unescapeXml = (text: string) =>
 /** Splits at whitespace and keeps it, so a turn keeps the text's own spacing. */
 const WHITESPACE_KEPT = /(?<space>\s+)/u;
 
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 const bytes = (text: string) => Buffer.byteLength(text, "utf-8");
 
 /**
@@ -128,8 +130,9 @@ export const turnsOf = (text: string, limit = TURN_TEXT_BYTES): string[] => {
       current = /^\s+$/u.test(escaped) ? "" : escaped;
       continue;
     }
-    // One word longer than a turn: whole characters, never half of an entity.
-    for (const char of piece) {
+    // One word longer than a turn: whole characters as a reader sees them (an emoji of several
+    // code points stays whole), never half of an entity.
+    for (const { segment: char } of GRAPHEMES.segment(piece)) {
       const one = escapeXml(char);
       if (bytes(current) + bytes(one) > limit) {
         push();

@@ -11,9 +11,6 @@ import { secMsGec } from "./token.ts";
 /** Edge refused the token and the clock was corrected from its answer: try once more. */
 export class ClockMoved extends Data.TaggedError("ClockMoved") {}
 
-/** A skew below this is the network's own delay, not a wrong clock. */
-const NOTICEABLE_SECONDS = 5;
-
 /** A request's token query, and the correction it was cut with. */
 export interface Signed {
   /** `&Sec-MS-GEC=…&Sec-MS-GEC-Version=…`. */
@@ -24,9 +21,9 @@ export interface Signed {
 export interface Clock {
   readonly sign: Effect.Effect<Signed>;
   /**
-   * Take the server's Date from a refusal of a request signed with `used`. True when a request
-   * signed now would carry another token: this answer moved the clock, or another request's
-   * answer already had.
+   * Take the server's Date from a refusal of a request signed with `used`, and keep its
+   * difference from this host's clock. True when the clock was set, by this answer or by
+   * another request's since `used` was signed; false when the answer carries no Date.
    */
   readonly correct: (
     serverDate: string | undefined,
@@ -48,11 +45,9 @@ export const makeClock: Effect.Effect<Clock> = Effect.gen(function* clock() {
         if (!Number.isFinite(server)) {
           return false;
         }
-        const off = server - (Date.now() / 1000 + current);
-        if (Math.abs(off) < NOTICEABLE_SECONDS) {
-          return false;
-        }
-        yield* Ref.set(skew, current + off);
+        // Any difference, as edge-tts does: a token cut just before a five-minute window ends
+        // can arrive just after it.
+        yield* Ref.set(skew, server - Date.now() / 1000);
         return true;
       }),
     sign: Ref.get(skew).pipe(
