@@ -197,23 +197,27 @@ export const connectAws = consoleRuntime.fn<typeof startSignIn.input.Type>()(
           ? { kind: "renew", account: input.account }
           : { kind: "new" }
       );
-      try {
-        const started = yield* call(startSignIn, input, { timeout: TIMEOUT });
-        get.set(challenge, started);
-        const result = yield* follow(started.attempt);
-        if (result.state === "connected") {
-          get.set(selected, { account: result.account ?? started.account });
-          get.set(signInNeeded, undefined);
-          get.set(activeForm, undefined);
-        }
-        return result;
-      } finally {
-        get.set(challenge, undefined);
+      const started = yield* call(startSignIn, input, { timeout: TIMEOUT });
+      get.set(challenge, started);
+      const result = yield* follow(started.attempt);
+      if (result.state === "connected") {
+        get.set(selected, { account: result.account ?? started.account });
+        get.set(signInNeeded, undefined);
+        get.set(activeForm, undefined);
       }
-    })
+      return result;
+    }).pipe(
+      // A failed or interrupted read ends the attempt too, so its code never stays on the page.
+      Effect.ensuring(
+        Effect.sync(() => {
+          get.set(challenge, undefined);
+        })
+      )
+    )
 );
 
 export const dismissSignIn = Atom.fnSync<undefined>()((_input, get) => {
   get.set(connectAws, Atom.Reset);
+  get.set(challenge, undefined);
   get.set(activeForm, undefined);
 });
