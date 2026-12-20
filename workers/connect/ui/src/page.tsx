@@ -6,6 +6,8 @@
 // account's menu (manage.tsx) makes it the default, renames, labels or removes it, and a suite with
 // an app brings in an account signed in elsewhere. Its state, reads and calls are the atoms in state.ts.
 import {
+  ConfirmDialog,
+  useConfirm,
   LiveRegion,
   PageHeader,
   PageMain,
@@ -49,6 +51,7 @@ import { accountTitle, renameInput } from "./look.ts";
 import type { Manage } from "./manage.tsx";
 import { sendsInFlight } from "./one-send.ts";
 import { PaneContext, usePane } from "./pane-visible.ts";
+import { RowDialogs } from "./row-dialogs.ts";
 import { catalogue, setupOnly } from "./service-list.ts";
 import { Services } from "./services.tsx";
 import { webSignInOf } from "./sign-in-tab.ts";
@@ -80,9 +83,10 @@ import {
 import type { InputGiven, SignInStart } from "./state.ts";
 import { StepRowView, useStepRows } from "./step-rows.tsx";
 import type { StepRow } from "./steps.ts";
-import { SuiteView, UnservedServices } from "./suite-view.tsx";
+import { SuiteView } from "./suite-view.tsx";
 import { retryable } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
+import { UnservedList } from "./unserved.tsx";
 import type { Waiting, WaitState } from "./waiting.ts";
 import type { WebReadiness } from "./web-readiness.ts";
 
@@ -231,7 +235,7 @@ const Body = ({
   ): ReactNode => {
     const wait = waiting.find((each) => each.suite === suite.id);
     return (
-      <SuiteView
+      <SuiteWithDialogs
         routeAction={
           suite.cannotStart?.exit === undefined ? null : (
             <OpenTailscale
@@ -329,6 +333,17 @@ const Body = ({
   );
 };
 
+const SuiteWithDialogs = (props: Parameters<typeof SuiteView>[0]) => {
+  const { confirm, dialog } = useConfirm();
+  const dialogs = useMemo(() => ({ confirm, ConfirmDialog }), [confirm]);
+  return (
+    <RowDialogs value={dialogs}>
+      {dialog}
+      <SuiteView {...props} />
+    </RowDialogs>
+  );
+};
+
 export const AccountsPage = ({
   panelContext,
   onRequestClose,
@@ -340,6 +355,7 @@ export const AccountsPage = ({
   /** The console's secrets field (host.components.SecretKeyField), when it has one. */
   secretField?: SecretField;
 }) => {
+  const { confirm, dialog } = useConfirm();
   const { data, error } = useAtomValue(shown);
   const steps = useStepRows();
   // This page's pane: a sheet holding a secret closes when the pane is hidden.
@@ -592,7 +608,9 @@ export const AccountsPage = ({
                     undo={undo}
                   />
                 </ReadinessContext>
-                <UnservedServices
+                {dialog}
+                <UnservedList
+                  confirm={confirm}
                   rows={
                     data?.unserved?.filter(
                       (service) => !setupOnly(service.id)
