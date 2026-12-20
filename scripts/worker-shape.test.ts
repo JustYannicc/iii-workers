@@ -467,6 +467,42 @@ test("permissions name only the worker's functions and deny its hook and events"
   );
 });
 
+test("a structured deny can have a rule id but cannot depend on arguments", () => {
+  const hook = "notes::on-config-change";
+  const policy = (extra: string) =>
+    permissionProblems(
+      `version: 1\nrules:\n  - function: ${hook}\n    action: deny\n    ${extra}\n`,
+      [fn(hook, { hidden: true })],
+      hook
+    );
+  assert.deepEqual(policy("rule_id: reload"), []);
+  for (const extra of ["rule_id: 1", "args: { key: { equals: value } }"]) {
+    assert.equal(policy(extra).length, 2);
+  }
+});
+
+test("permissions reject structured rules this checker cannot safely interpret", () => {
+  const registered = [
+    fn("notes::list"),
+    fn("notes::on-written", { private: true }),
+    fn("notes::on-config-change", { hidden: true }),
+  ];
+  assert.deepEqual(
+    permissionProblems(
+      "version: 1\nrules:\n  - function: notes::on-written\n    action: deny\n    modes: [auto]\n  - function: notes::on-config-change\n    action: refuse\n  - function: notes::list\n    action: allow\n    typo: true\n",
+      registered,
+      "notes::on-config-change"
+    ),
+    [
+      "iii-permissions.yaml rule 1 is not an id, '!id', or an unconditional { function, action } with action allow or deny",
+      "iii-permissions.yaml rule 2 is not an id, '!id', or an unconditional { function, action } with action allow or deny",
+      "iii-permissions.yaml rule 3 is not an id, '!id', or an unconditional { function, action } with action allow or deny",
+      "iii-permissions.yaml does not deny notes::on-config-change, which iii requires of every worker with settings",
+      "iii-permissions.yaml does not deny the event function notes::on-written",
+    ]
+  );
+});
+
 test("permissions read globs anywhere, iii's object rules, and the first match", () => {
   const registered = [
     fn("notes::list"),
@@ -475,12 +511,12 @@ test("permissions read globs anywhere, iii's object rules, and the first match",
   ];
   assert.deepEqual(
     permissionProblems(
-      "version: 1\nrules:\n  - '!*::on-*'\n  - function: notes::list\n    action: allow\n  - 7\n",
+      "version: 1\nrules:\n  - '!*::on-*'\n  - function: notes::list\n    action: allow\n    rule_id: list\n  - 7\n",
       registered,
       "notes::on-config-change"
     ),
     [
-      "iii-permissions.yaml rule 3 is neither an id, '!id', nor { function, action }",
+      "iii-permissions.yaml rule 3 is not an id, '!id', or an unconditional { function, action } with action allow or deny",
     ]
   );
   // An allow that matches first wins over a later deny.
