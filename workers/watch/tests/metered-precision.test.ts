@@ -19,7 +19,8 @@ const scenario = (
   cap = 150_000_000_000,
   aliases = ["a"],
   reverse = false,
-  period = 1440
+  period = 1440,
+  held = 0
 ) => {
   const rate = {
     bucket: "short",
@@ -56,7 +57,12 @@ const scenario = (
     } as const;
     const windows = [
       { ...rate, ...common, remaining: 5 * (61 - i) },
-      { ...spend, ...common, remaining: cost * (61 - i) + difference },
+      {
+        ...spend,
+        ...common,
+        remaining: cost * (61 - i) + difference,
+        reserved: i === 60 ? held : 0,
+      },
     ];
     return {
       at: row.at,
@@ -88,8 +94,8 @@ test("one missing micro-unit precedes the later visible shortage", () => {
         expected,
         readings: { history },
       } = input;
-      assert.equal(forecast(provider, history, now).exhaustionAt, at(77));
       const status = forecast(provider, history, now, expected);
+      assert.deepEqual(forecast(provider, history, now), status);
       assert.equal(status.state, "exhausted");
       assert.equal(status.exhaustionAt, at(1));
       assert.equal(status.deficit, 1);
@@ -118,9 +124,6 @@ test("a reset cannot hide a shortfall even when the next 48 hours fit", () => {
       readings: { history },
     } = input;
     const legacy = forecast(provider, history, now);
-    if (diff === -1) {
-      assert.equal(legacy.state, "healthy");
-    }
     const { status, refill } = meteredForecast(
       provider,
       history,
@@ -128,6 +131,7 @@ test("a reset cannot hide a shortfall even when the next 48 hours fit", () => {
       expected
     );
     assert.deepEqual(status, forecast(provider, history, now, expected));
+    assert.deepEqual(legacy, status);
     assert.equal(status.state, diff < 0 ? "exhausted" : "healthy");
     assert.equal(status.deficit, diff < 0 ? -diff : null);
     assert.equal(status.exhaustionAt, diff < 0 ? at(1) : null);
@@ -142,6 +146,10 @@ test("a reset cannot hide a shortfall even when the next 48 hours fit", () => {
 test("exact capacity and a surplus both leave the later shortage visible", () => {
   for (const difference of [0, 1]) {
     const input = scenario(difference);
+    assert.equal(
+      forecast(provider, input.readings.history, now).exhaustionAt,
+      at(77)
+    );
     assert.equal(check(input)?.firstMissAfterMinutes, 77);
   }
 });
@@ -153,6 +161,7 @@ test("a single missing unit after a reset is still a miss", () => {
     readings: { history },
   } = input;
   const { status, refill } = meteredForecast(provider, history, now, expected);
+  assert.deepEqual(forecast(provider, history, now), status);
   assert.equal(status.exhaustionAt, at(1441));
   assert.equal(status.deficit, 1);
   assert.equal(refill?.firstMissAt, at(1441));
@@ -172,6 +181,7 @@ test("one sixtieth of a unit still counts as a deficit", () => {
   assert.ok(first);
   first.remaining += 1;
   const { status, refill } = meteredForecast(provider, history, now, expected);
+  assert.deepEqual(forecast(provider, history, now), status);
   assert.equal(status.deficit, 1 / 60);
   assert.equal(refill?.firstMissAt, at(1));
   assert.equal(check(input)?.firstMissAfterMinutes, 1);
@@ -237,6 +247,7 @@ test("the final minute of the horizon also requires a full budget", () => {
       now,
       expected
     );
+    assert.deepEqual(forecast(provider, history, now), status);
     assert.equal(status.exhaustionAt, difference < 0 ? at(2880) : null);
     assert.equal(status.state, difference < 0 ? "low" : "healthy");
     assert.equal(refill?.firstMissAt ?? null, status.exhaustionAt);
@@ -277,4 +288,16 @@ test("a lower fractional rate cannot mask an exact peak in the same unit", () =>
   });
   assert.equal(status.exhaustionAt, at(4));
   assert.equal(refill?.firstMissAt, at(4));
+});
+
+test("an in-flight hold can be the last micro-unit on shared fixed windows", () => {
+  const {
+    readings: { history },
+  } = scenario(0, undefined, ["a", "b"], false, 1440, 1);
+  const status = forecast(provider, history, now);
+  assert.equal(status.state, "exhausted");
+  assert.equal(status.unit, "micros");
+  assert.equal(status.deficit, 1);
+  assert.equal(status.exhaustionAt, at(1));
+  assert.equal(status.nextResetAt, at(2));
 });

@@ -1,4 +1,5 @@
 import { nextBoundary } from "./calendar.ts";
+import { sharedFixedProject } from "./fixed-project.ts";
 import { projectBudget } from "./metered-budget.ts";
 import { coversMetered } from "./metered-coverage.ts";
 import type { MeteredInventory } from "./metered-coverage.ts";
@@ -565,13 +566,35 @@ const checkedProjection = (
     ? sharedProjection(provider, history, now)?.status
     : undefined;
 
+// Keep the general allocator for other scopes and measurements that require
+// prorating or a peak that cannot be expressed in sixtieths.
+const fixedBudget = (
+  provider: string,
+  ordered: readonly Reading[],
+  now: number
+) => {
+  const last = ordered.at(-1);
+  if (!last || !Number.isSafeInteger(now)) {
+    return;
+  }
+  const start = ordered.findLastIndex((row) => row.at <= last.at - hour);
+  if (start === -1) {
+    return;
+  }
+  const rows = ordered.slice(start);
+  return sharedFixedProject(provider, rows)
+    ? sharedProjection(provider, rows, now)?.status
+    : undefined;
+};
+
 export const forecast = (
   provider: string,
   history: readonly Reading[],
   now: number,
   ...coverage: [] | [expected: MeteredInventory | null]
 ): typeof ProviderStatus.Type => {
-  const last = history.toSorted((a, b) => a.at - b.at).at(-1);
+  const ordered = history.toSorted((a, b) => a.at - b.at);
+  const last = ordered.at(-1);
   const routes =
     last?.routes.filter((route) => route.provider === provider) ?? [];
   const paid = new Set(routes.map((r) => r.account)).size;
@@ -628,7 +651,9 @@ export const forecast = (
     return { ...status, state: "learning" };
   }
   const simulation =
-    checked ?? simulate(routes, estimateBurn(provider, history, now), now);
+    checked ??
+    fixedBudget(provider, ordered, now) ??
+    simulate(routes, estimateBurn(provider, history, now), now);
   if (!simulation) {
     return { ...status, state: "learning" };
   }
