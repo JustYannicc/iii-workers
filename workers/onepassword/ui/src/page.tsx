@@ -12,7 +12,12 @@ import {
 } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useAtom, useAtomRefresh, useAtomValue } from "iii-effect-ui/react";
+import {
+  PageScroll,
+  useAtom,
+  useAtomRefresh,
+  useAtomValue,
+} from "iii-effect-ui/react";
 import { Vault } from "lucide-react";
 
 import { confirming, inventory, removeOne } from "./state.ts";
@@ -151,8 +156,10 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
         title="1Password"
       />
       <PageMain>
-        <RemovalStatus />
-        <Items />
+        <PageScroll label="1Password">
+          <RemovalStatus />
+          <Items />
+        </PageScroll>
       </PageMain>
     </PageShell>
   );
