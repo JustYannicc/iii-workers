@@ -22,9 +22,13 @@ const memoryVault = (files: Record<string, string>) => {
   const vault: LocalVault = {
     list: () => [...disk.keys()],
     read: async (path) => await Promise.resolve(disk.get(path)),
-    trash: async (path) => {
+    trash: async (path, expected) => {
+      const current = disk.get(path);
+      if (current === undefined || (await blobId(current)) !== expected) {
+        return false;
+      }
       disk.delete(path);
-      await Promise.resolve();
+      return true;
     },
     write: async (path, bytes, expected) => {
       const current = disk.get(path);

@@ -21,13 +21,18 @@ export const blobId = async (bytes: Uint8Array) => {
 
 export const utf8 = (text: string) => encoder.encode(text);
 
-/** The bytes as UTF-8 text, or null when they are not text (invalid UTF-8 or a NUL byte). */
+/**
+ * The bytes as UTF-8 text, or null when they are not text (invalid UTF-8 or a NUL byte). A byte
+ * order mark is kept, so the text encodes back to exactly these bytes.
+ */
 export const asText = (bytes: Uint8Array): string | null => {
   if (bytes.includes(0)) {
     return null;
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes
+    );
   } catch {
     return null;
   }

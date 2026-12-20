@@ -1,14 +1,20 @@
 // Moving files and answers between the device and the vault: whole files in parts, every page of a
-// pull against one revision, pushes cut to a size one call should carry, and a push's answer
-// settled into the device's state.
+// pull against one revision, pushes cut to a size one call can carry, and a push's answer settled
+// into the device's state.
 import { fromBase64 } from "./bytes.ts";
 import { withKey } from "./steps.ts";
 import type { Landing, Pending, Remote, SyncState } from "./types.ts";
 
 export const PART = 4_194_304;
-/** One push carries at most this many files and bytes; a first sync of a large vault is several. */
+/** One push carries at most this many files, and this many bytes once base64 makes them a third larger. */
 const PUSH_FILES = 100;
-const PUSH_BYTES = 8_388_608;
+const PUSH_ENCODED_BYTES = 12_582_912;
+
+/** A path as the vault compares it: Unicode NFC and lowercase, as most disks do. */
+export const same = (path: string) => path.normalize("NFC").toLowerCase();
+
+/** How many bytes a file takes in a push, base64 being the worst case. */
+const encoded = (size: number) => Math.ceil(size / 3) * 4;
 
 interface Change {
   readonly path: string;
@@ -49,7 +55,9 @@ export const presentAt = async (
   revision: string
 ) => {
   const { changes } = await allPages(remote, device, null, 0, revision);
-  return changes.some((change) => change.path === path && change.blob !== null);
+  return changes.some(
+    (change) => same(change.path) === same(path) && change.blob !== null
+  );
 };
 
 const parts = async (
@@ -82,18 +90,18 @@ export const download = async (
   return await parts(remote, path, revision, bytes, first.next);
 };
 
-/** Splits edits into pushes no larger than one call should carry. */
-export const chunks = <T extends { readonly bytes: Uint8Array | null }>(
+/** Splits files into pushes no larger than one call can carry, by their size as sent. */
+export const chunks = <T extends { readonly size: number }>(
   edits: readonly T[]
 ) => {
   const out: T[][] = [];
   let current: T[] = [];
   let size = 0;
   for (const edit of edits) {
-    const bytes = edit.bytes?.length ?? 0;
+    const bytes = encoded(edit.size);
     if (
       current.length > 0 &&
-      (current.length >= PUSH_FILES || size + bytes > PUSH_BYTES)
+      (current.length >= PUSH_FILES || size + bytes > PUSH_ENCODED_BYTES)
     ) {
       out.push(current);
       current = [];
@@ -108,7 +116,14 @@ export const chunks = <T extends { readonly bytes: Uint8Array | null }>(
   return out;
 };
 
-/** Settles a push's answer into the state: what landed is agreed on, what conflicted is frozen. */
+/** The largest file a push can carry once it is base64. */
+export const MAX_PUSH_FILE = Math.floor((PUSH_ENCODED_BYTES / 4) * 3);
+
+/**
+ * Settles a push's answer into the state. What landed is agreed on at the operation's own commit,
+ * which holds exactly what the device sent: a merge may have changed the file further, and the next
+ * pull brings that. What conflicted waits, remembering what was sent and as which commit.
+ */
 export const settle = (
   state: SyncState,
   pending: Pending,
@@ -116,22 +131,30 @@ export const settle = (
 ): SyncState => {
   if (landing.conflict !== null) {
     // Only the paths both sides changed wait; the rest of the push stays changed here and goes
-    // again on the next run.
+    // again on the next run. The vault names paths as it spells them, which may differ in case.
     let { frozen } = state;
-    for (const path of landing.conflict.paths) {
-      if (path in pending.sent) {
-        frozen = withKey(frozen, path, landing.conflict.conflict);
+    for (const conflicted of landing.conflict.paths) {
+      const sent = Object.entries(pending.sent).find(
+        ([path]) => same(path) === same(conflicted)
+      );
+      if (sent !== undefined) {
+        frozen = withKey(frozen, sent[0], {
+          blob: sent[1],
+          commit: landing.commit,
+          conflict: landing.conflict.conflict,
+        });
       }
     }
     return { ...state, frozen, pending: null };
   }
-  let { files } = state;
+  let { behind, files } = state;
   for (const [path, blob] of Object.entries(pending.sent)) {
     files = withKey(
       files,
       path,
-      blob === null ? undefined : { at: landing.head, blob }
+      blob === null ? undefined : { at: landing.commit, blob }
     );
+    behind = withKey(behind, path, undefined);
   }
-  return { ...state, files, pending: null };
+  return { ...state, behind, files, pending: null };
 };

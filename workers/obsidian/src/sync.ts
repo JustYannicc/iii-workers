@@ -51,8 +51,14 @@ const revisionOf = (dir: string, revision: string) =>
 
 const answer = (landing: Landing) =>
   landing.status === "landed"
-    ? { conflict: null, head: landing.head, status: "landed" as const }
+    ? {
+        commit: landing.commit,
+        conflict: null,
+        head: landing.head,
+        status: "landed" as const,
+      }
     : {
+        commit: landing.commit,
         conflict: { conflict: landing.conflict, paths: landing.paths },
         head: landing.head,
         status: "conflict" as const,
@@ -284,7 +290,14 @@ export const statusLive = implement(status, ({ operation }) =>
       return { landing: null };
     }
     if (yield* vaultIo(isAncestor(dir, earlier.commit, head))) {
-      return { landing: { conflict: null, head, status: "landed" as const } };
+      return {
+        landing: {
+          commit: earlier.commit,
+          conflict: null,
+          head,
+          status: "landed" as const,
+        },
+      };
     }
     const conflict = conflictId(earlier.commit);
     const kept = yield* vaultIo(
@@ -298,6 +311,7 @@ export const statusLive = implement(status, ({ operation }) =>
     const { paths } = yield* vaultIo(mergeOf(dir, head, earlier.commit));
     return {
       landing: {
+        commit: earlier.commit,
         conflict: { conflict, paths },
         head,
         status: "conflict" as const,
