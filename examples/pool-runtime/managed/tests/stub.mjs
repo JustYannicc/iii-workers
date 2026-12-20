@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:net";
-import { createServer as httpServer } from "node:http";
 import { once } from "node:events";
-import { lstatSync } from "node:fs";
+import { readdirSync } from "node:fs";
+import { createServer as httpServer } from "node:http";
+import { createServer } from "node:net";
+
 import { registerWorker } from "iii-sdk";
+
 import { verifyPeer, connectManaged } from "../peer.mjs";
 
 const name = process.argv[2];
@@ -12,7 +14,7 @@ const path = process.env.POOLS_SOCKET;
 async function service() {
   assert.equal(process.getuid(), 10002);
   assert.equal(path, "/run/managed/worker.sock");
-  assert.equal(lstatSync(path, { throwIfNoEntry: false }), undefined);
+  assert.deepEqual(readdirSync("/run/managed"), []);
   process.umask(0o117);
   const server = createServer({ pauseOnConnect: true }, async (socket) => {
     socket.on("error", () => socket.destroy());
@@ -30,6 +32,10 @@ async function service() {
   });
   server.listen(path);
   await once(server, "listening");
+  if (process.argv[3] === "interrupt") {
+    console.log("bound before registration");
+    process.kill(process.pid, "SIGSTOP");
+  }
 }
 
 async function gateway() {
@@ -65,7 +71,9 @@ async function start() {
   else assert.equal(name, "other");
   assert.equal(process.env.III_URL, "ws://127.0.0.1:39869");
   const worker = registerWorker(process.env.III_URL, {
-    workerName: name, otel: { enabled: false }, enableMetricsReporting: false,
+    workerName: name,
+    otel: { enabled: false },
+    enableMetricsReporting: false,
   });
   worker.registerFunction(`${name}::fixture`, async () => ({ ready: true }));
 }
