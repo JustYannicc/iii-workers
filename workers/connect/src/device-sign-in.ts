@@ -62,7 +62,6 @@ export type DeviceState =
 interface Attempt {
   readonly progress: Progress;
   readonly service: string;
-  readonly codeExpiresAt: number;
   readonly forgetAt: number;
   /** A renewal: it saves only while the account is still there with this service on (save). */
   readonly renew: boolean;
@@ -376,7 +375,6 @@ export const deviceSignInsLive: Layer.Layer<
           forgetAt,
           progress: yield* states.start(given.id, forgetAt, id),
           service: given.id,
-          codeExpiresAt,
           startedOn,
           renew,
           state: {
@@ -399,10 +397,12 @@ export const deviceSignInsLive: Layer.Layer<
           Effect.map((at) => {
             tidy(at);
             const attempt = attempts.get(id);
-            // The original page keeps finished answers a little longer than the code.
+            // A code expires while waiting. A finished answer lasts until forgetAt.
             const over =
               service !== undefined &&
-              (attempt?.service !== service || attempt.codeExpiresAt <= at);
+              (attempt?.service !== service ||
+                (attempt.state._tag === "Waiting" &&
+                  attempt.state.expiresAt <= at));
             return over ? undefined : attempt?.state;
           })
         ),
