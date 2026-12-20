@@ -5,6 +5,7 @@ import { Effect, Option, Semaphore } from "effect";
 import {
   accountsOf,
   findAccount,
+  findSuite,
   onOf,
   services,
   suiteOf,
@@ -17,8 +18,40 @@ import { ownerOf } from "./service-owners.ts";
 
 // One Connect handles these routes. Keep the check and creation of a link together
 // with respect to a concurrent removal or rename of either account.
-const lock = Semaphore.makeUnsafe(1);
-export const changingLinks = Semaphore.withPermits(lock, 1);
+const locks = new Map<string, Semaphore.Semaphore>();
+const lockOf = (suite: string) => {
+  const lock = locks.get(suite) ?? Semaphore.makeUnsafe(1);
+  locks.set(suite, lock);
+  return lock;
+};
+
+// A tab can take time to open. Only serialize the suites this change can touch.
+export const changingLinks = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  service: Service
+) =>
+  Effect.gen(function* change() {
+    const suites = new Set([suiteOf(service)]);
+    const id = service.connecting?.part_of;
+    if (service.auth.type === "web_session" && id !== undefined) {
+      const parent = yield* services.get(id);
+      if (Option.isSome(parent)) {
+        suites.add(suiteOf(parent.value));
+      }
+    }
+    let guarded = effect;
+    for (const suite of [...suites].toSorted()) {
+      guarded = lockOf(suite).withPermit(guarded);
+    }
+    return yield* guarded;
+  });
+
+export const changingAccount =
+  (id: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(findSuite(id), ({ service }) =>
+      changingLinks(effect, service)
+    );
 
 const mismatch = () => signInFailed("service", say("web-sign-in.wrong-app"));
 
@@ -56,20 +89,57 @@ export const appChoices = Effect.fnUntraced(function* appChoices(web: Service) {
   }
   const websites = yield* accountsOf(suiteOf(web));
   const accounts = yield* accountsOf(suiteOf(app));
-  const apps = accounts
-    .filter(
-      (record) =>
-        record.status === "connected" && Object.hasOwn(onOf(record), app.id)
-    )
-    .map((record) => {
-      const website = websites.find((row) =>
-        linked(row, app.id, record)
-      )?.account;
-      return website === undefined
-        ? { account: record.account }
-        : { account: record.account, website };
-    });
+  const apps: { account: string; website?: string }[] = [];
+  for (const record of accounts) {
+    if (!Object.hasOwn(onOf(record), app.id)) {
+      continue;
+    }
+    const website = websites.find((row) =>
+      linked(row, app.id, record)
+    )?.account;
+    if (website !== undefined) {
+      apps.push({ account: record.account, website });
+    } else if (record.status === "connected") {
+      apps.push({ account: record.account });
+    }
+  }
   return { apps };
+});
+
+// An app rename leaves the keeper's name occupied. A new app under the old
+// name gets a distinct website. Never redirect an explicitly named reconnect.
+export const websiteName = Effect.fnUntraced(function* websiteName(
+  web: Service,
+  chosen: string
+) {
+  const app = yield* appOf(web);
+  if (app === undefined) {
+    return yield* mismatch();
+  }
+  const websites = yield* accountsOf(suiteOf(web));
+  const record = (yield* accountsOf(suiteOf(app))).find(
+    (row) => row.account === chosen
+  );
+  if (record === undefined) {
+    return chosen;
+  }
+  const existing = websites.find((row) => linked(row, app.id, record));
+  if (existing !== undefined) {
+    return existing.account;
+  }
+  const taken = websites.find((row) => row.account === chosen);
+  if (taken?.web_app === undefined) {
+    return chosen;
+  }
+  const names = new Set(websites.map((row) => row.account));
+  for (let index = 2; index <= names.size + 1; index += 1) {
+    const suffix = `-${index}`;
+    const free = chosen.slice(0, 32 - suffix.length) + suffix;
+    if (!names.has(free)) {
+      return free;
+    }
+  }
+  return yield* mismatch();
 });
 
 export const linkFor = Effect.fnUntraced(function* linkFor(
@@ -108,7 +178,7 @@ export const linkFor = Effect.fnUntraced(function* linkFor(
   );
   if (
     record.account_id === undefined ||
-    record.status !== "connected" ||
+    (existing === undefined && record.status !== "connected") ||
     !Object.hasOwn(onOf(record), app.id)
   ) {
     return yield* missing();

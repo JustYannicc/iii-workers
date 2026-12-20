@@ -15,9 +15,13 @@ import type { Action, SuiteRow } from "./suites.ts";
 export const useWebChoices = (suite: SuiteRow) => {
   const [selected, setSelected] = useState<string>();
   const answer = suite.webOptions;
-  const homes = answer?.homes ?? [];
+  const explicit = answer?.homes ?? [];
+  const homes =
+    answer?.default_home === undefined
+      ? explicit
+      : [answer.default_home, ...explicit];
   const origin =
-    selected !== undefined && homes.length > 1 && homes.includes(selected)
+    selected !== undefined && homes.length > 1 && explicit.includes(selected)
       ? selected
       : undefined;
   return {

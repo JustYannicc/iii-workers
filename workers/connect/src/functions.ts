@@ -80,7 +80,7 @@ import { atSite } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { WORKER } from "./token-store.ts";
 import { webSites } from "./web-accounts.ts";
-import { changingLinks, requireUnlinked, websitesOf } from "./web-links.ts";
+import { changingAccount, requireUnlinked, websitesOf } from "./web-links.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
 import {
   deleteWebSessions,
@@ -328,7 +328,7 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     yield* forgetAtWebSessions(sites, record.account);
     yield* removed(name, suite, record.account);
     return { account: record.account, service: suite };
-  }).pipe(changingLinks)
+  }).pipe(changingAccount(input.service))
 );
 
 export const renameAccountLive = implement(renameAccount, (input) =>
@@ -391,7 +391,7 @@ export const renameAccountLive = implement(renameAccount, (input) =>
         : { reason: fromSaying(record.reason).text }),
     });
     return { account: input.to, service: suite };
-  }).pipe(changingLinks)
+  }).pipe(changingAccount(input.service))
 );
 
 /** connect::accounts::on-sign-in-ended: what it is raised with is what observers see. */

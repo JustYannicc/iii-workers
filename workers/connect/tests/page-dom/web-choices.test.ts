@@ -16,7 +16,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const first = "https://shop.example.com";
 const other = "https://shop.example.org";
-const draw = async (homes: string[]) => {
+const defaultChoice = (home?: string) =>
+  home === undefined ? {} : { default_home: home };
+const draw = async (homes: string[], defaultHome?: string) => {
   const client = fakeConsole((id) => {
     switch (id) {
       case "connect::services::list": {
@@ -31,6 +33,7 @@ const draw = async (homes: string[]) => {
       case "connect::accounts::web-can-sign-in": {
         return {
           ready: true,
+          ...defaultChoice(defaultHome),
           homes,
           apps: [{ account: "work" }, { account: "home", website: "personal" }],
         };
@@ -74,7 +77,6 @@ const draw = async (homes: string[]) => {
     );
     await Promise.resolve();
   });
-  await Promise.resolve();
   return { container, requests };
 };
 
@@ -116,4 +118,21 @@ test("a single home has no website picker", async () => {
   const { container } = await draw([first]);
   assert.match(container.textContent, /for work/u);
   assert.equal(container.querySelector('[role="combobox"]'), null);
+});
+
+test("a website with no provider is shown as the default and sends no origin", async () => {
+  const { container, requests } = await draw([other], first);
+  const trigger = container.querySelector('[role="combobox"]');
+  assert.equal(
+    trigger?.querySelector('[data-slot="select-value"]')?.textContent,
+    first
+  );
+  const button = [...container.querySelectorAll("button")].find((item) =>
+    item.textContent.includes("for work")
+  );
+  assert.ok(button);
+  act(() => {
+    button.click();
+  });
+  assert.deepEqual(requests, [{ service: "audible", app_account: "work" }]);
 });

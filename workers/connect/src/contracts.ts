@@ -2845,6 +2845,12 @@ export const webCanSignInFn = defineFunction({
     reason: Schema.optionalKey(
       SaidReason.annotate({ description: "Why not, in connect's words." })
     ),
+    default_home: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "The site opened by omitting origin, when it signs in without a provider and is absent from homes.",
+      })
+    ),
     homes: Schema.optionalKey(Schema.Array(Schema.String)),
     apps: Schema.optionalKey(
       Schema.Array(

@@ -5,7 +5,12 @@ import type { Layer } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { saveAccount, services, storedAccount } from "../src/accounts.ts";
+import {
+  modifyAccount,
+  saveAccount,
+  services,
+  storedAccount,
+} from "../src/accounts.ts";
 import {
   functionsList,
   webAccountsList,
@@ -101,7 +106,8 @@ const exercise = async (
     unknown,
     Layer.Success<ReturnType<typeof makeWorld>["layer"]>
   >,
-  immediate = false
+  immediate = false,
+  separateDefault = false
 ) => {
   const world = makeWorld();
   const { close, run } = open(world);
@@ -128,7 +134,9 @@ const exercise = async (
                 {
                   site,
                   origins: [first, provider, other],
-                  sign_in_at: { [other]: provider, [first]: provider },
+                  sign_in_at: separateDefault
+                    ? { [other]: provider }
+                    : { [other]: provider, [first]: provider },
                 },
               ]
             : []),
@@ -251,6 +259,10 @@ test("a website belongs to the chosen app id through Continue, reconnect, rename
         shop: "work",
       });
       yield* webSignInLive.handler({ ...web, origin: first, again: true });
+      assert.equal(
+        (yield* getAccountLive.handler(web)).status,
+        "needs_sign_in"
+      );
       assert.deepEqual(starts, [
         { account: "work", site, origin: other },
         { account: "work", site, origin: first, again: true },
@@ -308,6 +320,14 @@ test("a website cannot claim an old account by name or pair across owners", asyn
         )
       );
       assert.equal(different._tag, "SignInFailed");
+      const blocked = yield* webCanSignInLive.handler({ service: site }).pipe(
+        Effect.provideService(PinnedOwners, {
+          [site]: site,
+          [app]: "elsewhere",
+        })
+      );
+      assert.equal(blocked.ready, false);
+      assert.equal(blocked.apps, undefined);
       const absent = yield* Effect.flip(
         webSignInLive.handler({ ...chosen, app_account: "unknown" })
       );
@@ -329,5 +349,74 @@ test("a website cannot claim an old account by name or pair across owners", asyn
         undefined
       );
     })
+  );
+});
+
+test("a reused app name gets a free website without taking the original link", async () => {
+  await exercise(({ starts }) =>
+    Effect.gen(function* reuse() {
+      yield* webSignInLive.handler(chosen);
+      yield* renameAccountLive.handler({ ...work, to: "office" });
+      yield* saveApp("work");
+      const next = yield* webSignInLive.handler(chosen);
+      assert.equal(next.account, "work-2");
+      assert.deepEqual(starts, [
+        { account: "work", site, origin: other },
+        { account: "work-2", site, origin: other },
+      ]);
+      const ready = yield* webCanSignInLive.handler({ service: site });
+      assert.deepEqual(ready.apps, [
+        { account: "main" },
+        { account: "office", website: "work" },
+        { account: "work", website: "work-2" },
+      ]);
+    })
+  );
+});
+
+test("an expired app sign-in keeps its link and allows website reconnect but no new pairing", async () => {
+  await exercise(({ starts }) =>
+    Effect.gen(function* expired() {
+      yield* webSignInLive.handler(chosen);
+      for (const account of ["main", "work"]) {
+        yield* modifyAccount({ account, service: app }, (record) =>
+          Option.some({ ...record, status: "needs_sign_in" as const })
+        );
+      }
+      const ready = yield* webCanSignInLive.handler({ service: site });
+      assert.deepEqual(ready.apps, [{ account: "work", website: "work" }]);
+      yield* webSignInLive.handler({ ...web, again: true });
+      const refused = yield* Effect.flip(
+        webSignInLive.handler({ ...chosen, app_account: "main" })
+      );
+      assert.equal(refused._tag, "SignInFailed");
+      assert.deepEqual(starts, [
+        { account: "work", site, origin: other },
+        { account: "work", site, again: true },
+      ]);
+    })
+  );
+});
+
+test("a site's own default remains implicit when only another home names a provider", async () => {
+  await exercise(
+    ({ starts }) =>
+      Effect.gen(function* own() {
+        const ready = yield* webCanSignInLive.handler({ service: site });
+        assert.equal(ready.default_home, first);
+        assert.deepEqual(ready.homes, [other]);
+        yield* webSignInLive.handler({ service: site, app_account: "main" });
+        yield* webSignInLive.handler(chosen);
+        const refused = yield* Effect.flip(
+          webSignInLive.handler({ ...chosen, origin: first })
+        );
+        assert.equal(refused._tag, "SignInFailed");
+        assert.deepEqual(starts, [
+          { account: "main", site },
+          { account: "work", site, origin: other },
+        ]);
+      }),
+    false,
+    true
   );
 });

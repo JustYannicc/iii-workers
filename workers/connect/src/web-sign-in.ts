@@ -39,7 +39,12 @@ import { mayStart, notYet, findForStart } from "./start-service.ts";
 import { awaitSignIn } from "./web-accounts.ts";
 import { homesOf } from "./web-homes.ts";
 import { servedByKeeper } from "./web-keepers.ts";
-import { appChoices, changingLinks, linkFor } from "./web-links.ts";
+import {
+  appChoices,
+  changingLinks,
+  linkFor,
+  websiteName,
+} from "./web-links.ts";
 import { readOnHint } from "./web-reconcile.ts";
 import {
   keepWaitingWebAccount,
@@ -82,6 +87,25 @@ const waitForReconnect = Effect.fnUntraced(function* waitForReconnect(
   }
 });
 
+const openWebsite = (
+  site: string,
+  account: string,
+  again: boolean,
+  origin: string | undefined
+) => {
+  const request: Types.Mutable<typeof webSignIn.input.Type> = {
+    account,
+    site,
+  };
+  if (again) {
+    request.again = true;
+  }
+  if (origin !== undefined) {
+    request.origin = origin;
+  }
+  return call(webSignIn, request).pipe(Effect.option);
+};
+
 /**
  * Starts signing a web account in: only through a keeper, with the account kept waiting first (an
  * account already kept is left as it is) and taken back when web-sessions cannot start it.
@@ -91,7 +115,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
   function* startWebSignIn(
     service: Service,
     site: string,
-    account: string,
+    requested: string,
     /** Whether the person gave the name (`named` on a new account), rather than connect. */
     named: boolean,
     again: boolean,
@@ -106,12 +130,19 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       );
     }
     const { origin, app_account: chosen } = choice;
-    if (origin !== undefined && !(yield* homesOf(site)).includes(origin)) {
+    if (
+      origin !== undefined &&
+      !(yield* homesOf(site)).homes.includes(origin)
+    ) {
       return yield* signInFailed(
         "service",
         say("web-sign-in.unknown-home", { suite })
       );
     }
+    const account =
+      chosen !== undefined && !named
+        ? yield* websiteName(service, chosen)
+        : requested;
     const app = yield* linkFor(service, account, chosen);
     const made = yield* keepWaitingWebAccount(
       service,
@@ -133,17 +164,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     const accountId = yield* accountIdOf(kept);
     const attempts = yield* Attempts;
     const opening = yield* attempts.opening(site, accountId, readOnHint(site));
-    const request: Types.Mutable<typeof webSignIn.input.Type> = {
-      account,
-      site,
-    };
-    if (again) {
-      request.again = true;
-    }
-    if (origin !== undefined) {
-      request.origin = origin;
-    }
-    const started = yield* call(webSignIn, request).pipe(Effect.option);
+    const started = yield* openWebsite(site, account, again, origin);
     if (
       Option.isNone(started) ||
       (app !== undefined &&
@@ -184,7 +205,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     if (expiresAt !== undefined) {
       answer.expires_at = expiresAt;
     }
-    return answer;
+    return { account, ...answer };
   },
   Effect.scoped,
   changingLinks
@@ -302,9 +323,13 @@ export const webCanSignInLive = implement(webCanSignInFn, (input) =>
       return notReady("not_answered");
     }
     if (answer.value.ready) {
-      const homes = yield* homesOf(site);
-      const ready = { ready: true, ...(yield* appChoices(service)) };
-      return homes.length === 0 ? ready : { ...ready, homes };
+      const choices = yield* appChoices(service).pipe(Effect.option);
+      if (Option.isNone(choices)) {
+        return notReady("other");
+      }
+      const options = yield* homesOf(site);
+      const ready = { ready: true, ...choices.value };
+      return options.homes.length === 0 ? ready : { ...ready, ...options };
     }
     const row = notReady(answer.value.why, answer.value);
     if (row.route_state === undefined) {
@@ -332,19 +357,18 @@ export const webSignInLive = implement(webSignInFn, (input) =>
       suiteOf(service),
       input.account ?? input.app_account
     );
-    log.set({ connect: { account, service: service.id, site } });
-    // A name the caller gave is the person's: the account keeps it as chosen.
-    return {
+    const started = yield* startWebSignIn(
+      service,
+      site,
       account,
-      ...(yield* startWebSignIn(
-        service,
-        site,
-        account,
-        input.account !== undefined,
-        input.account !== undefined && input.again === true,
-        input
-      )),
-    };
+      input.account !== undefined,
+      input.account !== undefined && input.again === true,
+      input
+    );
+    log.set({
+      connect: { account: started.account, service: service.id, site },
+    });
+    return started;
   })
 );
 

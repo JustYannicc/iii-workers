@@ -1418,7 +1418,10 @@ const shown = (
     (other.site !== undefined && other.identity.name === other.site);
   const turnedOn = Object.keys(onOf(record)).toSorted();
   const refusal = blockedSite(record, place, registered);
-  const status = refusal === undefined ? record.status : "needs_sign_in";
+  const status =
+    refusal === undefined && record.web_pending !== true
+      ? record.status
+      : "needs_sign_in";
   const visible = {
     // Where a key or a session is kept is connect's to know: no answer names it.
     ...Struct.omit(record, [
