@@ -33,7 +33,7 @@ import { CircleAlert, Plug, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState, useEffect } from "react";
 import type { ReactNode } from "react";
 
-import { appSend, inputSend, keySend } from "./actions.ts";
+import { appSend, inputSend, keyForPage, keySend } from "./actions.ts";
 import type { Give, Start } from "./actions.ts";
 import { OpenTailscale, useRouteReturn } from "./exit-route.tsx";
 import type { SecretField } from "./give.tsx";
@@ -421,14 +421,9 @@ export const AccountsPage = ({
         );
       },
       // Each send runs once per key at a time on the page, whatever is drawn again meanwhile.
-      linkKey: async (suite, { key, ...given }) => {
-        const service = suite.keyHere?.service ?? suite.id;
+      linkKey: async (suite, given) => {
         await sends.run(keySend(suite), async () => {
-          await link(
-            key === undefined
-              ? { ...given, service, suite }
-              : { ...given, key: pastedOnce(key), service, suite }
-          );
+          await link(keyForPage(suite, given));
         });
       },
       giveInput: async (suite, row, input, { fileBase64, secret }) => {

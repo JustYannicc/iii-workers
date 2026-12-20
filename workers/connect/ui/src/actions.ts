@@ -5,6 +5,8 @@ import type { InputValue, SecretField } from "./give.tsx";
 import type { SignInWay } from "./here.ts";
 import type { KeyInput } from "./key-form.tsx";
 import { sendKey } from "./one-send.ts";
+import { pastedOnce } from "./state.ts";
+import type { KeyGiven } from "./state.ts";
 import type { AccountRow, Action, InputRow, SuiteRow } from "./suites.ts";
 
 /** A sign-in click: in iii's browser where it can, unless the person asked otherwise (`way`). */
@@ -13,6 +15,17 @@ export type Start = (suite: SuiteRow, action: Action, way?: SignInWay) => void;
 /** What a key's send is keyed by in the page's guard: the service a new account is linked at. */
 export const keySend = (suite: SuiteRow): string =>
   sendKey("key", suite.keyHere?.service ?? suite.id);
+
+/** Pass the form's plain fields through, but put the secret in a holder the atom empties. */
+export const keyForPage = (
+  suite: SuiteRow,
+  { key, ...given }: KeyInput
+): KeyGiven => {
+  const service = suite.keyHere?.service ?? suite.id;
+  return key === undefined
+    ? { ...given, service, suite }
+    : { ...given, key: pastedOnce(key), service, suite };
+};
 
 /** What an OAuth app's send is keyed by: the suite it is for. */
 export const appSend = (suite: SuiteRow): string => sendKey("app", suite.id);

@@ -548,7 +548,7 @@ export const notReadyWords = (answer: NotReadyAnswer, name: string) => {
 
 /**
  * What a write that carries a pasted value says when the console's own connection is down: it was
- * refused before anything was sent, so the pasted value is still there for the next press.
+ * refused before anything was sent. A form that discarded the paste asks for it again.
  */
 export const NOT_CONNECTED =
   "iii's console is not connected. Try again once it is.";

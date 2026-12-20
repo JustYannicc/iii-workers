@@ -25,6 +25,7 @@ import type { Mutable, SuiteRow } from "./suites.ts";
 export interface KeyInput {
   /** The key as pasted; left out, the key saved on the page before and never connected. */
   readonly key?: string;
+  readonly user?: string;
   readonly site?: string;
   /** The plain fields beside the key, by name. */
   readonly fields?: Readonly<Record<string, string>>;
@@ -60,6 +61,7 @@ export const KeyForm = ({
   onLink,
   footer,
   pending = false,
+  replacing = false,
   submitLabel,
 }: {
   suite: SuiteRow;
@@ -71,9 +73,14 @@ export const KeyForm = ({
   footer?: ReactNode;
   /** Whether the page has a send of this key in flight already. */
   pending?: boolean;
+  /** An existing account keeps its client ID when the field is left blank. */
+  replacing?: boolean;
   submitLabel?: string;
 }) => {
   const [site, setSite] = useState("");
+  const [user, setUser] = useState("");
+  const labels = suite.keyHere?.labels;
+  const secretLabel = labels?.key ?? `${suite.name} key`;
   const asked = suite.keyHere?.fields ?? [];
   const [values, setValues] = useState<Readonly<Record<string, string>>>(() =>
     Object.fromEntries(asked.map((each) => [each.name, each.default ?? ""]))
@@ -94,24 +101,34 @@ export const KeyForm = ({
     // Taken, as the app's secret is: the field is blank from here on, whatever happens next.
     const key = takeSecret(fieldRef.current).trim();
     if (key === "" && clearedRef.current) {
-      setProblem(CLEARED);
+      setProblem(
+        labels === undefined
+          ? CLEARED
+          : "The secret was cleared for safety. Paste it again."
+      );
       return;
     }
     const given = site.trim().toLowerCase();
-    const why = whyNotFields(suite, given, empty?.label);
+    const client = labels === undefined ? "" : user.trim();
+    const missing = !replacing && client === "" ? labels?.user : undefined;
+    const why = whyNotFields(suite, given, missing ?? empty?.label);
     if (why !== null) {
       // Blanked unsent: the next send asks for it again.
       clearedRef.current = key !== "";
-      setProblem(key === "" ? why : `${why} Then paste the key again.`);
+      const what = labels === undefined ? "key" : "secret";
+      setProblem(key === "" ? why : `${why} Then paste the ${what} again.`);
       return;
     }
     if (key === "") {
-      setProblem(`Paste the ${suite.name} key.`);
+      setProblem(`Paste the ${secretLabel}.`);
       return;
     }
     clearedRef.current = false;
     setProblem(null);
     const input: Mutable<KeyInput> = { key };
+    if (client !== "") {
+      input.user = client;
+    }
     if (siteName !== undefined) {
       input.site = given;
     }
@@ -143,6 +160,25 @@ export const KeyForm = ({
             <GetIt from={suite.keyHere?.siteFrom} what="the address" />
           </div>
         )}
+        {labels !== undefined && (
+          <div className="flex flex-col gap-2">
+            <label className={LABEL} htmlFor={`${id}-user`}>
+              {labels.user}
+            </label>
+            <TextInput
+              id={`${id}-user`}
+              onChange={(event) => {
+                setUser(event.currentTarget.value);
+              }}
+              value={user}
+            />
+            {replacing && (
+              <p className="text-sm">
+                Leave blank to keep the current {labels.user}.
+              </p>
+            )}
+          </div>
+        )}
         {asked.map((each) => (
           <div className="flex flex-col gap-2" key={each.name}>
             <label className={LABEL} htmlFor={`${id}-${each.name}`}>
@@ -161,7 +197,7 @@ export const KeyForm = ({
         ))}
         <div className="flex flex-col gap-2">
           <label className={LABEL} htmlFor={`${id}-key`}>
-            {suite.name} key
+            {secretLabel}
           </label>
           {/* Native and uncontrolled: the kit's and the console's Input keep their value in React state. */}
           <input
@@ -172,7 +208,10 @@ export const KeyForm = ({
             spellCheck={false}
             type="password"
           />
-          <GetIt from={suite.keyHere?.keyFrom} what="the key" />
+          <GetIt
+            from={suite.keyHere?.keyFrom}
+            what={labels === undefined ? "the key" : "the client credentials"}
+          />
         </div>
         {problem !== null && (
           <p className="text-destructive text-sm" role="alert">

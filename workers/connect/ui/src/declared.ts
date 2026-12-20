@@ -265,6 +265,12 @@ export const pasteWords = (
     };
   }
   if (target !== undefined) {
+    if (suite.keyHere?.labels !== undefined) {
+      return {
+        button: "Replace secret",
+        title: `Replace the client secret for ${target.title} at ${suite.name}`,
+      };
+    }
     return {
       button: "Replace key",
       title: `Replace the ${suite.name} key for ${target.title}`,

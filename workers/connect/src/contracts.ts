@@ -1124,7 +1124,7 @@ export const Account = Schema.Struct({
   user: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "For a key sent as basic auth: the user it goes with, such as an email.",
+        "The ID of a client that gets its own tokens, or the user for a key sent as basic auth.",
     })
   ),
   services: Schema.Array(ServiceId).annotate({
@@ -1571,6 +1571,15 @@ export const listServices = defineFunction({
           Schema.Array(KeyField).annotate({
             description:
               "For a key service: the plain fields the page asks for beside the key.",
+          })
+        ),
+        key_labels: Schema.optionalKey(
+          Schema.Struct({
+            user: Schema.String,
+            key: Schema.String,
+          }).annotate({
+            description:
+              "Labels for the two inputs to link-new-key when a client gets its own tokens. The client ID (user) is required on first link alongside the client secret (key). Omitted for ordinary keys.",
           })
         ),
         saved_key: Schema.optionalKey(
@@ -2058,7 +2067,13 @@ export const linkNewKey = defineFunction({
     service: ServiceId,
     site: Schema.optionalKey(Schema.String),
     user: Schema.optionalKey(
-      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(254))
+      Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(254)
+      ).annotate({
+        description:
+          "The client ID for client credentials, or the user for basic auth. Required on first link for either. Omit when replacing a secret to keep the account's user.",
+      })
     ),
   }),
   output: Schema.Union([

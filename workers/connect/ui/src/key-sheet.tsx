@@ -85,14 +85,15 @@ export const KeyButton = ({
     );
   }
   if (label === "replace") {
+    const client = suite.keyHere?.labels !== undefined;
     return (
       <Button
-        aria-label={`Replace the key of ${account ?? ""} at ${suite.name}`}
+        aria-label={`Replace the ${client ? "client secret" : "key"} of ${account ?? ""} at ${suite.name}`}
         onClick={onClick}
         size="sm"
         variant="outline"
       >
-        Replace key
+        {client ? "Replace secret" : "Replace key"}
       </Button>
     );
   }
