@@ -1,6 +1,6 @@
 // What a vendor's limit window is for showing it: the id a client binds, its period and what it
 // limits. Claude's 5h and 7d, and Codex's primary and secondary, whose period comes from their
-// duration; every other name is `iii_<name>`, of a meaning not yet established.
+// duration. Unknown windows share a generic id and label.
 import type { Account } from "./contracts.ts";
 import { present } from "./fields.ts";
 
@@ -74,11 +74,13 @@ export const codexKind = (
   return CODEX_PAID.has(known) ? "session" : "other";
 };
 
+// CLIProxyAPI's sdk/cliproxy/auth/quota_signals.go (bdfbde680ea9) accepts vendor-defined
+// header names. Keep those names for grouping only, out of both public fields.
 const unknownWindow = (window: Window): WindowMeaning => ({
   constraint: "unknown",
-  id: `iii_${window.name}`,
+  id: "iii_other",
   kind: "other",
-  label: window.name,
+  label: KIND_LABELS.other,
   ...present({ windowDurationMins: window.windowMinutes }),
 });
 

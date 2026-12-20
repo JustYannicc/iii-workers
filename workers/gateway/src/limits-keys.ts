@@ -45,11 +45,30 @@ export interface KeyLimits {
 }
 
 const MINUTE_MS = 60_000;
+/** Five keys at the full per-key rate, or 150 devices polling at the pool's refresh interval. */
+const CHECKS_PER_MINUTE = 300;
 /** Past this many keys held, entries that no longer matter are swept out. */
 const SWEEP_AT = 4096;
 
-/** Per key digest: the reads of the last minute, and until when a refusal stands. */
+/** Drop expired times and, if full, give the seconds until the oldest leaves the window. */
+const waitSeconds = (times: number[], limit: number, now: number) => {
+  while (times[0] !== undefined && times[0] <= now - MINUTE_MS) {
+    times.shift();
+  }
+  const [oldest] = times;
+  return times.length >= limit && oldest !== undefined
+    ? Math.max(1, Math.ceil((oldest + MINUTE_MS - now) / 1000))
+    : undefined;
+};
+
+type Admission =
+  | "check"
+  | "refused"
+  | { readonly wait: number; readonly why: string };
+
+/** The door's upstream checks, and each key digest's reads and remembered refusal. */
 export const keyGuard = (limits: KeyLimits) => {
+  const checks: number[] = [];
   const reads = new Map<string, number[]>();
   const refused = new Map<string, number>();
   const sweep = (now: number) => {
@@ -65,24 +84,28 @@ export const keyGuard = (limits: KeyLimits) => {
     }
   };
   return {
-    /** Counts a read; the seconds to wait when the key is over its rate, else undefined. */
-    overRate: (digest: string, now: number): number | undefined => {
+    /** Reserve a check before any I/O. A remembered refusal costs only a per-key read. */
+    admit: (digest: string, now: number): Admission => {
       if (reads.size > SWEEP_AT || refused.size > SWEEP_AT) {
         sweep(now);
       }
-      const recent = (reads.get(digest) ?? []).filter(
-        (time) => time > now - MINUTE_MS
-      );
-      reads.set(digest, recent);
-      const [oldest] = recent;
-      if (recent.length >= limits.perMinute && oldest !== undefined) {
-        return Math.max(1, Math.ceil((oldest + MINUTE_MS - now) / 1000));
+      const recent = reads.get(digest) ?? [];
+      const wait = waitSeconds(recent, limits.perMinute, now);
+      if (wait !== undefined) {
+        return { wait, why: "too many reads of the limits for this key" };
+      }
+      const remembered = (refused.get(digest) ?? 0) > now;
+      if (!remembered) {
+        const delay = waitSeconds(checks, CHECKS_PER_MINUTE, now);
+        if (delay !== undefined) {
+          return { wait: delay, why: "too many key checks for the limits" };
+        }
+        checks.push(now);
       }
       recent.push(now);
-      return undefined;
+      reads.set(digest, recent);
+      return remembered ? "refused" : "check";
     },
-    isRefused: (digest: string, now: number) =>
-      (refused.get(digest) ?? 0) > now,
     refuse: (digest: string, now: number) => {
       refused.set(digest, now + limits.refusedMs);
     },

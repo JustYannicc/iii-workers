@@ -83,16 +83,15 @@ export const limitsDoor = (timing: LimitsTiming) =>
         });
         return;
       }
-      const askedAt = Date.now();
-      const wait = guard.overRate(key.digest, askedAt);
-      if (wait !== undefined) {
-        refusal(res, 429, "too many reads of the limits for this key", {
-          "retry-after": String(wait),
-        });
+      const admission = guard.admit(key.digest, Date.now());
+      if (admission === "refused") {
+        refusal(res, 401, "the proxy refused this key");
         return;
       }
-      if (guard.isRefused(key.digest, askedAt)) {
-        refusal(res, 401, "the proxy refused this key");
+      if (admission !== "check") {
+        refusal(res, 429, admission.why, {
+          "retry-after": String(admission.wait),
+        });
         return;
       }
       const check = await Effect.runPromise(

@@ -9,6 +9,7 @@ import {
 } from "../src/limits-read.ts";
 import type { LimitsAnswer } from "../src/limits-read.ts";
 import { codexKind, meaningOf } from "../src/limits-windows.ts";
+import { readLimits } from "../src/limits.ts";
 import {
   credentialQuota,
   FABLE,
@@ -322,7 +323,7 @@ test("Codex periods come from the duration, and without one only from what is kn
   assert.equal(codexKind("secondary", undefined, undefined), "weekly");
 });
 
-test("window ids: Claude's named per-model week, and every other name under iii_", () => {
+test("Claude's named per-model week keeps its id and unknown windows hide their names", () => {
   const opus = meaningOf("claude", win("7d_opus", 10, undefined), undefined);
   assert.deepEqual(
     [opus.id, opus.kind, opus.constraint],
@@ -330,8 +331,8 @@ test("window ids: Claude's named per-model week, and every other name under iii_
   );
   const oi = meaningOf("claude", win("7d_oi", 10, undefined), undefined);
   assert.deepEqual(
-    [oi.id, oi.kind, oi.constraint],
-    ["iii_7d_oi", "other", "unknown"]
+    [oi.id, oi.label, oi.kind, oi.constraint],
+    ["iii_other", "Other", "other", "unknown"]
   );
   const named = meaningOf(
     "codex",
@@ -339,7 +340,32 @@ test("window ids: Claude's named per-model week, and every other name under iii_
     undefined
   );
   assert.deepEqual(
-    [named.id, named.kind, named.constraint],
-    ["iii_code_review", "other", "unknown"]
+    [named.id, named.label, named.kind, named.constraint],
+    ["iii_other", "Other", "other", "unknown"]
+  );
+});
+
+test("vendor-defined names stay out of the answer and their figures stay separate", () => {
+  const { windows } = readLimits(
+    "codex",
+    {
+      "X-Codex-Additional-PrivateAccount-Primary-Used-Percent": "11",
+      "X-Codex-Additional-PrivatePlan-Primary-Used-Percent": "37",
+    },
+    undefined
+  );
+  const pool = reading({ A: { kind: "codex", models: ["gpt"], windows } });
+  const answer = answerOf(pool, ["gpt"], NOW);
+  assert.doesNotMatch(JSON.stringify(answer), /privateaccount|privateplan/iu);
+  assert.deepEqual(
+    answer.display.windows.map(({ id, label, usedPercent }) => [
+      id,
+      label,
+      usedPercent,
+    ]),
+    [
+      ["iii_other", "Other", 11],
+      ["iii_other", "Other", 37],
+    ]
   );
 });
