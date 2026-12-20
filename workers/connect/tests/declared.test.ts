@@ -10,9 +10,15 @@ import path from "node:path";
 
 import { Effect, Exit, Option } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { services, signsInAt } from "../src/accounts.ts";
+import {
+  accountsOf,
+  saveAccount,
+  services,
+  signsInAt,
+} from "../src/accounts.ts";
 import { workersList } from "../src/callees.ts";
 import { declaredStatus } from "../src/contracts.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
@@ -33,6 +39,7 @@ import {
   removeAccountLive,
   signInLive,
 } from "../src/functions.ts";
+import { bindings } from "../src/key-bindings-store.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
 import { operatorClients } from "../src/oauth.ts";
 import { startPageLive } from "../src/routes.ts";
@@ -1244,6 +1251,154 @@ test("a key kept at a copy's one name that connect may not read is said as one n
       assert.deepEqual(made.records("connect.accounts"), []);
     })
   );
+});
+
+/**
+ * Replace key on a DNS account, with `meanwhile` run between the first paste and the replacement:
+ * the old key's name, whether the store still holds it, and the key the account points at after.
+ */
+const replacedWith = async (
+  meanwhile: (
+    old: string,
+    account: string
+  ) => Effect.Effect<void, unknown, IIIWorker>,
+  newKey: string
+) => {
+  provider.keys.set("k-dns-guard-old", {
+    email: "unused@example.com",
+    id: "u-dns",
+  });
+  const { made, run, within } = world(declarationsOf(DNS_ENTRY));
+  const exit = await run(
+    Effect.gen(function* guarded() {
+      yield* registerDeclared;
+      const first = yield* linkNewKeyLive
+        .handler({ key: "k-dns-guard-old", service: "dns" })
+        .pipe(Effect.flatMap(asAccount));
+      const [record] = yield* accountsOf("dns");
+      assert.ok(
+        record?.secret !== undefined,
+        "the first paste made the account, with its key"
+      );
+      const old = record.secret.replace("secret://", "");
+      yield* meanwhile(old, first.account);
+      const replaced = yield* Effect.exit(
+        linkNewKeyLive.handler({
+          account: first.account,
+          key: newKey,
+          service: "dns",
+        })
+      );
+      const after = (yield* accountsOf("dns")).find(
+        ({ account }) => account === first.account
+      );
+      return { after: after?.secret, old, replaced };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, old, replaced } = exit.value;
+  return { after, kept: made.secrets.has(old), old, replaced };
+};
+
+/** The new key Replace key is given, one the service takes for the same zone. */
+const NEW_DNS_KEY = "k-dns-guard-new";
+provider.keys.set(NEW_DNS_KEY, { email: "unused@example.com", id: "u-dns" });
+
+test("Replace key leaves the old key when another account still holds it", async () => {
+  const { kept, replaced } = await replacedWith(
+    (old) =>
+      Effect.gen(function* shared() {
+        const [record] = yield* accountsOf("dns");
+        assert.ok(record);
+        yield* saveAccount({
+          ...record,
+          account: "other",
+          // Another zone: connect would refuse the same zone twice before the key is looked at.
+          identity: { id: "zone-other", name: "other.example" },
+          secret: `secret://${old}`,
+        });
+      }).pipe(Effect.orDie),
+    NEW_DNS_KEY
+  );
+  assert.ok(Exit.isSuccess(replaced), String(replaced));
+  assert.equal(kept, true);
+});
+
+test("Replace key leaves the old key when it is bound as an OAuth app's client secret", async () => {
+  const { kept, replaced } = await replacedWith(
+    (old) =>
+      bindings
+        .set(old, { origins: [base], purpose: "client", service: "dns" })
+        .pipe(Effect.asVoid, Effect.orDie),
+    NEW_DNS_KEY
+  );
+  assert.ok(Exit.isSuccess(replaced), String(replaced));
+  assert.equal(kept, true);
+});
+
+test("Replace key leaves the old key while a call still reserves its name", async () => {
+  const { kept, replaced } = await replacedWith(
+    (old) =>
+      bindings
+        .set(old, { pending: true, service: "dns" })
+        .pipe(Effect.asVoid, Effect.orDie),
+    NEW_DNS_KEY
+  );
+  assert.ok(Exit.isSuccess(replaced), String(replaced));
+  assert.equal(kept, true);
+});
+
+test("Replace key leaves the old key when it is bound to another service", async () => {
+  const { kept, replaced } = await replacedWith(
+    (old) =>
+      bindings
+        .set(old, { origins: [base], service: "notes" })
+        .pipe(Effect.asVoid, Effect.orDie),
+    NEW_DNS_KEY
+  );
+  assert.ok(Exit.isSuccess(replaced), String(replaced));
+  assert.equal(kept, true);
+});
+
+test("Replace key with a key the service refuses leaves the old key, and the account still points at it", async () => {
+  const { after, kept, old, replaced } = await replacedWith(
+    () => Effect.void,
+    "k-dns-nobody-knows"
+  );
+  assert.equal(signInKind(replaced), "key");
+  assert.equal(kept, true);
+  assert.equal(after, `secret://${old}`);
+});
+
+test("Replace key with a fresh key removes the old one: the guards above are what keep it", async () => {
+  const { after, kept, old, replaced } = await replacedWith(
+    () => Effect.void,
+    NEW_DNS_KEY
+  );
+  assert.ok(Exit.isSuccess(replaced), String(replaced));
+  assert.equal(kept, false);
+  assert.notEqual(after, `secret://${old}`);
+});
+
+test("a saved key that replaces an account gone meanwhile is refused, and the account is not made again", async () => {
+  provider.keys.set("k-dns-saved-gone", {
+    email: "unused@example.com",
+    id: "u-dns",
+  });
+  const { made, run, within } = world(declarationsOf(DNS_ENTRY));
+  made.secrets.set("DNS_MAIN_KEY", "k-dns-saved-gone");
+  const exit = await run(
+    Effect.gen(function* savedGone() {
+      yield* registerDeclared;
+      return yield* Effect.exit(
+        linkNewKeyLive.handler({ account: "not-here", service: "dns" })
+      );
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(signInKind(exit.value), "busy");
+  assert.deepEqual(made.records("connect.accounts"), []);
+  assert.equal(made.secrets.get("DNS_MAIN_KEY"), "k-dns-saved-gone");
 });
 
 test("Replace key leaves a key the account held under a name connect did not make for it: a key saved on the page before", async () => {

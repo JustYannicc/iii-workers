@@ -641,16 +641,10 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
   Effect.gen(function* pasteNewKey() {
     const store = yield* TokenStore;
     const extras = extrasOf(input);
-    // A key that replaces one account's: only while that account is there. Connect's identity
-    // check holds it to that account's person (placeAccount), so it never takes another's.
-    if (
-      extras.account !== undefined &&
-      !(yield* accountsOf(suiteOf(service))).some(
-        (record) => record.account === extras.account
-      )
-    ) {
-      return yield* meanwhile();
-    }
+    // A key that replaces one account's (Replace key, Reconnect) keeps to that account while it
+    // is there: link refuses it once the account is gone (stillThere), on both paths below, and
+    // connect's identity check holds it to that account's person (placeAccount).
+    const replacing = extras.account !== undefined;
     // A key saved on the page before, and never connected: connected now as it is.
     if (input.key === undefined) {
       return yield* link(
@@ -659,7 +653,7 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
           secret: `secret://${savedKeyName(service.id)}`,
           service: service.id,
         },
-        { nameByIdentity: true, onPage: true }
+        { nameByIdentity: true, onPage: true, replacing }
       );
     }
     const name = keptKeyName(suiteOf(service));
@@ -689,12 +683,7 @@ const pasteNew = (service: Service, input: typeof linkNewKey.input.Type) =>
           )?.secret;
     return yield* link(
       { ...extras, secret, service: service.id },
-      {
-        fresh: name,
-        nameByIdentity: true,
-        onPage: true,
-        replacing: extras.account !== undefined,
-      }
+      { fresh: name, nameByIdentity: true, onPage: true, replacing }
     ).pipe(
       Effect.tap(() => dropReplaced(service, before, secret)),
       // Replacing one account's key with one the service names someone or something else for (a
