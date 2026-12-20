@@ -46,7 +46,7 @@ import {
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { link } from "../src/keys.ts";
-import { operatorClients } from "../src/oauth.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { Operator, operatorFromEnv } from "../src/operator.ts";
 import {
   homePageLive,

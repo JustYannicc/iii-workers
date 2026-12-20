@@ -149,6 +149,7 @@ export const signInLive = implement(signIn, (input) =>
     const attempts = yield* Attempts;
     if (declared) {
       const attempt = yield* (yield* DeclaredAttempts).begin({
+        clientRef: input.client_ref,
         account,
         named: input.account !== undefined,
         renew: input.again === true,
@@ -174,7 +175,8 @@ export const signInLive = implement(signIn, (input) =>
         input.site,
         input.account !== undefined,
         input.again === true,
-        input.region
+        input.region,
+        input.client_ref
       )}&track=${attempt}`,
     };
   })

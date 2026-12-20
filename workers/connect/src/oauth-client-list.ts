@@ -1,0 +1,174 @@
+// What connect::clients::list answers of a suite's OAuth clients (oauth-clients.ts): one row per
+// client, with the accounts signed in with it, and one row for a suite with none, saying whether it
+// still needs one. A secret is never in a row, only whether one was set.
+import { Effect, Option } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+
+import {
+  accountsOf,
+  publicUrl,
+  services,
+  signsInAt,
+  suitesOf,
+} from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
+import { callbackUri, configuredBase } from "./callback.ts";
+import { isOAuth, listClients } from "./contracts.ts";
+import type { OAuthService } from "./contracts.ts";
+import { serviceRejected } from "./failures.ts";
+import { boundTo, clientServes, clientsOf, pickFor } from "./oauth-clients.ts";
+import type { Client, Clients } from "./oauth-clients.ts";
+import { Operator } from "./operator.ts";
+import { say, suiteNameOf } from "./said.ts";
+import { settings } from "./settings.ts";
+
+type Row = (typeof listClients.output.Type.clients)[number];
+
+/** A planned address is for setup only. It never selects the callback for a sign-in. */
+export const redirects = Effect.gen(function* redirects() {
+  const next = configuredBase(
+    (yield* settings.get).next_public_url,
+    (yield* Operator).signInHereLoopback
+  );
+  const active = { redirect_uri: callbackUri(yield* publicUrl) };
+  return Option.isSome(next)
+    ? { ...active, next_redirect_uri: callbackUri(next.value) }
+    : active;
+});
+
+export const recordedRedirect = (
+  active: string,
+  recorded: string | undefined
+) => {
+  if (recorded === undefined) {
+    return {};
+  }
+  const setup = { registered_redirect_uri: recorded };
+  return recorded === active
+    ? setup
+    : { ...setup, redirect_changed: true as const };
+};
+
+const stateWithout = (registers: boolean) =>
+  registers ? ("registers_itself" as const) : ("needed" as const);
+
+/** The accounts of a suite bound to a client, by label. */
+export const boundAccounts = (
+  view: Clients,
+  client: Client,
+  records: readonly AccountRecord[]
+) =>
+  records.flatMap((record) =>
+    boundTo(view, client, record) ? [record.account] : []
+  );
+
+/** A suite's rows: one per client, the default first, or the suite's own when it has none. */
+const suiteRows = Effect.fnUntraced(function* suiteRows(
+  members: readonly OAuthService[],
+  name: string,
+  suite: string,
+  redirect: Effect.Success<typeof redirects>,
+  records: readonly AccountRecord[]
+) {
+  const [first] = members;
+  const registers =
+    first?.auth.type === "oauth2" && first.auth.client.type === "dynamic";
+  const base = {
+    name,
+    ...redirect,
+    services: members.map((member) => member.id),
+    suite,
+  };
+  const view = yield* clientsOf(suite);
+  if (view.clients.length === 0) {
+    const row: Row = {
+      ...base,
+      accounts_bound: [],
+      secret_set: false,
+      default: false,
+      state: stateWithout(registers),
+    };
+    return [row];
+  }
+  const at = first === undefined ? undefined : signsInAt(first.auth);
+  // Set only where it would be used: where the suite signs in now, or, for a suite whose sign-in
+  // is each account's own, at some site.
+  const sited = first?.site !== undefined;
+  const chosen = (client: Client) =>
+    pickFor(view, client.signs_in_at ?? at)?.client_ref === client.client_ref;
+  return view.clients
+    .toSorted(
+      (a, b) =>
+        Number(chosen(b)) - Number(chosen(a)) || a.name.localeCompare(b.name)
+    )
+    .map((client): Row => ({
+      ...base,
+      accounts_bound: boundAccounts(view, client, records),
+      ...recordedRedirect(
+        redirect.redirect_uri,
+        client.registered_redirect_uri
+      ),
+      client_id: client.client_id,
+      client_ref: client.client_ref,
+      default: chosen(client),
+      name: client.name,
+      secret_set: client.client_secret !== undefined,
+      state:
+        sited || clientServes(client, at) ? "set" : stateWithout(registers),
+    }));
+});
+
+/** Every suite people sign in to with OAuth, one row per client, or one for a suite with none. */
+const clientRows = Effect.fnUntraced(function* clientRows(only?: string) {
+  const accounts = Map.groupBy(
+    yield* accountsOf(only),
+    (record) => record.service
+  );
+  const redirect = yield* redirects;
+  const rows = yield* Effect.forEach(
+    suitesOf((yield* services.list).filter(isOAuth)).filter(
+      ({ suite }) => only === undefined || suite === only
+    ),
+    ({ members, name, suite }) =>
+      suiteRows(
+        members.filter(isOAuth),
+        name,
+        suite,
+        redirect,
+        accounts.get(suite) ?? []
+      ),
+    { concurrency: "unbounded" }
+  );
+  return rows.flat();
+});
+
+export const listClientsLive = implement(listClients, () =>
+  Effect.gen(function* listClientsHandler() {
+    const clients = yield* clientRows();
+    const log = yield* EvlogLogger;
+    log.set({
+      connect: {
+        clients: clients.filter((row) => row.client_ref !== undefined).length,
+        needed: clients.flatMap((row) =>
+          row.state === "needed" ? [row.suite] : []
+        ),
+      },
+    });
+    return { clients };
+  })
+);
+
+/** The row of one client of a suite, as the list has it. */
+export const rowOf = Effect.fnUntraced(function* rowOf(
+  suite: string,
+  ref: string
+) {
+  const rows = yield* clientRows(suite);
+  const found = rows.find((row) => row.client_ref === ref);
+  if (found?.client_id === undefined) {
+    return yield* serviceRejected(
+      say("services.no-services", { suite: suiteNameOf({ id: suite }) })
+    );
+  }
+  return { ...found, client_id: found.client_id, client_ref: ref };
+});

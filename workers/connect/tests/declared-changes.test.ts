@@ -35,7 +35,7 @@ import { importLive } from "../src/importer.ts";
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
-import { operatorClients } from "../src/oauth.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { linkPageLive } from "../src/routes.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";

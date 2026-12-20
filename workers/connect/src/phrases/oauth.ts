@@ -14,6 +14,8 @@ export const oauthPhrases = {
   "oauth.store-silent": "the secret store did not answer",
   "oauth.secret-missing":
     "{{suite}}'s client secret is not in the secret store under the name it was given",
+  "oauth.client-gone":
+    "the OAuth client this was started or signed in with is no longer set for {{suite}}",
   "oauth.no-authorization-endpoint":
     "{{service}} publishes no authorization endpoint",
 } as const satisfies Phrases<"oauth">;

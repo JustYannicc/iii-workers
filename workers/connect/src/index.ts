@@ -99,6 +99,14 @@ import {
   mcpClientsRevokeLive,
   mcpClientsShownLive,
 } from "./mcp-clients.ts";
+import {
+  addClientLive,
+  keepClientSecretLive,
+  removeClientLive,
+  setClientLive,
+  updateClientLive,
+} from "./oauth-client-functions.ts";
+import { listClientsLive } from "./oauth-client-list.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer } from "./operator.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
@@ -114,13 +122,7 @@ import {
 } from "./routes.ts";
 import { markerPageLive, selfFetchLayer } from "./self-fetch.ts";
 import { pinsChecked, removeServiceLive } from "./service-owners.ts";
-import {
-  listClientsLive,
-  listServicesLive,
-  registerServiceLive,
-  keepClientSecretLive,
-  setClientLive,
-} from "./services.ts";
+import { listServicesLive, registerServiceLive } from "./services.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import {
@@ -270,6 +272,9 @@ const functions = serve(
   listClientsLive,
   keepClientSecretLive,
   setClientLive,
+  addClientLive,
+  updateClientLive,
+  removeClientLive,
   accountChangedLive,
   signInEndedLive,
   requestLive,

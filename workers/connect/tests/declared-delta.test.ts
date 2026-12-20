@@ -18,7 +18,7 @@ import type { Declarations } from "../src/declared-entries.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
 import { removeAccountLive } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
-import { operatorClients } from "../src/oauth.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { startPageLive } from "../src/routes.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";

@@ -4,8 +4,9 @@ import { Effect, Exit } from "effect";
 import { test } from "vitest";
 
 import { PublicUrl, services } from "../src/accounts.ts";
-import { operatorClients } from "../src/oauth.ts";
-import { listClientsLive, setClientLive } from "../src/services.ts";
+import { setClientLive } from "../src/oauth-client-functions.ts";
+import { listClientsLive } from "../src/oauth-client-list.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { SignIns } from "../src/sign-in.ts";
 import { makeWorld, open, PUBLIC_URL } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -33,14 +34,12 @@ test("an app records only the active callback, and a move leaves the record alon
         service: service.id,
       });
       const after = yield* listClientsLive.handler({}).pipe(moved);
-      yield* operatorClients.set(service.id, { client_id: "older" });
-      const legacy = yield* listClientsLive.handler({}).pipe(moved);
-      return { after, legacy, set };
+      return { after, set };
     })
   );
   await close();
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { after, legacy, set } = exit.value;
+  const { after, set } = exit.value;
   assert.equal(set.redirect_uri, HERE);
   assert.equal(set.registered_redirect_uri, HERE);
   assert.ok(!("redirect_changed" in set));
@@ -52,7 +51,20 @@ test("an app records only the active callback, and a move leaves the record alon
       next_redirect_uri: "https://later.example.com/connect/callback",
     },
   ]);
-  const [older] = legacy.clients;
+});
+
+test("a legacy app without a recorded callback does not show a move warning", async () => {
+  const { close, run } = open(makeWorld());
+  const exit = await run(
+    Effect.gen(function* legacyApp() {
+      yield* services.set(service.id, service);
+      yield* operatorClients.set(service.id, { client_id: "older" });
+      return yield* listClientsLive.handler({}).pipe(moved);
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [older] = exit.value.clients;
   assert.ok(older);
   assert.equal(older.redirect_uri, THERE);
   assert.equal(older.state, "set");

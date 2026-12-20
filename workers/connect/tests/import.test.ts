@@ -14,7 +14,7 @@ import {
 import { requestLive } from "../src/functions.ts";
 import { checkImportLive } from "../src/import-check.ts";
 import { importLive } from "../src/importer.ts";
-import { operatorClients } from "../src/oauth.ts";
+import { operatorClients } from "../src/oauth-clients.ts";
 import { tokenName } from "../src/token-store.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";

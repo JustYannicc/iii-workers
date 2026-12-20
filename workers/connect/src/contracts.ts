@@ -128,6 +128,14 @@ export const SecretReference = Schema.String.check(
     "A secret by reference, secret://NAME, as iii's secrets worker names it. Never the value.",
 });
 
+/** A client's ref: connect's own id for one OAuth client of a suite, never the service's client id. */
+const ClientRef = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9]{1,64}$/u)
+).annotate({
+  description:
+    "Connect's own id for one OAuth client of a suite, as connect::clients::list answers it. Never the service's client id.",
+});
+
 /** Sign-in through the service's own consent page. */
 const OAuth2 = Schema.Struct({
   authorization_endpoint: Schema.optionalKey(Schema.String),
@@ -1936,6 +1944,12 @@ export const signIn = defineFunction({
   onBehalf: "nobody_else",
   input: Schema.Struct({
     ...AccountRef.fields,
+    client_ref: Schema.optionalKey(
+      ClientRef.annotate({
+        description:
+          "For a suite with several OAuth clients: the one to sign in with, by its ref from connect::clients::list. Left out, an account that exists signs in with the client it signed in with before, and a new one with the suite's default client. The sign-in keeps this client even if the default changes meanwhile.",
+      })
+    ),
     again: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
@@ -2844,7 +2858,7 @@ export const getAccount = defineFunction({
 
 export const importAccount = defineFunction({
   description:
-    "Brings in an account signed in elsewhere, in another product, so the person does not sign in again: the refresh token is named by reference (secret://NAME), put there by whoever exported it, and must belong to the OAuth app set for the service with connect::clients::set. Connect renews it once, asks the service who it is, keeps the account as if it had been signed in here, and removes the imported copy. For operators; not for agents.",
+    "Brings in an account signed in elsewhere, in another product, so the person does not sign in again: the refresh token is named by reference (secret://NAME), put there by whoever exported it, and must belong to a client listed for this service and site by connect::clients::list. Connect renews it once, asks the service who it is, keeps the account as if it had been signed in here, and removes the imported copy. For operators; not for agents.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::import",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
@@ -2930,9 +2944,38 @@ export const labelAccount = defineFunction({
   output: Account,
 });
 
+/** A client's name as the person gives it: connect's name rules. */
+const ClientName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9 .&'+()-]{1,48}$/u),
+  Schema.makeFilter((value: string) =>
+    value.trim() === "" ? "a client's name is not blank" : undefined
+  )
+).annotate({
+  description:
+    "A name for the client, unique within its suite: 1 to 48 letters, digits, spaces and .&'+()-",
+});
+
 const ClientState = Schema.Struct({
   client_id: Schema.optionalKey(Schema.String),
-  name: Schema.String,
+  client_ref: Schema.optionalKey(
+    ClientRef.annotate({
+      description:
+        "The client this row is, by connect's own id: give it to connect::accounts::sign-in, connect::clients::update and connect::clients::remove. Absent on a suite's row when it has no client.",
+    })
+  ),
+  name: Schema.String.annotate({
+    description: "The client's name, or the suite name when it has no client.",
+  }),
+  default: Schema.Boolean.annotate({
+    description:
+      "Whether a new sign-in at this client's site uses it when no client is chosen.",
+  }),
+  secret_set: Schema.Boolean.annotate({
+    description: "Whether this client has a secret configured.",
+  }),
+  accounts_bound: Schema.Array(AccountLabel).annotate({
+    description: "The accounts that signed in with this client, by label.",
+  }),
   next_redirect_uri: Schema.optionalKey(
     Schema.String.annotate({
       description:
@@ -2958,14 +3001,48 @@ const ClientState = Schema.Struct({
   services: Schema.Array(ServiceId),
   state: Schema.Literals(["set", "registers_itself", "needed"]).annotate({
     description:
-      "set: the operator gave a client. registers_itself: none is needed. needed: nobody can sign in until connect::clients::set is called.",
+      "set: the operator gave this client. registers_itself: the suite has no client and needs none. needed: the suite has no client, and nobody can sign in until one is added.",
   }),
   suite: ServiceId,
 });
 
+/** A write answers for a particular client, never a suite awaiting setup. */
+const NamedClient = Schema.Struct({
+  ...ClientState.fields,
+  client_id: Schema.String,
+  client_ref: ClientRef,
+});
+
+/** A client secret as pasted: not blank, and no longer than a key may be. */
+const PastedSecret = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(MOST_KEY_LENGTH),
+  Schema.makeFilter((value: string) =>
+    value.trim() === "" ? "a client secret is not blank" : undefined
+  )
+);
+
+/** A client's secret as given: by reference, or pasted on connect's page. Never answered. */
+const GivenClientSecret = Schema.Union([
+  SecretReference,
+  Schema.Struct({
+    pasted: PastedSecret.annotate({
+      description:
+        "The client secret as the person pasted it: connect keeps it under a fresh name of its own, with itself as its only reader.",
+    }),
+  }),
+]).annotate({
+  description:
+    "The client secret: a reference (secret://NAME, the name the page's field keeps it under) or, from connect's page, the value pasted. Write-only: no answer, failure or log carries it.",
+});
+
+const ClientSuite = ServiceId.annotate({
+  description: "The suite, or any service of it.",
+});
+
 export const listClients = defineFunction({
   description:
-    "Lists every sign-in with the OAuth client it uses, and which still need one from whoever runs the engine. For operators.",
+    "Lists every OAuth client whoever runs the engine gave connect, one row per client with its name, ref, client id, whether it is the default and the accounts signed in with it, and one row for each suite with none, saying whether it still needs one. Never a secret. For operators.",
   id: "connect::clients::list",
   readOnly: true,
   input: Schema.Struct({}),
@@ -2974,7 +3051,7 @@ export const listClients = defineFunction({
 
 export const setClient = defineFunction({
   description:
-    "Gives connect the OAuth app an operator registered at a service, once per sign-in (a suite such as google, or a single service). Everyone on the engine then signs in with one click. The client secret is named by reference and never passed. For operators; not for agents.",
+    "Sets a suite's default OAuth client (a suite such as google, or a single service): the client with this client id gets the secret and becomes the default, an unused default changes its id, and otherwise a new client is added as the default, so no client an account signed in with is ever replaced. Everyone on the engine then signs in with one click. The client secret is named by reference and never passed. For operators; not for agents.",
   error: Schema.Union([UnknownService, ServiceRejected]),
   id: "connect::clients::set",
   // Only the Accounts page (and connect itself): another worker, an agent's session and iii call are refused.
@@ -2993,17 +3070,8 @@ export const setClient = defineFunction({
       })
     ),
   }),
-  output: ClientState,
+  output: NamedClient,
 });
-
-/** A client secret as pasted: not blank, and no longer than a key may be. */
-const PastedSecret = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(MOST_KEY_LENGTH),
-  Schema.makeFilter((value: string) =>
-    value.trim() === "" ? "a client secret is not blank" : undefined
-  )
-);
 
 /**
  * `connect::clients::keep-secret`: the Connections page's form for an OAuth app with its client
@@ -3030,7 +3098,80 @@ export const keepClientSecretFn = defineFunction({
   internal: true,
   observable: false,
   onBehalf: "nobody_else",
-  output: ClientState,
+  // A committed paste whose read-back failed can only report what was saved.
+  output: Schema.Struct({
+    ...NamedClient.fields,
+    accounts_bound: Schema.optionalKey(NamedClient.fields.accounts_bound),
+  }),
+  visibility: ["app"],
+});
+
+/**
+ * `connect::clients::add`: one more OAuth client for a suite, under a name the person gives. It may
+ * carry a pasted secret, so nobody observes it and the page alone calls it.
+ */
+export const addClient = defineFunction({
+  callers: "app",
+  description:
+    "Adds an OAuth client to a suite under a name the person gives, with the client id the service issued and its secret (by reference, or pasted on connect's page). The first client at a sign-in address, or one added with make_default, is the default for new sign-ins. Accounts already signed in keep their own client. For connect's own page.",
+  error: Schema.Union([UnknownService, ServiceRejected]),
+  id: "connect::clients::add",
+  input: Schema.Struct({
+    client_id: Schema.String.check(Schema.isMinLength(1)),
+    make_default: Schema.optionalKey(Schema.Boolean),
+    name: ClientName,
+    secret: Schema.optionalKey(GivenClientSecret),
+    site: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For a service whose address is each account's own: the site the client was registered at.",
+      })
+    ),
+    suite: ClientSuite,
+  }),
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: NamedClient,
+  visibility: ["app"],
+});
+
+/**
+ * `connect::clients::update`: a client's name, client id, secret or default changed. A client id
+ * is the client's identity at the service, so it changes only on a client no account signed in
+ * with.
+ */
+export const updateClient = defineFunction({
+  callers: "app",
+  description:
+    "Changes one OAuth client of a suite: its name, its secret (accounts keep working and renew with the new secret), whether it is the default, or its client id, which is refused while any account signed in with it: add a new client instead. A change that fails leaves the client as it was. For connect's own page.",
+  error: Schema.Union([UnknownService, ServiceRejected]),
+  id: "connect::clients::update",
+  input: Schema.Struct({
+    client_id: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
+    client_ref: ClientRef,
+    make_default: Schema.optionalKey(Schema.Literal(true)),
+    name: Schema.optionalKey(ClientName),
+    secret: Schema.optionalKey(GivenClientSecret),
+    suite: ClientSuite,
+  }),
+  internal: true,
+  observable: false,
+  onBehalf: "nobody_else",
+  output: NamedClient,
+  visibility: ["app"],
+});
+
+/** `connect::clients::remove`: a client no account signed in with, removed. */
+export const removeClient = defineFunction({
+  callers: "app",
+  description:
+    "Removes one OAuth client of a suite, refused while any account signed in with it (connect::clients::list names them). Its secret stays in the secret store. For connect's own page.",
+  error: Schema.Union([UnknownService, ServiceRejected]),
+  id: "connect::clients::remove",
+  input: Schema.Struct({ client_ref: ClientRef, suite: ClientSuite }),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ client_ref: ClientRef, suite: ServiceId }),
   visibility: ["app"],
 });
 
@@ -3252,6 +3393,12 @@ export const signInHereFn = defineFunction({
   id: "connect::accounts::sign-in-here",
   input: Schema.Struct({
     account: Schema.optionalKey(AccountLabel),
+    client_ref: Schema.optionalKey(
+      ClientRef.annotate({
+        description:
+          "For a suite with several OAuth clients: the one to sign in with, by its ref from connect::clients::list. Left out, an account that exists signs in with the client it signed in with before, and a new one with the suite's default client. The sign-in keeps this client even if the default changes meanwhile.",
+      })
+    ),
     again: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:

@@ -2,7 +2,7 @@
 // here, never a string that travelled with the failure. A failure connect built carries the id of
 // the phrase it said (`said.id`); the page looks that id up in its own small table below and says
 // its own sentence for it, filling in only what the page itself holds (the name on the suite's
-// row) and, where a sentence has one, an HTTP status that decodes as a whole number. Nothing else
+// row) and, where a sentence has one, an HTTP status or account count that decodes as a whole number. Nothing else
 // of the failure is read: not its `reason`, not its other fields, not the text arguments of its
 // phrase. An id not in the table, a failure without a phrase, a call that failed in the console's
 // client, an engine's refusal or a defect is said in one generic sentence.
@@ -157,6 +157,24 @@ const PLAIN = new Map<string, string>([
     "services.not-kept",
     "The client secret could not be kept. Try again in a moment.",
   ],
+  // A named OAuth client added, changed or removed (clients::add, clients::update, clients::remove).
+  [
+    "oauth-clients.id-bound-one",
+    "An account signed in with this client, so its client ID can't change. Add a new client with the new ID instead.",
+  ],
+  [
+    "oauth-clients.id-bound",
+    "Accounts signed in with this client, so its client ID can't change. Add a new client with the new ID instead.",
+  ],
+  [
+    "oauth-clients.remove-bound-one",
+    "An account signed in with this client, so it can't be removed. Sign that account in with another client, or remove it, first.",
+  ],
+  [
+    "oauth-clients.remove-bound",
+    "Accounts signed in with this client, so it can't be removed. Sign them in with another client, or remove them, first.",
+  ],
+  ["oauth-clients.nothing", "Nothing was changed: give something to change."],
   // An account's inputs (inputs::set, inputs::remove).
   [
     "input-functions.store-silent",
@@ -367,6 +385,44 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     "sign-in.not-reached",
     (name) =>
       `${name} could not be reached to start the sign-in. Try again in a moment.`,
+  ],
+  [
+    "sign-in.client-not-set",
+    (name) =>
+      `That client isn't set up for ${name} here any more. Pick another client and sign in again.`,
+  ],
+  [
+    "sign-in.bound-client-gone",
+    (name) =>
+      `The client this ${name} account signed in with isn't set up here any more. Pick a client and sign it in again.`,
+  ],
+  [
+    "oauth-clients.unknown",
+    (name) => `That client isn't one of ${name}'s any more. Reload the page.`,
+  ],
+  [
+    "oauth-clients.name-taken",
+    (name) => `${name} already has a client with that name. Give it another.`,
+  ],
+  [
+    "oauth-clients.id-taken",
+    (name) =>
+      `${name} already has a client with that client ID. Change that one instead.`,
+  ],
+  [
+    "oauth-clients.secret-shared",
+    (name) =>
+      `That secret is another of ${name}'s clients'. Give this client its own.`,
+  ],
+  [
+    "oauth-clients.raced",
+    (name) =>
+      `${name}'s clients changed while this was saved, so nothing was changed. Try again.`,
+  ],
+  [
+    "oauth-clients.not-changed",
+    (name) =>
+      `${name}'s clients couldn't be changed just now, so nothing was. Try again in a moment.`,
   ],
   [
     "sign-in.not-set-up",
@@ -673,6 +729,7 @@ const WITHOUT_PHRASE = new Map<string, string>([
 export const registrationWords = (id: string, said: string) =>
   PLAIN.get(id) ?? said;
 
+const isCount = Schema.is(Schema.Int);
 const carriesSaid = Schema.is(Schema.Struct({ said: SaidSpec }));
 
 /** A failure as a call answers it: one of connect's, the console's CallFailed, or the page's own. */
@@ -693,6 +750,15 @@ export const wordsFor = (failure: Failure, name?: string): string => {
     return WITHOUT_PHRASE.get(failure._tag) ?? GENERIC;
   }
   const { said } = failure;
+  const { count } = said.args;
+  if (isCount(count) && count > 1) {
+    if (said.id === "oauth-clients.remove-bound") {
+      return `${count} accounts use this client. Sign them in with another client or remove them before removing this one.`;
+    }
+    if (said.id === "oauth-clients.id-bound") {
+      return `${count} accounts use this client. Add a new client with the new ID instead.`;
+    }
+  }
   const plain = PLAIN.get(said.id);
   if (plain !== undefined) {
     return plain;

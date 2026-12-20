@@ -7,7 +7,11 @@ const BASE = "https://engine.example.com:3111";
 export const sample: Snapshot = {
   clients: [
     {
+      accounts_bound: ["main", "work"],
       client_id: "google-app",
+      client_ref: "legacy",
+      default: true,
+      secret_set: true,
       name: "Google",
       redirect_uri: `${BASE}/connect/callback`,
       services: ["gmail", "google-drive"],
@@ -15,6 +19,9 @@ export const sample: Snapshot = {
       suite: "google",
     },
     {
+      accounts_bound: [],
+      default: false,
+      secret_set: false,
       name: "Todoist",
       redirect_uri: `${BASE}/connect/callback`,
       services: ["todoist"],
@@ -22,6 +29,9 @@ export const sample: Snapshot = {
       suite: "todoist",
     },
     {
+      accounts_bound: [],
+      default: false,
+      secret_set: false,
       name: "Zendesk",
       redirect_uri: `${BASE}/connect/callback`,
       services: ["zendesk"],

@@ -19,6 +19,7 @@ import type { AccountRecord, Renewed } from "./accounts.ts";
 import type { Service, ServiceUnavailable, SignInFailed } from "./contracts.ts";
 import { signInFailed } from "./failures.ts";
 import type { Written } from "./grant.ts";
+import { boundClient, clientsOf, withClientBindings } from "./oauth-clients.ts";
 import { say, suiteNameOf } from "./said.ts";
 
 /** What is stored under an account's name, as Credentials.stored answers it. */
@@ -150,6 +151,12 @@ const recordWrite = Effect.fnUntraced(function* recordWrite(
   record: AccountRecord & { readonly account_id: string }
 ) {
   const { existing } = finishing;
+  if (
+    record.client_ref !== undefined &&
+    boundClient(yield* clientsOf(record.service), record)._tag !== "client"
+  ) {
+    return "lost" as const;
+  }
   if (!finishing.renew) {
     return (yield* saveSignIn(record, existing))
       ? ("saved" as const)
@@ -243,7 +250,10 @@ export const keepSignIn = Effect.fnUntraced(function* keepSignIn(
     account_id: record.account_id ?? randomUUID(),
     grant_generation: written.generation,
   };
-  const outcome = yield* recordWrite(finishing, kept).pipe(
+  const write = recordWrite(finishing, kept);
+  const outcome = yield* (
+    record.client_ref === undefined ? write : withClientBindings(write)
+  ).pipe(
     Effect.catchDefect((defect) =>
       Effect.logError(
         "a sign-in's account could not be written: its grant stays pending",

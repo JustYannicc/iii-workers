@@ -71,6 +71,7 @@ import {
 } from "./grant.ts";
 import type { Grant, GrantExtras, Written } from "./grant.ts";
 import { IdentityCenter } from "./identity-center.ts";
+import { boundClient, clientBinding, clientsOf } from "./oauth-clients.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
@@ -665,6 +666,7 @@ const credentialsOnly: Layer.Layer<
       clientId: string,
       refreshToken: Redacted.Redacted
     ) {
+      const clientRef = record.client_ref;
       // A code's token is the whole sign-in: nothing renews it, so this is never asked of one.
       if (isPin(service)) {
         return yield* oauthRejected(
@@ -680,7 +682,12 @@ const credentialsOnly: Layer.Layer<
         });
       }
       if (!isCenter(service)) {
-        return yield* oauth.refresh({ clientId, refreshToken, service });
+        return yield* oauth.refresh({
+          clientId,
+          clientRef,
+          refreshToken,
+          service,
+        });
       }
       const at = yield* Clock.currentTimeMillis;
       if (
@@ -699,6 +706,25 @@ const credentialsOnly: Layer.Layer<
         refreshToken,
         region: record.region,
       });
+    });
+
+    // Older accounts identify their client by id and sign-in address. Keep its ref on renewal.
+    const renewalClient = Effect.fnUntraced(function* renewalClient(
+      service: SignedInService,
+      record: AccountRecord
+    ) {
+      if (service.auth.type !== "oauth2") {
+        return clientBinding(undefined);
+      }
+      const bound = boundClient(yield* clientsOf(record.service), record);
+      if (bound._tag === "missing") {
+        return yield* Effect.fail(
+          say("credentials.client-gone", { suite: suiteNameOf(service) })
+        );
+      }
+      return clientBinding(
+        bound._tag === "client" ? bound.client.client_ref : undefined
+      );
     });
 
     // Runs under the account's lock.
@@ -805,6 +831,12 @@ const credentialsOnly: Layer.Layer<
       if (clientId === undefined) {
         return yield* fail(say("credentials.nothing-to-renew"));
       }
+      // Renewed with the client it signed in with, or not at all: never with another one.
+      const binding = yield* renewalClient(service, current.value).pipe(
+        Effect.catch((error) =>
+          fail(error, say("credentials.client-gone-detail"))
+        )
+      );
       // Someone renewed it while this call waited for its turn, or the store was edited.
       if (yield* usable(grant.value, rejected)) {
         remembered.set(name, grant.value);
@@ -834,7 +866,7 @@ const credentialsOnly: Layer.Layer<
       const next = yield* Effect.gen(function* rotate() {
         const tokens: Tokens = yield* refreshed(
           service,
-          current.value,
+          { ...current.value, ...binding },
           grant.value,
           clientId,
           Redacted.make(refreshToken)
@@ -915,6 +947,10 @@ const credentialsOnly: Layer.Layer<
             tokens.identity?.id === account.identity.id
               ? tokens.identity
               : account.identity,
+          ...clientBinding(
+            account.client_ref ??
+              (account.client_id === clientId ? binding.client_ref : undefined)
+          ),
           // An account from before this was kept is bound from its first renewal on.
           ...(account.signed_in_at === undefined ? signInBinding(service) : {}),
           renewed_at: new Date(renewedAt).toISOString(),
