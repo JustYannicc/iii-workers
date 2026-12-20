@@ -692,6 +692,19 @@ export const Discovered = Schema.Struct({
 });
 export type Discovered = typeof Discovered.Type;
 
+const CheckField = Schema.Struct({
+  field: Schema.String,
+  values: Schema.Array(Schema.String),
+});
+
+const KeyRefusal = Schema.Union([
+  Schema.Int,
+  Schema.Struct({
+    ...CheckField.fields,
+    when: Schema.optionalKey(CheckField),
+  }),
+]);
+
 export const Service = Schema.Struct({
   api: Schema.Struct({
     discovered: Schema.optionalKey(Discovered),
@@ -701,17 +714,12 @@ export const Service = Schema.Struct({
     }),
     key_check: Schema.optionalKey(
       Schema.Struct({
-        accepted: Schema.optionalKey(
-          Schema.Struct({
-            field: Schema.String,
-            values: Schema.Array(Schema.String),
-          })
-        ),
+        accepted: Schema.optionalKey(CheckField),
         paths: Schema.Array(Schema.String),
-        refused: Schema.optionalKey(Schema.Array(Schema.Int)),
+        refused: Schema.optionalKey(Schema.Array(KeyRefusal)),
       }).annotate({
         description:
-          "Paths that require this key, as sent by the worker. Optional accepted gives the response field and strings that confirm success. Optional refused lists additional HTTP 4xx statuses that refuse access.",
+          "Paths that require this key, as sent by the worker. Optional accepted gives the response field and strings that confirm success. Each refused entry is a 4xx status or a JSON field and exact string values, optionally requiring a second match (when). Use [] to check any array item in a dotted path.",
       })
     ),
     failed: Schema.optionalKey(
@@ -2123,14 +2131,22 @@ export const accountDevice = defineFunction({
   readOnly: true,
 });
 
+const KeyRevision = Schema.optionalKey(
+  Schema.String.annotate({
+    description:
+      "The revision received with the key from auth::get_token. Connect ignores key reports without the current revision.",
+  })
+);
+
 export const reportAccount = defineFunction({
   description:
-    "A service's own worker says whether one of its accounts works, for a key only it can test (auth.checked_by: worker) or an account its own steps signed in (auth.type: worker_steps): not ok sets the account to needs a sign-in, which the Accounts page shows in connect's words; ok sets it connected. Only the worker that registered the service may call it.",
+    "A service's own worker says whether one of its accounts works, for the key revision it tested (auth.checked_by: worker) or an account its own steps signed in (auth.type: worker_steps): not ok sets the account to needs a sign-in, which the Accounts page shows in connect's words; ok sets it connected. Only the worker that registered the service may call it.",
   error: Schema.Union([UnknownService, AccountNotFound, NotOwner]),
   id: "connect::accounts::report",
   onBehalf: "nobody_else",
   input: Schema.Struct({
     account: AccountLabel,
+    key_revision: KeyRevision,
     kind: Schema.optionalKey(
       Schema.Literals([
         "sign_in_again",
@@ -2891,6 +2907,7 @@ export const IssuedCredential = Schema.Struct({
   type: Schema.Literals(["oauth", "api_key"]),
   access_token: Schema.optionalKey(Schema.String),
   api_key: Schema.optionalKey(Schema.String),
+  key_revision: KeyRevision,
   password: Schema.optionalKey(Schema.String),
   username: Schema.optionalKey(Schema.String),
   fields: Schema.optionalKey(

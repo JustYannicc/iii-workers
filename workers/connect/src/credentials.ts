@@ -19,6 +19,7 @@ import {
 
 import {
   keyNeverWorked,
+  sameKey,
   linkOf,
   needsSignIn,
   signedInAt,
@@ -451,7 +452,7 @@ const credentialsOnly: Layer.Layer<
               service.name,
               reason,
               undefined,
-              (current) => current.secret === record.secret
+              (current) => sameKey(current, record)
             );
         return yield* signInRequired({
           account: record.account,
@@ -988,12 +989,8 @@ const credentialsOnly: Layer.Layer<
 
     return Credentials.of({
       broken: (service, record, reason, detail) =>
-        needsSignIn(
-          record,
-          service.name,
-          reason,
-          detail,
-          (current) => current.secret === record.secret
+        needsSignIn(record, service.name, reason, detail, (current) =>
+          sameKey(current, record)
         ).pipe(
           Semaphore.withPermits(
             lockOf(tokenName(record.service, record.account)),

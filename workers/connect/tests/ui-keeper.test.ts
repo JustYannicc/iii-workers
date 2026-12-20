@@ -30,7 +30,6 @@ import {
   ON_SERVER,
   ONEPASSWORD_TITLE,
   RATE_LIMITED,
-  READY,
   SERVICE_ACCOUNTS_URL,
   UNREACHABLE,
   UNTIL_FIXED,
@@ -132,11 +131,11 @@ test("a Check now that fails clears an earlier Working answer", async () => {
   unmount();
 });
 
-test("1Password working says keys go into the vault only once a key is known to be there", () => {
+test("1Password working only confirms vault access, even when the key count is missing", () => {
   const row = keeperRow(ONEPASSWORD_WORKING);
   assert.deepEqual(row, {
     access: { href: SERVICE_ACCOUNTS_URL, text: ACCESS_FROM },
-    line: "Keys added from now on are kept in your 1Password vault.",
+    line: "Your 1Password vault is available.",
     logo: "onepassword",
     older:
       "2 keys are still kept on this server itself. You can move them into 1Password from the server.",
@@ -152,7 +151,7 @@ test("1Password working says keys go into the vault only once a key is known to 
   const notCounted: KeeperAnswer = { keeper: "onepassword", state: "working" };
   for (const answer of [noneThere, notCounted]) {
     const ready = keeperRow(answer);
-    assert.equal(ready.line, READY);
+    assert.equal(ready.line, WORKING);
     assert.doesNotMatch(ready.line, /kept in your 1Password vault/u);
     assert.equal(ready.older, null, "no count, no line");
   }
@@ -267,7 +266,7 @@ test("every sentence the row can say keeps the page's sentence rule, and the pag
     []
   );
   const texts = new Set(pageSourceTexts().map(({ text }) => text));
-  for (const known of [WORKING, READY, NOT_IN_USE, ACCESS_FROM, "Check now"]) {
+  for (const known of [WORKING, NOT_IN_USE, ACCESS_FROM, "Check now"]) {
     assert.ok(texts.has(known), known);
   }
 });

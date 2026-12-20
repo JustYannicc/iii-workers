@@ -120,12 +120,9 @@ test("Google Maps declares the key checks for Geocoding and Places", () => {
     field: "status",
     values: ["OK", "ZERO_RESULTS"],
   });
-  assert.deepEqual(geocoding.service.api.token_refused, {
-    field: "status",
-    values: ["REQUEST_DENIED"],
-  });
-  assert.deepEqual(places.service.api.key_check?.refused, [400, 403]);
+  assert.equal(geocoding.service.api.token_refused, undefined);
   assert.ok(
-    places.service.api.key_check?.paths.includes("/v1/places:searchText")
+    places.service.api.key_check?.paths.includes("/v1/places:searchText") ===
+      true
   );
 });

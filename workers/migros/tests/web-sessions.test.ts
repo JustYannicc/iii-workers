@@ -56,16 +56,30 @@ const failing = (failure: typeof CallFailure.Type) => (_input: Asked) =>
 
 test("web-sessions' failures become this worker's own", async () => {
   const cases = [
-    {
+    ...(
+      [
+        ["second_factor", "Sign in again on Connect's page."],
+        [
+          "consent",
+          "Review the site's consent request in the Browser app before continuing.",
+        ],
+        [
+          "unexpected_redirect",
+          "Open the site in the Browser app and check where it sent you before trying again.",
+        ],
+      ] as const
+    ).map(([why, fix]) => ({
       failure: new SessionNeedsPerson({
         account: "default",
-        fix: "Sign in again on Connect's page.",
+        fix,
         site: "migros",
-        why: "second_factor",
+        why,
       }),
       check: (failure: MigrosFailure | CallFailed) =>
-        failure instanceof NeedsPerson && failure.why === "second_factor",
-    },
+        failure instanceof NeedsPerson &&
+        failure.why === why &&
+        failure.fix === fix,
+    })),
     {
       failure: new TooFast({ retry_after_ms: 2500, site: "migros" }),
       check: (failure: MigrosFailure | CallFailed) =>

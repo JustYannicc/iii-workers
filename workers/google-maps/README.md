@@ -45,7 +45,7 @@ Entry `default-google-maps` in the default Compose namespace (`google-maps` when
 
 Each Maps API answers on its own host, and connect sends a credential to one host per service. So the worker registers five services in one suite, `google-maps`, that share the key. Connect's page links a key for the suite's first service only; the others need the calls above.
 
-Google has no request that says whose a key is, so a key is linked untested and a wrong key shows up at the first call. Google refuses a bad key with HTTP 400 or 403, not 401, so the account is not marked as needing a person. The call fails with `ServiceRefused`, its HTTP status and Google's code (`PERMISSION_DENIED`, `INVALID_ARGUMENT`, …).
+Google has no request that says whose a key is, so the page shows “Key saved, not checked” until a request confirms it. Places can identify an invalid key by its `API_KEY_INVALID` reason or an explicit invalid key message. Geocoding must return both `REQUEST_DENIED` and an invalid key message. Those replies require a new key. A bad query or a disabled API can also produce HTTP 400 or 403, so those statuses alone leave the account unchanged.
 
 ## What a person can do in Google Maps
 
@@ -144,7 +144,7 @@ The 18 planned and 6 not-possible functions are listed above. Places and Routes 
 | Failure | Means | What helps |
 | --- | --- | --- |
 | `AccountNotFound` | No key is linked, or none under that name | Link a key |
-| `SignInRequired` | The key is gone from the store, or this service was not linked for the account | `connect::accounts::link` for that service |
+| `SignInRequired` | Google rejected the key, the store lost it, or this service was not linked for the account | `connect::accounts::link` for that service |
 | `ServiceUnavailable` | Google or connect could not be reached, or Geocoding answered `UNKNOWN_ERROR` | Try again later |
 | `ServiceRefused` | Google refused: an API not enabled, a key restriction, a quota, a bad argument. Geocoding refuses inside HTTP 200 (`REQUEST_DENIED`, `OVER_QUERY_LIMIT`) | Read its `status` and `code`: Google's status (`PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, …), or Geocoding's (`REQUEST_DENIED`, `OVER_QUERY_LIMIT`, `OVER_DAILY_LIMIT`, `INVALID_REQUEST`); Google's message is not passed on |
 | `UnexpectedAnswer` | Google answered with something this worker cannot read | Report it |
