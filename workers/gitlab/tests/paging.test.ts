@@ -1,0 +1,66 @@
+// Paging: the next page comes from GitLab's link header, read strictly, and a next page that is
+// named but cannot be read fails rather than passing for the last page.
+import assert from "node:assert/strict";
+
+import { UnexpectedAnswer } from "connect/service";
+import { call } from "iii-effect";
+import { test } from "vitest";
+
+import { listMrs } from "../src/contracts.ts";
+import { gitlab, mergeRequest, ok } from "./fixtures.ts";
+
+const URL_BASE = "https://gitlab.example.com/api/v4/merge_requests";
+
+const withLink = (link: string) =>
+  gitlab({ ...ok([mergeRequest]), headers: { Link: link } });
+
+const nextPageFor = async (link: string, page?: number) => {
+  const { run } = withLink(link);
+  const result = await run(call(listMrs, page === undefined ? {} : { page }));
+  return result;
+};
+
+test("only a rel of exactly next names the next page, among others in one rel", async () => {
+  const archive = await nextPageFor(`<${URL_BASE}?page=2>; rel="next-archive"`);
+  assert.ok(archive._tag === "Success");
+  assert.equal(archive.success.next_page, null);
+  const among = await nextPageFor(`<${URL_BASE}?page=2>; rel="prev next"`);
+  assert.ok(among._tag === "Success");
+  assert.equal(among.success.next_page, 2);
+});
+
+test("a comma inside a quoted parameter does not hide the rel after it", async () => {
+  const result = await nextPageFor(
+    `<${URL_BASE}?page=1>; rel="first", <${URL_BASE}?page=2>; title="a, b"; rel="next"`
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.next_page, 2);
+});
+
+test("a next page named but unreadable fails instead of reading as the last page", async () => {
+  const cases = [
+    [`<${URL_BASE}?cursor=eyJpZCI6MX0>; rel="next"`, undefined],
+    [`<${URL_BASE}?id_after=40>; rel="next"`, undefined],
+    [`<${URL_BASE}?page=abc>; rel="next"`, undefined],
+    [`<${URL_BASE}?page=0>; rel="next"`, undefined],
+    [`<${URL_BASE}?page=3>; rel="next"`, 3],
+    [`<${URL_BASE}?page=2; rel="next"`, undefined],
+    [`<${URL_BASE}?page=2>; title="unclosed; rel="next"`, undefined],
+  ] as const;
+  const results = await Promise.all(
+    cases.map(async ([link, page]) => await nextPageFor(link, page))
+  );
+  for (const [index, result] of results.entries()) {
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof UnexpectedAnswer,
+      cases[index]?.[0]
+    );
+  }
+});
+
+test("a hostile link header is read in one pass and refused", async () => {
+  const result = await nextPageFor("<".repeat(65_536));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
+  );
+});

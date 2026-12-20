@@ -91,7 +91,7 @@ export const listRepos = defineFunction({
   }),
   output: Schema.Struct({
     projects: Schema.Array(Project),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });
@@ -121,7 +121,7 @@ export const listTree = defineFunction({
   }),
   output: Schema.Struct({
     entries: Schema.Array(TreeEntry),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });
@@ -180,7 +180,7 @@ export const listBranches = defineFunction({
   }),
   output: Schema.Struct({
     branches: Schema.Array(Branch),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });
@@ -199,7 +199,10 @@ export const listCommits = defineFunction({
     until: optional(Schema.String, "Only commits before this ISO 8601 time."),
     ...paging,
   }),
-  output: Schema.Struct({ commits: Schema.Array(Commit), next_page: NextPage }),
+  output: Schema.Struct({
+    commits: Schema.Array(Commit),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 

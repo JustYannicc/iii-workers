@@ -157,6 +157,14 @@ export interface Download {
   readonly content_type: string | null;
 }
 
+const SECONDS = /^\d{1,9}$/u;
+
+/** A Retry-After given in seconds; an HTTP date or anything else is left out. */
+const secondsIn = (retryAfter: string | undefined) =>
+  retryAfter !== undefined && SECONDS.test(retryAfter.trim())
+    ? Number(retryAfter.trim())
+    : undefined;
+
 /** Everything a service worker shares across its functions, made from its description. */
 export const defineService = (service: Service) => {
   // The account field and the failures, as a contracts file gets them without the kit.
@@ -247,7 +255,8 @@ export const defineService = (service: Service) => {
           answer === "base64" && typeof response.body === "string"
             ? readRefusal(textOf(response.body))
             : response.body
-        )
+        ),
+        secondsIn(response.headers?.["retry-after"])
       );
     }
     return response;

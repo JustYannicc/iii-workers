@@ -73,7 +73,10 @@ export const listTodos = defineFunction({
     ),
     ...paging,
   }),
-  output: Schema.Struct({ todos: Schema.Array(Todo), next_page: NextPage }),
+  output: Schema.Struct({
+    todos: Schema.Array(Todo),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 
@@ -105,7 +108,10 @@ export const listEvents = defineFunction({
     ),
     ...paging,
   }),
-  output: Schema.Struct({ events: Schema.Array(Event), next_page: NextPage }),
+  output: Schema.Struct({
+    events: Schema.Array(Event),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 
@@ -117,7 +123,7 @@ export const listVariables = defineFunction({
   input: Schema.Struct({ account, project: ProjectId, ...paging }),
   output: Schema.Struct({
     variables: Schema.Array(Variable),
-    next_page: NextPage,
+    next_page: Schema.optionalKey(NextPage),
   }),
   readOnly: true,
 });

@@ -81,7 +81,10 @@ export const listIssues = defineFunction({
     ),
     ...paging,
   }),
-  output: Schema.Struct({ issues: Schema.Array(Issue), next_page: NextPage }),
+  output: Schema.Struct({
+    issues: Schema.Array(Issue),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 
@@ -99,7 +102,10 @@ export const listIssueNotes = defineFunction({
   error: Failure,
   id: "gitlab::issue::notes",
   input: Schema.Struct({ ...issue, ...paging }),
-  output: Schema.Struct({ notes: Schema.Array(Note), next_page: NextPage }),
+  output: Schema.Struct({
+    notes: Schema.Array(Note),
+    next_page: Schema.optionalKey(NextPage),
+  }),
   readOnly: true,
 });
 

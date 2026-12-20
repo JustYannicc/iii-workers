@@ -518,3 +518,26 @@ test("sendWithHeaders hands a worker the answer's body and only the headers conn
     },
   });
 });
+
+/** The retry_after a refusal carries for the given Retry-After. */
+const waitsFor = async (retryAfter: string) => {
+  const { run } = withConnect(
+    functions,
+    {
+      body: { error: "slow down", ok: false },
+      headers: { "Retry-After": retryAfter },
+      status: 429,
+    },
+    { service: notes.service }
+  );
+  const result = await run(call(read, { path: "/v1/notes/1" }));
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof ServiceRefused
+  );
+  return result.failure.retry_after;
+};
+
+test("a refusal carries the seconds the service's Retry-After asks for, and only seconds", async () => {
+  assert.equal(await waitsFor("30"), 30);
+  assert.equal(await waitsFor("Wed, 21 Oct 2026 07:28:00 GMT"), undefined);
+});
