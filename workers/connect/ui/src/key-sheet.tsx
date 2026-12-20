@@ -120,7 +120,7 @@ export const AddButton = ({
   newTab?: boolean;
 }) => (
   <Button
-    aria-label={`Add another account at ${suite.name}`}
+    aria-label={`Add another ${suite.name} account`}
     onClick={onClick}
     size="sm"
     variant="outline"
@@ -130,7 +130,7 @@ export const AddButton = ({
     ) : (
       <Plus aria-hidden data-icon="inline-start" />
     )}
-    Add another account
+    Add another {suite.name} account
   </Button>
 );
 

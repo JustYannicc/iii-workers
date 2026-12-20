@@ -9,6 +9,7 @@ import { sample } from "../ui/fixtures/sample.ts";
 import {
   accountLook,
   accountTags,
+  accountTitle,
   needsAttention,
   renameStart,
   suiteLook,
@@ -103,11 +104,19 @@ test("under All, what needs the person comes first and what cannot be connected 
   ]);
 });
 
-test("connect's name for an account shows only once the person chose it", () => {
+test("an account is titled by the name the person gave it, who it is under it; until then by who it is", () => {
   const work = googleAccount("work");
-  const google = suite("google");
-  assert.equal(accountTags(google, { ...work, named: false }).name, undefined);
-  assert.equal(accountTags(google, { ...work, named: true }).name, "work");
+  assert.deepEqual(accountTitle({ ...work, named: false }), {
+    title: work.who,
+  });
+  assert.deepEqual(accountTitle({ ...work, named: true }), {
+    title: "work",
+    who: work.who,
+  });
+  // A name the same as who it is is said once.
+  assert.deepEqual(accountTitle({ ...work, account: work.who, named: true }), {
+    title: work.who,
+  });
 });
 
 test("Rename starts empty, the identity as its hint, until the person chose a name", () => {

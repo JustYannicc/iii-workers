@@ -201,15 +201,8 @@ const rowActions = ({
       />
     );
   }
-  return offers === "another" ? (
-    <AddAccount
-      give={give}
-      manage={manage}
-      onStart={start}
-      problem={problem}
-      suite={suite}
-    />
-  ) : (
+  // Another account is added under the accounts, where the person looks for it (SuiteView).
+  return offers === "another" ? null : (
     <Button onClick={setUp} size="sm">
       Set up the app
     </Button>
@@ -327,6 +320,17 @@ export const SuiteView = ({
                 />
               ))}
             </ul>
+          )}
+          {suite.accounts.length > 0 && rowOffers(suite) === "another" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <AddAccount
+                give={give}
+                manage={manage}
+                onStart={start}
+                problem={problem}
+                suite={suite}
+              />
+            </div>
           )}
           {suite.cannotStart !== undefined && suite.accounts.length > 0 && (
             <p className={QUIET}>

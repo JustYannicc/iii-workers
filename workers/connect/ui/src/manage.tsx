@@ -1,5 +1,5 @@
-// What a person does with an account besides signing it in again: make it the default, rename it,
-// put labels on it, remove it. Each is a function only this page may call; every action hands what
+// What a person does with an account besides signing it in again: rename it (beside its name),
+// make it the default, put labels on it, remove it. Each is a function only this page may call; every action hands what
 // was asked to the page, which keeps a refusal for the suite. Bringing in an account signed in
 // elsewhere is import-account.tsx, through the same Manage. The account is named by who it is at
 // the service; connect's name for it is what Rename changes.
@@ -15,7 +15,7 @@ import {
 } from "console-blocks/ui/dropdown-menu";
 import { Field, FieldError, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
-import { Ellipsis, ExternalLink } from "lucide-react";
+import { Ellipsis, ExternalLink, Pencil } from "lucide-react";
 import { useContext, useId, useState } from "react";
 
 import type { checkImport } from "../../src/contracts.ts";
@@ -145,7 +145,53 @@ const OneLine = ({
   );
 };
 
-type Asking = "rename" | "labels" | "remove" | null;
+type Asking = "labels" | "remove" | null;
+
+/**
+ * Rename, beside the account's name: the name the person gives it, which is how they and anything
+ * set to use it tell the suite's accounts apart.
+ */
+export const RenameAccount = ({
+  row,
+  suite,
+  manage,
+}: {
+  row: AccountRow;
+  suite: SuiteRow;
+  manage: Manage;
+}) => {
+  const [open, setOpen] = useState(false);
+  const named = `${row.who} at ${suite.name}`;
+  return (
+    <>
+      <Button
+        aria-label={`Rename ${named}`}
+        onClick={() => {
+          setOpen(true);
+        }}
+        size="sm"
+        variant="ghost"
+      >
+        <Pencil aria-hidden data-icon="inline-start" />
+        {row.named ? "Rename" : "Name it"}
+      </Button>
+      <OneLine
+        check={(typed) => whyNotRename(suite, row.account, tidyName(typed))}
+        description="Anything set to use this account by its name has to use the new name. The sign-in stays as it is."
+        initial={renameStart(row).initial}
+        label="New name"
+        onOpenChange={setOpen}
+        onSubmit={(typed) => {
+          manage.rename(suite, row, tidyName(typed));
+        }}
+        open={open}
+        placeholder={renameStart(row).placeholder}
+        submit="Rename"
+        title={`Rename ${named}`}
+      />
+    </>
+  );
+};
 
 /** The account's other actions, behind one control beside Reconnect. */
 export const AccountMenu = ({
@@ -214,13 +260,6 @@ export const AccountMenu = ({
           )}
           <DropdownMenuItem
             onClick={() => {
-              setAsking("rename");
-            }}
-          >
-            Rename…
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
               setAsking("labels");
             }}
           >
@@ -237,20 +276,6 @@ export const AccountMenu = ({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <OneLine
-        check={(typed) => whyNotRename(suite, row.account, tidyName(typed))}
-        description="Anything set to use this account by its name has to use the new name. The sign-in stays as it is."
-        initial={renameStart(row).initial}
-        label="New name"
-        onOpenChange={closeOr("rename")}
-        onSubmit={(typed) => {
-          manage.rename(suite, row, tidyName(typed));
-        }}
-        open={asking === "rename"}
-        placeholder={renameStart(row).placeholder}
-        submit="Rename"
-        title={`Rename ${named}`}
-      />
       <OneLine
         check={() => null}
         description="Words such as personal or work, which rules use to treat accounts alike across services. These replace the ones it has."
