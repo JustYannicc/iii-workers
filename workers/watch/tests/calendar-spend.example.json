@@ -1,0 +1,22 @@
+{
+  "schema": "watch-calendar-spend-v1",
+  "scope": "pool",
+  "period": "month",
+  "currency": "USD",
+  "zone": "UTC",
+  "asOf": "2027-02-15",
+  "monthToDate": {
+    "from": "2027-02-01",
+    "to": "2027-02-15",
+    "complete": true,
+    "fixedUsd": 25,
+    "meteredMicros": 140000000
+  },
+  "monthRemaining": {
+    "from": "2027-02-15",
+    "to": "2027-03-01",
+    "complete": true,
+    "commitments": [{ "at": "2027-02-25", "usd": 15 }],
+    "meteredMicrosPerWeek": 70000000
+  }
+}
