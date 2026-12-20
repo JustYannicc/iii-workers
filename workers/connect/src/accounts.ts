@@ -50,6 +50,7 @@ import {
   sayingOf,
 } from "./said.ts";
 import type { Said } from "./said.ts";
+import { clearSiteIcon } from "./site-icon-records.ts";
 import { atSite, placeOf, siteRefusal } from "./sites.ts";
 import type { Place } from "./sites.ts";
 import { readReason, StoredReason, writeReason } from "./stored-said.ts";
@@ -279,6 +280,7 @@ export const services = {
   ),
   remove: (id: string) =>
     registry.remove(id).pipe(
+      Effect.tap(() => clearSiteIcon(id)),
       Effect.tap(() =>
         Effect.sync(() => {
           forgetService(id);
@@ -301,6 +303,7 @@ export const services = {
         (stored) => JSON.stringify(stored) === JSON.stringify(read)
       )
       .pipe(
+        Effect.tap((taken) => (taken ? clearSiteIcon(read.id) : Effect.void)),
         Effect.tap((taken) =>
           Effect.sync(() => {
             if (taken) {

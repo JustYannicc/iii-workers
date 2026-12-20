@@ -22,6 +22,7 @@ import {
   ico,
   input,
   output,
+  resized,
   service,
   site,
   visit,
@@ -179,28 +180,7 @@ test("missing or failing resize stores nothing new, and the page sees only uncov
           })
         );
       }
-      const { input_channel, output_channel, metadata } =
-        Schema.decodeUnknownSync(resizeIcon.input)(request.payload);
-      return Effect.promise(async () => {
-        assert.deepEqual(metadata, {
-          max_bytes: 32_768,
-          output_format: "png",
-          strategy: "scale-to-fit",
-          target_height: 64,
-          target_width: 64,
-        });
-        sent.push(await input_channel.bytes());
-        await output_channel.write(Buffer.from(output, "base64"));
-        await output_channel.close();
-        return {
-          format: "png",
-          width: 1,
-          height: 1,
-          source_width: 1,
-          source_height: 1,
-          strategy: "scale-to-fit",
-        };
-      });
+      return resized(request, output, sent);
     }
   );
   const layer = serve(listSiteIconsLive, siteIconsChangedLive).pipe(

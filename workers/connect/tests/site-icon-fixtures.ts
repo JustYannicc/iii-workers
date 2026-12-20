@@ -4,6 +4,7 @@ import { Effect, Predicate, Schema } from "effect";
 
 import type { Service } from "../src/contracts.ts";
 import { defaults } from "../src/settings.ts";
+import { resizeIcon } from "../src/site-icon-image.ts";
 import { fetchIconPart, findIcon } from "../src/site-icons.ts";
 import { makeWorld } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
@@ -33,12 +34,35 @@ export const ico = (image: Buffer) => {
   return Buffer.concat([header, image]);
 };
 
+// web/v1.4.1 crates/config-client update_filters, normalized by the 0.28 engine.
+export const webObserver = {
+  filters: {
+    $and: [
+      { "input.event_type": { $eq: "configuration:updated" } },
+      { "input.id": { $eq: "configured-web" } },
+    ],
+  },
+  state: "active",
+  target: { function_id: "web::on-config-change" },
+  worker: { worker_name: "web" },
+};
+
 type File = string | Buffer | { location: string };
 
 // web 1.4.1: completed HTTP errors are ok, a blocked host has no HTTP status.
 export const web =
   (files: Record<string, File>, visited: string[]): Intercept =>
   ({ functionId, payload }, proceed) => {
+    if (functionId === "engine::observers::list") {
+      return Effect.succeed({ observers: [webObserver] });
+    }
+    if (functionId === "configuration::get") {
+      assert.deepEqual(payload, { id: "configured-web", raw: false });
+      return Effect.succeed({
+        id: "configured-web",
+        value: { allow_loopback: false },
+      });
+    }
     if (functionId !== fetchIconPart.id) {
       return proceed;
     }
@@ -85,4 +109,36 @@ export const visit = async (
   );
   assert.equal(answer, null);
   return visited.map((value) => new URL(value).pathname);
+};
+
+// image-resize 0.3.3 answers with dimensions and writes the PNG to the output stream.
+export const resized = (
+  { payload }: Parameters<Intercept>[0],
+  result = output,
+  sent: Buffer[] = []
+) => {
+  const { input_channel, output_channel, metadata } = Schema.decodeUnknownSync(
+    resizeIcon.input
+  )(payload);
+  return Effect.promise(async () => {
+    assert.deepEqual(metadata, {
+      max_bytes: 32_768,
+      output_format: "png",
+      strategy: "scale-to-fit",
+      target_height: 64,
+      target_width: 64,
+    });
+    const image = await input_channel.bytes();
+    sent.push(image);
+    await output_channel.write(Buffer.from(result, "base64"));
+    await output_channel.close();
+    return {
+      format: "png",
+      width: 1,
+      height: 1,
+      source_width: 1,
+      source_height: 1,
+      strategy: "scale-to-fit",
+    };
+  });
 };
