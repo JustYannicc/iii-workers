@@ -278,3 +278,41 @@ test("a display name survives the list read and a chosen alias keeps the origina
     { title: "work", who: "reader" }
   );
 });
+
+test("only anonymous keys share a numbered fallback, ordered by connection time then label", () => {
+  const suite = exaSuite(
+    exaAccount("exa-3", {
+      default: true,
+      connected_at: "2026-03-03T00:00:00Z",
+    }),
+    exaAccount("2026", {
+      named: true,
+      default: false,
+      connected_at: "2026-03-01T00:00:00Z",
+    }),
+    exaAccount("exa-2", {
+      default: false,
+      connected_at: "2026-03-02T00:00:00Z",
+    }),
+    knownAs(
+      exaAccount("account-1", {
+        default: false,
+        connected_at: "2026-03-01T00:00:00Z",
+      }),
+      "reader"
+    ),
+    exaAccount("exa", { default: false, connected_at: "2026-03-02T00:00:00Z" })
+  );
+  assert.deepEqual(
+    Object.fromEntries(
+      suite.accounts.map((row) => [row.account, accountTitle(row).title])
+    ),
+    {
+      exa: "Exa",
+      "exa-2": "Exa 2",
+      "exa-3": "Exa 3",
+      "2026": "2026",
+      "account-1": "reader",
+    }
+  );
+});

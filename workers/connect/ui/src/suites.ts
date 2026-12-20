@@ -100,7 +100,7 @@ export interface AccountRow {
   readonly note?: string;
   /** The names of the suite's services it has on. */
   readonly on: readonly string[];
-  readonly again: Action;
+  readonly again: Action | undefined;
   readonly turnOn: readonly TurnOn[];
   /** The inputs its services ask of the person, and whether each is given. */
   readonly inputs: readonly InputRow[];
@@ -302,31 +302,17 @@ export const actionFor = (
   return { input, kind: "sign-in" };
 };
 
-/**
- * Signing an account in again, from the page itself: a web account in iii's Browser panel, any
- * other sign-in renewing one of the services the account has on (`again`), never the suite's first:
- * signing in again asks for what the account holds and nothing more, which connect holds it to as
- * well. An account with nothing of the suite on signs in to the suite's first service, as turning
- * it on would. A key's account is reconnected by pasting its key in the row, never by this:
- * reconnectPlace offers this to no account of a key service.
- */
+// Reconnect can only renew a service already enabled on this account.
+// Starting a different service is a separate Turn on action.
 const againOf = (
   account: Account,
-  first: ServiceEntry | undefined,
-  firstOn: ServiceEntry | undefined
-): Action => {
-  const renewing = firstOn !== undefined && first?.takes !== "web";
-  const input: Mutable<SignInInput> = {
-    account: account.account,
-    service: (renewing ? firstOn : first)?.id ?? account.service,
-  };
-  if (renewing || (first?.takes === "web" && account.status === "connected")) {
-    input.again = true;
+  enabled: ServiceEntry | undefined
+): Action | undefined => {
+  if (enabled === undefined) {
+    return;
   }
-  if (account.site !== undefined) {
-    input.site = account.site;
-  }
-  return { input, kind: "sign-in" };
+  const action = actionFor(enabled, account.account, account.site);
+  return { ...action, input: { ...action.input, again: true } };
 };
 
 const startableMember = (member: ServiceEntry) =>
@@ -334,18 +320,23 @@ const startableMember = (member: ServiceEntry) =>
 
 const accountRow = (
   account: Account,
-  members: readonly ServiceEntry[]
+  members: readonly ServiceEntry[],
+  peers: readonly Account[]
 ): AccountRow => {
   const on = members.filter((member) => account.services.includes(member.id));
-  const first = members.find(startableMember);
   const firstOn = on.find(startableMember);
-  const note = account.reason ?? account.last_error;
+  const note = notYetOf(on) ?? account.reason ?? account.last_error;
   return {
     account: account.account,
-    again: againOf(account, first, firstOn),
+    again: againOf(account, firstOn),
     isDefault: account.default,
     labels: account.labels,
-    ...accountNames(account, members[0]?.suite_name ?? "Account", members),
+    ...accountNames(
+      account,
+      members[0]?.suite_name ?? "Account",
+      members,
+      peers
+    ),
     needsPerson: account.status === "needs_sign_in",
     siteBlocked: account.site_blocked === true,
     ...(note === undefined ? {} : { note }),
@@ -567,15 +558,15 @@ export const signInsOf = (
       if (first === undefined) {
         return undefined;
       }
+      const peers = accounts.filter((account) => account.service === id);
       const row: Mutable<SuiteRow> = {
-        accounts: accounts
-          .filter((account) => account.service === id)
+        accounts: peers
           .toSorted(
             (a, b) =>
               Number(b.default) - Number(a.default) ||
               a.account.localeCompare(b.account)
           )
-          .map((account) => accountRow(account, sorted)),
+          .map((account) => accountRow(account, sorted, peers)),
         ...appOf(apps.get(id), first, own),
         canName: first.takes !== "key",
         connect: actionFor(first),

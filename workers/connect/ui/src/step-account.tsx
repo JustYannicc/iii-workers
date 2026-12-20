@@ -11,7 +11,6 @@ import { Input } from "console-blocks/ui/input";
 import { Pencil } from "lucide-react";
 import { useId, useState } from "react";
 
-import { readable } from "./account-name.ts";
 import { QUIET } from "./look.ts";
 import { OneLine } from "./one-line.tsx";
 import {
@@ -143,14 +142,14 @@ const RenameStepAccount = ({
       <OneLine
         check={(typed) => whyNotStepTitle(row, account, tidyTitle(typed))}
         description="Only the name shown here changes. The sign-in stays as it is."
-        initial={readable(account.title) ?? ""}
+        initial={account.title ?? ""}
         label="New name"
         onOpenChange={setOpen}
         onSubmit={(typed) => {
           onRename(tidyTitle(typed));
         }}
         open={open}
-        placeholder={readable(account.title) ?? "work"}
+        placeholder={account.title ?? "work"}
         submit="Rename"
         title={`Rename ${called}`}
       />

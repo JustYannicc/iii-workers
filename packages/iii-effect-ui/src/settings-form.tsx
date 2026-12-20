@@ -144,19 +144,28 @@ const Remove = ({ remove }: { readonly remove: () => void }) => (
 const Panels = createContext<Host["panels"]>(undefined);
 const ConnectionsButton = ({ worker }: { readonly worker: string }) => {
   const panels = useContext(Panels);
+  const [opened, setOpened] = useState(false);
   if (!panels) {
     return <span>Open Connections in the workspace.</span>;
   }
   return (
-    <Button
-      type="button"
-      size="sm"
-      onClick={() => {
-        openConnections(panels, worker);
-      }}
-    >
-      Open Connections
-    </Button>
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <Button
+        type="button"
+        size="sm"
+        onClick={() => {
+          openConnections(panels, worker);
+          setOpened(true);
+        }}
+      >
+        Open Connections
+      </Button>
+      {opened && (
+        <output>
+          Connections is open in your workspace. Close Settings to see it.
+        </output>
+      )}
+    </div>
   );
 };
 

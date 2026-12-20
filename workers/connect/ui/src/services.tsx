@@ -77,7 +77,7 @@ export const targetRow = (
   );
 };
 
-// ADE can deliver context before it removes inert from a reused pane.
+// ADE can deliver context while Settings hides the workspace or the pane is still inert.
 // Focus once, when the browser can accept it, and cancel if the request changes.
 const reveal = (element: HTMLLIElement, focused: () => void) => {
   const observer = new MutationObserver(() => {
@@ -85,9 +85,9 @@ const reveal = (element: HTMLLIElement, focused: () => void) => {
   });
   const show = () => {
     observer.disconnect();
-    const inactive = element.closest("[inert]");
+    const inactive = element.closest('[inert], [aria-hidden="true"]');
     if (inactive !== null) {
-      observer.observe(inactive, { attributeFilter: ["inert"] });
+      observer.observe(inactive, { attributeFilter: ["inert", "aria-hidden"] });
       return;
     }
     element.focus({ preventScroll: true });
@@ -121,7 +121,7 @@ export const Services = ({
 }) => {
   const [tab, setTab] = useState<Tab>("all");
   // A new waiting account can change tabs. Keep Continue and Reopen where the person clicked.
-  const [keep, setKeep] = useState<ReadonlySet<string>>(new Set());
+  const [keep, setKeep] = useState<ReadonlyMap<string, string>>(new Map());
   const [selected, setSelected] = useState<number>();
   const handled = useRef<number | undefined>(undefined);
   const destination = useRef<HTMLLIElement>(null);
@@ -133,7 +133,7 @@ export const Services = ({
   ) {
     setSelected(panelContext.id);
     setTab("all");
-    setKeep(new Set());
+    setKeep(new Map());
   }
   useEffect(() => {
     if (
@@ -156,7 +156,7 @@ export const Services = ({
       row,
       (suite, action, way) => {
         if (suite.takes === "web" && tab !== "all") {
-          setKeep((before) => new Set(before).add(row.id));
+          setKeep((before) => new Map(before).set(suite.id, row.id));
         }
         onStart(suite, action, way);
       },
@@ -165,7 +165,11 @@ export const Services = ({
   const under = tabsOf(
     rows,
     tab,
-    new Set([...keep].filter((id) => active?.has(id) === true))
+    new Set(
+      [...keep].flatMap(([id, parent]) =>
+        active?.has(id) === true ? [parent] : []
+      )
+    )
   );
   const counts = countsOf(under, refused.length);
   return (
@@ -181,7 +185,7 @@ export const Services = ({
           onValueChange={(value) => {
             const found = TABS.find((each) => each.value === value);
             if (found !== undefined) {
-              setKeep(new Set());
+              setKeep(new Map());
               setTab(found.value);
             }
           }}
