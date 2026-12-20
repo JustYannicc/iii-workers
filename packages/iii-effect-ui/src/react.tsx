@@ -35,8 +35,7 @@ export const ConsolePage = ({
  * ade 1.14 and 1.16 alike), so content taller than the pane needs a scroller of its own between
  * them: this one fills `PageMain` and scrolls vertically, so the last row is reachable by wheel,
  * keyboard and touch, and a scroll that reaches its end does not carry on into the console behind.
- * It takes focus when the person clicks its text (`tabIndex={-1}`, never in the tab order), so
- * Page Down and Space then scroll it rather than the console's pane, which does not scroll.
+ * The page title names the section for landmark navigation. The page never moves focus itself.
  * Styled inline, so it holds on a page built on iii's own components and on one built on the kit.
  */
 const SCROLLS: CSSProperties = {
@@ -49,8 +48,14 @@ const SCROLLS: CSSProperties = {
   overscrollBehavior: "contain",
 };
 
-export const PageScroll = ({ children }: { readonly children: ReactNode }) => (
-  <div data-page-scroll="" style={SCROLLS} tabIndex={-1}>
+export const PageScroll = ({
+  children,
+  label,
+}: {
+  readonly children: ReactNode;
+  readonly label: string;
+}) => (
+  <section aria-label={label} data-page-scroll="" style={SCROLLS}>
     {children}
-  </div>
+  </section>
 );

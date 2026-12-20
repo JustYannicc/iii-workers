@@ -612,7 +612,7 @@ export const AccountsPage = ({
         title="Connections"
       />
       <PageMain>
-        <PageScroll>
+        <PageScroll label="Connections">
           <Blocks>
             <div
               className="@container mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-4 p-4"

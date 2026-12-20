@@ -84,7 +84,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
         actions={<Button onClick={refresh}>Refresh report</Button>}
       />
       <PageMain>
-        <PageScroll>
+        <PageScroll label="Updates">
           <Summary />
         </PageScroll>
       </PageMain>

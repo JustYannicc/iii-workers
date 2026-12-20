@@ -4,7 +4,7 @@
 
 ```tsx
 // ui/src/page.tsx: iii's frame, a column that scrolls, blocks inside the kit's <Blocks>
-//   <PageShell><PageHeader … /><PageMain><PageScroll><Blocks>…</Blocks></PageScroll></PageMain></PageShell>
+//   <PageShell><PageHeader title={title} … /><PageMain><PageScroll label={title}><Blocks>…</Blocks></PageScroll></PageMain></PageShell>
 import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
 import { ConnectionRow } from "console-blocks/blocks/settings";
 import { Blocks } from "console-blocks/react";
@@ -25,7 +25,7 @@ await buildConsoleBlocksPage({ root, scope: "<worker>" });
 
 1. Add `"console-blocks": "workspace:*"` to the worker's `devDependencies`.
 2. In `ui/build.mjs`, build with `buildConsoleBlocksPage({ root, scope })` from `console-blocks/build` in place of iii's `buildWorkerUi`.
-3. Inside iii's `PageMain`, in `<PageScroll>` from `iii-effect-ui/react` (`PageMain` clips what overflows the pane, so the page scrolls only in a column of its own), draw with `console-blocks/blocks/*` and `console-blocks/ui/*` inside `<Blocks>` from `console-blocks/react`, and pass a read's state to a block with `blockState` from `console-blocks/state`.
+3. Inside iii's `PageMain`, in `<PageScroll label={title}>` from `iii-effect-ui/react` (`PageMain` clips what overflows the pane, so the page scrolls only in a column of its own), draw with `console-blocks/blocks/*` and `console-blocks/ui/*` inside `<Blocks>` from `console-blocks/react`, and pass a read's state to a block with `blockState` from `console-blocks/state`.
 
 ## What is here
 

@@ -221,7 +221,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => {
         title="Sample Service"
       />
       <PageMain>
-        <PageScroll>
+        <PageScroll label="Sample Service">
           <Blocks>
             <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
               <AccountCard account={account} />
