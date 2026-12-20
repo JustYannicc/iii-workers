@@ -203,6 +203,7 @@ const exercise = (operation: VaultOperation, fault: Fault, ttlMs = 30_000) =>
       inactiveAccounts: retiring ? [target] : [],
       expectedBackend: "fixture",
       matchesSlots: async () => await Promise.resolve(true),
+      readiness: async () => await Promise.resolve(false),
     }).pipe(Effect.updateService(IIIWorker, queued), Effect.provide(backend));
     const status = yield* Effect.gen(function* openAndWrite() {
       yield* opened;

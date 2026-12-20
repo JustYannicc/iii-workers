@@ -218,6 +218,7 @@ const scenario = (dir: string, operation: VaultOperation, fault: Fault) =>
           inactiveAccounts: retiring ? [target] : [],
           expectedBackend: "fixture",
           matchesSlots: async () => await Promise.resolve(true),
+          readiness: async () => await Promise.resolve(false),
         }).pipe(Effect.provide(backend));
       });
     const write = { operation, expected, value };
