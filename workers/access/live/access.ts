@@ -704,7 +704,7 @@ try {
   await Effect.runPromise(
     dailyProof(policy, token).pipe(Effect.provide(pg), privateSql)
   );
-  checkDailyCall();
+  await checkDailyCall();
   await Effect.runPromise(release(token).pipe(Effect.provide(pg), privateSql));
   await assert.rejects(
     client.verify(next),

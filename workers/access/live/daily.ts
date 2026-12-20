@@ -1,24 +1,38 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { call, layer } from "iii-effect";
 import type { Generation } from "iii-effect-adapters/generation";
 
-import { dailyEnrollment } from "../src/contracts.ts";
+import {
+  readMarker,
+  refusal,
+  repoRoot,
+} from "../../../scripts/scratch-engine.ts";
+import { dailyEnrollment, DailyEnrollmentError } from "../src/contracts.ts";
 import { readDaily } from "../src/daily.ts";
 import { counts, issue, login } from "../src/keys.ts";
 import type { Transaction } from "../src/keys.ts";
 import type { Policy } from "../src/trust.ts";
 
-const range = { from: "2024-04-01", to: "2024-04-06" };
+const midnight = (date: number) => Date.UTC(2024, 3, date);
+const span = (from: number, to: number) => ({ from, to });
+const early = midnight(3) - 3_600_000;
+const first = span(midnight(1), midnight(2));
+const short = span(first.to, early);
+const long = span(early, midnight(4));
+const removal = span(long.to, midnight(5));
+const small = span(removal.to, midnight(6));
+const empty = span(small.to, midnight(7));
+const range = { windows: [first, short, long, removal, small, empty] };
 const day = (
-  date: string,
+  window: typeof first,
   total: number,
   service: number | string,
   team: number | string
 ) => ({
-  day: date,
+  ...window,
   total,
   teams: [
     { team: "service", enrolled: service },
@@ -28,11 +42,12 @@ const day = (
 const hidden = "unavailable";
 const expected = {
   days: [
-    day("2024-04-01", 7, 3, 4),
-    day("2024-04-02", 7, 4, 3),
-    day("2024-04-03", 6, 3, 3),
-    day("2024-04-04", 5, hidden, hidden),
-    day("2024-04-05", 0, hidden, hidden),
+    day(first, 7, 3, 4),
+    day(short, 7, 4, 3),
+    day(long, 7, 3, 4),
+    day(removal, 6, 3, 3),
+    day(small, 5, hidden, hidden),
+    day(empty, 0, hidden, hidden),
   ],
 };
 
@@ -89,23 +104,31 @@ export const dailyProof = (policy: Policy, token: Generation) =>
     staff.splice(0, 1);
     support.push("a");
     yield* record(Date.UTC(2024, 3, 2, 12));
+    support.pop();
+    staff.push("a");
+    yield* record(long.to - 60_000);
     tx.state.users = users.filter(({ id }) => id !== "e");
-    yield* record(Date.UTC(2024, 3, 3));
+    yield* record(long.to);
+    staff.pop();
+    support.push("a");
+    yield* record(long.to + 60_000);
     support.splice(1, 1);
-    yield* record(Date.UTC(2024, 3, 4, 12));
-    tx.state.users = [];
     yield* record(Date.UTC(2024, 3, 5, 12));
+    tx.state.users = [];
+    yield* record(Date.UTC(2024, 3, 6, 12));
     assert.deepEqual(yield* readDaily(range, token), expected);
-    assert.deepEqual(
-      yield* readDaily({ from: "2024-04-04", to: "2024-04-05" }, token),
-      { days: expected.days.slice(3, 4) }
-    );
+    assert.deepEqual(yield* readDaily({ windows: [small] }, token), {
+      days: [day(small, 5, hidden, hidden)],
+    });
     const future = yield* Effect.flip(
-      readDaily({ from: "9999-01-01", to: "9999-01-02" }, token)
+      readDaily(
+        { windows: [span(Date.UTC(9999, 0, 1), Date.UTC(9999, 0, 2))] },
+        token
+      )
     );
     assert.equal(future.reason, "incomplete_history");
     const missing = yield* Effect.flip(
-      readDaily({ ...range, from: "2024-03-31" }, token)
+      readDaily({ windows: [span(midnight(0), midnight(1)), first] }, token)
     );
     assert.equal(missing.reason, "incomplete_history");
     const stale = yield* Effect.flip(
@@ -113,26 +136,25 @@ export const dailyProof = (policy: Policy, token: Generation) =>
     );
     assert.equal(stale.reason, "unavailable");
     yield* sql`INSERT INTO access_enrollment (team,at_ms,enrolled)
-      SELECT 'extra-' || n, ${Date.UTC(2024, 3, 6)}::bigint, 0 FROM generate_series(1,127) n`;
+      SELECT 'extra-' || n, ${empty.to}::bigint, 0 FROM generate_series(1,127) n`;
     const overflow = yield* Effect.flip(
-      readDaily({ ...range, to: "2024-04-07" }, token)
+      readDaily({ windows: [first, span(empty.to, midnight(8))] }, token)
     );
     assert.equal(overflow.reason, "too_many_teams");
   });
 
-export const checkDailyCall = () => {
-  const output = execFileSync(
-    "pnpm",
-    ["call", dailyEnrollment.id, JSON.stringify(range)],
-    {
-      cwd: "../..",
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
-      encoding: "utf-8",
-    }
-  );
-  // Compare the entire wire result, including its keys, against the allowlist.
-  const result: unknown = JSON.parse(
-    output.slice(output.indexOf("{\n"), output.lastIndexOf("}") + 1)
-  );
-  assert.deepEqual(result, expected);
+export const checkDailyCall = async () => {
+  const url = readMarker(repoRoot)?.url;
+  assert.ok(url !== undefined);
+  assert.equal(refusal(url, repoRoot, {}), undefined);
+  const invoke = (name: string) =>
+    call(dailyEnrollment, range).pipe(
+      Effect.provide(
+        layer({ name, version: "0.0.0", description: "Enrollment test", url })
+      )
+    );
+  const refused = await Effect.runPromise(Effect.flip(invoke("other-worker")));
+  assert.ok(refused instanceof DailyEnrollmentError);
+  assert.equal(refused.reason, "unavailable");
+  assert.deepEqual(await Effect.runPromise(invoke("ledger")), expected);
 };

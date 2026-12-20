@@ -27,10 +27,13 @@ export class DailyEnrollmentError extends Schema.TaggedError<DailyEnrollmentErro
 ) {
   override get message() {
     return this.reason === "range_too_long"
-      ? `Request at most ${maxDays} complete UTC days.`
+      ? `Request at most ${maxDays} complete day windows.`
       : this.reason;
   }
 }
+
+const Window = Schema.Struct({ from: Schema.Finite, to: Schema.Finite });
+export type EnrollmentWindow = typeof Window.Type;
 
 const DailyTeam = Schema.Struct({
   team: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
@@ -43,14 +46,15 @@ const DailyTeam = Schema.Struct({
 export const dailyEnrollment = defineFunction({
   id: "access::enrollment::daily",
   description:
-    "Read closing pool and team headcounts for 1 to 181 complete UTC days. Supply YYYY-MM-DD dates, from inclusive and to exclusive.",
+    "Ledger reads closing pool and team headcounts for 1 to 181 ordered, non-overlapping days of 23 to 25 hours. Supply epoch milliseconds, from inclusive and to exclusive.",
   internal: true,
   readOnly: true,
-  input: Schema.Struct({ from: Schema.String, to: Schema.String }),
+  input: Schema.Struct({ windows: Schema.Array(Window) }),
   output: Schema.Struct({
     days: Schema.Array(
       Schema.Struct({
-        day: Schema.String,
+        from: Schema.Int,
+        to: Schema.Int,
         total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
         teams: Schema.Array(DailyTeam).check(Schema.isMaxLength(maxTeams)),
       })
