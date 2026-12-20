@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { Refused } from "messages/backend";
 
-import { BACKEND, bytes, json, part } from "./http.ts";
+import { askJson, BACKEND, bytes, part } from "./http.ts";
 import type { Request } from "./http.ts";
 import { homeserver } from "./machine.ts";
 
@@ -113,7 +113,7 @@ const decoded =
 
 const ask = <A, I>(request: Request, schema: Schema.Codec<A, I>) =>
   homeserver.pipe(
-    Effect.flatMap((where) => json(where, request)),
+    Effect.flatMap((where) => askJson(where, request)),
     Effect.flatMap(decoded(schema))
   );
 

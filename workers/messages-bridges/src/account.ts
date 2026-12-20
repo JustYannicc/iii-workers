@@ -12,7 +12,7 @@ import { CurrentInvocation, implement } from "iii-effect";
 import { BackendUnavailable, Refused } from "messages/backend";
 
 import { accountCheck } from "./contracts.ts";
-import { BACKEND, json } from "./http.ts";
+import { askJson, BACKEND } from "./http.ts";
 import { homeserver, Machine, notSetUp } from "./machine.ts";
 import { note } from "./shared.ts";
 import { heldInMemory } from "./sign-in.ts";
@@ -81,7 +81,7 @@ export const accountCheckLive = implement(accountCheck, () =>
         unavailable("token unreadable")
       )
     );
-    const answer = yield* json(where, {
+    const answer = yield* askJson(where, {
       method: "GET",
       path: WHOAMI,
       seconds: SECONDS,

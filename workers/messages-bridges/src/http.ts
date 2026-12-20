@@ -228,7 +228,7 @@ const settled = <A>(where: Where, result: A | Failed) =>
     : Effect.succeed(result);
 
 /** One request whose answer is JSON, as it came. */
-export const json = (where: Where, request: Request) =>
+export const askJson = (where: Where, request: Request) =>
   Effect.tryPromise({
     catch: thrown(where, request),
     try: async (signal) => await answerJson(where, request, signal),

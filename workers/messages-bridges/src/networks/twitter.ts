@@ -1,10 +1,18 @@
 // The bridge calls the browser flow "cookies". The person signs in on X's
-// own page. Only the existing X Chat PIN belongs on the Connections page.
+// own page, in a tab of iii's browser; once X shows its home page the tab's
+// ct0 and auth_token cookies go straight to the bridge. Only the existing
+// X Chat PIN belongs on the Connections page.
 // https://github.com/mautrix/twitter/blob/v0.2609.0/pkg/connector/login.go
 import type { NetworkModule } from "./network.ts";
 
 export const twitter: NetworkModule = {
-  browserSignIn: { site: "messages-bridges-twitter" },
+  browserSignIn: {
+    done: "https://x.com/home",
+    origins: ["https://x.com"],
+    pages: ["/i/flow/**", "/home"],
+    signedIn: { css: '[data-testid="AppTabBar_Home_Link"]', path: "/home" },
+    site: "messages-bridges-twitter",
+  },
   fields: {
     pin: { kind: "password", label: "4-digit X Chat PIN" },
   },
