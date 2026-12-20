@@ -1076,3 +1076,50 @@ test("baselines an earlier version kept under two spellings of one file are drop
   assert.deepEqual(state.files, { "other.md": baseline });
   assert.deepEqual(state.recheck.toSorted(), ["a.md", "waiting.md"]);
 });
+
+test("a resolution taken just before a run was cut short counts as taken: later changes in the vault still arrive", async () => {
+  const root = await serverVault();
+  const laptop = memoryVault({ "note.md": "the vault's\n" });
+  const laptopSync = device(root, "laptop", laptop.vault);
+  await laptopSync.run();
+  const phone = memoryVault({ "note.md": "the phone's\n" });
+  const store = memoryStore();
+  const clash = await device(
+    root,
+    "phone",
+    phone.vault,
+    remoteOf(root),
+    store
+  ).run();
+  await onEngine(
+    root,
+    call(resolve, {
+      choices: [{ keep: "vault", path: "note.md" }],
+      conflict: clash.conflicts[0] ?? "",
+    })
+  );
+  const cutShort: LocalVault = {
+    ...phone.vault,
+    write: async (path, bytes, expected) => {
+      await phone.vault.write(path, bytes, expected);
+      throw new Error("Obsidian closed");
+    },
+  };
+  await assert.rejects(
+    device(root, "phone", cutShort, remoteOf(root), store).run()
+  );
+  assert.equal(phone.text("note.md"), "the vault's\n");
+  await laptopSync.run();
+  laptop.disk.set("note.md", utf8("the vault's, later\n"));
+  await laptopSync.run();
+  const report = await device(
+    root,
+    "phone",
+    phone.vault,
+    remoteOf(root),
+    store
+  ).run();
+  assert.deepEqual(report.conflicts, []);
+  assert.equal(phone.text("note.md"), "the vault's, later\n");
+  assert.equal(await onDisk(root, "note.md"), "the vault's, later\n");
+});
