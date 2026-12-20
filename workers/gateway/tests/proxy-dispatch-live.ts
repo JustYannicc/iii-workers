@@ -7,7 +7,7 @@
 // checks without a database.
 import "iii-effect/private";
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
 
@@ -62,6 +62,9 @@ const requestRecord = (
     req.on("error", answer.reject);
     if (write) {
       req.setHeader("X-Pool-Operation", write.operation);
+      if (write.operation === "refresh") {
+        req.setHeader("X-Pool-Step", "commit");
+      }
     }
     req.end(
       JSON.stringify({
@@ -113,14 +116,22 @@ const scenario = (dir: string, operation: VaultOperation, fault: Fault) =>
     let traced = false;
     let successor: Generation | undefined;
     // A writer's startup creates the journal and the Events outbox.
-    yield* accountAudit(first);
+    const journal = yield* accountAudit(first);
+    if (operation === "refresh") {
+      yield* journal.perform(target, "refresh", Effect.succeed("applied"), {
+        step: "claim",
+        digest: createHmac("sha256", Buffer.from(key, "hex"))
+          .update(expected)
+          .digest("hex"),
+      });
+    }
     const initial = yield* sql`SELECT delivery FROM events_admin_outbox`;
     const duringMetadata = Effect.gen(function* interleave() {
       if (waiting) {
         return;
       }
       const pending = yield* sql`SELECT id FROM pool_account_audit
-        WHERE pool=${pool} AND account=${target} AND outcome IS NULL`;
+        WHERE pool=${pool} AND account=${target} AND outcome IS NULL AND phase='pending'`;
       if (pending.length === 0) {
         return;
       }

@@ -173,6 +173,7 @@ const wait = <A>(promise: Promise<A>) =>
   Effect.promise(async () => await promise);
 const read: Body = { account, expected: "", value: "" };
 
+const claim = { "x-pool-operation": "refresh", "x-pool-step": "claim" };
 const operations = [
   "refresh",
   "account.enroll",
@@ -202,10 +203,12 @@ for (const service of [false, true]) {
         const result = await run(
           Effect.gen(function* writeOnce() {
             const opened = yield* vault({ service, current });
+            const headers: Record<string, string> =
+              operation === undefined ? {} : { "x-pool-operation": operation };
             const reply = yield* wait(
               opened.ask(
                 { account, expected: current, value },
-                operation === undefined ? {} : { "x-pool-operation": operation }
+                operation === "refresh" ? claim : headers
               )
             );
             return {
@@ -231,7 +234,7 @@ test("a read carrying an operation is refused, and a plain read answers", async 
   const replies = await run(
     Effect.gen(function* readTwice() {
       const { ask } = yield* vault({ current });
-      const marked = yield* wait(ask(read, { "x-pool-operation": "refresh" }));
+      const marked = yield* wait(ask(read, claim));
       const plain = yield* wait(ask(read));
       return [marked, plain];
     }).pipe(Effect.scoped)

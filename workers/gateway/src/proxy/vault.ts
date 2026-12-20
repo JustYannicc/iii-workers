@@ -2,7 +2,7 @@
 // gateway never creates a secret or changes the operator's consumer grants.
 // Parsing, answering, swapping and retiring stay in one file: each step's
 // checks depend on the one before it, and splitting them would hide that.
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { chmodSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server } from "node:http";
@@ -14,6 +14,7 @@ import type { IIIWorker } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import type { AccountAudit, VaultOperation } from "./account-audit.ts";
+import { DrainTimeout } from "./account-drain.ts";
 import { probeReads } from "./vault-probes.ts";
 import {
   denied,
@@ -23,6 +24,7 @@ import {
 } from "./vault-records.ts";
 import type { VaultPolicy, VaultRefused } from "./vault-records.ts";
 
+const notRotated = Symbol("not_rotated");
 const replace = defineFunction({
   description: "Replace an existing vault record only if it still matches.",
   id: "secrets::compare-and-set",
@@ -110,7 +112,9 @@ const auditedSwap = (
   account: string,
   operation: VaultOperation,
   expected: string,
-  value: string
+  value: string,
+  step?: "claim" | "commit",
+  disconnected?: AbortSignal
 ) =>
   Effect.gen(function* performSwap() {
     yield* verifySlot(options, account);
@@ -165,12 +169,26 @@ const auditedSwap = (
       }
       return result;
     });
-    yield* options.audit.perform(account, operation, attempt);
+    const refresh = step && {
+      step,
+      digest: createHmac("sha256", Buffer.from(options.key, "hex"))
+        .update(step === "claim" ? value : expected)
+        .digest("hex"),
+    };
+    yield* options.audit.perform(
+      account,
+      operation,
+      attempt,
+      refresh,
+      disconnected
+    );
   });
 
 const changeRecord = (
   options: Options,
   operation: string | string[] | undefined,
+  step: "claim" | "commit" | undefined,
+  disconnected: AbortSignal,
   { account, expected, value }: typeof input.Type
 ) =>
   Effect.gen(function* replaceEnvelope() {
@@ -183,7 +201,15 @@ const changeRecord = (
       (operation === "account.enroll" && service && expected === "empty") ||
       (operation === "account.sign_in" && !service)
     ) {
-      yield* auditedSwap(options, account, operation, expected, value);
+      yield* auditedSwap(
+        options,
+        account,
+        operation,
+        expected,
+        value,
+        step,
+        disconnected
+      );
     } else {
       return yield* Effect.fail(denied());
     }
@@ -220,7 +246,8 @@ const respond = (
   options: Options,
   token: Buffer,
   request: IncomingMessage,
-  probes: ReturnType<typeof probeReads>
+  probes: ReturnType<typeof probeReads>,
+  disconnected: AbortSignal
 ) =>
   Effect.gen(function* handleVaultRequest() {
     const { account, expected, value } = yield* Effect.tryPromise({
@@ -231,15 +258,26 @@ const respond = (
       return yield* Effect.fail(denied());
     }
     const operation = request.headers["x-pool-operation"];
-    if (expected === "" && operation !== undefined) {
+    const step = request.headers["x-pool-step"];
+    if (step !== undefined && step !== "claim" && step !== "commit") {
+      return yield* Effect.fail(denied());
+    }
+    if (
+      (operation === "refresh") !== (step !== undefined) ||
+      (expected === "" && operation !== undefined)
+    ) {
       return yield* Effect.fail(denied());
     }
     yield* options.check;
-    yield* authorizeRead(options, probes, request, {
-      account,
-      expected,
-      value,
-    });
+    // The journal checks the open claim under its generation fence.
+    // No probe ticket can authorize a write.
+    if (step !== "commit" || request.headers["x-pool-probe"] !== undefined) {
+      yield* authorizeRead(options, probes, request, {
+        account,
+        expected,
+        value,
+      });
+    }
     if (
       options.inactiveAccounts?.includes(account) === true &&
       (value !== "" || expected !== "")
@@ -261,7 +299,7 @@ const respond = (
       yield* options.check;
       return secret;
     }
-    return yield* changeRecord(options, operation, {
+    return yield* changeRecord(options, operation, step, disconnected, {
       account,
       expected,
       value,
@@ -356,8 +394,17 @@ export const serveVault = (options: Options) =>
             // An expired ticket must also cancel reads already in flight.
             // Ordinary mutations finish recording their outcome after disconnect.
             const signal = probes.signalFor(req, res);
+            // Any operation still draining can be abandoned.
+            const peer = new AbortController();
+            res.once("close", () => {
+              peer.abort();
+            });
             run(
-              respond(options, token, req, probes).pipe(
+              respond(options, token, req, probes, peer.signal).pipe(
+                Effect.catchIf(
+                  (error) => error instanceof DrainTimeout,
+                  () => Effect.succeed<typeof notRotated>(notRotated)
+                ),
                 Effect.matchCause({
                   onFailure: () => {
                     res.writeHead(403);
@@ -365,6 +412,18 @@ export const serveVault = (options: Options) =>
                   },
                   onSuccess: (answer) => {
                     if (signal?.aborted !== true && !res.destroyed) {
+                      if (answer === notRotated) {
+                        res.writeHead(409, {
+                          "content-type": "application/json",
+                        });
+                        res.end(
+                          JSON.stringify({
+                            status: "not_rotated",
+                            reason: "drain_timeout",
+                          })
+                        );
+                        return;
+                      }
                       res.end(answer);
                     }
                   },
