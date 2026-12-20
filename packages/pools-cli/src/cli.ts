@@ -8,7 +8,6 @@ import {
   signIn,
   logout,
   issue,
-  doctor,
   originOf,
 } from "./access.ts";
 import type { Runtime } from "./access.ts";
@@ -16,6 +15,7 @@ import { connectAccount } from "./admin.ts";
 import type { OpenBrowser } from "./admin.ts";
 import { configure, directory } from "./clients.ts";
 import type { Client, Layout } from "./clients.ts";
+import { doctor } from "./doctor.ts";
 
 const help = [
   "pools login --url <https-origin> [--client codex|claude|t3]",

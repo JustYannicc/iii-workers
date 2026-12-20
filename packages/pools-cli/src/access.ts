@@ -1,6 +1,6 @@
 import { setTimeout as wait } from "node:timers/promises";
 
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 export class NoticeError extends Error {
   override name = "NoticeError";
@@ -92,7 +92,7 @@ export const accountUnconfirmed = (
   reason = "Account connection unconfirmed."
 ) =>
   new NoticeError(
-    `${reason} Compare the account slot in Models with the private audit log before retrying. Never resubmit the callback.`
+    `${reason} Compare the account slot with the private audit log before retrying. Never resubmit the callback.`
   );
 
 const uncertain = (reason: string, path?: string) =>
@@ -157,6 +157,11 @@ export const exchange = async (
   return { status, data: undefined };
 };
 
+export const routeUnavailable = () =>
+  new NoticeError(
+    "Gateway route unavailable (HTTP 404). Check the configured origin and gateway version."
+  );
+
 export const success = (reply: { status: number; data: unknown }) => {
   const { status } = reply;
   if (status === 401) {
@@ -166,6 +171,9 @@ export const success = (reply: { status: number; data: unknown }) => {
   }
   if (status === 403) {
     throw new NoticeError("Access denied. Check membership and permissions.");
+  }
+  if (status === 404) {
+    throw routeUnavailable();
   }
   if (status === 429) {
     throw new NoticeError("Rate limited. Retry later.");
@@ -340,73 +348,4 @@ export const issue = async (
       ? value.credential
       : undefined;
   return { key: value.key, reference };
-};
-
-const Models = Schema.Struct({
-  data: Schema.Array(
-    Schema.Struct({ id: Schema.String, owned_by: Schema.String })
-  ),
-});
-const Answer = Schema.Struct({ choices: Schema.NonEmptyArray(Schema.Unknown) });
-export const doctor = async (rt: Runtime, identity: Login) => {
-  const { key } = await issue(rt, identity, "short");
-  const catalog = success(
-    await exchange(rt, identity.origin, "/v1/models", undefined, key)
-  );
-  if (!Schema.is(Models)(catalog)) {
-    throw malformed();
-  }
-  const labs = new Map<string, string>();
-  for (const model of catalog.data) {
-    if (!model.id || !/^[\w.-]{1,64}$/u.test(model.owned_by)) {
-      throw malformed();
-    }
-    if (!labs.has(model.owned_by)) {
-      labs.set(model.owned_by, model.id);
-    }
-  }
-  if (labs.size === 0 || labs.size > 32) {
-    throw new NoticeError(
-      "No usable provider list. Check model access and gateway policy."
-    );
-  }
-  let failed = false;
-  await Effect.runPromise(
-    Effect.forEach(
-      [...labs],
-      ([lab, model]) =>
-        Effect.promise(async () => {
-          try {
-            const reply = await exchange(
-              rt,
-              identity.origin,
-              "/v1/chat/completions",
-              {
-                model,
-                messages: [{ role: "user", content: "Reply OK" }],
-                max_completion_tokens: 8,
-                stream: false,
-              },
-              key,
-              30_000
-            );
-            if (reply.status === 200 && Schema.is(Answer)(reply.data)) {
-              rt.tell(`${lab} OK`);
-            } else {
-              failed = true;
-              rt.tell(`${lab} failed (HTTP ${reply.status})`);
-            }
-          } catch {
-            failed = true;
-            rt.tell(`${lab} failed (connection or response)`);
-          }
-        }),
-      { concurrency: 1, discard: true }
-    )
-  );
-  if (failed) {
-    throw new NoticeError(
-      "Check model availability, permissions and remaining quota."
-    );
-  }
 };

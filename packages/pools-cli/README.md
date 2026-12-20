@@ -38,6 +38,8 @@ Close the client before configuring or removing its profile. Configure each clie
 | `pools configure claude` | `claude --settings "$HOME/.config/pools/claude.json"` | An extra settings file selects the gateway and `apiKeyHelper` for that invocation. Requires a POSIX shell. Use Claude models with the Messages API. |
 | `pools configure t3` | Restart T3 Code and select Pools. | Adds a Codex instance under `providerInstances` in `userdata/settings.json` under `T3CODE_HOME` or `~/.t3`. Start T3 Code once first. Requires an installed Codex CLI and support for instance launch arguments. |
 
+A managed pool uses the same gateway origin, client profile and model API. Sign in with `pools login` to let the helper obtain a member key. A personal proxy key cannot identify a pool member. If the gateway returns HTTP 404, check the origin and ask the operator whether the route is enabled.
+
 Use a trusted project and shell free of provider credentials, custom headers, conflicting endpoints and launch overrides. Check active settings before sending a prompt. Managed policies and client settings can override local choices. Personal MCP servers remain under your control. No hooks are installed.
 
 Run `pools undo codex`, `pools undo claude` or `pools undo t3` when removing or upgrading the installation. A nonsecret record of the original helper paths under `~/.config/pools` keeps undo available after a runtime or CLI upgrade. Configure again to use the new installation. After logout add `--url` with the original origin. Undo checks the generated values before removing them and keeps other settings, including later MCP edits. If an edit interrupts a file change, inspect any sibling file with a `.pools-recovery-` suffix before proceeding. Resolve a stale session lock only after confirming no login or logout is running.
@@ -59,11 +61,11 @@ The CLI requests no reference when stderr is redirected or combined with stdout.
 
 ## Connect an account as an administrator
 
-Use `pools sign-in <account>` with a configured account name from the gateway. This needs a fresh device session with administrative access. The gateway checks the session at both ends of the flow. PKCE and the provider credential exchange stay on the server.
+Use `pools sign-in <account>` to connect an existing account slot or to sign in again when the provider requires it. The operator configures the slot before sign-in. Use a fresh device session with administrative access. The gateway checks the session at both ends of the flow. PKCE and the provider credential exchange stay on the server.
 
 The command opens the system browser on macOS or Linux with Python 3 and PyGObject. It reserves both loopback addresses for the provider's registered localhost port before opening the browser. Codex uses 1455 and Claude uses 54545. Close competing sign-ins first. Complete the login within five minutes and check the terminal for confirmation. If the callback expires before submission, start again. Never copy the redirect address into a command or a support request.
 
-If sign-in is blocked (HTTP 409), refresh Models and check the account slot before starting a new sign-in. If the connection is unconfirmed after submission, the provider may already be connected. Compare the slot with the private audit log and resolve any discrepancy before retrying. Never resubmit a callback.
+If sign-in is blocked (HTTP 409), check the account slot and the private audit log before starting a new sign-in. If the connection is unconfirmed after submission, the provider may already be connected. Compare the slot with the private audit log and resolve any discrepancy before retrying. Never resubmit a callback.
 
 ## Optional MCP counters
 

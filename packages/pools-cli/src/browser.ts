@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncOptions } from "node:child_process";
 
 import { NoticeError } from "./access.ts";
 
@@ -9,30 +10,28 @@ const macOS =
 const linux =
   "import sys\nfrom gi.repository import Gio\nGio.AppInfo.launch_default_for_uri(sys.stdin.read(), None)";
 
-export const openBrowser = (url: string) => {
-  const options = {
+export const browserLaunch = (platform: NodeJS.Platform, url: string) => {
+  const options: SpawnSyncOptions = {
     input: url,
     timeout: 10_000,
-    stdio: ["pipe", "ignore", "ignore"] as const,
+    stdio: ["pipe", "ignore", "ignore"],
   };
-  const launch = () => {
-    if (process.platform === "darwin") {
-      return spawnSync(
-        "/usr/bin/osascript",
-        ["-l", "JavaScript", "-e", macOS],
-        { ...options, stdio: [...options.stdio] }
-      );
-    }
-    if (process.platform === "linux") {
-      return spawnSync("/usr/bin/python3", ["-I", "-c", linux], {
-        ...options,
-        stdio: [...options.stdio],
-      });
-    }
-    throw new NoticeError("Browser sign-in requires macOS or Linux.");
-  };
+  if (platform === "darwin") {
+    return {
+      file: "/usr/bin/osascript",
+      args: ["-l", "JavaScript", "-e", macOS],
+      options,
+    };
+  }
+  if (platform === "linux") {
+    return { file: "/usr/bin/python3", args: ["-I", "-c", linux], options };
+  }
+  throw new NoticeError("Browser sign-in requires macOS or Linux.");
+};
 
-  if (launch()?.status !== 0) {
+export const openBrowser = (url: string) => {
+  const { file, args, options } = browserLaunch(process.platform, url);
+  if (spawnSync(file, args, options).status !== 0) {
     throw new NoticeError(
       "Cannot launch a browser. Use macOS or Linux with Python 3 and PyGObject."
     );
