@@ -11,6 +11,7 @@ import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import { BalanceTriggers } from "./balance-triggers.ts";
+import { capDoor } from "./cap-door.ts";
 import { DestinationNotAllowed } from "./destination-error.ts";
 import { AllowedDestinations, checkTrafficOrigin } from "./destinations.ts";
 import { LIMITS_TIMING, limitsDoor } from "./limits-door.ts";
@@ -161,6 +162,7 @@ export const frontDoorWith = (
           runFork(balancer.nudge(facts.instance, "turn"));
         }
       };
+      const capped = yield* capDoor(record);
       // A request after a quiet spell: stale shares are worked out again, without holding it up.
       const arrived = (instance: string) => {
         if (balancer !== undefined) {
@@ -223,8 +225,11 @@ export const frontDoorWith = (
                 );
                 return;
               }
-              arrived(target.instance);
-              relayHttp(req, res, target, framing, record);
+              const live = target;
+              capped.relay(req, res, (done) => {
+                arrived(live.instance);
+                relayHttp(req, res, live, framing, done);
+              });
             }
           );
           // A CONNECT asks for a tunnel to another host: never relayed.
@@ -258,8 +263,11 @@ export const frontDoorWith = (
               );
               return;
             }
-            arrived(target.instance);
-            relayUpgrade(req, socket, head, target, record);
+            const live = target;
+            capped.relay(req, socket, (done) => {
+              arrived(live.instance);
+              relayUpgrade(req, socket, head, live, done);
+            });
           });
           next.maxConnections = limits.maxConnections;
           next.once("error", failed);
@@ -284,6 +292,7 @@ export const frontDoorWith = (
       const follow = (next: Current) =>
         Effect.gen(function* moveIfNeeded() {
           target = targetOf(next, allowed);
+          capped.configure(next.caps);
           if (next.listen === (door?.listen ?? "")) {
             return;
           }

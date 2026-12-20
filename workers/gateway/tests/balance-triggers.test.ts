@@ -57,6 +57,7 @@ const world = (
       settings.of({
         ...historyDefaults,
         ...capacityDefaults,
+        caps: [],
         timeZone: "UTC",
         balance: { ...balanceDefaults, staleMinutes: 0 },
         connectSeconds: 10,

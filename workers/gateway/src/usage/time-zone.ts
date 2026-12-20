@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-const isTimeZone = (timeZone: string) => {
+export const isTimeZone = (timeZone: string) => {
   // Intl also accepts raw offsets. Settings name an IANA zone so calendar rules are available.
   if (/^[+-]/u.test(timeZone)) {
     return false;

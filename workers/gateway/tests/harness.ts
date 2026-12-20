@@ -205,6 +205,7 @@ export const harness = (
   const config = {
     ...historyDefaults,
     ...capacityDefaults,
+    caps: [],
     timeZone: "UTC",
     ...options.history,
     balance: { ...balanceDefaults, ...options.balance },

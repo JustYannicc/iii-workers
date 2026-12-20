@@ -188,6 +188,7 @@ export const limitsDoor = async (options: DoorOptions) => {
       settings.of({
         ...historyDefaults,
         ...capacityDefaults,
+        caps: [],
         balance: balanceDefaults,
         connectSeconds: 5,
         instances: [

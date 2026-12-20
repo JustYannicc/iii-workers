@@ -52,6 +52,7 @@ const doorSettings = (port: number, proxyPort: number) =>
   settings.of({
     ...historyDefaults,
     ...capacityDefaults,
+    caps: [],
     timeZone: "UTC",
     balance: balanceDefaults,
     connectSeconds: 5,

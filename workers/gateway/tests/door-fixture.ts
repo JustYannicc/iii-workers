@@ -7,6 +7,7 @@ import { Layer, Schema } from "effect";
 import { testLayer } from "iii-effect";
 
 import { balanceDefaults } from "../src/balance-settings.ts";
+import type { KeyCap } from "../src/cap-settings.ts";
 import { capacityDefaults } from "../src/capacity-settings.ts";
 import {
   AllowedDestinations,
@@ -33,7 +34,12 @@ export const freePort = async () => {
 };
 
 /** What a front door layer needs to listen on `port` and relay to a stand-in on `proxyPort`. */
-export const doorBeside = (port: number, proxyPort: number) =>
+export const doorBeside = (
+  port: number,
+  proxyPort: number,
+  caps: readonly KeyCap[] = [],
+  worker = testLayer()
+) =>
   Layer.mergeAll(
     Layer.succeed(AllowedDestinations)(
       decodeDestinations(
@@ -45,6 +51,7 @@ export const doorBeside = (port: number, proxyPort: number) =>
     settings.of({
       ...historyDefaults,
       ...capacityDefaults,
+      caps,
       balance: balanceDefaults,
       connectSeconds: 5,
       instances: [
@@ -62,5 +69,5 @@ export const doorBeside = (port: number, proxyPort: number) =>
       streamTotalMinutes: 25,
       timeZone: "UTC",
     }),
-    testLayer()
+    worker
   );

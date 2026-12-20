@@ -4,6 +4,7 @@ import { Effect, Schema, SchemaGetter } from "effect";
 import { defineSettings, SecretRef } from "iii-effect";
 
 import { BalanceSettings } from "./balance-settings.ts";
+import { caps } from "./cap-settings.ts";
 import { capacitySettings } from "./capacity-settings.ts";
 import {
   HistorySource,
@@ -52,6 +53,7 @@ export type Instance = typeof InstanceSettings.Type;
 
 const GatewaySettings = Schema.Struct({
   ...historySettings,
+  caps,
   balance: BalanceSettings.annotate({
     title: "Suggested traffic shares",
     description:
@@ -134,7 +136,7 @@ export const settings = defineSettings({
     "See which proxies handle model requests and choose how to track usage across accounts.",
   requiredForUse: ["instances"],
   readOnlyFields: ["instances"],
-  itemTitles: { instances: "name" },
+  itemTitles: { caps: "label", instances: "name" },
   emptyWarnings: {
     listen:
       "Clearing this address stops the gateway. Coding agents that use it will lose access to their models.",
@@ -162,6 +164,7 @@ export const settings = defineSettings({
     {
       title: "Limits and timeouts",
       fields: [
+        "caps",
         "connectSeconds",
         "requestSeconds",
         "streamIdleSeconds",

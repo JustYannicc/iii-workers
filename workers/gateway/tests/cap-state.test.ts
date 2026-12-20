@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+
+import { Effect, Layer, Schema } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
+import { memoryState, testLayer } from "iii-effect";
+import type { MemoryState } from "iii-effect";
+import { test } from "vitest";
+
+import type { KeyCap } from "../src/cap-settings.ts";
+import { makeCaps } from "../src/cap-state.ts";
+import { settings } from "../src/settings.ts";
+import type { TurnFacts } from "../src/turn-contract.ts";
+
+const entry = {
+  label: "Example",
+  period: "day",
+  sha256: "ab".repeat(32),
+  timeZone: "America/New_York",
+} as const;
+
+const turn: TurnFacts = {
+  client: "test",
+  conversation: "example",
+  durationMs: 1,
+  instance: "main",
+  method: "POST",
+  model: "gpt-example",
+  outcome: "completed",
+  path: "/v1/responses",
+  streamed: false,
+  tokens: { input: 30, output: 4, cacheRead: 10 },
+  websocket: false,
+};
+
+const decode = Schema.decodeUnknownSync(settings.schema);
+const catalogue = HttpClient.make((req) =>
+  Effect.succeed(
+    HttpClientResponse.fromWeb(
+      req,
+      Response.json({
+        openai: {
+          models: {
+            "gpt-example": { cost: { input: 2, output: 8, cache_read: 0.2 } },
+          },
+        },
+        anthropic: {
+          models: {
+            "claude-example": {
+              cost: { input: 3, output: 10, cache_read: 1, cache_write: 5 },
+            },
+          },
+        },
+      })
+    )
+  )
+);
+const setup = (state: MemoryState = memoryState()) =>
+  Layer.mergeAll(
+    testLayer({ state }),
+    settings.of(decode({})),
+    TestClock.layer(),
+    Layer.succeed(HttpClient.HttpClient)(catalogue)
+  );
+
+const begin = (admit: Effect.Success<typeof makeCaps>, cap: KeyCap) =>
+  Effect.gen(function* start() {
+    const result = yield* admit(cap);
+    assert.ok("finish" in result);
+    return result.finish;
+  });
+
+test("caps default to none, need one limit and a unique digest, and reject invalid settings without echoing keys", () => {
+  assert.deepEqual(decode({}).caps, []);
+  const cap = { ...entry, requests: 0 };
+  assert.deepEqual(decode({ caps: [cap] }).caps, [cap]);
+  for (const caps of [
+    [entry],
+    [cap, { ...cap, sha256: entry.sha256.toUpperCase() }],
+    [{ ...cap, timeZone: "+03:00" }],
+    [{ ...cap, period: "week" }],
+    [{ ...cap, sha256: "invalid-key" }],
+    [{ ...cap, requests: 1.5 }],
+    [{ ...cap, tokens: -1 }],
+    [{ ...cap, costUsd: Number.POSITIVE_INFINITY }],
+  ]) {
+    const result = Schema.decodeUnknownResult(settings.schema)({ caps });
+    assert.equal(result._tag, "Failure");
+    assert.ok(!result.failure.message.toLowerCase().includes(entry.sha256));
+    assert.doesNotMatch(result.failure.message, /invalid-key/u);
+  }
+});
+
+test("a short local day rolls over at midnight and a late turn cannot spend the new day", async () => {
+  const cap = { ...entry, requests: 1 };
+  await Effect.runPromise(
+    Effect.gen(function* rollover() {
+      yield* TestClock.setTime(Date.parse("2026-03-08T05:00:00Z"));
+      const admit = yield* makeCaps;
+      const late = yield* begin(admit, cap);
+      const finish = yield* begin(admit, cap);
+      yield* finish(turn);
+      assert.deepEqual(yield* admit(cap), {
+        code: "cap_reached",
+        retryAfter: 23 * 3600,
+        status: 429,
+      });
+      yield* TestClock.setTime(Date.parse("2026-03-09T03:59:59.950Z"));
+      assert.partialDeepStrictEqual(yield* admit(cap), { retryAfter: 1 });
+      yield* TestClock.setTime(Date.parse("2026-03-09T04:00:00Z"));
+      const afterMidnight = yield* begin(admit, cap);
+      yield* late(turn);
+      yield* afterMidnight(turn);
+      assert.partialDeepStrictEqual(yield* admit(cap), { retryAfter: 86_400 });
+      yield* begin(admit, { ...cap, requests: 2 });
+    }).pipe(Effect.provide(setup()))
+  );
+});
+
+test("parallel turns both add up, counting cache reads once and cache creation at list price", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* totals() {
+      const admit = yield* makeCaps;
+      const cap = { ...entry, requests: 1 };
+      const first = yield* begin(admit, cap);
+      const second = yield* begin(admit, cap);
+      yield* Effect.all(
+        [
+          first(turn),
+          second({
+            ...turn,
+            model: "claude-example",
+            path: "/v1/messages",
+            tokens: { input: 10, output: 3, cacheRead: 5, cacheWrite: 4 },
+          }),
+        ],
+        { concurrency: "unbounded" }
+      );
+      // Responses: 20*2 + 4*8 + 10*0.2 = 74. Messages: 10*3 + 3*10 + 5 + 4*5 = 85.
+      for (const limit of [
+        { tokens: 56 },
+        { requests: 2 },
+        { costUsd: 0.000159 },
+      ]) {
+        assert.partialDeepStrictEqual(yield* admit({ ...entry, ...limit }), {
+          status: 429,
+        });
+      }
+      yield* begin(admit, {
+        ...entry,
+        label: "Changed",
+        requests: 3,
+        tokens: 57,
+        costUsd: 0.00016,
+      });
+    }).pipe(Effect.provide(setup()))
+  );
+});
+
+test("an unpriced turn closes only cost, incomplete counts also close tokens, and both still spend a request", async () => {
+  const state = memoryState();
+  const cap = { ...entry, requests: 2 };
+  await Effect.runPromise(
+    Effect.gen(function* unpriced() {
+      const admit = yield* makeCaps;
+      const finish = yield* begin(admit, cap);
+      yield* finish({ ...turn, model: "unknown" });
+      assert.partialDeepStrictEqual(yield* admit({ ...entry, costUsd: 10 }), {
+        status: 429,
+      });
+      const incomplete = yield* begin(admit, { ...cap, tokens: 100 });
+      yield* incomplete({ ...turn, tokens: { input: 10 } });
+    }).pipe(Effect.provide(setup(state)))
+  );
+  await Effect.runPromise(
+    Effect.gen(function* restarted() {
+      const admit = yield* makeCaps;
+      for (const limit of [{ tokens: 100 }, { requests: 2 }, { costUsd: 10 }]) {
+        assert.partialDeepStrictEqual(yield* admit({ ...entry, ...limit }), {
+          status: 429,
+        });
+      }
+      yield* begin(admit, { ...entry, requests: 3 });
+    }).pipe(Effect.provide(setup(state)))
+  );
+});
+
+test("an uncommitted final write leaves a guard across restarts until the next day", async () => {
+  const state = memoryState();
+  let fail = false;
+  const interrupted: MemoryState = (id, payload) => {
+    if (fail && id === "state::compare-and-set") {
+      throw new Error("state unavailable");
+    }
+    return state(id, payload);
+  };
+  const cap = { ...entry, requests: 10 };
+  await Effect.runPromise(
+    Effect.gen(function* interruptedWrite() {
+      const admit = yield* makeCaps;
+      const finish = yield* begin(admit, cap);
+      fail = true;
+      yield* finish(turn);
+      assert.partialDeepStrictEqual(yield* admit(cap), {
+        code: "cap_unavailable",
+      });
+    }).pipe(Effect.provide(setup(interrupted)))
+  );
+  await Effect.runPromise(
+    Effect.gen(function* restarted() {
+      const admit = yield* makeCaps;
+      assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
+      yield* TestClock.adjust("1 day");
+      yield* begin(admit, cap);
+    }).pipe(Effect.provide(setup(state)))
+  );
+});
+
+test("a malformed or lost tally cannot reopen a key that reached its cap", async () => {
+  const state = memoryState();
+  let read: "stored" | "broken" | "missing" = "stored";
+  const damaged: MemoryState = (id, payload) => {
+    if (id === "state::get" && read !== "stored") {
+      return { value: read === "broken" ? "invalid" : null };
+    }
+    return state(id, payload);
+  };
+  await Effect.runPromise(
+    Effect.gen(function* lostTally() {
+      const admit = yield* makeCaps;
+      const cap = { ...entry, requests: 1 };
+      const finish = yield* begin(admit, cap);
+      yield* finish(turn);
+      read = "broken";
+      assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
+      read = "missing";
+      assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
+      read = "stored";
+      assert.partialDeepStrictEqual(yield* admit(cap), { status: 429 });
+    }).pipe(Effect.provide(setup(damaged)))
+  );
+});
