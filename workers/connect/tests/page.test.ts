@@ -810,6 +810,19 @@ test("a refusal connect built from its phrase is shown in the page's sentence fo
   });
 });
 
+test("a refusal whose own sentence says to paste the key again says it once", async () => {
+  const { said } = await refusedLink({
+    _tag: "SignInFailed",
+    kind: "wrong_person",
+    reason: "a reason the page never reads",
+    said: { args: { service: "notes" }, id: "keys.other-account" },
+  });
+  assert.equal(
+    said,
+    "Notes says this key is for another account than the one it would replace. Remove this account first, then paste the key again."
+  );
+});
+
 /** A key link connect refuses with `failure`, as the page sees it: its problem and its registry. */
 /** A failure of connect's as it travels: what the page receives, planted values and all. */
 interface Travelled {

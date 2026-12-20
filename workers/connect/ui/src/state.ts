@@ -841,6 +841,9 @@ const WRITE_TIMEOUT = "20 seconds";
  * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for
  * the suite, and what it did said out loud. The page reads again when it lands (CHANGES).
  */
+/** A sentence that ends by saying to paste the key again. */
+const PASTE_AGAIN_END = /paste the key again\.?\s*$/iu;
+
 const forSuite = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
@@ -860,7 +863,11 @@ const forSuite = <A, E extends Failure, R>(
         onFailure: ({ message }) => {
           registry.set(problems, {
             ...registry.get(problems),
-            [suite.id]: next === undefined ? message : `${message} ${next}`,
+            // A sentence that says to paste the key again already says what to do next: once.
+            [suite.id]:
+              next === undefined || PASTE_AGAIN_END.test(message)
+                ? message
+                : `${message} ${next}`,
           });
         },
         onSuccess: () => {
