@@ -38,6 +38,7 @@ import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { IMPORT_PREFIX } from "./secret-names.ts";
 import { atSite, siteOf } from "./sites.ts";
+import { canConnect, mayStart } from "./start-service.ts";
 import {
   keyName,
   secretRef,
@@ -196,6 +197,7 @@ export const importLive = implement(importAccount, (input) =>
   Effect.gen(function* importHandler() {
     const log = yield* EvlogLogger;
     const { service: given, suite } = yield* findSuite(input.service);
+    yield* mayStart(given);
     if (!isOAuth(given)) {
       return yield* refused(
         "not_set_up",
@@ -265,7 +267,10 @@ export const importLive = implement(importAccount, (input) =>
       // one named when the service does not say what it granted.
       const members = (yield* membersOf(suite))
         .map((member) => atSite(member, site))
-        .filter((member): member is OAuthService => isOAuth(member));
+        .filter(
+          (member): member is OAuthService =>
+            isOAuth(member) && canConnect(member)
+        );
       // What the answer says was granted is kept only where some service of the suite asks for it.
       const asked = members.flatMap((member) => member.auth.scopes);
       const scopes = tokens.scopes.pipe(

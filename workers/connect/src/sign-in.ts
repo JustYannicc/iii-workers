@@ -44,6 +44,7 @@ import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { atSite, siteOf } from "./sites.ts";
+import { mayStart } from "./start-service.ts";
 import { TokenStore } from "./token-store.ts";
 
 /** The services named one after another: `Gmail`, `Gmail and Drive`, `Gmail and Drive and Docs`. */
@@ -299,6 +300,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         renew?: boolean,
         replace?: boolean
       ) {
+        yield* mayStart(given);
         const named = givenNamed === true;
         if (!isOAuth(given)) {
           return yield* signInFailed(
@@ -348,10 +350,6 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             );
           }
         }
-        // The account it started on, given its id first when it has none: a consent for it never
-        // signs in another made under the name since.
-        const startedOn =
-          existing === undefined ? undefined : yield* accountIdOf(existing);
         const wanted = new Set([
           service.id,
           ...(turnOn ?? []),
@@ -368,6 +366,12 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           service,
           ...members.filter((member) => member.id !== service.id),
         ];
+        for (const member of members) {
+          yield* mayStart(member);
+        }
+        // Only a start that can go ahead gives an old account its id.
+        const startedOn =
+          existing === undefined ? undefined : yield* accountIdOf(existing);
         const scopes = union(asked.map((member) => member.auth.scopes));
         const { app_name: appName, sign_in_minutes: minutes } =
           yield* settings.get;

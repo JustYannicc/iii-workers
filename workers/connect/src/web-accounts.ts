@@ -30,6 +30,7 @@ import { AccountLabel } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { canConnect } from "./start-service.ts";
 
 // What web-sessions' reasons mean to a person, each with the code as connect keeps it. A payment
 // to confirm is about one order, not the account: connect never shows it as a sign-in.
@@ -162,7 +163,9 @@ export const webRecord = (
     on: {
       ...existing?.on,
       ...Object.fromEntries(
-        members.map((member) => [member.id, boundOf(member)])
+        members.flatMap((member) =>
+          canConnect(member) ? [[member.id, boundOf(member)]] : []
+        )
       ),
     },
     scopes: existing?.scopes ?? [],

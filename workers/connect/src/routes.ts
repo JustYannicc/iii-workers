@@ -6,7 +6,6 @@ import { call, EvlogLogger, implement, raise } from "iii-effect";
 import {
   accountsOf,
   confirmationOf,
-  findService,
   movedAmong,
   renewalWidens,
   namedIn,
@@ -72,6 +71,7 @@ import { settings } from "./settings.ts";
 import { fromItsTab, SignInTabs } from "./sign-in-here.ts";
 import { SignIns } from "./sign-in.ts";
 import { atSite, isSite } from "./sites.ts";
+import { findForStart } from "./start-service.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
 
@@ -464,6 +464,35 @@ const KEY_IN_CONSOLE =
 const ATTEMPT_GONE =
   "This sign-in link has been used or has run out. Start again from the Connections page in iii's console.";
 
+/** Resolve the service before showing a form, using a pending start or asking for a key. */
+const forStart = Effect.fnUntraced(function* forStart(
+  base: string,
+  id: string,
+  attempt?: "pending"
+) {
+  const found = yield* findForStart(id).pipe(Effect.result);
+  if (Result.isSuccess(found)) {
+    return { service: found.success };
+  }
+  if (found.failure._tag === "SignInFailed") {
+    return {
+      reason: fromSaid(found.failure),
+      page: pages.failedPage(base, 409, found.failure.reason),
+    };
+  }
+  return {
+    reason: say("sign-in.unavailable"),
+    page:
+      attempt === "pending"
+        ? pages.failedPage(base, 410, ATTEMPT_GONE)
+        : pages.failedPage(
+            base,
+            404,
+            "That service is not available here right now."
+          ),
+  };
+});
+
 /**
  * A sign-in connect's page began (declared-attempts.ts): its page first, which asks replace when a
  * key connect did not write is kept where the account's copy goes; then, from that page's button,
@@ -478,37 +507,40 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
   const attempts = yield* DeclaredAttempts;
   const id = query.attempt ?? "";
   const pending = yield* attempts.peek(id);
-  const service = Option.isSome(pending)
-    ? yield* findService(pending.value.service).pipe(Effect.option)
-    : Option.none<Service>();
-  if (Option.isNone(pending) || Option.isNone(service)) {
-    if (Option.isSome(pending) && Option.isSome(yield* attempts.take(id))) {
-      const tracked = yield* (yield* Attempts).claim(
-        id,
-        pending.value.service,
-        pending.value.account,
-        true
-      );
-      if (tracked !== undefined) {
-        yield* tracked.failed(say("sign-in.unavailable"));
-      }
-    }
+  if (Option.isNone(pending)) {
     log.set({ connect: { refused: "attempt_gone" } });
     return pages.failedPage(base, 410, ATTEMPT_GONE);
   }
+  const found = yield* forStart(base, pending.value.service, "pending");
   const { account, named, renew } = pending.value;
-  log.set({ connect: { account, service: service.value.id } });
+  if ("page" in found) {
+    // An unavailable service ends the console's wait. Only removal uses up the pending start.
+    if (found.page.status_code === 409 || Option.isSome(yield* attempts.take(id))) {
+      const tracked = yield* (yield* Attempts).claim(
+        id,
+        pending.value.service,
+        account,
+        true
+      );
+      if (tracked !== undefined) {
+        yield* tracked.failed(found.reason);
+      }
+    }
+    return found.page;
+  }
+  const { service } = found;
+  log.set({ connect: { account, service: service.id } });
   if (query.go !== "1") {
     return pages.attemptPage(
       base,
-      suiteName(service.value),
+      suiteName(service),
       new URL(
-        service.value.auth.type === "oauth2"
-          ? service.value.auth.issuer
-          : service.value.api.base_url
+        service.auth.type === "oauth2"
+          ? service.auth.issuer
+          : service.api.base_url
       ).origin,
       id,
-      yield* keptElsewhereFor(service.value, account)
+      yield* keptElsewhereFor(service, account)
     );
   }
   // Used now, whatever follows: the same id never starts a second sign-in.
@@ -518,7 +550,7 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
   // Only this page's box says replace, for this attempt's account alone.
   return yield* followStart(
     (yield* SignIns).start(
-      service.value,
+      service,
       account,
       [],
       undefined,
@@ -529,7 +561,7 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
       fromThisPage && query.replace === "1"
     ),
     query,
-    service.value.id,
+    service.id,
     account,
     (started) => started.attempt
   ).pipe(
@@ -539,7 +571,11 @@ const attemptStart = Effect.fnUntraced(function* attemptStart(
     Effect.catch((error) =>
       Effect.sync(() => {
         log.set({ connect: { refused: error.kind } });
-        return pages.failedPage(base, 502, error.reason);
+        return pages.failedPage(
+          base,
+          error.said?.id === "connecting.not-yet" ? 409 : 502,
+          error.reason
+        );
       })
     )
   );
@@ -559,8 +595,8 @@ const startOf = Effect.fnUntraced(function* startOf(
   if (query.attempt !== undefined) {
     return { page: yield* attemptStart(base, query, fromThisPage) };
   }
-  const found = yield* findService(query.service ?? "").pipe(Effect.option);
-  if (Option.isNone(found) || (yield* startsOnPageOnly(found.value))) {
+  const found = yield* forStart(base, query.service ?? "");
+  if ("page" in found || (yield* startsOnPageOnly(found.service))) {
     const tracked = yield* (yield* Attempts).claim(
       query.track,
       query.service ?? "",
@@ -568,21 +604,17 @@ const startOf = Effect.fnUntraced(function* startOf(
       false
     );
     if (tracked !== undefined) {
-      yield* tracked.failed(say("sign-in.unavailable"));
+      yield* tracked.failed(
+        "page" in found ? found.reason : say("sign-in.unavailable")
+      );
     }
-    if (Option.isSome(found)) {
-      (yield* EvlogLogger).set({ connect: { refused: "declared_start" } });
-      return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
+    if ("page" in found) {
+      return { page: found.page };
     }
-    return {
-      page: pages.failedPage(
-        base,
-        404,
-        "That service is not available here right now."
-      ),
-    };
+    (yield* EvlogLogger).set({ connect: { refused: "declared_start" } });
+    return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
   }
-  return { service: found.value };
+  return found;
 });
 
 export const startPageLive = implement(startPage, (request) =>
@@ -716,6 +748,9 @@ export const startPageLive = implement(startPage, (request) =>
       Effect.catch((error) =>
         Effect.sync(() => {
           log.set({ connect: { refused: error.kind } });
+          if (error.said?.id === "connecting.not-yet") {
+            return pages.failedPage(base, 409, error.reason);
+          }
           // The retry is the same sign-in: a name the person gave stays theirs, and a renewal
           // stays one, so trying again never asks for more than the account has.
           return pages.failedPage(base, 502, error.reason, {
@@ -836,6 +871,10 @@ export const linkPageLive = implement(linkPage, (request) =>
       );
     }
     const query = yield* formOf(request);
+    const found = yield* forStart(base, query.service ?? "");
+    if ("page" in found) {
+      return found.page;
+    }
     const account = pages.tidyName(query.account ?? "");
     const secret = (query.secret ?? "").trim();
     if (!isLabel(account) || !isReference(secret)) {
@@ -845,15 +884,7 @@ export const linkPageLive = implement(linkPage, (request) =>
         "Give the account a short name made of letters and digits, and say where the key is kept, such as secret://TODOIST_KEY."
       );
     }
-    const found = yield* findService(query.service ?? "").pipe(Effect.option);
-    if (Option.isNone(found)) {
-      return pages.failedPage(
-        base,
-        404,
-        "That service is not available here right now."
-      );
-    }
-    const service = found.value;
+    const { service } = found;
     log.set({ connect: { account, service: service.id } });
     // A declared service's key ends in a copy: it is given only on connect's page in the console.
     if (yield* startsOnPageOnly(service)) {
@@ -938,13 +969,9 @@ export const pickPageLive = implement(pickPage, ({ query_params: query }) =>
       return refused.value;
     }
     const base = yield* publicUrl;
-    const found = yield* findService(query.service ?? "").pipe(Effect.option);
-    if (Option.isNone(found)) {
-      return pages.failedPage(
-        base,
-        404,
-        "That service is not available here right now."
-      );
+    const found = yield* forStart(base, query.service ?? "");
+    if ("page" in found) {
+      return found.page;
     }
     const failed = pages.failedPage(
       base,
@@ -955,7 +982,7 @@ export const pickPageLive = implement(pickPage, ({ query_params: query }) =>
     if (Option.isNone(yield* servedBy(vaultPickOffer.id))) {
       return failed;
     }
-    const { id } = found.value;
+    const { id } = found.service;
     return yield* call(
       vaultPickOffer,
       query.account === undefined

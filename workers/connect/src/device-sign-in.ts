@@ -40,6 +40,7 @@ import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { Roles } from "./signed.ts";
 import { atSite, siteOf } from "./sites.ts";
+import { mayStart } from "./start-service.ts";
 
 type PollFailure = OAuthRejected | OAuthUnavailable;
 
@@ -305,6 +306,7 @@ export const deviceSignInsLive: Layer.Layer<
         named = false,
         renew = false
       ) {
+        yield* mayStart(given);
         if (!isCenter(given)) {
           return yield* refused(
             "not_set_up",

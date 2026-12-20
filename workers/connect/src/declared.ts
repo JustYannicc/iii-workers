@@ -12,7 +12,7 @@ import {
   sayOnChange,
 } from "iii-effect";
 
-import { findService, membersOf } from "./accounts.ts";
+import { membersOf } from "./accounts.ts";
 import {
   declaredStatus,
   registerService,
@@ -30,6 +30,7 @@ import { fromSaid, signInFailed } from "./failures.ts";
 import { nameOf, say, sayingOf } from "./said.ts";
 import { releaseUndeclared } from "./service-owners.ts";
 import { registerServiceLive } from "./services.ts";
+import { findForStart } from "./start-service.ts";
 
 /** How an entry is said in connect's log: its place and id, never its description or a secret. */
 const entryName = ({ id, index }: Judged) =>
@@ -253,7 +254,7 @@ export const declaredStatusLive = implement(declaredStatus, () =>
 export const replaceConsentLive = implement(replaceConsent, (input) =>
   Effect.gen(function* replaceConsentHandler() {
     const log = yield* EvlogLogger;
-    const service = yield* findService(input.service);
+    const service = yield* findForStart(input.service);
     log.set({ connect: { consent: service.id } });
     const name = yield* copyNameOf(service, input.account);
     if (Option.isNone(name)) {
