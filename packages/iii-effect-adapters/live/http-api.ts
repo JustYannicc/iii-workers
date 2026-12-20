@@ -208,8 +208,8 @@ const showTrace = (traceId: string, functionId: string) =>
     }
   });
 
-// The request in a span of this script's own, so its trace id is known. The SDK instruments the
-// global fetch and replaces any traceparent with the active span's, so the span must be active.
+// The request in a span of this script's own, so its trace id is known. A worker's requests carry
+// no trace header of their own (iii-effect's trace-headers.ts), so it is set here by hand.
 const tracedGet = (path: string) =>
   Effect.gen(function* tracedRequest() {
     const span = yield* Effect.orDie(Effect.currentSpan);

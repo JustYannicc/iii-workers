@@ -26,11 +26,10 @@ import { servedConnections } from "./connections.ts";
 import type { ConnectionsGiven } from "./connections.ts";
 import { engineDrain } from "./event-record.ts";
 import type { EngineLogs } from "./event-record.ts";
-import { payloadsOffTraces } from "./payloads-off.ts";
-import { queryRedaction } from "./query-redaction.ts";
 import { callVoid, fromClient, stoppedOf } from "./sdk-client.ts";
 import type { SdkClient } from "./sdk-client.ts";
 import { IIIWorker, OnWorkerStopped } from "./service.ts";
+import { outboundHttp, sdkTelemetry } from "./trace-headers.ts";
 import { tracerLayer } from "./tracer.ts";
 
 /** How the wide-event drain reaches the engine's logs: the worker's own client. */
@@ -118,22 +117,8 @@ const connection = (options: WorkerOptions) =>
       const client = yield* Effect.acquireRelease(
         Effect.sync(() =>
           registerWorker(options.url ?? Option.getOrUndefined(env.url), {
-            // Spans carry the worker's name, unless OTEL_SERVICE_NAME says otherwise; wide events always do.
-            otel:
-              options.telemetry === false
-                ? { enabled: false, metricsEnabled: false }
-                : {
-                    // The helpers' fetch patch records each request's url.full and url.query,
-                    // unredacted: a worker that keeps payloads out keeps those out too. Effect's
-                    // own client span still records the request, every query value redacted
-                    // (query-redaction.ts).
-                    fetchInstrumentationEnabled: !payloadsOffTraces(),
-                    serviceName: Option.getOrElse(
-                      env.serviceName,
-                      () => options.name
-                    ),
-                    serviceVersion: options.version,
-                  },
+            // Wide events always carry the worker's name.
+            otel: sdkTelemetry(options, env.serviceName),
             workerDescription: options.description,
             workerName: options.name,
             ...(options.telemetry === false
@@ -261,7 +246,7 @@ export const layer = (options: WorkerOptions): Layer.Layer<IIIWorker> => {
     options.telemetry === false
       ? untraced(options)
       : nameGateEvents(options.name).pipe(Layer.provideMerge(traced(options))),
-    queryRedaction
+    outboundHttp
   );
   return options.connections === undefined
     ? worker

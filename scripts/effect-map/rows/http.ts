@@ -147,7 +147,7 @@ export const area: Area = {
       capability:
         "`HttpClient` with `FetchHttpClient.layer`, and clients on it (`HttpApiClient`, `GraphQLClient` over `GraphQLProtocol.layerHttp`)",
       onIii:
-        "Outbound HTTP from the worker's host, with the invocation's trace in each request's `traceparent`. `FetchHttpClient` is in `effect` and needs no platform package.",
+        "Outbound HTTP from the worker's host. A request carries no trace header (`traceparent`, `b3`, `baggage`): `iii-effect`'s `layer()` turns Effect's trace propagation off, so no outside service learns which requests one call chain made. `FetchHttpClient` is in `effect` and needs no platform package.",
       backedBy: "nothing",
       adapter: "none",
       status: "works",
@@ -161,7 +161,7 @@ export const area: Area = {
         ],
         unverified:
           "`GraphQLClient` not run: `GraphQLProtocol.layerHttp` sends queries and mutations with the `HttpClient` in context.",
-        note: "The engine run (on the engine the workers run on, OpenTelemetry on) sent `HttpClient` from an invocation to a public echo service; `HttpApiClient` ran in the test only. With OpenTelemetry on, the iii SDK also wraps the global `fetch` and records each request's full URL in its traces, unless the worker keeps payloads off (`iii-effect/private`), which every worker here but `greeter` does.",
+        note: "The engine run (on the engine the workers run on, OpenTelemetry on) sent `HttpClient` from an invocation to a public echo service; `HttpApiClient` ran in the test only. `layer()` also keeps the iii SDK's global `fetch` patch off in every worker, which would record each request's full URL in its traces and add the caller's `traceparent` and `baggage` to it.",
       },
     },
     {

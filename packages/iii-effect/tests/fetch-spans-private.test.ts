@@ -1,6 +1,6 @@
 // A worker with payloads off: `layer()` leaves `fetch` as it was, so no request's address or
 // query reaches a span through the SDK's helpers. fetch-spans-public.test.ts is the same worker
-// with payloads on, where the helpers patch it.
+// with payloads on, which leaves it as it was too.
 import "../src/private.ts";
 import assert from "node:assert/strict";
 

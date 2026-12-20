@@ -1,6 +1,7 @@
 // The Effect map's outbound HTTP rows on an engine, against the public echo service httpbin.org:
 // what `web::fetch` (iii's web worker) accepts and returns, which an `HttpClient` over it would have
-// to map, and that `HttpClient` through `FetchHttpClient` inside an invocation carries its trace.
+// to map, and that `HttpClient` through `FetchHttpClient` inside an invocation carries no trace
+// header out (iii-effect's trace-headers.ts).
 // Prints only the fields it checks: an echo service also reports the address a request came from.
 // Exits non-zero on a failed check.
 //   III_URL=<engine> node packages/iii-effect-adapters/live/map-http-outbound.ts
@@ -203,11 +204,10 @@ const outboundLive = implement(outbound, () =>
 const clientCheck = Effect.gen(function* clientCheck() {
   const caller = yield* Effect.orDie(Effect.currentSpan);
   const seen = yield* call(outbound, {});
-  const sentTrace = seen.sent.split("-")[1] ?? "";
   check(
     "httpclient trace",
-    seen.invocation === caller.traceId && sentTrace === caller.traceId,
-    `the request left the invocation with a traceparent in the caller's trace: ${sentTrace === caller.traceId} (invocation in it: ${seen.invocation === caller.traceId})`
+    seen.invocation === caller.traceId && seen.sent === "",
+    `the request left the invocation with no traceparent: ${seen.sent === ""} (invocation in the caller's trace: ${seen.invocation === caller.traceId})`
   );
 }).pipe(Effect.withSpan("map-http caller"));
 

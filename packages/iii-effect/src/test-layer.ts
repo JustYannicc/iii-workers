@@ -15,6 +15,7 @@ import type {
   Request,
 } from "./service.ts";
 import { memoryState } from "./state.ts";
+import { noTraceHeadersOut } from "./trace-headers.ts";
 
 /**
  * In tests only: a call whose metadata names `__test_observer` arrives as an activation of that
@@ -231,7 +232,8 @@ const inMemory = (options: TestLayerOptions) =>
 
 /**
  * A worker for tests: serve implementations on it (your own, or stand-ins for the functions they
- * call) and `call` them, with no engine. Observers are accepted and never fire.
+ * call) and `call` them, with no engine. Observers are accepted and never fire. Requests out carry
+ * no trace headers, as on `layer()`.
  */
 export const testLayer = (
   options: TestLayerOptions = {}
@@ -243,5 +245,6 @@ export const testLayer = (
       },
       silent: true,
     }),
-    loggerLayer()
+    loggerLayer(),
+    noTraceHeadersOut
   ).pipe(Layer.provideMerge(Layer.effect(IIIWorker, inMemory(options))));

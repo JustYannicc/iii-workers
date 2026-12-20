@@ -1,6 +1,6 @@
-// Proof on the engine in III_URL that a worker with payloads off (`iii-effect/private`) leaves no
-// request's address or query on any span, and that the same worker with payloads on does: the SDK
-// helpers' `fetch` patch records `url.full` and `url.query` unredacted. Each worker sends one
+// Proof on the engine in III_URL that a worker leaves no request's query on any span, with payloads
+// off (`iii-effect/private`) and on: `layer()` keeps the SDK helpers' `fetch` patch, which records
+// `url.full` and `url.query` unredacted, off in every worker. Each worker sends one
 // request the way connect sends a service's key in the query (Effect's `FetchHttpClient`, the key
 // a `Redacted` URL parameter, which Effect's own client span redacts) to a stub on loopback, with
 // a made-up key, then every span of the worker's traces is searched for that key. Each mode runs in a
@@ -127,15 +127,7 @@ const program = Effect.gen(function* program() {
   );
   const withKey = trees.filter((tree) => tree.includes(KEY));
   const names = withKey.map((tree) => tree.slice(0, 300)).join("\n");
-  if (mode === "private") {
-    check("no span carries the key in the query", withKey.length === 0, names);
-  } else {
-    check(
-      "the helpers' fetch span carries the key in url.query (what private turns off)",
-      withKey.some((tree) => tree.includes('"url.query"')),
-      names
-    );
-  }
+  check("no span carries the key in the query", withKey.length === 0, names);
 });
 
 const exit = await Effect.runPromiseExit(

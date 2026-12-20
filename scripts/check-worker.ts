@@ -99,6 +99,7 @@ import {
   swallowedLoopProblems,
 } from "./swallowed-loops.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
+import { traceHeaderProblems } from "./trace-headers.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
 import { jsonWriteProblems } from "./web-json.ts";
 import { kitProblems } from "./web-sessions-kit.ts";
@@ -708,6 +709,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ),
     ...baselineProblems(unmarkedWrites(acts), listedIn(baseline, folder)),
     ...tracePayloadProblems(sources),
+    ...traceHeaderProblems(sources),
     ...secretAnswerProblems(name, sources, read("src/index.ts")),
     ...secretDoorProblems(name, sources),
     ...requestPathProblems(name, sources, pending.get(name)),
