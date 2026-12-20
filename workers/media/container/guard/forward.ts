@@ -5,9 +5,10 @@
 import { connect, createServer } from "node:net";
 import type { Server } from "node:net";
 
-import { MOST_CONNECTIONS } from "./proxy.ts";
-
-/** A listener, not yet listening, whose every connection goes on to the Unix socket at `to`. */
+/**
+ * A listener, not yet listening, whose every connection goes on to the Unix socket at `to`. It caps
+ * nothing itself: the guard behind it serves at most its own number at once.
+ */
 export const forwarder = (to: string): Server => {
   const server = createServer((client) => {
     const onward = connect({ path: to });
@@ -20,6 +21,5 @@ export const forwarder = (to: string): Server => {
     });
     client.pipe(onward).pipe(client);
   });
-  server.maxConnections = MOST_CONNECTIONS;
   return server;
 };

@@ -129,9 +129,11 @@ export const guardNetwork = (
     );
   }
   const network = set.value ?? "";
-  if (network === "host" || /^(?:container|ns):/u.test(network)) {
+  // Podman reads the mode before a `:` or `,`: `host:x` and `host,other` are the host's network too.
+  const mode = /^(?<mode>[^:,]*)/u.exec(network)?.groups?.mode ?? "";
+  if (mode === "host" || mode === "container" || mode === "ns") {
     return why(
-      `MEDIA_CONTAINER_ARGS gives --network=${network}, which would share the network of ${network === "host" ? "this host" : "another container or namespace"} with the media guard, so no job starts with it`
+      `MEDIA_CONTAINER_ARGS gives --network=${network}, which would share the network of ${mode === "host" ? "this host" : "another container or namespace"} with the media guard, so no job starts with it`
     );
   }
   return { ok: true, value: args };

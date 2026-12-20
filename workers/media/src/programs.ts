@@ -5,8 +5,10 @@ import { Effect } from "effect";
 import { BLOCKED, PROXY_URL } from "../container/guard/proxy.ts";
 import { fromJson3, fromVtt } from "./captions.ts";
 import type { Track } from "./captions.ts";
+import type { Ran } from "./execute.ts";
 import { parseObject } from "./json.ts";
-import type { Ran, Session } from "./tools.ts";
+import { GUARD_GONE } from "./tools.ts";
+import type { Session } from "./tools.ts";
 import { Trouble } from "./trouble.ts";
 
 export const WORK = "/work";
@@ -46,6 +48,10 @@ const GONE =
 const whyNot = (ran: Ran): Trouble["reason"] => {
   if (ran.timedOut) {
     return "timeout";
+  }
+  // The way out stopped answering under the tool: nothing the site did.
+  if (ran.says === GUARD_GONE) {
+    return "unavailable";
   }
   // Before the refusals: a 403 from the guard is an address it would not open, not a sign-in.
   if (BLOCKED_BY_GUARD.test(ran.says) || TUNNEL_REFUSED.test(ran.says)) {
