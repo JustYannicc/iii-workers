@@ -86,3 +86,21 @@ test("reject repeated top-level names, even escaped or after long inputs, but al
     { model: "first", candidates: 1 }
   );
 });
+
+test.each([
+  [{ reasoning: { effort: "high" } }, 24_576],
+  [{ reasoning_effort: "minimal" }, 512],
+  [{ max_reasoning_tokens: 120 }, 120],
+  [{ reasoning: { max_reasoning_tokens: 33 } }, 33],
+  [{ thinking: { type: "enabled", budget_tokens: 1024 } }, 1024],
+  [{ output_config: { effort: "low" } }, 1024],
+  [{ generationConfig: { thinkingConfig: { thinkingBudget: 123 } } }, 123],
+  [{ generation_config: { thinking_config: { thinking_budget: 124 } } }, 124],
+  [{ generationConfig: { thinkingConfig: { thinkingLevel: "MEDIUM" } } }, 8192],
+  [{ reasoning: { effort: "auto" } }, 0],
+  [{ thinking: { type: "disabled", budget_tokens: 100 } }, 0],
+] as const)("the cancellation budget for %j is %d tokens", (body, budget) => {
+  const bound = read(JSON.stringify(body));
+  assert.notEqual(bound, "duplicate");
+  assert.equal(bound === "duplicate" ? -1 : (bound.reasoning ?? 0), budget);
+});

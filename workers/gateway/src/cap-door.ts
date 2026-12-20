@@ -14,7 +14,7 @@ import { readBodyBytes } from "./request-body.ts";
 import type { CurrentSettings } from "./settings.ts";
 import type { TurnFacts } from "./turn-contract.ts";
 
-type RecordTurn = (facts: TurnFacts) => void;
+type RecordTurn = (facts: TurnFacts, streamedOutput?: number) => void;
 type Reply = ServerResponse | Duplex;
 
 const unsupported = JSON.stringify({
@@ -113,7 +113,10 @@ export const capDoor = (record: RecordTurn) =>
               return;
             }
             const turn = yield* Effect.callback<TurnFacts>((resume) => {
-              start((facts) => {
+              start((facts, streamedOutput) => {
+                if (streamedOutput !== undefined) {
+                  bound.streamedOutput = streamedOutput;
+                }
                 resume(Effect.succeed(facts));
               }, body);
             });

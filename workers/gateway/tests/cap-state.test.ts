@@ -297,3 +297,30 @@ test("partial usage charges bounded tokens and USD, and a larger allowance remai
     }).pipe(Effect.provide(setup()))
   );
 });
+
+test.each(["restart", "midnight"])(
+  "a vanished tally blocks admission until %s",
+  async (reset) => {
+    let state = memoryState();
+    const cap = { ...entry, requests: 1 };
+    await Effect.runPromise(
+      Effect.gen(function* vanished() {
+        yield* TestClock.setTime(Date.parse("2026-03-09T03:30:00Z"));
+        const admit = yield* makeCaps;
+        const finish = yield* begin(admit, cap);
+        yield* finish(turn);
+        state = memoryState();
+        assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
+        if (reset === "midnight") {
+          yield* TestClock.adjust("29 minutes");
+          assert.partialDeepStrictEqual(yield* admit(cap), { status: 503 });
+          yield* TestClock.adjust("1 minute");
+        }
+        const resumed = reset === "restart" ? yield* makeCaps : admit;
+        const settle = yield* begin(resumed, cap);
+        yield* settle(turn);
+        assert.partialDeepStrictEqual(yield* resumed(cap), { status: 429 });
+      }).pipe(Effect.provide(setup((id, payload) => state(id, payload))))
+    );
+  }
+);

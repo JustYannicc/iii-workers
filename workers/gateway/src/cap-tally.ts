@@ -1,4 +1,4 @@
-import { BigDecimal, Schema } from "effect";
+import { BigDecimal, Effect, Schema } from "effect";
 
 import { Reasons } from "./cap-contract.ts";
 import type { KeyCap } from "./cap-settings.ts";
@@ -19,7 +19,13 @@ type Totals = typeof Amounts.Type;
 export const Tally = Schema.Struct({
   measured: Amounts,
   estimated: Amounts,
-  byReason: Reasons,
+  byReason: Schema.Struct({
+    ...Reasons.fields,
+    // Existing rows predate separate cancellation charges.
+    client_cancelled: count.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(0))
+    ),
+  }),
   pricesSince: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 type Breakdown = typeof Tally.Type;
@@ -29,6 +35,7 @@ export const emptyTally: Breakdown = {
   estimated: empty,
   byReason: {
     unknown_model: 0,
+    client_cancelled: 0,
     unknown_limits: 0,
     unknown_price: 0,
     usage_unreadable: 0,
