@@ -111,3 +111,11 @@ It covers pages in iii's console. The atoms, `query` and `action` need only an `
 A page can call any function by id: `consoleWorker` passes every call to the console tab's client, as iii's own pages do, so a page keeps to its own worker's functions by convention. Scoping a page to its worker would be the console's change.
 
 The other way round, any worker can call the functions a page calls: the engine names a console tab's calls `browser:<random>`, and nothing marks which worker's page made them. A function only the page (or the worker's views) calls says `callers: "app"` on its contract, and its worker refuses other workers, agents' sessions and `iii call`, though not another worker's page, which calls under the same tab's `browser:` name; `private: true` would refuse the page too. [`iii-effect`'s README](../iii-effect/README.md#who-may-call-it) has the measured table.
+
+## Check scrolling in Chrome
+
+Run `pnpm --filter iii-effect-ui test:browser` from the workspace root. The package's `test` script runs this after the unit tests. Vitest Browser Mode uses Playwright with the installed Google Chrome executable. On Linux it looks for `/usr/bin/google-chrome`, on macOS in Applications and on Windows in Program Files. For another location, set `CHROME_PATH` to the executable, including for Chrome for Testing. A missing executable fails during configuration. The tests never download a browser.
+
+Each case starts with the final row below a 420px-high pane. At both 1440px and 390px wide, a wheel scroll and the End key must each bring that row fully into view from the top. The test checks that the column scrolled and that the row receives pointer hits. For the keyboard case the host focuses the pane's `data-autofocus` element, as the console does when it activates a pane.
+
+The tests mount `PageScroll` alone and through the Captures and Sample Service page registrations. An in-memory client supplies rows. The test host supplies the clipping console frame because the console provides it at runtime. This checks the page sources and scroll behavior offline. It does not start an engine or exercise the deployed console, its focus timing or the complete compiled theme.

@@ -168,3 +168,19 @@ test("each test file has one runner, read from the package's test script", () =>
     "vitest",
   ]);
 });
+
+test("the browser config owns its files only while the package runs it, and only once", () => {
+  const folder = "packages/iii-effect-ui";
+  const browser = "vitest run --config vitest.browser.config.ts";
+  const unit = "vitest run --config ../../vitest.config.ts";
+  const file = "browser/page-scroll.test.tsx";
+  const both = runnersOf(`${unit} && ${browser}`, folder);
+  const name = "vitest (vitest.browser.config.ts)";
+  assert.deepEqual(runnersFor(both, file), [name]);
+  assert.deepEqual(runnersFor(both, "tests/page-scroll.test.ts"), ["vitest"]);
+  assert.deepEqual(runnersFor(runnersOf(unit, folder), file), []);
+  assert.deepEqual(
+    runnersFor(runnersOf(`${browser} && ${browser}`, folder), file),
+    [name, name]
+  );
+});

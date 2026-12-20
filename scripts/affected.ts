@@ -95,13 +95,23 @@ export const shardsOf = (
   }));
 };
 
+// These pages are imported by the browser tests, not by the library. A workspace dependency
+// in the reverse direction would make a cycle.
+const testPackages = (packages: readonly Package[]) => {
+  const names = new Set(packages.map((item) => item.name));
+  if (names.has("capture") || names.has("sample-service")) {
+    names.add("iii-effect-ui");
+  }
+  return [...names];
+};
+
 /** The plan for the selected packages. */
 export const planFor = (
   everything: boolean,
   packages: readonly Package[]
 ): Plan => ({
   everything,
-  shards: shardsOf(packages.map((item) => item.name)),
+  shards: shardsOf(testPackages(packages)),
   workers: packages
     .flatMap((item) =>
       item.dir.startsWith("workers/") ? [path.basename(item.dir)] : []
