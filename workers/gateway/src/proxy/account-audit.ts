@@ -17,7 +17,7 @@ import { snapshotPerStatement } from "../routing/drain.ts";
 import { anyProvider } from "../routing/types.ts";
 import type { RouterOptions, Slot } from "../routing/types.ts";
 import { AccountBlocked } from "./account-blocked.ts";
-import { lockSlot, reserveAndDrain } from "./account-drain.ts";
+import { journalTable, lockSlot, reserveAndDrain } from "./account-drain.ts";
 import type { Drain } from "./account-drain.ts";
 
 export type VaultOperation =
@@ -46,27 +46,29 @@ export const requireReadCommitted = Effect.gen(function* isolation() {
   }
 });
 
-const prepareJournal = Effect.gen(function* prepareJournal() {
-  const sql = yield* SqlClient.SqlClient;
-  // Events holds its bootstrap lock until commit. An existing journal
-  // needs no schema creation or index ownership by the producer.
-  const [journal] = yield* sql<{ ready: boolean }>`SELECT
-      to_regclass('pool_account_audit') IS NOT NULL AS ready`;
-  if (journal?.ready === true) {
-    // A legacy unresolved write may already have reached the vault.
-    const [column] = yield* sql<{ present: boolean }>`SELECT EXISTS(
+type Journal = Effect.Success<ReturnType<typeof journalTable>>;
+const prepareJournal = ({ table, regclass }: Journal) =>
+  Effect.gen(function* migrateJournal() {
+    const sql = yield* SqlClient.SqlClient;
+    // Events holds its bootstrap lock until commit. An existing journal
+    // needs no schema creation or index ownership by the producer.
+    const [journal] = yield* sql<{ ready: boolean }>`SELECT
+      ${regclass} IS NOT NULL AS ready`;
+    if (journal?.ready === true) {
+      // A legacy unresolved write may already have reached the vault.
+      const [column] = yield* sql<{ present: boolean }>`SELECT EXISTS(
       SELECT 1 FROM pg_catalog.pg_attribute
-      WHERE attrelid='pool_account_audit'::regclass AND attname='phase' AND NOT attisdropped
+      WHERE attrelid=${regclass} AND attname='phase' AND NOT attisdropped
     ) AS present`;
-    if (column?.present !== true) {
-      yield* sql`ALTER TABLE pool_account_audit ADD COLUMN claim_digest text, ADD COLUMN phase text NOT NULL DEFAULT 'pending'
+      if (column?.present !== true) {
+        yield* sql`ALTER TABLE ${table} ADD COLUMN claim_digest text, ADD COLUMN phase text NOT NULL DEFAULT 'pending'
         CHECK(phase IN ('draining','pending','claimed','abandoned')),
         DROP CONSTRAINT pool_account_audit_outcome_check,
         ADD CONSTRAINT pool_account_audit_outcome_check CHECK(outcome IN ('applied','failed','uncertain','denied','abandoned'))`;
+      }
+      return;
     }
-    return;
-  }
-  yield* sql`CREATE TABLE pool_account_audit (
+    yield* sql`CREATE TABLE ${table} (
       id uuid PRIMARY KEY,
       pool text NOT NULL,
       generation bigint NOT NULL,
@@ -81,36 +83,39 @@ const prepareJournal = Effect.gen(function* prepareJournal() {
       CHECK ((outcome IS NULL) = (resolved_at IS NULL)),
       CHECK (reconciled_at IS NULL OR outcome IS NOT DISTINCT FROM 'uncertain')
     )`;
-  yield* sql`CREATE UNIQUE INDEX pool_account_unresolved
-      ON pool_account_audit(pool, account)
+    yield* sql`CREATE UNIQUE INDEX pool_account_unresolved
+      ON ${table}(pool, account)
       WHERE outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL)`;
-});
+  });
 
-const checkProducer = Effect.gen(function* checkProducer() {
-  const sql = yield* SqlClient.SqlClient;
-  const [access] = yield* sql<{ ready: boolean }>`SELECT
+const checkProducer = ({ regclass }: Journal) =>
+  Effect.gen(function* verifyProducer() {
+    const sql = yield* SqlClient.SqlClient;
+    const [access] = yield* sql<{ ready: boolean }>`SELECT
     has_column_privilege('events_admin_outbox','operation','INSERT')
     AND has_column_privilege('events_admin_outbox','outcome','INSERT')
     AND NOT row_security_active('events_admin_outbox')
-    AND NOT row_security_active('pool_account_audit') AS ready`;
-  if (access?.ready !== true) {
-    return yield* blocked;
-  }
-});
+    AND NOT pg_catalog.row_security_active(${regclass}) AS ready`;
+    if (access?.ready !== true) {
+      return yield* blocked;
+    }
+  });
 
 const initialize = (token: Generation) =>
   Effect.gen(function* recoverAccounts() {
     const sql = yield* SqlClient.SqlClient;
     yield* initializeAdminAuditInTransaction;
-    yield* prepareJournal;
-    yield* checkProducer;
+    // The router may not have initialized its state yet. Bootstrap beside the lease.
+    const journal = yield* journalTable("lease");
+    yield* prepareJournal(journal);
+    yield* checkProducer(journal);
     // Draining was never permitted to send. Only pending could have sent.
-    yield* sql`UPDATE pool_account_audit SET phase='abandoned', outcome='abandoned', resolved_at=clock_timestamp()
+    yield* sql`UPDATE ${journal.table} SET phase='abandoned', outcome='abandoned', resolved_at=clock_timestamp()
       WHERE pool=${token.pool} AND generation < ${token.generation} AND outcome IS NULL AND phase='draining' AND claim_digest IS NULL`;
     // Never take over live work. A new generation can only quarantine the
     // previous owner's pending operation, even if the vault now looks empty.
     const abandoned = yield* sql<{ operation: VaultOperation }>`
-      UPDATE pool_account_audit SET outcome='uncertain', resolved_at=clock_timestamp(),
+      UPDATE ${journal.table} SET outcome='uncertain', resolved_at=clock_timestamp(),
       phase=CASE WHEN claim_digest IS NOT NULL THEN 'claimed' ELSE phase END
       WHERE pool=${token.pool} AND generation < ${token.generation} AND outcome IS NULL
       RETURNING operation`;
@@ -215,13 +220,15 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
           })
         );
       }).pipe(Effect.provideService(SqlClient.SqlClient, sql), privateSql);
+    const mode = drain ? "route" : "lease";
     yield* transaction(initialize(token));
 
     const isAvailable = (account: string) =>
       transaction(
         Effect.gen(function* checkAccount() {
-          yield* checkProducer;
-          const rows = yield* sql`SELECT 1 FROM pool_account_audit
+          const journal = yield* journalTable(mode);
+          yield* checkProducer(journal);
+          const rows = yield* sql`SELECT 1 FROM ${journal.table}
           WHERE pool=${token.pool} AND account=${account}
           AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
           return rows.length === 0;
@@ -255,26 +262,16 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
         const reserve = transaction(
           Effect.gen(function* reserveSlot() {
             const holds = drain ? yield* lockSlot(token, account, drain) : 0;
-            // A different search path can send an intent to a journal the
-            // router never reads. Check after taking its route state lock.
-            if (drain) {
-              const [tables] = yield* sql<{ together: boolean }>`SELECT
-                (SELECT relnamespace FROM pg_catalog.pg_class
-                  WHERE oid = to_regclass('pool_account_audit'))
-                = (SELECT relnamespace FROM pg_catalog.pg_class
-                  WHERE oid = to_regclass('gateway_route_state')) AS together`;
-              if (tables?.together !== true) {
-                return yield* blocked;
-              }
-            }
-            yield* checkProducer;
+            // Check the path-resolved journal against the route state just locked.
+            const journal = yield* journalTable(drain ? "reserve" : "lease");
+            yield* checkProducer(journal);
             if (refresh?.step === "commit") {
               // The claim already excludes this slot. Consume it atomically
               // so two commits cannot both enter the external swap.
               const [claim] = yield* sql<{
                 id: string;
                 phase: string;
-              }>`UPDATE pool_account_audit
+              }>`UPDATE ${journal.table}
                 SET phase=CASE WHEN claim_digest=${refresh.digest} AND ${holds}=0 THEN 'pending' ELSE 'draining' END
                 WHERE pool=${token.pool} AND generation=${token.generation} AND account=${account}
                 AND operation='refresh' AND phase='claimed' AND outcome IS NULL
@@ -285,7 +282,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
               return { id: claim.id, wait: claim.phase === "draining" };
             }
             const created = randomUUID();
-            const rows = yield* sql`INSERT INTO pool_account_audit
+            const rows = yield* sql`INSERT INTO ${journal.table}
             (id,pool,generation,account,operation,phase)
             VALUES (${created},${token.pool},${token.generation},${account},${operation},${drain ? "draining" : "pending"})
             ON CONFLICT (pool,account)
@@ -319,9 +316,10 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
         );
         yield* transaction(
           Effect.gen(function* resolveIntent() {
+            const journal = yield* journalTable(mode);
             if (refresh?.step === "claim" && outcome === "applied") {
               const held =
-                yield* sql`UPDATE pool_account_audit SET phase='claimed',claim_digest=${refresh.digest}
+                yield* sql`UPDATE ${journal.table} SET phase='claimed',claim_digest=${refresh.digest}
               WHERE id=${id} AND pool=${token.pool} AND generation=${token.generation}
               AND outcome IS NULL AND phase='pending' RETURNING id`;
               if (held.length !== 1) {
@@ -329,7 +327,7 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
               }
               return;
             }
-            const rows = yield* sql`UPDATE pool_account_audit
+            const rows = yield* sql`UPDATE ${journal.table}
           SET outcome=CASE WHEN claim_digest IS NOT NULL AND ${outcome}::text <> 'applied' THEN 'uncertain' ELSE ${outcome} END,
               resolved_at=clock_timestamp(), claim_digest=NULL
           WHERE id=${id} AND pool=${token.pool} AND generation=${token.generation}

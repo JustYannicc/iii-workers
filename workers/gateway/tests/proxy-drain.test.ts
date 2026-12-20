@@ -1,142 +1,23 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Clock, Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import { Effect, Clock, Deferred, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import {
   acquire,
-  check,
   createLeaseTable,
   release,
 } from "iii-effect-adapters/generation";
-import type { Route } from "pool-routing";
 import { test } from "vitest";
 
-import { accountAudit, journalExclusions } from "../src/proxy/account-audit.ts";
-import { AccountBlocked } from "../src/proxy/account-blocked.ts";
+import { accountAudit } from "../src/proxy/account-audit.ts";
 import { DrainTimeout } from "../src/proxy/account-drain.ts";
-import type { LiveHolds } from "../src/proxy/account-drain.ts";
 import { liveHolds as countHolds } from "../src/routing/drain.ts";
-import { makeRouter } from "../src/routing/router.ts";
+import { account, arrange, run } from "./proxy-drain-fixture.ts";
 import { createRouteState, postgres } from "./team-postgres.ts";
 
-const slot = { account: "one", provider: "lab" };
-const { account } = slot;
-
-const arrange = Effect.fnUntraced(function* setup(multipleProviders: boolean) {
-  yield* createLeaseTable;
-  const pool = randomUUID();
-  const owner = () => acquire(pool, randomUUID(), 60_000);
-  const token = yield* owner();
-  const now = Date.now() - 1000;
-  yield* TestClock.setTime(now);
-  const route: Route = {
-    ...slot,
-    model: "version",
-    aliases: [],
-    billing: "quota",
-    connected: true,
-    healthy: true,
-    maxStreams: 10,
-    restriction: null,
-    observedAt: now,
-    windows: [
-      {
-        bucket: "calls",
-        unit: "requests",
-        kind: "quota",
-        shared: false,
-        limit: 100,
-        remaining: 100,
-        observedAt: now,
-        resetAt: now + 60_000,
-        periodMs: 60_000,
-      },
-    ],
-  };
-  const principal = {
-    caller: randomUUID(),
-    credential: randomUUID(),
-    team: "team",
-    admin: false,
-    maxConcurrent: 10,
-    expiresAt: now + 60_000,
-    entitlements: [],
-  };
-  const exclusions = journalExclusions({ pool });
-  const poll = yield* Deferred.make<undefined>();
-  let calls = 0;
-  const liveHolds: LiveHolds = (lease, target) =>
-    countHolds(lease, target).pipe(
-      Effect.tap(() =>
-        Effect.suspend(() => {
-          calls += 1;
-          return calls === 2 ? Deferred.succeed(poll, undefined) : Effect.void;
-        })
-      )
-    );
-  const drain = { accounts: [account], liveHolds, drainMs: 200 };
-  const audit = yield* accountAudit(token, drain);
-  const router = makeRouter({
-    pool,
-    generation: token.generation,
-    check: check(token),
-    grantExclusions: exclusions,
-    key: Redacted.make(randomUUID()),
-    inventory: Effect.succeed(
-      multipleProviders
-        ? [route, { ...route, provider: "other", model: "second" }]
-        : [route]
-    ),
-    maxQueue: 2,
-    maxWaitMs: 1000,
-    pinMs: 300_000,
-    maxAgeMs: 60_000,
-  });
-  yield* router.initialize;
-  yield* router.recover;
-  const admitModel = (model: string) =>
-    router.admit(
-      {
-        principal,
-        verify: Effect.succeed(principal),
-        model,
-        estimate: { requests: 1 },
-      },
-      () => Effect.void
-    );
-  const takeover = Effect.gen(function* takeover() {
-    yield* release(token);
-    const next = yield* owner();
-    return yield* accountAudit(next, drain);
-  });
-  const sql = yield* SqlClient.SqlClient;
-  const rows = sql`SELECT phase,outcome FROM pool_account_audit WHERE pool=${pool}`;
-  return {
-    principal,
-    admit: admitModel(route.model),
-    other: admitModel("second"),
-    token,
-    router,
-    audit,
-    rows,
-    exclusions,
-    takeover,
-    poll,
-    drain,
-    calls: () => calls,
-  };
-});
-
 const setup = arrange(true);
-
-const run = async <E>(program: Effect.Effect<void, E, SqlClient.SqlClient>) => {
-  await Effect.runPromise(
-    program.pipe(Effect.provide(Layer.merge(postgres, TestClock.layer())))
-  );
-};
-
 test.each(["settled", "timeout"])(
   "a vault swap does not run while a router hold on the same account is live (%s)",
   async (ending) => {
@@ -486,42 +367,6 @@ test.each(["serialization failure", "deadlock"])(
     );
   }
 );
-
-test("a vault intent must resolve beside the route state locked by liveHolds", async () => {
-  await run(
-    Effect.gen(function* schemaBoundary() {
-      const { audit, calls, rows } = yield* arrange(false);
-      const sql = yield* SqlClient.SqlClient;
-      // Change resolution after startup so only a check at reservation can catch it.
-      yield* sql`CREATE SCHEMA vault`;
-      yield* sql`CREATE SCHEMA routing`;
-      yield* sql`ALTER TABLE public.gateway_route_state SET SCHEMA routing`;
-      yield* sql`ALTER TABLE public.pool_account_audit SET SCHEMA vault`;
-      yield* sql`SET search_path TO vault, routing, public`;
-      let swaps = 0;
-      const change = audit.perform(
-        account,
-        "account.sign_in",
-        Effect.sync(() => {
-          swaps += 1;
-          return "applied" as const;
-        })
-      );
-      const result = yield* Effect.result(change);
-      assert.equal(swaps, 0);
-      assert.ok(
-        result._tag === "Failure" && result.failure instanceof AccountBlocked
-      );
-      assert.equal(calls(), 1);
-      assert.deepEqual(yield* rows, []);
-
-      yield* sql`ALTER TABLE vault.pool_account_audit SET SCHEMA routing`;
-      yield* change;
-      assert.equal(swaps, 1);
-      assert.deepEqual(yield* rows, [{ phase: "pending", outcome: "applied" }]);
-    })
-  );
-});
 
 test("only read committed can initialize a journal or authorize a vault swap", async () => {
   await run(

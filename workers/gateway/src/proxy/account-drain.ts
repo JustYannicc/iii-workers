@@ -37,16 +37,46 @@ export const lockSlot = (token: Generation, account: string, drain: Drain) =>
     return count;
   });
 
+// Standalone writers use the lease schema. Managed startup may create the
+// journal before Routing creates its state, but a reservation cannot.
+export const journalTable = (mode: "lease" | "route" | "reserve") =>
+  Effect.gen(function* locateJournal() {
+    const sql = yield* SqlClient.SqlClient;
+    const anchor = mode === "lease" ? "pool_leases" : "gateway_route_state";
+    const [row] = yield* sql<{
+      qualified: string;
+      together: boolean | null;
+    }>`SELECT
+      pg_catalog.quote_ident(n.nspname) || '.pool_account_audit' AS qualified,
+      CASE WHEN ${mode === "reserve"} THEN
+        r.relnamespace = (SELECT relnamespace FROM pg_catalog.pg_class
+          WHERE oid = pg_catalog.to_regclass('pool_account_audit'))
+      ELSE true END AS together
+      FROM pg_catalog.pg_class r
+      JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+      WHERE r.oid = pg_catalog.to_regclass(${anchor})`;
+    if (row?.together !== true) {
+      return yield* blocked;
+    }
+    // PostgreSQL quotes the catalog identifier. Never interpolate a request value.
+    return {
+      table: sql.literal(row.qualified),
+      regclass: sql`pg_catalog.to_regclass(${row.qualified})`,
+    };
+  });
+
 const move = (
   token: Generation,
   id: string,
   phase: "pending" | "abandoned",
-  from: "draining" | "pending" | "unsent" = "draining"
+  from: "draining" | "pending" | "unsent" = "draining",
+  mode: "route" | "lease" = "route"
 ) =>
   Effect.gen(function* moveIntent() {
     const sql = yield* SqlClient.SqlClient;
+    const { table } = yield* journalTable(mode);
     const abandoned = phase === "abandoned";
-    const rows = yield* sql`UPDATE pool_account_audit SET
+    const rows = yield* sql`UPDATE ${table} SET
         phase=CASE WHEN ${abandoned} AND claim_digest IS NOT NULL THEN 'claimed' ELSE ${phase} END,
         outcome=CASE WHEN ${abandoned} AND claim_digest IS NULL THEN 'abandoned' ELSE NULL END,
         resolved_at=CASE WHEN ${abandoned} AND claim_digest IS NULL THEN clock_timestamp() ELSE NULL END
@@ -147,9 +177,9 @@ export const reserveAndDrain = <E>(
           : Effect.void;
       yield* restore(idle).pipe(
         Effect.onInterrupt(() =>
-          transaction(move(token, id, "abandoned", "unsent")).pipe(
-            Effect.mapError(() => new AccountBlocked())
-          )
+          transaction(
+            move(token, id, "abandoned", "unsent", drain ? "route" : "lease")
+          ).pipe(Effect.mapError(() => new AccountBlocked()))
         )
       );
       return id;
