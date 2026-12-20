@@ -3,6 +3,7 @@
 // result is kept and answered again without doing the work twice.
 import { createHash } from "node:crypto";
 
+import { waitFor, working } from "container-job/jobs";
 import { Deferred, Duration, Effect, Option } from "effect";
 import type { Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
@@ -21,7 +22,7 @@ import {
 import type { Working } from "./contracts.ts";
 import { Host } from "./host.ts";
 import { Jobs } from "./jobs.ts";
-import type { Job } from "./jobs.ts";
+import type { FunctionJobs } from "./jobs.ts";
 import { Store } from "./kept.ts";
 import type { Shelf } from "./kept.ts";
 import { notHeld } from "./network.ts";
@@ -52,25 +53,10 @@ const jobId = (fn: string, ...parts: readonly unknown[]) =>
     .digest("hex")
     .slice(0, 20);
 
-const working = <A>(job: Job<A>): Working => {
-  const { progress } = job;
-  return {
-    elapsed_seconds: Math.round((Date.now() - job.startedAt) / 100) / 10,
-    expected_seconds:
-      progress.expectedEnd === null
-        ? null
-        : Math.max(1, Math.round((progress.expectedEnd - Date.now()) / 1000)),
-    hint: "Still working. Call again now with the same input: it waits for this same job and returns the result when it is there. Do not pass fresh.",
-    id: job.id,
-    stage: progress.stage,
-    status: "working",
-    steps: [...progress.steps],
-  };
-};
-
 /** What a job needs, besides its work: an id, what it is about, and how its result is kept. */
 interface Asked<A extends { readonly cached: boolean }, R> {
   readonly fn: string;
+  readonly jobs: FunctionJobs<A>;
   readonly id: string;
   readonly subject: string;
   readonly input: { readonly wait_seconds?: number; readonly fresh?: boolean };
@@ -93,16 +79,15 @@ const answer = <A extends { readonly cached: boolean }, R>(
   Effect.gen(function* answerJob() {
     const log = yield* EvlogLogger;
     const current = yield* settings.get;
-    const jobs = yield* Jobs;
     const store = yield* Store;
-    const { fn, id, input, subject } = asked;
+    const { fn, id, input, jobs, subject } = asked;
     const fresh = input.fresh === true;
     log.set({ media: { fresh, id, subject: onLogs(subject) } });
 
     if (fresh) {
       yield* jobs.forget(id, FRESH);
     }
-    let found = Option.getOrUndefined(yield* jobs.find<A>(id));
+    let found = Option.getOrUndefined(yield* jobs.find(id));
     // A finished job whose result is gone (a download deleted from storage) is done again.
     if (
       found !== undefined &&
@@ -130,7 +115,7 @@ const answer = <A extends { readonly cached: boolean }, R>(
         log.set({ media: { cached: true, status: "done" } });
         return { ...kept, cached: true };
       }
-      ({ job: found, started } = yield* jobs.start<A, R>({
+      ({ job: found, started } = yield* jobs.start<R>({
         function: fn,
         id,
         keep: (result) =>
@@ -156,7 +141,10 @@ const answer = <A extends { readonly cached: boolean }, R>(
     }
     const job = found;
     const endedBefore = Deferred.isDoneUnsafe(job.result);
-    const waited = yield* Deferred.await(job.result).pipe(
+    const waited = yield* waitFor(
+      job,
+      input.wait_seconds ?? current.waitSeconds
+    ).pipe(
       Effect.mapError(
         ({ message, reason, steps }) =>
           new MediaFailed({ message, reason, steps: [...steps], subject })
@@ -172,13 +160,13 @@ const answer = <A extends { readonly cached: boolean }, R>(
             },
           });
         })
-      ),
-      Effect.timeoutOption(
-        Duration.seconds(input.wait_seconds ?? current.waitSeconds)
       )
     );
     if (Option.isNone(waited)) {
-      const now = working(job);
+      const now: Working = {
+        ...working(job),
+        hint: "Still working. Call again now with the same input: it waits for this same job and returns the result when it is there. Do not pass fresh.",
+      };
       log.set({ media: { stage: now.stage, started, status: "working" } });
       return now;
     }
@@ -193,6 +181,7 @@ export const detailsLive = implement(details, (input) =>
     const subject = subjectOf(url);
     return yield* answer({
       fn: details.id,
+      jobs: (yield* Jobs).details,
       id: jobId(details.id, subject),
       input,
       keepHours: current.keepTextHours,
@@ -211,6 +200,7 @@ export const captionsLive = implement(captions, (input) =>
     const language = input.language ?? null;
     return yield* answer({
       fn: captions.id,
+      jobs: (yield* Jobs).captions,
       id: jobId(captions.id, subjectOf(url), language),
       input,
       keepHours: current.keepTextHours,
@@ -284,6 +274,7 @@ export const transcriptLive = implement(transcript, (input) =>
       return inOwnWords(
         yield* answer({
           fn: transcript.id,
+          jobs: (yield* Jobs).transcript,
           id,
           input,
           // A stored file can be replaced under the same key: its words are not kept.
@@ -291,7 +282,7 @@ export const transcriptLive = implement(transcript, (input) =>
           shelf: "text",
           schema: TranscriptDone,
           subject,
-          work: fileTranscriptWork(id, file, language).pipe(
+          work: fileTranscriptWork(file, language).pipe(
             Effect.map(({ words }) => ({ ...words, details: null }))
           ),
         })
@@ -304,6 +295,7 @@ export const transcriptLive = implement(transcript, (input) =>
     return inOwnWords(
       yield* answer({
         fn: transcript.id,
+        jobs: (yield* Jobs).transcript,
         id: strict
           ? jobId(transcript.id, subjectOf(url), language, "strict")
           : jobId(transcript.id, subjectOf(url), language),
@@ -335,6 +327,7 @@ export const downloadLive = implement(download, (input) =>
     );
     return yield* answer({
       fn: download.id,
+      jobs: (yield* Jobs).download,
       id,
       input,
       keepHours: current.keepFileHours,

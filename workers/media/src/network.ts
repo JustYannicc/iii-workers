@@ -4,35 +4,10 @@
 // network is held to the internet: a strict transcript, the one the reader asks for, starts only
 // on a network recognised here.
 
-// The podman arguments that may appear beside the network, each whole: anything else (a flag
-// that takes the next argument as its value, a pod, a host entry) is not recognised.
-const BESIDE = /^(?:--no-hosts|--http-proxy=false|--dns=[\w.:]+)$/u;
-
-/** What was read, or why it is not recognised. */
-export type Read<A> =
-  | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly why: string };
+import { networkOf } from "container-job/podman";
+import type { Read } from "container-job/podman";
 
 const why = (reason: string): Read<never> => ({ ok: false, why: reason });
-
-/** The network the arguments set, given once as `--network=X` or `--net=X`, or why not. */
-const networkOf = (args: readonly string[]): Read<string | null> => {
-  let network: string | null = null;
-  for (const arg of args) {
-    const joined = /^--(?:network|net)=(?<value>.*)$/u.exec(arg);
-    if (joined) {
-      if (network !== null) {
-        return why("the network is given more than once");
-      }
-      network = joined.groups?.value ?? "";
-    } else if (!BESIDE.test(arg)) {
-      return why(
-        `MEDIA_CONTAINER_ARGS holds ${arg}, which is not recognised here`
-      );
-    }
-  }
-  return { ok: true, value: network };
-};
 
 // pasta's options that may appear, and the values they may take: anything else (an option given
 // as `--name=value`, an abbreviation, an address of the container's own, a mapping of the host's
@@ -104,41 +79,6 @@ const readPasta = (list: string): Read<Pasta> => {
   return { ok: true, value: pasta };
 };
 
-/**
- * The arguments that give the guard's container its network, or why no job starts with them. They
- * were the tools' own before the guard had a container of its own, and each keeps its meaning or
- * is refused with a reason: a network (`--network=`/`--net=`, once) is the guard's, so the
- * connections it opens leave by it; `--no-hosts`, `--dns=` and `--http-proxy=false` go with it.
- * The host's network, another container's or namespace's, and a pod would share a network with
- * something else, so they are refused, as is every other argument: it would have changed the
- * tools' container, which now has no network and takes nothing from here.
- */
-export const guardNetwork = (
-  args: readonly string[]
-): Read<readonly string[]> => {
-  const set = networkOf(args.filter((arg) => !arg.startsWith("--pod")));
-  const pod = args.find((arg) => arg.startsWith("--pod"));
-  if (pod !== undefined) {
-    return why(
-      `MEDIA_CONTAINER_ARGS holds ${pod}: a pod shares one network among its containers, and the media tools have none of their own now, so no job starts with it`
-    );
-  }
-  if (!set.ok) {
-    return why(
-      `${set.why}: MEDIA_CONTAINER_ARGS gives the media guard's container its network, and holds only --network=…, --no-hosts, --dns=… and --http-proxy=false now, so no job starts with it`
-    );
-  }
-  const network = set.value ?? "";
-  // Podman reads the mode before a `:` or `,`: `host:x` and `host,other` are the host's network too.
-  const mode = /^(?<mode>[^:,]*)/u.exec(network)?.groups?.mode ?? "";
-  if (mode === "host" || mode === "container" || mode === "ns") {
-    return why(
-      `MEDIA_CONTAINER_ARGS gives --network=${network}, which would share the network of ${mode === "host" ? "this host" : "another container or namespace"} with the media guard, so no job starts with it`
-    );
-  }
-  return { ok: true, value: args };
-};
-
 /** The host's default route: unknown where there is no route table to read (not Linux). */
 export type Route =
   | { readonly known: false }
@@ -179,7 +119,7 @@ export const notHeld = (
   args: readonly string[],
   route: Route = UNKNOWN
 ): string | null => {
-  const set = networkOf(args);
+  const set = networkOf(args, "MEDIA_CONTAINER_ARGS");
   if (!set.ok) {
     return set.why;
   }

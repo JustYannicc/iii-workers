@@ -1,9 +1,9 @@
 // The work of each job: ask the site about a link, fetch its captions, put its speech into
 // words, download its file. Moved from reader's media.ts; the programs are in
 // ./programs.ts and ./speech.ts, and this decides between them.
-import { lstat, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 
+import { plainFile, scratch } from "container-job/podman";
 import { Effect } from "effect";
 
 import { chooseTrack, clock, tracksOf } from "./captions.ts";
@@ -361,34 +361,12 @@ export const transcriptWork = (
     return { found, words };
   }).pipe(Effect.scoped);
 
-/** A scratch folder on this host for one job, removed with the scope. */
-const scratch = (id: string) =>
-  Effect.gen(function* makeScratch() {
-    const host = yield* Host;
-    const folder = path.resolve(host.dataDir, "passing", id);
-    yield* Effect.acquireRelease(
-      Effect.promise(async () => {
-        await rm(folder, { force: true, recursive: true });
-        await mkdir(folder, { recursive: true });
-      }),
-      () =>
-        Effect.promise(async () => {
-          await rm(folder, { force: true, recursive: true });
-        })
-    );
-    return folder;
-  });
-
-export const fileTranscriptWork = (
-  id: string,
-  file: StoredFile,
-  language: string | null
-) =>
+export const fileTranscriptWork = (file: StoredFile, language: string | null) =>
   Effect.gen(function* transcriptOfFile() {
     const tools = yield* Tools;
     const storage = yield* Storage;
     const current = yield* settings.get;
-    const folder = yield* scratch(id);
+    const folder = yield* scratch((yield* Host).dataDir);
     const local = path.join(folder, "input");
     yield* stage("fetching the stored file");
     const stored = yield* step(
@@ -479,7 +457,7 @@ export const downloadWork = (
     const current = yield* settings.get;
     const { found, session } = yield* opened(url);
     yield* notLive(found);
-    const folder = yield* scratch(id);
+    const folder = yield* scratch((yield* Host).dataDir);
     const seconds = Math.ceil(current.timeoutMinutes * 60);
     yield* stage(`downloading the ${what}`);
     const got = yield* step(
@@ -508,20 +486,9 @@ export const downloadWork = (
     );
     // What the container hands out is a regular file, never a link: a link would point the
     // upload at a file of this host's.
-    const copied = yield* Effect.tryPromise({
-      catch: () =>
-        new Trouble({
-          message: "Nothing came out of the container.",
-          reason: "failed",
-        }),
-      try: async () => await lstat(local),
-    });
-    if (!copied.isFile()) {
-      return yield* new Trouble({
-        message: "What came out of the container is not a plain file.",
-        reason: "failed",
-      });
-    }
+    yield* plainFile(local).pipe(
+      Effect.mapError((message) => new Trouble({ message, reason: "failed" }))
+    );
     const contentType = CONTENT_TYPES[got.ext] ?? "application/octet-stream";
     const file = { bucket: current.bucket, key: `${DOWNLOADS}${id}/${name}` };
     yield* stage("putting it into storage");

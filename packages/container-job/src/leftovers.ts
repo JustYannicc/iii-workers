@@ -10,7 +10,7 @@ import path from "node:path";
 import { Effect } from "effect";
 
 /** A job's name as the worker makes it, and nothing else the folder may hold. */
-const JOB = /^media-[0-9a-f-]{12}$/u;
+const JOB = /^[0-9a-f-]{12}$/u;
 
 export interface Leftovers {
   /** Note a job before its first container; fails when the folder cannot be written. */
@@ -22,7 +22,7 @@ export interface Leftovers {
 }
 
 /** The notes of jobs, in `containers/` under the worker's data folder. */
-export const leftoversIn = (dataDir: string): Leftovers => {
+export const leftoversIn = (dataDir: string, worker: string): Leftovers => {
   const folder = path.join(dataDir, "containers");
   return {
     drop: (name) =>
@@ -30,7 +30,13 @@ export const leftoversIn = (dataDir: string): Leftovers => {
         await rm(path.join(folder, name), { force: true });
       }).pipe(Effect.ignore),
     left: Effect.tryPromise(async () => await readdir(folder)).pipe(
-      Effect.map((names) => names.filter((name) => JOB.test(name))),
+      Effect.map((names) =>
+        names.filter(
+          (name) =>
+            name.startsWith(`${worker}-`) &&
+            JOB.test(name.slice(worker.length + 1))
+        )
+      ),
       // No folder yet: no job was ever noted here.
       Effect.orElseSucceed((): readonly string[] => [])
     ),
@@ -41,7 +47,7 @@ export const leftoversIn = (dataDir: string): Leftovers => {
       }).pipe(
         Effect.mapError(
           () =>
-            `the media worker cannot note its job's containers in ${folder} (MEDIA_DATA_DIR)`
+            `the ${worker} worker cannot note its job's containers in ${folder} (${worker.toUpperCase()}_DATA_DIR)`
         )
       ),
   };
