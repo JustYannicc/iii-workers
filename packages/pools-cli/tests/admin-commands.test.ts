@@ -160,9 +160,14 @@ it("does not display extra fields, control characters or a partial catalog", asy
   expect(f.notes).toEqual([]);
 });
 
-it.each(["connected", "disconnected", "pending", "uncertain"])(
+it.each([
+  ["connected", "provider's sign-in page"],
+  ["disconnected", "pools sign-in <account> --url <same-origin>"],
+  ["pending", "check status again on the same gateway"],
+  ["uncertain", "Do not start another sign-in"],
+])(
   "reads only current slot state %s, never starts sign-in",
-  async (state) => {
+  async (state, guidance) => {
     const f = adminFixture();
     await f.signed();
     f.replies.push(Response.json({ state }));
@@ -172,6 +177,7 @@ it.each(["connected", "disconnected", "pending", "uncertain"])(
     ]);
     expect(await f.requests[0]?.json()).toEqual({ account: "slot-a" });
     expect(f.notes[0]).toContain(`Account ${state}.`);
+    expect(f.notes[0]).toContain(guidance);
     expect(f.output).toEqual([]);
   }
 );
