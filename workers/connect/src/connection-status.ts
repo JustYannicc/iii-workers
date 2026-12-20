@@ -15,4 +15,4 @@ export const notYetOf = (
 
 /** Shared by the account's reason and the console's own failure message. */
 export const blockedSiteWords = <Name extends string>(name: Name) =>
-  `This server's address settings no longer allow this ${name} account's address. Signing in again won't help. Ask whoever runs the server to check those settings.` as const;
+  `This server's address settings no longer allow this ${name} account's address. Signing in again won't help: the server's address settings need to include it.` as const;

@@ -420,7 +420,7 @@ test("a route that is not up names the site and its exit node, and says the exit
   );
   assert.equal(
     route("elsewhere"),
-    "ASVZ is set to sign in from another device, which iii can't do yet. Ask whoever runs this server to change where it signs in from."
+    "ASVZ is set to sign in from another device, which iii can't do yet. Change where it signs in from in the server's settings."
   );
   // No route's name: the exit node is the person's all the same.
   assert.equal(
@@ -433,7 +433,7 @@ test("a route that is not up names the site and its exit node, and says the exit
       { route: "home", route_state: "down", why: "unknown_site" },
       "ASVZ"
     ),
-    "Signing in to this site isn't set up on this server yet. Ask whoever runs this server to set it up."
+    "Signing in to this site isn't set up on this server yet. It's set up on the server itself, not here."
   );
   // Without a state, the sentence for the code alone.
   assert.equal(

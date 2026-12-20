@@ -394,8 +394,8 @@ const Body = ({
           detail={`${data.warning.reason} (${data.warning.code})`}
           headline={
             data.warning.code === "http_exposed"
-              ? "The sign-in pages here can be reached without the check of who you are. Ask whoever runs this server to close that."
-              : "Handing sign-ins to other parts of this server is off. Ask whoever runs this server to turn it back on."
+              ? "The sign-in pages here can be reached without the check of who you are. That's closed in the server's own setup."
+              : "Handing sign-ins to other parts of this server is off. It's turned back on in the server's own setup."
           }
           tone={data.warning.code === "http_exposed" ? "bad" : "warning"}
         />

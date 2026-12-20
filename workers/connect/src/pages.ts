@@ -394,10 +394,10 @@ export const homePage = (
 ): PageResponse => {
   const intro =
     suites.length === 0
-      ? `<p class="muted">Nothing is set up to connect yet. Ask whoever runs this to add a service.</p>`
+      ? `<p class="muted">Nothing is set up to connect yet. A service shows here once something on this server offers one.</p>`
       : `<p class="muted">Connect signs you in at the service and brings you straight back. No password or key is typed here, only a name to tell your accounts apart.</p>`;
   const note = localOnly
-    ? `<p class="note">These links only open in a browser on the engine's own machine. To connect from another device, whoever runs this sets the <code>public_url</code> setting to an address your browser can reach.</p>`
+    ? `<p class="note">These links only open in a browser on the engine's own machine. To connect from another device, set connect's <code>public_url</code> setting to an address your browser can reach.</p>`
     : "";
   return page(
     200,
