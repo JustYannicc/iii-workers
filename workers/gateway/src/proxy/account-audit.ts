@@ -20,6 +20,8 @@ import { fenced } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import { freshSnapshots } from "../routing/store.ts";
+import { anyProvider } from "../routing/types.ts";
 import type { RouterOptions, Slot } from "../routing/types.ts";
 
 export type VaultOperation =
@@ -94,44 +96,34 @@ const initialize = (token: Generation) =>
     }
   });
 
-/** Every configured slot whose account has an unresolved journal row. */
-export const unresolvedSlots = (
-  accounts: readonly string[],
-  slots: readonly Slot[]
-) => {
-  const held = new Set(accounts);
-  return slots.filter(({ account }) => held.has(account));
-};
-
 /**
  * Feed the router's `grantExclusions` from unresolved journal rows: an intent
  * still open (outcome NULL) or an uncertain outcome nobody reconciled. Give it
- * the router's own `pool` and `generation`; a token for anything else refuses
- * instead of reading another pool's rows. The journal has no
- * provider, so a row excludes its account on every configured provider. It is
- * a read inside the router's own transaction, after the pool row lock. A
- * missing journal fails, which closes admission and sends.
+ * the router's own options, so it reads that pool. The journal records no
+ * provider, so each row excludes its account on every provider. It reads
+ * inside the router's transaction, after the pool row lock, and refuses a
+ * missing journal, row security on it and REPEATABLE READ, any of which
+ * would hide a row. A refusal closes admission and sends; settlement goes on.
  */
-export const journalExclusions = (
-  token: Generation,
-  slots: readonly Slot[],
-  router: Pick<RouterOptions, "pool" | "generation">
-) =>
+export const journalExclusions = ({ pool }: Pick<RouterOptions, "pool">) =>
   Effect.gen(function* readUnresolved() {
-    // A mismatched pool would read no rows and exclude nothing.
-    if (token.pool !== router.pool || token.generation !== router.generation) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* freshSnapshots;
+    const [journal] = yield* sql<{ ready: boolean }>`SELECT
+      to_regclass('pool_account_audit') IS NOT NULL
+      AND NOT row_security_active('pool_account_audit') AS ready`;
+    if (journal?.ready !== true) {
       return yield* blocked;
     }
-    const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql<{
       account: string;
-    }>`SELECT account FROM pool_account_audit
-      WHERE pool=${token.pool}
+    }>`SELECT DISTINCT account FROM pool_account_audit
+      WHERE pool=${pool}
       AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
-    return unresolvedSlots(
-      rows.map(({ account }) => account),
-      slots
-    );
+    return rows.map(({ account }): Slot => ({
+      provider: anyProvider,
+      account,
+    }));
   });
 
 /** Open outside an invocation on a private PgClient in a trusted schema.

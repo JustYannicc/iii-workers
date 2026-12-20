@@ -27,7 +27,7 @@ import {
 } from "./reservations.ts";
 import { digest, guarded, makeStore } from "./store.ts";
 import type { Hold, State } from "./store.ts";
-import { RoutingError, refusal } from "./types.ts";
+import { RoutingError, blocks, refusal } from "./types.ts";
 import type {
   Hook,
   Model,
@@ -324,10 +324,7 @@ export const routerWithStore = (
             const choices = eligible.filter(
               (r) =>
                 r.account !== previous?.account &&
-                !blocked.some(
-                  (slot) =>
-                    slot.provider === r.provider && slot.account === r.account
-                )
+                !blocked.some((exclusion) => blocks(exclusion, r))
             );
             if (!choices.length && !previous) {
               return yield* refusal("capacity");
@@ -445,11 +442,7 @@ export const routerWithStore = (
               return yield* refusal("model_unavailable");
             }
             if (
-              blocked.some(
-                (slot) =>
-                  slot.provider === ticket.provider &&
-                  slot.account === ticket.account
-              ) ||
+              blocked.some((exclusion) => blocks(exclusion, ticket)) ||
               !compatibleBudget(state, routes, ticket.provider, now)
             ) {
               return yield* refusal("capacity");
