@@ -12,7 +12,17 @@ import type { WebSocket } from "ws";
 import { EdgeEndpoint } from "../src/edge/endpoint.ts";
 import { binaryFrame, parseText, textFrame } from "../src/edge/protocol.ts";
 
-export type Behaviour = "speak" | "refuse" | "drop" | "quiet" | "mute";
+/** What one connection does: `skewed` refuses the token with a Date an hour ahead. */
+export type Behaviour =
+  | "speak"
+  | "refuse"
+  | "skewed"
+  | "drop"
+  | "quiet"
+  | "mute";
+
+/** Seconds the `skewed` refusal's Date is ahead of this host's clock. */
+export const SKEW_SECONDS = 3600;
 
 export const VOICE_LIST = [
   {
@@ -126,6 +136,10 @@ export interface FakeEdge {
   readonly next: Behaviour[];
   /** Each connection's address and the text frames it sent. */
   readonly seen: { readonly url: string; readonly frames: string[] }[];
+  /** Answers for the next voice-list requests, in order; the list once they run out. */
+  readonly listAnswers: number[];
+  /** How many times the voice list was asked for. */
+  readonly listRequests: () => number;
 }
 
 const OUTPUT_FORMAT = /"outputFormat":"(?<format>[^"]+)"/u;
@@ -176,8 +190,16 @@ export const fakeEdge = Effect.acquireRelease(
   Effect.promise(async () => {
     const next: Behaviour[] = [];
     const seen: FakeEdge["seen"] = [];
+    const listAnswers: number[] = [];
+    let listRequests = 0;
     const server = createServer((request, response) => {
       if (request.url?.startsWith("/voices/list") === true) {
+        listRequests += 1;
+        const status = listAnswers.shift() ?? 200;
+        if (status !== 200) {
+          response.writeHead(status).end();
+          return;
+        }
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify(VOICE_LIST));
         return;
@@ -192,9 +214,11 @@ export const fakeEdge = Effect.acquireRelease(
         url: request.url ?? "",
       };
       seen.push(record);
-      if (behaviour === "refuse") {
+      if (behaviour === "refuse" || behaviour === "skewed") {
+        const offset = behaviour === "skewed" ? SKEW_SECONDS * 1000 : 0;
+        const date = new Date(Date.now() + offset).toUTCString();
         stream.end(
-          `HTTP/1.1 403 Forbidden\r\nDate: ${new Date().toUTCString()}\r\nContent-Length: 0\r\n\r\n`
+          `HTTP/1.1 403 Forbidden\r\nDate: ${date}\r\nContent-Length: 0\r\n\r\n`
         );
         return;
       }
@@ -235,6 +259,8 @@ export const fakeEdge = Effect.acquireRelease(
         socket: `ws://127.0.0.1:${port}/edge/v1?TrustedClientToken=test`,
         voices: `http://127.0.0.1:${port}/voices/list?trustedclienttoken=test`,
       }),
+      listAnswers,
+      listRequests: () => listRequests,
       next,
       seen,
     };

@@ -81,10 +81,18 @@ export const languagesOf = (rows: readonly VoiceRow[]) =>
     ),
   ].toSorted();
 
+/** How long a failed read of the list is answered from memory. */
+const FAILURE_MEMORY_MS = 30_000;
+
 export class Voices extends Context.Service<
   Voices,
   {
-    /** The list, read again when older than `maxAgeHours` or when `fresh`. */
+    /** The list as last read, without reading it. */
+    readonly cached: Effect.Effect<readonly VoiceRow[] | undefined>;
+    /**
+     * The list, read again when older than `maxAgeHours` or when `fresh`; the last list read
+     * when Edge cannot be reached now.
+     */
     readonly list: (
       maxAgeHours: number,
       fresh?: boolean
@@ -112,27 +120,66 @@ export const voicesLayer: Layer.Layer<Voices, never, Edge> = Layer.effect(
       ),
       Effect.map((list) => list.map(toRow))
     );
+    // A failed read is remembered for a short while, so callers that arrive meanwhile fail at
+    // once instead of each waiting for Edge in turn.
+    const failed = yield* Ref.make<
+      Option.Option<{
+        readonly at: number;
+        readonly error: EdgeRefused | EdgeUnavailable;
+      }>
+    >(Option.none());
+    const fetchRows = Effect.gen(function* fetchRows() {
+      const now = Date.now();
+      const last = yield* Ref.get(failed);
+      if (Option.isSome(last) && now - last.value.at < FAILURE_MEMORY_MS) {
+        return yield* Effect.fail(last.value.error);
+      }
+      return yield* read.pipe(
+        Effect.tap((rows) =>
+          Ref.set(kept, Option.some({ at: now, rows })).pipe(
+            Effect.andThen(Ref.set(failed, Option.none()))
+          )
+        ),
+        Effect.tapError((error) =>
+          Ref.set(failed, Option.some({ at: now, error }))
+        )
+      );
+    });
     return Voices.of({
+      cached: Ref.get(kept).pipe(
+        Effect.map((current) =>
+          Option.getOrUndefined(current.pipe(Option.map(({ rows }) => rows)))
+        )
+      ),
       list: (maxAgeHours, fresh = false) =>
         reading.withPermits(1)(
           Effect.gen(function* listVoices() {
-            const now = Date.now();
             const current = yield* Ref.get(kept);
             if (
               !fresh &&
               Option.isSome(current) &&
-              now - current.value.at < maxAgeHours * 3_600_000
+              Date.now() - current.value.at < maxAgeHours * 3_600_000
             ) {
               return current.value.rows;
             }
-            const rows = yield* read;
-            yield* Ref.set(kept, Option.some({ at: now, rows }));
-            return rows;
+            // An old list beats none: Edge's voices change rarely, and a speak without a voice
+            // would otherwise fall back to a voice of another language.
+            return yield* fetchRows.pipe(
+              Effect.catch((error) =>
+                Option.isSome(current)
+                  ? Effect.succeed(current.value.rows)
+                  : Effect.fail(error)
+              )
+            );
           })
         ),
     });
   })
 );
+
+/** How Edge writes a voice id: language, a script, region, a variant, then a name ending in Neural. */
+const EDGE_VOICE_ID =
+  /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-[A-Z]{2}(?:-[a-z]+)?-[A-Za-z]+Neural$/u;
 
 export interface VoiceChoice {
   readonly voice: string;
@@ -155,7 +202,17 @@ export const chooseVoice = (
     rows?.find((row) => row.id.toLowerCase() === id.toLowerCase());
   const named = (id: string, from: VoiceChoice["from"]) => {
     if (rows === undefined) {
-      return Effect.succeed({ from, voice: id });
+      // Without the list only the form can be checked: an id Edge spells differently would be
+      // spoken in another voice, and anything else would break the SSML.
+      return EDGE_VOICE_ID.test(id)
+        ? Effect.succeed({ from, voice: id })
+        : Effect.fail(
+            new UnknownVoice({
+              reason:
+                "it is not written as an Edge voice id (such as en-US-AndrewNeural), and Edge's list could not be read to check it",
+              voice: id,
+            })
+          );
     }
     const row = listed(id);
     return row === undefined

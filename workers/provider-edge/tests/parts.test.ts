@@ -8,6 +8,7 @@ import { packetSamples } from "../src/audio/ogg.ts";
 import { readWebmOpus } from "../src/audio/webm.ts";
 import {
   boundariesOf,
+  unwrapped,
   longVoiceName,
   rateOf,
   turnsOf,
@@ -151,4 +152,29 @@ test("WebM with unknown sizes gives its OpusHead and every packet; turns become 
   assert.throws(() => readWebmOpus(new Uint8Array([1, 2, 3])), {
     name: "NotWebmOpusError",
   });
+});
+
+test("an offset that wrapped at 2^32 ticks is moved on, so a long turn's times keep growing", () => {
+  const wrap = 2 ** 32 / 10_000_000;
+  const times = unwrapped([
+    { end: 429, start: 428.5, text: "late" },
+    { end: 1, start: 0.6, text: "wrapped" },
+    { end: 1.4, start: 1.1, text: "after" },
+  ]);
+  assert.deepEqual(
+    times.map(({ start }) => Math.round(start * 1000) / 1000),
+    [
+      428.5,
+      Math.round((0.6 + wrap) * 1000) / 1000,
+      Math.round((1.1 + wrap) * 1000) / 1000,
+    ]
+  );
+  // A small step back is Edge's own, not a wrap.
+  assert.equal(
+    unwrapped([
+      { end: 2, start: 1.5, text: "a" },
+      { end: 1.6, start: 1.2, text: "b" },
+    ])[1]?.start,
+    1.2
+  );
 });

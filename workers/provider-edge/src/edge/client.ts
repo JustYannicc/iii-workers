@@ -34,12 +34,13 @@ export interface Spoken extends Turn {
 export type EdgeFailure = EdgeRefused | EdgeUnavailable | NoAudio;
 
 const FIRST_WAIT = "400 millis";
-const VOICE_LIST_TIMEOUT = "15 seconds";
+/** Under llm-router's own 10 s wait for a provider's voices. */
+const VOICE_LIST_SECONDS = 8;
+const VOICE_LIST_TIMEOUT = `${VOICE_LIST_SECONDS} seconds`;
 
 /** Whether another attempt may pass: the network, a dropped socket, a quiet or busy service. */
 const passing = (problem: TurnProblem): boolean => {
   switch (problem.kind) {
-    case "clock":
     case "closed":
     case "silent":
     case "network": {
@@ -48,6 +49,7 @@ const passing = (problem: TurnProblem): boolean => {
     case "refused": {
       return problem.status === 429 || problem.status >= 500;
     }
+    case "clock":
     case "unexpected": {
       return false;
     }
@@ -127,9 +129,10 @@ export const edgeLayer: Layer.Layer<
     const client = yield* HttpClient.HttpClient;
     const clock = yield* makeClock;
 
-    const attempt = (escapedText: string, options: TurnOptions) =>
-      Effect.gen(function* attemptTurn() {
-        const query = yield* clock.query;
+    /** One signed connection; a refused token whose answer moves the clock is `ClockMoved`. */
+    const once = (escapedText: string, options: TurnOptions) =>
+      Effect.gen(function* signedTurn() {
+        const signed = yield* clock.sign;
         const now = new Date();
         return yield* runTurn({
           headers: { ...SOCKET_HEADERS, Cookie: muidCookie() },
@@ -138,24 +141,33 @@ export const edgeLayer: Layer.Layer<
             ssmlMessage(options.voice, options.rate, escapedText, now),
           ],
           silence: options.silence,
-          url: `${endpoint.socket}&ConnectionId=${connectionId()}${query}`,
-        });
-      }).pipe(
-        // A refused token after a clock correction is worth one more attempt.
-        Effect.catchTag("TurnFailed", (failed) =>
-          failed.problem.kind === "refused" && failed.problem.status === 403
-            ? clock
-                .correct(failed.problem.date)
-                .pipe(
-                  Effect.flatMap((moved) =>
-                    Effect.fail(
-                      moved
-                        ? new TurnFailed({ problem: { kind: "clock" } })
-                        : failed
-                    )
-                  )
+          url: `${endpoint.socket}&ConnectionId=${connectionId()}${signed.query}`,
+        }).pipe(
+          Effect.catchTag("TurnFailed", (failed) => {
+            const { problem } = failed;
+            if (problem.kind !== "refused" || problem.status !== 403) {
+              return Effect.fail(failed);
+            }
+            return clock
+              .correct(problem.date, signed)
+              .pipe(
+                Effect.flatMap((moved) =>
+                  Effect.fail(moved ? new ClockMoved() : failed)
                 )
-            : Effect.fail(failed)
+              );
+          })
+        );
+      });
+
+    // A refused token after a clock correction is tried once more, on top of the attempts.
+    const attempt = (escapedText: string, options: TurnOptions) =>
+      once(escapedText, options).pipe(
+        Effect.catchTag("ClockMoved", () =>
+          once(escapedText, options).pipe(
+            Effect.catchTag("ClockMoved", () =>
+              Effect.fail(new TurnFailed({ problem: { kind: "clock" } }))
+            )
+          )
         )
       );
 
@@ -183,9 +195,9 @@ export const edgeLayer: Layer.Layer<
       });
 
     const fetchList = Effect.gen(function* fetchVoiceList() {
-      const query = yield* clock.query;
+      const signed = yield* clock.sign;
       const response = yield* client.execute(
-        HttpClientRequest.get(`${endpoint.voices}${query}`).pipe(
+        HttpClientRequest.get(`${endpoint.voices}${signed.query}`).pipe(
           HttpClientRequest.setHeaders({
             ...VOICE_LIST_HEADERS,
             Cookie: muidCookie(),
@@ -193,7 +205,7 @@ export const edgeLayer: Layer.Layer<
         )
       );
       if (response.status === 403) {
-        const moved = yield* clock.correct(response.headers.date);
+        const moved = yield* clock.correct(response.headers.date, signed);
         return yield* moved
           ? new ClockMoved()
           : new EdgeRefused({
@@ -209,30 +221,28 @@ export const edgeLayer: Layer.Layer<
       }
       return yield* response.json;
     }).pipe(
-      Effect.timeout(VOICE_LIST_TIMEOUT),
-      Effect.catchTags({
-        HttpClientError: (failure) =>
-          Effect.fail(
-            new EdgeUnavailable({
-              reason: `the voice list could not be read: ${failure.reason._tag}`,
-            })
-          ),
-        TimeoutError: () =>
-          Effect.fail(
-            new EdgeUnavailable({
-              reason: "the voice list took longer than 15 s",
-            })
-          ),
-      })
+      Effect.catchTag("HttpClientError", (failure) =>
+        Effect.fail(
+          new EdgeUnavailable({
+            reason: `the voice list could not be read: ${failure.reason._tag}`,
+          })
+        )
+      )
     );
 
     return Edge.of({
       turn,
       // A 403 that moved the clock is tried once more.
+      // A 403 that moved the clock, or a busy service, is tried once more; all of it within
+      // a bound under the router's own wait for a voice list.
       voiceList: fetchList.pipe(
         Effect.retry({
           times: 1,
-          while: (failed) => failed._tag === "ClockMoved",
+          while: (failed) =>
+            failed._tag === "ClockMoved" ||
+            (failed._tag === "EdgeRefused" &&
+              failed.status !== undefined &&
+              (failed.status === 429 || failed.status >= 500)),
         }),
         Effect.catchTag("ClockMoved", () =>
           Effect.fail(
@@ -242,7 +252,16 @@ export const edgeLayer: Layer.Layer<
               status: 403,
             })
           )
-        )
+        ),
+        Effect.timeoutOrElse({
+          duration: VOICE_LIST_TIMEOUT,
+          orElse: () =>
+            Effect.fail(
+              new EdgeUnavailable({
+                reason: `the voice list took longer than ${VOICE_LIST_SECONDS} s`,
+              })
+            ),
+        })
       ),
     });
   })

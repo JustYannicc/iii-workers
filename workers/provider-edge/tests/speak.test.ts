@@ -17,12 +17,13 @@ import {
   voices,
 } from "../src/contracts.ts";
 import { edgeLayer } from "../src/edge/client.ts";
+import { secMsGec } from "../src/edge/token.ts";
 import { voicesLive } from "../src/list-voices.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { speakLive } from "../src/speak.ts";
 import { voicesLayer } from "../src/voices.ts";
-import { fakeEdge, SPOKEN, WORD_SECONDS } from "./fake-edge.ts";
+import { fakeEdge, SKEW_SECONDS, SPOKEN, WORD_SECONDS } from "./fake-edge.ts";
 import type { Behaviour, FakeEdge } from "./fake-edge.ts";
 
 const SETTINGS: Settings = {
@@ -322,4 +323,77 @@ test("lists Edge's voices as the router's rows, narrowed to a language", async (
   });
   assert.equal(result.success.voices.length, 2);
   assert.equal(result.success.voices[1]?.name, "Emma Multilingual");
+});
+
+const TOKEN = /Sec-MS-GEC=(?<token>[0-9A-F-]+)&/u;
+
+const tokenOf = (url: string | undefined) =>
+  TOKEN.exec(url ?? "")?.groups?.token;
+
+test("a token refused with Edge's clock an hour ahead is signed again from that clock, beyond the attempts", async () => {
+  const { fake, result } = await run(() => call(speak, { text: "again" }), {
+    next: ["skewed"],
+    settings: { attempts: 1 },
+  });
+  assert.ok(result._tag === "Success");
+  assert.equal(fake.seen.length, 2);
+  const corrected = tokenOf(fake.seen[1]?.url);
+  assert.notEqual(corrected, tokenOf(fake.seen[0]?.url));
+  // Cut from the hour-ahead clock: the five-minute window of now plus the skew, or the one
+  // before it when the test crosses a window's edge.
+  const ahead = Date.now() / 1000 + SKEW_SECONDS;
+  assert.ok([secMsGec(ahead), secMsGec(ahead - 300)].includes(corrected ?? ""));
+});
+
+test("a token refused again after the clock is corrected is EdgeRefused, saying so", async () => {
+  const { fake, result } = await run(() => call(speak, { text: "no" }), {
+    next: ["skewed", "refuse"],
+  });
+  assert.ok(result._tag === "Failure" && result.failure instanceof EdgeRefused);
+  assert.equal(
+    result.failure.reason,
+    "token rejected, even with the clock corrected (HTTP 403)"
+  );
+  assert.equal(fake.seen.length, 2);
+});
+
+test("a voice list Edge cannot give is tried once more, then remembered as failed for a while", async () => {
+  const { fake, result } = await run(
+    (stand) =>
+      Effect.gen(function* twice() {
+        stand.listAnswers.push(503, 503);
+        const first = yield* Effect.result(call(voices, {}));
+        const second = yield* Effect.result(call(voices, {}));
+        return [first, second];
+      }),
+    {}
+  );
+  assert.ok(result._tag === "Success");
+  for (const answer of result.success) {
+    assert.ok(
+      answer._tag === "Failure" && answer.failure instanceof EdgeRefused
+    );
+  }
+  assert.equal(fake.listRequests(), 2);
+});
+
+test("without Edge's list, a named voice is checked by its form before it reaches the SSML", async () => {
+  const { fake, result } = await run((stand) =>
+    Effect.gen(function* withoutList() {
+      stand.listAnswers.push(503, 503);
+      const odd = yield* Effect.result(
+        call(speak, { text: "hi", voice: "x'y" })
+      );
+      const fine = yield* call(speak, {
+        text: "hi",
+        voice: "en-GB-SoniaNeural",
+      });
+      return { fine, odd };
+    })
+  );
+  assert.ok(result._tag === "Success");
+  const { fine, odd } = result.success;
+  assert.ok(odd._tag === "Failure" && odd.failure instanceof UnknownVoice);
+  assert.equal(fine.voice, "en-GB-SoniaNeural");
+  assert.equal(fake.seen.length, 1);
 });

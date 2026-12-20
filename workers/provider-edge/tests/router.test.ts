@@ -12,6 +12,7 @@ import { routerLink, routerReconcile, routerRegister } from "../src/router.ts";
 import { settings } from "../src/settings.ts";
 import { voicesLayer } from "../src/voices.ts";
 import { fakeEdge } from "./fake-edge.ts";
+import type { FakeEdge } from "./fake-edge.ts";
 
 const SETTINGS = {
   attempts: 1,
@@ -45,7 +46,10 @@ const router = () => {
 };
 
 const withLink = async <A, E>(
-  use: (seen: ReturnType<typeof router>) => Effect.Effect<A, E, IIIWorker>
+  use: (
+    seen: ReturnType<typeof router>,
+    fake: FakeEdge
+  ) => Effect.Effect<A, E, IIIWorker>
 ) => {
   const seen = router();
   return await Effect.runPromise(
@@ -69,7 +73,7 @@ const withLink = async <A, E>(
             })
           )
         );
-        return yield* use(seen).pipe(Effect.provide(worker));
+        return yield* use(seen, fake).pipe(Effect.provide(worker));
       })
     )
   );
@@ -119,14 +123,33 @@ test("declares again, with the kept token, each time the router says it is ready
   assert.equal(seen.declared[1]?.token, "token-1");
 });
 
-test("refresh_models reads the voice list again and reconciles", async () => {
-  const seen = await withLink((link) =>
+test("refresh_models reads the voice list again and reconciles, with the last list when Edge fails", async () => {
+  const seen = await withLink((link, fake) =>
     Effect.gen(function* refresh() {
       yield* waitFor("the first declaration", () => link.reconciled.length > 0);
-      const answer = yield* call(refreshModels, {});
-      assert.deepEqual(answer, { count: 1, ok: true });
+      const before = fake.listRequests();
+      assert.deepEqual(yield* call(refreshModels, {}), { count: 1, ok: true });
+      assert.equal(fake.listRequests(), before + 1);
+      // Edge's list fails twice (the read and its one retry): the last list still answers.
+      fake.listAnswers.push(503, 503);
+      assert.deepEqual(yield* call(refreshModels, {}), { count: 1, ok: true });
+      assert.equal(fake.listRequests(), before + 3);
       return link;
     })
   );
-  assert.ok(seen.reconciled.length >= 2);
+  const last = seen.reconciled.at(-1)?.models[0]?.speech.languages;
+  assert.deepEqual(last, ["de", "en"]);
+});
+
+test("a router that starts again is declared to with the languages already known", async () => {
+  const seen = await withLink((link) =>
+    Effect.gen(function* again() {
+      yield* waitFor("the first round", () => link.reconciled.length > 0);
+      yield* call(onRouterReady, {});
+      yield* waitFor("the second declaration", () => link.declared.length > 1);
+      return link;
+    })
+  );
+  assert.deepEqual(seen.declared[0]?.models[0]?.speech.languages, []);
+  assert.deepEqual(seen.declared[1]?.models[0]?.speech.languages, ["de", "en"]);
 });

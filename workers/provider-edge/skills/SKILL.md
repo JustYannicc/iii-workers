@@ -18,6 +18,7 @@ The speech provider `edge` behind iii's `llm-router`. It turns text into audio i
 
 - It is Microsoft's unpublished service: it can change or stop without notice. Keep another provider after it in any fallback chain.
 - Formats are MP3 and Ogg/Opus only; `wav` and `pcm16` come back as MP3, which `mime` says.
+- `words` and `characters_billed` come back through `router::speak` only on a router that passes them on; otherwise call `provider::edge::speak` directly for word times.
 - Speed is 0.5 to 2. A voice Edge does not list now fails with `UnknownVoice` rather than being spoken in another voice.
 - The text goes to Microsoft. Nothing is stored.
 - Do not call `provider::edge::refresh_models`, `provider::edge::on_router_ready` or `provider-edge::on-config-change`; the router and the configuration worker do.
