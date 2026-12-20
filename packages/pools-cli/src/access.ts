@@ -22,30 +22,6 @@ export const originOf = (input: string | undefined) => {
   );
 };
 
-export const bounded = async (
-  response: Response,
-  limit: number
-): Promise<Schema.Json> => {
-  if (!response.body) {
-    throw malformed();
-  }
-  const bytes: Uint8Array[] = [];
-  let length = 0;
-  for await (const chunk of response.body) {
-    if (!(chunk instanceof Uint8Array)) {
-      throw malformed();
-    }
-    length += chunk.length;
-    if (length > limit) {
-      throw malformed();
-    }
-    bytes.push(chunk);
-  }
-  return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
-    Buffer.concat(bytes).toString("utf-8")
-  );
-};
-
 const secret = Schema.String.check(Schema.isPattern(/^[\w.~+/=-]{16,2048}$/u));
 const Grant = Schema.Struct({ session: secret, expiresAt: Schema.Int });
 const Issued = Schema.Struct({ key: secret, expiresAt: Schema.Int });
@@ -79,6 +55,30 @@ export const clock = {
   pause: async (milliseconds: number) => {
     await wait(milliseconds);
   },
+};
+
+export const bounded = async (
+  response: Response,
+  limit: number
+): Promise<Schema.Json> => {
+  if (!response.body) {
+    throw malformed();
+  }
+  const bytes: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    if (!(chunk instanceof Uint8Array)) {
+      throw malformed();
+    }
+    length += chunk.length;
+    if (length > limit) {
+      throw malformed();
+    }
+    bytes.push(chunk);
+  }
+  return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+    Buffer.concat(bytes).toString("utf-8")
+  );
 };
 
 const credentialWrites = new Set([

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { Schema } from "effect";
 
+import { adminWarning } from "../src/admin-session.ts";
 import type { OpenBrowser } from "../src/admin.ts";
 import type { Terminal } from "../src/cli.ts";
 import { fixture } from "./fixture.ts";
@@ -24,11 +25,13 @@ export const adminFixture = (
     startReply?: Response;
     completeReply?: Response;
     lifetime?: number;
+    reflect?: "code" | "state" | "codeVerifier" | "session";
   } = {}
 ) => {
   const member = fixture();
   const adminRequests: Request[] = [];
   const launchTargets: string[] = [];
+  const warnings: string[] = [];
   const secrets: string[] = [];
   const sessions: string[] = [];
   const errors: Response[] = [];
@@ -78,6 +81,17 @@ export const adminFixture = (
       return options.completeReply;
     }
     active = secret();
+    if (options.reflect) {
+      const reflected = { ...value, session: active }[options.reflect];
+      member.replies.push(
+        Response.json({
+          revision: 1,
+          models: [
+            { provider: "test", model: `test-${reflected}`, enabled: true },
+          ],
+        })
+      );
+    }
     sessions.push(active);
     secrets.push(active);
     return Response.json({
@@ -124,6 +138,13 @@ export const adminFixture = (
   ): Terminal => ({
     ...member.rt,
     request,
+    tell: (message) => {
+      if (message === adminWarning) {
+        warnings.push(message);
+      } else {
+        member.rt.tell(message);
+      }
+    },
     openBrowser: async (address) => {
       if (!address.startsWith("http://127.0.0.1:")) {
         await provider(address);
@@ -142,6 +163,7 @@ export const adminFixture = (
     adminRequests,
     launchTargets,
     secrets,
+    warnings,
     sessions,
     errors,
   };
