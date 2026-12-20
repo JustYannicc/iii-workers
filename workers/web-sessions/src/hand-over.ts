@@ -12,6 +12,7 @@ import {
   Redacted,
   Schema,
 } from "effect";
+import { withLogger } from "evlog/effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { resolveSecret } from "iii-effect-adapters/secrets";
 
@@ -940,7 +941,14 @@ export const startHandOver = (input: typeof handOverStart.input.Type) =>
         })
       )
     );
-    record.fiber = yield* Effect.forkDetach(background);
+    // Its own wide event: this call's is emitted when it answers, while the hand-over runs on.
+    record.fiber = yield* Effect.forkDetach(
+      background.pipe(
+        withLogger(`${handOverStart.id}#run`, {
+          fields: { web: { hand_over: { id: record.id, site: site.id } } },
+        })
+      )
+    );
     const opened = yield* Deferred.await(ready);
     if (opened.tag === "failed") {
       return yield* Effect.fail(opened.failure);
