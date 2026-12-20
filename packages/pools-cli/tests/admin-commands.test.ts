@@ -161,10 +161,13 @@ it("does not display extra fields, control characters or a partial catalog", asy
 });
 
 it.each([
-  ["connected", "provider's sign-in page"],
-  ["disconnected", "pools sign-in <account> --url <same-origin>"],
-  ["pending", "check status again on the same gateway"],
-  ["uncertain", "Do not start another sign-in"],
+  [
+    "connected",
+    /Status can't tell which provider account is connected\. .*account owner or start a new sign-in on the same gateway .*provider's consent page/u,
+  ],
+  ["disconnected", /pools sign-in <account> --url <same-origin>/u],
+  ["pending", /check status again on the same gateway/u],
+  ["uncertain", /Do not start another sign-in/u],
 ])(
   "reads only current slot state %s, never starts sign-in",
   async (state, guidance) => {
@@ -177,7 +180,7 @@ it.each([
     ]);
     expect(await f.requests[0]?.json()).toEqual({ account: "slot-a" });
     expect(f.notes[0]).toContain(`Account ${state}.`);
-    expect(f.notes[0]).toContain(guidance);
+    expect(f.notes[0]).toMatch(guidance);
     expect(f.output).toEqual([]);
   }
 );
