@@ -62,7 +62,8 @@ export const sameModel = (left: Model, right: Model) =>
 export const resolve = (
   routes: readonly Route[],
   name: string,
-  provider?: string
+  provider?: string,
+  billing?: "quota"
 ) => {
   if (!named(name)) {
     return;
@@ -73,9 +74,16 @@ export const resolve = (
       (provider === undefined || r.provider === provider) &&
       (name === r.model || r.aliases.includes(name))
   );
-  const [first] = matches;
+  // Billing can narrow the accounts for one model, never disambiguate a name.
+  const first = billing
+    ? matches.find((r) => r.billing === billing)
+    : matches[0];
   return first &&
-    matches.every((r) => sameModel(r, first) && r.billing === first.billing)
+    matches.every(
+      (r) =>
+        sameModel(r, first) &&
+        (billing === "quota" || r.billing === first.billing)
+    )
     ? { provider: first.provider, model: first.model }
     : undefined;
 };
@@ -85,20 +93,27 @@ export const catalogSnapshot = (
   principal: Principal,
   now: number,
   exclusions: readonly Model[],
-  includeProvider?: (provider: string) => boolean
+  includeProvider?: (provider: string) => boolean,
+  view: "policy" | "quota" | "default" = "policy"
 ) => {
   let validUntil = principal.expiresAt;
   const providers = new Map<string, boolean>();
   const models: (Model & { enabled: boolean })[] = [];
   for (const route of routes) {
     const { provider, model } = route;
+    // Policy must cover anything either discovery mode can offer.
+    const billing =
+      view === "quota" || (view === "policy" && route.billing === "quota")
+        ? "quota"
+        : undefined;
     const until = entitledUntil(route, principal, now);
     if (
       route.inactive === true ||
+      (billing && route.billing !== billing) ||
       !named(provider) ||
       !named(model) ||
       until === undefined ||
-      !resolve(routes, model, provider)
+      !resolve(routes, model, provider, billing)
     ) {
       continue;
     }
@@ -135,17 +150,19 @@ export const authorized = (
   now: number,
   exclusions: readonly Model[],
   target: Model,
-  requested = target.model
+  requested = target.model,
+  billing?: "quota"
 ) => {
   if (
     exclusions.some((entry) => sameModel(target, entry)) ||
-    !resolve(routes, target.model, target.provider)
+    !resolve(routes, target.model, target.provider, billing)
   ) {
     return [];
   }
   const candidates = routes.filter(
     (route) =>
       route.inactive !== true &&
+      (!billing || route.billing === billing) &&
       sameModel(target, route) &&
       entitledUntil(route, principal, now) !== undefined
   );

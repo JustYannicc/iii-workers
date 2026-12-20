@@ -175,8 +175,11 @@ export const routerWithStore = (
       }
     });
 
-  const catalog = (principal: Principal) =>
-    Effect.gen(function* readCatalog() {
+  const readCatalog = (
+    principal: Principal,
+    view: "policy" | "default" | "quota"
+  ) =>
+    Effect.gen(function* readModels() {
       if (!verified(principal, yield* Clock.currentTimeMillis)) {
         return yield* refusal("forbidden");
       }
@@ -196,12 +199,17 @@ export const routerWithStore = (
           exclusions,
           (provider) =>
             validProvider(routes, provider, now) &&
-            compatibleBudget(state, routes, provider, now)
+            compatibleBudget(state, routes, provider, now),
+          view
         ),
       };
     });
 
-  const resolveAuthorized = (principal: Principal, name: string) =>
+  const resolveAuthorized = (
+    principal: Principal,
+    name: string,
+    billing?: "quota"
+  ) =>
     Effect.gen(function* resolveLabel() {
       if (!verified(principal, yield* Clock.currentTimeMillis)) {
         return yield* refusal("forbidden");
@@ -213,12 +221,13 @@ export const routerWithStore = (
       if (!verified(principal, now)) {
         return yield* refusal("forbidden");
       }
-      const model = resolve(routes, name);
+      const model = resolve(routes, name, undefined, billing);
       if (
         !model ||
         !validProvider(routes, model.provider, now) ||
         !compatibleBudget(state, routes, model.provider, now) ||
-        !authorized(routes, principal, now, exclusions, model, name).length
+        !authorized(routes, principal, now, exclusions, model, name, billing)
+          .length
       ) {
         return yield* refusal("model_unavailable");
       }
@@ -304,7 +313,13 @@ export const routerWithStore = (
             if (!verified(principal, now)) {
               return yield* refusal("forbidden");
             }
-            const model = resolve(routes, request.model, request.provider);
+            const billing = request.metered === true ? undefined : "quota";
+            const model = resolve(
+              routes,
+              request.model,
+              request.provider,
+              billing
+            );
             if (!model || (previous && !sameModel(model, previous))) {
               return yield* refusal("model_unavailable");
             }
@@ -323,7 +338,8 @@ export const routerWithStore = (
               now,
               state.exclusions,
               model,
-              request.model
+              request.model,
+              billing
             ).filter((route) => advertises(route, request.model));
             if (!eligible.length) {
               return yield* refusal("model_unavailable");
@@ -425,10 +441,14 @@ export const routerWithStore = (
             ) {
               return yield* refusal("forbidden");
             }
+            const billing = hold.estimates.some((w) => w.metered)
+              ? undefined
+              : "quota";
             const target = resolve(
               routes,
               requestedModel,
-              hold.qualified === true ? ticket.provider : undefined
+              hold.qualified === true ? ticket.provider : undefined,
+              billing
             );
             if (!target || !sameModel(target, ticket)) {
               return yield* refusal("model_unavailable");
@@ -442,7 +462,8 @@ export const routerWithStore = (
               now,
               state.exclusions,
               target,
-              requestedModel
+              requestedModel,
+              billing
             ).find(
               (r) =>
                 r.account === ticket.account && advertises(r, requestedModel)
@@ -514,10 +535,10 @@ export const routerWithStore = (
             !state.exclusions.some((m) => sameModel(m, route))
         );
       }),
-    catalog,
+    catalog: (principal: Principal) => readCatalog(principal, "policy"),
     resolveAuthorized,
-    discover: (principal: Principal) =>
-      Effect.map(catalog(principal), ({ models }) =>
+    discover: (principal: Principal, billing?: "quota") =>
+      Effect.map(readCatalog(principal, billing ?? "default"), ({ models }) =>
         models
           .filter((m) => m.enabled)
           .map(({ model, provider }) => ({ model, provider }))
