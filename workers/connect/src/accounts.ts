@@ -768,6 +768,26 @@ export const accountFor = Effect.fnUntraced(function* accountFor(
 export const setDefault = (service: string, account: string) =>
   defaults.set(service, { account, service });
 
+/** Keep the sign-in link pointed at the member that needs the account. */
+export const missingAccount = Effect.fnUntraced(function* missingAccount(
+  service: string,
+  account: string | undefined,
+  via: string,
+  available: readonly string[]
+) {
+  return yield* new AccountNotFound({
+    ...(account === undefined ? {} : { account }),
+    available,
+    service,
+    // With nothing connected yet, one click connects the first account as main.
+    sign_in_url: signInUrl(
+      yield* publicUrl,
+      via,
+      account ?? (available.length === 0 ? "main" : undefined)
+    ),
+  });
+});
+
 /**
  * The account of a suite a call means: the one it names, else the suite's default. `via` is the
  * service the call was for, which the sign-in link in a failure turns on.
@@ -790,17 +810,12 @@ export const findAccount = Effect.fnUntraced(function* findAccount(
   if (account === undefined && Option.isSome(fallback)) {
     return yield* readied(fallback.value);
   }
-  return yield* new AccountNotFound({
-    ...(account === undefined ? {} : { account }),
-    available: records.map((record) => record.account),
+  return yield* missingAccount(
     service,
-    // With nothing connected yet, one click connects the first account as main.
-    sign_in_url: signInUrl(
-      yield* publicUrl,
-      via,
-      account ?? (records.length === 0 ? "main" : undefined)
-    ),
-  });
+    account,
+    via,
+    records.map((record) => record.account)
+  );
 });
 
 /**

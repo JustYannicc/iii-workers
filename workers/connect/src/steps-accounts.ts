@@ -11,8 +11,11 @@ import {
   findAccount,
   findSuite,
   keyOf,
+  missingAccount,
   publicAccount,
   publicAccounts,
+  services,
+  suiteOf,
 } from "./accounts.ts";
 import type { Account, StepAccountRow } from "./contracts.ts";
 import { numberedName } from "./display-name.ts";
@@ -64,14 +67,29 @@ const rowOf = (
   return { ...row, reason: { key: sayingOf(said).id, text: said.text } };
 };
 
+// Ordinary lists filter by the stored id. Only a member sharing a worker-driven
+// sign-in needs both stores under its suite, just as get does.
+const listFilter = Effect.fnUntraced(function* listFilter(
+  id: string | undefined,
+  active: ReadonlySet<string>
+) {
+  if (id === undefined || active.has(id)) {
+    return id;
+  }
+  const member = yield* services.get(id);
+  const suite = Option.isSome(member) ? suiteOf(member.value) : id;
+  return active.has(suite) ? suite : id;
+});
+
 export const accountsIncludingSteps = Effect.fnUntraced(function* listing(
-  service?: string
+  id?: string
 ) {
   const [registered, records] = yield* Effect.all(
     [stepServices.list, stepAccounts.list],
     { concurrency: "unbounded" }
   );
   const active = new Set(registered.map((step) => step.id));
+  const service = yield* listFilter(id, active);
   const byService = Map.groupBy(
     records.filter(
       (row) =>
@@ -146,10 +164,16 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
       return { ...row.value, default: account === fallback };
     }
   }
+  const available = choices
+    .map((row) => row.account)
+    .toSorted((a, b) => a.localeCompare(b));
+  if (Option.isNone(direct)) {
+    return yield* missingAccount(suite, input.account, service.id, available);
+  }
   knowService(found.value);
   return yield* stepAccountNotFound(
     input,
-    choices.map((row) => row.account).toSorted((a, b) => a.localeCompare(b)),
+    available,
     say("declared.start-in-console", { service: nameOf(found.value) })
   );
 });
