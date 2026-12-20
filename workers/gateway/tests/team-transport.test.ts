@@ -83,6 +83,12 @@ const listen = async (expireAfterAuth = false, settling?: Settling) => {
         },
         dispatch: async (request, out): Promise<Refusal | undefined> => {
           seen.push(Buffer.from(request.body("canonical")).toString());
+          if (request.model === "restricted") {
+            return { code: "forbidden", status: 403 };
+          }
+          if (request.model === "limited") {
+            return { code: "rate_limited", status: 429 };
+          }
           if (request.model === "disabled") {
             return { code: "model_unavailable", status: 404 };
           }
@@ -482,4 +488,29 @@ test("a turn whose dispatch rejects publishes no ending and closes the socket", 
   await withheld({ ...turnSettling(), rejects: true }, () => {
     // Nothing else happens: the rejection alone closes the socket.
   });
+});
+
+test("dispatch can return a forbidden or rate-limited Access refusal to the caller", async ({
+  onTestFinished,
+}) => {
+  const door = await listen();
+  onTestFinished(door.close);
+  await Promise.all(
+    (
+      [
+        ["restricted", 403, "forbidden"],
+        ["limited", 429, "rate_limited"],
+      ] as const
+    ).map(async ([model, status, code]) => {
+      const response = await fetch(`${door.http}/v1/responses`, {
+        method: "POST",
+        headers: door.headers,
+        body: JSON.stringify({ model }),
+      });
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), {
+        error: { code, message: code },
+      });
+    })
+  );
 });

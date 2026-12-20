@@ -21,6 +21,8 @@ export interface Refusal {
   readonly code:
     | "invalid_request"
     | "unauthorized"
+    | "forbidden"
+    | "rate_limited"
     | "model_unavailable"
     | "capacity"
     | "unavailable"
