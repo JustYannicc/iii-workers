@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { authorization } from "../src/admin.ts";
 import { browserLaunch } from "../src/browser.ts";
 import { run } from "../src/cli.ts";
-import { fixture } from "./fixture.ts";
+import { adminFixture as fixture } from "./admin-fixture.ts";
 
 const claude = {
   endpoint: "https://claude.ai/oauth/authorize",
@@ -98,7 +98,7 @@ it("starts renewal from scratch and keeps both callbacks out of diagnostics", as
       const reply = await send(pending.callback);
       statuses.push(reply.status);
     };
-    await run({ ...f.rt, openBrowser }, login);
+    await run(f.browser(openBrowser), login);
   };
   await signIn(first);
   await signIn(renewal);
@@ -146,7 +146,7 @@ it.each([codex, claude])(
       const repeated = await send(callback);
       expect(repeated.status).toBe(400);
     };
-    await run({ ...f.rt, openBrowser }, login);
+    await run(f.browser(openBrowser), login);
     expect(f.requests.map((r) => new URL(r.url).pathname)).toEqual([
       "/pool/v1/sign-in/start",
       "/pool/v1/sign-in/complete",
@@ -154,7 +154,7 @@ it.each([codex, claude])(
     expect(
       f.requests.every(
         (r) =>
-          r.headers.get("authorization") === `Bearer ${f.session}` &&
+          r.headers.get("authorization") === `Bearer ${f.sessions[0]}` &&
           !r.headers.has("cookie") &&
           !r.headers.has("origin") &&
           r.redirect === "error"
@@ -198,11 +198,14 @@ it("refuses stale credentials and invalid account names before browser launch", 
   expect(f.requests).toHaveLength(1);
 });
 
-it("never forwards the callback after the keychain session changes", async () => {
+it("keeps the same administrator session when the member login changes", async () => {
   const f = fixture();
   const pending = attempt();
   await f.signed();
-  f.replies.push(Response.json({ url: pending.url }));
+  f.replies.push(
+    Response.json({ url: pending.url }),
+    Response.json({ connected: true })
+  );
   const openBrowser = async () => {
     await f.rt.vault.setPassword(
       JSON.stringify({
@@ -213,10 +216,9 @@ it("never forwards the callback after the keychain session changes", async () =>
     );
     await send(pending.callback);
   };
-  await expect(run({ ...f.rt, openBrowser }, login)).rejects.toThrow(
-    "Session changed"
-  );
-  expect(f.requests).toHaveLength(1);
+  await run(f.browser(openBrowser), login);
+  expect(f.requests).toHaveLength(2);
+  expect(f.sessions).toHaveLength(1);
 });
 
 it("fails closed on an occupied callback port", async () => {
@@ -243,7 +245,7 @@ it("refuses an expired return and never sends an exchange after the deadline", a
     await f.rt.pause(300_001);
     await send(pending.callback);
   };
-  await expect(run({ ...f.rt, openBrowser }, login)).rejects.toThrow("expired");
+  await expect(run(f.browser(openBrowser), login)).rejects.toThrow("expired");
   expect(f.requests).toHaveLength(1);
 });
 it("does not retry a denied exchange with a different account", async () => {
@@ -257,7 +259,9 @@ it("does not retry a denied exchange with a different account", async () => {
   const openBrowser = async () => {
     await send(pending.callback);
   };
-  await expect(run({ ...f.rt, openBrowser }, login)).rejects.toThrow("denied");
+  await expect(run(f.browser(openBrowser), login)).rejects.toThrow(
+    "administrator session ended"
+  );
   expect(await f.requests[1]?.json()).toEqual({
     account: "slot-a",
     callback: pending.callback,
@@ -282,7 +286,7 @@ it("never resubmits an unconfirmed provider callback", async () => {
   const openBrowser = async () => {
     await send(pending.callback);
   };
-  const result = run({ ...f.rt, openBrowser }, login);
+  const result = run(f.browser(openBrowser), login);
   await expect(result).rejects.toThrow("audit log before retrying");
   await expect(result).rejects.not.toThrow(pending.code);
   expect(f.requests).toHaveLength(2);
@@ -342,7 +346,7 @@ it.each([
       opened += 1;
       await send(pending.callback);
     };
-    const result = run({ ...f.rt, openBrowser }, login);
+    const result = run(f.browser(openBrowser), login);
     await expect(result).rejects.toThrow(message);
     await expect(result).rejects.not.toThrow("unconfirmed");
     await expect(result).rejects.not.toThrow(pending.code);
@@ -373,7 +377,7 @@ it.each([
     const openBrowser = async () => {
       await send(pending.callback);
     };
-    const result = run({ ...f.rt, openBrowser }, login);
+    const result = run(f.browser(openBrowser), login);
     await expect(result).rejects.toThrow(
       "account slot with the private audit log"
     );

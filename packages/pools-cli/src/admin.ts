@@ -4,15 +4,10 @@ import type { IncomingMessage, RequestListener } from "node:http";
 
 import { Schema } from "effect";
 
-import {
-  NoticeError,
-  accountUnconfirmed,
-  current,
-  exchange,
-  malformed,
-  success,
-} from "./access.ts";
-import type { Runtime } from "./access.ts";
+import { NoticeError, malformed } from "./access.ts";
+import { requireReply } from "./admin-http.ts";
+import { withAdmin } from "./admin-session.ts";
+import type { Terminal } from "./cli.ts";
 
 export type OpenBrowser = (address: string) => Promise<void> | void;
 
@@ -45,7 +40,7 @@ const providers = [
 const unique = (query: URLSearchParams) =>
   new Set(query.keys()).size === query.size;
 
-export const authorization = (value: ReturnType<typeof success>) => {
+export const authorization = (value: Schema.Json) => {
   if (
     !Schema.is(Schema.Struct({ url: Schema.String }))(value) ||
     !URL.canParse(value.url)
@@ -172,65 +167,55 @@ const receive = async (
   }
 };
 
-const signInReply = (reply: Awaited<ReturnType<typeof exchange>>) => {
-  if (reply.status === 409) {
-    throw new NoticeError(
-      "Sign-in blocked (HTTP 409). Check the account slot and the private audit log before starting a new sign-in."
-    );
-  }
-  return success(reply);
-};
-
 export const connectAccount = async (
-  rt: Runtime,
+  rt: Terminal,
   account: string | undefined,
-  open: OpenBrowser
+  url: string | undefined,
+  status: boolean
 ) => {
   if (account === undefined || !/^[a-z][a-z0-9-]{0,47}$/u.test(account)) {
     throw new NoticeError(
       "Use pools sign-in <account> with a configured account name."
     );
   }
-  const identity = await current(rt);
-  const { origin, session } = identity;
-  const deadline = Math.min(identity.expiresAt, rt.now() + 300_000);
-  const pending = authorization(
-    signInReply(
-      await exchange(
-        rt,
-        origin,
-        "/pool/v1/sign-in/start",
-        { account },
-        session,
-        30_000
-      )
-    )
-  );
-  const callback = await receive(open, pending, deadline - rt.now());
-  const still = await current(rt);
-  if (
-    still.origin !== origin ||
-    still.session !== session ||
-    rt.now() >= deadline
-  ) {
-    throw new NoticeError("Session changed or sign-in expired. Start again.");
-  }
-  const reply = await exchange(
-    rt,
-    origin,
-    "/pool/v1/sign-in/complete",
-    { account, callback },
-    session,
-    30_000
-  );
-  if (reply.status > 200 && reply.status < 300) {
-    throw accountUnconfirmed(
-      `Account connection unconfirmed (HTTP ${reply.status}).`
+  await withAdmin(rt, url, async (admin) => {
+    if (status) {
+      const result = requireReply(
+        Schema.Struct({
+          state: Schema.Literals([
+            "connected",
+            "disconnected",
+            "pending",
+            "uncertain",
+          ]),
+        }),
+        await admin.post("status", { account })
+      );
+      const guidance = {
+        uncertain: "Reconcile the account journal before retrying.",
+        pending: "Check status again later. Do not start another sign-in.",
+        connected:
+          "This describes the slot now. It does not confirm a particular attempt.",
+        disconnected: "Check the private audit log before trying again.",
+      };
+      rt.tell(`Account ${result.state}. ${guidance[result.state]}`);
+      return;
+    }
+    const deadline = Math.min(admin.expiresAt, rt.now() + 300_000);
+    const pending = authorization(await admin.post("connect", { account }));
+    const callback = await receive(
+      rt.openBrowser,
+      pending,
+      deadline - rt.now()
     );
-  }
-  const result = signInReply(reply);
-  if (!Schema.is(Schema.Struct({ connected: Schema.Literal(true) }))(result)) {
-    throw accountUnconfirmed();
-  }
-  rt.tell("Account connected.");
+    if (rt.now() >= deadline) {
+      throw new NoticeError("Account sign-in expired. Start again.");
+    }
+    requireReply(
+      Schema.Struct({ connected: Schema.Literal(true) }),
+      await admin.post("finish", { account, callback }),
+      "finish"
+    );
+    rt.tell("Account connected.");
+  });
 };

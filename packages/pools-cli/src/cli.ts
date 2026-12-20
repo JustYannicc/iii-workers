@@ -11,6 +11,7 @@ import {
   originOf,
 } from "./access.ts";
 import type { Runtime } from "./access.ts";
+import { runAdmin } from "./admin-commands.ts";
 import { connectAccount } from "./admin.ts";
 import type { OpenBrowser } from "./admin.ts";
 import { configure, directory } from "./clients.ts";
@@ -25,7 +26,13 @@ const help = [
   "pools rotate [--static [--show-reference]]  (static replacement requires a pipe)",
   "  --show-reference displays the new key ID on interactive stderr only",
   "pools tools <preview|upload>  (optional MCP counters)",
-  "pools sign-in <account>  (administrator only)",
+  "pools sign-in <account> [--url <https-origin>]",
+  "pools admin status <account> [--url <https-origin>]",
+  "pools admin keys",
+  "pools admin revoke <uuid>",
+  "pools admin models",
+  "pools admin models set <provider> <model> <enable|disable> --revision <n>",
+  "  Administrator commands open a separate browser sign-in. Use --url to select the trusted gateway.",
   "pools doctor  (one small inference request per provider)",
   "pools logout  (revoke session and all its keys)",
 ].join("\n");
@@ -53,6 +60,7 @@ const argumentsOf = (args: string[]) => {
       args,
       allowPositionals: true,
       options: {
+        revision: { type: "string" },
         url: { type: "string" },
         client: { type: "string" },
         static: { type: "boolean" },
@@ -96,12 +104,11 @@ const validateArgs = ({
 }: ReturnType<typeof argumentsOf>) => {
   const [command, target] = positionals;
   if (
-    positionals.length > 2 ||
-    (target !== undefined &&
-      command !== "configure" &&
-      command !== "undo" &&
-      command !== "sign-in" &&
-      command !== "tools")
+    command !== "admin" &&
+    (positionals.length > 2 ||
+      values.revision !== undefined ||
+      (target !== undefined &&
+        !["configure", "undo", "sign-in", "tools"].includes(command ?? "")))
   ) {
     usage();
   }
@@ -116,9 +123,7 @@ const validateArgs = ({
   }
   if (
     values.url !== undefined &&
-    command !== "login" &&
-    command !== "key" &&
-    command !== "undo"
+    !["login", "key", "undo", "admin", "sign-in"].includes(command ?? "")
   ) {
     usage();
   }
@@ -240,8 +245,12 @@ export const run = async (rt: Terminal, args: string[]) => {
       await toolCounters(rt, target);
       return;
     }
+    case "admin": {
+      await runAdmin(rt, positionals.slice(1), values.url, values.revision);
+      return;
+    }
     case "sign-in": {
-      await connectAccount(rt, target, rt.openBrowser);
+      await connectAccount(rt, target, values.url, false);
       return;
     }
     case "doctor": {
