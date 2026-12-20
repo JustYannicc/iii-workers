@@ -42,6 +42,10 @@ const firstStep = (suite: SuiteRow): string => {
     return `The ${suite.name} key you saved before can't be used here: a key goes only where it was given. Paste it again.`;
   }
   if (suite.keyHere !== undefined) {
+    if (suite.keyHere.labels !== undefined) {
+      const { user, key } = suite.keyHere.labels;
+      return `Give the ${user} and ${key} to connect ${suite.name}.`;
+    }
     if (suite.keyHere.site !== undefined) {
       return `No key linked yet. Give ${fieldName(suite.keyHere.site)} and the ${suite.name} key.`;
     }

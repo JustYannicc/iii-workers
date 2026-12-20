@@ -153,6 +153,7 @@ export interface KeyHere {
   readonly service: string;
   readonly site?: string;
   readonly fields?: readonly KeyFieldRow[];
+  readonly labels?: ServiceEntry["key_labels"];
   /** Where the key is made. */
   readonly keyFrom?: GetItRow;
   /** Where the person finds the site's address. */
@@ -493,6 +494,9 @@ const ownServices = (
 /** A key service's form: its site, its plain fields, and where each thing comes from. */
 const keyHereOf = (first: ServiceEntry): KeyHere => {
   const keyHere: Mutable<KeyHere> = { service: first.id };
+  if (first.key_labels !== undefined) {
+    keyHere.labels = first.key_labels;
+  }
   if (first.site !== undefined) {
     keyHere.site = first.site;
   }

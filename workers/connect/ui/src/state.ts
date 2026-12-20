@@ -1227,11 +1227,12 @@ export const pastedOnce = (value: string): PastedOnce => ({ value });
  * A write that runs only while the console's own connection is up. The browser SDK holds a call
  * made while it is down and sends it once it is back, after the page gave up on it, so a pasted
  * value could go out long after the person did. Down, the suite is told so at once and `write`
- * never runs: nothing is sent and no holder is taken, so pressing again once it is back is enough.
+ * never runs. A form can discard its paste here and say what to give again.
  */
 const whileConnected =
   <G extends { readonly suite: SuiteRow }, A, E extends Failure, R>(
-    write: (given: G) => Effect.Effect<A, E, R>
+    write: (given: G) => Effect.Effect<A, E, R>,
+    offline?: (given: G) => string
   ) =>
   (given: G) =>
     requireConnected.pipe(
@@ -1239,7 +1240,9 @@ const whileConnected =
         onFailure: () =>
           forSuite(
             given.suite,
-            Effect.fail(new SaidHere({ message: NOT_CONNECTED })),
+            Effect.fail(
+              new SaidHere({ message: offline?.(given) ?? NOT_CONNECTED })
+            ),
             ""
           ),
         onSuccess: () => write(given),
@@ -1367,6 +1370,7 @@ export interface KeyGiven {
   readonly service: string;
   /** The key as pasted, in a holder the call empties; left out, the one saved on the page before and never connected. */
   readonly key?: PastedOnce;
+  readonly user?: string;
   /** For a service whose address is each account's own: where this one is. */
   readonly site?: string;
   /** The plain fields beside the key, by name. */
@@ -1377,7 +1381,10 @@ export interface KeyGiven {
   readonly account?: string;
 }
 
-const PASTE_KEY_AGAIN = "Paste the key again.";
+const pasteAgain = (suite: SuiteRow) =>
+  suite.keyHere?.labels === undefined
+    ? "Paste the key again."
+    : "Paste the client secret again.";
 
 /**
  * What a pasted key's row says once connect took it: given, kept, saved without a check (its
@@ -1400,13 +1407,26 @@ export const pastedWords =
 /** What a refused pasted key says to do next. */
 export const TRY_KEY_AGAIN = "To try again, paste the key again.";
 
+/** A client secret must leave the atom even if the console could not send it. */
+const offlineKey = ({ suite, key }: KeyGiven) => {
+  if (suite.keyHere?.labels === undefined || key === undefined) {
+    return NOT_CONNECTED;
+  }
+  takeOnce(key);
+  return `${NOT_CONNECTED} ${pasteAgain(suite)}`;
+};
+
 /**
  * Connects an account of a key service in one step (connect::accounts::link-new-key): connect keeps
  * the key, checks it with the service and names the account for whom the service says it is.
  */
 export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
-  whileConnected(({ account, fields, key, replace, service, site, suite }) => {
+  whileConnected((given: KeyGiven) => {
+    const { account, fields, key, replace, service, site, suite, user } = given;
     const input: Mutable<typeof linkNewKey.input.Type> = { service };
+    if (user !== undefined) {
+      input.user = user;
+    }
     if (account !== undefined) {
       input.account = account;
     }
@@ -1415,7 +1435,7 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
       if (value === undefined) {
         return forSuite(
           suite,
-          Effect.fail(new SaidHere({ message: PASTE_KEY_AGAIN })),
+          Effect.fail(new SaidHere({ message: pasteAgain(suite) })),
           ""
         );
       }
@@ -1430,6 +1450,8 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
     if (replace !== undefined) {
       input.replace = replace;
     }
+    const retry =
+      suite.keyHere?.labels === undefined ? TRY_KEY_AGAIN : pasteAgain(suite);
     // The key was taken from the field when it was sent, so trying again means pasting it again.
     // Nobody can observe link-new-key, and a key given once makes no account, so connect raises
     // nothing CHANGES hears: the lists are read again here, which closes the sheet that sent it.
@@ -1443,9 +1465,9 @@ export const linkKeyHere = consoleRuntime.fn<KeyGiven>()(
         )
       ),
       pastedWords(suite),
-      key === undefined ? undefined : TRY_KEY_AGAIN
+      key === undefined ? undefined : retry
     );
-  }),
+  }, offlineKey),
   { concurrent: true }
 );
 

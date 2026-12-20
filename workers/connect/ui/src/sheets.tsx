@@ -166,11 +166,16 @@ export const KeySheet = ({
         idleMs={idleFor(pane)}
         footer={
           problem === null ? null : (
-            <FieldError>{withPasteAgain(problem)}</FieldError>
+            <FieldError>
+              {suite.keyHere?.labels === undefined
+                ? withPasteAgain(problem)
+                : problem}
+            </FieldError>
           )
         }
         onLink={onLink}
         pending={pending}
+        replacing={target !== undefined}
         submitLabel={words.button}
         suite={suite}
       />
