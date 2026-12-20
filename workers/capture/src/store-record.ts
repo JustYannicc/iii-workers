@@ -14,7 +14,7 @@ export const StoredCapture = Schema.Struct({
   audio: Schema.Literals(["", "wav"]),
   createdAt: Schema.Int,
   id: Schema.String,
-  source: Schema.Literals(["android", "ride", "mac", "clip"]),
+  source: Schema.Literals(["android", "ride", "mac", "windows", "clip"]),
   text: Schema.NullOr(StoredObject),
   version: Schema.Literal(1),
   wav: Schema.NullOr(StoredObject),
