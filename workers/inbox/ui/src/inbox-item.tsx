@@ -215,10 +215,12 @@ const ItemRow = ({
 
 export const ItemList = ({
   empty,
+  emptyTitle,
   host,
   items,
 }: {
   readonly empty: string;
+  readonly emptyTitle: string;
   readonly host: ConsoleHost;
   readonly items: readonly Item[];
 }) =>
@@ -232,6 +234,6 @@ export const ItemList = ({
     <BlockMessage
       description={empty}
       icon={<CircleCheck />}
-      title="All clear"
+      title={emptyTitle}
     />
   );

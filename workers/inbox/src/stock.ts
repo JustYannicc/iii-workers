@@ -1,26 +1,27 @@
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Result } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
 import type { Answer, Item } from "./contracts.ts";
 import { InboxError } from "./contracts.ts";
+import { askAnswer, needsYouList } from "./stock-contracts.ts";
+import type { AskEntry, NeedYouItem } from "./stock-contracts.ts";
 import {
-  askAnswer,
-  askList,
-  getPending,
-  needsYouList,
-} from "./stock-contracts.ts";
-import type {
-  AskEntry,
-  NeedYouItem,
-  PendingRecord,
-} from "./stock-contracts.ts";
-import { approvalItem, externalItem, questionItem } from "./stock-items.ts";
+  approvalItem,
+  expiredQuestionItem,
+  externalItem,
+  questionItem,
+} from "./stock-items.ts";
+import {
+  asksFor,
+  asksForSessions,
+  isSpecialAsk,
+  pendingFor,
+  read,
+} from "./stock-lookup.ts";
+import type { AskLookup } from "./stock-lookup.ts";
 
 const failure = (reason: InboxError["reason"]) => new InboxError({ reason });
-
-const read = <A>(effect: Effect.Effect<A, CallFailed, IIIWorker>) =>
-  effect.pipe(Effect.mapError(() => failure("unavailable")));
 
 const answerFailure = (error: CallFailed) => {
   const message = error.message.toLowerCase();
@@ -36,83 +37,89 @@ const answerFailure = (error: CallFailed) => {
   return failure("unavailable");
 };
 
-const asksFor = (
-  sessionId: string,
-  state: "expired" | "open" = "open",
-  cursor?: string
-): Effect.Effect<readonly AskEntry[], InboxError, IIIWorker> =>
-  read(
-    call(
-      askList,
-      cursor === undefined
-        ? { limit: 200, session_id: sessionId, state }
-        : { cursor, limit: 200, session_id: sessionId, state }
-    )
-  ).pipe(
-    Effect.flatMap((page) =>
-      page.cursor === undefined
-        ? Effect.succeed(page.entries)
-        : asksFor(sessionId, state, page.cursor).pipe(
-            Effect.map((rest) => [...page.entries, ...rest])
-          )
-    )
-  );
+interface RowResult {
+  readonly item: Item | undefined;
+  readonly stockAvailable: boolean;
+}
 
-const isSpecialAsk = (entry: AskEntry) =>
-  entry.deliver_to !== undefined ||
-  entry.permission !== undefined ||
-  entry.trust !== undefined ||
-  entry.terminal !== undefined ||
-  entry.relay !== undefined ||
-  entry.withdraw !== undefined;
-
-const pendingFor = (
+const approvalRow = (
   source: NeedYouItem
-): Effect.Effect<PendingRecord | undefined, InboxError, IIIWorker> => {
-  const functionCallId = source.ref.function_call_id;
-  if (functionCallId === undefined) {
-    return Effect.succeed(undefined);
+): Effect.Effect<RowResult, never, IIIWorker> =>
+  Effect.gen(function* readApprovalRow() {
+    if (source.ref.function_call_id === undefined) {
+      return { item: externalItem(source), stockAvailable: false };
+    }
+    const lookup = yield* Effect.result(pendingFor(source));
+    if (Result.isFailure(lookup)) {
+      return { item: externalItem(source), stockAvailable: false };
+    }
+    const pending = lookup.success;
+    if (pending === undefined || pending.approved === true) {
+      return { item: undefined, stockAvailable: true };
+    }
+    const matchesSource =
+      pending.session_id === source.session_id &&
+      pending.function_call_id === source.ref.function_call_id;
+    return matchesSource
+      ? { item: approvalItem(source, pending), stockAvailable: true }
+      : { item: externalItem(source), stockAvailable: false };
+  });
+
+const questionRow = (
+  source: NeedYouItem,
+  asks: AskLookup | undefined,
+  now: number
+): RowResult => {
+  const entry = asks?.entries.find(
+    (candidate) =>
+      candidate.session_id === source.session_id &&
+      candidate.question_id === source.ref.question_id
+  );
+  if (
+    entry === undefined ||
+    isSpecialAsk(entry) ||
+    entry.questions.length === 0
+  ) {
+    return {
+      item: externalItem(source),
+      stockAvailable: asks?.failed !== true,
+    };
   }
-  return read(
-    call(getPending, {
-      session_id: source.session_id,
-      function_call_id: functionCallId,
-    })
-  ).pipe(Effect.map((result) => result?.pending));
+  if (
+    entry.state === "expired" ||
+    (entry.state === "open" &&
+      entry.expires_at !== undefined &&
+      entry.expires_at <= now)
+  ) {
+    return { item: expiredQuestionItem(source, entry), stockAvailable: true };
+  }
+  if (entry.state !== "open") {
+    return { item: externalItem(source), stockAvailable: true };
+  }
+  return { item: questionItem(source, entry, now), stockAvailable: true };
 };
 
 /** Reads the stock harness index and turns its waiting records into Inbox items. */
 export const stockItems = (): Effect.Effect<
-  readonly Item[],
+  { readonly items: readonly Item[]; readonly stockAvailable: boolean },
   InboxError,
   IIIWorker
 > =>
   Effect.gen(function* readStockItems() {
     const { items } = yield* read(call(needsYouList, {}));
-    const questionSources = items.filter((item) => item.kind === "question");
-    const sessions = [
-      ...new Set(questionSources.map((item) => item.session_id)),
-    ];
-    const asks = new Map<string, readonly AskEntry[]>();
-    for (const sessionId of sessions) {
-      asks.set(sessionId, [
-        ...(yield* asksFor(sessionId)),
-        ...(yield* asksFor(sessionId, "expired")),
-      ]);
-    }
-
+    const { asks, stockAvailable: initialStockAvailable } =
+      yield* asksForSessions(items);
+    let stockAvailable = initialStockAvailable;
     const now = yield* Clock.currentTimeMillis;
     const inboxItems: Item[] = [];
     for (const source of items) {
       if (source.kind === "approval") {
-        const pending = yield* pendingFor(source);
-        if (
-          pending !== undefined &&
-          pending.approved !== true &&
-          pending.session_id === source.session_id &&
-          pending.function_call_id === source.ref.function_call_id
-        ) {
-          inboxItems.push(approvalItem(source, pending));
+        const row = yield* approvalRow(source);
+        if (!row.stockAvailable) {
+          stockAvailable = false;
+        }
+        if (row.item !== undefined) {
+          inboxItems.push(row.item);
         }
         continue;
       }
@@ -121,26 +128,15 @@ export const stockItems = (): Effect.Effect<
         continue;
       }
 
-      const questionId = source.ref.question_id;
-      const entry = asks
-        .get(source.session_id)
-        ?.find(
-          (candidate) =>
-            candidate.session_id === source.session_id &&
-            candidate.question_id === questionId
-        );
-      if (
-        entry === undefined ||
-        (entry.state !== "open" && entry.state !== "expired") ||
-        isSpecialAsk(entry) ||
-        entry.questions.length === 0
-      ) {
-        inboxItems.push(externalItem(source));
-        continue;
+      const row = questionRow(source, asks.get(source.session_id), now);
+      if (!row.stockAvailable) {
+        stockAvailable = false;
       }
-      inboxItems.push(questionItem(source, entry, now));
+      if (row.item !== undefined) {
+        inboxItems.push(row.item);
+      }
     }
-    return inboxItems;
+    return { items: inboxItems, stockAvailable };
   });
 
 type NativeReply = (typeof askAnswer.input.Type)["answers"][number];

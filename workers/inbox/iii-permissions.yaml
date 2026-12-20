@@ -5,8 +5,8 @@ rules:
   # The cron job runs only on its own ticks. State accessors belong to state.
   - "!inbox::on-raised"
   - "!inbox::on-settled"
-  - inbox::raise
-  - inbox::list
-  - inbox::get
-  - inbox::take
+  - "!inbox::raise"
+  - "!inbox::list"
+  - "!inbox::get"
+  - "!inbox::take"
   - inbox::ui-content

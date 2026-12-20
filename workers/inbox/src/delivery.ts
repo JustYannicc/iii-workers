@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 
 import { Effect, Result } from "effect";
 import { call, EvlogLogger, neverLanded, raise } from "iii-effect";
+import { withLock } from "iii-effect-adapters/lock";
 import { notify } from "notify/contracts";
 
 import { raised, settled } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
-import { mark } from "./store.ts";
+import { mark, receipt } from "./store.ts";
 
 export const digest = (parts: readonly string[]) =>
   createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -41,14 +42,31 @@ const tell = (item: Item, key: string, previous: string | undefined) =>
   });
 
 type Seen = ReadonlyMap<string, string>;
-const emit = (item: Item, event: typeof raised, seen: Seen) =>
-  Effect.gen(function* publish() {
-    const key = `${event.id}/${item.id}`;
-    if (!seen.has(key)) {
-      yield* raise(event, { id: item.id, event_id: key });
-      yield* mark(key, "sent");
+// A sweep and the original writer may have the same stale receipt snapshot.
+// Check again inside the lease. A crash after raise can still repeat this event id.
+const emit = (item: Item, event: typeof raised, seen: Seen) => {
+  const key = `${event.id}/${item.id}`;
+  if (seen.has(key)) {
+    return Effect.void;
+  }
+  return Effect.gen(function* publish() {
+    if ((yield* receipt(key))?.status === "sent") {
+      return;
     }
-  });
+    yield* raise(
+      event,
+      { id: item.id, event_id: key },
+      { timeout: "10 seconds" }
+    );
+    yield* mark(key, "sent");
+  }).pipe(
+    withLock(key, {
+      scope: "inbox.publications",
+      lease: "2 minutes",
+      timeout: "0 millis",
+    })
+  );
+};
 
 export const deliver = (item: Item, seen: Seen) =>
   Effect.gen(function* deliverItem() {

@@ -1,13 +1,15 @@
-import { Clock, Effect, Layer, Result } from "effect";
+import { Clock, Effect, Layer } from "effect";
 import {
   CurrentInvocation,
   EvlogLogger,
   implement,
   observe,
+  sayingChanges,
   serve,
 } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 
+import { authorize } from "./access.ts";
 import {
   answer,
   ask,
@@ -23,7 +25,7 @@ import { deliver } from "./delivery.ts";
 import {
   claimOutcome,
   lapse,
-  lookup,
+  owned,
   open,
   respond,
   visible,
@@ -31,40 +33,47 @@ import {
 import { answerStock, stockItems } from "./stock.ts";
 import { questions, receipts } from "./store.ts";
 
-const stock = stockItems().pipe(Effect.result);
-const listLive = implement(list, ({ includeClosed }) =>
+const stock = stockItems().pipe(
+  sayingChanges("inbox reading the harness index", { say: "kind" }),
+  Effect.orElseSucceed(() => ({ items: [], stockAvailable: false }))
+);
+const listLive = implement(list, ({ includeClosed, scope }) =>
   Effect.gen(function* pending() {
+    const all = scope === "all";
+    const caller = yield* authorize(all ? "readers" : "owners");
     const local = yield* questions;
-    const native = yield* stock;
+    const native = all ? yield* stock : { items: [], stockAvailable: false };
     const now = yield* Clock.currentTimeMillis;
     const items = local
-      .map((item) => visible(item, now))
-      .filter((item) => includeClosed === true || item.status === "open");
-    if (Result.isSuccess(native)) {
-      items.push(
-        ...native.success.filter(
-          (item) => includeClosed === true || item.status === "open"
-        )
-      );
-    }
+      .filter((item) => all || item.asker === caller)
+      .map((item) => visible(item, now));
+    items.push(...native.items);
+    const selected =
+      includeClosed === true
+        ? items
+        : items.filter((item) => item.status === "open");
     (yield* EvlogLogger).set({
-      inbox: { count: items.length, stockAvailable: Result.isSuccess(native) },
+      inbox: { count: selected.length, stockAvailable: native.stockAvailable },
     });
     return {
-      items: items.toSorted((a, b) => a.raisedAt - b.raisedAt),
-      stockAvailable: Result.isSuccess(native),
+      items: selected.toSorted((a, b) => a.raisedAt - b.raisedAt),
+      stockAvailable: native.stockAvailable,
     };
   })
 );
 
 const getLive = implement(get, ({ id }) =>
   Effect.gen(function* read() {
-    return visible(yield* lookup(id), yield* Clock.currentTimeMillis);
+    return visible(yield* owned(id), yield* Clock.currentTimeMillis);
   })
 );
 
 const answerLive = implement(answer, (input) =>
-  input.id.startsWith("q-") ? respond(input) : answerStock(input)
+  authorize("answerers").pipe(
+    Effect.andThen(() =>
+      input.id.startsWith("q-") ? respond(input) : answerStock(input)
+    )
+  )
 );
 
 export const reconcile = Effect.gen(function* reconcileItems() {
@@ -75,15 +84,13 @@ export const reconcile = Effect.gen(function* reconcileItems() {
     yield* deliver(yield* lapse(item, now), seen);
   }
   const native = yield* stock;
-  if (Result.isSuccess(native)) {
-    for (const item of native.success) {
-      yield* deliver(item, seen);
-    }
+  for (const item of native.items) {
+    yield* deliver(item, seen);
   }
   (yield* EvlogLogger).set({
     inbox: {
       questions: local.length,
-      stockAvailable: Result.isSuccess(native),
+      stockAvailable: native.stockAvailable,
     },
   });
 });

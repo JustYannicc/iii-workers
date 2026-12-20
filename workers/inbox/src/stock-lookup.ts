@@ -1,0 +1,113 @@
+import { Effect, Result } from "effect";
+import { call } from "iii-effect";
+import type { CallFailed, IIIWorker } from "iii-effect";
+
+import { InboxError } from "./contracts.ts";
+import { askList, getPending } from "./stock-contracts.ts";
+import type {
+  AskEntry,
+  NeedYouItem,
+  PendingRecord,
+} from "./stock-contracts.ts";
+
+export const read = <A>(effect: Effect.Effect<A, CallFailed, IIIWorker>) =>
+  effect.pipe(Effect.mapError(() => new InboxError({ reason: "unavailable" })));
+
+export const asksFor = (
+  sessionId: string,
+  state: "expired" | "open" = "open",
+  cursor?: string
+): Effect.Effect<readonly AskEntry[], InboxError, IIIWorker> =>
+  read(
+    call(
+      askList,
+      cursor === undefined
+        ? { limit: 200, session_id: sessionId, state }
+        : { cursor, limit: 200, session_id: sessionId, state }
+    )
+  ).pipe(
+    Effect.flatMap((page) =>
+      page.cursor === undefined
+        ? Effect.succeed(page.entries)
+        : asksFor(sessionId, state, page.cursor).pipe(
+            Effect.map((rest) => [...page.entries, ...rest])
+          )
+    )
+  );
+
+export const isSpecialAsk = (entry: AskEntry) =>
+  entry.deliver_to !== undefined ||
+  entry.permission !== undefined ||
+  entry.trust !== undefined ||
+  entry.terminal !== undefined ||
+  entry.relay !== undefined ||
+  entry.withdraw !== undefined;
+
+export const pendingFor = (
+  source: NeedYouItem
+): Effect.Effect<PendingRecord | undefined, InboxError, IIIWorker> => {
+  const functionCallId = source.ref.function_call_id;
+  if (functionCallId === undefined) {
+    return Effect.succeed(undefined);
+  }
+  return read(
+    call(getPending, {
+      session_id: source.session_id,
+      function_call_id: functionCallId,
+    })
+  ).pipe(Effect.map((result) => result?.pending));
+};
+
+export interface AskLookup {
+  readonly entries: readonly AskEntry[];
+  readonly failed: boolean;
+}
+
+export const asksForSessions = (
+  sources: readonly NeedYouItem[]
+): Effect.Effect<
+  {
+    readonly asks: ReadonlyMap<string, AskLookup>;
+    readonly stockAvailable: boolean;
+  },
+  never,
+  IIIWorker
+> =>
+  Effect.gen(function* loadSessionAsks() {
+    const sessions = [
+      ...new Set(
+        sources.flatMap((source) =>
+          source.kind === "question" ? [source.session_id] : []
+        )
+      ),
+    ];
+    const asks = new Map<string, AskLookup>();
+    let stockAvailable = true;
+    for (const sessionId of sessions) {
+      const open = yield* Effect.result(asksFor(sessionId));
+      const expired = yield* Effect.result(asksFor(sessionId, "expired"));
+      const openEntries = Result.isSuccess(open)
+        ? open.success.filter((entry) => entry.session_id === sessionId)
+        : [];
+      const expiredEntries = Result.isSuccess(expired)
+        ? expired.success.filter((entry) => entry.session_id === sessionId)
+        : [];
+      const returnedWrongSession =
+        (Result.isSuccess(open) &&
+          open.success.length !== openEntries.length) ||
+        (Result.isSuccess(expired) &&
+          expired.success.length !== expiredEntries.length);
+      const failed =
+        !Result.isSuccess(open) ||
+        !Result.isSuccess(expired) ||
+        returnedWrongSession;
+      if (failed) {
+        stockAvailable = false;
+      }
+      asks.set(sessionId, {
+        entries: [...openEntries, ...expiredEntries],
+        failed,
+      });
+    }
+    return { asks, stockAvailable };
+  });

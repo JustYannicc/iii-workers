@@ -81,3 +81,17 @@ export const questionItem = (
     ? base
     : { ...base, expiresAt: entry.expires_at };
 };
+
+/** A blocking ask that expired still needs to be resolved in its conversation. */
+export const expiredQuestionItem = (
+  source: NeedYouItem,
+  entry: AskEntry
+): Item => ({
+  ...externalItem(source),
+  title: entry.questions[0]?.header ?? source.title ?? source.summary,
+  body: [
+    "This question expired while the conversation was waiting. Open in chat to continue.",
+    ...entry.questions.map((question) => question.question),
+  ].join("\n\n"),
+  status: "open",
+});

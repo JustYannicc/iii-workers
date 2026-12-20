@@ -1,7 +1,7 @@
 ---
 name: inbox
 description: >-
-  Ask a person a question from an automation or find what is waiting across sessions in the iii console.
+  Help an authorized automation ask a person a question and retrieve its outcome. Direct the person to the console for session items.
 ---
 
 # inbox
@@ -15,17 +15,18 @@ Inbox saves automation questions and shows them beside the harness's questions a
 
 ## Boundaries
 
+- The default agent guard denies Inbox calls. Use the harness to ask from an agent turn. A worker needs a granted identity. Stop on forbidden.
 - Never answer for the person. Direct the person to their configured approval client with the session and call ID. Chat provides context. A refused MCP call with no pending item has no decision to collect.
 - Only a successful claim lets the asking worker act. After an uncertain claim, check the destination before doing anything. Reuse the item id as its idempotency key.
-- No answer by the deadline means expired. An answer is never approval to send or spend.
+- Inbox checks the deadline at acceptance. A winning answer can finish saving later. An answer is never approval to send or spend.
 
 ## Functions
 
 - `inbox::raise` — ask with a title and stable requestId. Omit choices for text. Optional expiresAt is Unix milliseconds. A changed request with the same id fails.
-- `inbox::list` — see open items or includeClosed for saved outcomes. If stockAvailable is false, session items are unavailable.
-- `inbox::get` — read an automation item by id, even after it closes.
+- `inbox::list` — list your own questions, with includeClosed for outcomes. Only queue readers can request scope "all". In that scope stockAvailable false means the list may be incomplete.
+- `inbox::get` — read your own item by id, even after it closes. Other workers’ ids return missing.
 - `inbox::take` — claim one outcome as the asking worker. A repeated claim fails.
-- `inbox::answer` — console only. A second or late answer fails.
+- `inbox::answer` — authorized app connection with both reader and answer grants. A second or late answer fails.
 - `inbox::refresh` — internal observer of the harness index.
 - `inbox::on-raised` — observe new automation questions.
 - `inbox::on-settled` — observe answered or expired automation questions.

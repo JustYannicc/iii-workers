@@ -1,6 +1,7 @@
 import { Clock, Effect } from "effect";
-import { CurrentInvocation, EvlogLogger } from "iii-effect";
+import { EvlogLogger } from "iii-effect";
 
+import { authorize } from "./access.ts";
 import { InboxError } from "./contracts.ts";
 import type { Answer, Item, Question, Reply } from "./contracts.ts";
 import { deliver, digest } from "./delivery.ts";
@@ -8,14 +9,6 @@ import { find, mark, receipts, save } from "./store.ts";
 
 const fail = (reason: InboxError["reason"]) =>
   Effect.fail(new InboxError({ reason }));
-
-const asker = Effect.gen(function* origin() {
-  const name = (yield* CurrentInvocation)?.caller?.worker;
-  if (name === undefined || name === "") {
-    return yield* fail("invalid");
-  }
-  return name;
-});
 
 export const lookup = (id: string) =>
   Effect.gen(function* lookupQuestion() {
@@ -65,10 +58,10 @@ const notifyChange = (item: Item) =>
 
 export const open = (input: Question) =>
   Effect.gen(function* openQuestion() {
+    const worker = yield* authorize("owners");
     if (invalid(input)) {
       return yield* fail("invalid");
     }
-    const worker = yield* asker;
     const now = yield* Clock.currentTimeMillis;
     const id = `q-${digest([worker, input.requestId])}`;
     const choices = input.choices ?? [];
@@ -99,6 +92,7 @@ export const open = (input: Question) =>
     if (!created) {
       const prior = yield* lookup(id);
       if (
+        prior.asker !== worker ||
         prior.title !== item.title ||
         prior.body !== item.body ||
         prior.expiresAt !== item.expiresAt ||
@@ -160,12 +154,19 @@ export const respond = (input: Answer) =>
     return answered;
   });
 
+export const owned = (id: string) =>
+  Effect.gen(function* readOwned() {
+    const worker = yield* authorize("owners");
+    const item = yield* lookup(id);
+    if (item.asker !== worker) {
+      return yield* fail("missing");
+    }
+    return item;
+  });
+
 export const claimOutcome = (id: string) =>
   Effect.gen(function* claimAnswer() {
-    const item = yield* lookup(id);
-    if (item.asker !== (yield* asker)) {
-      return yield* fail("external");
-    }
+    const item = yield* owned(id);
     const current = yield* lapse(item, yield* Clock.currentTimeMillis);
     if (current.status === "open") {
       return yield* fail("invalid");

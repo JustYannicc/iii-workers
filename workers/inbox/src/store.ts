@@ -1,5 +1,5 @@
 // The state worker's private accessors flush to disk before acknowledging a durable swap.
-import { Effect, Schema } from "effect";
+import { Config, Effect, Schema } from "effect";
 import { call, defineFunction } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
@@ -16,7 +16,11 @@ export const claim = defineFunction({
     functions_prefix: Schema.String,
     scopes: Schema.Array(Schema.String),
   }),
-  output: Schema.Struct({ claimed: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({
+    claimed: Schema.Boolean,
+    scopes: Schema.Array(Schema.String),
+    functions: Schema.Array(Schema.String),
+  }),
 });
 
 const slot = { scope: Schema.String, key: Schema.String };
@@ -49,15 +53,32 @@ export const swap = defineFunction({
 
 const unavailable = () => new InboxError({ reason: "unavailable" });
 
+// A worker name override must never inherit the original worker's already registered accessors.
+export const checkNamespace = Effect.gen(function* reserve() {
+  const name = yield* Config.String("III_WORKER_NAME").pipe(
+    Config.withDefault(""),
+    Effect.mapError(unavailable)
+  );
+  if (name.trim() !== "" && name.trim() !== manifest.name) {
+    return yield* new InboxError({ reason: "forbidden" });
+  }
+  const scopes = [QUESTIONS, DELIVERY];
+  const result = yield* call(claim, {
+    functions_prefix: manifest.name,
+    scopes,
+  }).pipe(Effect.mapError(unavailable));
+  if (
+    !scopes.every((scope) => result.scopes.includes(scope)) ||
+    ![read.id, scan.id, swap.id].every((id) => result.functions.includes(id))
+  ) {
+    return yield* unavailable();
+  }
+});
 const claimed = <A>(request: Effect.Effect<A, CallFailed, IIIWorker>) =>
   request.pipe(
     Effect.catchIf(
       (failure) => failure.code === "function_not_found",
-      () =>
-        call(claim, {
-          functions_prefix: manifest.name,
-          scopes: [QUESTIONS, DELIVERY],
-        }).pipe(Effect.andThen(request))
+      () => checkNamespace.pipe(Effect.andThen(request))
     ),
     Effect.mapError(unavailable)
   );
@@ -88,6 +109,11 @@ const Receipt = Schema.Struct({
   status: Schema.Literals(["sent", "unknown", "waiting", "taken"]),
 });
 type Status = (typeof Receipt.Type)["status"];
+export const receipt = (key: string) =>
+  claimed(call(read, { scope: DELIVERY, key })).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.NullishOr(Receipt))),
+    Effect.mapError(unavailable)
+  );
 export const receipts = claimed(call(scan, { scope: DELIVERY })).pipe(
   Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Receipt))),
   Effect.map((rows) => new Map(rows.map((row) => [row.key, row.status]))),

@@ -296,8 +296,8 @@
     "why": "Bring in an exported sign-in, or set an OAuth app's secret: whoever runs the engine does."
   },
   {
-    "glob": "inbox::answer",
-    "why": "Only the console answers questions for the person."
+    "glob": "inbox::*",
+    "why": "Questions, outcomes and session details are private. Agents ask through the harness."
   },
   {
     "glob": "agent-activity::list",
