@@ -6,7 +6,7 @@ import { FetchHttpClient } from "effect/http";
 import { stateGet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
-import { services } from "../src/accounts.ts";
+import { saveAccount, services } from "../src/accounts.ts";
 import { AmazonSignIns } from "../src/amazon-sign-in.ts";
 import type { OAuthService, Service } from "../src/contracts.ts";
 import { DeclaredAttempts } from "../src/declared-attempts.ts";
@@ -251,4 +251,42 @@ test("a ready service starts as before, but a waiting member cannot be added to 
     result.value.started.headers.location ?? "",
     /^https:\/\/login\.example\.com\/authorize\?/u
   );
+});
+
+test("a service the account already has on that cannot connect yet does not block its reconnect", async () => {
+  const { run, close } = open(makeWorld());
+  onTestFinished(close);
+  const result = await run(
+    Effect.gen(function* reconnect() {
+      const office = { id: "office", name: "Office" };
+      const service = ready.id;
+      yield* services.set(service, { ...ready, suite: office });
+      yield* services.set("files", {
+        ...oauth,
+        auth: { ...oauth.auth, scopes: ["files.read"] },
+        id: "files",
+        name: "Files",
+        suite: office,
+      });
+      yield* setClientLive.handler({ client_id: "client", service });
+      yield* saveAccount({
+        account: "main",
+        connected_at: "2026-01-01T00:00:00.000Z",
+        identity: { id: "u1", name: "ada@example.com" },
+        on: { files: ready.api.base_url, [service]: ready.api.base_url },
+        scopes: ["read", "files.read"],
+        service: office.id,
+        status: "needs_sign_in",
+      });
+      return yield* startPageLive.handler({
+        ...POSTED,
+        query_params: { account: "main", again: "1", service },
+      });
+    }).pipe(offline)
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+  assert.equal(result.value.status_code, 302);
+  const location = new URL(result.value.headers.location ?? "");
+  assert.equal(location.origin, "https://login.example.com");
+  assert.doesNotMatch(location.searchParams.get("scope") ?? "", /files\.read/u);
 });

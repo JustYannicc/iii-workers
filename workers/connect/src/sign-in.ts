@@ -44,7 +44,7 @@ import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
 import { atSite, siteOf } from "./sites.ts";
-import { mayStart } from "./start-service.ts";
+import { canConnect, mayStart } from "./start-service.ts";
 import { TokenStore } from "./token-store.ts";
 
 /** The services named one after another: `Gmail`, `Gmail and Drive`, `Gmail and Drive and Docs`. */
@@ -355,11 +355,17 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
           ...(turnOn ?? []),
           ...Object.keys(existing === undefined ? {} : onOf(existing)),
         ]);
+        // Asked for now: the service and what the person turns on. A service the account already
+        // has on that cannot connect yet is left out of this sign-in, as the other sign-ins leave
+        // it out, rather than blocking the account's renewal.
+        const explicit = new Set([service.id, ...(turnOn ?? [])]);
         const members = (yield* membersOf(suite))
           .map((member) => atSite(member, chosen))
           .filter(
             (member): member is OAuthService =>
-              wanted.has(member.id) && isOAuth(member)
+              wanted.has(member.id) &&
+              isOAuth(member) &&
+              (explicit.has(member.id) || canConnect(member))
           );
         // The service itself, even when the description given has not been registered yet.
         const asked = [

@@ -222,3 +222,22 @@ test("a key turning on several Google Maps services takes the suite name", async
   assert.equal(other.display_name, linked.display_name);
   assert.equal(other.account, linked.account);
 });
+
+test("a sign-in named by its portal's address falls back to the suite's name", async () => {
+  const run = opened();
+  const host = "d-1234567890.example.com";
+  const exit = await run(
+    Effect.gen(function* portal() {
+      yield* services.set(exa.id, { ...exa, name: "AWS" });
+      yield* saveAccount({
+        ...key("work", 1),
+        identity: { id: `https://${host}/start`, name: host },
+        site: host,
+      });
+      return yield* getAccountLive.handler({ service: exa.id });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.display_name, "AWS");
+  assert.equal(exit.value.identity.name, host, "the identity is kept as it is");
+});
