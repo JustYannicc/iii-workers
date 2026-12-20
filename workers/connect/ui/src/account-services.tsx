@@ -1,7 +1,6 @@
 // A single service already has its logo on the suite. For a shared sign-in, identify
 // each enabled service and the service asking for each input beside its name.
-import { ServiceLogo } from "service-logos/react";
-
+import { ConnectionLogo } from "./connection-logo.tsx";
 import { servicesOn } from "./look.ts";
 import type { AccountRow, InputRow, SuiteRow } from "./suites.ts";
 
@@ -23,7 +22,7 @@ export const AccountServices = ({
           className="text-muted-foreground inline-flex items-center gap-1.5 text-sm"
           key={service.id}
         >
-          <ServiceLogo decorative service={service.id} size={16} />
+          <ConnectionLogo decorative service={service.id} size={16} />
           {service.name}
         </span>
       ))}
@@ -40,7 +39,7 @@ export const InputLabel = ({
 }) => (
   <>
     {suite.services.length > 1 && (
-      <ServiceLogo decorative service={input.service} size={16} />
+      <ConnectionLogo decorative service={input.service} size={16} />
     )}
     <span className="min-w-0 text-sm font-medium">
       {input.label}

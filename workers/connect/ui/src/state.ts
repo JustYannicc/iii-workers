@@ -13,6 +13,7 @@ import {
   changes,
   consoleRuntime,
   events,
+  query,
   requireConnected,
 } from "iii-effect-ui";
 import { call } from "iii-effect/client";
@@ -32,6 +33,8 @@ import {
   listClients,
   listConnections,
   listServices,
+  listSiteIcons,
+  siteIconsChanged,
   mcpClientsCreate,
   mcpClientsRevoke,
   mcpClientsShown,
@@ -87,6 +90,23 @@ import { signInServiceOf, signInsOf, webServiceOf } from "./suites.ts";
 import type { Action, Mutable, Snapshot, SuiteRow } from "./suites.ts";
 import { accountOf, noWaits, waits } from "./waiting.ts";
 import type { WaitAction, WaitState } from "./waiting.ts";
+
+export const siteIcons = query(listSiteIcons, {}, [
+  registerService,
+  removeService,
+  siteIconsChanged,
+]);
+
+export const iconSources = Atom.make((get) => {
+  const response = get(siteIcons);
+  const sources = new Map<string, string>();
+  if (AsyncResult.isSuccess(response)) {
+    for (const { service, png_base64 } of response.value.icons) {
+      sources.set(service, `data:image/png;base64,${png_base64}`);
+    }
+  }
+  return sources;
+});
 
 /**
  * The functions whose calls change what the page shows; it reads again when any of them runs,

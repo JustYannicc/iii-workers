@@ -902,6 +902,12 @@ export const Service = Schema.Struct({
     })
   ),
   connecting: Schema.optionalKey(Connecting),
+  vendor_site: Schema.optionalKey(
+    Schema.NonEmptyString.check(Schema.isMaxLength(2048)).annotate({
+      description:
+        "The vendor's public HTTPS page for its site icon, never an account's address.",
+    })
+  ),
   suite: Schema.optionalKey(
     Schema.Struct({
       id: ServiceId,
@@ -1212,6 +1218,33 @@ export class ServiceRejected extends Schema.TaggedError<ServiceRejected>()(
 const AccountRef = Schema.Struct({
   account: Schema.optionalKey(AccountLabel),
   service: ServiceId,
+});
+
+export const listSiteIcons = defineFunction({
+  callers: "app",
+  description:
+    "Lists saved PNG site icons for the Connections page where no logo is available.",
+  id: "connect::site-icons::list",
+  observable: false,
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({
+    icons: Schema.Array(
+      Schema.Struct({ service: ServiceId, png_base64: Schema.String })
+    ),
+  }),
+  readOnly: true,
+  visibility: ["app"],
+});
+
+// Registration returns before the image arrives. An open page needs another read then.
+export const siteIconsChanged = defineFunction({
+  description: "Tells the Connections page a site icon is ready.",
+  id: "connect::site-icons::on-changed",
+  input: Schema.Struct({}),
+  internal: true,
+  output: Schema.Struct({}),
+  private: true,
 });
 
 export const registerService = defineFunction({

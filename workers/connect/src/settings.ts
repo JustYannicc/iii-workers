@@ -54,6 +54,49 @@ const Fields = Schema.Struct({
     }),
     120
   ),
+  site_icon_every_days: withDefault(
+    Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+      title: "Site icon refresh interval (days)",
+      description:
+        "How often Connect looks for new site icons after registration.",
+    }),
+    7
+  ),
+  site_icon_requests: withDefault(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })).annotate({
+      title: "Site icon request limit (requests)",
+      description:
+        "How many requests to make per service, including redirects, up to five.",
+    }),
+    5
+  ),
+  site_icon_html_bytes: withDefault(
+    Schema.Int.check(
+      Schema.isBetween({ minimum: 1, maximum: 5_242_880 })
+    ).annotate({
+      title: "Largest site page (bytes)",
+      description: "How much HTML to read when looking for icon links.",
+    }),
+    524_288
+  ),
+  site_icon_manifest_bytes: withDefault(
+    Schema.Int.check(
+      Schema.isBetween({ minimum: 1, maximum: 5_242_880 })
+    ).annotate({
+      title: "Largest site manifest (bytes)",
+      description: "Skip a web app manifest larger than this.",
+    }),
+    65_536
+  ),
+  site_icon_image_bytes: withDefault(
+    Schema.Int.check(
+      Schema.isBetween({ minimum: 1, maximum: 5_242_880 })
+    ).annotate({
+      title: "Largest site icon download (bytes)",
+      description: "Skip an image larger than this before resizing it.",
+    }),
+    1_048_576
+  ),
   sign_in_minutes: withDefault(
     Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
       description:

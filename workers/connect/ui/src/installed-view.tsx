@@ -9,8 +9,8 @@ import {
   CardHeader,
   CardTitle,
 } from "console-blocks/ui/card";
-import { ServiceLogo } from "service-logos/react";
 
+import { ConnectionLogo } from "./connection-logo.tsx";
 import type { Installed } from "./installed.ts";
 import { workerName } from "./look.ts";
 
@@ -32,7 +32,7 @@ export const InstalledView = ({ installed }: { installed: Installed }) => (
           {installed.needing.map((row) => (
             <li className="flex items-start gap-3 p-3" key={row.worker}>
               <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border">
-                <ServiceLogo decorative service={row.worker} size={24} />
+                <ConnectionLogo decorative service={row.worker} size={24} />
               </span>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-sm font-medium">

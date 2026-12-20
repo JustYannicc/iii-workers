@@ -36,6 +36,10 @@ rules:
   # For whoever runs the engine: where each service it declared stands. It names the workers they
   # belong to, which an agent has no need of.
   - "!connect::declared::status"
+  # Only the Connections page reads the icons. Connect announces a change and cron refreshes them.
+  - "!connect::site-icons::list"
+  - "!connect::site-icons::on-changed"
+  - "!connect::site-icons::refresh"
   # A service's own worker says whether its account works; it refuses every other caller.
   - "!connect::accounts::report"
   # The device an Amazon sign-in registered as, for the service's own worker: with a download's

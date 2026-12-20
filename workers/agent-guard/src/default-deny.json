@@ -180,6 +180,10 @@
     "why": "A person's consent to replace a key kept where a declared copy goes: only connect's own page asks for one, after the person said yes."
   },
   {
+    "glob": "connect::site-icons::*",
+    "why": "Only the Connections page reads site icons and only Connect refreshes them."
+  },
+  {
     "glob": "connect::declared::status",
     "why": "For whoever runs the engine: where each declared service stands, by the worker it belongs to."
   },

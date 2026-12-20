@@ -116,6 +116,11 @@ import {
 import { signInsLive } from "./sign-in.ts";
 import { rolesLive } from "./signed.ts";
 import {
+  listSiteIconsLive,
+  siteIconsChangedLive,
+  iconSchedule,
+} from "./site-icon-store.ts";
+import {
   stepsCancelLive,
   stepsForgetLive,
   stepsListLive,
@@ -206,6 +211,8 @@ const announce = Layer.effect(
 
 const functions = serve(
   registerServiceLive,
+  listSiteIconsLive,
+  siteIconsChangedLive,
   removeServiceLive,
   listServicesLive,
   listConnectionsLive,
@@ -427,7 +434,13 @@ const services = amazonSignInsLive.pipe(
 );
 
 runMain(
-  Layer.mergeAll(observers, recovery, consoleUiLayer, pinsChecked).pipe(
+  Layer.mergeAll(
+    observers,
+    recovery,
+    consoleUiLayer,
+    pinsChecked,
+    iconSchedule.layer
+  ).pipe(
     Layer.provide(functions),
     Layer.provide(services),
     Layer.provide(worker)
