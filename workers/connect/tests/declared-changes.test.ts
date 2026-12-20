@@ -97,7 +97,8 @@ type Change =
   | "set-default"
   | "key-linked-on-page"
   | "key-linked-by-link-page"
-  | "rotated-at-source";
+  | "rotated-at-source"
+  | "in-flight-off-page";
 type History = "keeps" | "declared-later" | "store_as-later" | "re-added";
 type Siblings = "alone" | "with-sibling";
 
@@ -110,6 +111,7 @@ const OFF_PAGE: ReadonlySet<Change> = new Set([
   "renew-off-page",
   "re-sign-off-page",
   "key-linked-by-link-page",
+  "in-flight-off-page",
 ]);
 const MARKS: ReadonlySet<Change> = new Set([
   "renew-on-page",
@@ -285,12 +287,18 @@ const rotatedKey = (made: World) =>
 const tried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.asVoid(Effect.exit(effect));
 
+/** An off-page sign-in begun during the change and not yet finished: its address at the provider. */
+interface InFlight {
+  url: string | undefined;
+}
+
 /** Each change, as it is made. */
 const changeOf = (
   made: World,
   change: Change,
   account: string,
-  refreshToken: string
+  refreshToken: string,
+  inFlight: InFlight
 ) => {
   const changes = {
     "import-over": tried(
@@ -359,6 +367,20 @@ const changeOf = (
         made.tell(name);
       })
     ),
+    // Begun off the page now, finished only after connect starts again with the file (below).
+    "in-flight-off-page": tried(
+      Effect.gen(function* begunOffPage() {
+        const service = yield* services.get("slack");
+        const started = yield* (yield* SignIns).start(
+          Option.getOrElse(service, () => slack),
+          "work",
+          [],
+          undefined,
+          true
+        );
+        inFlight.url = started.url;
+      })
+    ),
     "set-default": tried(
       setDefaultAccountLive.handler({
         account: "work",
@@ -380,10 +402,13 @@ const expected = (row: Row) => {
       : MARKS.has(row.change);
   // The person's allow is kept on that one copy: handed over at a start whose file keeps it, lost
   // with a copy an entry removed takes back, and never the copy of an account renamed since.
+  // Nor once the account's credential came from anywhere but the page: an allow covers the
+  // credential the person allowed.
   const allowed =
     row.begun === "allowed" &&
     row.history !== "re-added" &&
-    row.change !== "rename";
+    row.change !== "rename" &&
+    !(OFF_PAGE.has(row.change) && happened);
   return { main: mark || allowed, mark, sibling: mark };
 };
 
@@ -400,6 +425,7 @@ const rows: Row[] = (["page", "allowed"] as const).flatMap((begun) =>
       "key-linked-on-page",
       "key-linked-by-link-page",
       "rotated-at-source",
+      "in-flight-off-page",
     ] as const
   )
     .filter((change) => begun === "page" || !KEY_CHANGES.has(change))
@@ -416,6 +442,23 @@ const rows: Row[] = (["page", "allowed"] as const).flatMap((begun) =>
       )
     )
 );
+
+/** The credential an account holds now: an OAuth account's access token, or a key's value. */
+const credentialOf = (made: World, keys: boolean, account: string) =>
+  Effect.gen(function* credential() {
+    const record = Option.getOrUndefined(
+      yield* storedAccount({ account, service: keys ? "notes" : "slack" })
+    );
+    if (keys) {
+      return made.secrets.get(keyName(record?.secret) ?? "");
+    }
+    return Schema.decodeUnknownOption(Grant)(
+      made.secrets.get(tokenName("slack", account)) ?? ""
+    ).pipe(
+      Option.map(({ access_token: token }) => token),
+      Option.getOrUndefined
+    );
+  });
 
 /** What the file declares while the change is made, for the entry's history. */
 const duringOf = (row: Row) => {
@@ -511,13 +554,28 @@ for (const row of rows) {
       );
     }
     const during = duringOf(row);
+    const inFlight: InFlight = { url: undefined };
+    // Every credential an off-page change brought: no copy may ever hold one.
+    const offPage = new Set<string>();
+    const noteOffPage = (
+      before: string | undefined,
+      after: string | undefined
+    ) => {
+      if (OFF_PAGE.has(row.change) && after !== undefined && after !== before) {
+        offPage.add(after);
+      }
+    };
     ok(
       await opened.run(
         Effect.gen(function* changed() {
           if (row.history === "re-added") {
             yield* registerDeclared;
           }
-          yield* changeOf(made, row.change, account, refreshToken);
+          const before = yield* credentialOf(made, keys, account);
+          yield* changeOf(made, row.change, account, refreshToken, inFlight);
+          noteOffPage(before, yield* credentialOf(made, keys, account));
+          // The scheduled check runs before connect starts again: an allowed delivery follows.
+          yield* deliverAll();
         }).pipe(under(during))
       )
     );
@@ -528,6 +586,15 @@ for (const row of rows) {
         yield* registerDeclared;
         yield* deliverAll();
         yield* syncDeclared();
+        // The off-page sign-in begun before the file was read finishes now, after the hand-over.
+        if (inFlight.url !== undefined) {
+          const before = yield* credentialOf(made, keys, named);
+          yield* Effect.exit(
+            (yield* SignIns).finish(provider.consent(inFlight.url))
+          );
+          noteOffPage(before, yield* credentialOf(made, keys, named));
+          yield* syncDeclared();
+        }
         const record = Option.getOrUndefined(
           yield* storedAccount({
             account: named,
@@ -551,6 +618,9 @@ for (const row of rows) {
           );
         const copiesNow = yield* copies.list;
         return {
+          fromOffPage: copiesNow
+            .map((copy) => made.secrets.get(copy.secret))
+            .filter((held) => held !== undefined && offPage.has(held)),
           main: holding(keys ? "notes" : "slack"),
           mark: record?.begun_on_page === true,
           sibling: holding(keys ? "notes-extra" : "slack-files"),
@@ -561,6 +631,11 @@ for (const row of rows) {
     assert.ok(Exit.isSuccess(checked));
     const want = expected(row);
     const got = checked.value;
+    assert.deepEqual(
+      got.fromOffPage,
+      [],
+      `${nameOf(row)}: a copy holds a credential from an off-page change`
+    );
     assert.equal(got.mark, want.mark, `${nameOf(row)}: the mark`);
     assert.equal(got.main, want.main, `${nameOf(row)}: the copy`);
     if (row.siblings === "with-sibling") {
@@ -574,6 +649,6 @@ for (const row of rows) {
 }
 
 test("the change table covers every combination", () => {
-  assert.equal(rows.length, (10 + 7) * 4 * 2);
+  assert.equal(rows.length, (11 + 8) * 4 * 2);
   assert.equal(new Set(rows.map(nameOf)).size, rows.length);
 });

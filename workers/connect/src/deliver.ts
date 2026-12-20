@@ -25,7 +25,8 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
-import { acceptedFor } from "./declared-entries.ts";
+import { grantOf } from "./declared-copy-records.ts";
+import { acceptedFor, closedToWorkers } from "./declared-entries.ts";
 import {
   checkBasics,
   checkDelivery,
@@ -60,6 +61,12 @@ const Allowed = Schema.Struct({
    * delivery allowed before connect recorded it.
    */
   account_id: Schema.optionalKey(Schema.String),
+  /**
+   * Which credential the account held when the person allowed it (grantOf): one signed in, renewed
+   * or linked again since is not the one allowed, for a declared id. Missing on a delivery allowed
+   * before connect recorded it.
+   */
+  grant: Schema.optionalKey(Schema.String),
 });
 export type AllowedDelivery = typeof Allowed.Type;
 
@@ -164,6 +171,25 @@ const whyNotOver = (
 };
 
 /**
+ * Why no new Allow is given here, if it is not: an id a file names or a declaration took before,
+ * the very test that closes it to workers, or one connect cannot tell, since the file decides where
+ * it goes whether it reads now or not. A delivery allowed already is kept current as before; an
+ * Allow that is already in place and intact has answered before this is asked.
+ */
+const declaredHere = Effect.fn("connect.declaredHere")(function* declaredHere(
+  service: Service
+) {
+  const declared = yield* closedToWorkers(service.id).pipe(
+    Effect.catchCause(() => Effect.succeed(true))
+  );
+  return declared
+    ? Option.some(
+        `${service.name} is kept where whoever runs this server declared it, so it is not allowed here.`
+      )
+    : Option.none<string>();
+});
+
+/**
  * Allow a delivery, as a person does on the accounts page: exactly `shown`, with the settings
  * entries that read it as they were shown, all of which must still be so. The secret is made now,
  * and only if it does not exist yet, so a secret someone else made is never written. Some(reason)
@@ -199,6 +225,10 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
       Option.isSome(already) && Option.isSome(yield* holdsOurs(already.value));
     if (Option.isSome(already) && sameTarget(already.value, shown) && intact) {
       return Option.none<string>();
+    }
+    const declared = yield* declaredHere(service);
+    if (Option.isSome(declared)) {
+      return declared;
     }
     const over = whyNotOver(service, already, shown);
     if (Option.isSome(over)) {
@@ -242,9 +272,12 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
       written: yield* fingerprintOf(token),
     };
     const accountId = found.value.account_id;
+    const grant = grantOf(found.value);
     yield* deliveries.set(
       key,
-      accountId === undefined ? allowed : { ...allowed, account_id: accountId }
+      accountId === undefined
+        ? { ...allowed, grant }
+        : { ...allowed, account_id: accountId, grant }
     );
     if (Option.isSome(already) && already.value.secret !== shown.secret) {
       yield* dropSecret(already.value);
@@ -364,9 +397,10 @@ export const takeBackService = Effect.fn("connect.takeBackService")(
 );
 
 /**
- * Whether the account a delivery was allowed for is still there and still that account: the same
- * account_id the Allow page saw. One allowed before connect recorded it counts as there while an
- * account of its name is.
+ * Whether the account a delivery was allowed for is still there and still that account with that
+ * credential: the same account_id the Allow page saw, holding the same grant. One allowed before
+ * connect recorded them counts as there while an account of its name is. Asked only for a declared
+ * id: a delivery no declaration holds follows its account wherever it is signed in.
  */
 export const allowAlive = Effect.fn("connect.allowAlive")(function* allowAlive(
   allowed: AllowedDelivery
@@ -379,8 +413,9 @@ export const allowAlive = Effect.fn("connect.allowAlive")(function* allowAlive(
     return false;
   }
   return (
-    allowed.account_id === undefined ||
-    stored.value.account_id === allowed.account_id
+    (allowed.account_id === undefined ||
+      stored.value.account_id === allowed.account_id) &&
+    (allowed.grant === undefined || grantOf(stored.value) === allowed.grant)
   );
 });
 

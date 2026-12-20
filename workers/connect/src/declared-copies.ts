@@ -197,6 +197,40 @@ const endAllow = Effect.fn("connect.declared.endAllow")(function* endAllow(
 });
 
 /**
+ * Takes back a copy its account may not write anew that is not where its accepted entry puts it:
+ * under another name, or readable by a reader the entry no longer names. Only what connect wrote
+ * is deleted (takeBack); the row already asks for a sign-in on the page, which writes it where
+ * the entry says. A copy still where the entry puts it stays, not renewed.
+ */
+const takeBackMisplaced = Effect.fn("connect.declared.takeBackMisplaced")(
+  function* takeBackMisplaced(
+    service: Service,
+    handover: Handover,
+    record: AccountRecord
+  ) {
+    const key = deliveryKey(
+      service.id,
+      record.account,
+      perAccountCopy(handover)
+    );
+    const copy = yield* copies.get(key);
+    if (Option.isNone(copy)) {
+      return;
+    }
+    const elsewhere = !sameName(
+      copy.value.secret,
+      nameFor(handover, record.account)
+    );
+    const readByOthers = copy.value.readers.some(
+      (reader) => !handover.readers.includes(reader)
+    );
+    if (elsewhere || readByOthers) {
+      yield* takeBack(copy.value);
+    }
+  }
+);
+
+/**
  * Keep one connected account's copy current: its credential as it is now, renewed ahead. An
  * account waiting for a person keeps what it had until it is signed in again, and one whose
  * credential may not become the copy writes nothing.
@@ -207,11 +241,12 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
     handover: Handover,
     record: AccountRecord
   ) {
-    if (record.status !== "connected") {
-      return;
-    }
     if (!(yield* mayCopy(service, handover, record))) {
       yield* endAllow(service, handover, record);
+      yield* takeBackMisplaced(service, handover, record);
+      return;
+    }
+    if (record.status !== "connected") {
       return;
     }
     const token = yield* freshToken(service, record);

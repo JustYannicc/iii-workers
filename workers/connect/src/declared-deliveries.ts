@@ -6,7 +6,8 @@ import { Effect, Option } from "effect";
 
 import { accountFor, storedAccount, suiteOf } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { copies, grantOf, nameFor } from "./declared-copy-records.ts";
+import { copies, grantOf, leftOf, nameFor } from "./declared-copy-records.ts";
+import type { Copy } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
@@ -94,11 +95,22 @@ const allowOf = Effect.fn("connect.declared.allowOf")(function* allowOf(
   }
   return {
     account_id: delivery.account_id,
+    // The credential it holds now, which allowAlive has already held to the one the person
+    // allowed, where connect recorded that.
     grant: grantOf(stored),
     reader: delivery.worker,
     secret: delivery.secret,
   };
 });
+
+/** The hand-over's record over one already there: its leftovers and its allow, as they are. */
+const keptFrom = (stored: Copy, copy: Copy): Copy => {
+  const leaving = leftOf(stored);
+  const withLeaving: Copy = leaving.length === 0 ? copy : { ...copy, leaving };
+  return stored.allowed === undefined
+    ? withLeaving
+    : { ...withLeaving, allowed: stored.allowed };
+};
 
 /** The deliveries handed over: each becomes the entry's copy as it stands, and nothing is written. */
 export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
@@ -121,10 +133,19 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
         service: id,
         written: delivery.written,
       };
-      yield* copies.set(
+      // An allow is granted only with a record the hand-over makes. Over a record already there
+      // (a hand-over repeated because the delivery's removal failed, or a copy kept before), that
+      // record's allow and every name it remembers leaving stay exactly as they are, an allow
+      // ended included: the hand-over is never what forgets a name or gives an allow back.
+      const made = yield* copies.create(
         key,
         allowed === undefined ? copy : { ...copy, allowed }
       );
+      if (!made) {
+        yield* copies.modify(key, (stored) =>
+          Option.some(keptFrom(stored, copy))
+        );
+      }
       yield* deliveries.remove(delivery.key);
       yield* Effect.logInfo(`delivery handed to the declaration: ${id}`);
     }

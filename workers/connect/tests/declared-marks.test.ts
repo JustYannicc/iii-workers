@@ -14,7 +14,7 @@ import {
   implement,
   serve,
 } from "iii-effect";
-import { stateList } from "iii-effect/state";
+import { stateGet, stateList } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
 import { findAccount, services, signsInAt } from "../src/accounts.ts";
@@ -891,7 +891,7 @@ const LATER_FILES = [
 ] as const;
 
 for (const [what, changed] of LATER_FILES) {
-  test(`a person's allow ends when a later file gives its copy ${what}, and does not come back`, async () => {
+  test(`a person's allow ends when a later file gives its copy ${what}: the copy where it was is taken back, and nothing comes back`, async () => {
     provider.person = { email: "vic@example.com", id: "u-vic" };
     const { made, run } = world();
     const first = await run(allowedFirst.pipe(under(nothing())));
@@ -921,11 +921,10 @@ for (const [what, changed] of LATER_FILES) {
     );
     assert.ok(Exit.isSuccess(ended), String(ended));
     assert.equal(made.secrets.has("SLACK_WORK_MOVED"), false, what);
-    assert.deepEqual(
-      ended.value.map(({ allowed: kept }) => kept),
-      [undefined],
-      what
-    );
+    // Not where the entry puts it, and its account may not write it anew: taken back, so the
+    // worker the person allowed reads it no longer.
+    assert.deepEqual(ended.value, [], what);
+    assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false, what);
     // The file as it was: the allow is gone, and nothing follows the token any more.
     const back = await run(
       Effect.gen(function* reverted() {
@@ -966,4 +965,221 @@ test("a person's allow covers its copy only for that account, that credential, t
     allowCovers(undefined, record, "SLACK_WORK_USER_TOKEN", []),
     false
   );
+});
+
+const declaredDelivering = readOf({
+  description: {
+    ...slack,
+    deliver: { secret: "SLACK_{ACCOUNT}_USER_TOKEN", worker: "slack" },
+  },
+  owner: "slack",
+});
+
+/** The slack worker's proposal before anything declared it, and an account signed in off the page. */
+const proposedFirst = Effect.gen(function* proposed() {
+  yield* operatorApp;
+  const offer: OAuthService = {
+    ...slack,
+    deliver: { secret: "SLACK_{ACCOUNT}_USER_TOKEN", worker: "slack" },
+  };
+  yield* registerServiceLive.handler(offer).pipe(as("slack"));
+  yield* connect(provider, "work", offer);
+  return offer;
+});
+
+const SHOWN = {
+  account: "work",
+  secret: "SLACK_WORK_USER_TOKEN",
+  suite: "slack",
+  worker: "slack",
+};
+
+test("no new Allow is given for a declared id while its file does not read, nor while its entry is refused, so none is handed over", async () => {
+  provider.person = { email: "wes@example.com", id: "u-wes" };
+  // Declared once, then the file does not read.
+  const unread = world();
+  const offer = await unread.run(proposedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(offer), String(offer));
+  await unread.run(registerDeclared.pipe(under(declaredDelivering)));
+  const whileUnread = await unread.run(
+    Effect.gen(function* allowWhileUnread() {
+      yield* registerDeclared;
+      return {
+        allowed: yield* confirmDelivery(offer.value, SHOWN, []),
+        delivered: yield* deliveries.list,
+      };
+    }).pipe(
+      under({
+        entries: [],
+        file: "unreadable",
+        loopback: true,
+        outcomes: new Map(),
+        suiteRefused: new Map(),
+        workerRefused: new Set(),
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(whileUnread), String(whileUnread));
+  assert.ok(Option.isSome(whileUnread.value.allowed));
+  assert.deepEqual(whileUnread.value.delivered, []);
+  const readAgain = await unread.run(
+    Effect.gen(function* fileReads() {
+      yield* registerDeclared;
+      yield* syncDeclared();
+      return yield* copies.list;
+    }).pipe(under(declaredDelivering))
+  );
+  assert.ok(Exit.isSuccess(readAgain), String(readAgain));
+  assert.deepEqual(readAgain.value, []);
+  assert.equal(unread.made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
+  // The file names the id, but its entry is refused (a copy declared both ways).
+  const refused = world();
+  const offered = await refused.run(proposedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(offered), String(offered));
+  const whileRefused = await refused.run(
+    Effect.gen(function* allowWhileRefused() {
+      yield* registerDeclared;
+      return yield* confirmDelivery(offered.value, SHOWN, []);
+    }).pipe(
+      under(
+        readOf({
+          description: offered.value,
+          owner: "slack",
+          store_as: { readers: [], secret: "SLACK_{ACCOUNT}_OTHER_COPY" },
+        })
+      )
+    )
+  );
+  assert.ok(Exit.isSuccess(whileRefused), String(whileRefused));
+  assert.ok(Option.isSome(whileRefused.value));
+  assert.equal(refused.made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
+});
+
+test("a hand-over onto a copy record already there keeps its allow as it is, an ended one too, and grants one only with a record it makes", async () => {
+  provider.person = { email: "xan@example.com", id: "u-xan" };
+  const { run } = world();
+  const first = await run(allowedFirst.pipe(under(nothing())));
+  assert.ok(Exit.isSuccess(first), String(first));
+  const exit = await run(
+    Effect.gen(function* repeated() {
+      const [delivery] = yield* deliveries.list;
+      assert.ok(delivery);
+      const handover = {
+        readers: ["slack"],
+        secret: "SLACK_{ACCOUNT}_USER_TOKEN",
+      };
+      // The first hand-over makes the record, and grants the allow; repeated, it keeps it.
+      yield* takeOverDeliveries("slack", handover, [delivery]);
+      yield* takeOverDeliveries("slack", handover, [delivery]);
+      const made = yield* copies.list;
+      // Its allow ended, as a credential replaced elsewhere ends it.
+      const [record] = made;
+      assert.ok(record);
+      const { allowed: _ended, ...withoutAllow } = record;
+      yield* copies.set(record.key, withoutAllow);
+      // Repeated, as when the delivery's removal failed: the ended allow stays ended.
+      yield* takeOverDeliveries("slack", handover, [delivery]);
+      return { after: yield* copies.list, made };
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.notEqual(exit.value.made[0]?.allowed, undefined);
+  assert.equal(exit.value.after[0]?.allowed, undefined);
+});
+
+test("no new Allow is given for an id while connect cannot read whether a declaration took it", async () => {
+  provider.person = { email: "yul@example.com", id: "u-yul" };
+  // The worker's proposal and the account first; then the reads of what a declaration took fail.
+  const blindNow = { on: false };
+  const failing = makeWorld(
+    { deliver_to: { slack: ["slack"] } },
+    ({ functionId, payload }, proceed) =>
+      blindNow.on &&
+      inScope("connect.declared-owners")(payload) &&
+      functionId === stateGet.id
+        ? Effect.fail(
+            new CallFailed({
+              code: "TIMEOUT",
+              functionId,
+              message: "timed out",
+            })
+          )
+        : proceed
+  );
+  const opened = open(failing);
+  onTestFinished(opened.close);
+  const exit = await opened.run(
+    Effect.gen(function* blind() {
+      const offer = yield* proposedFirst;
+      blindNow.on = true;
+      return {
+        allowed: yield* confirmDelivery(offer, SHOWN, []),
+        delivered: yield* deliveries.list,
+      };
+    }).pipe(
+      under({
+        entries: [],
+        file: "unreadable",
+        loopback: true,
+        outcomes: new Map(),
+        suiteRefused: new Map(),
+        workerRefused: new Set(),
+      })
+    )
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.ok(Option.isSome(exit.value.allowed));
+  assert.deepEqual(exit.value.delivered, []);
+});
+
+test("moving a fixed-name copy's default to an account without the mark ends its allow for good", async () => {
+  provider.person = { email: "zed@example.com", id: "u-zed" };
+  const { made, run } = world();
+  const fixed: OAuthService = {
+    ...slack,
+    deliver: { secret: "SLACK_TEAM_TOKEN", worker: "slack" },
+  };
+  const first = await run(
+    Effect.gen(function* allowedFixed() {
+      yield* operatorApp;
+      yield* registerServiceLive.handler(fixed).pipe(as("slack"));
+      yield* connect(provider, "work", fixed);
+      provider.person = { email: "zed.home@example.com", id: "u-zed-home" };
+      yield* connect(provider, "home", fixed);
+      const refused = yield* confirmDelivery(
+        fixed,
+        { ...SHOWN, secret: "SLACK_TEAM_TOKEN" },
+        []
+      );
+      assert.ok(Option.isNone(refused), Option.getOrUndefined(refused));
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(first), String(first));
+  const entry = readOf({ description: fixed, owner: "slack" });
+  const exit = await run(
+    Effect.gen(function* moved() {
+      yield* registerDeclared;
+      yield* refreshWork(made);
+      yield* syncDeclared();
+      const followed = made.secrets.get("SLACK_TEAM_TOKEN");
+      yield* setDefaultAccountLive.handler({
+        account: "home",
+        service: "slack",
+      });
+      yield* syncDeclared();
+      yield* setDefaultAccountLive.handler({
+        account: "work",
+        service: "slack",
+      });
+      yield* refreshWork(made);
+      yield* syncDeclared();
+      return followed;
+    }).pipe(under(entry))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  // Kept current from the allow while work was the default...
+  assert.notEqual(exit.value, undefined);
+  // ...and not after the default went to home and came back.
+  assert.equal(made.secrets.get("SLACK_TEAM_TOKEN"), exit.value);
+  assert.notEqual(made.secrets.get("SLACK_TEAM_TOKEN"), accessOf(made, "work"));
 });
