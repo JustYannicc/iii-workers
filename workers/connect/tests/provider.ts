@@ -393,15 +393,14 @@ export const startProvider = async (): Promise<Provider> => {
     },
     // Who a token with no user in it is, by what it can see: its zones, as a DNS provider lists them.
     "/api/zones": (request, response) => {
-      // A token the service knows that may not list zones: Cloudflare's shape for a refusal of
-      // permission, made up (no real answer of one was recorded), with a code no entry lists.
+      // A token the service knows that may not list zones: Cloudflare's answer for a refusal of
+      // permission, written by hand from its documented message (no real one was recorded). It
+      // shares its code, 9109, with the answer to a token that is no token.
       if (state.zonesDenied.has(String(request.headers["x-api-key"] ?? ""))) {
-        json(response, 403, {
-          errors: [{ code: 10_000, message: "Authentication error" }],
-          messages: [],
-          result: null,
-          success: false,
-        });
+        const denied = CLOUDFLARE.zones_valid_token_without_permission;
+        response
+          .writeHead(denied.status, { "content-type": "application/json" })
+          .end(denied.body);
         return;
       }
       json(response, 200, {

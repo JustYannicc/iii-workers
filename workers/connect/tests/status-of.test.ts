@@ -1,6 +1,7 @@
 // The status an answer stands for (src/api.ts, statusOf): token_refused turns a 2xx or a 4xx whose
 // body names the token refused into a 401, on the answers api.cloudflare.com gave to made-up
-// tokens (fixtures/cloudflare-answers.json); failed turns only a 2xx into a 400; nothing else moves.
+// tokens (fixtures/cloudflare-answers.json; the one for a valid token without permission is written
+// by hand), matched on the message where one code means both; failed turns only a 2xx into a 400.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
@@ -22,21 +23,31 @@ const service = (api: Partial<Service["api"]>): Service => ({
 });
 
 const cloudflare = service({
-  token_refused: { field: "errors.0.code", values: ["9109", "6003", "1000"] },
+  token_refused: {
+    field: "errors.0.message",
+    values: ["Invalid access token", "Invalid request headers"],
+  },
 });
 
 /** An answer as Cloudflare gave it, judged as connect judges it. */
 const judged = (answer: { readonly status: number; readonly body: string }) =>
   statusOf(cloudflare, JSON.parse(answer.body), answer.status);
 
-test("Cloudflare's answers to made-up tokens are refusals of the token; a missing header is not", () => {
+test("Cloudflare's answers to made-up tokens are refusals of the token; its 9109 for a token without permission, a missing header and the verify endpoint's 401 are not turned into one", () => {
   assert.equal(judged(CLOUDFLARE.zones_made_up_token), 401);
   assert.equal(judged(CLOUDFLARE.zones_three_characters), 401);
-  assert.equal(judged(CLOUDFLARE.verify_made_up_token), 401);
+  // The same code, 9109, with the message for a valid token that lacks permission: still a 403.
+  assert.equal(judged(CLOUDFLARE.zones_valid_token_without_permission), 403);
   assert.equal(judged(CLOUDFLARE.zones_no_header), 403);
-  // A code it does not list, as for a token that may not ask, stays the status it came with.
+  // An endpoint the row never calls: a 401 already, whatever the entry lists.
+  assert.equal(judged(CLOUDFLARE.verify_made_up_token), 401);
+  // A message is compared exactly: another case, or a word more, is not it.
   assert.equal(
-    statusOf(cloudflare, { errors: [{ code: 10_000 }], success: false }, 403),
+    statusOf(
+      cloudflare,
+      { errors: [{ code: 9109, message: "invalid access token" }] },
+      403
+    ),
     403
   );
   // A 5xx is never the token's fault.
