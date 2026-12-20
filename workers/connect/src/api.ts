@@ -570,7 +570,7 @@ export const withhold = (body: unknown, fields: readonly string[]): unknown => {
 /**
  * The status an answer stands for. An API that answers everything with 200 (Slack) says in the
  * body that the token was refused (401) or that the request failed (400). One that refuses a token
- * with another 4xx (Cloudflare's 403 with its code 9109) says so in the body too: token_refused
+ * with another 4xx (Cloudflare's 403 saying "Invalid access token") says so in the body too: token_refused
  * turns that answer into a 401 as well, and only a value it lists does.
  */
 export const statusOf = (

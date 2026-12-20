@@ -465,13 +465,17 @@ const whyNotErrors = ({ errors }: Service): Said | undefined => {
     : say("services.errors-at");
 };
 
-/** A code a service puts in its answers, as errors.codes takes it. */
-const CODE = /^[A-Za-z0-9_.:-]{1,64}$/u;
+/**
+ * A value a service puts in a refusal's body: a code (invalid_auth) or a message as it writes it
+ * (Invalid access token), 1 to 200 characters, no control character, nothing blank at either end.
+ */
+const REFUSAL_VALUE = /^[^\s\p{Cc}](?:[^\p{Cc}]{0,198}[^\s\p{Cc}])?$/u;
 
 /**
  * Why `api.token_refused` cannot be taken: its field a dotted path of plain names or an array's
- * index (errors.0.code), and at least one value, each a plain code. A field or a value that could
- * never match would leave a refused token reading as something else, so it is refused here.
+ * index (errors.0.message), and at least one value, each a code or a message as the service writes
+ * it. A field or a value that could never match would leave a refused token reading as something
+ * else, so it is refused here.
  */
 const whyNotTokenRefused = ({ api }: Service): Said | undefined => {
   const refused = api.token_refused;
@@ -484,7 +488,7 @@ const whyNotTokenRefused = ({ api }: Service): Said | undefined => {
   const valuesOk =
     refused.values.length > 0 &&
     refused.values.length <= 32 &&
-    refused.values.every((value) => CODE.test(value));
+    refused.values.every((value) => REFUSAL_VALUE.test(value));
   return fieldOk && valuesOk ? undefined : say("services.token-refused");
 };
 

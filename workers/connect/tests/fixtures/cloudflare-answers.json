@@ -1,5 +1,5 @@
 {
-  "_about": "What api.cloudflare.com answered on 20 December 2026 to made-up tokens, status and body byte for byte. Never a real token.",
+  "_about": "What api.cloudflare.com answered on 20 December 2026 to made-up tokens, status and body byte for byte, except zones_valid_token_without_permission. Never a real token.",
   "zones_made_up_token": {
     "status": 403,
     "body": "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Invalid access token\"}],\"messages\":[],\"result\":null}"
@@ -15,5 +15,10 @@
   "verify_made_up_token": {
     "status": 401,
     "body": "{\"success\":false,\"errors\":[{\"code\":1000,\"message\":\"Invalid API Token\"}],\"messages\":[],\"result\":null}"
+  },
+  "zones_valid_token_without_permission": {
+    "_written_by_hand": "Not a recorded answer: written by hand from Cloudflare's documented message for a valid token that lacks permission (code 9109, Unauthorized to access requested resource). Recording one needs a real token.",
+    "status": 403,
+    "body": "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Unauthorized to access requested resource\"}],\"messages\":[],\"result\":null}"
   }
 }

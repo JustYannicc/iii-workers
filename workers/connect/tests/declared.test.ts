@@ -497,8 +497,8 @@ const cloudflareEntry = (refused: boolean) => ({
       ? {
           ...dns.api,
           token_refused: {
-            field: "errors.0.code",
-            values: ["9109", "6003", "1000"],
+            field: "errors.0.message",
+            values: ["Invalid access token", "Invalid request headers"],
           },
         }
       : dns.api,
@@ -546,10 +546,11 @@ test("a token the service's refusal body calls no token is refused as one, whate
     provider.cloudflare = false;
     provider.zonesDenied.clear();
   });
-  // A made-up token of the right shape: Cloudflare's 403 with 9109, "Invalid access token". Three
-  // characters: its 400 with 6003, "Invalid request headers". A token it knows that may not list
-  // zones: a code the entry does not list, so the check speaks. And without token_refused, the
-  // 403 for a made-up token reads as the check, as it did before.
+  // A made-up token of the right shape: Cloudflare's 403, 9109 "Invalid access token". Three
+  // characters: its 400, 6003 "Invalid request headers". A valid token without permission: its 403,
+  // 9109 too, "Unauthorized to access requested resource" (written by hand), which the entry does
+  // not list, so the check speaks. And without token_refused, the made-up token's 403 reads as the
+  // check, as it did before.
   const said = await Promise.all([
     refusalOf(true, "made-up-token-of-the-right-shape-0001"),
     refusalOf(true, "abc"),
@@ -586,17 +587,22 @@ const statusWith = async (
 test("a token_refused that could never match is refused when the description is registered", async () => {
   const rows = await Promise.all(
     [
-      { field: "errors..code", values: ["9109"] },
-      { field: "errors.0.code", values: [] },
-      { field: "errors.0.code", values: ["not a code"] },
-      { field: "", values: ["9109"] },
+      { field: "errors..message", values: ["Invalid access token"] },
+      { field: "errors.0.message", values: [] },
+      { field: "errors.0.message", values: [" Invalid access token"] },
+      { field: "errors.0.message", values: ["Invalid\naccess token"] },
+      { field: "errors.0.message", values: ["x".repeat(201)] },
+      { field: "", values: ["Invalid access token"] },
     ].map(statusWith)
   );
   for (const row of rows) {
     assert.equal(row?.reason, "description_refused");
     assert.equal(row?.phrase, "services.token-refused");
   }
-  const right = await statusWith({ field: "errors.0.code", values: ["9109"] });
+  const right = await statusWith({
+    field: "errors.0.message",
+    values: ["Invalid access token"],
+  });
   assert.equal(right?.outcome, "accepted");
 });
 
