@@ -21,15 +21,14 @@ assert.ok(
     password.length > 0
 );
 
-const secret = Redacted.make(password);
-export const pg = () =>
-  PgClient.layer({
-    host: "127.0.0.1",
-    database: "postgres",
-    username: "postgres",
-    password: secret,
-    port,
-  });
+export const connection = {
+  host: "127.0.0.1",
+  database: "postgres",
+  username: "postgres",
+  password: Redacted.make(password),
+  port,
+};
+export const pg = () => PgClient.layer(connection);
 export const pool = "example";
 export const principal: Principal = {
   caller: "caller",
