@@ -2,7 +2,7 @@
 // the ones with Google Health turned on are read one at a time, in name order, each from its own
 // state in the cursor, and a round ends after the last one. An account waiting for a person to
 // sign in is passed over while others can be read.
-import { listAccounts } from "connect/contracts";
+import { isServiceAccount, listAccounts } from "connect/contracts";
 import { Effect } from "effect";
 import { PullRefused } from "health/contracts";
 import { call } from "iii-effect";
@@ -34,7 +34,8 @@ export const listed = call(listAccounts, { service: SUITE }).pipe(
     ({ message }) =>
       new PullRefused({ reason: `connect did not answer: ${message}` })
   ),
-  Effect.map(({ accounts }): Listed => {
+  Effect.map(({ accounts: rows }): Listed => {
+    const accounts = rows.filter(isServiceAccount);
     const on = accounts
       .filter((each) => each.services.includes(service.id))
       .toSorted((a, b) => a.account.localeCompare(b.account));

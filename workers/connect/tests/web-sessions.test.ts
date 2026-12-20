@@ -405,7 +405,8 @@ test("removing the account deletes its session, then has a keeper forget it; req
   assert.equal(failure(exit.value.refused)._tag, "ServiceUnavailable");
   const [stayed] = exit.value.stayed.accounts;
   assert.equal(stayed?.status, "needs_sign_in");
-  assert.match(stayed?.reason ?? "", /could not be removed/u);
+  assert.ok(stayed?.services !== undefined);
+  assert.match(stayed.reason ?? "", /could not be removed/u);
   assert.equal(exit.value.sessionStayed, true);
   assert.deepEqual(told, []);
   assert.equal(exit.value.removed.account, "work");

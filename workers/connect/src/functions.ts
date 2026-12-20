@@ -16,7 +16,6 @@ import {
   modifyAccount,
   now,
   publicAccount,
-  publicAccounts,
   publicUrl,
   saveAccount,
   serviceFor,
@@ -78,9 +77,10 @@ import { wrongDoor } from "./secret-answers.ts";
 import { Roles, sendSigned } from "./signed.ts";
 import { atSite } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
+import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
 import { WORKER } from "./token-store.ts";
 import { webSites } from "./web-accounts.ts";
-import { changingAccount, requireUnlinked, websitesOf } from "./web-links.ts";
+import { changingAccount, requireUnlinked } from "./web-links.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
 import {
   deleteWebSessions,
@@ -119,7 +119,7 @@ const resolveAccount = Effect.fnUntraced(function* resolveAccount(input: {
 export const listAccountsLive = implement(listAccounts, (input) =>
   Effect.gen(function* listAccountsHandler() {
     const log = yield* EvlogLogger;
-    const records = yield* publicAccounts(input.service);
+    const records = yield* accountsIncludingSteps(input.service);
     const wanted = records.filter(
       (record) =>
         input.needs_person !== true || record.status === "needs_sign_in"
@@ -430,16 +430,10 @@ export const accountChangedLive = implement(accountChanged, (event) =>
 
 export const getAccountLive = implement(getAccount, (input) =>
   Effect.gen(function* getAccountHandler() {
-    const { record, service } = yield* resolve(input);
-    const shown = yield* publicAccount(record);
-    // The account's own id, for the worker that asked; no listing or page carries it.
-    return record.account_id === undefined
-      ? shown
-      : {
-          ...shown,
-          account_id: record.account_id,
-          ...(yield* websitesOf(service, record)),
-        };
+    const row = yield* accountForRead(input);
+    const log = yield* EvlogLogger;
+    log.set({ connect: { account: row.account, service: input.service } });
+    return row;
   })
 );
 

@@ -2,7 +2,11 @@
 // "Across every connected account": a search or an agenda that asks each Google account with the
 // service turned on, and says which accounts it could not ask. Connect answers one account per
 // request, so the fan-out is here.
-import { listAccounts, ServiceUnavailable } from "connect/contracts";
+import {
+  isServiceAccount,
+  listAccounts,
+  ServiceUnavailable,
+} from "connect/contracts";
 import { Effect, Predicate, Schema } from "effect";
 import { call, EvlogLogger } from "iii-effect";
 
@@ -70,7 +74,7 @@ export const everyAccount = Effect.fn("everyAccount")(function* fan<
     const value = yield* ask(account);
     return { missed: [], results: [{ account, value }] };
   }
-  const { accounts } = yield* call(listAccounts, { service: SUITE }).pipe(
+  const { accounts: rows } = yield* call(listAccounts, { service: SUITE }).pipe(
     Effect.catchTag("CallFailed", ({ message }) =>
       Effect.fail(
         new ServiceUnavailable({
@@ -80,6 +84,7 @@ export const everyAccount = Effect.fn("everyAccount")(function* fan<
       )
     )
   );
+  const accounts = rows.filter(isServiceAccount);
   const on = accounts.filter((each) => each.services.includes(service));
   if (on.length === 0) {
     // Connect would use the account it lists as default: ask it by name, so the result names the

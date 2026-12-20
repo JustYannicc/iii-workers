@@ -1328,7 +1328,7 @@ test("a saved Sign in again link followed after its account was removed makes no
       yield* register(mail, files);
       const { record } = yield* connect(provider, "main", files);
       const [saved] = (yield* listAccountsLive.handler({})).accounts;
-      assert.ok(saved !== undefined);
+      assert.ok(saved?.sign_in_url !== undefined);
       yield* deleteAccount(record);
       const page = yield* startPageLive.handler(followed(saved.sign_in_url));
       const after = yield* storedAccount({

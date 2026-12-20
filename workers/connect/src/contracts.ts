@@ -1892,15 +1892,41 @@ export const listServices = defineFunction({
   readOnly: true,
 });
 
+/** A sign-in the worker keeps. Connect knows its identity and state, without a grant or key. */
+const StepRow = Schema.Struct({
+  account: Account.fields.account,
+  display_name: Schema.String,
+  identity: Account.fields.identity,
+  reason: Schema.optionalKey(
+    Schema.Struct({ key: Schema.String, text: Schema.String })
+  ),
+  service: Account.fields.service,
+  status: Account.fields.status,
+});
+// Existing readers can check optional fields such as account_id directly. None of these
+// fields can be set on a step row, and none is part of its wire schema.
+export type StepAccountRow = typeof StepRow.Type & {
+  readonly [
+    K in Exclude<keyof AccountWithId, keyof typeof StepRow.Type>
+  ]?: never;
+};
+const StepAccountRow: Schema.Codec<StepAccountRow> = StepRow;
+
+export const isServiceAccount = (
+  row: Account | StepAccountRow
+): row is Account => row.services !== undefined;
+
 export const listAccounts = defineFunction({
   description:
-    "Lists connected accounts with their state, never their tokens. needs_person: true returns only those waiting for someone to sign in again.",
+    "Lists accounts, including sign-ins a worker manages through its own steps. Set needs_person to true to see only accounts waiting for someone to sign in again.",
   id: "connect::accounts::list",
   input: Schema.Struct({
     needs_person: Schema.optionalKey(Schema.Boolean),
     service: Schema.optionalKey(ServiceId),
   }),
-  output: Schema.Struct({ accounts: Schema.Array(Account) }),
+  output: Schema.Struct({
+    accounts: Schema.Array(Schema.Union([Account, StepAccountRow])),
+  }),
   readOnly: true,
 });
 
@@ -2945,11 +2971,11 @@ export const reportAccount = defineFunction({
 
 export const getAccount = defineFunction({
   description:
-    "Says which account a call for a service would use, with its labels and state: the one named, or the default. For a worker that has to know before it acts, such as a rule deciding on a personal account.",
+    "Returns the named account or the default. For a worker-driven sign-in, name the account if there is more than one. Its row has the same identity, display name and state as in the list.",
   error: Schema.Union([UnknownService, AccountNotFound]),
   id: "connect::accounts::get",
   input: AccountRef,
-  output: AccountWithId,
+  output: Schema.Union([AccountWithId, StepAccountRow]),
   readOnly: true,
 });
 

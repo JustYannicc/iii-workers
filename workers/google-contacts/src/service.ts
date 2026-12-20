@@ -1,4 +1,4 @@
-import { listAccounts } from "connect/contracts";
+import { isServiceAccount, listAccounts } from "connect/contracts";
 import { defineService, suites } from "connect/service";
 // How Google Contacts signs people in and where its API (the People API) lives. Contacts is one
 // service of the Google suite: one Google sign-in serves it, Gmail, Drive and the rest.
@@ -49,6 +49,7 @@ export const directoryAccount = (account: string | undefined) =>
         Effect.map(
           ({ accounts }) =>
             accounts
+              .filter(isServiceAccount)
               .filter(
                 (each) =>
                   each.status === "connected" &&
