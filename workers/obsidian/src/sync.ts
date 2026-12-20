@@ -241,12 +241,15 @@ export const pushLive = implement(
             // A device with nothing yet edits on an empty start that shares no history with main,
             // so the same path on both sides meets as a conflict, never an overwrite.
             const from = base ?? (yield* emptyStart(dir));
+            // The request as the device sent it: the vault's spelling of a path may change before
+            // a retry (another device adds it in other case), and the retry is still the same.
+            const request = fingerprint(from, edits);
             const spelled = yield* spellAsVault(dir, edits);
             const earlier = yield* receiptOf(dir, operation);
             if (
               earlier !== undefined &&
               earlier.fingerprint !== "" &&
-              earlier.fingerprint !== fingerprint(from, spelled)
+              earlier.fingerprint !== request
             ) {
               return yield* new OperationReused({ operation });
             }
@@ -258,6 +261,7 @@ export const pushLive = implement(
                 edits: spelled,
                 message: `Sync from ${name}`,
                 operation,
+                request,
               }));
             return yield* land(dir, commit, author);
           })

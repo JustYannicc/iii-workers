@@ -87,9 +87,14 @@ export default class VaultSync extends Plugin {
   }
 
   private async update(change: Partial<Settings>) {
+    const reconnect = change.url !== undefined || change.device !== undefined;
+    if (reconnect) {
+      // A sync bound to the old engine finishes first: its state is saved under that engine's key.
+      await this.running;
+    }
     this.settings = { ...this.settings, ...change };
     await this.persist({ settings: this.settings });
-    if (change.url !== undefined || change.device !== undefined) {
+    if (reconnect) {
       await this.engine?.close();
       this.connect();
     }
@@ -99,10 +104,12 @@ export default class VaultSync extends Plugin {
   private async persist(change: Partial<SavedData>) {
     this.saved = { ...this.saved, ...change };
     const snapshot = this.saved;
-    this.writing = this.writing.then(async () => {
+    const write = async () => {
       await this.saveData(snapshot);
       return snapshot;
-    });
+    };
+    // A failed write does not stop the ones after it: each writes the whole data as it is then.
+    this.writing = this.writing.catch(() => snapshot).then(write);
     await this.writing;
   }
 
@@ -156,18 +163,20 @@ export default class VaultSync extends Plugin {
       return;
     }
     this.show("syncing");
-    const { url } = this.settings;
+    // Bound for the whole sync: a settings change waits for it to finish before it reconnects.
+    const { device, maxFileBytes, name, url } = this.settings;
+    const key = `${url} ${device}`;
     const sync = createSync({
-      device: { id: this.settings.device, name: this.settings.name },
-      maxFileBytes: this.settings.maxFileBytes,
-      operation: () => `${this.settings.device}-${crypto.randomUUID()}`,
+      device: { id: device, name },
+      maxFileBytes,
+      operation: () => `${device}-${crypto.randomUUID()}`,
       remote: engine.remote,
       store: {
         load: async () =>
-          await Promise.resolve(this.saved.states[url] ?? emptyState),
+          await Promise.resolve(this.saved.states[key] ?? emptyState),
         save: async (state: SyncState) => {
           await this.persist({
-            states: { ...this.saved.states, [url]: state },
+            states: { ...this.saved.states, [key]: state },
           });
         },
       },
@@ -182,7 +191,7 @@ export default class VaultSync extends Plugin {
       this.show(`synced${waiting}`);
       if (report.skipped.length > 0) {
         tell(
-          `${report.skipped.length} file(s) are too large to sync and stay on this device.`
+          `${report.skipped.length} file(s) stay on this device: too large, or named like another file but for case.`
         );
       }
     } catch {

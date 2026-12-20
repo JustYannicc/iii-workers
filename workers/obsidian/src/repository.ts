@@ -210,6 +210,11 @@ export const commitEdits = (
     readonly message: string;
     readonly author: Author;
     readonly operation: string;
+    /**
+     * The fingerprint to record for the request, when it is not the edits as committed (a device's
+     * request, whose paths the vault may spell differently by the time it is retried).
+     */
+    readonly request?: string;
   }
 ) =>
   Effect.gen(function* commitEditsEffect() {
@@ -227,7 +232,7 @@ export const commitEdits = (
             input.author
           );
     const print = yield* gitText(dir, ["hash-object", "-w", "--stdin"], {
-      input: fingerprint(input.base, input.edits),
+      input: input.request ?? fingerprint(input.base, input.edits),
     });
     const id = hashed(input.operation);
     yield* git(dir, ["update-ref", `refs/fingerprints/${id}`, print]);

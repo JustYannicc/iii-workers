@@ -428,9 +428,11 @@ test("a change passed over for an edit that was then undone still arrives", asyn
   let listed = 0;
   const undoing = {
     ...phone.vault,
+    // The pull lists the files once (to match spellings), then the push's scan lists them: the
+    // undo happens just before that scan.
     list: () => {
       listed += 1;
-      if (listed === 1) {
+      if (listed === 2) {
         phone.disk.set("Note.md", utf8("first\n"));
       }
       return realList();
@@ -532,4 +534,97 @@ test("a conflict on a path the vault spells differently still holds the device's
   assert.deepEqual(Object.keys(phoneSync.state().frozen), ["note.md"]);
   const again = await phoneSync.run();
   assert.equal(again.conflicts.length, 0);
+});
+
+test("a push the vault merges to no change still brings the rest of the vault's change to the note", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Note.md": "a\nb\nc\nd\ne\nf\ng\n",
+  });
+  laptop.disk.set("Note.md", utf8("A\nb\nc\nd\ne\nf\nG\n"));
+  await laptopSync.run();
+  // The phone makes the same change to the first line on its own: merged, the vault is unchanged.
+  phone.disk.set("Note.md", utf8("A\nb\nc\nd\ne\nf\ng\n"));
+  phone.edits.push(() => {
+    phone.disk.set("Note.md", utf8("A\nb\nc\nd\ne\nf\ng\n"));
+  });
+  await phoneSync.run();
+  await phoneSync.run();
+  assert.equal(phone.text("Note.md"), "A\nb\nc\nd\ne\nf\nG\n");
+  assert.equal(await onDisk(root, "Note.md"), "A\nb\nc\nd\ne\nf\nG\n");
+});
+
+test("a deletion passed over, then undone in the vault while the device undoes its edit, trashes nothing", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "Old.md": "old\n",
+    "Other.md": "other\n",
+  });
+  laptop.disk.delete("Old.md");
+  laptop.disk.set("Other.md", utf8("other, changed\n"));
+  await laptopSync.run();
+  phone.disk.set("Old.md", utf8("old, edited here\n"));
+  // The pull stops on a failed download after passing over the deletion; nothing advances.
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  const real = remoteOf(root);
+  const failing: Remote = {
+    ...real,
+    read: async () => {
+      await Promise.resolve();
+      throw new Error("connection lost");
+    },
+  };
+  await assert.rejects(
+    device(root, "phone", phone.vault, failing, store).run()
+  );
+  // The note comes back in the vault, and the phone's edit is undone.
+  laptop.disk.set("Old.md", utf8("old\n"));
+  await laptopSync.run();
+  phone.disk.set("Old.md", utf8("old\n"));
+  await device(root, "phone", phone.vault, real, store).run();
+  assert.equal(phone.text("Old.md"), "old\n");
+  assert.equal(phone.trash.size, 0);
+  assert.equal(phone.text("Other.md"), "other, changed\n");
+});
+
+test("a resolved conflict on a path the vault spells differently is read by the vault's spelling", async () => {
+  const root = await serverVault();
+  await device(
+    root,
+    "laptop",
+    memoryVault({ "Note.md": "the vault's\n" }).vault
+  ).run();
+  const phone = memoryVault({ "note.md": "the phone's\n" });
+  const phoneSync = device(root, "phone", phone.vault);
+  const clash = await phoneSync.run();
+  await onEngine(
+    root,
+    call(resolve, {
+      choices: [{ keep: "vault", path: "Note.md" }],
+      conflict: clash.conflicts[0] ?? "",
+    })
+  );
+  await phoneSync.run();
+  assert.equal(phone.text("note.md"), "the vault's\n");
+  assert.deepEqual(phoneSync.state().frozen, {});
+});
+
+test("text that JSON would make larger than base64 goes as base64, and arrives byte for byte", async () => {
+  const root = await serverVault();
+  const tabs = utf8("\t".repeat(30_000));
+  const laptop = memoryVault();
+  laptop.disk.set("Tabs.md", tabs);
+  const real = remoteOf(root);
+  const encodings: (string | undefined)[] = [];
+  const watching: Remote = {
+    ...real,
+    push: async (input) => {
+      encodings.push(...input.edits.map((edit) => edit.encoding));
+      return await real.push(input);
+    },
+  };
+  await device(root, "laptop", laptop.vault, watching).run();
+  assert.deepEqual(encodings, ["base64"]);
+  const phone = memoryVault();
+  await device(root, "phone", phone.vault).run();
+  assert.deepEqual(phone.disk.get("Tabs.md"), tabs);
 });

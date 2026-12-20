@@ -7,10 +7,6 @@ import type { SyncState } from "./types.ts";
 const Baseline = Schema.Struct({ at: Schema.String, blob: Schema.String });
 
 const State = Schema.Struct({
-  behind: Schema.Record(
-    Schema.String,
-    Schema.Struct({ at: Schema.String, blob: Schema.NullOr(Schema.String) })
-  ),
   files: Schema.Record(Schema.String, Baseline),
   frozen: Schema.Record(
     Schema.String,
@@ -21,6 +17,7 @@ const State = Schema.Struct({
     })
   ),
   head: Schema.NullOr(Schema.String),
+  recheck: Schema.Array(Schema.String),
   pending: Schema.NullOr(
     Schema.Struct({
       base: Schema.NullOr(Schema.String),

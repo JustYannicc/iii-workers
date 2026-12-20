@@ -1,20 +1,19 @@
 // Moving files and answers between the device and the vault: whole files in parts, every page of a
-// pull against one revision, pushes cut to a size one call can carry, and a push's answer settled
-// into the device's state.
-import { fromBase64 } from "./bytes.ts";
+// pull against one revision, the vault's whole tree when a path must be checked against it, edits
+// as they go over the wire, and a push's answer settled into the device's state.
+import { asText, fromBase64, toBase64, utf8 } from "./bytes.ts";
 import { withKey } from "./steps.ts";
 import type { Landing, Pending, Remote, SyncState } from "./types.ts";
 
 export const PART = 4_194_304;
-/** One push carries at most this many files, and this many bytes once base64 makes them a third larger. */
+/** One push carries at most this many files, and this many bytes as sent (JSON, base64 or text). */
 const PUSH_FILES = 100;
-const PUSH_ENCODED_BYTES = 12_582_912;
+export const PUSH_WIRE_BYTES = 12_582_912;
+/** The largest file a push carries: base64, the worst a file is sent as, keeps it inside a push. */
+export const MAX_PUSH_FILE = Math.floor((PUSH_WIRE_BYTES / 4) * 3);
 
 /** A path as the vault compares it: Unicode NFC and lowercase, as most disks do. */
 export const same = (path: string) => path.normalize("NFC").toLowerCase();
-
-/** How many bytes a file takes in a push, base64 being the worst case. */
-const encoded = (size: number) => Math.ceil(size / 3) * 4;
 
 interface Change {
   readonly path: string;
@@ -47,16 +46,17 @@ export const allPages = async (
   return await allPages(remote, device, since, page.next, page.head, found);
 };
 
-/** Whether `path` is a file of the vault at `revision`, from the listing of everything there. */
-export const presentAt = async (
+/** The vault's whole tree at `revision`, by `same` spelling: each file's own spelling and blob. */
+export const treeAt = async (
   remote: Remote,
   device: string,
-  path: string,
   revision: string
 ) => {
   const { changes } = await allPages(remote, device, null, 0, revision);
-  return changes.some(
-    (change) => same(change.path) === same(path) && change.blob !== null
+  return new Map(
+    changes
+      .filter((change) => change.blob !== null)
+      .map((change) => [same(change.path), change] as const)
   );
 };
 
@@ -75,7 +75,7 @@ const parts = async (
   return await parts(remote, path, revision, into, part.next);
 };
 
-/** A file's whole bytes at a revision, in parts. */
+/** A file's whole bytes at a revision, in parts, by the vault's own spelling of its path. */
 export const download = async (
   remote: Remote,
   path: string,
@@ -83,32 +83,55 @@ export const download = async (
 ) => {
   const first = await remote.read({ length: PART, path, revision });
   if (first.encoding === "utf-8") {
-    return new TextEncoder().encode(first.data);
+    return utf8(first.data);
   }
   const bytes = new Uint8Array(first.size);
   bytes.set(fromBase64(first.data), 0);
   return await parts(remote, path, revision, bytes, first.next);
 };
 
-/** Splits files into pushes no larger than one call can carry, by their size as sent. */
+export interface WireEdit {
+  readonly path: string;
+  readonly content: string | null;
+  readonly encoding?: "base64";
+  /** Bytes it takes in the push's JSON. */
+  readonly size: number;
+}
+
+/** An edit as it goes over the wire: text when that is smaller once JSON escapes it, else base64. */
+export const toWire = (path: string, bytes: Uint8Array | null): WireEdit => {
+  if (bytes === null) {
+    return { content: null, path, size: 4 };
+  }
+  const base64 = toBase64(bytes);
+  const text = asText(bytes);
+  const textSize =
+    text === null
+      ? Number.POSITIVE_INFINITY
+      : utf8(JSON.stringify(text)).length;
+  return textSize <= base64.length + 2 && text !== null
+    ? { content: text, path, size: textSize }
+    : { content: base64, encoding: "base64", path, size: base64.length + 2 };
+};
+
+/** Splits items into pushes no larger than one call can carry, by the bytes each takes. */
 export const chunks = <T extends { readonly size: number }>(
-  edits: readonly T[]
+  items: readonly T[]
 ) => {
   const out: T[][] = [];
   let current: T[] = [];
   let size = 0;
-  for (const edit of edits) {
-    const bytes = encoded(edit.size);
+  for (const item of items) {
     if (
       current.length > 0 &&
-      (current.length >= PUSH_FILES || size + bytes > PUSH_ENCODED_BYTES)
+      (current.length >= PUSH_FILES || size + item.size > PUSH_WIRE_BYTES)
     ) {
       out.push(current);
       current = [];
       size = 0;
     }
-    current.push(edit);
-    size += bytes;
+    current.push(item);
+    size += item.size;
   }
   if (current.length > 0) {
     out.push(current);
@@ -116,13 +139,15 @@ export const chunks = <T extends { readonly size: number }>(
   return out;
 };
 
-/** The largest file a push can carry once it is base64. */
-export const MAX_PUSH_FILE = Math.floor((PUSH_ENCODED_BYTES / 4) * 3);
+/** `list` with `path` in it once. */
+export const including = (list: readonly string[], path: string) =>
+  list.includes(path) ? list : [...list, path];
 
 /**
  * Settles a push's answer into the state. What landed is agreed on at the operation's own commit,
- * which holds exactly what the device sent: a merge may have changed the file further, and the next
- * pull brings that. What conflicted waits, remembering what was sent and as which commit.
+ * which holds exactly what the device sent, and is checked against the vault's tree on the next
+ * pull: a merge may have changed it further, or the vault may not have changed at all. What
+ * conflicted waits, remembering what was sent and as which commit.
  */
 export const settle = (
   state: SyncState,
@@ -147,14 +172,14 @@ export const settle = (
     }
     return { ...state, frozen, pending: null };
   }
-  let { behind, files } = state;
+  let { files, recheck } = state;
   for (const [path, blob] of Object.entries(pending.sent)) {
     files = withKey(
       files,
       path,
       blob === null ? undefined : { at: landing.commit, blob }
     );
-    behind = withKey(behind, path, undefined);
+    recheck = including(recheck, path);
   }
-  return { ...state, behind, files, pending: null };
+  return { ...state, files, pending: null, recheck };
 };
