@@ -33,7 +33,6 @@ import { askedOnly } from "./grant.ts";
 import { keepSignIn } from "./keep-renewal.ts";
 import { stillFree } from "./keys.ts";
 import { OAuth, operatorFor } from "./oauth.ts";
-import type { Tokens } from "./oauth.ts";
 import { ownPlace } from "./place.ts";
 import { codeOf, joined, nameOf, say, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
@@ -187,19 +186,11 @@ const labelsOf = (
   return current?.labels === undefined ? {} : { labels: [...current.labels] };
 };
 
-const importedIdentity = (
-  service: OAuthService,
-  tokens: Tokens,
-  clientId: string
-) =>
+/** A refresh token cannot establish an ID token account's initial identity. */
+export const importNeedsSignIn = (service: OAuthService) =>
   service.identity?.from === "id_token"
-    ? Effect.succeed(tokens.identity ?? undefined)
-    : whoIs(service, tokens.accessToken, clientId).pipe(
-        Effect.option,
-        Effect.map(
-          (answer) => Option.getOrUndefined(Option.flatten(answer))?.identity
-        )
-      );
+    ? say("importer.id-token", { service: nameOf(service) })
+    : undefined;
 
 export const importLive = implement(importAccount, (input) =>
   Effect.gen(function* importHandler() {
@@ -210,6 +201,10 @@ export const importLive = implement(importAccount, (input) =>
         "not_set_up",
         say("importer.takes-key", { service: nameOf(given) })
       );
+    }
+    const blocked = importNeedsSignIn(given);
+    if (blocked !== undefined) {
+      return yield* refused("not_set_up", blocked);
     }
     const account = yield* accountFor(suite, input.account);
     log.set({ connect: { account, imported: true, service: given.id } });
@@ -285,7 +280,12 @@ export const importLive = implement(importAccount, (input) =>
           say("importer.nothing-granted", { suite: suiteNameOf(given) })
         );
       }
-      const identity = yield* importedIdentity(first, tokens, input.client_id);
+      const answer = yield* whoIs(
+        first,
+        tokens.accessToken,
+        input.client_id
+      ).pipe(Effect.option);
+      const identity = Option.getOrUndefined(Option.flatten(answer))?.identity;
       if (identity === undefined) {
         return yield* refused(
           "service",

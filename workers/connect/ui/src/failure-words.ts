@@ -427,6 +427,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `${name} renewed the sign-in but gave nothing to renew it with next time, so it can't be kept. Sign in again.`,
   ],
   [
+    "importer.id-token",
+    (name) =>
+      `A refresh token alone cannot identify your ${name} account. Choose Connect to sign in.`,
+  ],
+  [
     "importer.takes-key",
     (name) => `${name} is connected with a key, not a sign-in.`,
   ],
