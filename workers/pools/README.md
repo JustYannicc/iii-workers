@@ -4,7 +4,7 @@ This opt-in worker verifies team requests with Access, admits them against pool 
 
 ## Install
 
-Run `pnpm install` at the repository root and build with `pnpm pack-worker pools`. Use a dedicated operating system account, a private PostgreSQL database for the pool, Access, Ledger, Events, a secrets backend with exclusive grants to this worker, and CLIProxyAPI.
+Run `pnpm install` at the repository root and build with `pnpm pack-worker pools`. Install the Access, Ledger and Events workers from this repository before starting Pools. Use a dedicated operating system account, a private PostgreSQL database for the pool, a secrets backend with exclusive grants to this worker, and CLIProxyAPI.
 
 To load the bundle on a configured scratch engine, run these commands from the repository root.
 
@@ -18,7 +18,7 @@ pnpm engine --with "$dir/pools"
 
 The packaged worker requires Linux peer credentials. Before binding or registering, `requirePeerSupport()` checks that `/usr/bin/python3` can read `SO_PEERCRED`. Each new connection stays paused until `verifyPeer` confirms the Gateway's identity. A failure or timeout closes it. No environment switch enables unverified traffic. The isolated test entry under `tests/` accepts any peer and must stay out of a deployment.
 
-A frozen owner can retain the `pools` name after its database lease expires. Until the engine drops the stale connection, a replacement can exit with `WORKER_NAMESPACE_CONFLICT`. In one pause test the name stayed occupied for about 52 seconds after the first replacement attempt. That delay depends on the engine connection timeout, independently of the lease. The Gateway must refuse team traffic when its status poll times out. See [iii issue 2822](https://github.com/iii-hq/iii/issues/2822).
+A frozen owner can retain the `pools` name after its database lease expires. Until the engine drops the stale connection, a replacement can exit with `WORKER_NAMESPACE_CONFLICT`. In one pause test the name stayed occupied for about 52 seconds after the first replacement attempt. That delay depends on the engine connection timeout, independently of the lease. The Gateway refuses team traffic when its status poll times out. The Gateway owns that poll. See [iii pull request 2822](https://github.com/iii-hq/iii/pull/2822).
 
 Use secrets 0.2.6 with a worker backend. Each vault record must report its backend and an exclusive grant to `pools`.
 

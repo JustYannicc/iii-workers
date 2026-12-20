@@ -19,14 +19,24 @@ export type AcceptPeer = (socket: Socket) => Promise<boolean>;
 const validId = (id: number) =>
   Number.isInteger(id) && id > 0 && id < 4_294_967_295;
 
-const valid = ({ path, localUid, expectUid, expectGid }: PeerOptions) =>
-  process.platform === "linux" &&
+const effectiveIdentity = () => ({
+  platform: process.platform,
+  uid: process.geteuid?.(),
+  gid: process.getegid?.(),
+});
+
+// Startup and both ends of each connection require the same local identity.
+export const validPeerOptions = (
+  { path, localUid, expectUid, expectGid }: PeerOptions,
+  host = effectiveIdentity()
+) =>
+  host.platform === "linux" &&
   validId(localUid) &&
   validId(expectUid) &&
   validId(expectGid) &&
   localUid !== expectUid &&
-  process.geteuid?.() === localUid &&
-  process.getegid?.() === expectGid &&
+  host.uid === localUid &&
+  host.gid === expectGid &&
   Path.isAbsolute(path) &&
   Path.normalize(path) === path &&
   !path.endsWith("/") &&
@@ -48,7 +58,10 @@ const verify = async (
 ): Promise<boolean> => {
   try {
     const { path, localUid, expectUid, expectGid } = options;
-    if (usable(socket) && valid({ path, localUid, expectUid, expectGid })) {
+    if (
+      usable(socket) &&
+      validPeerOptions({ path, localUid, expectUid, expectGid })
+    ) {
       const input = JSON.stringify([
         client,
         path,
@@ -77,7 +90,7 @@ export const verifyPeer = async (
 export const connectManaged = async (options: PeerOptions): Promise<Socket> => {
   const config = { ...options };
   const unavailable = new Error("Managed service unavailable");
-  if (!valid(config)) {
+  if (!validPeerOptions(config)) {
     throw unavailable;
   }
   const socket = createConnection({ path: config.path }).pause();

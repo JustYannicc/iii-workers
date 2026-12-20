@@ -1,10 +1,9 @@
 import { Layer } from "effect";
-import { managedTeam, statusHolder } from "gateway/managed";
+import { managedTeam } from "gateway/managed";
 import type { AcceptPeer } from "gateway/managed";
 import { layer, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
-import { refusePeer } from "./peer.ts";
 import type { peerOptions } from "./peer.ts";
 import { statusLive } from "./status.ts";
 
@@ -20,9 +19,7 @@ export const poolsWorker = (
     version: manifest.version,
   });
   const team = managedTeam(acceptPeer, options.path);
-  // A listener that can accept nobody must never advertise readiness.
-  const status = acceptPeer === refusePeer ? statusHolder() : team.status;
-  return Layer.mergeAll(serve(statusLive({ status })), team.layer).pipe(
+  return Layer.mergeAll(serve(statusLive(team)), team.layer).pipe(
     Layer.provide(worker)
   );
 };
