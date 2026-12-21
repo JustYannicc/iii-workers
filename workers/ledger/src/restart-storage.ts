@@ -39,15 +39,20 @@ export const acceptsWrite = (bucket: number, delivery?: string) =>
       return state === "absent";
     }
     const sql = yield* SqlClient.SqlClient;
+    // The original tables have no opening column. Read the key from
+    // each matching row so existing stores still work before provisioning.
     const rows = yield* sql<{ allowed: boolean }>`SELECT
       r.generation IS NOT NULL AND l.generation IS NOT NULL
+      AND r.opening IS NOT DISTINCT FROM l.opening
       AND r.finalized_at IS NULL AND EXISTS (
         SELECT 1 FROM gateway_usage_admissions
         WHERE bucket = ${bucket} AND delivery = ${delivery ?? null}::uuid
       ) AS allowed
-      FROM (SELECT generation, finalized_at FROM gateway_usage_ranges
+      FROM (SELECT generation, finalized_at, to_jsonb(g)->>'opening' AS opening
+        FROM gateway_usage_ranges g
         WHERE int8range(first_bucket, through_bucket, '[]') @> ${bucket}::bigint) r
-      FULL JOIN (SELECT generation FROM ledger_usage_losses WHERE bucket = ${bucket}) l
+      FULL JOIN (SELECT generation, to_jsonb(s)->>'opening' AS opening
+        FROM ledger_usage_losses s WHERE bucket = ${bucket}) l
         ON r.generation = l.generation`;
     return (
       rows.length === 0 || (rows.length === 1 && rows[0]?.allowed === true)

@@ -15,6 +15,7 @@ const progress = Schema.Struct({
   digest,
 });
 const boundary = Schema.Struct({
+  opening: Schema.optionalKey(Schema.Boolean),
   generation,
   first: bucket,
   through: bucket,
@@ -22,6 +23,7 @@ const boundary = Schema.Struct({
   digest,
 });
 const loss = Schema.Struct({
+  opening: Schema.optionalKey(Schema.Boolean),
   bucket,
   generation,
   digest,
