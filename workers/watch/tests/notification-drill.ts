@@ -194,6 +194,7 @@ export const notificationDrill = (directory: string) =>
       }
       yield* tick(60);
       yield* tick(60);
+      assert.equal(yield* deliveryFailed, false);
       yield* send();
       assert.equal(calls.length, 1);
       assert.match(
@@ -221,6 +222,11 @@ export const notificationDrill = (directory: string) =>
       assert.equal(yield* deliveryFailed, false);
       yield* sample(61);
       yield* tick(61);
+      // Old sample times must not age a notice before it enters the queue.
+      assert.equal(yield* deliveryFailed, false);
+      yield* sql`UPDATE watch_outbox SET available_at=available_at-30000
+        WHERE kind='incident' AND status='pending'`;
+      assert.equal(yield* deliveryFailed, true);
       yield* send();
       assert.match(calls.at(-1)?.text ?? "", /capacity: low/u);
       yield* sample(62, "busy");
@@ -257,6 +263,7 @@ export const notificationDrill = (directory: string) =>
         yield* send();
       }
       assert.equal(calls.filter((c) => c.text.includes("RECOVERED")).length, 3);
+      assert.equal(calls.filter((c) => c.text.includes(account)).length, 1);
       assert.equal(calls.length, 10);
       assert.equal(
         (yield* sql`SELECT 1 FROM watch_outbox WHERE dedupe_key LIKE 'notice:%' AND status <> 'sent'`)

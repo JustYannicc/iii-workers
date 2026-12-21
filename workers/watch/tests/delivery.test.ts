@@ -102,21 +102,26 @@ test("uses only the stock fields, stable ids, a configured slot and a static sig
   }
 });
 
-test("replies to the original thread, missing roster means an unnamed slot", async () => {
+test("replies to the original thread without repeating the configured slot", async () => {
   const input = {
     ...item({ ...notice, action: "recovered" }),
     kind: "recovery" as const,
     threadTs: "1710000000.000001",
   };
   const calls: unknown[] = [];
-  const result = await run(input, ({ payload }) => {
-    calls.push(payload);
-    return Effect.succeed(response);
-  });
+  const result = await run(
+    input,
+    ({ payload }) => {
+      calls.push(payload);
+      return Effect.succeed(response);
+    },
+    "slot-a"
+  );
   assert.equal(result.kind, "sent");
   const message = sent(calls[0]);
   assert.equal(message.thread_ts, input.threadTs);
   assert.match(message.text, /Slot reconnected/u);
+  assert.doesNotMatch(message.text, /slot-a|sign-in/u);
 });
 
 test("capacity has no invented calendar return or purchase suggestion", async () => {

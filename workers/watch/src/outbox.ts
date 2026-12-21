@@ -172,9 +172,14 @@ export const enqueue = (input: {
     const sql = yield* SqlClient.SqlClient;
     const encoded = JSON.stringify(input.payload);
     const eventId = input.deliveryId ?? crypto.randomUUID();
+    // Keep the incident minute for revision ordering. A new notice becomes
+    // due at insertion, on the same database clock used by delivery health.
+    const availableAt = input.dedupeKey.startsWith("notice:")
+      ? sql`floor(extract(epoch FROM clock_timestamp())*1000)`
+      : input.at;
     const inserted = yield* sql`INSERT INTO watch_outbox
       (delivery_id, dedupe_key, incident_id, kind, payload, status, available_at, created_at)
-      VALUES (${eventId}, ${input.dedupeKey}, ${input.incidentId ?? null}, ${input.kind}, ${encoded}, 'pending', ${input.at}, ${input.at})
+      VALUES (${eventId}, ${input.dedupeKey}, ${input.incidentId ?? null}, ${input.kind}, ${encoded}, 'pending', ${availableAt}, ${input.at})
       ON CONFLICT (dedupe_key) DO NOTHING RETURNING delivery_id`;
     if (inserted.length > 0) {
       return { duplicate: false, eventId };
