@@ -19,7 +19,7 @@ import {
 
 import { store } from "../../access/src/store.ts";
 import { accountAudit } from "../../gateway/src/proxy/account-audit.ts";
-import { makeStore } from "../../gateway/src/routing/store.ts";
+import { makeRouter } from "../../gateway/src/routing/router.ts";
 import { wireGrants } from "../../gateway/src/team/grant-wiring.ts";
 import { adminJournal } from "../../gateway/src/team/managed-admin-audit.ts";
 import { managedExclusions } from "../../gateway/src/team/managed-recovery.ts";
@@ -91,7 +91,7 @@ const writer = Effect.gen(function* startWriter() {
   const token = yield* acquire(pool, owner, 60_000);
   const grants = yield* wireGrants(token, { accounts: [], drainMs: 5000 });
   yield* accountAudit(token);
-  const routing = makeStore({
+  const routing = makeRouter({
     pool,
     generation: token.generation,
     grantExclusions: yield* managedExclusions(token, token, grants.feed),
@@ -105,6 +105,7 @@ const writer = Effect.gen(function* startWriter() {
   });
   yield* routing.initialize;
   yield* grants.recover;
+  yield* routing.recover;
   const { tools } = yield* openOutbox(token, true);
   assert.ok(tools);
   const hold = yield* tools.prepare();
