@@ -630,33 +630,39 @@ const startOf = Effect.fnUntraced(function* startOf(
     return { page: yield* attemptStart(base, query, fromThisPage) };
   }
   const found = yield* forStart(base, query.service ?? "");
-  if (found.reason !== undefined || (yield* startsOnPageOnly(found.service))) {
-    const tracked = yield* (yield* Attempts).claim(
-      query.track,
-      query.service ?? "",
-      query.account ?? "",
-      false
-    );
-    if (tracked !== undefined) {
-      yield* tracked.failed(found.reason ?? say("sign-in.unavailable"));
-    }
-    if ("page" in found) {
-      return { page: found.page };
-    }
+  const declared =
+    found.reason === undefined && (yield* startsOnPageOnly(found.service));
+  if (
+    found.reason === undefined &&
+    !declared &&
+    found.service.auth.type !== "mcp_client"
+  ) {
+    return found;
+  }
+  const tracked = yield* (yield* Attempts).claim(
+    query.track,
+    query.service ?? "",
+    query.account ?? "",
+    false
+  );
+  if (tracked !== undefined) {
+    yield* tracked.failed(found.reason ?? say("sign-in.unavailable"));
+  }
+  if ("page" in found) {
+    return { page: found.page };
+  }
+  if (declared) {
     (yield* EvlogLogger).set({ connect: { refused: "declared_start" } });
     return { page: pages.failedPage(base, 403, START_IN_CONSOLE) };
   }
-  // Managed MCP accounts start only on Connections, even for a stored service without a declaration.
-  if (found.service.auth.type === "mcp_client") {
-    return {
-      page: pages.failedPage(
-        base,
-        400,
-        `${found.service.name}'s accounts are added on the Connections page in iii's console.`
-      ),
-    };
-  }
-  return found;
+  // A stored managed service still starts only on Connections after its declaration goes away.
+  return {
+    page: pages.failedPage(
+      base,
+      400,
+      `${found.service.name}'s accounts are added on the Connections page in iii's console.`
+    ),
+  };
 });
 
 export const startPageLive = implement(startPage, (request) =>
