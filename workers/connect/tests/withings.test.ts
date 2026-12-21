@@ -168,6 +168,17 @@ test("the callback binds the Withings user, then rotates the grant on each renew
   );
 });
 
+test("a quoted user ID binds the same profile as its numeric form on renewal", async () => {
+  const result = await run([
+    answer({ ...body, userid: "342" }),
+    answer(next),
+    answer({ ...body, userid: "342", refresh_token: "third-refresh" }),
+  ]);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.checks, ["connected", "connected"]);
+  assert.equal(result.accounts[0]?.identity.id, "342");
+});
+
 test("the Withings profile pins the endpoints and refuses an import", () => {
   assert.equal(whyNot(service), undefined);
   assert.ok(importNeedsSignIn(service));
@@ -207,6 +218,9 @@ test("only a complete, successful, nested Withings grant establishes an account"
     answer({ ...body, userid: undefined }),
     answer({ ...body, userid: 1.5 }),
     answer({ ...body, userid: 0 }),
+    ...["0", "-1", "01", "1.5", "1e3", " 342", "342 ", "9007199254740992"].map(
+      (userid) => answer({ ...body, userid })
+    ),
     answer({ ...body, userid: 12_345_678, access_token: "private-12345678" }),
     answer({ ...body, refresh_token: undefined }),
     answer({ ...body, scope: "user.info" }),
