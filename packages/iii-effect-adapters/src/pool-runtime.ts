@@ -12,8 +12,10 @@ import {
 import type { Generation } from "./generation.ts";
 import { confirmation } from "./pool-confirmation.ts";
 import type { LeaseFault } from "./pool-confirmation.ts";
+import { leaseStartup } from "./writer-lease.ts";
 
 export type { LeaseFault } from "./pool-confirmation.ts";
+export { WriterLeaseUnavailable } from "./writer-lease.ts";
 
 /** A dedicated writer process may bound its own shutdown outside Effect. */
 export const WriterLifetime = Context.Reference<
@@ -175,13 +177,13 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       return yield* reject;
     }
     const services = yield* Effect.context<R | SqlClient.SqlClient>();
-    yield* createLeaseTable;
+    yield* createLeaseTable.pipe(leaseStartup("create_lease_table"));
     // Measure from before the database call so a delayed reply cannot
     // extend the lease. Leave one heartbeat interval for scheduling delay.
     const clock = yield* Clock.Clock;
     const lifetime = yield* WriterLifetime;
     const started = clock.monotonicTimeNanosUnsafe();
-    const take = acquire(pool, owner, ttlMs);
+    const take = acquire(pool, owner, ttlMs).pipe(leaseStartup("acquire"));
     const acquired = yield* options.heartbeat && options.pauseMs === 10_000
       ? Effect.provideService(take, SqlClient.SqlClient, options.heartbeat)
       : take;

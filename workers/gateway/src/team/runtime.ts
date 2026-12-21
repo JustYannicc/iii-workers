@@ -1,11 +1,13 @@
 import { finished } from "node:stream/promises";
 
-import { PgClient } from "@effect/sql-pg";
-import { Context, Deferred, Effect, Layer, References } from "effect";
+import { Cause, Context, Deferred, Effect, Layer, References } from "effect";
 import type { Scope } from "effect";
 import { SqlClient } from "effect/sql";
 import { check } from "iii-effect-adapters/generation";
-import { startRuntime } from "iii-effect-adapters/pool-runtime";
+import {
+  startRuntime,
+  WriterLeaseUnavailable,
+} from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { handoverRoute } from "managed-contract/routes";
@@ -22,6 +24,7 @@ import { toolGate } from "./tool-gate.ts";
 import type { DoorOptions } from "./transport.ts";
 import type { Unresolved } from "./unresolved.ts";
 import { reportTakeover } from "./usage-takeover.ts";
+import { writerDatabase } from "./writer-database.ts";
 import { WriterSignals } from "./writer-signals.ts";
 import type { OpenSignals, WriterRecorder } from "./writer-signals.ts";
 
@@ -333,13 +336,7 @@ export const managedLayer = <C extends TeamConfig>(
               const heartbeat =
                 config.pauseMs === 10_000
                   ? Context.get(
-                      yield* Layer.build(
-                        PgClient.layer({
-                          url: config.database,
-                          connectTimeout: 5000,
-                          maxConnections: 1,
-                        })
-                      ),
+                      yield* Layer.build(writerDatabase(config.database, true)),
                       SqlClient.SqlClient
                     )
                   : undefined;
@@ -353,9 +350,7 @@ export const managedLayer = <C extends TeamConfig>(
               );
             }).pipe(
               Effect.scoped,
-              Effect.provide(
-                PgClient.layer({ url: config.database, connectTimeout: 5000 })
-              ),
+              Effect.provide(writerDatabase(config.database)),
               Effect.provideServiceEffect(
                 WriterSignals,
                 observe
@@ -366,7 +361,17 @@ export const managedLayer = <C extends TeamConfig>(
           )
         ),
         privateSql,
-        Effect.catchCause(() => Effect.fail(unavailable()))
+        Effect.catchCause((cause) => {
+          const [only] = cause.reasons;
+          return Effect.fail(
+            cause.reasons.length === 1 &&
+              only !== undefined &&
+              Cause.isFailReason(only) &&
+              only.error instanceof WriterLeaseUnavailable
+              ? only.error
+              : unavailable()
+          );
+        })
       );
     })
   );
