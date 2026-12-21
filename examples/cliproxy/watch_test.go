@@ -308,14 +308,18 @@ func TestSilenceAfterASlowSpellCutsInTime(t *testing.T) {
 	every := 100 * time.Millisecond
 	f := watchSetup(t, watchTimes{every: every, misses: 3, refusals: time.Hour})
 	a := f.slots["one"]
+	raw, _, err := a.readRecord(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, done := f.open(t, "one")
 	f.store.silent.Store(true)
 	start := f.store.readsOf("one")
 	waitFor(t, "three polls in flight", func() bool { return f.store.readsOf("one") >= start+3 })
-	// A new admission is an answer; nothing answers after it.
+	// A new admission on the same record is an answer; nothing answers after it.
 	ctx, cancel := context.WithCancelCause(context.Background())
 	answered := time.Now()
-	a.hold("any", cancel)
+	a.hold(raw, cancel)
 	select {
 	case <-ctx.Done():
 	case <-time.After(10 * time.Second):
@@ -326,6 +330,9 @@ func TestSilenceAfterASlowSpellCutsInTime(t *testing.T) {
 	}
 	f.ending(t)
 	broken(t, done)
+	if got := f.said.String(); got != "pool-proxy: ended live requests on slot one: unanswered\n" {
+		t.Fatalf("reported %q", got)
+	}
 }
 
 // An admission reads the record, so one on a newer record ends the requests

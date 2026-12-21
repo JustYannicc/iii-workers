@@ -32,7 +32,8 @@ import (
 //     A changed record ends only requests admitted before the read that saw
 //     it began, so a late answer never ends a request on a newer record. An
 //     admission reads the record as well, so one on a newer record ends the
-//     requests on older ones.
+//     requests on older ones; until a probe has taken in a record this sidecar
+//     did not write, admissions on it are refused and the next poll ends them.
 //
 // A gateway that lost its lease but still answers refuses every read, and its
 // refusals look like a drain's, so only watchRefusals ends its requests. It
@@ -46,6 +47,11 @@ import (
 //     gateway's lease still has that long to run after its last renewal, and
 //     no successor can swap before the lease runs out. With a shorter lease the
 //     watch still cuts, up to about 20 s after the successor could swap.
+//   - the watch's poll timeout (watchSilence) must stay equal to the vault
+//     client's 15 s timeout, which admission reads use too; otherwise an
+//     admission can answer while every poll times out.
+//   - the gateway's reads must never return an older record after a newer
+//     one, which the late-answer and admission rules both rely on.
 //   - watchRefusals must stay above the gateway's drain bound (under two
 //     minutes), plus the time from the last good read to the drain's start
 //     (a poll period) and from its end to the next good read (a poll period
@@ -169,8 +175,9 @@ type look struct {
 // each waiting up to watchSilence for an answer. Silence is counted from the
 // last answer and needs watchMisses polls started since, so one lost or slow
 // poll never cuts. Polls started before the last answer no longer count, but
-// run on, since one may still bring back a changed record; up to twice
-// watchMisses run at once, so a frozen gateway is always met by fresh polls.
+// run on, since one may still bring back a changed record. Each ends within
+// watchSilence, so at most watchMisses+1 run at once; the cap of twice
+// watchMisses is only a guard.
 func (a *slot) watch() {
 	w := a.watchTimes
 	silence := time.Duration(w.misses) * w.every
