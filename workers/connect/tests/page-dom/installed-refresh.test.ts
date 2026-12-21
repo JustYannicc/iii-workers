@@ -28,6 +28,7 @@ const Listing = () => {
     rows,
     refused: [],
     render: () => null,
+    renderMcp: () => null,
     renderStep: () => null,
     onStart: constVoid,
   });
