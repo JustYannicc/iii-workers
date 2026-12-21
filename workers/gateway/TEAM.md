@@ -10,7 +10,7 @@ Two or three complete weeks give a limited estimate. Four give the full history.
 
 The app-only read counts measured, unsupported and temporarily unreadable accounts separately when Watch can identify them. Administrators who know who was active may infer usage in a small pool by comparing projections with usage totals. The read exposes no individual or request records. Agents cannot call it.
 
-The monitor, forecast and gauge share a single planning slot. A busy slot returns `GaugeRetry` with reason `busy`. A planning deadline returns `timeout`. In both cases retry later. Missing team settings return `TeamNotConfigured`. Other failures carry no projection.
+The monitor, forecast and gauges share a single planning slot. If the slot is busy, the page keeps the loading message and retries every two seconds, up to five times. All attempts share the original 25-second deadline. A timeout or any other failure stops the retries. Missing team settings return `TeamNotConfigured`. Other failures carry no projection.
 
 ## Capacity forecast
 
@@ -18,7 +18,7 @@ On a Gateway that serves its team page with team settings, iii's Models page sho
 
 - **Who sees it:** everyone who can open iii's console, call its functions or read its logs. All of them are administrators. Team members reach only the model endpoint, which carries no iii function, so they cannot reach the page or `gateway::team::forecast`. Agents are denied both `gateway::team::forecast` and `watch::forecast`.
 - **What the separate forecast holds back:** the planner's figures derived from measured usage (baseline, demand, weekly and peak gaps, binding time). Watch sends them as null ([Watch's README](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#capacity-forecast)), and this panel leaves them out. Asking for many sizes one after another still narrows the demand per person, since `required` steps where demand crosses an account.
-- **Reading it:** a read takes several seconds, and **Plan** waits until it ends. Another read already running, an unavailable planner, or a read past its deadline clears the panel and offers **Try again**. A provider the planner cannot size yet says **Learning**, with the planner's reason.
+- **Reading it:** a read takes several seconds, and **Plan** waits until it ends. The forecast retries a busy slot just like the gauges. If the planner stays busy, is unavailable or misses its deadline, the panel offers **Try again**. A provider the planner cannot size yet says **Learning**, with the planner's reason.
 - **Without monitoring:** without Watch's monitoring the panel stays in that failed state. A gateway with no team settings draws no team panel at all.
 
 ## Administrative delivery
