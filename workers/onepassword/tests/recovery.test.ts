@@ -214,7 +214,7 @@ test("a read waiting behind four stalled reads times out without using a slot la
     await Effect.runPromise(
       Effect.gen(function* waiting() {
         const fifth = yield* Effect.forkChild(Effect.result(store.vaults));
-        yield* TestClock.adjust(1999);
+        yield* TestClock.adjust(3999);
         assert.equal(fifth.pollUnsafe(), undefined);
         yield* TestClock.adjust(1);
         assert.ok(fifth.pollUnsafe(), "the queue wait is bounded");
@@ -232,3 +232,61 @@ test("a read waiting behind four stalled reads times out without using a slot la
   assert.ok(Result.isSuccess(await vaults(store)));
   assert.equal(calls, 5);
 });
+
+test.each([
+  [300, 40],
+  [700, 40],
+  [1100, 32],
+] as const)(
+  "with %i ms batches, %i of forty reads start within the queue budget",
+  async (duration, expected) => {
+    const batches = Array.from({ length: 10 }, () =>
+      Promise.withResolvers<undefined>()
+    );
+    let calls = 0;
+    let active = 0;
+    let peak = 0;
+    const port: Port = {
+      create: async () => await Promise.resolve("item"),
+      items: async () => await Promise.resolve([]),
+      read: async () => {
+        const batch = batches[Math.floor(calls / 4)];
+        calls += 1;
+        active += 1;
+        peak = Math.max(peak, active);
+        await batch?.promise;
+        active -= 1;
+        return { tags: [], value: undefined };
+      },
+      remove: async () => {
+        await Promise.resolve();
+      },
+      vaults: async () => await Promise.resolve([]),
+    };
+    const store = storeOver(async () => await Promise.resolve(port));
+    const results = await Effect.runPromise(
+      Effect.gen(function* burst() {
+        const readers = yield* Effect.forkChild(
+          Effect.all(
+            Array.from({ length: 40 }, (_, id) =>
+              Effect.result(store.read("v", String(id)))
+            ),
+            { concurrency: "unbounded" }
+          )
+        );
+        for (const batch of batches) {
+          yield* TestClock.adjust(duration);
+          batch.resolve(undefined);
+        }
+        return yield* Fiber.join(readers);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+    assert.equal(peak, 4);
+    assert.equal(results.filter(Result.isSuccess).length, expected);
+    assert.equal(calls, expected);
+    for (const result of results.filter(Result.isFailure)) {
+      assert.equal(result.failure.kind, "other");
+    }
+    assert.equal(store.readLimit(), undefined);
+  }
+);

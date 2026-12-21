@@ -15,6 +15,7 @@ import {
 import { cooldowns } from "./cooldown.ts";
 import type { Operation } from "./cooldown.ts";
 import { classify, StoreFailed } from "./failures.ts";
+import { readQueue } from "./read-queue.ts";
 
 export { classify, StoreFailed } from "./failures.ts";
 export type { FailureKind } from "./failures.ts";
@@ -134,7 +135,7 @@ export const storeOver = (
   tag: () => string = () => "",
   now: () => number = () => performance.now()
 ): ItemStore => {
-  const reads = Semaphore.makeUnsafe(4);
+  const reads = readQueue();
   const writes = Semaphore.makeUnsafe(1);
   let credential: string | undefined;
   let limits = cooldowns(now);
@@ -239,25 +240,15 @@ export const storeOver = (
               )
           )
         );
-      const permits = operation === "read" ? reads : writes;
       const request = Effect.uninterruptible(
         operation === "read" ? call : write(1)
       );
       if (!limit) {
-        if (operation === "write") {
-          return writes.withPermit(request);
-        }
-        // Bound only the queue wait. An SDK request already in flight owns
-        // its slot until settlement, even if its caller gives up.
-        return reads.takeScoped(1).pipe(
-          Effect.timeoutOrElse({
-            duration: "2 seconds",
-            orElse: () => Effect.fail(new StoreFailed({ kind: "other" })),
-          }),
-          Effect.andThen(request),
-          Effect.scoped
-        );
+        return operation === "read"
+          ? reads.run(request)
+          : writes.withPermit(request);
       }
+      const permits = operation === "read" ? reads.slots : writes;
       // A probe must not queue behind a stalled SDK call and run after its caller gave up.
       return request.pipe(
         permits.withPermitsIfAvailable(1),
