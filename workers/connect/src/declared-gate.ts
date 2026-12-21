@@ -124,7 +124,7 @@ export const startsOnPageOnly = (service: Service) =>
 
 /**
  * Whether the sign-in being begun now was begun on connect's page: by a live attempt's id or by
- * connect::accounts::sign-in-here. Set only by those two; a start anywhere else is not.
+ * a page-only sign-in in either browser; a start anywhere else is not.
  */
 export const BegunOnPage = Context.Reference<boolean>("connect/BegunOnPage", {
   defaultValue: () => false,

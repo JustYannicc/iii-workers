@@ -46,9 +46,8 @@ export interface Snapshot {
 }
 
 /**
- * Where a click goes. `sign-in`: connect makes the link (connect::accounts::sign-in) and the tab
- * opens it. `page`: a link the page already has, to the sign-in page itself, which asks for what
- * the console does not (an API key's reference, a site's address).
+ * The sign-in a click requests. The page chooses the browser and confirms any
+ * registered app before opening its provider in a new tab.
  */
 export interface Action {
   readonly origin?: string;
@@ -57,8 +56,7 @@ export interface Action {
   readonly input: SignInInput;
   /**
    * The consent connect gave, after the person's yes, to replace a key kept where this
-   * account's declared copy goes that connect did not write: sent with a sign-in in iii's
-   * browser, for it alone.
+   * account's declared copy goes that connect did not write: sent with this sign-in alone.
    */
   readonly replace?: string;
 }

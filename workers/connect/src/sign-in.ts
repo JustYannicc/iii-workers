@@ -19,7 +19,6 @@ import {
   publicUrl,
   renewalWidens,
   setDefault,
-  signedInAt,
   signsInAt,
   signInBinding,
   suiteName,
@@ -34,25 +33,19 @@ import { isOAuth } from "./contracts.ts";
 import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { copyPasted } from "./declared-copies.ts";
-import { BegunOnPage, closedSuite } from "./declared-gate.ts";
+import { BegunOnPage } from "./declared-gate.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { changedSince, keepSignIn } from "./keep-renewal.ts";
-import {
-  boundClient,
-  clientBinding,
-  clientServes,
-  clientsOf,
-} from "./oauth-clients.ts";
+import { clientBinding } from "./oauth-clients.ts";
 import { OAuth } from "./oauth.ts";
 import type { Tokens } from "./oauth.ts";
-import { ownPlace } from "./place.ts";
 import { reviewExtras } from "./review-scopes.ts";
 import { nameOf, say, statusSaid, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { settings } from "./settings.ts";
 import type { CurrentSettings } from "./settings.ts";
-import { atSite, siteOf } from "./sites.ts";
+import { reviewTab, signInPlan } from "./sign-in-plan.ts";
 import { mayStart } from "./start-service.ts";
 import { TokenStore } from "./token-store.ts";
 
@@ -242,7 +235,8 @@ export interface SignInsShape {
      * in with the client it is bound to, refused when that client is gone, and a new one with the
      * suite's default client.
      */
-    clientRef?: string
+    clientRef?: string,
+    confirmed?: string
   ) => Effect.Effect<Started, SignInFailed, AccountsEnv | CurrentSettings>;
   /** Forget a sign-in that was started and will not be finished: its consent page never opened. */
   readonly forget: (state: string) => Effect.Effect<void>;
@@ -255,29 +249,6 @@ export interface SignInsShape {
 export class SignIns extends Context.Service<SignIns, SignInsShape>()(
   "connect/SignIns"
 ) {}
-
-/** A fresh sign-in keeps the account's client while it serves the current address.
- * After a move the new address has its own default. An explicit choice never falls back. */
-const clientToStart = Effect.fnUntraced(function* clientToStart(
-  service: OAuthService,
-  existing: AccountRecord | undefined,
-  given: string | undefined
-) {
-  if (given !== undefined || existing === undefined) {
-    return given;
-  }
-  const at = signedInAt(service);
-  const bound = boundClient(yield* clientsOf(suiteOf(service)), existing, at);
-  if (bound._tag === "missing") {
-    return yield* signInFailed(
-      "not_set_up",
-      say("sign-in.bound-client-gone", { suite: suiteNameOf(service) })
-    );
-  }
-  return bound._tag === "client" && clientServes(bound.client, at)
-    ? bound.client.client_ref
-    : undefined;
-});
 
 /** What signing in needs: the OAuth server, the credentials, and the store a declared copy goes to. */
 type SignInsNeed = Attempts | OAuth | Credentials | TokenStore;
@@ -348,7 +319,8 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         base?: string,
         renew?: boolean,
         replace?: boolean,
-        givenClient?: string
+        givenClient?: string,
+        confirmed?: string
       ) {
         yield* mayStart(given);
         const named = givenNamed === true;
@@ -363,55 +335,27 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
         if (attempts.size >= MOST_ATTEMPTS) {
           return yield* signInFailed("busy", say("sign-in.busy"));
         }
-        // What the account has on stays on: a sign-in that asked for less would take it away.
-        const suite = suiteOf(given);
-        // A suite a declaration closed signs in only from connect's page, whichever of its
-        // services this names, turns on or already has on: every path to an attempt meets this.
-        if (
-          (yield* closedSuite(suite)) !== undefined &&
-          !(yield* BegunOnPage)
-        ) {
-          return yield* signInFailed(
-            "not_set_up",
-            say("declared.start-in-console", { service: nameOf(given) })
-          );
-        }
-        const existing = (yield* accountsOf(suite)).find(
-          (record) => record.account === account
-        );
-        const chosen = yield* siteOf(
+        const plan = yield* signInPlan(
           given,
           account,
-          existing,
+          turnOn,
           site,
-          yield* ownPlace
+          renew,
+          givenClient
         );
-        const service = atSite(given, chosen);
-        // Only services explicitly requested must allow a start. A member already on
-        // still needs its scopes in the replacement grant, even when it cannot start.
-        const explicit = [service.id, ...(turnOn ?? [])];
-        const wanted = new Set([
-          ...explicit,
-          ...Object.keys(existing === undefined ? {} : onOf(existing)),
-        ]);
-        const asked = [service];
-        for (const member of yield* membersOf(suite)) {
-          if (wanted.has(member.id) && isOAuth(member)) {
-            if (explicit.includes(member.id)) {
-              yield* mayStart(member);
-            }
-            if (member.id !== service.id) {
-              asked.push(atSite(member, chosen));
-            }
-          }
+        const { asked, chosen, clientRef, existing, service } = plan;
+        const reviewed =
+          confirmed === undefined
+            ? undefined
+            : yield* reviewTab(
+                oauth,
+                plan,
+                account,
+                base ?? (yield* publicUrl)
+              );
+        if (reviewed?.publicReview.confirm !== confirmed) {
+          return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
         }
-        if (renew === true && renewalWidens(existing, explicit)) {
-          return yield* signInFailed(
-            "not_set_up",
-            say("sign-in.renew-widens", { suite: suiteNameOf(service) })
-          );
-        }
-        const clientRef = yield* clientToStart(service, existing, givenClient);
         // Only a start that can go ahead gives an old account its id.
         const startedOn =
           existing === undefined ? undefined : yield* accountIdOf(existing);
@@ -429,7 +373,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             service,
             state,
             verifier,
-            clientRef,
+            clientRef: reviewed?.ref ?? clientRef,
           })
           .pipe(
             Effect.tapError((failure) =>
@@ -456,6 +400,9 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
                   )
             )
           );
+        if (reviewed !== undefined && started.clientId !== reviewed.id) {
+          return yield* signInFailed("not_set_up", say("sign-in.unavailable"));
+        }
         const expiresAt = at + minutes * 60_000;
         const progress = yield* states.start(given.id, expiresAt);
         attempts.set(state, {

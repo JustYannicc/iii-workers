@@ -262,7 +262,7 @@ export const SuiteView = ({
     void startReplacing(
       row,
       chosen,
-      goesHere(readiness, row, chosen, way),
+      row.givenApp !== undefined || goesHere(readiness, row, chosen, way),
       async (title) =>
         await confirm({
           confirmLabel: "Replace",
