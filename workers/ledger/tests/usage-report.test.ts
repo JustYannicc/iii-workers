@@ -137,9 +137,8 @@ test.each([1, 7, 30, 90] as const)(
       90 / ((days * (7 + 3 * days)) / 2)
     );
     assert.equal(previous.tokensPerPersonPerDay, 0);
-    assert.equal(current.pool?.requests, 5);
-    assert.equal(previous.pool?.requests, 0);
-    assert.deepEqual(current.pool, { requests: 5, tokens: 90 });
+    assert.deepEqual(previous.pool, { tokens: 0 });
+    assert.deepEqual(current.pool, { tokens: 90 });
     assert.deepEqual(current.teams, []);
   }
 );

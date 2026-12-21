@@ -163,7 +163,6 @@ export class UsageUnavailable extends Schema.TaggedError<UsageUnavailable>()(
 
 // The private Report contains measures the dashboard must never release.
 const UsageTotals = Schema.Struct({
-  requests: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   tokens: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 });
 const UsagePeriodSchema = Schema.Struct({
@@ -192,7 +191,7 @@ export type UsageReport = typeof UsageReportSchema.Type;
 export const usageReport = defineFunction({
   id: "ledger::usage::report",
   description:
-    "Read pooled usage for the last full local day or the last 7, 30 or 90 days, beside the period before, counting only groups of at least three people.",
+    "Read pooled token usage for the last full local day or the last 7, 30 or 90 days, beside the period before, counting only groups of at least three people.",
   input: Schema.Struct({
     days: Schema.Literals([1, 7, 30, 90]).annotate({
       description:

@@ -75,16 +75,14 @@ const teamCells = (quarters: readonly Interval[]) => {
 
 // Cache reads and writes are already included in input. Never sum them twice.
 const published = (cells: readonly Cell[]) => {
-  let requests = 0;
   let tokens = 0;
   for (const { summary } of cells) {
     if (summary.input === null || summary.output === null) {
       throw new Error("Incomplete token measurements");
     }
-    requests += summary.requests;
     tokens += summary.input + summary.output;
   }
-  return { requests, tokens };
+  return { tokens };
 };
 
 // A pool minus its visible teams must still contain a certified group.
