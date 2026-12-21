@@ -328,9 +328,10 @@ const Body = ({
           panelContext={panelContext}
           services={data.services}
           active={new Set([...waiting, ...undo].map((entry) => entry.suite))}
-          renderMcp={(service) => (
+          renderMcp={(service, onMcpStart) => (
             <McpAccountsCard
               key={service.id}
+              onStart={onMcpStart}
               confirm={confirm}
               openTab={openedNow}
               row={service.row}

@@ -111,11 +111,13 @@ export const McpAccountsCard = ({
   service,
   row,
   openTab,
+  onStart,
   confirm,
 }: {
   service: McpServiceShown;
   row: McpRow | undefined;
   openTab: OpenTab;
+  onStart?: () => void;
   confirm: Confirm;
 }) => {
   const field = useId();
@@ -159,6 +161,7 @@ export const McpAccountsCard = ({
     if (label === null || !canSignIn || busy) {
       return;
     }
+    onStart?.();
     const tab = openTab();
     void run(async () => {
       await openInTab(
@@ -170,6 +173,7 @@ export const McpAccountsCard = ({
     });
   };
   const signInAgain = (label: string) => {
+    onStart?.();
     const tab = openTab();
     void run(async () => {
       await openInTab(

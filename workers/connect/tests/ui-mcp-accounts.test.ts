@@ -7,7 +7,10 @@ import { fakeConsole } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
 
 import { mcpAccountsListLive } from "../src/mcp-account-rows.ts";
-import { mcpAccountsAddLive } from "../src/mcp-accounts.ts";
+import {
+  mcpAccountsAddLive,
+  mcpAccountsRemoveLive,
+} from "../src/mcp-accounts.ts";
 import { listServicesLive } from "../src/services.ts";
 import { catalogue } from "../ui/src/service-list.ts";
 import { mcpAccountRows, snapshot } from "../ui/src/state.ts";
@@ -65,19 +68,45 @@ const pageRows = async (run: ReturnType<typeof mcpWorld>["run"]) => {
   return { offered: data.services, rows };
 };
 
-test("a managed service that cannot start shows the declared reason only under All", async () => {
-  const reason = "Waiting for setup.";
-  const { run } = mcpWorld({
-    entries: [
-      {
-        ...CLOUDFLARE,
-        description: {
-          ...CLOUDFLARE.description,
-          connecting: { not_yet: reason },
-        },
-      },
-    ],
+const reason = "Waiting for setup.";
+const waiting = {
+  ...CLOUDFLARE,
+  description: {
+    ...CLOUDFLARE.description,
+    connecting: { not_yet: reason },
+  },
+};
+
+test("unfinished removal still needs attention when sign-in stops", async () => {
+  const { declare, mcp, run } = mcpWorld();
+  assert.ok(Exit.isSuccess(await run(mcpAccountsAddLive.handler(work))));
+  setUpByHand(mcp, "cloudflare-home", MCP_URL);
+  mcp.breaks.set("mcp-client::login::sign-out", "down");
+  assert.ok(Exit.isFailure(await run(mcpAccountsRemoveLive.handler(work))));
+  mcp.breaks.clear();
+  declare([waiting]);
+  const { rows } = await pageRows(run);
+  const tabs = tabsOf(rows);
+  assert.deepEqual(countsOf(tabs), {
+    all: 1,
+    attention: 1,
+    connected: 1,
+    available: 0,
   });
+  const entry = tabs.attention[0]?.mcp[0];
+  assert.equal(entry?.notYet, reason);
+  assert.equal(
+    entry?.row?.accounts.find(({ label }) => label === "work")
+      ?.removal_incomplete,
+    "sign_out"
+  );
+  assert.ok(Exit.isSuccess(await run(mcpAccountsRemoveLive.handler(work))));
+  const after = await pageRows(run);
+  assert.equal(tabsOf(after.rows).attention.length, 0);
+});
+
+test("a managed service that cannot start shows the declared reason only under All", async () => {
+  const { run } = mcpWorld({ entries: [waiting] });
   const { rows } = await pageRows(run);
   assert.equal(rows[0]?.mcp[0]?.notYet, reason);
   assert.deepEqual(countsOf(tabsOf(rows)), {
