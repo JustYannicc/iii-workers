@@ -179,6 +179,7 @@ const drill = async (cluster: Cluster) => {
       }
     } else {
       assert.equal(result.stdout, "");
+      assert.equal(result.stderr.includes("private_marker"), false);
       assert.equal(result.stderr, `hold ${expected}\n`);
     }
     console.log(operation, expected ?? "passed");
@@ -247,14 +248,41 @@ const drill = async (cluster: Cluster) => {
   await legacyEnrollment(db, "managed", token);
   await db.run("pool_writer", release(token));
   fencedAtMs = Date.now();
+  const markerPassword = randomBytes(32).toString("hex");
+  await db.run(
+    "proof",
+    Effect.gen(function* createObserver() {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`SET log_statement='none'`;
+      yield* sql`SET log_min_error_statement='panic'`;
+      yield* sql.unsafe(
+        `CREATE ROLE private_marker LOGIN PASSWORD '${markerPassword}'`
+      );
+      yield* sql`GRANT CONNECT ON DATABASE managed TO private_marker`;
+    })
+  );
+  passwords.set("private_marker", markerPassword);
+  const observer = Effect.gen(function* connectedObserver() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`SELECT 1`;
+    run(
+      "capture",
+      "managed",
+      "database_not_isolated\nisolation before sessions=2 pool_owner=0 pool_writer=1 pool_access=0 pool_watch=0 pool_ledger=0 pool_tools=0 pool_sampler=0 other=1 prepared=0"
+    );
+  });
   await db.run(
     "pool_writer",
     Effect.gen(function* connectedWriter() {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`SELECT 1`;
-      run("capture", "managed", "database_not_isolated");
+      yield* Effect.promise(async () => {
+        await db.run("private_marker", observer);
+      });
     })
   );
+  await admin("REVOKE CONNECT ON DATABASE managed FROM private_marker");
+  await admin("DROP ROLE private_marker");
   // Release records microseconds. Take the millisecond fence after
   // the last writer connection has actually closed.
   fencedAtMs = Date.now();

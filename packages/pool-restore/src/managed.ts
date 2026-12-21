@@ -134,7 +134,7 @@ export const compareRestore = (
   pin: string,
   evidence: Bundle,
   data: Extraction,
-  target: "managed" | "telemetry",
+  target: "capture" | "managed" | "telemetry",
   nowMs: number
 ): string | undefined => {
   const { accessKey, telemetryKey, manifestKey, coverage, maxAgeMs } = rules;
@@ -187,7 +187,7 @@ export const compareRestore = (
   ) {
     return "database_clock";
   }
-  if (target === "managed") {
+  if (target !== "telemetry") {
     if (!data.managed) {
       return "missing_inventory";
     }
@@ -204,10 +204,17 @@ export const compareRestore = (
       return "managed_content_changed";
     }
   }
-  const compare = target === "managed" ? compareManagedUsage : verifyTelemetry;
-  const result = compare(usage, evidence.telemetry, coverage, {
-    ...data.usage,
-  });
+  const snapshot = { ...data.usage };
+  const result =
+    target === "telemetry"
+      ? verifyTelemetry(usage, evidence.telemetry, coverage, snapshot)
+      : compareManagedUsage(
+          usage,
+          evidence.telemetry,
+          coverage,
+          snapshot,
+          target
+        );
   if (result.status === "hold") {
     return result.reasons.join(", ");
   }

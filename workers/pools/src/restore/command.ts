@@ -77,7 +77,7 @@ const run = async (command: string) => {
       pin,
       evidence,
       data,
-      "managed",
+      "capture",
       Date.now()
     );
     if (problem !== undefined) {

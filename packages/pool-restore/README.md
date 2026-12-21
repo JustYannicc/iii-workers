@@ -40,7 +40,7 @@ Prepare `policy.json` independently on both sides. Replace the placeholders and 
 
 Use the first tracked UTC quarter in Unix milliseconds and the actual interval retention (30–366 days). Choose a positive maximum age from the fence. Include `"toolWeeks":true` for the five-table projection. Omit it for four tables only when weekly reporting is off and Ledger has no releases. Include `"restartFrom"` in coverage with the first tracked restart quarter only for an active restart protocol. Empty provisioned storage alone establishes no coverage. Never shorten the history to get a match.
 
-The current managed writer starts restart tracking at the next whole UTC quarter. Record that boundary independently as `restartFrom`, including during startup. A pool with complete earlier coverage can match before that boundary if no restart history exists yet. **A brand-new pool with no completed telemetry quarter holds with `coverage_gap`.** Keep the writer running until the first full tracked quarter closes and its seal is recorded. Then stop and fence it before taking a fresh capture. After a takeover, a pending opening loss must also close and reconcile before capture. Never edit the cursor or omit tracking to clear a hold.
+The current managed writer starts restart tracking at the next whole UTC quarter. Record that boundary independently as `restartFrom`, including during startup. A pool with complete earlier coverage can match before that boundary if no restart history exists yet. **A brand-new pool with no completed telemetry quarter holds with `coverage_gap`.** Keep the writer running until the first full tracked quarter closes and its seal is recorded. Then stop and fence it before taking a fresh capture. After a takeover, see [Pending opening loss](#pending-opening-loss) before scheduling a capture.
 
 ### 2. Fence and prepare the reader
 
@@ -103,18 +103,43 @@ Expect `telemetry evidence_matches`. This covers only the telemetry subset. Both
 | Reason | Next action while fenced |
 | --- | --- |
 | `invalid_private_input`, `invalid_fence_or_clock`, `database_clock` | Check file references, modes, compact JSON, assignment, operation, time synchronization and age. Never refresh an old fence time. |
-| `unsafe_reader_or_database`, `database_not_isolated` | Check the role, permissions, database version and assignment. Stop other sessions and independently resolve prepared transactions. |
+| `unsafe_reader_or_database` | Check the role, permissions, database version and assignment. |
+| `database_not_isolated` | Read the [isolation counts](#isolation-counts) on the second line. Stop other sessions and independently resolve prepared transactions. |
 | `unclassified_schema`, `missing_table`, `missing_identity`, `missing_inventory`, `unexpected_table_or_permissions` | Verify the table and column inventory, owners, sequence, SELECT access and absence of row filtering. Use the verifier for that schema. Restore intact history. |
 | `database_read_failed`, `incomplete_read` | Check authentication, locks, database health and extraction size. Each projection is limited to 8 MiB and the transaction to 60 seconds. Discard partial output. |
 | `invalid_watch_capture` | Check the Watch writer and verifier versions. Restore the original rows with a verifier that understands their capture format. Never remove a row to pass the cutoff. |
-| `invalid_source_or_signer`, `missing_access_history`, `after_cutoff`, `coverage_policy` | Check issuer files, policy audit, populated enrollment, fence and actual tracking history. Investigate later rows or omitted coverage. Never manufacture missing history. |
+| `invalid_source_or_signer`, `missing_access_history`, `after_cutoff`, `coverage_policy` | Check issuer files, policy audit, populated enrollment, fence and actual tracking history. Investigate later rows or omitted coverage. An opening in the current quarter without its paired loss also trips `after_cutoff`. Never manufacture missing history. |
 | `cannot_save_evidence` | Check space, permissions, the 24 MiB evidence limit and a fresh path. Discard both outputs after any failure. |
+| `pending_opening_loss` | Capture only. Follow [Pending opening loss](#pending-opening-loss) before trying again. |
 | `untrusted_cutoff`, `invalid_snapshot` | Confirm the latest ID, keys, policy, signatures, time, completeness and restart history independently. Recover trusted evidence or keep holding. |
 | `missing_or_live_lease`, `live_lease`, `lease_present` | Confirm source shutdown and generation history. Recover the original lease for managed state. Rebuild a telemetry-only copy without leases. |
 | `state_mismatch`, `managed_content_changed` | Recheck backup selection and every later change, including grant, lease and journal continuity. Restore again before comparing. |
 | `pending_delivery`, `unresolved_delivery`, `expired_pending` | Reconcile the queue against independent receipts. Never automatically retry. |
 | `delivery_missing`, `delivery_extra`, `delivery_changed`, `seal_missing`, `seal_extra`, `seal_changed`, `rates_changed`, `coverage_gap` | Reconcile usage, closed quarters, rates and restart losses against authoritative history. |
 | `week_missing`, `week_extra`, `week_changed`, `expired_missing`, `retention_due` | Check releases, collection history, receipts and actual pruning records. Time alone proves no deletion or permission to republish. |
+
+#### Pending opening loss
+
+`hold pending_opening_loss` is a normal temporary refusal after a takeover. The writer reserved the quarter it opened in as a loss. Capture wrote no evidence or transfer file. Allow the rest of that 15-minute UTC quarter, then a scheduled pass on the live source after both clocks cross the boundary and all receipts reconcile. There is no guaranteed maximum. Check writer maintenance, the outbox and admission receipts if the hold persists. Waiting on a frozen copy cannot close the loss.
+
+Disable the reader as in step 2. In a separate administrator session on the source, use `psql` to count openings and their matching losses. **Close that session before capture or the command will return `hold database_not_isolated`.**
+
+```sql
+SELECT count(*) FILTER (WHERE r.finalized_at IS NULL) AS pending,
+       count(*) FILTER (WHERE r.finalized_at IS NOT NULL AND l.bucket IS NOT NULL) AS closed,
+       count(*) FILTER (WHERE l.bucket IS NULL) AS unpaired
+FROM public.gateway_usage_ranges r
+LEFT JOIN public.ledger_usage_losses l
+  ON l.generation = r.generation AND l.opening = r.opening
+ AND l.bucket = r.first_bucket AND l.bucket = r.through_bucket
+WHERE r.opening;
+```
+
+Expect one pending and zero unpaired. Keep the fence until separately authorized to resume the source. Check again after the pass. Look for zero pending, zero unpaired and a corresponding increase in closed openings. Investigate missing rows or conflicting counts independently. Counts alone cannot prove completeness. Never edit the cursor, delete history or omit tracking. After closure, drain, stop and fence the source again, then repeat steps 2 and 3 with a fresh capture.
+
+#### Isolation counts
+
+Only `hold database_not_isolated` adds a second line. It reports the observation that failed, `before` or `after` extraction. A later query can miss a short-lived connection. `sessions` counts all other backends in this database. For `pool_owner`, stop setup or migration work. For `pool_writer`, `pool_access`, `pool_watch`, `pool_ledger`, `pool_tools` or `pool_sampler`, stop the corresponding worker or task and prevent reconnection. `other` includes administrator sessions, tools, other readers and backends without a visible login. Close your own `psql` session and investigate any remaining connections. `prepared` counts prepared transactions separately. Have the administrator resolve each against independent records before retrying.
 
 ### 5. Record reconciliation independently
 

@@ -5,7 +5,7 @@ import { Option, Schema } from "effect";
 import { canonical } from "./canonical.ts";
 import { cutoffMessage, openCutoff } from "./index.ts";
 import type { Cutoff, Evidence, Trust } from "./index.ts";
-import { completeRestart, matchedRestart } from "./restart.ts";
+import { completeRestart, restartState } from "./restart.ts";
 import {
   configuration,
   cutoffPayload,
@@ -37,6 +37,7 @@ const reason = Schema.Literals([
   ...weekReasons,
   "untrusted_cutoff",
   "invalid_snapshot",
+  "pending_opening_loss",
   "lease_present",
   "delivery_missing",
   "delivery_changed",
@@ -197,7 +198,8 @@ const seals = (
   );
   const end = Math.floor(fence / quarter) * quarter;
   const losses = new Set(restart?.losses.map((row) => row.bucket));
-  let covered = losses.size;
+  // The reserved opening does not cover a closed quarter until its end.
+  let covered = losses.size - Number(losses.has(end));
   for (const row of expected.seals) {
     if (losses.has(row.bucket)) {
       issues.add("coverage_gap");
@@ -264,10 +266,30 @@ const matchesPolicy = (
   payload.coverage.firstBucket === required.firstBucket &&
   payload.coverage.intervalDays === required.intervalDays;
 
+type Mode = "capture" | "managed" | "telemetry";
+
+const comparisonResult = (
+  state: "pending" | "closed",
+  mode: Mode,
+  issues: Set<Reason>
+): TelemetryResult => {
+  if (state === "pending") {
+    return hold(
+      mode === "capture" && issues.size === 0
+        ? "pending_opening_loss"
+        : "invalid_snapshot"
+    );
+  }
+  if (issues.size > 0) {
+    return { status: "hold", reasons: [...issues].toSorted() };
+  }
+  return { status: "evidence_matches" };
+};
+
 // A matching snapshot is evidence about the pinned cutoff only. Even a
 // retention-eligible difference needs a separate decision outside this library.
 const compare = (
-  managed: boolean,
+  mode: Mode,
   trust: Trust,
   evidence: Evidence,
   coverage: Coverage,
@@ -291,6 +313,7 @@ const compare = (
     if (Option.isNone(observed)) {
       return hold("invalid_snapshot");
     }
+    const managed = mode !== "telemetry";
     if (observed.value.leasePresent !== managed) {
       if (managed) {
         return hold("invalid_snapshot");
@@ -308,16 +331,15 @@ const compare = (
       return hold("invalid_snapshot");
     }
     const { restart } = payload.value;
-    if (
-      !matchedRestart(
-        restart,
-        observed.value.restart,
-        required.value,
-        expected,
-        fencedAtMs,
-        trust.nowMs
-      )
-    ) {
+    const state = restartState(
+      restart,
+      observed.value.restart,
+      required.value,
+      expected,
+      fencedAtMs,
+      trust.nowMs
+    );
+    if (state === "invalid") {
       return hold("invalid_snapshot");
     }
     const issues = new Set<Reason>();
@@ -333,10 +355,7 @@ const compare = (
         issues.add(issue);
       }
     }
-    if (issues.size > 0) {
-      return { status: "hold", reasons: [...issues].toSorted() };
-    }
-    return { status: "evidence_matches" };
+    return comparisonResult(state, mode, issues);
   } catch {
     return hold("invalid_snapshot");
   }
@@ -347,7 +366,7 @@ export const verifyTelemetry = (
   evidence: Evidence,
   coverage: Coverage,
   snapshot: Schema.Json
-) => compare(false, trust, evidence, coverage, snapshot);
+) => compare("telemetry", trust, evidence, coverage, snapshot);
 
 // Only for the full managed comparison, which separately verifies the lease
 // in the Access snapshot. A telemetry-only copy still forbids that relation.
@@ -355,8 +374,9 @@ export const compareManagedUsage = (
   trust: Trust,
   evidence: Evidence,
   coverage: Coverage,
-  snapshot: Schema.Json
-) => compare(true, trust, evidence, coverage, snapshot);
+  snapshot: Schema.Json,
+  mode: "capture" | "managed" = "managed"
+) => compare(mode, trust, evidence, coverage, snapshot);
 
 export type { Restart, Coverage } from "./telemetry-shape.ts";
 export { Telemetry } from "./telemetry-shape.ts";
