@@ -9,9 +9,11 @@ import { test } from "vitest";
 import { routerWithStore, shareInventory } from "../src/routing/router.ts";
 import { idleProbe, nextProbe } from "../src/team/idle-probe.ts";
 import { managedInventory } from "../src/team/managed-recovery.ts";
+import { WriterSignals } from "../src/team/writer-signals.ts";
 import { replayStore } from "./routing-shadow.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { configFor } from "./team-vault-fixture.ts";
+import { collectSignals } from "./writer-signals.ts";
 
 const live = {
   isStopped: () => false,
@@ -22,6 +24,7 @@ const live = {
 test("a lease starts cold, probes at :35 and skips only missed minutes", async () => {
   await Effect.runPromise(
     Effect.gen(function* exercise() {
+      const { signals, events } = collectSignals();
       const observed: number[] = [];
       const ledger = { healthy: false };
       const inventory = {
@@ -37,13 +40,17 @@ test("a lease starts cold, probes at :35 and skips only missed minutes", async (
       };
       yield* TestClock.setTime(0);
       const task = yield* Effect.forkChild(
-        idleProbe(live, inventory, () => false, ledger, new Set()),
+        idleProbe(live, inventory, () => false, ledger, new Set()).pipe(
+          Effect.provideService(WriterSignals, signals)
+        ),
         { startImmediately: true }
       );
       assert.deepEqual(observed, []);
+      assert.deepEqual(events, []);
       ledger.healthy = true;
       yield* TestClock.setTime(100);
       assert.deepEqual(observed, [100]);
+      assert.deepEqual(events, ["scheduled_inventory_unavailable"]);
       yield* TestClock.setTime(154_999);
       assert.deepEqual(observed, [100, 35_000]);
       yield* TestClock.setTime(155_000);
@@ -51,6 +58,13 @@ test("a lease starts cold, probes at :35 and skips only missed minutes", async (
       yield* TestClock.setTime(215_000);
       assert.deepEqual(observed, [100, 35_000, 155_000, 215_000]);
       yield* Fiber.interrupt(task);
+      assert.deepEqual(events, [
+        "scheduled_inventory_unavailable",
+        "scheduled_inventory_available",
+        "scheduled_inventory_skipped",
+        "scheduled_inventory_available",
+        "scheduled_inventory_available",
+      ]);
       assert.equal(nextProbe(35_000), 95_000);
     }).pipe(Effect.provide(TestClock.layer()))
   );
@@ -61,6 +75,7 @@ test.each(["expired", "draining", "lost"])(
   async (state) => {
     await Effect.runPromise(
       Effect.gen(function* exercise() {
+        const { signals, events } = collectSignals();
         const check = yield* Deferred.make<undefined>();
         const proceed = yield* Deferred.make<undefined>();
         let closed = false;
@@ -85,13 +100,17 @@ test.each(["expired", "draining", "lost"])(
             () => closed && state === "draining",
             { healthy: true },
             new Set()
-          )
+          ).pipe(Effect.provideService(WriterSignals, signals))
         );
         yield* Deferred.await(check);
         closed = true;
         yield* Deferred.succeed(proceed, undefined);
         yield* TestClock.adjust(120_000);
         assert.equal(calls, 0);
+        assert.deepEqual(
+          [...new Set(events)],
+          state === "expired" ? ["scheduled_inventory_skipped"] : []
+        );
         yield* Fiber.interrupt(task);
       }).pipe(Effect.provide(TestClock.layer()))
     );
@@ -135,11 +154,12 @@ test.each(["draining", "expired", "takeover", "current"])(
     await Effect.runPromise(
       Effect.gen(function* exercise() {
         let calls = 0;
+        const { signals, events } = collectSignals();
         let checks = 0;
         let changed = false;
         const cleaned = yield* Deferred.make<undefined>();
         const cleaning = yield* Deferred.make<undefined>();
-        const finished = yield* Deferred.make<undefined>();
+        const observed = yield* Deferred.make<undefined>();
         const lease = Effect.suspend(() => {
           checks += 1;
           return changed && state === "takeover"
@@ -191,26 +211,42 @@ test.each(["draining", "expired", "takeover", "current"])(
             {
               ...live,
               fresh: () => !(changed && state === "expired"),
-              run: <A, E, R>(body: Effect.Effect<A, E, R>) =>
-                body.pipe(
-                  Effect.ensuring(Deferred.succeed(finished, undefined))
-                ),
             },
             shared,
             () => changed && state === "draining",
             { healthy: true },
             new Set()
+          ).pipe(
+            Effect.provideService(WriterSignals, {
+              ...signals,
+              record: (code) => {
+                signals.record(code);
+                Deferred.doneUnsafe(observed, Effect.succeed(undefined));
+              },
+            })
           ),
           { startImmediately: true }
         );
         assert.equal(checks, 0);
         changed = true;
         yield* Deferred.succeed(cleaned, undefined);
-        yield* Deferred.await(finished);
+        yield* state === "draining"
+          ? Fiber.join(task)
+          : Deferred.await(observed);
         yield* Fiber.interrupt(task);
         assert.equal(checks, 1);
         const expected = state === "current" ? 1 : 0;
         assert.equal(calls, expected);
+        assert.deepEqual(
+          events,
+          state === "draining"
+            ? []
+            : [
+                state === "current"
+                  ? "scheduled_inventory_available"
+                  : "scheduled_inventory_skipped",
+              ]
+        );
         // Ordinary reads and fair admission use the same source without
         // the scheduler's extra lease check, even after a failed handoff.
         yield* transport.read;

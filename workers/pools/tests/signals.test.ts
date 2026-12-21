@@ -1,0 +1,249 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import * as Schema from "effect/Schema";
+import { writerConditions, writerFaults } from "gateway/managed";
+import { test, vi } from "vitest";
+
+import { writerSignals } from "../src/signals.ts";
+
+const directory = async () =>
+  await mkdtemp(path.join(os.tmpdir(), "pools-signals-"));
+const timestamp = Schema.Int.check(Schema.isGreaterThan(0));
+const snapshotSchema = Schema.fromJsonString(
+  Schema.Struct({
+    version: Schema.Literal(1),
+    source: Schema.Literal("writer"),
+    runSequence: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+    launchOrdinal: Schema.NullOr(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+    ),
+    generation: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+    startedAt: timestamp,
+    checkedAt: timestamp,
+    sequence: Schema.Int.check(Schema.isGreaterThan(0)),
+    firstFault: Schema.NullOr(
+      Schema.Struct({ code: Schema.Literals(writerFaults), at: timestamp })
+    ),
+    stopRequested: Schema.Boolean,
+    rows: Schema.Array(
+      Schema.Struct({
+        code: Schema.Literals(writerConditions),
+        lastAt: timestamp,
+        observedAt: timestamp,
+        count: Schema.Int.check(Schema.isGreaterThan(0)),
+        current: Schema.Boolean,
+      })
+    ),
+  })
+);
+const readSnapshot = async (file: string) =>
+  Schema.decodeUnknownSync(snapshotSchema)(await readFile(file, "utf-8"));
+
+test("writes one closed atomic snapshot with a first fault and state transitions", async () => {
+  const root = await directory();
+  const file = path.join(root, "operator.json");
+  const now = new Date("2026-12-21T17:00:00.000Z");
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  try {
+    const signals = writerSignals(file, {
+      runSequence: 3,
+      launchOrdinal: 1,
+    });
+    signals.generation(7);
+    signals.record("scheduled_inventory_available");
+    vi.setSystemTime(new Date(now.getTime() + 1000));
+    signals.record("scheduled_inventory_available");
+    vi.setSystemTime(new Date(now.getTime() + 2000));
+    signals.record("scheduled_inventory_unavailable");
+    vi.setSystemTime(new Date(now.getTime() + 3000));
+    signals.record("scheduled_inventory_skipped");
+    signals.record("usage_coverage_gap");
+    signals.record("usage_coverage_gap");
+    assert.equal(signals.fault("admission_unknown"), true);
+    vi.setSystemTime(new Date(now.getTime() + 4000));
+    assert.equal(signals.fault("lease_lost"), false);
+    signals.requestStop();
+    signals.requestStop();
+    await signals.close();
+
+    const value = await readSnapshot(file);
+    assert.deepEqual(value, {
+      version: 1,
+      source: "writer",
+      runSequence: 3,
+      launchOrdinal: 1,
+      generation: 7,
+      startedAt: now.getTime(),
+      checkedAt: now.getTime() + 4000,
+      sequence: 10,
+      firstFault: {
+        code: "admission_unknown",
+        at: now.getTime() + 3000,
+      },
+      stopRequested: true,
+      rows: [
+        {
+          code: "scheduled_inventory_available",
+          lastAt: now.getTime(),
+          observedAt: now.getTime() + 1000,
+          count: 1,
+          current: false,
+        },
+        {
+          code: "scheduled_inventory_unavailable",
+          lastAt: now.getTime() + 2000,
+          observedAt: now.getTime() + 2000,
+          count: 1,
+          current: false,
+        },
+        {
+          code: "scheduled_inventory_skipped",
+          lastAt: now.getTime() + 3000,
+          observedAt: now.getTime() + 3000,
+          count: 1,
+          current: true,
+        },
+        {
+          code: "usage_coverage_gap",
+          lastAt: now.getTime() + 3000,
+          observedAt: now.getTime() + 3000,
+          count: 2,
+          current: false,
+        },
+      ],
+    });
+    const metadata = await stat(file);
+    assert.equal(metadata.mode % 0o1000, 0o600);
+    assert.equal(metadata.nlink, 1);
+  } finally {
+    vi.useRealTimers();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("records each exported condition and latches each exported fault", async () => {
+  const root = await directory();
+  try {
+    const conditionsFile = path.join(root, "conditions.json");
+    const conditions = writerSignals(conditionsFile);
+    for (const condition of writerConditions) {
+      conditions.record(condition);
+    }
+    assert.equal(existsSync(conditionsFile), false);
+    await conditions.close();
+    const conditionSnapshot = await readSnapshot(conditionsFile);
+    assert.deepEqual(
+      conditionSnapshot.rows.map(({ code }) => code),
+      [...writerConditions]
+    );
+
+    await Promise.all(
+      writerFaults.map(async (code) => {
+        const file = path.join(root, `${code}.json`);
+        const signals = writerSignals(file);
+        assert.equal(signals.fault(code), true);
+        await signals.close();
+        const result = await readSnapshot(file);
+        assert.ok(result.firstFault);
+        assert.equal(result.firstFault.code, code);
+        assert.deepEqual(result.rows, []);
+      })
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("returns from a burst of observations before starting file publication", async () => {
+  const root = await directory();
+  const file = path.join(root, "operator.json");
+  try {
+    const signals = writerSignals(file);
+    for (let index = 0; index < 10_000; index += 1) {
+      signals.record("tool_week_conflict");
+    }
+    assert.equal(existsSync(file), false);
+    await signals.close();
+    const result = await readSnapshot(file);
+    assert.equal(result.rows.length, 1);
+    const [row] = result.rows;
+    assert.ok(row);
+    assert.equal(row.code, "tool_week_conflict");
+    assert.equal(row.count, 10_000);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("keeps a stop request received while close is flushing a fault", async () => {
+  const root = await directory();
+  const file = path.join(root, "operator.json");
+  try {
+    const signals = writerSignals(file);
+    assert.equal(signals.fault("admission_deadline"), true);
+    const closing = signals.close();
+    signals.requestStop();
+    await closing;
+    const value = await readSnapshot(file);
+    assert.equal(value.firstFault?.code, "admission_deadline");
+    assert.equal(value.stopRequested, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("keeps a first fault when publication cannot open its destination", async () => {
+  const root = await directory();
+  const missingDirectory = path.join(root, "missing");
+  const signals = writerSignals(path.join(missingDirectory, "operator.json"));
+  try {
+    assert.equal(signals.fault("writer_defect"), true);
+    signals.requestStop();
+    const started = performance.now();
+    await signals.close();
+    assert.ok(performance.now() - started < 200);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ignores runtime values outside the closed lists in a file-backed recorder", async () => {
+  const root = await directory();
+  const file = path.join(root, "operator.json");
+  const signals = writerSignals(file);
+  try {
+    // @ts-expect-error The runtime must also reject an unknown fault.
+    assert.equal(signals.fault("private diagnostic"), false);
+    // @ts-expect-error The runtime must also reject an unknown condition.
+    signals.record("provider supplied label");
+    await signals.close();
+    const actual = await readSnapshot(file);
+    assert.deepEqual(actual, {
+      version: 1,
+      source: "writer",
+      runSequence: null,
+      launchOrdinal: null,
+      generation: null,
+      startedAt: actual.startedAt,
+      checkedAt: actual.checkedAt,
+      sequence: 1,
+      firstFault: null,
+      stopRequested: false,
+      rows: [],
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("latches fault and stop synchronously when publication is disabled", async () => {
+  const signals = writerSignals(undefined);
+  assert.equal(signals.fault("writer_defect"), true);
+  signals.requestStop();
+  await signals.close();
+});

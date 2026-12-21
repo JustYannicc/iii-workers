@@ -30,6 +30,7 @@ import {
   proveManagedFreshness,
   proveManagedVault,
 } from "./team-vault-runtime.ts";
+import { collectSignals } from "./writer-signals.ts";
 
 const yes = async () => await Promise.resolve(true);
 const no = async () => await Promise.resolve(false);
@@ -110,6 +111,48 @@ test("only the first fault logs its phase without caller or lease annotations", 
   assert.match(messages[0] ?? "", /admission_unknown/u);
   assert.ok(!JSON.stringify(logs).includes(owner));
   assert.ok(!JSON.stringify(logs).includes(String(generation)));
+});
+
+test.each([
+  "admission_unknown",
+  "admission_deadline",
+  "retry_unknown",
+  "retry_deadline",
+  "settlement_failed",
+  "settlement_deadline",
+] as const)(
+  "records %s before closing the gate and ignores the next fault",
+  async (phase) => {
+    const { signals, faults } = collectSignals();
+    let stopped = false;
+    const fault = stopOnFault(
+      {
+        isStopped: () => stopped,
+        fault: Effect.sync(() => {
+          assert.deepEqual(faults, [phase]);
+          stopped = true;
+        }),
+      },
+      new Set(),
+      signals
+    );
+    await Effect.runPromise(
+      fault(phase).pipe(Effect.andThen(fault("retry_unknown")))
+    );
+    assert.equal(stopped, true);
+    assert.deepEqual(faults, [phase]);
+  }
+);
+
+test("a planned cut cannot hide a subsequent settlement failure", async () => {
+  const { signals, faults } = collectSignals();
+  const fault = stopOnFault(
+    { isStopped: () => true, fault: Effect.void },
+    new Set(),
+    signals
+  );
+  await Effect.runPromise(fault("settlement_failed"));
+  assert.deepEqual(faults, ["settlement_failed"]);
 });
 
 test("a failed managed startup never opens the door or exposes configuration", async () => {

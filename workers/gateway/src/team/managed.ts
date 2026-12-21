@@ -3,7 +3,18 @@ import type { TeamConfig } from "./config.ts";
 import type { PoolService } from "./managed-service.ts";
 import { managedLayer, statusHolder } from "./runtime.ts";
 import type { ManagedReason, Opener, StatusHolder } from "./runtime.ts";
+import type { OpenSignals } from "./writer-signals.ts";
 
+export {
+  writerConditions,
+  writerFaults,
+  WriterSignals,
+} from "./writer-signals.ts";
+export type {
+  WriterCondition,
+  WriterFault,
+  WriterRecorder,
+} from "./writer-signals.ts";
 export { auditService } from "./audit-delivery.ts";
 export {
   draftInventory,
@@ -56,11 +67,15 @@ export interface ManagedDoor {
   readonly open: Opener;
 }
 
-export const managedTeam = (door: ManagedDoor, service?: PoolService) => {
+export const managedTeam = (
+  door: ManagedDoor,
+  service?: PoolService,
+  observe?: OpenSignals
+) => {
   const status = statusHolder();
   return {
     status,
-    layer: managedLayer(door.read, () => door.open, status, service),
+    layer: managedLayer(door.read, () => door.open, status, service, observe),
   };
 };
 

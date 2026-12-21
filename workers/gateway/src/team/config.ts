@@ -47,7 +47,7 @@ const poolSettings = [
   "POOL_ATTEMPT_MICROS",
   "POOL_ATTEMPT_BPS",
 ] as const;
-type Setting = (typeof poolSettings)[number];
+type Setting = (typeof poolSettings)[number] | "POOLS_OPERATOR_HEALTH";
 
 // Even an empty setting opts into validation. Only a bare worker may stay stopped.
 export const hasManagedSettings = (env: NodeJS.ProcessEnv) =>
@@ -270,6 +270,23 @@ const healthReports = (
         reserve("inventory", file);
       }
     }
+    if (env.POOLS_OPERATOR_HEALTH !== undefined) {
+      for (const file of [
+        env.POOL_SUPERVISION_FILE,
+        env.POOL_WATCH_ALIAS_FILE,
+        env.POOLS_SAMPLER_DATABASE_URL_FILE,
+      ]) {
+        if (file !== undefined) {
+          reserve("input", entry("input", file));
+          if (
+            lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ===
+            true
+          ) {
+            reserve("input", realpathSync.native(file));
+          }
+        }
+      }
+    }
     if (reserved.size > 0) {
       for (const output of [
         socketPath,
@@ -278,6 +295,7 @@ const healthReports = (
         env.POOL_SOCKS_SOCKET,
         env.POOL_AUDIT_HEALTH,
         env.POOL_USAGE_HEALTH,
+        env.POOLS_OPERATOR_HEALTH,
       ]) {
         if (output !== undefined) {
           separate(entry("output", output));
@@ -290,7 +308,8 @@ const healthReports = (
   }
   if (
     env.POOL_AUDIT_HEALTH !== undefined ||
-    env.POOL_USAGE_HEALTH !== undefined
+    env.POOL_USAGE_HEALTH !== undefined ||
+    (socket !== undefined && env.POOLS_OPERATOR_HEALTH !== undefined)
   ) {
     if (socket !== undefined) {
       reserve("POOLS_SOCKET", entry("POOLS_SOCKET", socket));
@@ -318,7 +337,9 @@ const healthReports = (
       }
     }
   }
-  const report = (name: "POOL_AUDIT_HEALTH" | "POOL_USAGE_HEALTH") => {
+  const report = (
+    name: "POOL_AUDIT_HEALTH" | "POOL_USAGE_HEALTH" | "POOLS_OPERATOR_HEALTH"
+  ) => {
     if (env[name] === undefined) {
       return;
     }
@@ -349,6 +370,10 @@ const healthReports = (
       }),
     auditHealth: report("POOL_AUDIT_HEALTH"),
     usageHealth: report("POOL_USAGE_HEALTH"),
+    ...(socket !== undefined &&
+      env.POOLS_OPERATOR_HEALTH !== undefined && {
+        operatorHealth: report("POOLS_OPERATOR_HEALTH"),
+      }),
   };
 };
 

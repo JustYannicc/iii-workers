@@ -33,6 +33,15 @@ import { adminJournal } from "./managed-admin-audit.ts";
 import { openOutbox } from "./outbox.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
 import { UsageStorageMismatch } from "./usage-storage.ts";
+import { WriterSignals } from "./writer-signals.ts";
+import type { WriterCondition } from "./writer-signals.ts";
+
+const trackingRefusals = {
+  gateway_usage_progress: "tracking_refused_progress",
+  gateway_usage_ranges: "tracking_refused_ranges",
+  gateway_usage_admissions: "tracking_refused_admissions",
+  ledger_usage_losses: "tracking_refused_losses",
+} as const satisfies Record<UsageStorageMismatch["table"], WriterCondition>;
 
 export class TeamUnavailable extends Data.TaggedError("TeamUnavailable") {}
 const unavailable = () => new TeamUnavailable();
@@ -83,6 +92,9 @@ export const usageMaintenance = (
       yield* outbox.tools.flush().pipe(Effect.ignore);
     }
     const result = yield* outbox.flushWeeks;
+    if (result.conflict) {
+      (yield* WriterSignals)?.record("tool_week_conflict");
+    }
     if (result.conflict && loggers) {
       yield* Effect.logWarning("Ledger refused a conflicting tool week").pipe(
         Effect.provideService(References.CurrentLogAnnotations, {}),
@@ -130,14 +142,20 @@ export const managedInventory = (
 ) =>
   shareInventory(
     Effect.gen(function* readInventory() {
-      const current = yield* ScheduledProbe;
-      if (current || fresh) {
+      const probe = yield* ScheduledProbe;
+      if (probe) {
+        probe.checkingLease = true;
+      }
+      if (probe || fresh) {
         yield* lease;
       }
       return yield* Effect.tryPromise({
         try: async (signal) => {
-          if ((current && !current()) || fresh?.() === false) {
+          if ((probe && !probe.current()) || fresh?.() === false) {
             throw unavailable();
+          }
+          if (probe) {
+            probe.checkingLease = false;
           }
           const routes = await proxy.inventory(signal);
           if (!matchesInventory(slots, routes, false)) {
@@ -183,7 +201,9 @@ export const recover = (
     );
     // accountAudit runs initializeAdminAuditInTransaction under this lease
     // before either the router or the vault can record a change.
+    const signals = yield* WriterSignals;
     const slotDrain = {
+      onAbandonFailure: () => signals?.record("drain_abandon_failed"),
       grantPhases: grants.phases,
       liveHolds,
       accounts: config.accounts,
@@ -224,8 +244,12 @@ export const recover = (
     // Opening and maintenance own their commits. Only begin and finish
     // participate in the router's transactions.
     const outbox = yield* openOutbox(token, config.tools).pipe(
-      Effect.tapError((failure) =>
-        loggers && failure instanceof UsageStorageMismatch
+      Effect.tapError((failure) => {
+        if (!(failure instanceof UsageStorageMismatch)) {
+          return Effect.void;
+        }
+        signals?.record(trackingRefusals[failure.table]);
+        return loggers
           ? Effect.logError(
               `Restart tracking refused: check ${failure.table}. Restore missing history before running node workers/pools/src/setup/database.ts init.`
             ).pipe(
@@ -233,8 +257,8 @@ export const recover = (
               Effect.provideService(References.CurrentLogSpans, []),
               Effect.provideService(References.CurrentLoggers, loggers)
             )
-          : Effect.void
-      )
+          : Effect.void;
+      })
     );
     if (loggers) {
       yield* Effect.logInfo(

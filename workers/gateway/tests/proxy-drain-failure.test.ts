@@ -105,6 +105,7 @@ test.each(["transient", "persistent"])(
   "cleanup after a failed poll handles a %s database outage",
   async (outage) => {
     const warnings: unknown[] = [];
+    let failuresReported = 0;
     const logger = Logger.layer([
       Logger.make(({ message, logLevel }) => {
         warnings.push([logLevel, message]);
@@ -131,6 +132,9 @@ test.each(["transient", "persistent"])(
         let locks = 0;
         const audit = yield* accountAudit(token, {
           ...drain,
+          onAbandonFailure: () => {
+            failuresReported += 1;
+          },
           liveHolds: () =>
             Effect.suspend(() => {
               locks += 1;
@@ -150,6 +154,7 @@ test.each(["transient", "persistent"])(
         assert.equal(locks, 2);
         const [count] =
           yield* sql`SELECT last_value::integer AS attempts FROM cleanup_attempt`;
+        assert.equal(failuresReported, outage === "persistent" ? 1 : 0);
         if (outage === "persistent") {
           assert.deepEqual(count, { attempts: 3 });
           assert.deepEqual(warnings, [["Warn", ["drain_abandon_failed"]]]);

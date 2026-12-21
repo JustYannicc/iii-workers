@@ -6,6 +6,8 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { bucketTime } from "ledger/contracts";
 import { retentionTime } from "ledger/ingest";
 
+import { WriterSignals } from "./writer-signals.ts";
+
 // This is an operator record only. It cannot establish coverage or move
 // the seal cursor. Never consult the inherited queue to decide when to log.
 export const reportTakeover = (
@@ -19,6 +21,7 @@ export const reportTakeover = (
       return;
     }
     const quarter = bucketTime(yield* retentionTime);
+    (yield* WriterSignals)?.record("usage_coverage_gap");
     yield* Effect.logWarning("usage_coverage_gap").pipe(
       Effect.provideService(References.CurrentLogAnnotations, {
         generation,

@@ -96,6 +96,10 @@ class Release(unittest.TestCase):
             sql = Path("packages/pool-restore/examples") / (name + ".sql")
             self.assertEqual((entry.parent / "../../../.." / sql).read_bytes(),
                              (release.HERE.parents[2] / sql).read_bytes())
+        check = subprocess.run([sys.executable, "-IBS", "managed/signals.py", "--writer-health",
+                                str(directory / "missing-health")], cwd=directory, capture_output=True)
+        self.assertEqual((check.returncode, check.stderr), (1, b""))
+        self.assertEqual(json.loads(check.stdout)["reason"], "missing_snapshot")
         supervisor = (directory / "managed/supervisor.md").read_text()
         for name in ("access", "pools", "proxy", "watch"):
             self.assertIn(f"../guides/{name}.md", supervisor)

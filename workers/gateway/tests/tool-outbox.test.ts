@@ -17,8 +17,10 @@ import { test } from "vitest";
 import { recover, usageMaintenance } from "../src/team/managed-recovery.ts";
 import { openOutbox } from "../src/team/outbox.ts";
 import { weekId } from "../src/team/tool-outbox.ts";
+import { WriterSignals } from "../src/team/writer-signals.ts";
 import { postgres } from "./team-postgres.ts";
 import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
+import { collectSignals } from "./writer-signals.ts";
 
 const pool = "fixture";
 const week = "2026-01-05";
@@ -174,6 +176,19 @@ test("a duplicate or conflicting week ends delivery without replacing the first"
       });
       const changed = payload.replaceAll('":6', '":9');
       const other = JSON.stringify({ ...turn, payload: changed });
+      yield* sql`INSERT INTO gateway_outbox VALUES (${delivery},${closed},${other}::jsonb,true)`;
+      const { signals, events } = collectSignals();
+      const drain = usageMaintenance(outbox).drain.pipe(
+        Effect.provideService(WriterSignals, signals)
+      );
+      yield* sql`CREATE TABLE refuse_delete(id uuid REFERENCES gateway_outbox)`;
+      yield* sql`INSERT INTO refuse_delete VALUES (${delivery})`;
+      yield* drain;
+      assert.deepEqual(events, []);
+      assert.equal((yield* queue).length, 1);
+      yield* sql`DROP TABLE refuse_delete`;
+      yield* drain;
+      assert.deepEqual(events, ["tool_week_conflict"]);
       yield* sql`INSERT INTO gateway_outbox VALUES (${delivery},${closed},${other}::jsonb,true)`;
       assert.deepEqual(yield* outbox.flushWeeks, {
         delivered: 1,
