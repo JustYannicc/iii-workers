@@ -41,6 +41,7 @@ export const confirmation = (options: Options) => {
   let confirmed = options.started;
   let epoch = 0;
   let suspended = false;
+  let pauses = 0;
   let wake = Deferred.makeUnsafe<undefined>();
   let change = Deferred.makeUnsafe<undefined>();
   const shared = pauseMs
@@ -105,7 +106,12 @@ export const confirmation = (options: Options) => {
     });
   const wait = waitForProof(false);
   const token = pauseMs
-    ? withConfirmation(acquired, { fresh, wait, fault: lost })
+    ? withConfirmation(acquired, {
+        fresh,
+        wait,
+        fault: lost,
+        completedPauses: () => pauses,
+      })
     : acquired;
   const missed = (version: number) =>
     Effect.suspend(() => {
@@ -194,6 +200,11 @@ export const confirmation = (options: Options) => {
         suspend();
         yield* Effect.sleep(retryMs);
         continue;
+      }
+      // A stalled heartbeat can cross the freshness deadline without
+      // another task running suspend() before the renewal succeeds.
+      if (pauseMs && (suspended || now() >= due())) {
+        pauses += 1;
       }
       confirmed = started;
       epoch += 1;

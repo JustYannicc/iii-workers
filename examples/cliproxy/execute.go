@@ -76,6 +76,7 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.Header.Del(fallbackHeader)
 	res, err := t.account.transport.RoundTrip(req)
 	if res != nil && req != original {
 		res.Request = original
@@ -135,7 +136,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	body, _ = json.Marshal(fields)
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
-	c, release, err := a.admit(ctx, cancel)
+	c, release, err := a.admitRequest(ctx, cancel, model, r.Header.Values(fallbackHeader))
 	if err != nil {
 		w.WriteHeader(503)
 		return

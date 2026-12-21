@@ -1,6 +1,7 @@
 import { AccessVerificationError } from "access/client";
 import type { boundAccessClient } from "access/client";
 import { Effect, Result as Attempt } from "effect";
+import type { Redacted } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { Turn } from "ledger/contracts";
 
@@ -54,6 +55,7 @@ export interface Services {
   readonly access: Pick<ReturnType<typeof boundAccessClient>, "verify">;
   readonly proxy: Pick<ReturnType<typeof proxyClient>, "dispatch"> & {
     readonly active?: ReturnType<typeof activeDispatches>;
+    readonly completedPauses?: () => number | undefined;
   };
   readonly router: Router;
   readonly outbox: Pick<
@@ -188,7 +190,9 @@ const relay = async (
   request: Inference,
   output: Output,
   signal: AbortSignal,
-  sending: Sending
+  sending: Sending,
+  fallback: Redacted.Redacted | undefined,
+  continuous: () => boolean
 ): Promise<Result> => {
   const start = performance.now();
   const { proxy, fresh } = services;
@@ -201,7 +205,14 @@ const relay = async (
   sending.started = true;
   let response: Response;
   try {
-    response = await proxy.dispatch(ticket, request.path, body, signal);
+    response = await proxy.dispatch(
+      ticket,
+      request.path,
+      body,
+      signal,
+      fallback,
+      continuous
+    );
   } catch (error) {
     if (!isBlockedBeforeSend(error)) {
       throw error;
@@ -319,6 +330,12 @@ export const send = (
       });
       // Only preflight is repeatable. Once relay has a chance to send,
       // any ambiguous outcome belongs to this ticket's settlement.
+      // A completed suspension can be invisible to both freshness checks.
+      // Keep this observation across waits, including a repeated preflight.
+      const pauses = services.proxy.completedPauses?.();
+      const continuous = () =>
+        pauses !== undefined && pauses === services.proxy.completedPauses?.();
+      let fallback: Redacted.Redacted | undefined;
       while (true) {
         if (services.waitForConfirmation) {
           yield* wait;
@@ -340,10 +357,11 @@ export const send = (
           }
           return { ...unsent, failure: routingFailure(permit.failure) };
         }
-        if (services.stopped()) {
+        if (services.stopped() || (permit.success && !continuous())) {
           return unsent;
         }
         if (!services.waitForConfirmation || services.fresh()) {
+          fallback = permit.success;
           break;
         }
       }
@@ -355,7 +373,9 @@ export const send = (
             input,
             output,
             combined(signal),
-            sending
+            sending,
+            fallback,
+            continuous
           );
           return drain?.aborted === true && sending.started
             ? interrupted

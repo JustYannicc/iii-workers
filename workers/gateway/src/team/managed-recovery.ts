@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import {
   check,
   current as leaseCurrent,
+  completedPauses,
   heldFor,
 } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
@@ -188,6 +189,7 @@ export const recover = (
     );
     const proxy = {
       ...proxyClient(config.proxySocket, key, config.slots, fresh),
+      completedPauses: () => completedPauses(token),
       active: activeDispatches(),
     };
     const inventory = managedInventory(proxy, config.slots, local, fresh);
