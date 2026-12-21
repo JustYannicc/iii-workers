@@ -1,5 +1,7 @@
 """Check task isolation without starting services or requiring elevated privileges."""
+from contextlib import redirect_stderr
 from copy import deepcopy
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -165,9 +167,12 @@ class TaskFiles(unittest.TestCase):
                 patch.object(docker, "check_plan", return_value="backend"), \
                 patch.object(docker, "validate_report_zone"), patch("os.fchown"), patch("os.chown"):
             dc.side_effect = [json.dumps({"name": self.driver.project}).encode(), b""]
-            setup.side_effect = subprocess.CalledProcessError(1, "node")
-            with self.assertRaises(subprocess.CalledProcessError):
+            setup.side_effect = subprocess.CalledProcessError(1, "sensitive input")
+            output = StringIO()
+            with self.assertRaises(subprocess.CalledProcessError), redirect_stderr(output):
                 self.driver.preflight()
+            self.assertIn("shared audit outbox", output.getvalue())
+            self.assertNotIn("sensitive", output.getvalue())
             self.assertFalse(self.driver.created)
             self.assertEqual(setup.call_args.args, ("outbox.ts",))
             self.assertEqual(dc.call_count, 2)

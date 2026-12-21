@@ -88,9 +88,13 @@ def supervise(host, release, task):
             result = child.wait(timeout=270)
             if result:
                 for line in log.read_text().splitlines():
-                    if line.startswith(("Managed task failed during ", "Managed task did not stop",
+                    if line.startswith(("Preflight failed checking ", "Managed task failed during ", "Managed task did not stop",
                                         "Task cleanup failed.", "Check the release,")):
                         print(line)
+                if "Managed task failed during preflight:" in log.read_text():
+                    # No service was started. Trace only the checks on a fresh task.
+                    subprocess.run([sys.executable, "-IBSu", HERE / "preflight.py", host,
+                                    task.with_name("diagnostic")], cwd=release, check=False, timeout=60)
             assert result == 0 and not (task / "ready").exists()
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import subprocess
+import sys
 import time
 
 from managed.task_files import MANAGER, WORKERS, check_plan, prepare
@@ -78,18 +79,31 @@ class DockerTask:
         })
 
     def preflight(self):
-        additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling)
-        validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
-        plan = json.loads(self.dc("config", "--format", "json", timeout=15))
-        self.backend = check_plan(plan, additions, self.task)
-        if self.dc("ps", "-aq") or plan["name"] != self.project:
-            raise ValueError
-        self.setup("outbox.ts", timeout=20)
-        self.setup("scope.ts", role="watch")
-        if self.sampling:
-            # These writer-owned tables exist only after the first bootstrap.
-            # Refuse before any container can use a sampler login.
-            self.grant("grant-sampling")
+        try:
+            step = "private inputs and task permissions"
+            additions = prepare(self.inputs, self.task, self.pool, self.drain_ms, self.sampling)
+            step = "reporting time zone"
+            validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
+            step = "Docker Compose configuration"
+            plan = json.loads(self.dc("config", "--format", "json", timeout=15))
+            step = "service identities, mounts and socket layout"
+            self.backend = check_plan(plan, additions, self.task)
+            step = "empty Compose project"
+            if self.dc("ps", "-aq") or plan["name"] != self.project:
+                raise ValueError
+            step = "shared audit outbox for writer and Access"
+            self.setup("outbox.ts", timeout=20)
+            step = "Watch login, pool name and alias key"
+            self.setup("scope.ts", role="watch")
+            step = "sampler grants"
+            if self.sampling:
+                # These writer-owned tables exist only after the first bootstrap.
+                # Refuse before any container can use a sampler login.
+                self.grant("grant-sampling")
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            # Show the failed prerequisite, never an exception with operator inputs.
+            print(f"Preflight failed checking {step}.", file=sys.stderr)
+            raise
         print("Private inputs, socket declarations and audit table verified.", flush=True)
 
     def start(self, name):

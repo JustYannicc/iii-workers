@@ -59,17 +59,12 @@ APP_DOCKERFILE = """# The caller supplies an immutable, Linux ARM64 GNU runtime 
 ARG RUNTIME
 FROM ${RUNTIME}
 USER root
+RUN --network=none --mount=type=bind,source=check_runtime.py,target=/check_runtime.py /usr/bin/python3 -IBS /check_runtime.py
 WORKDIR /opt/pool/worker
 COPY --chown=10001:10001 --chmod=0444 package.json ./package.json
 COPY --chown=10001:10001 --chmod=0444 iii.worker.yaml ./iii.worker.yaml
 COPY --chown=10001:10001 --chmod=0444 dist/index.js ./dist/index.js
-@UI_COPY@RUN set -eu; \\
-    test "$(uname -m)" = aarch64; \\
-    test "$(node --version)" = v26.15.0; \\
-    test -x /usr/bin/python3; \\
-    /usr/bin/python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 10))'; \\
-    test -s /etc/ssl/certs/ca-certificates.crt; \\
-    node --check /opt/pool/worker/dist/index.js
+@UI_COPY@RUN node --check /opt/pool/worker/dist/index.js
 RUN set -eu; \\
     for dir in /opt /opt/pool /opt/pool/worker /opt/pool/worker/dist /opt/pool/worker/ui /opt/pool/worker/ui/dist; do \\
         if [ -d "$dir" ]; then chown root:root "$dir"; chmod 0755 "$dir"; fi; \\
@@ -82,6 +77,7 @@ PROXY_DOCKERFILE = """# The caller supplies an immutable, Linux ARM64 GNU runtim
 ARG RUNTIME
 FROM ${RUNTIME}
 USER root
+RUN --network=none --mount=type=bind,source=check_runtime.py,target=/check_runtime.py /usr/bin/python3 -IBS /check_runtime.py
 COPY --chmod=0555 pool-proxy /bin/pool-proxy
 COPY --chmod=0555 restrict /bin/restrict
 COPY --chmod=0444 CLIProxyAPI-LICENSE /licenses/CLIProxyAPI-LICENSE
@@ -90,11 +86,6 @@ COPY --chmod=0555 run_socket.py /opt/pool/run_socket.py
 COPY --chmod=0444 socket_access.py /opt/pool/socket_access.py
 COPY --chmod=0555 supervise.py /opt/supervise.py
 RUN set -eu; \\
-    test "$(uname -m)" = aarch64; \\
-    test "$(node --version)" = v26.15.0; \\
-    test -x /usr/bin/python3; \\
-    /usr/bin/python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 10))'; \\
-    test -s /etc/ssl/certs/ca-certificates.crt; \\
     /usr/bin/python3 -IBS -m py_compile /opt/pool/run_socket.py /opt/pool/socket_access.py /opt/supervise.py; \\
     rm -rf /opt/pool/__pycache__ /opt/__pycache__; \\
     for dir in /opt /opt/pool /licenses; do chown root:root "$dir"; chmod 0755 "$dir"; done; \\
@@ -152,6 +143,7 @@ def fresh_context(context):
     require(context.parent.is_dir() and context.parent.resolve(strict=True) == context.parent)
     require(not context.exists() and not context.is_symlink())
     context.mkdir(mode=0o755)
+    copy_regular(HERE / "check_runtime.py", context / "check_runtime.py", 64 * 1024)
 
 
 def build_directory(workers, name):

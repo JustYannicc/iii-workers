@@ -24,8 +24,6 @@ BUILDKIT = "moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e2
 
 def run(*args, **kwargs):
     result = subprocess.run(args, capture_output=True, check=False, **kwargs)
-    if re.search(rb"(?m)^#[0-9]+ [0-9.]+ Node requires missing libatomic$", result.stderr):
-        print("Confirmed missing libatomic.so.1 before installing libatomic1")
     if result.returncode:
         # No raw subprocess output. Keep anonymous rate limits distinguishable.
         for cause in (b"http 429", b"error: 429", b"toomanyrequests", b"rate limit", b"no matching manifest",
@@ -136,6 +134,7 @@ def runtime(work, number):
     metadata = work / f"runtime-{number}.json"
     name = PREFIX + "/runtime"
     run("docker", "buildx", "build", "--progress=plain", "--platform", "linux/arm64", "--metadata-file", metadata,
+        *(["--target", "without-atomic"] if number == 0 else []),
         "--build-arg", f"REVISION={number}", "--output",
         f"type=image,name={name},push=true,push-by-digest=true", base)
     return name + "@" + json.loads(metadata.read_bytes())["containerimage.digest"]
@@ -155,6 +154,16 @@ def assemble(work, number, backend, base):
     print(response)
     publish = [*builder, "publish", "--stage", stage, "--sha256", fingerprint,
                "--repository", PREFIX, "--output", archive]
+    if number == 1:
+        # Exercise the actual staged Dockerfile with the original incomplete base.
+        missing = runtime(work, 0)
+        failed = subprocess.run([
+            "docker", "buildx", "build", "--progress=plain", "--network", "none",
+            "--platform", "linux/arm64", "--build-arg", "RUNTIME=" + missing,
+            "--output", "type=cacheonly", stage / "engine",
+        ], capture_output=True, check=False)
+        assert failed.returncode != 0 and b"Cannot load runtime dependency libatomic.so.1." in failed.stderr
+        print("Engine image refused base missing libatomic.so.1 by name")
     marker = stage / "unexpected"
     marker.touch()
     refused = subprocess.run(publish, capture_output=True, check=False)
