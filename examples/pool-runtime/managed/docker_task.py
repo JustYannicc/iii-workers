@@ -19,6 +19,7 @@ from supervise import unique_fields, validate_report_zone
 
 HERE = Path(__file__).resolve().parent
 COMMANDS = HERE.parent / "commands"
+COMPOSE_CONFIG_SECONDS = 15
 EXIT_STATE = "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}"
 WRITER_EXITS = {
     b"exited 81 false": "81 writer_fault",
@@ -139,7 +140,7 @@ class DockerTask:
             step, cause = "reporting time zone", "report_zone_invalid"
             validate_report_zone(HERE.parent, additions["pools"]["environment"]["LEDGER_ZONE"])
             step, cause = "Docker Compose configuration", "compose_config_failed"
-            plan = json.loads(self.dc("config", "--format", "json", timeout=15))
+            plan = json.loads(self.dc("config", "--format", "json", timeout=COMPOSE_CONFIG_SECONDS))
             step, cause = "service identities, mounts and socket layout", "service_layout_invalid"
             self.backend = check_plan(plan, additions, self.task)
             env = plan["services"]["pools"]["environment"]

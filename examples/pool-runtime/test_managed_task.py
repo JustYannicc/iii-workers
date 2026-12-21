@@ -268,7 +268,7 @@ class TaskFiles(unittest.TestCase):
         }}
         self.base.write_text(json.dumps({"services": base}))
         self.driver.host["POOLS_IMAGE"] = IMAGE
-        plan = json.loads(self.driver.dc("config", "--format", "json"))
+        plan = json.loads(self.driver.dc("config", "--format", "json", timeout=docker.COMPOSE_CONFIG_SECONDS))
         self.assertEqual(
             plan["services"]["pools"]["environment"]["POOL_DB_PAUSE_MS"],
             "0",
