@@ -100,7 +100,13 @@ First set `POOL_PROXY_SNAPSHOT=1` on the proxy and let it complete its first obs
 
 ### Draft and review the expected inventory
 
-Every pinned slot must use `codex`, `claude` or `gemini-api`. The proxy also accepts placeholder slots for `google-ultra`, `meta` and `xai`. A pool with any of those slots cannot enable sampling. Leaving a slot out of the declaration fails the completeness check.
+Keep every pinned slot in the draft. Pools measures `codex`, `claude` and `gemini-api`. Keep `google-ultra`, `meta` and `xai` slots with `"unsupported": true`, their models and restrictions, and no quota fields. Health lists their slot counts as **Not measured**. They contribute no balances, resets, paid or healthy counts, or incident observations. At least one measured model must be eligible. If the proxy and declaration disagree about support in either direction, the whole minute is unavailable.
+
+Upgrade Gateway and Watch before enabling sampling in a mixed pool. An older Gateway rejects a Health response containing `unmeasured` with `UnexpectedTeamAnswer`. The panel shows “Couldn't read the pool's health.” and **Try again**. Routing and sampling continue.
+
+Before rolling Gateway back, unset `POOLS_EXPECTED_INVENTORY_FILE`, restart Pools and wait at least 120 seconds after the last successful mixed reading. Reload Models → Health in the updated Gateway’s console. Inspect the fresh response to `gateway::team::health {}`, which passes through the answer to `watch::status {}`. The panel does not poll. Only Gateway can call Watch directly, and `iii call` cannot make this console-only request. Confirm that `unmeasured` is absent, `asOf` is null and `providers` is empty. The panel then shows “No current reading of the pool.” A hidden panel, error or timeout does not confirm rollback readiness. Keep the history intact.
+
+A placeholder adds no forecast row. If Watch has a separate price for that provider, the forecast can already list it as **Learning** with zero measured accounts and no estimate. Those counts say nothing about the provider’s capacity.
 
 From the source checkout, use the pinned Node version, the same `POOL_NAME`, `POOL_ACCOUNTS_FILE`, `POOL_PROXY_SOCKET` and `POOL_PROXY_KEY_FILE` as Pools and a private working directory for the draft. Supply the inclusive start and exclusive end as Unix milliseconds. Choose a short interval that covers the planned configuration. The maximum is 30 days so even an unchanged plan needs a monthly review.
 

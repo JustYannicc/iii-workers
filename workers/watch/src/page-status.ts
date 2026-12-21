@@ -123,5 +123,6 @@ export const pageStatus = ({
           byName(a.severity, b.severity)
       ),
     providers,
+    ...(current?.unmeasured && { unmeasured: current.unmeasured }),
   };
 };

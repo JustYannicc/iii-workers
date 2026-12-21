@@ -1,5 +1,6 @@
 import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { UnmeasuredProvider } from "health-contract/view";
 // Only the gateway writes these rows, in the transaction that checked its generation.
 // No iii function takes an inventory, a principal, or a credential.
 import { fenced } from "iii-effect-adapters/generation";
@@ -102,6 +103,28 @@ export const captureUnavailable = (token: Generation, cadence?: Cadence) =>
  * identically, and only the proxy's own capability answer names the status. */
 export const keepsBalances = (status: string) =>
   status === "connected" || status === "not_rotated";
+
+const isUnmeasured = Schema.is(UnmeasuredProvider);
+
+// Count each pinned slot once, even when all its models are restricted.
+// Only the checked snapshot supplies per-slot timestamps.
+const unmeasuredSlots = (capabilities: readonly Capability[]) => {
+  const counts = new Map<typeof UnmeasuredProvider.Type, number>();
+  for (const { provider, status, observedAt } of capabilities) {
+    if (
+      observedAt !== undefined &&
+      status === "unsupported" &&
+      isUnmeasured(provider)
+    ) {
+      counts.set(provider, (counts.get(provider) ?? 0) + 1);
+    }
+  }
+  const [first, ...rest] = [...counts.keys()].toSorted().map((provider) => ({
+    provider,
+    slots: counts.get(provider) ?? 0,
+  }));
+  return first ? { unmeasured: [first, ...rest] as const } : {};
+};
 
 const observation = (route: Route, capabilities: readonly Capability[]) => {
   const matches = capabilities.filter(
@@ -214,6 +237,7 @@ export const capture = (
     const payload = yield* serialize({
       at,
       ...timing(cadence),
+      ...unmeasuredSlots(capabilities),
       routes: available.map((route) => {
         const active = snapshot.streams.find(
           (row) =>

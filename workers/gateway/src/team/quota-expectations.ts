@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { UnmeasuredProvider } from "health-contract/view";
 
 import type { State } from "../routing/store.ts";
 import type { TeamConfig } from "./config.ts";
@@ -7,6 +8,7 @@ import type { ExpectedQuotaSlot } from "./quota-sampling.ts";
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
 const slug = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,47}$/u));
 const Provider = Schema.Literals(["codex", "claude", "gemini-api"]);
+const PinnedProvider = Schema.Union([Provider, UnmeasuredProvider]);
 const Model = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u)
 );
@@ -23,10 +25,14 @@ const scope = {
 };
 const Host = Schema.Struct({
   ...scope,
-  exclusions: Schema.Array(Schema.Struct({ provider: Provider, model: Model })),
+  exclusions: Schema.Array(
+    Schema.Struct({ provider: PinnedProvider, model: Model })
+  ),
   now: positive,
   maxAgeMs: positive,
-  slots: Schema.NonEmptyArray(Schema.Struct(slot)),
+  slots: Schema.NonEmptyArray(
+    Schema.Struct({ ...slot, provider: PinnedProvider })
+  ),
 });
 const ClaudeWindow = Schema.Literals([
   "five_hour",
@@ -49,6 +55,17 @@ const Account = Schema.Struct({
     Schema.NonEmptyArray(ClaudeWindow).check(Schema.isUnique())
   ),
 });
+const OperatorAccount = Schema.Union([
+  Account,
+  Schema.Struct({
+    account: slug,
+    provider: UnmeasuredProvider,
+    service: Schema.Literal(false),
+    inactive: Schema.Literal(false),
+    unsupported: Schema.Literal(true),
+    models: Account.fields.models,
+  }),
+]);
 const Evidence = Schema.Struct({
   ...scope,
   observedAt: positive,
@@ -114,9 +131,18 @@ const method = (entry: typeof Account.Type) => {
   return entry.service ? "service" : "loopback";
 };
 
+const matchesPin = (
+  entry: typeof OperatorAccount.Type,
+  expected: (typeof Host.Type.slots)[number] | undefined
+) =>
+  expected?.provider === entry.provider &&
+  expected.inactive === entry.inactive &&
+  expected.service === entry.service &&
+  new Set(entry.models.map((m) => m.model)).size === entry.models.length;
+
 const project = (
   host: Pick<typeof Host.Type, "revision" | "exclusions" | "slots">,
-  evidence: Pick<typeof Evidence.Type, "accounts">
+  evidence: { readonly accounts: readonly (typeof OperatorAccount.Type)[] }
 ): readonly ExpectedQuotaSlot[] | undefined => {
   const pending = new Map(host.slots.map((s) => [s.account, s]));
   const excluded = new Set(host.exclusions.map(target));
@@ -128,20 +154,30 @@ const project = (
   const projects = new Set<string>();
   const result: ExpectedQuotaSlot[] = [];
   for (const entry of evidence.accounts) {
-    const { provider, account, inactive, service, bucket, shared } = entry;
+    const { provider, account, inactive, service } = entry;
     const expected = pending.get(account);
-    const buckets = windows(entry);
-    if (
-      !expected ||
-      !buckets ||
-      expected.provider !== provider ||
-      expected.inactive !== inactive ||
-      expected.service !== service ||
-      new Set(entry.models.map((m) => m.model)).size !== entry.models.length
-    ) {
+    const buckets = "unsupported" in entry ? [] : windows(entry);
+    if (!buckets || !matchesPin(entry, expected)) {
       return;
     }
     pending.delete(account);
+    const models: ExpectedQuotaSlot["models"] = entry.models.map(
+      ({ model, restricted }) => {
+        const id = target({ provider, model });
+        known.add(id);
+        return {
+          model,
+          billing: service ? "metered" : "quota",
+          eligible: !inactive && !restricted && !excluded.has(id),
+          buckets,
+        };
+      }
+    );
+    if ("unsupported" in entry) {
+      result.push({ provider, account, method: "unsupported", models });
+      continue;
+    }
+    const { bucket, shared } = entry;
     if (service) {
       projects.add(bucket);
     } else {
@@ -160,23 +196,16 @@ const project = (
       binding: service
         ? { billing: "metered", quotaScope: bucket }
         : { billing: "quota", shared },
-      models: entry.models.map(({ model, restricted }) => {
-        const id = target({ provider, model });
-        known.add(id);
-        return {
-          model,
-          billing: service ? "metered" : "quota",
-          eligible: !inactive && !restricted && !excluded.has(id),
-          buckets,
-        };
-      }),
+      models,
     });
   }
   if (
     pending.size ||
     projects.size > 1 ||
     [...excluded].some((id) => !known.has(id)) ||
-    !result.some((s) => s.models.some((m) => m.eligible))
+    !result.some(
+      (s) => s.method !== "unsupported" && s.models.some((m) => m.eligible)
+    )
   ) {
     return;
   }
@@ -223,7 +252,7 @@ export const operatorInventory = Schema.Struct({
   pool: scope.pool,
   validFrom: positive,
   validUntil: positive,
-  accounts: Evidence.fields.accounts,
+  accounts: Schema.NonEmptyArray(OperatorAccount),
 }).check(
   Schema.makeFilter(
     (v) =>

@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { Schema } from "effect";
+import { UnmeasuredProvider } from "health-contract/view";
+
 import { proxyClient } from "../proxy/client.ts";
 import type { Route } from "../proxy/client.ts";
 import { parseAccounts } from "./config-accounts.ts";
@@ -43,6 +46,9 @@ const accountDraft = (
     model: r.model,
     restricted: r.restriction !== null,
   }));
+  if (Schema.is(UnmeasuredProvider)(slot.provider)) {
+    return { ...slot, models, unsupported: true };
+  }
   if (slot.service) {
     return { ...slot, models, shared: true, bucket: row.quotaScope };
   }
@@ -95,16 +101,17 @@ export const draftInventory = async (
   const text = `${JSON.stringify(value, null, 2)}\n`;
   if (
     Buffer.byteLength(text) > inventoryBytes ||
-    !agrees(value, routes) ||
+    !agrees(value, routes, capabilities, "draft") ||
     !validDraft(value)
   ) {
     throw incomplete();
   }
   return {
     text,
-    sources: value.accounts.map(
-      (a, i) =>
-        `accounts[${i}] config: account, provider, service, inactive. Proxy: models, restricted, bucket${a.service ? ". Service policy: shared" : ", shared"}${a.claudeWindows ? ", claudeWindows" : ""}.`
+    sources: value.accounts.map((a, i) =>
+      "unsupported" in a
+        ? `accounts[${i}] config: account, provider, service, inactive. Proxy: models, restricted, unsupported.`
+        : `accounts[${i}] config: account, provider, service, inactive. Proxy: models, restricted, bucket${a.service ? ". Service policy: shared" : ", shared"}${a.claudeWindows ? ", claudeWindows" : ""}.`
     ),
   };
 };

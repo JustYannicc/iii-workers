@@ -8,6 +8,7 @@ import { keepsBalances } from "watch/collector";
 import type { Capability, Route } from "../proxy/client.ts";
 import type { OperatorInventory } from "./quota-expectations.ts";
 import { operatorInventory, windows } from "./quota-expectations.ts";
+import { inertRoute } from "./quota-sampling.ts";
 
 // 32 slots x 64 models x 3 KiB (including six windows), plus 2 MiB.
 export const proxyInventoryBytes = 8 * 1024 * 1024;
@@ -91,7 +92,8 @@ export const inventoryState = (
 export const agrees = (
   value: OperatorInventory,
   routes: readonly Route[],
-  capabilities: readonly Capability[] = []
+  capabilities: readonly Capability[] = [],
+  mode: "sample" | "draft" = "sample"
 ) => {
   const accounts = Map.groupBy(routes, (r) => r.account);
   if (accounts.size !== value.accounts.length) {
@@ -99,16 +101,23 @@ export const agrees = (
   }
   return value.accounts.every((account) => {
     const rows = accounts.get(account.account);
-    const buckets = windows(account);
-    const withheld = capabilities.some(
+    const capability = capabilities.find(
       (row) =>
-        row.account === account.account &&
-        row.provider === account.provider &&
-        !keepsBalances(row.status)
+        row.account === account.account && row.provider === account.provider
     );
-    if (!rows || !buckets || rows.length !== account.models.length) {
+    const unsupported = "unsupported" in account;
+    if (
+      !rows ||
+      rows.length !== account.models.length ||
+      unsupported !== (capability?.status === "unsupported")
+    ) {
       return false;
     }
+    const withheld =
+      mode === "sample" &&
+      capability !== undefined &&
+      !keepsBalances(capability.status);
+    const buckets = unsupported ? undefined : windows(account);
     const models = new Map(account.models.map((m) => [m.model, m.restricted]));
     return rows.every((row) => {
       if (
@@ -116,6 +125,12 @@ export const agrees = (
         models.get(row.model) !== (row.restriction !== null) ||
         !models.delete(row.model)
       ) {
+        return false;
+      }
+      if (unsupported) {
+        return capability?.method === "unavailable" && inertRoute(row);
+      }
+      if (!buckets) {
         return false;
       }
       const seen = new Set(row.windows.map((w) => w.bucket));
