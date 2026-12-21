@@ -2,9 +2,22 @@ package main
 
 import (
 	"context"
+	"errors"
+	"regexp"
 	"sync"
 	"time"
 )
+
+const finalRetryHeader = "X-Pool-Final-Retry"
+
+var retryID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+type retryOffer struct{ id string }
+
+func (retryOffer) Error() string { return notRotated.Error() }
+func (retryOffer) Unwrap() error { return notRotated }
+
+type finalRetry struct{}
 
 // A rotation's claim may wait on the gateway's drain; the provider exchange
 // and the commit that follow get a budget of their own, so a long drain never
@@ -35,13 +48,17 @@ func (a *slot) claim(ctx context.Context, raw string, c credential, view *rotati
 	claim, err := a.swap(claimCtx, raw, identity, refreshClaim)
 	cancel()
 	a.answered(ctx, view, err)
-	if err != notRotated || !hadRequests || time.Until(c.Expires) > finalWindow {
+	offer, offered := errors.AsType[retryOffer](err)
+	if !errors.Is(err, notRotated) || !(hadRequests || offered) || time.Until(c.Expires) > finalWindow {
 		return claim, err
 	}
 	retry, stop := a.rotations.claimContext(ctx)
 	defer stop()
 	if retry.Err() != nil {
 		return "", notRotated
+	}
+	if offered {
+		retry = context.WithValue(retry, finalRetry{}, offer.id)
 	}
 	a.end("", "refresh", time.Now())
 	claim, err = a.swap(retry, raw, identity, refreshClaim)

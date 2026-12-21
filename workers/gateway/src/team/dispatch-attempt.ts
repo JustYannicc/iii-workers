@@ -16,9 +16,39 @@ import type { Output, Refusal } from "./transport.ts";
 import type { Fault } from "./unresolved.ts";
 import { verificationFailure } from "./verification.ts";
 
+export const activeDispatches = () => {
+  const live = new Map<string, Map<string, AbortController>>();
+  const track = ({ account, id }: Ticket) => {
+    const requests = live.get(account) ?? new Map<string, AbortController>();
+    const controller = new AbortController();
+    requests.set(id, controller);
+    live.set(account, requests);
+    return {
+      signal: controller.signal,
+      release: () => {
+        requests.delete(id);
+        if (requests.size === 0) {
+          live.delete(account);
+        }
+      },
+    };
+  };
+  const snapshot = (account: string) => {
+    const tickets = [...(live.get(account)?.keys() ?? [])];
+    return () => {
+      for (const id of tickets) {
+        live.get(account)?.get(id)?.abort();
+      }
+    };
+  };
+  return { track, snapshot };
+};
+
 export interface Services {
   readonly access: Pick<ReturnType<typeof boundAccessClient>, "verify">;
-  readonly proxy: Pick<ReturnType<typeof proxyClient>, "dispatch">;
+  readonly proxy: Pick<ReturnType<typeof proxyClient>, "dispatch"> & {
+    readonly active?: ReturnType<typeof activeDispatches>;
+  };
   readonly router: Router;
   readonly outbox: Pick<
     Effect.Success<ReturnType<typeof openOutbox>>,
@@ -139,6 +169,7 @@ const relay = async (
   }
   sending.started = true;
   const response = await proxy.dispatch(ticket, request.path, body, signal);
+  signal.throwIfAborted();
   const media = response.headers
     .get("content-type")
     ?.split(";")[0]
@@ -176,9 +207,10 @@ const relay = async (
       if (!fresh()) {
         return interrupted;
       }
-      await output.write(chunk, streamed);
+      await output.write(chunk, streamed, signal);
     }
   }
+  signal.throwIfAborted();
   return fresh() ? resultFor(reader.done(performance.now())) : interrupted;
 };
 
@@ -239,15 +271,26 @@ export const send = (
       return unsent;
     }
     return yield* Effect.tryPromise({
-      try: async (signal) =>
-        await relay(
-          services,
-          ticket,
-          input,
-          output,
-          AbortSignal.any([signal, output.signal]),
-          sending
-        ),
+      try: async (signal) => {
+        const dispatch = services.proxy.active?.track(ticket);
+        try {
+          const signals = [signal, output.signal];
+          if (dispatch) {
+            signals.push(dispatch.signal);
+          }
+          const result = await relay(
+            services,
+            ticket,
+            input,
+            output,
+            AbortSignal.any(signals),
+            sending
+          );
+          return dispatch?.signal.aborted === true ? interrupted : result;
+        } finally {
+          dispatch?.release();
+        }
+      },
       catch: () => (sending.started ? interrupted : unsent),
     });
   });
