@@ -23,6 +23,7 @@ const effectiveIdentity = () => ({
   platform: process.platform,
   uid: process.geteuid?.(),
   gid: process.getegid?.(),
+  groups: process.getgroups?.(),
 });
 
 // Startup and both ends of each connection require the same local identity.
@@ -37,6 +38,8 @@ export const validPeerOptions = (
   localUid !== expectUid &&
   host.uid === localUid &&
   host.gid === expectGid &&
+  host.groups !== undefined &&
+  host.groups.every((group) => group === expectGid) &&
   Path.isAbsolute(path) &&
   Path.normalize(path) === path &&
   !path.endsWith("/") &&
