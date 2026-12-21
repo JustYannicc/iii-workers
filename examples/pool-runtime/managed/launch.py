@@ -1,0 +1,239 @@
+"""Start one private managed task. Only Pools can acquire or release the lease."""
+import math
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from supervise import COMPOSE_SECONDS, SHUTDOWN_SECONDS, Shutdown
+
+WATCH_SECONDS = 10
+WRITER_MARGIN = 6
+CLIENT_SECONDS = 4
+PROXY_SECONDS = 119
+
+
+class Stopping(Exception):
+    pass
+
+
+class Failed(Exception):
+    pass
+
+
+def writer_seconds(drain_ms):
+    seconds = math.ceil(drain_ms / 1000) + WRITER_MARGIN
+    if not 0 < drain_ms or (
+        WATCH_SECONDS + seconds + CLIENT_SECONDS + COMPOSE_SECONDS >= SHUTDOWN_SECONDS
+    ):
+        raise Failed("POOL_DRAIN_MS does not fit the task stop budget")
+    return seconds
+
+
+def require(ok, reason):
+    if not ok:
+        raise Failed(reason)
+
+
+class Task:
+    def __init__(self, driver, stopping):
+        self.driver = driver
+        self.stopping = stopping
+        self.started = set()
+        self.token = None
+        self.stage = "preflight"
+
+    def check(self):
+        if self.stopping.is_set():
+            raise Stopping
+        require(self.driver.live(), "a managed service exited")
+        if self.token is not None:
+            require(self.driver.generation() == self.token, "lost the task generation")
+        if self.stopping.is_set():
+            raise Stopping
+
+    def start(self, name):
+        self.stage = "starting " + name
+        self.check()
+        # Even a timed-out start can have created a running child.
+        self.started.add(name)
+        self.driver.start(name)
+
+    def wait_for(self, stage, probe, seconds=180):
+        self.stage = stage
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            self.check()
+            if probe():
+                require(time.monotonic() < deadline, "startup timeout")
+                self.check()
+                return
+            self.stopping.wait(0.5)
+        raise Failed("startup timeout")
+
+    def recovered(self):
+        status = self.driver.status("pools")
+        if status.get("ready") is True:
+            raise Failed("unexpected Access before this task started it")
+        if status != {"protocol": 1, "ready": False, "reason": "access_unavailable"}:
+            return False
+        if not self.driver.sockets_ready():
+            return False
+        token = self.driver.generation()
+        require(type(token) is int and token > 0, "cannot confirm writer generation")
+        self.token = token
+        return True
+
+    def ready(self):
+        return (self.driver.status("access").get("ready") is True
+                and self.driver.status("pools") == {"protocol": 1, "ready": True})
+
+    def run(self):
+        self.driver.preflight()
+        self.start("engine")
+        self.wait_for("engine dependencies", self.driver.dependencies)
+        self.start("proxy")
+        self.wait_for("proxy socket and liveness", self.driver.proxy_ready)
+        self.start("pools")
+        self.wait_for("Pools recovery and socket checks", self.recovered)
+        self.start("access")
+        self.wait_for("Access and Pools readiness", self.ready)
+        for action in ("grant-enrollment", "link-enrollment", "grant-sampling"):
+            self.stage = action
+            self.check()
+            self.driver.grant(action)
+        self.start("ledger")
+        self.start("watch")
+        self.wait_for("managed worker registration", self.driver.registered)
+        self.stage = "final readiness"
+        require(self.ready(), "lost readiness")
+        self.check()
+        self.driver.admission(self.token)
+        self.stage = "serving"
+        while not self.stopping.is_set():
+            self.stopping.wait(2)
+            if self.stopping.is_set():
+                break
+            self.check()
+            healthy = self.driver.registered() and self.ready()
+            if not self.stopping.is_set():
+                require(healthy, "lost readiness")
+
+    def shutdown(self, writer):
+        deadline = self.stopping.begin()
+        clean = True
+        try:
+            self.driver.close_admission()
+        except Exception:
+            clean = False
+        # Watch may already have sent a notification. Give its in-flight
+        # receiver calls time to finish before asking Pools to release.
+        if "watch" in self.started:
+            watch_deadline = deadline - writer - CLIENT_SECONDS - COMPOSE_SECONDS
+            try:
+                drained = self.driver.stop("watch", WATCH_SECONDS, watch_deadline)
+            except Exception:
+                drained = False
+            if not drained:
+                clean = False
+                # A delayed notification may still be in flight. Never ask
+                # the writer to release early when the drain was not confirmed.
+                try:
+                    self.driver.kill_writer()
+                except Exception:
+                    return False
+                self.started.remove("pools")
+        for name, seconds, reserve in (
+            ("pools", writer, CLIENT_SECONDS + COMPOSE_SECONDS),
+            ("ledger", CLIENT_SECONDS / 2, CLIENT_SECONDS / 2 + COMPOSE_SECONDS),
+            ("access", CLIENT_SECONDS / 2, COMPOSE_SECONDS),
+            ("engine", COMPOSE_SECONDS, 0),
+        ):
+            if name in self.started:
+                try:
+                    stopped = self.driver.stop(name, seconds, deadline - reserve)
+                except Exception:
+                    stopped = False
+                if not stopped:
+                    clean = False
+                    if name == "pools":
+                        try:
+                            self.driver.kill_writer()
+                        except Exception:
+                            return False
+        if time.monotonic() >= deadline:
+            clean = False
+        # Like the original task, the dependent stops before the proxy's
+        # separate container stop window starts.
+        if "proxy" in self.started:
+            try:
+                if not self.driver.stop("proxy", PROXY_SECONDS, time.monotonic() + PROXY_SECONDS):
+                    clean = False
+            except Exception:
+                clean = False
+        return clean
+
+
+def supervise(driver, stopping, drain_ms=90_000):
+    task = Task(driver, stopping)
+    writer = writer_seconds(drain_ms)
+    success = False
+    try:
+        task.run()
+        success = True
+    except Stopping:
+        success = task.stage == "serving"
+    except Exception as error:
+        if task.stage == "serving" and stopping.is_set() and isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+            success = True
+        else:
+            reason = str(error) if isinstance(error, Failed) else "check failed"
+            print(f"Managed task failed during {task.stage}: {reason}", file=sys.stderr)
+    finally:
+        clean = task.shutdown(writer)
+        if not clean:
+            print("Managed task did not stop cleanly. Verify every service is down.", file=sys.stderr)
+    return 0 if success and clean else 1
+
+
+def main():
+    import argparse
+    import os
+    from managed.docker_task import DockerTask
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", required=True, type=Path)
+    parser.add_argument("--inputs", required=True, type=Path)
+    parser.add_argument("--task", required=True, type=Path)
+    parser.add_argument("--pool", required=True)
+    parser.add_argument("--drain-ms", type=int, default=90_000)
+    parser.add_argument("--sampling-inputs", action="store_true",
+                        help="supply sampling inputs to compatible images after initial setup")
+    options = parser.parse_args()
+    stopping = Shutdown()
+    signal.signal(signal.SIGINT, stopping.begin)
+    signal.signal(signal.SIGTERM, stopping.begin)
+    os.umask(0o077)
+    try:
+        writer_seconds(options.drain_ms)
+        driver = DockerTask(options.base.resolve(strict=True), options.inputs, options.task,
+                            options.pool, options.drain_ms, options.sampling_inputs)
+    except (Failed, KeyError, ValueError, OSError):
+        sys.exit("Check the base file, POOLS_IMAGE and drain budget.")
+    driver.probe_stop = stopping
+    print("Managed task project", driver.project, flush=True)
+    try:
+        result = supervise(driver, stopping, options.drain_ms)
+    finally:
+        try:
+            driver.cleanup()
+        except Exception:
+            sys.exit("Task cleanup failed. Check project containers and private volumes.")
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,68 @@
+# Supervise a private managed pool
+
+This Linux launcher takes a prepared Docker Compose base and local images. It starts one private task up to a verified Pools generation. It leaves Gateway stopped and publishes no ports. The images, private storage, database, vault grants, egress and independent monitor are prerequisites. The historical two-container release cannot be used as the base.
+
+## 1. Check the release
+
+Use a dedicated trusted Linux Docker host with the Docker Compose plugin, POSIX ACLs on tmpfs, Python 3.10 or newer and this repository's pinned Node and installed dependencies. Run as the host administrator with a trusted PATH and local Docker daemon. The launcher assigns numeric file owners. Use the same UID mapping inside containers and on the host. No user namespace remapping. Keep the checkout, base file, images and parent directories immutable to the services. Use a private tmpfs for task files.
+
+Provide a self-contained base file with exactly the services below. Use literal settings and images pinned by digest. Preload them on the host. No build, profiles, fixed container names, restarts, deployments, port mappings, supplementary groups or shared PID namespace. Set `read_only: true`, `cap_drop: [ALL]` and `security_opt: ["no-new-privileges:true"]` on each service except Pools, which gets them from the [overlay](compose.yaml). Use an init process and the normal TERM stop signal. Keep diagnostics private. Only the administrator may reach the engine. The controller never puts the Docker socket inside a container.
+
+| Service | Supply in the base and image |
+| --- | --- |
+| engine | Run as 10001:10001. Start the frozen iii Compose project with [both loopback managers](README.md#release-a-frozen-workers-name), state, cron, worker-backed secrets 0.2.6, the chosen backend, tailscale and Events in admin-only mode. Set Events' key path to `/identity/admin.key` and its data directory to private persistent storage. Keep the vault, master key, bootstrap, configuration and egress inputs private to their services. Supply the iii CLI on PATH. No Access, Ledger, Watch, Pools or Gateway child. |
+| proxy | Provide `/bin/restrict` and `/bin/pool-proxy`. No network. |
+| pools | Set `POOL_NAME` through the launch argument. In the base set `POOL_SECRETS_BACKEND` and `POOL_CONSOLE_ORIGIN` in the environment. The image comes from `POOLS_IMAGE`. Keep the default 30-second lease and five-second renewal. |
+| access, ledger, watch | Three separate services running as 10001:10001. Use Access ports 39871 and 39872. The launcher enables offline Ledger maintenance and uses Watch's reporting zone for Ledger and Pools. |
+| gateway | Provide the ordinary image for the layout check. Keep its existing public endpoint out of this project. |
+
+Each Node service except the engine and Gateway runs its own packaged worker at `/opt/pool/worker/dist/index.js` with Node on PATH. For proxy and Pools include Python 3, [run_socket.py](run_socket.py) and [socket_access.py](socket_access.py) under `/opt/pool` and [supervise.py](../supervise.py) at `/opt/supervise.py`. Pools also needs the Linux peer helper at the path in the [layout](README.md). The launcher sets the entry points, socket paths, role files and health mounts. Reserve `/identity`, `/private/pools.dsn` and `/run/pool` for those mounts on the managed workers. No extra bind mounts outside the engine. Keep optional capture, sampling and upload settings off unless separately provisioned.
+
+## 2. Stage the inputs
+
+[Initialize the database and migrate any older grants](database.md) through step 2. Keep the database owner file off the runtime host. Set `INPUTS` to a canonical absolute directory owned by the host administrator, mode 0700. Stage these regular, single-link files there, mode 0400 or 0600, owned by that administrator. No symlinks. Do not use shell tracing or put credentials in the environment.
+
+- `writer.dsn`, `watch.dsn`, `ledger.dsn` and `tools.dsn` contain the four corresponding runtime URLs from the database guide. Use the exact login names from the database guide and the same host, port and database path for these four URLs. The host and containers must reach the same database. A loopback address inside the engine network is different from host loopback.
+- `access.json` is the [Access configuration](../../../workers/access/README.md) with the Access login in `databaseUrl`. The launcher takes the enrollment grant login from that file.
+- `watch.json` is the [monitor configuration](../../../workers/watch/README.md). `watch-alias.key` holds the original 32 binary bytes used during database initialization.
+- `accounts.json`, `egress.json` and `routing.key` are the [managed pool inputs](../../../workers/pools/README.md#configuration). Keep the routing key stable. `vault.key` is the [proxy's persistent envelope key](../../cliproxy/README.md), distinct from the routing key. Both keys contain 64 lowercase hex digits. Confirm the backend contains the correct records with exclusive grants to Pools before launch.
+
+The launcher copies inputs into a new task directory, mounts separate read-only files for each role and generates a fresh owner UUID, Events signing key and proxy key. It does not change vault grants or run the owner installation.
+
+## 3. Start one task
+
+From the repository root set `BASE` to the prepared base file, `POOLS_IMAGE` to the Pools image including its digest and `POOL_NAME` to the installed pool. Choose an unused absolute `TASK` path under a trusted, administrator-owned directory on private tmpfs. Use letters, digits, dashes, underscores, dots and slashes only. The last directory must not exist.
+
+```sh
+export POOLS_IMAGE
+python3 -IBS examples/pool-runtime/managed/launch.py \
+  --base "$BASE" --inputs "$INPUTS" --task "$TASK" --pool "$POOL_NAME"
+```
+
+Record the printed project name. Expect confirmation of the private inputs, socket declarations and shared audit table. The supervisor runs the [two-login check](database.md#3-verify-both-audit-producers-before-startup), verifies the installed Watch alias key and pool name, then starts engine dependencies and waits for their registrations. It checks proxy ACLs and liveness before starting Pools. Only Pools can acquire the writer lease. After recovery, the expected intermediate state is `access_unavailable`. Both socket checks and the task's own live lease must pass before Access starts.
+
+After Access and Pools report ready, the launcher runs the three [remaining grants](database.md#4-finish-grants-after-first-startup), then starts Ledger and Watch. These commands are safe to repeat. No manual startup grant step is necessary. The launcher requires a successful Ledger maintenance run and the Watch status function registered after setup. Each startup wait allows 180 seconds. A failed step unwinds every attempted start.
+
+Expect `Managed pool ready at generation N. Gateway remains stopped.` Keep the process in the foreground. The supervisor checks the task owner, generation, service processes, registrations and readiness repeatedly. A lost check closes readiness and stops the task. The private `ready` file is a startup observation, never a lease or permission to send traffic. A killed supervisor may leave that file and its children behind. Check the supervisor independently. Never use personal processing as a fallback.
+
+### Optional sampler inputs
+
+Leave `--sampling-inputs` off on the first launch. The first healthy generation creates the routing and policy tables and applies `grant-sampling`. Only use the switch on a fresh replacement with a compatible Pools image that verifies the sampler database against the writer, and a proxy image supporting passive snapshots. The launcher can supply these inputs independently of sampler support. Readiness never proves a reading was recorded.
+
+Stage `sampler.dsn` for `pool_sampler` using the same database host, port and path as the writer, and the operator-reviewed `expected-inventory.json` beside it. With the switch, the launcher reapplies `grant-sampling` before starting any service. Only Pools receives `POOLS_SAMPLER_DATABASE_URL_FILE`, `POOLS_EXPECTED_INVENTORY_FILE` and its private alias copy. Only the proxy receives `POOL_PROXY_SNAPSHOT=1`. The sampler file and inventory are mode 0600. To renew a declaration, atomically replace `$TASK/inventory/expected.json` with a reviewed single-link file owned by 10002, mode 0600. The directory mount lets Pools see the rename. Do not enable these settings separately in the base.
+
+Size CPU and memory from observed peak demand for the chosen route count, including Watch's minute evaluation and the proxy's probes. The legacy task's resource settings do not establish capacity for this layout.
+
+## 4. Observe and stop
+
+Give an independent alarm service its own trusted Compose base with two readers named `pools-observer` and `watch-observer`. Use pinned images with their own alarm configuration, no other task mounts and no access to the engine. Use this task's project name as `PROJECT`. The generated observer overlay mounts only each reader's health directory read-only at `/health`, using the producer's UID in a separate container. Keep readers running independently of the supervisor.
+
+```sh
+docker compose -p "$PROJECT-observers" -f "$READERS" -f "$TASK/observers.json" up -d --no-build --pull never
+```
+
+Pools writes `POOL_AUDIT_HEALTH` at `/run/pool/state/audit.json`. Its reader sees `/health/audit.json` beside the usage reading. Watch writes `POOL_WATCH_HEALTH` at `/run/pool/state/watch.json` on a different mount. Its reader sees `/health/watch.json`. Alarm on missing, malformed or future readings, false `healthy`, Watch's `deliveryFailed`, or a `checkedAt` older than 90 seconds for audit or 120 seconds for Watch. The supervisor does not interpret these files. A healthy sample does not prove receipt.
+
+For a planned replacement, close external admission first. Send TERM to the foreground supervisor once. It removes its readiness file and stops Watch first, allowing ten seconds to finish receiver calls. Pools then gets the configured drain plus six seconds, with Access, Ledger, engine dependencies and proxy still running. Pools owns stopping producers, the final usage pass and lease release. The supervisor reserves four seconds total for Ledger and Access and eight for the frozen engine project inside a 119-second deadline. The default `--drain-ms 90000` gives Pools 96 seconds. Values outside 1 through 90000 are refused. Inside the Pools container the worker gets the configured interval plus 5.5 seconds for lease release and scheduling. The host keeps one second for control overhead. A late stop shortens remaining deadlines. The proxy has its own subsequent 119-second stop window. Allow both windows and project cleanup in the outer service manager.
+
+Expect exit zero. A forced stop is a failure. If Watch cannot confirm a clean drain the supervisor kills Pools so the lease expires naturally. If writer exit cannot be verified, it skips automatic project teardown. Keep the task isolated, stop Watch and confirm writer death before removing any dependencies. On failure keep traffic closed, check the reported project with `docker ps -a --filter "label=com.docker.compose.project=$PROJECT"`, and verify the old writer and receivers have stopped. Reconcile outstanding work before replacing a forced task. Never clear a lease manually or replay a request. Stop the old observers with the same Compose files and `down` after confirming the task's final state. Retire the private task directory and any remaining task-local socket volumes. Keep persistent vault and Events data. Use a fresh task path for every attempt, including rollback. Wait for expiry if the old lease survived. Check the new generation is higher before restoring admission.
