@@ -8,13 +8,18 @@ const documentTime = (column: string, expression: string) =>
 const latest = (column: string, path: string) =>
   `(SELECT max(value::numeric) FROM jsonb_path_query((${column})::jsonb,'${path}') AS stamp(value))`;
 
-// Monday plus seven days and the one-day upload grace period.
-const releaseTime = `CASE WHEN week ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+// The calendar can look one week ahead. A release instead requires
+// the end of the week and one more day of upload grace.
+const mondayOffset = (
+  days: -7 | 8
+) => `CASE WHEN week ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
     AND pg_input_is_valid(week,'date') THEN
     CASE WHEN extract(isodow FROM week::date)=1
-      THEN extract(epoch FROM (week::date + 8)::timestamp)*1000
+      THEN extract(epoch FROM (week::date + (${days}))::timestamp)*1000
       ELSE ${invalid} END
     ELSE ${invalid} END`;
+
+const releaseTime = mondayOffset(8);
 
 const observations = (column: string, ...paths: string[]) =>
   documentTime(
@@ -62,12 +67,23 @@ const rules = {
   order: null,
   // opaque thread references or human text
   external: null,
-  // retry, redemption, calendar high water or other future limit
+  // Unbounded lease duration or a proposed grant redemption
   marker: null,
   // before/expected windows[].nextRefillAt is a prediction
   refills: null,
   ms: (column: string) => column,
   instant: (column: string) => `extract(epoch FROM ${column})*1000`,
+  // Bound the earliest possible write of a future deadline using the
+  // producer's hard maximum, even when its preceding event is missing.
+  calendar: () => mondayOffset(-7),
+  cooldown: () => "blocked_until - 86400000",
+  retry: () => "extract(epoch FROM retry_at)*1000 - 300000",
+  drain: () => "extract(epoch FROM drain_deadline)*1000 - 120000",
+  availability: () => `CASE
+    WHEN status IN ('claimed','sent') OR failed_at IS NULL THEN available_at
+    WHEN status IN ('pending','dead') AND available_at <= failed_at + 86400000
+      THEN failed_at
+    ELSE ${invalid} END`,
   // Only an observation in a later minute can mark this minute closed.
   minuteClosure: () => "CASE WHEN closed THEN at_ms::numeric + 60000 END",
   closedQuarter: (column: string) => `${column}::numeric + 900000`,
@@ -89,12 +105,16 @@ const rules = {
     ${latest("document", "$.credentials[*].issued")},
     ${latest("document", "$.counters[*].minute")} * 60000)`
     ),
+  // POOL_PIN_MS is a positive signed 32-bit interval. Provider resets
+  // and Retry-After values do not have that bound.
   routing: () =>
-    observations(
+    documentTime(
       "body",
-      "$.settled[*].settledAt",
-      "$.settled[*].observedAt",
-      "$.active[*].estimates[*].observedAt"
+      `greatest(
+      ${latest("body", "$.settled[*].settledAt")},
+      ${latest("body", "$.settled[*].observedAt")},
+      ${latest("body", "$.active[*].estimates[*].observedAt")},
+      ${latest("body", "$.pins[*].until")} - 2147483647)`
     ),
   readings: () =>
     observations(

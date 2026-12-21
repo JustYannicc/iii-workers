@@ -69,7 +69,7 @@ export const layout = new Map([
     "pool_watch.watch_delivery_gate",
     relation("pool_watch", {
       data: "singleton:int4",
-      marker: "blocked_until:float8",
+      cooldown: "blocked_until:float8",
     }),
   ],
   [
@@ -102,7 +102,8 @@ export const layout = new Map([
     relation("pool_watch", {
       data: "delivery_id:text dedupe_key:text incident_id:text kind:text status:text lease_owner:text failure:text",
       notification: "payload:text",
-      marker: "available_at:float8 lease_until:float8",
+      availability: "available_at:float8",
+      marker: "lease_until:float8",
       order: "attempts:int4",
       ms: "sent_at:float8 failed_at:float8 created_at:float8",
       external: "thread_ts:text",
@@ -126,7 +127,7 @@ export const layout = new Map([
       data: "delivery:uuid operation:text outcome:text",
       instant: "occurred_at:timestamptz",
       order: "attempts:int4",
-      marker: "retry_at:timestamptz",
+      retry: "retry_at:timestamptz",
     }),
   ],
   [
@@ -258,7 +259,7 @@ export const layout = new Map([
   ],
   [
     "public.pool_tool_calendar",
-    relation("pool_writer", { data: "pool:text", marker: "week:text" }),
+    relation("pool_writer", { data: "pool:text", calendar: "week:text" }),
   ],
   [
     "public.pool_tool_weeks",
@@ -278,7 +279,7 @@ export const layout = new Map([
       data: "attempt_id:text pool:text account_id:text grant_id:text provider:text state:text redemption_outcome:text reconciliation:text quarantine_reason:text",
       order: "generation:int8",
       ms: "created_at:int8 updated_at:int8",
-      marker: "drain_deadline:timestamptz",
+      drain: "drain_deadline:timestamptz",
       refills: "before_state:text expected_state:text",
     }),
   ],

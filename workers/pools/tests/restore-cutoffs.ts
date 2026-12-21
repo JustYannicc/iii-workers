@@ -9,6 +9,17 @@ export const checkCutoffs = async (
   refuse: (reason: string) => void,
   fence: number
 ) => {
+  const calendar = layout.get("public.pool_tool_calendar");
+  assert.ok(calendar);
+  // A Monday marker is valid from the preceding Monday, inclusive.
+  const calendarRows =
+    await source(`SELECT (${calendar.observed}) > cutoff AS later
+    FROM (VALUES ('2026-12-28',1797811199999::bigint),('2026-12-28',1797811200000::bigint))
+      AS samples(week,cutoff) ORDER BY cutoff`);
+  assert.deepEqual(calendarRows, [{ later: true }, { later: false }]);
+  await source("UPDATE pool_tool_calendar SET week=(week::date+7)::text");
+  refuse("after_cutoff");
+  await source("UPDATE pool_tool_calendar SET week=(week::date-7)::text");
   const availability = layout.get("pool_watch.watch_availability");
   assert.ok(availability);
   const minutes =
@@ -50,7 +61,12 @@ export const checkCutoffs = async (
     (delivery_id,dedupe_key,kind,payload,available_at,created_at)
     VALUES ('test','test','digest','{"at":9000000000000}',1,1)`);
   refuse("after_cutoff");
-  await source("DELETE FROM pool_watch.watch_outbox");
+  await source(`UPDATE pool_watch.watch_outbox SET status='claimed',
+    payload='{"at":1}',failed_at=${fence - 1},available_at=${fence + 60_000},
+    attempts=2,lease_owner='test',lease_until=${fence + 120_000}`);
+  refuse("after_cutoff");
+  await source(`UPDATE pool_watch.watch_outbox SET status='pending',
+    lease_owner=NULL,lease_until=NULL,attempts=1`);
   await source(`INSERT INTO pool_watch.watch_policy VALUES (1,jsonb_build_object(
     'json','{"prices":[{"priceAsOf":9000000000000}]}','proof','test')::text)`);
   refuse("after_cutoff");
