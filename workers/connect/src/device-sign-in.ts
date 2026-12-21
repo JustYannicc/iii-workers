@@ -107,6 +107,9 @@ export class DeviceSignIns extends Context.Service<
 
 const refused = signInFailed;
 
+const codeExpired = (service: CenterService) =>
+  say("device-sign-in.expired", { service: nameOf(service) });
+
 export const deviceSignInsLive: Layer.Layer<
   DeviceSignIns,
   never,
@@ -384,7 +387,9 @@ export const deviceSignInsLive: Layer.Layer<
         const forgetAt = Math.max(at + minutes * 60_000, codeExpiresAt);
         const attempt: Attempt = {
           forgetAt,
-          progress: yield* states.start(given.id, forgetAt, id),
+          progress: yield* states.start(given.id, codeExpiresAt, id, {
+            timeout: codeExpired(given),
+          }),
           service: given.id,
           startedOn,
           renew,
@@ -431,9 +436,8 @@ const reasonOf = (
     readonly code?: string;
   }
 ): Said => {
-  const name = nameOf(service);
   if (failure._tag === "TimeoutError") {
-    return say("device-sign-in.expired", { service: name });
+    return codeExpired(service);
   }
   // A SignInFailed here is one save() raised: said again from the phrase it carries.
   if (failure._tag === "SignInFailed" && failure.said !== undefined) {
@@ -442,6 +446,7 @@ const reasonOf = (
   if (failure._tag === "SignInFailed") {
     return say("device-sign-in.store");
   }
+  const name = nameOf(service);
   return failure._tag === "OAuthRejected" && failure.code === "access_denied"
     ? say("device-sign-in.declined", { service: name })
     : say("device-sign-in.not-finished", { service: name });

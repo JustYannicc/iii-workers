@@ -19,6 +19,7 @@ const MOST = 2000;
 interface Entry {
   until: number;
   status: Exclude<Status, { state: "gone" }>;
+  timeout?: Said;
   link?: { account: string; declared: boolean };
   web?: {
     accountId: string;
@@ -40,22 +41,23 @@ const failure = (service: string, reason: Said): Entry["status"] => ({
   state: "failed",
 });
 
-// The deadline ends the wait, even when nobody reads the result until later.
-const expired = (entry: Entry, now: number) => {
-  if (entry.web !== undefined && entry.until <= now) {
-    entry.status = failure(entry.status.service, say("sign-in.expired"));
-    entry.until += TEN_MINUTES;
-    delete entry.web;
-  }
-  return entry.until <= now;
-};
-
 const finish = (entry: Entry, status: Entry["status"], at: number) => {
   if (entry.status.state === "waiting") {
+    // A delayed timeout cannot restart the ten minutes the page has to read it.
+    const ended = entry.timeout === undefined ? at : Math.min(at, entry.until);
     entry.status = status;
-    entry.until = at + TEN_MINUTES;
+    entry.until = ended + TEN_MINUTES;
+    delete entry.timeout;
     delete entry.web;
   }
+};
+
+// A read or cleanup can reach the deadline before the poller reports the timeout.
+const expired = (entry: Entry, now: number) => {
+  if (entry.timeout !== undefined && entry.until <= now) {
+    finish(entry, failure(entry.status.service, entry.timeout), entry.until);
+  }
+  return entry.until <= now;
 };
 
 const finishWeb = (
@@ -102,7 +104,7 @@ const make = () => {
     service: string,
     until: number,
     id: string = crypto.randomUUID(),
-    extra: Pick<Entry, "link" | "web"> = {},
+    extra: Pick<Entry, "link" | "web" | "timeout"> = {},
     opening?: WebOpening
   ) =>
     Clock.currentTimeMillis.pipe(
@@ -213,7 +215,10 @@ const make = () => {
             service,
             Number.isFinite(until) ? until : at + TEN_MINUTES,
             undefined,
-            { web: { site, accountId, signIn } },
+            {
+              timeout: say("sign-in.expired"),
+              web: { site, accountId, signIn },
+            },
             opening
           );
         })
