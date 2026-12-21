@@ -14,6 +14,7 @@ import { deliver, digestActions, slotFor } from "./delivery.ts";
 import type { Target } from "./notice.ts";
 import { acknowledge, claim } from "./outbox.ts";
 import type { Delivery, DeliveryResult } from "./outbox.ts";
+import type { WeeklyActions } from "./weekly-actions.ts";
 
 const nowMs = Effect.gen(function* databaseClock() {
   const sql = yield* SqlClient.SqlClient;
@@ -68,11 +69,21 @@ const take = (token: Generation) =>
 
 // Count waits against both leases. A delayed database reply cannot extend
 // the five seconds available to the receiver.
-const authorized = (token: Generation, item: Delivery) =>
+export const authorized = (
+  token: Generation,
+  item: Delivery,
+  current?: WeeklyActions
+) =>
   Effect.gen(function* beforeCall() {
     const sql = yield* SqlClient.SqlClient;
     const deadline = performance.now() + 1000;
-    const rows = yield* sql`SELECT 1 FROM watch_outbox o, pool_leases l
+    const unchanged = current
+      ? sql`NOT EXISTS (SELECT 1 FROM watch_readings WHERE at_ms > ${current.capture}
+          AND payload::jsonb->>'regular' = 'true')`
+      : sql`true`;
+    const rows = yield* sql<{
+      unchanged: boolean;
+    }>`SELECT ${unchanged} AS unchanged FROM watch_outbox o, pool_leases l
         WHERE l.pool=${token.pool} AND l.owner=${token.owner}
           AND l.generation=${token.generation}::bigint
           AND l.expires_at>clock_timestamp()+interval '6500 milliseconds'
@@ -83,6 +94,7 @@ const authorized = (token: Generation, item: Delivery) =>
     if (rows.length !== 1 || performance.now() >= deadline) {
       return yield* new LeaseLost();
     }
+    return rows[0]?.unchanged === true;
   }).pipe(Effect.timeout(1000));
 
 export const settle = (
@@ -128,11 +140,13 @@ export const dispatchOne = (token: Generation, target: Target) =>
       item.kind === "digest"
         ? yield* Effect.option(digestActions(target))
         : Option.some(undefined);
-    if (Option.isNone(current)) {
+    if (
+      Option.isNone(current) ||
+      !(yield* authorized(token, item, current.value))
+    ) {
       yield* settle(token, item, { kind: "failed", failure: "transient" });
       return;
     }
-    yield* authorized(token, item);
     const result = yield* deliver(item, target, slot, current.value);
     yield* settle(token, item, result);
   }).pipe(privateSql);
