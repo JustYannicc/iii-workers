@@ -32,6 +32,7 @@ import { AddAccount } from "./sign-in-panel.tsx";
 import { signedInDetail } from "./signed-in.ts";
 import * as State from "./state.ts";
 import { ForecastPanel } from "./team/forecast-panel.tsx";
+import { GaugePanel } from "./team/gauge-panel.tsx";
 import { HealthPanel } from "./team/health-panel.tsx";
 import { pageFor, teamPanelsFor } from "./team/mount.ts";
 import { OperatorPage } from "./team/page.tsx";
@@ -203,6 +204,7 @@ const PersonalPage = ({ onRequestClose }: PageRenderProps) => {
             />
           )}
           <SummaryOverview
+            accountsCurrent={AsyncResult.isSuccess(list) && !list.waiting}
             state={usage.state}
             controls={{ range, by, metric, onRange, onBy, onMetric }}
             shownBy={usage.shownBy}
@@ -276,6 +278,7 @@ export const GatewayPage = (props: PageRenderProps) => {
           {page === "team" ? (
             <>
               {teamPanelsFor(page).includes("pool") && <PoolStatus />}
+              {teamPanelsFor(page).includes("gauges") && <GaugePanel />}
               {teamPanelsFor(page).includes("health") && <HealthPanel />}
               {teamPanelsFor(page).includes("usage") && <UsagePanel />}
               {teamPanelsFor(page).includes("tools") && <ToolsPanel />}

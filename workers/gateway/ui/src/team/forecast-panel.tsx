@@ -11,7 +11,7 @@ import { InlineError } from "../bits.tsx";
 import { Button } from "../pool/controls.tsx";
 import { ForecastShown } from "./forecast-table.tsx";
 import { addedPeople, forecastModel } from "./forecast-words.ts";
-import { forecastAdded, forecastFor } from "./panels-state.ts";
+import { forecastAdded, forecastFor, gauges } from "./panels-state.ts";
 
 // Plan waits while a read runs: Watch reads one forecast at a time, so a second would be busy.
 const AddPeople = ({ reading }: { reading: boolean }) => {
@@ -55,7 +55,7 @@ const AddPeople = ({ reading }: { reading: boolean }) => {
   );
 };
 
-export const ForecastPanel = () => {
+const ForecastResults = () => {
   const added = useAtomValue(forecastAdded);
   const read = forecastFor(added);
   const panel = useAtomValue(read.panel);
@@ -64,19 +64,7 @@ export const ForecastPanel = () => {
     return null;
   }
   return (
-    <section
-      aria-labelledby="forecast-heading"
-      className="pool-capacity"
-      data-gateway-team="forecast"
-    >
-      <div className="pool-section-heading">
-        <h2 className="pool-capacity-title" id="forecast-heading">
-          Do we have enough accounts?
-        </h2>
-        <span className="pool-caption-pretty">
-          The pool&apos;s planner, for the people enrolled now and any you add
-        </span>
-      </div>
+    <>
       <AddPeople reading={panel.kind === "reading"} />
       {panel.kind === "reading" && <p>Reading the forecast…</p>}
       {panel.kind === "failed" && (
@@ -100,6 +88,45 @@ export const ForecastPanel = () => {
       )}
       {panel.kind === "shown" && (
         <ForecastShown model={forecastModel(panel.value)} />
+      )}
+    </>
+  );
+};
+
+// Mount the forecast read only when requested. Opening the overview
+// should never start two independent history replays.
+export const ForecastPanel = () => {
+  const [shown, setShown] = useState(false);
+  const capacity = useAtomValue(gauges.panel);
+  if (capacity.kind === "unavailable") {
+    return null;
+  }
+  return (
+    <section
+      aria-labelledby="forecast-heading"
+      className="pool-capacity"
+      data-gateway-team="forecast"
+    >
+      <div className="pool-section-heading">
+        <h2 className="pool-capacity-title" id="forecast-heading" tabIndex={-1}>
+          Do we have enough accounts?
+        </h2>
+        <span className="pool-caption-pretty">
+          The forecast is calculated on request and takes several seconds.
+        </span>
+      </div>
+      {shown ? (
+        <ForecastResults />
+      ) : (
+        <Button
+          variant="outline"
+          disabled={capacity.kind === "reading"}
+          onClick={() => {
+            setShown(true);
+          }}
+        >
+          Show forecast
+        </Button>
       )}
     </section>
   );

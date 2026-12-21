@@ -30,6 +30,7 @@ export const personalMarkup = (
       : undefined;
   return renderToStaticMarkup(
     <SummaryOverview
+      accountsCurrent
       state={summary}
       controls={{
         range,

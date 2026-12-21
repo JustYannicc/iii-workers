@@ -1,0 +1,92 @@
+[data-iii-ui="gateway"] .pool-gauge-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+[data-iii-ui="gateway"] .pool-gauge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--pool-border);
+  border-radius: var(--radius-pool-lg);
+  text-align: center;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+[data-iii-ui="gateway"] .pool-gauge h3 {
+  margin: 0;
+  max-width: 100%;
+}
+[data-iii-ui="gateway"] .pool-gauge-face {
+  position: relative;
+  width: min(100%, 144px);
+  aspect-ratio: 2;
+  margin: 8px 0;
+}
+[data-iii-ui="gateway"] .pool-gauge-track {
+  position: absolute;
+  inset: 0;
+  background-color: var(--pool-border);
+  mask-image: radial-gradient(
+    circle at 50% 100%,
+    transparent 56%,
+    black 57% 67%,
+    transparent 68%
+  );
+}
+[data-iii-ui="gateway"] .pool-gauge-needle,
+[data-iii-ui="gateway"] .pool-gauge-notch {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  height: 100%;
+  margin-left: -1.5px;
+  transform-origin: 50% 100%;
+}
+[data-iii-ui="gateway"] .pool-gauge-notch {
+  background: linear-gradient(var(--pool-fg) 25%, transparent 25%);
+}
+[data-iii-ui="gateway"] .pool-gauge-needle {
+  height: 70%;
+  background-color: var(--pool-fg);
+}
+[data-iii-ui="gateway"] .pool-gauge-needle::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  left: calc(50% - 5px);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: var(--pool-fg);
+}
+[data-iii-ui="gateway"] .pool-gauge-value {
+  font-size: 24px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+[data-iii-ui="gateway"] .pool-gauge [data-tone="good"] {
+  color: var(--pool-emerald-700);
+}
+[data-iii-ui="gateway"]:is([data-theme="dark"] *)
+  .pool-gauge
+  [data-tone="good"] {
+  color: var(--pool-emerald-400);
+}
+[data-iii-ui="gateway"] .pool-gauge [data-tone="warn"] {
+  color: var(--pool-warning);
+}
+[data-iii-ui="gateway"] .pool-gauge [data-tone="short"] {
+  color: var(--pool-danger);
+}
+[data-iii-ui="gateway"] .pool-gauge .gateway-ui-link {
+  margin-top: auto;
+  padding-top: 6px;
+}

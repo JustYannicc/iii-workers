@@ -16,8 +16,10 @@ import { calendarDays } from "./summary-model.ts";
 import type { Breakdown } from "./summary-model.ts";
 import { summaryLabName } from "./summary-names.ts";
 import { sinceOption } from "./summary-range.ts";
+import { WeeklyGauges } from "./weekly-gauges.tsx";
 
 export const SummaryOverview = function SummaryOverview({
+  accountsCurrent,
   state,
   shownBy,
   updating,
@@ -33,6 +35,7 @@ export const SummaryOverview = function SummaryOverview({
   readError,
   showIncidents,
 }: {
+  accountsCurrent: boolean;
   state: SummaryState | undefined;
   shownBy: Breakdown;
   updating: boolean;
@@ -87,6 +90,14 @@ export const SummaryOverview = function SummaryOverview({
         <output className="pool-caption pool-status">
           No history imported yet
         </output>
+      )}
+      {view && (
+        <WeeklyGauges
+          current={accountsCurrent}
+          view={view}
+          now={now}
+          onOpenLab={onOpenLab}
+        />
       )}
       {summary === undefined && readError === null && (
         <div aria-hidden="true" className="pool-summary-loading">
