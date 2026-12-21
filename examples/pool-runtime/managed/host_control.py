@@ -1,6 +1,6 @@
 """Exclude competing managed launches on one dedicated Linux Docker host."""
 import argparse
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, nullcontext
 import fcntl
 import json
 import os
@@ -26,6 +26,10 @@ class Refused(Exception):
     pass
 
 
+class HostNotEmpty(Refused):
+    pass
+
+
 def outside_control(path):
     location = path.resolve()
     return location != ROOT and ROOT not in location.parents and location not in ROOT.parents
@@ -46,7 +50,7 @@ def require_empty_host():
             if not re.fullmatch("[0-9a-f]{64}", ident) or not re.fullmatch("[a-z0-9][a-z0-9_-]*", name):
                 raise Refused("Cannot verify managed project cleanup with Docker.")
             if PROJECT.fullmatch(name):
-                raise Refused("Managed project containers remain. Verify shutdown and cleanup.")
+                raise HostNotEmpty("Managed project containers remain. Verify shutdown and cleanup.")
     except (OSError, KeyError, UnicodeError, subprocess.SubprocessError):
         raise Refused("Cannot verify managed project cleanup with Docker.") from None
 
@@ -179,7 +183,7 @@ class Run:
 
 
 @contextmanager
-def running(project):
+def running(project, *, observe=None):
     # An advisory lock disappears on process death. The active record must
     # survive it, even when a delayed Docker command has not created a task yet.
     with locked(initialize=True) as (directory, previous):
@@ -194,10 +198,17 @@ def running(project):
         run = Run(record)
         state = "blocked"
         try:
-            require_empty_host()
-            yield run
-            if run._clean:
-                state = "stopped"
+            with (observe(run) if observe else nullcontext()) as observer:
+                try:
+                    require_empty_host()
+                except Refused as error:
+                    if observer is not None:
+                        cause = "host_not_empty" if isinstance(error, HostNotEmpty) else "host_state_unverified"
+                        observer.record("failure", cause, "preflight")
+                    raise
+                yield run
+                if run._clean:
+                    state = "stopped"
         finally:
             write(directory, {**record, "state": state})
 

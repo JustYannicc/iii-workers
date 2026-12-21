@@ -5,7 +5,7 @@ from managed.signals import FAULT_CODES, MAX_SAFE_INTEGER as MAX_COUNT
 SERVICES = frozenset("engine proxy pools access ledger watch".split())
 STAGES = SERVICES | set("preflight grants readiness serving detection drain inspect cleanup wait database".split())
 FAILURE_CAUSES = frozenset("""
-    input_parent_invalid task_parent_invalid task_not_fresh input_file_invalid pool_invalid
+    host_not_empty host_state_unverified input_parent_invalid task_parent_invalid task_not_fresh input_file_invalid pool_invalid
     vault_key_invalid access_config_invalid watch_config_invalid database_target_invalid
     sampling_input_invalid symlink_parent report_zone_invalid compose_config_failed
     bind_layout_invalid service_layout_invalid project_not_empty audit_check_failed
