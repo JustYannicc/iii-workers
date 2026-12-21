@@ -5,56 +5,23 @@ import { Option, Schema } from "effect";
 import { canonical } from "./canonical.ts";
 import { cutoffMessage, openCutoff } from "./index.ts";
 import type { Cutoff, Evidence, Trust } from "./index.ts";
+import { completeRestart, matchedRestart } from "./restart.ts";
 import {
-  compareWeeks,
-  toolWeeks,
-  validWeeks,
-  weekReasons,
-} from "./tool-weeks.ts";
+  configuration,
+  cutoffPayload,
+  poolName,
+  restored,
+} from "./telemetry-shape.ts";
+import type {
+  Coverage,
+  Restart,
+  Telemetry,
+  policy,
+} from "./telemetry-shape.ts";
+import { compareWeeks, validWeeks, weekReasons } from "./tool-weeks.ts";
 
 const day = 86_400_000;
 const quarter = 900_000;
-const epoch = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-const bucket = epoch.check(Schema.isMultipleOf(quarter));
-const digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
-const delivery = Schema.Struct({
-  key: digest,
-  bucket,
-  state: Schema.Literals(["pending", "ready", "recorded"]),
-  digest,
-});
-const seal = Schema.Struct({ bucket, digest });
-const rate = Schema.Struct({ retrieved: epoch, digest });
-
-// Commit to every delivery in both tables, each whole interval (certificate
-// and cells) and each pricing snapshot. Only the protected evidence holds hashes.
-const TelemetrySchema = Schema.Struct({
-  counts: Schema.Struct({
-    attempts: epoch,
-    outbox: epoch,
-    seals: epoch,
-    rates: epoch,
-  }),
-  deliveries: Schema.Array(delivery),
-  seals: Schema.Array(seal),
-  rates: Schema.Array(rate),
-  toolWeeks: Schema.optionalKey(toolWeeks),
-});
-export type Telemetry = typeof TelemetrySchema.Type;
-
-const policy = Schema.Struct({
-  firstBucket: bucket,
-  intervalDays: Schema.Int.check(
-    Schema.isBetween({ minimum: 30, maximum: 366 })
-  ),
-});
-const poolName = Schema.String.check(Schema.isNonEmpty(), Schema.isTrimmed());
-const configuration = Schema.Struct({
-  pool: poolName,
-  ...policy.fields,
-  toolWeeks: Schema.optionalKey(Schema.Literal(true)),
-});
-export type Coverage = typeof configuration.Type;
 
 /** Derive the scope from the independently configured pool name. */
 export const telemetryScope = (pool: string) => {
@@ -66,15 +33,6 @@ export const telemetryScope = (pool: string) => {
     .digest("hex");
 };
 
-const cutoffPayload = Schema.Struct({
-  version: Schema.Literal(1),
-  coverage: policy,
-  telemetry: TelemetrySchema,
-});
-const restored = Schema.Struct({
-  leasePresent: Schema.Boolean,
-  telemetry: TelemetrySchema,
-});
 const reason = Schema.Literals([
   ...weekReasons,
   "untrusted_cutoff",
@@ -141,7 +99,8 @@ const valid = (data: Telemetry, now: number) =>
 export const telemetryMessage = (
   cutoff: Cutoff,
   coverage: Coverage,
-  telemetry: Telemetry
+  telemetry: Telemetry,
+  restart?: Restart
 ): string => {
   try {
     const configured = decodeCoverage(coverage);
@@ -151,14 +110,23 @@ export const telemetryMessage = (
     ) {
       throw new Error("Invalid telemetry scope");
     }
-    const { firstBucket, intervalDays } = configured.value;
+    const { firstBucket, intervalDays, restartFrom } = configured.value;
+    if ((restartFrom === undefined) !== (restart === undefined)) {
+      throw new Error("Invalid restart projection");
+    }
     const decoded = decodePayload({
-      version: 1,
-      coverage: { firstBucket, intervalDays },
+      ...(restartFrom === undefined
+        ? { version: 1, coverage: { firstBucket, intervalDays } }
+        : {
+            version: 2,
+            coverage: { firstBucket, intervalDays, restartFrom },
+            restart,
+          }),
       telemetry,
     });
     if (
       Option.isSome(decoded) &&
+      (!decoded.value.restart || completeRestart(decoded.value.restart)) &&
       valid(decoded.value.telemetry, cutoff.fencedAtMs) &&
       validWeeks(
         decoded.value.telemetry.toolWeeks,
@@ -216,6 +184,7 @@ const seals = (
   expected: Telemetry,
   actual: Telemetry,
   coverage: typeof policy.Type,
+  restart: Restart | undefined,
   fence: number,
   now: number,
   issues: Set<Reason>
@@ -227,10 +196,14 @@ const seals = (
     Math.ceil((fence - coverage.intervalDays * day) / quarter) * quarter
   );
   const end = Math.floor(fence / quarter) * quarter;
-  let next = from;
+  const losses = new Set(restart?.losses.map((row) => row.bucket));
+  let covered = losses.size;
   for (const row of expected.seals) {
-    if (row.bucket === next && next < end) {
-      next += quarter;
+    if (losses.has(row.bucket)) {
+      issues.add("coverage_gap");
+    }
+    if (row.bucket >= from && row.bucket < end) {
+      covered += 1;
     }
     if (!rest.has(row.bucket)) {
       issues.add(row.bucket < oldest ? "expired_missing" : "seal_missing");
@@ -240,7 +213,7 @@ const seals = (
     rest.delete(row.bucket);
   }
   if (
-    next !== end ||
+    covered !== (end - from) / quarter ||
     from >= end ||
     expected.deliveries.some((d) => d.bucket < coverage.firstBucket) ||
     expected.seals.some((s) => s.bucket < coverage.firstBucket)
@@ -280,6 +253,17 @@ const rates = (
   }
 };
 
+const matchesPolicy = (
+  payload: typeof cutoffPayload.Type,
+  required: Coverage,
+  scope: string
+) =>
+  telemetryScope(required.pool) === scope &&
+  payload.version === (required.restartFrom === undefined ? 1 : 2) &&
+  payload.coverage.restartFrom === required.restartFrom &&
+  payload.coverage.firstBucket === required.firstBucket &&
+  payload.coverage.intervalDays === required.intervalDays;
+
 // A matching snapshot is evidence about the pinned cutoff only. Even a
 // retention-eligible difference needs a separate decision outside this library.
 export const verifyTelemetry = (
@@ -299,11 +283,7 @@ export const verifyTelemetry = (
       return hold("invalid_snapshot");
     }
     const { telemetry: expected, coverage: claimed } = payload.value;
-    if (
-      telemetryScope(required.value.pool) !== opened.cutoff.scope ||
-      claimed.firstBucket !== required.value.firstBucket ||
-      claimed.intervalDays !== required.value.intervalDays
-    ) {
+    if (!matchesPolicy(payload.value, required.value, opened.cutoff.scope)) {
       return hold("untrusted_cutoff");
     }
     const observed = decodeRestored(snapshot);
@@ -323,9 +303,22 @@ export const verifyTelemetry = (
     ) {
       return hold("invalid_snapshot");
     }
+    const { restart } = payload.value;
+    if (
+      !matchedRestart(
+        restart,
+        observed.value.restart,
+        required.value,
+        expected,
+        fencedAtMs,
+        trust.nowMs
+      )
+    ) {
+      return hold("invalid_snapshot");
+    }
     const issues = new Set<Reason>();
     deliveries(expected, actual, trust.nowMs, issues);
-    seals(expected, actual, claimed, fencedAtMs, trust.nowMs, issues);
+    seals(expected, actual, claimed, restart, fencedAtMs, trust.nowMs, issues);
     rates(expected, actual, trust.nowMs - claimed.intervalDays * day, issues);
     if (expected.toolWeeks && actual.toolWeeks) {
       for (const issue of compareWeeks(
@@ -345,4 +338,6 @@ export const verifyTelemetry = (
   }
 };
 
-export { TelemetrySchema as Telemetry, resultSchema as TelemetryResult };
+export type { Restart, Coverage } from "./telemetry-shape.ts";
+export { Telemetry } from "./telemetry-shape.ts";
+export { resultSchema as TelemetryResult };
