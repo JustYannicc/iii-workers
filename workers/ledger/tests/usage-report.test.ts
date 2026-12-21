@@ -21,6 +21,9 @@ const marker = "planted-row-987654321";
 const run = async (options: {
   days: 1 | 7 | 30 | 90;
   caller?: string;
+  at?: number;
+  open?: boolean;
+  includeEarlier?: boolean;
   failure?: "missing" | "wrong" | "short" | "defect";
 }) => {
   const events: WideEvent[] = [];
@@ -50,15 +53,21 @@ const run = async (options: {
     });
   });
   let reads = 0;
+  let readTo = 0;
   const usage = usageHandler(({ from, to }) => {
     reads += 1;
+    readTo = to;
     if (options.failure === "defect") {
       return Effect.die(new Error(marker));
     }
+    const until = options.open === true ? Math.min(to, end - quarter) : to;
     return Effect.succeed(
-      Array.from({ length: (to - from) / quarter }, (_, i) => {
+      Array.from({ length: (until - from) / quarter }, (_, i) => {
         const bucket = from + i * quarter;
-        const active = bucket === end - quarter;
+        const active =
+          bucket === end - quarter ||
+          (options.includeEarlier === true &&
+            bucket === end - 23 * hour - quarter);
         return {
           certificate: {
             bucket,
@@ -103,14 +112,14 @@ const run = async (options: {
   vi.stubEnv("LEDGER_ZONE", "Europe/Paris");
   try {
     const result = await Effect.runPromise(
-      TestClock.setTime(now).pipe(
+      TestClock.setTime(options.at ?? now).pipe(
         Effect.andThen(call(usageReport, { days: options.days })),
         Effect.result,
         Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))),
         Effect.withTracer(tracer)
       )
     );
-    return { result, seen, events, spans, reads };
+    return { result, seen, events, spans, reads, readTo };
   } finally {
     vi.unstubAllEnvs();
   }
@@ -177,3 +186,49 @@ test("a driver defect reaches neither the failure, wide event nor Effect spans",
   assert.ok(spans.some((span) => span.name === usageReport.id));
   assert.ok(!inspect(spans, { depth: 10 }).includes(marker));
 });
+
+// Midnight in Paris after a 23-hour day. The published delay is elapsed time.
+const release = end + 65 * 60_000;
+const timed = async (days: 1 | 7 | 30 | 90, at: number, open: boolean) => {
+  const { result, readTo } = await run({
+    days,
+    at,
+    open,
+    includeEarlier: true,
+  });
+  assert.equal(result._tag, "Success");
+  return { report: result.success, readTo };
+};
+
+test.each([1, 7, 30, 90] as const)(
+  "a sealed day and an open stream give identical %i-day reports until release",
+  async (days) => {
+    const before = await timed(days, release - 1, false);
+    const open = await timed(days, release - 1, true);
+    assert.deepEqual(before.report, open.report);
+    assert.equal(before.readTo, end - 23 * hour);
+    const { current, previous } = before.report;
+    assert.equal(current.to, end);
+    if (days === 1) {
+      assert.equal(current.state, "missing");
+      assert.equal(current.pool, null);
+      assert.equal(current.tokensPerPersonPerDay, null);
+      assert.deepEqual(previous.pool, { tokens: 90 });
+    } else {
+      assert.equal(current.state, "complete");
+      assert.deepEqual(current.pool, { tokens: 90 });
+    }
+    const released = await timed(days, release, false);
+    assert.equal(released.readTo, end);
+    assert.deepEqual(released.report.previous, previous);
+    assert.equal(released.report.current.state, "complete");
+    assert.deepEqual(released.report.current.pool, {
+      tokens: days === 1 ? 90 : 180,
+    });
+    const after = await timed(days, release + 1, false);
+    assert.deepEqual(after.report, released.report);
+    // The writer can catch up after the budget. Until then a gap remains.
+    const late = await timed(days, release + 1, true);
+    assert.deepEqual(late.report, before.report);
+  }
+);

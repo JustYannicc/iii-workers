@@ -42,7 +42,10 @@ export const usageHandler = (load: Source) =>
       log.set({ ledger: { days } });
       const zone = reportZone();
       const window = usageWindow(yield* Clock.currentTimeMillis, days, zone);
-      const intervals = yield* load(window);
+      const intervals = yield* load({
+        from: window.from,
+        to: window.releasedTo,
+      });
       const enrollment = yield* call(dailyEnrollment, {
         windows: window.ranges,
       }).pipe(Effect.mapError(unavailable));

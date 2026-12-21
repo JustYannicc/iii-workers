@@ -89,6 +89,10 @@ CREATE TABLE ledger_evidence (
 
 Set one fixed `LEDGER_ZONE` for the dataset, shared by sealing and reading. Each comparison ends at local midnight. A clock change can give the periods different elapsed lengths (`unequalExposure`). Only `days` is a request parameter.
 
+**Ledger releases a day 65 minutes after local midnight.** A request can run for 60 minutes, with another minute for settlement and four minutes for Gateway to flush deliveries and seal the quarters. Until then Ledger treats the day as missing in every comparison, even if all quarters are already sealed. When the writer keeps up, a single open request cannot decide when figures appear.
+
+A writer fault can leave a day missing. For example, a 100 ms pause just after an admission commits can leave a quarter unsealed, and a clock difference between Gateway and PostgreSQL at a quarter boundary can stop the writer. If a fault or backlog delays sealing beyond the budget, the day can still be missing at release time. A later read can show it as complete once the writer catches up.
+
 The report uses `POOL_DATABASE_URL_FILE` even with maintenance off. A reporting role needs only SELECT on `ledger_intervals`. Each call opens a read-only session. The gateway name check is routing hygiene. Worker names do not authenticate callers. Ledger applies all withholding before returning a result.
 
 The pool and each released team show total `tokens` only. Tokens sum measured input plus output from attempts where both counters are known, including non-final attempts. Cache reads and writes are already included in input. An attempt missing either counter adds nothing and cannot change the published figures. The pool alone includes `tokensPerPersonPerDay`, the released token total divided by enrolled person-days. A zero denominator gives null.
@@ -97,7 +101,7 @@ Ledger skips the entire quarter for both pool and team figures if any cell lacks
 
 **The day total covers certified quarters only.** It undercounts by what one or two people used alone. In a small pool many days can show zero because at least three people must share a quarter-hour. The day certificate changes no published number in this mode. The internal `all` mode can use that certificate on the final seal to sum the whole day. No published function or setting selects it.
 
-A fully sealed day shows zero both when nobody used the pool and when people used it but never three in the same quarter. A day with only legacy quarters also shows zero. A denial alone cannot change the state. A missing or invalid seal makes a day `missing`. Longer windows add only available days. If there is a gap and no certified usage to report, the window is `missing`.
+After release, a fully sealed day shows zero both when nobody used the pool and when people used it but never three in the same quarter. A day sealed entirely before Ledger stored measured tokens, or with only unstamped seals, also shows zero even if people used the pool. A denial alone cannot change the state. A missing or invalid seal makes a day `missing`. Longer windows add only available days. If there is a gap and no certified usage to report, the window is `missing`.
 
 When breakdowns are enabled, a team contributes only in quarters certified for that team. Ledger always holds back one certified team per day, chosen by name, even if every team qualified. Subtracting the visible teams from the pool therefore leaves at least one certified group. A team held back on any day stays hidden for the window.
 
