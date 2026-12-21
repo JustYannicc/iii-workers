@@ -42,14 +42,21 @@ const usage = {
     seals: [{ bucket: 0, digest: fingerprint }],
   },
 };
+const telemetryInventory = {
+  "public.gateway_outbox": fingerprint,
+  "public.ledger_attempts": fingerprint,
+  "public.ledger_intervals": fingerprint,
+  "public.ledger_rates": fingerprint,
+};
 const source = {
   databaseTimeMs: 900_002,
   usage,
+  inventory: {
+    ...telemetryInventory,
+    "public.pool_admin_audit": null,
+    "public.pool_leases": fingerprint,
+  },
   managed: {
-    inventory: {
-      "public.pool_admin_audit": null,
-      "public.pool_leases": fingerprint,
-    },
     snapshot: {
       counts: { audit: 1, enrollment: 1, outbox: 0 },
       directory: {
@@ -105,11 +112,13 @@ it("binds both domains, optional tables, independent policy and time to one cuto
   expect(() => readBundle({ ...bundle, other: true })).toThrow();
 });
 
+const subset = {
+  inventory: telemetryInventory,
+  databaseTimeMs: 900_002,
+  usage: { ...usage, leasePresent: false },
+};
+
 it("requires the lease only for the full comparison", () => {
-  const subset = {
-    databaseTimeMs: 900_002,
-    usage: { ...usage, leasePresent: false },
-  };
   expect(
     compareRestore(rules, cutoffId, bundle, subset, "telemetry", 900_002)
   ).toBeUndefined();
@@ -129,6 +138,27 @@ it("requires the lease only for the full comparison", () => {
       900_002
     )
   ).toBe("invalid_snapshot");
+});
+
+const compareSubset = (inventory: Extraction["inventory"]) =>
+  compareRestore(
+    rules,
+    cutoffId,
+    bundle,
+    { ...subset, inventory },
+    "telemetry",
+    900_002
+  );
+
+it("requires every signed telemetry table even when the projection matches", () => {
+  expect(compareSubset({})).toBe("managed_content_changed");
+  expect(compareSubset(source.inventory)).toBe("managed_content_changed");
+  expect(
+    compareSubset({
+      ...telemetryInventory,
+      "public.ledger_rates": "b".repeat(64),
+    })
+  ).toBe("managed_content_changed");
 });
 
 it("accepts a signed-in administrator only as a short-lived root without children", () => {

@@ -112,10 +112,12 @@ const extract = (
     if (end < databaseTimeMs || end - fence > policy.maxAgeMs) {
       return yield* Effect.fail("database_clock");
     }
-    const result: Extraction = { databaseTimeMs, usage: observed };
-    return access
-      ? { ...result, managed: { snapshot: access, inventory: contents } }
-      : result;
+    const result: Extraction = {
+      databaseTimeMs,
+      usage: observed,
+      inventory: contents,
+    };
+    return access ? { ...result, managed: { snapshot: access } } : result;
   });
 
 const failures = Schema.is(

@@ -1,15 +1,10 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { restartTables, telemetryTables } from "pool-restore/managed";
 import type { Coverage } from "pool-restore/telemetry";
 
 import { layout } from "./layout.ts";
 
-const restart = [
-  "gateway_usage_progress",
-  "gateway_usage_ranges",
-  "gateway_usage_admissions",
-  "ledger_usage_losses",
-];
 const lazy = new Set([
   "public.pool_admin_audit",
   "public.gateway_usage_takeovers",
@@ -21,19 +16,7 @@ const expected = (full: boolean, coverage: Coverage) => {
   if (full) {
     return [...layout.keys()].filter((name) => name !== sequence);
   }
-  const names = [
-    "gateway_outbox",
-    "ledger_attempts",
-    "ledger_intervals",
-    "ledger_rates",
-  ];
-  if (coverage.toolWeeks) {
-    names.push("ledger_tool_weeks");
-  }
-  if (coverage.restartFrom !== undefined) {
-    names.push("gateway_usage_writer", ...restart);
-  }
-  return names.map((name) => `public.${name}`);
+  return telemetryTables(coverage);
 };
 
 export const catalog = Effect.gen(function* installedLayout() {
@@ -92,6 +75,7 @@ export const inventory = (full: boolean, coverage: Coverage, fence: number) =>
   Effect.gen(function* compareCatalog() {
     const sql = yield* SqlClient.SqlClient;
     const names = expected(full, coverage);
+
     const present = yield* presentTables(names, full);
     const commitments: Record<string, string | null> = {};
     for (const name of names) {
@@ -140,7 +124,7 @@ export const inventory = (full: boolean, coverage: Coverage, fence: number) =>
         !row.empty &&
         ((!coverage.toolWeeks && name === "public.ledger_tool_weeks") ||
           (coverage.restartFrom === undefined &&
-            restart.some((table) => name === `public.${table}`)))
+            restartTables.some((table) => name === `public.${table}`)))
       ) {
         return yield* Effect.fail("coverage_policy");
       }
