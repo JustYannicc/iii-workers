@@ -2,10 +2,23 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import { defineSettings } from "iii-effect";
 
+const DEFAULT_MIB = 65_536;
+const MIB = 1024 * 1024;
+
 export const settings = defineSettings({
-  description: "Choose whether iii generates titles for saved captures.",
+  description:
+    "Limit stored originals and choose whether iii generates titles for saved captures.",
   chatModels: { titleModel: "Capture titles off" },
   schema: Schema.Struct({
+    maxStoredMib: Schema.Int.check(
+      Schema.isBetween({ minimum: 1, maximum: 16_777_216 })
+    )
+      .annotate({
+        title: "Stored originals (MiB)",
+        description:
+          "Refuse new captures above this total for original text and recordings without removing existing captures.",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_MIB))),
     titleOlderNotes: Schema.Boolean.annotate({
       title: "Also title older notes",
       description:
@@ -19,23 +32,33 @@ export const settings = defineSettings({
   }),
 });
 
-// Decide at ingestion using the loaded configuration, never a device timestamp.
-// Saving without this service or before configuration loads keeps the note private.
-export const titleNewNotes = Context.Reference<Effect.Effect<boolean>>(
-  "capture/TitleNewNotes",
-  {
-    defaultValue: () => Effect.succeed(false),
-  }
-);
+interface SavePolicy {
+  readonly maxBytes: number;
+  readonly titleEnabledAtSave: boolean;
+}
+
+// Keep settings out of the read path. Only the running worker supplies a live policy.
+export const savePolicy = Context.Reference<
+  Effect.Effect<SavePolicy | undefined>
+>("capture/SavePolicy", {
+  defaultValue: () =>
+    Effect.succeed({ maxBytes: DEFAULT_MIB * MIB, titleEnabledAtSave: false }),
+});
 
 export const admission = Layer.effect(
-  titleNewNotes,
+  savePolicy,
   Effect.gen(function* liveAdmission() {
     const services =
       yield* Effect.context<Effect.Services<typeof settings.get>>();
-    return settings.get.pipe(
-      Effect.map(({ titleModel }) => titleModel.trim() !== ""),
-      Effect.provide(services)
-    );
+    return Effect.gen(function* currentPolicy() {
+      if (!(yield* settings.loaded)) {
+        return;
+      }
+      const { maxStoredMib, titleModel } = yield* settings.get;
+      return {
+        maxBytes: maxStoredMib * MIB,
+        titleEnabledAtSave: titleModel.trim() !== "",
+      };
+    }).pipe(Effect.provide(services));
   })
 );

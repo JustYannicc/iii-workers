@@ -23,7 +23,9 @@ const note: Item = {
 
 const pass = (model: string, titleOlderNotes = false) =>
   fillTitles.pipe(
-    Effect.provide(settings.of({ titleModel: model, titleOlderNotes }))
+    Effect.provide(
+      settings.of({ maxStoredMib: 65_536, titleModel: model, titleOlderNotes })
+    )
   );
 
 test("setting changes reset an outage delay once per rolling hour per note", async () => {
@@ -44,7 +46,11 @@ test("setting changes reset an outage delay once per rolling hour per note", asy
       Effect.provide(
         admission.pipe(
           Layer.provide(
-            settings.of({ titleModel: "model-a", titleOlderNotes: false })
+            settings.of({
+              maxStoredMib: 65_536,
+              titleModel: "model-a",
+              titleOlderNotes: false,
+            })
           )
         )
       )
@@ -117,7 +123,11 @@ test("settings changes never reset the two invalid-answer attempts", async () =>
       Effect.provide(
         admission.pipe(
           Layer.provide(
-            settings.of({ titleModel: "model-a", titleOlderNotes: false })
+            settings.of({
+              maxStoredMib: 65_536,
+              titleModel: "model-a",
+              titleOlderNotes: false,
+            })
           )
         )
       )

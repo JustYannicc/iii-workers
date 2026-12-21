@@ -1,5 +1,4 @@
 // Tailscale Serve supplies the authenticated login. Never bind this listener to the network.
-import { constants } from "node:buffer";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -7,7 +6,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Data, Effect, Fiber, Layer } from "effect";
 import type { IIIWorker } from "iii-effect";
 
-import { CaptureError } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { sendDetail, sendOriginals } from "./detail-response.ts";
 import {
@@ -17,7 +15,6 @@ import {
 } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
 import { downloadLimits, downloads } from "./downloads.ts";
-import { accept } from "./handlers.ts";
 import {
   audioBytes,
   originalRef,
@@ -25,83 +22,8 @@ import {
   recentRefs,
   StoreBucket,
 } from "./store.ts";
-import { maxAudio, validId, validItem } from "./validation.ts";
-
-const refusal = (reason: "invalid" | "too_large") =>
-  new CaptureError({ reason });
-
-const body = (req: IncomingMessage, limit: number) =>
-  Effect.tryPromise({
-    try: async () => {
-      const length = Number(req.headers["content-length"]);
-      if (!Number.isSafeInteger(length) || length <= 0) {
-        throw refusal("invalid");
-      }
-      if (length > limit) {
-        throw refusal("too_large");
-      }
-      // Content-Length is a declaration, not authorization to reserve that much memory.
-      const chunks: Buffer[] = [];
-      let offset = 0;
-      for await (const chunk of req) {
-        if (!Buffer.isBuffer(chunk) || offset + chunk.length > length) {
-          throw refusal("invalid");
-        }
-        chunks.push(chunk);
-        offset += chunk.length;
-      }
-      if (!req.complete || offset !== length) {
-        throw refusal("invalid");
-      }
-      return Buffer.concat(chunks, length);
-    },
-    catch: (error) =>
-      error instanceof CaptureError ? error : refusal("invalid"),
-  });
-
-const metadata = (bytes: Buffer) =>
-  Effect.try({
-    try: () => {
-      const value: unknown = JSON.parse(
-        new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-      );
-      if (!validItem(value)) {
-        throw refusal("invalid");
-      }
-      return value;
-    },
-    catch: () => refusal("invalid"),
-  });
-
-const upload = (req: IncomingMessage, id: string) =>
-  Effect.gen(function* uploadOriginal() {
-    const type = req.headers["content-type"]
-      ?.split(";")[0]
-      ?.trim()
-      .toLowerCase();
-    const header = req.headers["x-flint-item"];
-    if (type === "application/json" && header === undefined) {
-      const item = yield* metadata(
-        yield* body(req, constants.MAX_STRING_LENGTH)
-      );
-      if (item.id !== id || item.audio !== "") {
-        return yield* refusal("invalid");
-      }
-      return yield* accept(item);
-    }
-    if (type !== "audio/wav" || header === undefined || Array.isArray(header)) {
-      return yield* refusal("invalid");
-    }
-    const decoded = Buffer.from(header, "base64");
-    if (decoded.length > 32_768 || decoded.toString("base64") !== header) {
-      return yield* refusal("invalid");
-    }
-    const item = yield* metadata(decoded);
-    if (item.id !== id || item.audio !== "wav") {
-      return yield* refusal("invalid");
-    }
-    return yield* accept(item, yield* body(req, maxAudio));
-  });
+import { upload } from "./upload.ts";
+import { validId } from "./validation.ts";
 
 const httpStatus = {
   conflict: 409,

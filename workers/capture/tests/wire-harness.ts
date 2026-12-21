@@ -1,19 +1,37 @@
 // The device listener on loopback over the store's stand-ins, for the wire tests.
 import { once } from "node:events";
 
-import { Effect, Exit, Layer, Predicate, Scope } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, Predicate, Scope } from "effect";
 
 import { makeListener } from "../src/listener.ts";
+import { admission, settings } from "../src/settings.ts";
 import { storageServer, storeWorld } from "./store-stand-ins.ts";
 
 export const LOGIN = "owner@example.com";
 
-export const startListener = async () => {
+export const startListener = async (
+  env: Record<string, string> = {},
+  maxStoredMib: number | "unread" = 65_536
+) => {
   const storage = await storageServer();
   const world = storeWorld(storage.base, storage.objects);
   const scope = Effect.runSync(Scope.make());
+  const configured =
+    maxStoredMib === "unread"
+      ? settings.layer
+      : settings.of({ maxStoredMib, titleModel: "", titleOlderNotes: false });
+  const worker = admission.pipe(
+    Layer.provide(configured),
+    Layer.provideMerge(world.layer)
+  );
   const live = await Effect.runPromise(
-    Layer.buildWithScope(world.layer, scope)
+    Layer.buildWithScope(
+      Layer.merge(
+        worker,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
+      ),
+      scope
+    )
   );
   const server = await Effect.runPromise(
     makeListener(LOGIN).pipe(Effect.provide(live))

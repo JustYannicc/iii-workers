@@ -9,7 +9,7 @@ import { CaptureError } from "./contracts.ts";
 import { beginResponse, sendBytes } from "./device-response.ts";
 import type { Delivery } from "./device-response.ts";
 import { displayTitle, readTitle } from "./history.ts";
-import { openResponseFile, responseDirectory } from "./response-store.ts";
+import { openPrivateFile, responseDirectory } from "./response-store.ts";
 import { prefix } from "./sample.ts";
 import { writeVerifiedText } from "./store-objects.ts";
 import type { CaptureRecord, ObjectRef } from "./store-record.ts";
@@ -37,7 +37,7 @@ const makeSpool = (directory: string, reserve: Delivery["reserve"]) => {
         return;
       }
       if (opening === undefined) {
-        opening = openResponseFile(directory);
+        opening = openPrivateFile(directory);
         const file = await opening;
         await file.writeFile(Buffer.concat(parts));
         parts.length = 0;

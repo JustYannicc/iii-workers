@@ -22,7 +22,7 @@ environment:
   CAPTURE_BUCKET: files
 ```
 
-Set `CAPTURE_ALLOWED_LOGIN` in the environment Compose reads. Leaving it empty keeps the listener off. Point private Tailscale Serve at `127.0.0.1:8765` and follow the proxy and disk requirements under Configuration. Back up state and storage together. The response directory holds temporary files only.
+Set `CAPTURE_ALLOWED_LOGIN` in the environment Compose reads. Leaving it empty keeps the listener off. Point private Tailscale Serve at `127.0.0.1:8765` and follow the proxy and disk requirements under Configuration. Back up state and storage together. The worker’s data directory holds temporary files only.
 
 ## Quickstart
 
@@ -34,6 +34,8 @@ This reports the protocol version and speech function name. It does not start a 
 
 ## Configuration
 
+**Stored originals (MiB)** (`maxStoredMib`) defaults to 65,536 MiB (64 GiB). It counts the UTF-8 text and WAV bytes of every indexed original. Samples, titles, transcripts, temporary files and storage overhead need additional space. Lowering the limit keeps all existing captures. Until the first settings read or when a new capture would exceed the limit, the listener returns 503 and `capture::put` returns `unavailable`. Reads and identical retries still work. Raise the limit in the worker’s settings to admit more captures. Run a single Capture writer per index so device and console saves share the same capacity check.
+
 **Capture title model** (`titleModel`) defaults to off. When enabled, a background job titles notes saved while a model is selected. **Also title older notes** (`titleOlderNotes`) defaults to off. Turn it on to include existing untitled notes and notes saved while generation was off. Device timestamps never grant permission. It sends at most 2,000 UTF-16 code units from the beginning and end of the text and any available transcript to the selected model through iii’s router. It sends no audio or capture id for titling. The model provider receives the excerpt. Router traces can contain both the excerpt and the generated title, even with payload tracing off on this worker. Choose a model only when that is acceptable.
 
 Saving works while the model is unavailable. The first line or a voice label stands in until a title is saved. A new transcript replaces a caption-only title. The job resumes on startup, new saves and setting changes, and retries pending work after 15 idle minutes. The worker stops after two unusable model answers per note, even across restarts. A new transcript gets a fresh budget. Router outages, unavailable accounts, timeouts, adapter errors and failed title writes delay the next attempt by 15 minutes, doubling up to 24 hours on repeated failures. Changing the model or older-note setting can clear the delay once per note in a rolling hour. The two-answer limit still applies. Long titles are shortened locally at grapheme boundaries. Turning the setting off stops new generations and keeps existing titles. Transcription is still an explicit request.
@@ -41,6 +43,8 @@ Saving works while the model is unavailable. The first line or a voice label sta
 Configure the trusted device boundary at deployment. `CAPTURE_ALLOWED_LOGIN` enables a loopback listener on `CAPTURE_PORT` for exactly one Tailscale login. Without a login the listener is off. Expose only /v1 over private Tailscale Serve HTTPS. The proxy must remove client-supplied identity headers and authenticate the user. Local processes on the host are trusted. Do not use a public proxy or Funnel. `CAPTURE_BUCKET` selects a persistent storage bucket, default `files`. Keep it stable for the lifetime of the index.
 
 Set `CAPTURE_DATA_DIR` to a private, disk-backed directory writable by the worker. The default is `data/capture` under its working directory. With the device listener enabled, startup creates the directory if needed and verifies a private file can be opened, unlinked and written. An existing directory must belong to the worker and have mode 0700. A failed check stops startup without falling back to system temporary storage. Device detail and legacy history keep up to 2 MiB of encoded JSON in memory. Larger responses need temporary space for the complete JSON. If the directory is unavailable or full after startup, history and detail responses larger than 2 MiB return 503 and smaller responses still work. The worker unlinks each file before writing any content and closes it when the transfer ends. Keep this directory off memory-backed filesystems.
+
+A device recording needs up to 256 MiB of temporary disk space while it arrives and transfers to storage. By default it uses `CAPTURE_DATA_DIR`. Set `CAPTURE_SPOOL_DIR` only to use a separate disk-backed folder with the same ownership and permissions. Each file is unlinked before the first write and closed when the upload ends. If the folder is unavailable or full, the listener answers 503 so the device can retry. Text uploads do not use this folder.
 
 The listener counts active WAV and JSON downloads over 256 KiB together, including responses still being prepared. It counts the entire WAV or encoded JSON, whether held in memory or on disk. A request that would exceed either limit gets 503 before any content is sent. Saves, previews and histories up to 256 KiB do not use this budget. Set these positive integers at worker startup.
 

@@ -11,6 +11,7 @@ import type { CallFailed, IIIWorker } from "iii-effect";
 
 import { sampleAccumulator } from "./sample.ts";
 import type { SampleResult } from "./sample.ts";
+import type { Recording } from "./spool.ts";
 import type { ObjectRef } from "./store-record.ts";
 
 const SIGNED_SECONDS = 900;
@@ -54,9 +55,9 @@ export const sha256 = (bytes: Uint8Array): string =>
 export const refOf = (
   id: string,
   kind: "text" | "wav",
-  bytes: Uint8Array
+  bytes: Uint8Array | Recording
 ): ObjectRef => {
-  const digest = sha256(bytes);
+  const digest = bytes instanceof Uint8Array ? sha256(bytes) : bytes.sha256;
   return {
     bytes: bytes.byteLength,
     key: `captures/${sha256(new TextEncoder().encode(id))}/${kind}-${digest}`,
@@ -90,7 +91,7 @@ export const putObject = (
   bucket: string,
   kind: "text" | "wav",
   ref: ObjectRef,
-  bytes: Uint8Array
+  bytes: Uint8Array | Recording
 ): Effect.Effect<void, CallFailed | TransferFailed, IIIWorker> =>
   Effect.gen(function* put() {
     const contentType = CONTENT_TYPES[kind];
@@ -103,7 +104,8 @@ export const putObject = (
     });
     yield* transfer(async (signal) => {
       const answer = await fetch(url, {
-        body: bytes,
+        body: bytes instanceof Uint8Array ? bytes : bytes.body(),
+        duplex: "half",
         headers: {
           "Content-Length": String(bytes.byteLength),
           "Content-Type": contentType,

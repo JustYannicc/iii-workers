@@ -12,6 +12,7 @@ import {
 } from "./contracts.ts";
 import type { Item } from "./contracts.ts";
 import { rememberTranscript, transcriptFor, WakeTitles } from "./enrichment.ts";
+import type { Recording } from "./spool.ts";
 import { audioBytes, detail, recent, save } from "./store.ts";
 import { maxInline, validAudio, validId, validItem } from "./validation.ts";
 
@@ -22,17 +23,21 @@ export const voice = defineFunction({
   output: Schema.Struct({ text: Schema.String }),
 });
 
-const storageFailure = (error: {
+export const storageFailure = (error: {
   readonly reason: "conflict" | "missing" | "unavailable" | "too_large";
 }) => new CaptureError({ reason: error.reason });
 const invalid = () => new CaptureError({ reason: "invalid" });
 
-export const accept = (item: Item, bytes?: Buffer) =>
+export const accept = (item: Item, bytes?: Buffer | Recording) =>
   Effect.gen(function* acceptCapture() {
     if (
       !validItem(item) ||
       (item.audio === "wav") !== (bytes !== undefined) ||
-      (bytes !== undefined && !validAudio(bytes))
+      (bytes !== undefined &&
+        !(yield* Effect.tryPromise({
+          try: async () => await validAudio(bytes),
+          catch: () => new CaptureError({ reason: "unavailable" }),
+        })))
     ) {
       return yield* invalid();
     }

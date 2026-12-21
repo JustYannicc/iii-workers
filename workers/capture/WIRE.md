@@ -54,7 +54,7 @@ An item is a JSON object with exactly these five fields: `id` (the lowercase UUI
 | `404` | no such route; no capture with that id; `…/audio` of a capture without a recording |
 | `409` | a `PUT` of an id already kept with any other field, text or recording, including losing a race for it |
 | `413` | a `Content-Length` above the limit for its kind |
-| `503` | no preparation slot or download capacity, a required state or storage operation failed, a digest or length differed, response preparation failed, or an unexpected error occurred before headers were sent |
+| `503` | no preparation slot or download capacity, the stored limit is unknown or would be exceeded for a new original, a recording cannot be spooled, a required state or storage operation failed, a digest or length differed, response preparation failed, or an unexpected error occurred before headers were sent |
 
 If the client ends an upload early, Node can answer directly with `HTTP/1.1 400 Bad Request`, `Connection: close` and no body. See the cut-short upload in `wire-audio.test.ts` and the busy and unavailable cases in `wire.test.ts`.
 
@@ -82,12 +82,15 @@ See the exact responses in `wire-fixtures.ts` and the keep-alive test in `wire.t
 | What | Limit | Over it |
 | --- | --- | --- |
 | a text capture's JSON body | Node’s `buffer.constants.MAX_STRING_LENGTH` in bytes, subject to available memory | `413` for a larger declared length |
+| all indexed originals | `maxStoredMib` MiB, 65,536 by default, including UTF-8 text and WAV bytes | `503` for a new capture |
 | a recording's body | 256 MiB (268435456 bytes) | `413` |
 | a recording's metadata | 32 KiB (32768 bytes) decoded | `400` |
 | request headers | 64 KiB | Node's `431` |
 | one request | 10 minutes | Node's `408` |
 | concurrent preparations | one upload, one preview list, one audio read and two slots shared by history and detail | `503` |
 | `GET /v1/recent` and `GET /v1/previews` | 100 items | the oldest are left out |
+
+For a new recording the listener checks the declared WAV length and caption bytes before reading the body. It then hashes the WAV into a private file and sends it to storage as a stream. The worker checks the total again when saving, with console and device saves serialized in one process. It checks existing ids for a retry or conflict before applying the limit. Reads proceed even before the first settings load. See `capacity.test.ts` and `spool-wire.test.ts`.
 
 Preparation slots are released before sending. WAV and encoded history or detail downloads over 256 KiB also reserve their full length until transfer and cleanup finish. Defaults allow six such downloads and 512 MiB combined. Exceeding either returns 503. History and detail over 2 MiB need temporary disk space for the entire response. Each GET has a ten-minute lifetime by default. Responses close after 30 seconds without draining. A failure after headers closes the connection.
 
