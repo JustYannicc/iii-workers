@@ -12,7 +12,7 @@ import { test } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
 import { blobId, utf8 } from "../plugin/src/bytes.ts";
-import { decodeSaved, savedOrFresh } from "../plugin/src/saved.ts";
+import { decodeSaved, savedOrFresh, stateUnder } from "../plugin/src/saved.ts";
 import { byIdentity } from "../plugin/src/spelling.ts";
 import { createSync } from "../plugin/src/sync.ts";
 import { MAX_PUSH_FILE, PUSH_WIRE_BYTES } from "../plugin/src/transfer.ts";
@@ -1420,4 +1420,85 @@ test("a first sync of many notes saves its state a batch at a time, not twice a 
   assert.equal(report.pulled, 70);
   assert.equal(phone.disk.size, 70);
   assert.ok(saves <= 10, `${saves} saves`);
+});
+
+test("a trash Obsidian made and then failed on is not pushed as a delete before the next start settles it", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "A.md": "a\n",
+    "B.md": "b\n",
+  });
+  laptop.disk.delete("A.md");
+  await laptopSync.run();
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  const failing: LocalVault = {
+    ...phone.vault,
+    trash: async (path, expected) => {
+      await phone.vault.trash(path, expected);
+      // Meanwhile the note is brought back elsewhere, unchanged.
+      laptop.disk.set("A.md", utf8("a\n"));
+      await laptopSync.run();
+      throw new Error("Obsidian failed after moving the file");
+    },
+  };
+  const first = await device(
+    root,
+    "phone",
+    failing,
+    remoteOf(root),
+    store
+  ).run();
+  assert.deepEqual([first.notTaken, first.pushed], [["A.md"], 0]);
+  assert.equal(await onDisk(root, "A.md"), "a\n");
+  await device(root, "phone", phone.vault, remoteOf(root), store).run();
+  assert.equal(await onDisk(root, "A.md"), "a\n");
+  assert.equal(phone.text("A.md"), "a\n");
+});
+
+test("a batch of writes cut short after they were made is agreed on at the next start, nothing pushed", async () => {
+  const { laptop, laptopSync, phone, phoneSync, root } = await twoSynced({
+    "A.md": "a\n",
+    "B.md": "b\n",
+    "C.md": "c\n",
+  });
+  for (const name of ["A.md", "B.md", "C.md"]) {
+    laptop.disk.set(name, utf8(`${name} edited\n`));
+  }
+  await laptopSync.run();
+  const store = memoryStore();
+  await store.save(phoneSync.state());
+  const closing = closesAfterAct(phone.vault, store);
+  await assert.rejects(
+    device(root, "phone", closing.vault, remoteOf(root), closing.store).run()
+  );
+  laptop.disk.set("A.md", utf8("A.md edited again\n"));
+  await laptopSync.run();
+  const report = await device(
+    root,
+    "phone",
+    phone.vault,
+    remoteOf(root),
+    store
+  ).run();
+  assert.deepEqual([report.pushed, report.conflicts], [0, []]);
+  assert.equal(phone.text("A.md"), "A.md edited again\n");
+  assert.equal(phone.text("C.md"), "C.md edited\n");
+});
+
+test("state saved under the engine's address with a trailing slash is still found", () => {
+  const kept = { ...emptyState, head: "abc" };
+  assert.equal(
+    stateUnder(
+      { "wss://engine.example.com/ laptop": kept },
+      "wss://engine.example.com laptop"
+    ),
+    kept
+  );
+  assert.equal(
+    stateUnder(
+      { "wss://other.example.com/ laptop": kept },
+      "wss://engine.example.com laptop"
+    ),
+    undefined
+  );
 });

@@ -8,7 +8,7 @@ import { connectEngine } from "./engine.ts";
 import type { Engine } from "./engine.ts";
 import { createRunner } from "./runner.ts";
 import type { Identity } from "./runner.ts";
-import { decodeSaved, savedOrFresh } from "./saved.ts";
+import { decodeSaved, savedOrFresh, stateUnder } from "./saved.ts";
 import type { SavedData } from "./saved.ts";
 import { SyncSettings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
@@ -217,7 +217,9 @@ export default class VaultSync extends Plugin {
       remote: engine.remote,
       store: {
         load: async () =>
-          await Promise.resolve(this.saved.states[key] ?? emptyState),
+          await Promise.resolve(
+            stateUnder(this.saved.states, key) ?? emptyState
+          ),
         save: async (state: SyncState) => {
           await this.persist({
             states: { ...this.saved.states, [key]: state },
