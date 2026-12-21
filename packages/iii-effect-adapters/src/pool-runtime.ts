@@ -66,6 +66,7 @@ export interface StartedPoolRuntime extends PoolRuntime {
   /** Conservative local bound for synchronous output. It cannot authorize work. */
   readonly fresh: () => boolean;
   readonly waitForConfirmation?: Effect.Effect<boolean>;
+  readonly waitForNextConfirmation?: Effect.Effect<boolean>;
   readonly confirmation?: BigInt64Array<SharedArrayBuffer>;
 }
 
@@ -324,6 +325,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       ...(proof.shared && {
         confirmation: proof.shared,
         waitForConfirmation: proof.wait,
+        waitForNextConfirmation: proof.next,
       }),
       ready,
       stopped: gate.end,

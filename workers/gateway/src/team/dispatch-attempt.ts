@@ -16,7 +16,7 @@ import { retryDelay } from "./retry.ts";
 import { confirmFresh } from "./stream-guard.ts";
 import type { Output, Refusal } from "./transport.ts";
 import type { Fault } from "./unresolved.ts";
-import { verificationFailure } from "./verification.ts";
+import { unavailableVerifier, verificationFailure } from "./verification.ts";
 
 // Allow the sidecar's full probe budget and one second to deliver the rows.
 export const inventoryDeadlineMs = 20_000 + 1000;
@@ -76,6 +76,7 @@ export interface Services {
   // A managed owner can pause work while a database-backed renewal is in
   // progress. This is always awaited outside a SQL transaction.
   readonly waitForConfirmation?: (signal: AbortSignal) => Promise<boolean>;
+  readonly waitForNextConfirmation?: (signal: AbortSignal) => Promise<boolean>;
   readonly reserve: {
     readonly tokens: number;
     readonly micros: number;
@@ -91,6 +92,9 @@ interface Result {
 }
 
 export const routingFailure = (error: RoutingError): Refusal => {
+  if (error === unavailableVerifier) {
+    return { status: 503, code: "unavailable", retryAfterSeconds: 1 };
+  }
   if (error.reason === "model_unavailable") {
     return { status: 404, code: "model_unavailable" };
   }

@@ -250,3 +250,32 @@ test("a positive generation mismatch closes admission and releases no parked wor
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
 });
+
+test.each(["confirmed", "expired"] as const)(
+  "an early verifier failure waits for the next heartbeat (%s)",
+  async (ending) => {
+    await Effect.runPromise(
+      Effect.gen(function* nextHeartbeat() {
+        const { runtime, scheduler, elapsed, faults } = yield* start();
+        assert.ok(runtime.waitForNextConfirmation);
+        const next = yield* Effect.forkChild(runtime.waitForNextConfirmation, {
+          startImmediately: true,
+        });
+        assert.equal(runtime.fresh(), true);
+        assert.equal(yield* runtime.ready, true);
+        assert.equal(next.pollUnsafe(), undefined);
+        if (ending === "confirmed") {
+          yield* elapsed.adjust(5000);
+          yield* scheduler.adjust(5000);
+          assert.equal(yield* Fiber.join(next), true);
+          assert.deepEqual(faults, []);
+        } else {
+          yield* elapsed.adjust(25_000);
+          yield* scheduler.adjust(5000);
+          assert.equal(yield* Fiber.join(next), false);
+          assert.deepEqual(faults, ["freshness_expired"]);
+        }
+      }).pipe(Effect.scoped, Effect.provide(postgres))
+    );
+  }
+);

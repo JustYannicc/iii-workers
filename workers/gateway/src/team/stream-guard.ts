@@ -1,3 +1,5 @@
+import { verifierUnavailable } from "./verification.ts";
+
 // A stale writer cannot validate a key. A replacement key would not help.
 export class StaleOwnerError extends Error {
   override readonly name = "StaleOwnerError";
@@ -6,6 +8,9 @@ export class StaleOwnerError extends Error {
 export interface StreamAuthority {
   readonly recheck: (signal: AbortSignal) => Promise<void>;
   readonly fresh?: () => boolean;
+  readonly waitForNextConfirmation?:
+    | ((signal: AbortSignal) => Promise<boolean>)
+    | undefined;
   readonly waitForConfirmation?:
     | ((signal: AbortSignal) => Promise<boolean>)
     | undefined;
@@ -37,9 +42,34 @@ export const monitor = (auth: StreamAuthority, stop: AbortController) => {
   let pending: Promise<void> | undefined;
   const check = async (periodic: boolean): Promise<void> => {
     await confirmFresh(auth, signal);
-    await auth.recheck(
-      periodic ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : signal
-    );
+    if (!periodic) {
+      await auth.recheck(signal);
+      return;
+    }
+    const verify = async () => {
+      await auth.recheck(AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+    };
+    try {
+      await verify();
+    } catch (error) {
+      if (
+        !verifierUnavailable(error) ||
+        !auth.waitForNextConfirmation ||
+        signal.aborted
+      ) {
+        throw error;
+      }
+      // Only this read can be retried, and only once. Output stays behind
+      // the pending check through renewal and the final verifier answer.
+      if (!(await auth.waitForNextConfirmation(signal))) {
+        throw new StaleOwnerError();
+      }
+      signal.throwIfAborted();
+      if (auth.fresh?.() === false) {
+        throw new StaleOwnerError();
+      }
+      await verify();
+    }
   };
   const interval = setInterval(() => {
     if (pending) {

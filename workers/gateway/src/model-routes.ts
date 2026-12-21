@@ -79,9 +79,18 @@ export const DOOR_LIMITS: DoorLimits = {
 };
 
 /** Answer a socket the front door will not relay, then end it: nothing of it is kept open. */
-export const refuseSocket = (socket: Duplex, status: string, body: string) => {
+export const refuseSocket = (
+  socket: Duplex,
+  status: string,
+  body: string,
+  retryAfterSeconds?: number
+) => {
+  const retry =
+    retryAfterSeconds === undefined
+      ? ""
+      : `Retry-After: ${retryAfterSeconds}\r\n`;
   socket.write(
-    `HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+    `HTTP/1.1 ${status}\r\nConnection: close\r\n${retry}Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
     () => {
       socket.destroy();
     }

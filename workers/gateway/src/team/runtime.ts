@@ -236,6 +236,7 @@ export const runTeam = (
       loggers,
     });
     const wait = runtime.waitForConfirmation;
+    const next = runtime.waitForNextConfirmation;
     const failed = yield* open({
       access: control.access,
       console: control.console,
@@ -243,10 +244,13 @@ export const runTeam = (
         fault: stopOnFault(runtime, loggers),
         stopped: runtime.isStopped,
         fresh: runtime.fresh,
-        ...(wait && {
-          waitForConfirmation: async (signal: AbortSignal) =>
-            await runPromise(wait, { signal }).catch(() => false),
-        }),
+        ...(wait &&
+          next && {
+            waitForNextConfirmation: async (signal: AbortSignal) =>
+              await runPromise(next, { signal }).catch(() => false),
+            waitForConfirmation: async (signal: AbortSignal) =>
+              await runPromise(wait, { signal }).catch(() => false),
+          }),
         access,
         proxy,
         router,
