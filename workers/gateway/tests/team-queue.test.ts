@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Scheduler } from "effect";
 import { TestClock } from "effect/testing";
 import { maxTeamRequestMs } from "ledger/request-lifetime";
 import { test } from "vitest";
@@ -108,3 +108,56 @@ test.each(["before", "during"])(
     assert.equal(served._tag, "Success");
   }
 );
+
+test("an abort at handoff cannot consume that team's turn", async () => {
+  const queue = fairQueue(3, maxTeamRequestMs);
+  const start = Deferred.makeUnsafe<undefined>();
+  const stop = new AbortController();
+  const order: string[] = [];
+  // Let the active admission hand off before the cancelled fiber cleans up.
+  const scheduler = new Scheduler.MixedScheduler();
+  let yielded = false;
+  const handoff = {
+    executionMode: scheduler.executionMode,
+    makeDispatcher: () => scheduler.makeDispatcher(),
+    shouldYield: () => {
+      if (!stop.signal.aborted || yielded) {
+        return false;
+      }
+      yielded = true;
+      return true;
+    },
+  };
+  const hold = Effect.runFork(
+    queue(
+      principal,
+      Deferred.await(start).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            stop.abort();
+          })
+        )
+      )
+    )
+  );
+  const join = (team: string, caller: string, signal?: AbortSignal) =>
+    Effect.runFork(
+      queue(
+        { ...principal, team, caller },
+        Effect.sync(() => order.push(caller)),
+        signal
+      ).pipe(Effect.uninterruptible, Effect.result),
+      signal ? { scheduler: handoff } : {}
+    );
+  const cancelled = join("a", "cancelled", stop.signal);
+  const next = join("a", "next");
+  const other = join("b", "other");
+  Deferred.doneUnsafe(start, Effect.undefined);
+  await Effect.runPromise(Fiber.join(hold));
+  const refused = await Effect.runPromise(Fiber.join(cancelled));
+  assert.equal(refused._tag, "Failure");
+  await Effect.runPromise(Fiber.join(next));
+  await Effect.runPromise(Fiber.join(other));
+  assert.equal(yielded, true);
+  assert.deepEqual(order, ["next", "other"]);
+});

@@ -71,6 +71,9 @@ export const fairQueue = (limit: number, waitMs: number) => {
       // A retry waits inside the settlement mask. Wake just the waiter,
       // leaving an admission that already owns the turn to commit or fail.
       const cancel = () => {
+        // Remove it before waking the fiber. It may yield while another
+        // admission hands off, costing its team a turn in the rotation.
+        remove(entry);
         Deferred.doneUnsafe(entry.ready, Effect.void);
       };
       if (running) {
