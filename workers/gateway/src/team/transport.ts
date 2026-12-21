@@ -216,6 +216,7 @@ const inference = async (
   const body = await readBody(req);
   const request = body && parseInference(path, body, false);
   if (!request || signal.aborted) {
+    await watcher.beforeRefusal();
     reject(res, invalid);
     return;
   }
@@ -223,6 +224,7 @@ const inference = async (
     await watcher.recheck();
     signal.throwIfAborted();
   } catch (error) {
+    await watcher.beforeRefusal();
     reject(
       res,
       error instanceof StaleOwnerError || verifierUnavailable(error)
@@ -231,11 +233,16 @@ const inference = async (
     );
     return;
   }
-  const failure = await auth.dispatch(
-    request,
-    httpOutput(res, signal, watcher)
-  );
+  let failure: Refusal | undefined;
+  try {
+    failure = await auth.dispatch(request, httpOutput(res, signal, watcher));
+  } catch {
+    await watcher.beforeRefusal();
+    reject(res, unavailable);
+    return;
+  }
   if (failure?.status === 401) {
+    await watcher.beforeRefusal();
     reject(res, unauthorized);
     return;
   }
