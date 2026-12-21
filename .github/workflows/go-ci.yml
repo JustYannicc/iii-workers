@@ -1,0 +1,61 @@
+name: Claude last-resort admission
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  sidecar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/cliproxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: examples/cliproxy/go.mod
+          cache: false
+      - name: Prepare dependencies
+        run: |
+          git rev-parse HEAD
+          go version
+          go mod download
+          go mod verify
+      - name: Vet sidecar
+        run: GOPROXY=off go vet ./...
+      - name: Run sidecar suite with race detection
+        run: GOPROXY=off go test -race -count=1 ./...
+      - name: Repeat Claude admission tests
+        if: ${{ !cancelled() }}
+        run: GOPROXY=off go test -race -count=20 -run '^TestClaude(FamilyTable|FallbackWire|FallbackDispatch)$' ./...
+
+      - name: Build the native sidecar
+        run: GOPROXY=off go build -o "$RUNNER_TEMP/pool-proxy" .
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - name: Install Gateway dependencies
+        working-directory: .
+        run: pnpm install --frozen-lockfile --reporter=default
+      - name: Exercise the managed socket, native executor and synthetic TLS provider
+        working-directory: .
+        run: |
+          set -euo pipefail
+          umask 077
+          bindir="$(pg_config --bindir)"
+          cluster="$(mktemp -d)"
+          export PROXY_TEST_PASSWORD="$(openssl rand -hex 32)"
+          export PROXY_TEST_PORT=45831
+          printf '%s\n' "$PROXY_TEST_PASSWORD" > "$cluster/password"
+          "$bindir/initdb" -U postgres -D "$cluster/db" -A scram-sha-256 --pwfile="$cluster/password" >/dev/null
+          "$bindir/pg_ctl" -D "$cluster/db" -o "-h 127.0.0.1 -p $PROXY_TEST_PORT -k $cluster" -w start -l "$cluster/server.log"
+          trap '"$bindir/pg_ctl" -D "$cluster/db" -m immediate -w stop' EXIT
+          cp examples/cliproxy/claude-proof.mjs workers/gateway/tests/
+          python3 examples/cliproxy/claude-proof.py "$RUNNER_TEMP/pool-proxy"
