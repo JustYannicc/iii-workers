@@ -153,6 +153,7 @@ export const deliveryService = (
   let sample: { checkedAt: number; healthy: boolean } | undefined;
   const send = dispatchOne(token, target).pipe(
     Effect.tap(markProgress),
+    // Swallowed on purpose: failed polls leave the stall timer running so deliveryFailed flags a stuck sender.
     Effect.ignoreCause,
     Effect.andThen(Effect.sleep(1000)),
     Effect.forever,
