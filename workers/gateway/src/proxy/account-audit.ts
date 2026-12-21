@@ -19,6 +19,7 @@ import type { RouterOptions, Slot } from "../routing/types.ts";
 import { AccountBlocked } from "./account-blocked.ts";
 import { journalTable, lockSlot, reserveAndDrain } from "./account-drain.ts";
 import type { Drain } from "./account-drain.ts";
+import { checkGrant } from "./grant-check.ts";
 
 export type VaultOperation =
   | "refresh"
@@ -266,6 +267,9 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
             // Check the path-resolved journal against the route state just locked.
             const journal = yield* journalTable(drain ? "reserve" : "lease");
             yield* checkProducer(journal);
+            // Read after the route lock, before either consuming a claim
+            // or creating an intent. The lock lasts through commit.
+            yield* checkGrant(token.pool, account, drain);
             if (refresh?.step === "commit") {
               // The claim already excludes this slot. Consume it atomically
               // so two commits cannot both enter the external swap.

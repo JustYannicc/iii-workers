@@ -116,7 +116,12 @@ export const arrangeRouting = (
           })
         ),
       counted: () => counted,
-      drain: { accounts: [account, "slot-b"], drainMs: 90_000, liveHolds },
+      drain: {
+        accounts: [account, "slot-b"],
+        drainMs: 90_000,
+        liveHolds,
+        journalExclusions: () => Effect.succeed([]),
+      },
       lease: () => current,
       pool,
       settle: (slot) =>

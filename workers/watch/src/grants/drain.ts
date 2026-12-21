@@ -35,6 +35,14 @@ export interface GrantDrain {
   /** The slots this pool serves. A grant on any other account is refused. */
   readonly accounts: readonly string[];
   readonly liveHolds: LiveHolds;
+  /** The vault's unresolved slots, read in the same transaction after liveHolds. */
+  readonly journalExclusions: (options: {
+    readonly pool: string;
+  }) => Effect.Effect<
+    readonly { readonly account: string }[],
+    unknown,
+    SqlClient.SqlClient
+  >;
   /** How long to wait for live requests to finish, at most two minutes. */
   readonly drainMs: number;
 }
@@ -124,6 +132,18 @@ export const beginGrantDrain = (
     Effect.gen(function* beginDrain() {
       yield* countHolds(lease, input.accountId, drain);
       const schema = yield* lockedStore(lease);
+      // A separate statement after the route lock sees any reservation
+      // that committed while we waited. Keep the lock through our insert.
+      const swaps = yield* drain
+        .journalExclusions({ pool: lease.pool })
+        .pipe(
+          Effect.mapError(
+            () => new GrantUnavailable({ reason: "journal_unavailable" })
+          )
+        );
+      if (swaps.some(({ account }) => account === input.accountId)) {
+        return yield* refuse("swap_open");
+      }
       const sql = yield* SqlClient.SqlClient;
       const table = sql`${sql.literal(schema)}.watch_grant_attempts`;
       const createdAt = attemptTime(input.createdAt);

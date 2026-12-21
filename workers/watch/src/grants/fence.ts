@@ -8,11 +8,19 @@ import type { Generation } from "iii-effect-adapters/generation";
 /**
  * Grant coordination refused. The text is fixed: it never says which account, how many requests
  * or when. `reason` names the guard: `lease` (not this generation's, or a newer owner wrote),
- * `store` (the attempt table cannot be trusted or read), `routing` (route state refused).
+ * `store` (attempt store refused), `routing` (route state refused), or a vault hold or read failure.
  */
 export class GrantUnavailable extends Schema.TaggedError<GrantUnavailable>()(
   "GrantUnavailable",
-  { reason: Schema.Literals(["lease", "store", "routing"]) }
+  {
+    reason: Schema.Literals([
+      "lease",
+      "store",
+      "routing",
+      "swap_open",
+      "journal_unavailable",
+    ]),
+  }
 ) {}
 
 export const refuse = (reason: GrantUnavailable["reason"]) =>
