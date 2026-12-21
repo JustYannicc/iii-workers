@@ -24,10 +24,10 @@ import { ServiceLogo } from "service-logos/react";
 
 The generator picks the first eligible mark in this order. Pages receive only the selected drawings in `src/icons.ts`. Neither the page nor a server contacts a logo library. The generator uses `@babel/parser` from the root manifest. It adds no new dependency in the repository.
 
-Every page importing `ServiceLogo` ships all 40 marks. With React external, the component and its data take about 68 KB minified and 25 KB gzipped. That size is acceptable for now because any service can appear at runtime and all marks stay available offline.
+Every page importing `ServiceLogo` ships all 41 marks. With React external, the component and its data take about 68 KB minified and 25 KB gzipped. That size is acceptable for now because any service can appear at runtime and all marks stay available offline.
 
 1. [svgl](https://github.com/pheralb/svgl/tree/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2) supplies 25 marks from 31 files. Its [MIT licence](vendor/svgl/LICENSE) is included in the generated file. Keep the notice when redistributing a bundle. [The catalogue](https://github.com/pheralb/svgl/blob/69f2cee92685f6e933ac7b1d9c9ba81c56568ca2/src/data/svgs.ts) gives product links and sometimes brand guidelines. These entries have no separate licence or redistribution notes. [The pin](vendor/svgl-pin.json) records the repository licence, redistribution decision, product URL and each available `brandUrl` (Firecrawl, Obsidian, Trello, Vercel, WhatsApp, X and YouTube). Missing or refused redistribution approval and non-MIT entries fail generation.
-2. [Simple Icons](https://simpleicons.org) supplies the next 14 marks. The package is CC0-1.0, but individual icons can have other licences. The generator refuses any stated licence other than CC0-1.0. That excludes Anki (AGPL-3.0-only).
+2. [Simple Icons](https://simpleicons.org) supplies the next 15 marks. The package is CC0-1.0, but individual icons can have other licences. The generator refuses any stated licence other than CC0-1.0. That excludes Anki (AGPL-3.0-only).
 3. [gilbarbara/logos](https://github.com/gilbarbara/logos/blob/875d71c5a8e4aa90a33f8b3ea15b8945de9cc183/LICENSE.txt) supplies Exa. [Its CC0-1.0 pin](vendor/logos-pin.json) also includes Firecrawl, which svgl takes precedence over.
 
 The marks belong to their owners. Repository licences grant no trademark rights. Use them to identify the service and follow each brand's guidelines.
@@ -52,7 +52,7 @@ The following sources do not grant permission to redistribute the marks in this 
 
 ## Connections coverage
 
-Of the 82 IDs, 26 use svgl, 26 use an already bundled mark from Simple Icons or gilbarbara, and 30 have neither. The 26 svgl rows share 25 distinct marks because `youtube` and `youtube-manage` use the same file.
+Of the 83 IDs, 26 use svgl, 27 use an already bundled mark from Simple Icons or gilbarbara, and 30 have neither. The 26 svgl rows share 25 distinct marks because `youtube` and `youtube-manage` use the same file.
 
 The table covers the services registered by workers, including the sample worker, all IDs in `src/services.ts` and installed workers with connection needs. The page uses the suite ID (or a declared logo ID) for the sign-in, the service ID for each enabled service and input, and the network service ID for each step row. The installed list uses the worker name. It omits a worker already shown in a step row, so `messages-bridges` appears there only when no network row is shown.
 
@@ -120,6 +120,7 @@ The second column lists the bundled svgl files. Firecrawl uses its orange varian
 | `migros` | — | — | Yes |
 | `miro` | — | Simple Icons | — |
 | `nebula` | — | Simple Icons | — |
+| `npm` | — | Simple Icons | — |
 | `obsidian` | `obsidian.svg` | Simple Icons | — |
 | `onepassword` | `1password-light.svg` / `1password-dark.svg` | Simple Icons | — |
 | `patreon` | `patreon.svg` / `patreon_dark.svg` | Simple Icons | — |
