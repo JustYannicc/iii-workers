@@ -20,7 +20,6 @@ import {
 } from "./accounts.ts";
 import { startAmazonSignIn } from "./amazon-route.ts";
 import { Attempts, followStart } from "./attempts.ts";
-import { callbackUri } from "./callback.ts";
 import { mcpLoginComplete, mcpLoginStart, vaultPickOffer } from "./callees.ts";
 import {
   AccountLabel,
@@ -47,6 +46,7 @@ import { deliverAll } from "./deliver.ts";
 import { startDeviceSignIn } from "./device-route.ts";
 import { fromSaid } from "./failures.ts";
 import { link } from "./keys.ts";
+import { redirects } from "./oauth-client-list.ts";
 import { formOf, postedHere } from "./own-form.ts";
 import { notThroughHttp } from "./page-caller.ts";
 import * as pages from "./pages.ts";
@@ -768,7 +768,6 @@ export const callbackPageLive = implement(
         return refused.value;
       }
       const log = yield* EvlogLogger;
-      const base = yield* publicUrl;
       // A sign-in started in iii's browser finishes only from the tab connect opened for it; a
       // callback from anywhere else leaves the sign-in waiting for its own.
       const fromTab = yield* fromItsTab(query_params.state, headers);
@@ -815,12 +814,19 @@ export const callbackPageLive = implement(
         }
         // Only the page adds the public callback. A failure's phrase never carries an address.
         const { reason, said } = finished.failure;
-        return pages.failedPage(
-          400,
-          said?.id === "sign-in.redirect-mismatch"
-            ? `${reason} ${callbackUri(base)}`
-            : reason
-        );
+        if (said?.id !== "sign-in.redirect-mismatch") {
+          return pages.failedPage(400, reason);
+        }
+        const addresses = yield* redirects;
+        const target =
+          "next_redirect_uri" in addresses
+            ? addresses.next_redirect_uri
+            : addresses.redirect_uri;
+        const wait =
+          target === addresses.redirect_uri
+            ? "Sign in again after saving."
+            : "Wait until Connect switches to this address and it is reachable before signing in again.";
+        return pages.failedPage(400, `${reason} ${target} ${wait}`);
       }
       // The same address again (a reload): it already finished, and nothing is done twice.
       if (finished.success.again === true) {

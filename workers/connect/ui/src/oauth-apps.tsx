@@ -93,7 +93,7 @@ const ClientRow = ({
           {client.redirects.changed && (
             <div className={QUIET}>
               <dt>Redirect URI changed</dt>
-              <dd>Add the address under Now to this client.</dd>
+              <dd>Check the redirect URI to add below.</dd>
             </div>
           )}
         </dl>

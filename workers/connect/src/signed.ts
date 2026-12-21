@@ -250,7 +250,7 @@ export const rolesLive: Layer.Layer<
 const bodyOf = (
   request: ApiRequest
 ): Effect.Effect<
-  { readonly bytes?: Uint8Array; readonly type?: string },
+  { readonly bytes?: Uint8Array<ArrayBuffer>; readonly type?: string },
   RequestRefused
 > => {
   if (request.body_base64 !== undefined) {

@@ -49,25 +49,12 @@ export const RedirectUris = ({
 }) => (
   <div className="flex min-w-0 flex-col gap-2">
     <p className="text-sm font-medium">Redirect URI to add</p>
-    {app.changed === true && (
-      <p className="text-sm">
-        The redirect URI has changed. Add the address shown under Now to your
-        app&apos;s redirect URIs. You can keep the old one until the move is
-        done.
-      </p>
-    )}
-    {app.next !== undefined && (
-      <p className="text-sm">
-        Before the move, add both Now and After the move to your app&apos;s
-        redirect URIs.
-      </p>
-    )}
     <dl className="flex min-w-0 flex-col gap-2">
-      <Address label="Now" uri={app.redirect} Copy={Copy} />
-      {app.next !== undefined && (
+      {app.next === undefined ? (
+        <Address label="Now" uri={app.redirect} Copy={Copy} />
+      ) : (
         <Address label="After the move" uri={app.next} Copy={Copy} />
       )}
-      <RecordedRedirect app={app} Copy={Copy} named={editing} />
     </dl>
     {app.from?.how === undefined && (
       <p className={QUIET}>
@@ -75,6 +62,28 @@ export const RedirectUris = ({
       </p>
     )}
     <GetIt from={app.from} what="the app" />
+    {app.next !== undefined && (
+      <>
+        <p className="text-sm">
+          Sign-ins still use the address below. Wait until the new address is
+          reachable and Connect has switched to it before signing in.
+        </p>
+        <dl>
+          <Address label="Now" uri={app.redirect} Copy={Copy} />
+        </dl>
+      </>
+    )}
+    {app.changed === true && (
+      <p className="text-sm">
+        The redirect URI has changed since setup. Check the allowed addresses on
+        this client.
+      </p>
+    )}
+    {app.recorded !== undefined && (
+      <dl>
+        <RecordedRedirect app={app} Copy={Copy} named={editing} />
+      </dl>
+    )}
   </div>
 );
 

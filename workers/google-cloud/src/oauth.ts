@@ -94,33 +94,58 @@ const classify = (
 type Client = typeof setupOAuthClients.output.Type.connect_client;
 type GoogleClient = (typeof listClients.output.Type.clients)[number];
 
+const unavailable = (state: "google_suite_missing" | "unknown") => ({
+  client: { state },
+  callbacks: { connect: classify("connect", undefined) },
+});
+
 const fromConnect = (
-  google: GoogleClient | undefined,
-  missing: "google_suite_missing" | "unknown"
+  clients: readonly GoogleClient[],
+  ref: string | undefined
 ) => {
-  if (google === undefined) {
-    return {
-      client: { state: missing },
-      redirect: classify("connect", undefined),
-    };
+  const google = clients.filter((row) => row.suite === "google");
+  if (google.length === 0) {
+    return unavailable("google_suite_missing");
+  }
+  const usable = google.filter((row) => row.state === "set");
+  const matches =
+    ref === undefined ? usable : usable.filter((row) => row.client_ref === ref);
+  const [first] = matches;
+  const row = first ?? google.find((item) => item.client_ref === undefined);
+  if (row === undefined || (ref !== undefined && matches.length !== 1)) {
+    return unavailable("unknown");
+  }
+  // A default can differ from the client bound to the account. Only a shared callback
+  // is safe to suggest until the person chooses an app.
+  const target = row.next_redirect_uri ?? row.redirect_uri;
+  if (
+    matches.some(
+      (item) =>
+        item.redirect_uri !== row.redirect_uri ||
+        (item.next_redirect_uri ?? item.redirect_uri) !== target
+    )
+  ) {
+    return unavailable("unknown");
   }
   const client: Client =
-    google.state === "set" && google.client_id !== undefined
-      ? { state: "set", client_id: google.client_id }
-      : { state: google.state };
-  return { client, redirect: classify("connect", google.redirect_uri) };
+    matches.length === 1 && row.client_id !== undefined
+      ? { state: "set", client_id: row.client_id }
+      : { state: row.state };
+  const connect = classify("connect", target);
+  const callbacks =
+    target === row.redirect_uri
+      ? { connect }
+      : { connect, connect_sign_in: classify("connect", row.redirect_uri) };
+  return { client, callbacks };
 };
 
-const connectCallback = call(listClients, {}).pipe(
-  Effect.match({
-    onSuccess: ({ clients }) =>
-      fromConnect(
-        clients.find((client) => client.suite === "google"),
-        "google_suite_missing"
-      ),
-    onFailure: () => fromConnect(undefined, "unknown"),
-  })
-);
+const connectCallback = (ref: string | undefined) =>
+  call(listClients, {}).pipe(
+    Effect.match({
+      onSuccess: ({ clients }) => fromConnect(clients, ref),
+      onFailure: () => unavailable("unknown"),
+    })
+  );
 const mcpCallback = call(listServers, {}).pipe(
   Effect.match({
     onSuccess: ({ callback_url }) => classify("mcp-client", callback_url),
@@ -131,7 +156,7 @@ const mcpCallback = call(listServers, {}).pipe(
 const pickClient = (client: Client) => {
   if (client.state === "set") {
     return client.client_id === undefined
-      ? "Under Clients, confirm the existing Web client with the Connect operator before editing it."
+      ? "Choose the app in Connections under Google. Match its client ID in Google Auth Platform or run setup with its client_ref from connect::clients::list. Never assume the default is the account’s app."
       : "Under Clients, select the Web application matching connect_client.client_id. Check the project if the ID is missing from the list.";
   }
   if (client.state !== "needed") {
@@ -140,14 +165,26 @@ const pickClient = (client: Client) => {
   return "Under Clients, choose Create client and select Web application. You can also use Credentials → Create credentials → OAuth client ID.";
 };
 
-const steps = (client: Client, connect: Callback, mcp: Callback) => [
+const steps = (
+  client: Client,
+  {
+    connect,
+    connect_sign_in,
+    mcp_client: mcp,
+  }: typeof setupOAuthClients.output.Type.callbacks
+) => [
   "Open Google Auth Platform in this project. Under Branding, configure the app name, support email and contact information.",
   "Under Audience, choose Internal for a Workspace-only app or External. For External in Testing, add the people who will sign in as test users.",
   "Enable the required APIs in APIs & Services. Configure their OAuth scopes under Data Access.",
   pickClient(client),
   connect.state === "available"
-    ? "For Connect, add callbacks.connect.redirect_uri exactly under Authorized redirect URIs and save. For a new client, enter its ID and secret directly on Connect’s Accounts page under Google."
+    ? "For Connect, add callbacks.connect.redirect_uri exactly under Authorized redirect URIs and save. For a new client, enter its ID and secret directly on Connections under Google."
     : "Resolve the Connect callback state and run setup again before registering its redirect URI.",
+  ...(connect_sign_in === undefined
+    ? []
+    : [
+        "Sign-ins still use callbacks.connect_sign_in. Wait until Connect switches to the registration address and it is reachable before signing in.",
+      ]),
   mcp.state === "available"
     ? "In the same project, create a separate Web application for mcp-client. Add callbacks.mcp_client.redirect_uri exactly under Authorized redirect URIs and save."
     : "Resolve the mcp-client callback state and run setup again before registering its separate Web application in this project.",
@@ -159,14 +196,14 @@ const steps = (client: Client, connect: Callback, mcp: Callback) => [
 
 export const setupOAuthClientsLive = implement(
   setupOAuthClients,
-  ({ project_id, services = [] }) =>
+  ({ project_id, client_ref, services = [] }) =>
     Effect.gen(function* setup() {
       const log = yield* EvlogLogger;
       const { connect, mcp_client } = yield* Effect.all(
-        { connect: connectCallback, mcp_client: mcpCallback },
+        { connect: connectCallback(client_ref), mcp_client: mcpCallback },
         { concurrency: "unbounded" }
       );
-      const callbacks = { connect: connect.redirect, mcp_client };
+      const callbacks = { ...connect.callbacks, mcp_client };
       const products = new Set([
         "cloudresourcemanager.googleapis.com",
         "serviceusage.googleapis.com",
@@ -199,7 +236,7 @@ export const setupOAuthClientsLive = implement(
         },
         callbacks,
         connect_client: connect.client,
-        steps: steps(connect.client, callbacks.connect, callbacks.mcp_client),
+        steps: steps(connect.client, callbacks),
       };
     })
 );

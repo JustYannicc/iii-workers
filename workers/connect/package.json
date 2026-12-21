@@ -18,7 +18,7 @@
   "scripts": {
     "dev": "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p ui/tsconfig.json && tsc --noEmit -p tests/page-dom/tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts",
+    "test": "vitest run --config vitest.connect.config.ts",
     "build:ui": "node ui/build.mjs",
     "watch:ui": "node ui/build.mjs --watch"
   },

@@ -211,6 +211,12 @@ export const setupOAuthClients = defineFunction({
     "Gives Google Sign-In Web client setup steps and the callbacks reported by Connect and mcp-client. Changes nothing.",
   input: Schema.Struct({
     project_id: ProjectId,
+    client_ref: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^[a-z0-9]{1,64}$/u)).annotate({
+        description:
+          "The chosen Google app's client_ref from connect::clients::list. With several apps, omit it only for shared callback instructions.",
+      })
+    ),
     services: Schema.optionalKey(
       Schema.Array(ServiceName).check(Schema.isUnique()).annotate({
         description:
@@ -247,7 +253,19 @@ export const setupOAuthClients = defineFunction({
         ]),
       }),
     ]),
-    callbacks: Schema.Struct({ connect: Callback, mcp_client: Callback }),
+    callbacks: Schema.Struct({
+      connect: Callback.annotate({
+        description:
+          "The address to register on the Google Web client. Availability describes the URL format only.",
+      }),
+      connect_sign_in: Schema.optionalKey(
+        Callback.annotate({
+          description:
+            "The address still used for sign-in when different from the registration address.",
+        })
+      ),
+      mcp_client: Callback,
+    }),
     steps: Schema.Array(Schema.String),
   }),
 });

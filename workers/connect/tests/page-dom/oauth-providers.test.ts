@@ -1,0 +1,273 @@
+// @vitest-environment happy-dom
+import assert from "node:assert/strict";
+
+import { Effect, Exit } from "effect";
+import { act } from "react";
+import { test } from "vitest";
+
+import { service as confluence } from "../../../confluence/src/service.ts";
+import { service as gitlab } from "../../../gitlab/src/service.ts";
+import { service as gmail } from "../../../gmail/src/service.ts";
+import { service as drive } from "../../../google-drive/src/service.ts";
+import { service as jira } from "../../../jira/src/service.ts";
+import { service as miro } from "../../../miro/src/service.ts";
+import { service as patreon } from "../../../patreon/src/service.ts";
+import { planetscale } from "../../../planetscale/src/service.ts";
+import { service as spotify } from "../../../spotify/src/service.ts";
+import { todoist } from "../../../todoist/src/service.ts";
+import { service as trello } from "../../../trello/src/service.ts";
+import { service as twitch } from "../../../twitch/src/service.ts";
+import { service as zendesk } from "../../../zendesk/src/service.ts";
+import { service as zoho } from "../../../zoho-people/src/service.ts";
+import { saveAccount, suiteName, suiteOf } from "../../src/accounts.ts";
+import type { Service } from "../../src/contracts.ts";
+import { listClientsLive } from "../../src/oauth-client-list.ts";
+import { current, draw, target } from "./oauth-page.ts";
+
+const providers = [
+  { service: jira.service, more: [confluence.service] },
+  { service: gitlab.service, site: "gitlab.com" },
+  { service: gmail.service, more: [drive.service] },
+  { service: miro.service },
+  { service: patreon.service },
+  { service: spotify.service },
+  { service: trello.service },
+  { service: twitch.service },
+  { service: zendesk.service, site: "east" },
+  { service: zoho.service, site: "zoho.eu" },
+];
+
+const button = (root: ParentNode, label: string) => {
+  const found = [...root.querySelectorAll("button")].find(
+    (item) => (item.getAttribute("aria-label") ?? item.textContent) === label
+  );
+  assert.ok(found, label);
+  return found;
+};
+const click = async (root: ParentNode, label: string) => {
+  await act(async () => {
+    button(root, label).click();
+    await Promise.resolve();
+  });
+};
+const type = (form: HTMLFormElement, part: string, text: string) => {
+  const field = form.querySelector<HTMLInputElement>(`input[id$="-${part}"]`);
+  assert.ok(field, part);
+  const native:
+    | { readonly set?: (this: HTMLInputElement, next: string) => void }
+    | undefined = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  );
+  assert.ok(native?.set);
+  native.set.call(field, text);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const assertRedirects = (form: HTMLElement) => {
+  assert.equal(form.querySelector("code")?.textContent, target);
+  assert.ok(form.textContent.includes(current));
+  assert.match(form.textContent, /Wait until the new address/u);
+};
+const add = async (
+  container: HTMLElement,
+  label: string,
+  name: string,
+  site?: string,
+  instructions = ""
+) => {
+  await click(container, label);
+  const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
+  assert.ok(form);
+  assertRedirects(form);
+  assert.ok(form.textContent.includes(instructions));
+  act(() => {
+    type(form, "name", name);
+    type(form, "client", `${name}-id`);
+    if (site !== undefined) {
+      type(form, "site", site);
+    }
+  });
+  await click(form, "Add client");
+  assert.ok(
+    container.textContent.includes(`${name}-id`),
+    document.body.textContent
+  );
+};
+const choose = async (
+  container: HTMLElement,
+  service: Service,
+  site?: string
+) => {
+  let scope = container;
+  if (site !== undefined) {
+    await click(container, `Connect ${suiteName(service)}`);
+    const form = document.querySelector<HTMLFormElement>(
+      '[role="dialog"] form'
+    );
+    assert.ok(form);
+    act(() => {
+      type(form, "site", site);
+    });
+    scope = form;
+  }
+  const trigger = scope.querySelector<HTMLElement>('[role="combobox"]');
+  assert.ok(trigger, scope.textContent);
+  await act(async () => {
+    trigger.click();
+    await Promise.resolve();
+  });
+  const options = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ];
+  assert.deepEqual(
+    options.map((item) => item.textContent),
+    ["Automatic", "Work · default", "Home"]
+  );
+  const home = options.at(-1);
+  assert.ok(home);
+  await act(async () => {
+    home.click();
+    await Promise.resolve();
+  });
+  assert.equal(
+    trigger.querySelector('[data-slot="select-value"]')?.textContent,
+    "Home"
+  );
+  const field = trigger.closest<HTMLElement>('[data-slot="field"]');
+  assert.ok(field, trigger.parentElement?.outerHTML);
+  assert.ok(field.textContent.includes("Home-id"));
+  assert.ok(!field.textContent.includes("Work-id"));
+  assert.ok(field.textContent.includes(target));
+  assert.ok(field.textContent.includes(current));
+  if (site !== undefined) {
+    await click(scope, "Cancel");
+  }
+};
+
+for (const { service, more, site } of providers) {
+  test(`${suiteOf(service)} manages named OAuth apps from Connections`, async () => {
+    const { container } = await draw(service, more);
+    assertRedirects(container);
+    const from = service.connecting?.app_from;
+    assert.ok(from?.how !== undefined && from.url !== undefined);
+    assert.ok(container.textContent.includes(from.how));
+    assert.ok(
+      [...container.querySelectorAll("a")].some(
+        (link) => link.href === from.url
+      )
+    );
+    await add(
+      container,
+      "Set up the app",
+      "Work",
+      site,
+      service.connecting?.site_from?.how ?? from.how
+    );
+    await add(container, "Add another client", "Home", site, from.how);
+    await choose(container, service, site);
+    await click(container, "Edit Home");
+    const form = document.querySelector<HTMLFormElement>(
+      '[role="dialog"] form'
+    );
+    assert.ok(form);
+    assertRedirects(form);
+    const check = form.querySelector<HTMLInputElement>("input[type=checkbox]");
+    assert.ok(check);
+    act(() => {
+      type(form, "name", "Personal");
+      check.click();
+    });
+    await click(form, "Save changes");
+    assert.match(
+      button(container, "Edit Personal").closest("li")?.textContent ?? "",
+      /default/iu
+    );
+    await click(container, "Remove Work");
+    assert.ok(container.textContent.includes("Work-id"));
+    await click(container, "Remove client");
+    assert.ok(!container.textContent.includes("Work-id"));
+  });
+}
+for (const { service } of [todoist, planetscale]) {
+  test(`${service.name} can sign in without setup`, async () => {
+    const { container } = await draw(service);
+    assert.doesNotMatch(container.textContent, /Set up the app/u);
+    assert.ok(container.textContent.includes(`Connect ${service.name}`));
+  });
+}
+
+test("changing the default protects an existing account's binding through the full page", async () => {
+  const { container, run, host } = await draw(gmail.service);
+  await add(container, "Set up the app", "Work");
+  const stored = await run(
+    Effect.gen(function* bind() {
+      const [work] = (yield* listClientsLive.handler({})).clients;
+      assert.ok(work?.client_ref !== undefined && work.client_id !== undefined);
+      yield* saveAccount({
+        service: "google",
+        account: "main",
+        client_ref: work.client_ref,
+        client_id: work.client_id,
+        identity: { id: "a", name: "Ada" },
+        connected_at: "2026-03-01T09:00:00Z",
+        scopes: [],
+        status: "connected",
+        on: { gmail: gmail.service.api.base_url },
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(stored), String(stored));
+  await act(async () => {
+    await host.fire("connect::accounts::on-changed");
+  });
+  await add(container, "Add another client", "Home");
+  await click(container, "Edit Home");
+  const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
+  assert.ok(form);
+  const check = form.querySelector<HTMLInputElement>("input[type=checkbox]");
+  assert.ok(check);
+  act(() => {
+    check.click();
+  });
+  await click(form, "Save changes");
+  assert.match(
+    button(container, "Edit Home").closest("li")?.textContent ?? "",
+    /Default/u
+  );
+  assert.match(
+    button(container, "Edit Work").closest("li")?.textContent ?? "",
+    /Used by main/u
+  );
+  assert.equal(container.querySelector('[aria-label="Remove Work"]'), null);
+  await click(container, "Edit Work");
+  assert.equal(
+    document.querySelector<HTMLInputElement>('form input[id$="-client"]')
+      ?.disabled,
+    true
+  );
+});
+
+test("each site keeps its own default and choices", async () => {
+  const { container } = await draw(zendesk.service);
+  await add(container, "Set up the app", "Work", "east");
+  await add(container, "Add another client", "Home", "east");
+  await add(container, "Add another client", "West", "west");
+  for (const name of ["Work", "West"]) {
+    assert.match(
+      button(container, `Edit ${name}`).closest("li")?.textContent ?? "",
+      /Site default/u
+    );
+  }
+  await choose(container, zendesk.service, "east");
+});
+
+test("optional app setup leaves automatic registration available after removal", async () => {
+  const { container } = await draw(planetscale.service);
+  await add(container, "Add client", "Work");
+  await click(container, "Remove Work");
+  await click(container, "Remove client");
+  assert.equal(button(container, "Add client").disabled, false);
+  assert.ok(
+    container.textContent.includes(`Connect ${planetscale.service.name}`)
+  );
+});

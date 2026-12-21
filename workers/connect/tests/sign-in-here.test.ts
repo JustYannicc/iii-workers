@@ -668,11 +668,12 @@ test("a start that is given up answers a waiting callback at once and forgets th
 /** A sign-in here whose consent comes back with `back` changed as given, from its own tab. */
 const endsWith = async (
   expected: Parameters<typeof expectEnded>[2],
-  change: (back: Record<string, string>) => Record<string, string>
+  change: (back: Record<string, string>) => Record<string, string>,
+  next_public_url = ""
 ) => {
   const seen = browser();
   const { close, run } = open(
-    makeWorld({ ...CONFIGURED, public_address: HUB })
+    makeWorld({ ...CONFIGURED, public_address: HUB, next_public_url })
   );
   provider.person = { email: "ada@example.com", id: "u-1" };
   const exit = await run(
@@ -724,6 +725,17 @@ test("a redirect mismatch shows the active callback and none of the provider's w
   assert.match(page.body, /Add this address/u);
   assert.ok(page.body.includes(`${HUB}/connect/callback`));
   assert.ok(!JSON.stringify([page, seen.ended]).includes(PLANTED));
+});
+
+test("a mismatch during a move asks for the designated callback and waits for the switch", async () => {
+  const { page } = await endsWith(
+    { key: "sign-in.redirect-mismatch" },
+    ({ state }) => ({ error: "redirect_uri_mismatch", state: state ?? "" }),
+    "https://new.example.com"
+  );
+  assert.ok(page.body.includes("https://new.example.com/connect/callback"));
+  assert.ok(!page.body.includes(`${HUB}/connect/callback`));
+  assert.match(page.body, /Wait until Connect switches/u);
 });
 
 test("only a validated error code can trigger the redirect instructions", async () => {

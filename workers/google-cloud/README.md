@@ -34,7 +34,7 @@ pnpm call google-cloud::projects::list '{"query":"state:ACTIVE","limit":10}'
 
 `pageSize` sets the default number of results per page for both lists. It defaults to 50 and accepts 1 through 200. Change it with `configuration::set` on `default-google-cloud` in the default Compose namespace, or `google-cloud` when running directly.
 
-Enable Cloud Resource Manager and Service Usage in the Google OAuth app's project. On Connect's Accounts page, turn on only the Google services the account needs. All four are off by default. Each has one API origin and one additional scope beyond Google's sign-in scopes. Connect shares the Google grant across the account's enabled services.
+Enable Cloud Resource Manager and Service Usage in the Google OAuth app's project. On the Connections page, turn on only the Google services the account needs. All four are off by default. Each has one API origin and one additional scope beyond Google's sign-in scopes. Connect shares the Google grant across the account's enabled services.
 
 | Connect service | Use | Scope under `https://www.googleapis.com/auth/` |
 | --- | --- | --- |
@@ -65,11 +65,11 @@ Cloud calls take an optional `account` and use the default Google account when o
 
 Setup returns `unavailable_by_api` because Google offers no public API to create, read or edit Google Sign-In Web clients or their authorized redirect URIs. IAM workforce clients and IAP clients serve different purposes. Use the links to configure Branding and Audience, then create a **Web application** under Clients or Credentials.
 
-If `connect_client.state` is `set`, select the existing client from Clients by its `client_id` if supplied. `google_suite_missing` means Connect listed no Google suite. Check registration and run setup again. For `needed`, use Create client. Configure the scopes under Data Access.
+For a specific Google app, pass its `client_ref` from `connect::clients::list`. Match `connect_client.client_id` in Clients. With several usable apps and no selection, setup omits the ID and shows only shared callback guidance. An unknown or outdated reference returns `unknown` without choosing another app. `google_suite_missing` means Connect listed no Google suite. Check registration and run setup again. For `needed`, use Create client. Configure the scopes under Data Access.
 
-Each entry in `callbacks` reports `available` with an exact HTTPS `redirect_uri`, `no_public_callback` with a reason for an address Google refuses (HTTP, loopback, a raw IP address, a single-label, private or reserved name, a trailing dot, user info or a fragment), or `unknown` when the worker or its answer is unavailable. Register only available URIs under **Authorized redirect URIs**. Run setup again after correcting a missing callback.
+Availability describes URL format. Setup does not check reachability. Each entry in `callbacks` reports `available` with an exact HTTPS `redirect_uri`, `no_public_callback` with a reason for an address Google refuses (HTTP, loopback, a raw IP address, a single-label, private or reserved name, a trailing dot, user info or a fragment), or `unknown` when the worker or its answer is unavailable. Register only available URIs under **Authorized redirect URIs**. Run setup again after correcting a missing callback.
 
-- `connect` comes from the Google suite's `redirect_uri` in `connect::clients::list`. Check Connect's `public_url`. Enter the client ID and secret directly on the Accounts page.
+- `connect` is the registration address from the Google suite in `connect::clients::list`. During a move it uses `next_redirect_uri` and `connect_sign_in` reports the current callback separately. Wait for the switch and verify the new address before signing in. Enter the client ID and secret directly on the Connections page.
 - `mcp_client` comes from the top-level `callback_url` in `mcp-client::servers::list`. Check `III_MCP_CLIENT_PUBLIC_URL`. Create a separate Web application in the same project for all accounts and Google MCP servers. Store its secret in the secrets worker, share it with `mcp-client` and configure the reference, for example `secret://GOOGLE_MCP_CLIENT_SECRET`.
 
 One Web application can also serve both workers if you add both redirect URIs. Match the scheme, case and trailing slash exactly. Allow minutes to hours for changes to propagate. Verify the saved redirect list in the console because Google provides no public API to read it back. The worker accepts neither URI as input and never returns the MCP server inventory.

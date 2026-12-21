@@ -604,7 +604,7 @@ export const AccountsPage = ({
       <PageHeader
         description="Outside services iii uses on your behalf"
         icon={<Plug size={16} />}
-        onClose={onRequestClose}
+        {...(onRequestClose === undefined ? {} : { onClose: onRequestClose })}
         title="Connections"
       />
       <PageMain>

@@ -38,7 +38,7 @@ export const signInPhrases = {
   "sign-in.declined":
     "{{suite}} was not connected, because access was declined there.",
   "sign-in.redirect-mismatch":
-    "{{suite}} refused the redirect URI. Add this address to the app's allowed redirect URIs and sign in again.",
+    "{{suite}} refused the redirect URI. Add this address to the app's allowed redirect URIs.",
   "sign-in.not-completed":
     "{{suite}} did not complete the sign-in. Try again in a moment.",
   "sign-in.withheld":

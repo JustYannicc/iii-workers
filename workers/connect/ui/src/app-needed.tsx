@@ -7,6 +7,7 @@
 import { useId, useState } from "react";
 import type { ChangeEvent, ComponentType, ReactNode, SubmitEvent } from "react";
 
+import { GetIt } from "./get-it.tsx";
 import { useOneSend } from "./one-send.ts";
 import { RedirectUris } from "./redirect-uris.tsx";
 import {
@@ -274,6 +275,7 @@ export const AppForm = ({
               }}
               value={site}
             />
+            <GetIt from={needs.siteFrom} what="the site" />
           </div>
         )}
         <ClientOptions

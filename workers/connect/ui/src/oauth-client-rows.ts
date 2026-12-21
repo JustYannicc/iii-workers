@@ -13,9 +13,12 @@ import type {
  * Where a suite's app is registered, only when every service that says says the same: a suite of
  * several workers (Google) shows no link one of them alone chose.
  */
-const agreedAppFrom = (own: readonly ServiceEntry[]): GetItRow | undefined => {
+const agreedFrom = (
+  own: readonly ServiceEntry[],
+  field: "app_from" | "site_from"
+): GetItRow | undefined => {
   const said = own.flatMap(({ connecting }) =>
-    connecting?.app_from === undefined ? [] : [connecting.app_from]
+    connecting?.[field] === undefined ? [] : [connecting[field]]
   );
   const [one] = said;
   return one !== undefined &&
@@ -87,7 +90,8 @@ export const appOf = (
   if (first.takes !== "sign_in" || entry === undefined) {
     return {};
   }
-  const from = agreedAppFrom(own);
+  const from = agreedFrom(own, "app_from");
+  const siteFrom = agreedFrom(own, "site_from");
   const site = first.site === undefined ? {} : { site: first.site };
   const clients = entries.flatMap((item): OAuthApp[] => {
     if (item.client_ref === undefined || item.client_id === undefined) {
@@ -113,7 +117,13 @@ export const appOf = (
   if (clients.length > 0) {
     result.clients = clients;
   }
-  const setup = { ...appRedirects(entry, from, true), ...site };
+  const setup: Mutable<AppRedirects> = {
+    ...appRedirects(entry, from, true),
+    ...site,
+  };
+  if (siteFrom !== undefined) {
+    setup.siteFrom = siteFrom;
+  }
   if (entry.state === "needed") {
     result.needsApp = setup;
   } else if (entry.state === "registers_itself") {

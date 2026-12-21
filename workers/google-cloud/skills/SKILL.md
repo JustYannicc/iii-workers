@@ -19,9 +19,9 @@ Cloud calls use one Google account in Connect. Supply `account` to choose it or 
 ## Boundaries
 
 - `unavailable_by_api` means a person must use the console links. Google Sign-In Web clients and their redirect URIs cannot be managed through a public API. IAM workforce and IAP clients do not work for this.
-- When `connect_client.state` is `set`, select the existing client in Clients by its ID. If the Google suite is missing, check registration first. Only the console can confirm saved redirects. Changes can take minutes to hours.
+- Match the chosen Google app by `connect_client.client_id`. When several apps are saved, use their `client_ref` from `connect::clients::list` to request the chosen one. Never infer the choice from list order or default. If the Google suite is missing, check registration first. Only the console can confirm saved redirects. Changes can take minutes to hours.
 - For Google MCP servers, enable the product API and hand off `roles/mcp.toolUser` and resource permissions to an administrator through the IAM link.
-- Use only the exact `available` redirect URIs in `callbacks.connect` and `callbacks.mcp_client`. For `no_public_callback` or `unknown`, show the reason and recheck with the named worker. Never guess a callback.
+- Use only the exact `available` redirect URIs in `callbacks.connect` and `callbacks.mcp_client`. When `connect_sign_in` appears, sign-ins still use the previous address. Wait for the switch and verify reachability before sign-in. For `no_public_callback` or `unknown`, show the reason and recheck with the named worker. Never guess a callback.
 - Use a separate Web application in the same project for mcp-client across all accounts and Google MCP servers. A shared Web application can instead register both URIs. The operator stores the secret directly and gives mcp-client a reference. Never ask for a secret in chat.
 
 ## Functions
