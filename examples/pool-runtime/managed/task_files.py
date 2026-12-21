@@ -8,7 +8,7 @@ import stat
 import uuid
 from urllib.parse import urlsplit
 
-from managed.check_layout import validate
+from managed.check_layout import check_bind, validate
 from supervise import unique_fields, watch_zone
 
 WORKERS = ("pools", "access", "watch", "ledger")
@@ -75,7 +75,7 @@ def write(path, data, uid, mode=0o400):
 
 def bind(source, target, readonly=True):
     return {"type": "bind", "source": str(source), "target": target,
-            "read_only": readonly, "bind": {"create_host_path": False}}
+            "read_only": readonly, "bind": {"create_host_path": False, "propagation": "rprivate"}}
 
 
 def sampling_inputs(inputs, task, writer, uid, env, volumes):
@@ -214,8 +214,8 @@ def check_plan(plan, additions, task):
             if target in wanted:
                 item = wanted.pop(target)
                 require(mount["source"] == item["source"] and mount["type"] == "bind"
-                        and mount.get("read_only", False) == item["read_only"]
-                        and mount["bind"]["create_host_path"] is False)
+                        and mount.get("read_only", False) == item["read_only"])
+                check_bind(mount)
             elif mount["type"] == "bind":
                 source = Path(mount["source"]).resolve(strict=True)
                 require(source != task and task not in source.parents and source not in task.parents)

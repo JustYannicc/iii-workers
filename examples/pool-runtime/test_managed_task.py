@@ -162,6 +162,17 @@ class TaskFiles(unittest.TestCase):
                 self.driver.cleanup()
             dc.assert_not_called()
 
+    def test_unrecognized_bind_has_a_fixed_preflight_error(self):
+        output = StringIO()
+        with patch.object(self.driver, "dc", return_value=b"{}"), \
+                patch.object(docker, "check_plan", side_effect=docker.BindLayoutError("private input")), \
+                patch.object(docker, "validate_report_zone"), patch("os.fchown"), patch("os.chown"), \
+                self.assertRaises(docker.BindLayoutError), redirect_stderr(output):
+            self.driver.preflight()
+        self.assertIn("Preflight failed checking Compose bind options", output.getvalue())
+        self.assertNotIn("private input", output.getvalue())
+        self.assertFalse(self.driver.created)
+
     def test_no_start_before_outbox_check(self):
         with patch.object(self.driver, "dc") as dc, patch.object(self.driver, "setup") as setup, \
                 patch.object(docker, "check_plan", return_value="backend"), \

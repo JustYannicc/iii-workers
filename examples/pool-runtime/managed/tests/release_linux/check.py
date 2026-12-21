@@ -14,6 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import binds
 import build
 import database
 import fixtures
@@ -137,6 +138,7 @@ def exercise(work, host, tasks):
     node_trust(host, ca)
     approved = json.loads((work / "approved.json").read_bytes())
     release, first = install(work, host, approved[0], 1, 1)
+    binds.check_missing_source(host, release, first)
     (host / "limits.json").write_text(json.dumps(
         {name: {"cpus": 2, "memoryMiB": 2048} for name in first}))
     with database.provision(host, release, ca) as dsn, routes.issuer(host, ca, dsn) as check:
