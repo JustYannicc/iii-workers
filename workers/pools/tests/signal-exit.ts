@@ -12,6 +12,11 @@ runWriter((observeWriter) =>
       signals.record("scheduled_inventory_available");
       const action = process.argv.at(2);
       const lifetime = yield* WriterLifetime;
+      if (action === "declared-deadline") {
+        lifetime?.confirmed(25_000);
+        lifetime?.confirmed(2000);
+        return yield* Effect.never;
+      }
       if (action === "force-stop" || action === "fault-then-force-stop") {
         if (action === "fault-then-force-stop") {
           signals.fault("admission_deadline");

@@ -75,6 +75,24 @@ class ManagedSignals(unittest.TestCase):
             now_ms=now_ms,
         )
 
+    def test_missing_or_invalid_deadline_does_not_supply_a_restart_cause(self):
+        self.write(sample())
+        value, code = self.check()
+        self.assertEqual(code, 0)
+        self.assertIsNone(value["freshnessDeadlineAt"])
+        for invalid in (None, True, 0, -1, 5.0, 2**53, "private", ["private"], {"field": "private"}):
+            self.write(sample(freshnessDeadlineAt=invalid))
+            value, code = self.check()
+            self.assertEqual(code, 0)
+            self.assertIsNone(value["freshnessDeadlineAt"])
+            self.assertNotIn("private", json.dumps(value))
+            self.assertEqual(value["firstFault"], "first_fault_unknown")
+        self.write(sample(freshnessDeadlineAt=NOW + 25_000))
+        value, code = self.check()
+        self.assertEqual(code, 0)
+        self.assertEqual(value["freshnessDeadlineAt"], NOW + 25_000)
+        self.assertEqual(value["firstFault"], "first_fault_unknown")
+
     def test_fresh_snapshot_is_canonical_and_does_not_claim_health(self):
         self.write(sample())
         value, code = self.check()
