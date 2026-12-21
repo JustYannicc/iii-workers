@@ -27,6 +27,7 @@ import {
   listAccountsLive,
   removeAccountLive,
   renameAccountLive,
+  signInLive,
 } from "../src/functions.ts";
 import { startPageLive } from "../src/routes.ts";
 import { PinnedOwners } from "../src/service-owners.ts";
@@ -440,6 +441,30 @@ test("a site's own default remains implicit when only another home names a provi
       }),
     false,
     true
+  );
+});
+
+test("a link that needs an app choice ends its attempt with the page's refusal", async () => {
+  await exercise(({ starts }) =>
+    Effect.gen(function* trackedLink() {
+      const { attempt, url } = yield* signInLive.handler(web);
+      const query = Object.fromEntries(new URL(url).searchParams);
+      const changed = yield* startPageLive.handler({
+        headers: {},
+        query_params: { ...query, account: "another" },
+      });
+      assert.equal(changed.status_code, 400);
+      yield* expectWaiting(attempt, site);
+      const page = yield* startPageLive.handler({
+        headers: {},
+        query_params: query,
+      });
+      assert.equal(page.status_code, 400);
+      assert.match(page.body, /choose the app account/iu);
+      yield* expectEnded(attempt, site, { key: "web-sign-in.choose-app" });
+      assert.ok(Option.isNone(yield* storedAccount(web)));
+      assert.deepEqual(starts, []);
+    })
   );
 });
 

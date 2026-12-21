@@ -265,7 +265,17 @@ const startWebAccount = Effect.fnUntraced(function* startWebAccount(
       (record) => record.account === account
     );
     if (existing === undefined && service.connecting?.part_of !== undefined) {
-      return pages.failedPage(base, 400, say("web-sign-in.choose-app").text);
+      const reason = say("web-sign-in.choose-app");
+      const tracked = yield* (yield* Attempts).claim(
+        query.track,
+        service.id,
+        account,
+        false
+      );
+      if (tracked !== undefined) {
+        yield* tracked.failed(reason);
+      }
+      return pages.failedPage(base, 400, reason.text);
     }
     return existing?.status === "connected"
       ? pages.againPage(base, suiteName(service), account, query)
