@@ -30,6 +30,7 @@ import { canConnect } from "./connection-status.ts";
 import { importAccount, isOAuth } from "./contracts.ts";
 import type { OAuthService, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { reconcileReviews } from "./declared-copies.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { askedOnly } from "./grant.ts";
 import { keepSignIn } from "./keep-renewal.ts";
@@ -337,11 +338,7 @@ export const importLive = implement(importAccount, (input) =>
           {
             accountId,
             existed: current !== undefined,
-            extras: yield* reviewExtras(
-              suite,
-              tokens.scopes,
-              first.auth.scopes
-            ),
+            extras: yield* reviewExtras(suite, tokens.scopes),
           }
         )
         .pipe(
@@ -392,6 +389,7 @@ export const importLive = implement(importAccount, (input) =>
       if (latest.every((other) => other.account === account)) {
         yield* setDefault(suite, account);
       }
+      yield* reconcileReviews(suite);
       yield* announceConnected(suiteName(given), record, at);
       // The imported copy has done its job; connect keeps its own.
       // An export left beside the parked copy still holding what was read goes too; one written
