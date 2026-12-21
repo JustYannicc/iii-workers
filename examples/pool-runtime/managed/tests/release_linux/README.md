@@ -19,3 +19,15 @@ The disposable cluster counts the sampler’s database challenge, the writer’s
 After the healthy rollback checks, the fixture inserts one synthetic uncertain refresh in the disposable account journal. The fixture waits for both observations from the scheduled probe at second 35 before inserting the hold. The private operator query must find the hold while the draft check still passes. The passive snapshot must retain both healthy observations from before the hold through the next capture. The next regular reading must carry `needs_reconciliation` with no windows for that account. Its peer keeps both windows. Watch’s page projection must show one healthy account out of two and omit the private occurrence identifier. The exercise leaves the hold in place until the disposable cluster is destroyed. It never performs a provider refresh.
 
 The administrator also runs the packaged host checker on every generation. Require a matching ready generation, an advancing heartbeat, private host-only storage and a verified clean writer exit retained after removing the task. After rollback, a separate start uses a malformed synthetic routing key. Expect a blocked run with writer exit 72 and no surviving task containers. Discard the VM with that block in place.
+
+## Check the serving grace on a second host
+
+To exercise both terminal cases in one job, run the following command in place of the default build command. The later release must support serving grace. The runner also needs util-linux, a private mount namespace and Linux process descriptors.
+
+```sh
+python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build-with-grace "$EARLIER_SHA" "$LATER_SHA"
+```
+
+The default exercise ends with the refused start and a blocked host. The combined exercise then installs the later release with a fresh engine, inputs, control root, task and PostgreSQL cluster in a separate mount namespace on the same disposable runner. The first host stays blocked. Neither block is acknowledged.
+
+The second host freezes its own PostgreSQL processes after a fresh lease grant. A 10-second freeze must withdraw readiness, recover the original writer and generation within the 20-second serving check and pass the socket and competing-writer checks again. The second freeze lasts until the launcher reports grace expiry. The harness times the real serving check from entry through return and verifies the writer is still running when the launcher reports its decision. A final confirmed connection failure permits `database_grace_expired`. An inconclusive timeout permits only `readiness grace expired`. An earlier writer exit fails the proof. The cluster resumes even on failure. Verify cleanup and the second blocked host, then confirm the first control record is unchanged.

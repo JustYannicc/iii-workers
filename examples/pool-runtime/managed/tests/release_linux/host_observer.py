@@ -161,6 +161,14 @@ class HostObserver:
                 "Host observer did not retain writer exit before task stop")
         return value
 
+    def blocked(self, generation):
+        value = self._read(allow_terminal_history=True)
+        require(value["status"] == "terminal_history" and value["lifecycle"] == "blocked"
+                and value["generation"] == generation and not value["stopRequested"]
+                and value["history"][-1]["cause"] == "task_blocked",
+                "Grace expiry did not leave a verified block for the serving generation")
+        return value
+
     def writer_refusal(self, exit_code, cause, run_sequence, marker):
         value = self._read(allow_terminal_history=True)
         require(value["status"] == "terminal_history" and value["lifecycle"] == "blocked",

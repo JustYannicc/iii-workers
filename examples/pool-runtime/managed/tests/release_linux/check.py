@@ -18,6 +18,7 @@ import binds
 import build
 import database
 import fixtures
+import grace
 import host_observer
 import observe
 import renewals
@@ -76,12 +77,14 @@ def wait_ready(child, task, log):
 
 
 @contextmanager
-def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True):
+def supervise(host, release, task, mode, *, inputs=None, expected_result=0, diagnose=True, timing=None):
     log = host / (task.name + ".log")
     command = [sys.executable, "-IBSu", "managed/installed.py", "start", "--engine", host / "engine",
                "--limits", host / "limits.json", "--inputs",
                inputs if inputs is not None else host / "inputs", "--task", task,
                "--pool", "proof", "--origin", "https://console.example.org", mode]
+    if timing is not None:
+        command[2:3] = [HERE / "time_serving.py", timing]
     with log.open("xb") as output:
         child = subprocess.Popen(command, cwd=release, stdout=output, stderr=subprocess.STDOUT,
                                  stdin=subprocess.DEVNULL)
@@ -264,13 +267,49 @@ def exercise(work, host, tasks):
         writer_identity_refusal(host, replacement, tasks, run_sequence)
 
 
+def exercise_grace(work, host, tasks):
+    # This process is in its own private mount namespace. The first host's
+    # block must still be present outside it after this exercise returns.
+    control = Path("/var/lib/managed-pool")
+    assert (control / "control.json").is_file()
+    assert not Path("/proc/self/ns/mnt").samefile(f"/proc/{os.getppid()}/ns/mnt")
+    isolated = Path(sys.argv[3])
+    assert isolated.is_dir() and not list(isolated.iterdir())
+    run("mount", "--bind", isolated, control)
+    assert control.samefile(isolated) and not list(control.iterdir())
+    ca = work / "ca"
+    node_trust(host, ca)
+    approval = json.loads((work / "approved.json").read_bytes())[1]
+    release, images = install(work, host, approval, 2, 1)
+    (host / "limits.json").write_text(json.dumps(
+        {name: {"cpus": 2, "memoryMiB": 2048} for name in images}))
+    task = tasks / "grace"
+    timing = host / "checks"
+    with database.provision(host, release, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
+        fixtures.prepare(host, ca)
+        with supervise(host, release, task, "--snapshot-only", expected_result=1, diagnose=False,
+                       timing=timing) as (child, log):
+            project, token = wait_ready(child, task, log)
+            writer = observe.verify(project, images, task, 2, host / "engine", False)
+            grace.pause(cluster, project, writer, child, log, timing, task, token, expire=False)
+            check(project, images)
+            database.compete(task)
+            reason = grace.pause(cluster, project, writer, child, log, timing, task, token, expire=True)
+            assert child.wait(timeout=270) == 1
+        assert not observe.containers(project)
+        value = host_observer.HostObserver(release).blocked(token)
+        database_failure = any(row["cause"] == "database_grace_expired" for row in value["history"])
+        assert database_failure == (reason == "database_grace_expired")
+        print("Grace expiry blocked the independent host and removed readiness")
+
+
 def main():
     if not (__debug__ and sys.platform == "linux" and platform.machine() == "aarch64"
             and os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"):
         sys.exit("Requires a disposable GitHub-hosted Linux ARM64 runner")
     os.umask(0o077)
-    if len(sys.argv) == 4 and sys.argv[1] == "--build" and os.geteuid() != 0:
+    if len(sys.argv) == 4 and sys.argv[1] in ("--build", "--build-with-grace") and os.geteuid() != 0:
         pins = build.revisions(*sys.argv[2:])
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder).resolve()
@@ -282,12 +321,27 @@ def main():
             with build.local_images(work, pins):
                 subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",
                                 sys.executable, "-IBSu", HERE / "check.py", "--host", work], check=True)
+                if sys.argv[1] == "--build-with-grace":
+                    subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",
+                                    sys.executable, "-IBSu", HERE / "check.py", "--both", work], check=True)
             assert not run("docker", "ps", "-aq")
             print("No remaining containers. All image exports stayed on loopback.")
-    elif len(sys.argv) == 3 and sys.argv[1] == "--host" and os.geteuid() == 0:
+    elif len(sys.argv) == 3 and sys.argv[1] == "--both" and os.geteuid() == 0:
+        control = Path("/var/lib/managed-pool/control.json")
+        original = control.read_bytes()
+        assert json.loads(original)["state"] == "blocked"
+        with tempfile.TemporaryDirectory() as isolated:
+            subprocess.run(["unshare", "--mount", "--propagation", "private", sys.executable,
+                            "-IBSu", HERE / "check.py", "--grace", sys.argv[2], isolated], check=True)
+            assert json.loads((Path(isolated) / "control.json").read_bytes())["state"] == "blocked"
+            assert control.read_bytes() == original
+            print("Both independent hosts remain blocked")
+    elif os.geteuid() == 0 and ((len(sys.argv) == 3 and sys.argv[1] == "--host")
+                                or (len(sys.argv) == 4 and sys.argv[1] == "--grace")):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
             assert run("stat", "-f", "-c", "%T", tmp) == "tmpfs"
-            exercise(Path(sys.argv[2]), Path(root), Path(tmp))
+            scenario = exercise_grace if sys.argv[1] == "--grace" else exercise
+            scenario(Path(sys.argv[2]), Path(root), Path(tmp))
     else:
         sys.exit("Run as the unprivileged builder with --build EARLIER_SHA LATER_SHA")
 
