@@ -193,6 +193,7 @@ test("Connections asks for just the client ID and secret, connects and accepts a
   const second = crypto.randomUUID();
   const page = await draw(first, second);
   const form = openSheet(page.container);
+  assert.equal(form.user.getAttribute("aria-describedby"), null);
   assert.doesNotMatch(document.body.textContent, /\bkey\b/iu);
   type(form.secret, first);
   act(() => {
@@ -213,6 +214,12 @@ test("Connections asks for just the client ID and secret, connects and accepts a
   assert.match(page.container.textContent, /Connected/u);
   assert.ok(!document.body.textContent.includes(first));
   const rotate = openSheet(page.container);
+  const hint = rotate.user.getAttribute("aria-describedby");
+  assert.ok(hint !== null && hint !== "");
+  assert.equal(
+    document.querySelector(`[id="${hint}"]`)?.textContent,
+    "Leave blank to keep the current Client ID."
+  );
   type(rotate.secret, second);
   await act(async () => {
     rotate.submit.click();

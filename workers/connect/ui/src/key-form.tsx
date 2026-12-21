@@ -166,6 +166,7 @@ export const KeyForm = ({
               {labels.user}
             </label>
             <TextInput
+              aria-describedby={replacing ? `${id}-user-hint` : undefined}
               id={`${id}-user`}
               onChange={(event) => {
                 setUser(event.currentTarget.value);
@@ -173,7 +174,7 @@ export const KeyForm = ({
               value={user}
             />
             {replacing && (
-              <p className="text-sm">
+              <p className="text-sm" id={`${id}-user-hint`}>
                 Leave blank to keep the current {labels.user}.
               </p>
             )}

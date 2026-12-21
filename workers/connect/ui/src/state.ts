@@ -1407,9 +1407,9 @@ export const pastedWords =
 /** What a refused pasted key says to do next. */
 export const TRY_KEY_AGAIN = "To try again, paste the key again.";
 
-/** A client secret must leave the atom even if the console could not send it. */
+/** A pasted key must leave the atom even if the console could not send it. */
 const offlineKey = ({ suite, key }: KeyGiven) => {
-  if (suite.keyHere?.labels === undefined || key === undefined) {
+  if (key === undefined) {
     return NOT_CONNECTED;
   }
   takeOnce(key);
