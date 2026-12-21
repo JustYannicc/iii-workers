@@ -1,4 +1,5 @@
 """Exercise the optional overlay in fresh network-isolated Docker Compose projects."""
+from contextlib import suppress
 from hashlib import sha256
 import json
 import os
@@ -71,12 +72,21 @@ def helper_faults(folder):
         label = "managed-fixture=" + name
         owned = ["docker", "container", "ls", "-aq", "--filter", "label=" + label]
         try:
-            result = run("docker", "run", "--rm", "--pull", "never", "--label", label,
-                         "--network", "none", "--read-only", "--cap-drop", "ALL", "--user", "10002:10004",
-                         "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp:nosuid,nodev,noexec",
-                         "-v", str(folder) + ":/proof:ro", "-v", str(directory) + ":/usr/bin:ro",
-                         IMAGE, "/proof/node", "/proof/faults.mjs", fault, timeout=12)
-            assert result == fault + " refused", result
+            # Give Docker its usual startup budget. Keep fast exits until we read both status and output.
+            ident = run("docker", "run", "--detach", "--pull", "never", "--label", label,
+                        "--network", "none", "--read-only", "--cap-drop", "ALL", "--user", "10002:10004",
+                        "--security-opt", "no-new-privileges:true", "--tmpfs", "/tmp:nosuid,nodev,noexec",
+                        "-v", str(folder) + ":/proof:ro", "-v", str(directory) + ":/usr/bin:ro",
+                        IMAGE, "/proof/node", "/proof/faults.mjs", fault)
+            try:
+                status = run("docker", "wait", ident, timeout=12)
+            except subprocess.TimeoutExpired:
+                print("Timed out waiting for", fault, flush=True)
+                with suppress(subprocess.SubprocessError):
+                    print(run("docker", "logs", "--tail", "10", ident, timeout=5))
+                raise
+            result = run("docker", "logs", ident)
+            assert status == "0" and result == fault + " refused", (fault, status, result)
             print(result)
         finally:
             for ident in run(*owned).splitlines():

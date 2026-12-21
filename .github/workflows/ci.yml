@@ -206,6 +206,7 @@ jobs:
       - name: Check Unix socket peers on Linux
         if: contains(format(' {0} ', matrix.packages), ' unix-peer ')
         run: |
+          python3 -IBS -m unittest discover -s examples/pool-runtime -p test_helper_faults.py
           LINUX_III=$(node --input-type=module -e '
             import { prepareIii, iiiBin } from "./scripts/engine-iii.ts";
             await prepareIii();
