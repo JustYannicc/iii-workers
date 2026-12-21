@@ -1,0 +1,56 @@
+name: Launch test race
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    strategy: &matrix-strategy
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        python: ["3.10", "3.12"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      REVISION: f2e698b2f03f67e1df079dacc9574a6c3c6ce53d
+    steps: &measure
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Count launch test failures
+        shell: bash
+        run: |
+          git rev-parse HEAD
+          python --version
+          log="$RUNNER_TEMP/launch.log"
+          failures=0
+          reentrant=0
+          for i in {1..300}; do
+            if ! python -IBS -m unittest discover -s examples/pool-runtime -p test_managed_launch.py >"$log" 2>&1; then
+              echo "Failed iteration $i"
+              cat "$log"
+              failures=$((failures + 1))
+              if grep -q 'RuntimeError: reentrant call inside <_io.BufferedWriter' "$log"; then
+                reentrant=$((reentrant + 1))
+              fi
+            fi
+            grep -q '^Ran 6 tests in ' "$log" || { cat "$log"; exit 1; }
+          done
+          echo "$REVISION failures=$failures/300 reentrant=$reentrant" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$GITHUB_JOB" == baseline || "$failures" == 0 ]]
+
+  fixed:
+    needs: baseline
+    strategy: *matrix-strategy
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      REVISION: 9a307cf4e8790b48a4d02450b05fccbd61893103
+    steps: *measure
