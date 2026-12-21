@@ -5,7 +5,10 @@ import { managedLayer, statusHolder } from "./runtime.ts";
 import type { ManagedReason, Opener, StatusHolder } from "./runtime.ts";
 
 export { auditService } from "./audit-delivery.ts";
-export { draftInventory } from "./draft-inventory.ts";
+export {
+  draftInventory,
+  MissingSubscriptionWindowsError,
+} from "./draft-inventory.ts";
 export { readRenewalHolds, renewalHolds } from "./renewal-holds.ts";
 export type { RenewalHolds } from "./renewal-holds.ts";
 export { quotaInput, scheduledQuota } from "./scheduled-quota.ts";

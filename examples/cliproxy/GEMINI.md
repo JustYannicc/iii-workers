@@ -40,17 +40,19 @@ Follow the [private socket and grant requirements](README.md#metered-service-acc
 ]
 ```
 
-An operator must approve the slot on the gateway and pre-grant the gateway access to the [restricted service credential](https://ai.google.dev/gemini-api/docs/api-key) at `secret://pool-key.slot-a` and the activation record at `secret://pool.slot-a` (initial value `empty`). Only a verified administrator can request enrollment through the gateway, by slot name. An empty activation with a valid grant permits enrollment but not inference. The offline check verifies key format and activation binding, not provider acceptance.
+In a managed release, grant only `pools` access to the [restricted service credential](https://ai.google.dev/gemini-api/docs/api-key) at `secret://pool-key.slot-a` and the activation record at `secret://pool.slot-a`. Use the literal `empty` for a new activation. There is no managed service enrollment route in this release. A valid grant and a confirmed empty activation allow the proxy to report configured ceilings without calling the provider. A draft can include this disconnected slot. It cannot serve requests until enrolled. Do not expose the private socket to work around this limit.
+
+In the legacy layout only, an operator must approve the slot on the gateway and pre-grant the gateway access to the [restricted service credential](https://ai.google.dev/gemini-api/docs/api-key) at `secret://pool-key.slot-a` and the activation record at `secret://pool.slot-a` (initial value `empty`). Only a verified administrator can request enrollment through the gateway, by slot name. An empty activation with a valid grant permits enrollment but not inference. The offline check verifies key format and activation binding, not provider acceptance.
 
 ## Rotation and recovery
 
 By default a slot is active. A missing or malformed active grant, or an enrolled slot whose key or configuration changes unexpectedly, fails readiness for the pool. This blocks dispatch **and admin enrollment**. Liveness does not imply readiness. Use the same procedure for planned rotation and for recovery after an unexpected change:
 
-1. Leave the activation record accessible to the gateway. Set `inactive: true` on the service slot in the trusted inventory shared by the gateway and proxy. Preserve the slot ID, pool, limits and reservation store. Restart with this inventory before replacing a planned grant. Editing the file alone does not retire the slot.
-2. Confirm a successful inactive startup. The gateway must verify the matching inventory and current lease, then conditionally clear the old activation to `empty`. The inactive slot requires no service key read, cannot enroll or dispatch and contributes no capacity. If invalidation cannot be confirmed, stop here.
-3. Replace the service grant only after this confirmation. Restore the active configuration and restart. Confirm readiness with the slot disconnected, then have a verified administrator enroll it again. For permanent retirement, revoke the service key and leave the slot inactive instead.
+1. Leave the activation record accessible to the writer (Pools in the managed layout). Set `inactive: true` on the service slot in the trusted inventory shared by the writer and proxy. Preserve the slot ID, pool, limits and reservation store. Restart with this inventory before replacing a planned grant. Editing the file alone does not retire the slot.
+2. Confirm a successful inactive startup. The writer must verify the matching inventory and current lease, then conditionally clear the old activation to `empty`. The inactive slot requires no service key read, cannot enroll or dispatch and contributes no capacity. If invalidation cannot be confirmed, stop here.
+3. Replace the service grant only after this confirmation. Restore the active configuration and restart. Confirm readiness with the slot disconnected, then use administrator enrollment only in a layout that offers it. In this managed release keep the slot inactive if it needs enrollment. For permanent retirement, revoke the service key and leave the slot inactive instead.
 
-Keep the activation record and its consumer grant while the slot remains configured. Retain the inactive slot and all eight accounting windows until the last applicable charge and reservation expires. Across both transitions the gateway must preserve outstanding debits and pending reservations, including those for the shared project. Never clear the reservation store to restore readiness.
+Keep the activation record and its consumer grant while the slot remains configured. Retain the inactive slot and all eight accounting windows until the last applicable charge and reservation expires. Across both transitions the writer must preserve outstanding debits and pending reservations, including those for the shared project. Never clear the reservation store to restore readiness.
 
 ## Admission and charges
 

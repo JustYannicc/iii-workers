@@ -65,6 +65,9 @@ def stage_host(host):
         shutil.copyfile(HERE.parents[2] / "workers" / name / "README.md", guides / (name + ".md"))
     shutil.copyfile(HERE.parents[1] / "cliproxy/README.md", guides / "proxy.md")
     shutil.copyfile(HERE.parents[2] / "workers/gateway/TEAM.md", guides / "team.md")
+    (guides / "GEMINI.md").write_text(
+        (HERE.parents[1] / "cliproxy/GEMINI.md").read_text()
+        .replace("README.md#metered-service-accounts", "proxy.md#metered-service-accounts"))
     for name in ("supervisor.md", "database.md"):
         guide = (HERE / name).read_text()
         for worker in ("access", "watch", "pools"):

@@ -89,10 +89,11 @@ def draft_inventory(args, image):
     # Run the bundled reader with the live worker's files and private socket.
     # No data from the declaration or the container belongs in supervisor output.
     require(re.fullmatch(r"managed-[0-9a-f]{24}", args.project))
-    directory = args.output.parent
-    require(args.output.is_absolute() and directory.resolve(strict=True) == directory
-            and directory.stat().st_uid == os.geteuid() and stat.S_IMODE(directory.stat().st_mode) == 0o700
-            and args.output.name != "expected-inventory.json")
+    if not args.check:
+        directory = args.output.parent
+        require(args.output.is_absolute() and directory.resolve(strict=True) == directory
+                and directory.stat().st_uid == os.geteuid() and stat.S_IMODE(directory.stat().st_mode) == 0o700
+                and args.output.name != "expected-inventory.json")
     container = subprocess.check_output([
         "docker", "ps", "--no-trunc", "-q", "--filter", "label=com.docker.compose.project=" + args.project,
         "--filter", "label=com.docker.compose.service=pools",
@@ -102,13 +103,22 @@ def draft_inventory(args, image):
                                      timeout=10, stderr=subprocess.DEVNULL)
     require(actual.strip() == image.encode())
     reader = HERE.parent / "commands/draft-inventory.mjs"
-    result = subprocess.run([
-        "docker", "exec", "-i", "--workdir", "/opt/pool/worker/dist", container,
-        "node", "--input-type=module", "-", str(args.valid_from), str(args.valid_until),
-    ], input=reader.read_bytes(), capture_output=True, timeout=35, check=True)
+    try:
+        result = subprocess.run([
+            "docker", "exec", "-i", "--workdir", "/opt/pool/worker/dist", container,
+            "node", "--input-type=module", "-", str(args.valid_from), str(args.valid_until),
+        ], input=reader.read_bytes(), capture_output=True, timeout=35, check=True)
+    except subprocess.CalledProcessError as error:
+        missing = re.fullmatch(rb"subscription_windows_missing count=([1-9][0-9]{0,7})\n?", error.stderr or b"")
+        if missing:
+            sys.exit("subscription_windows_missing count=" + missing[1].decode("ascii"))
+        raise
     require(0 < len(result.stdout) <= 1048576)
     value = json.loads(result.stdout, object_pairs_hook=unique_fields)
     require(isinstance(value, dict) and value.get("schema") == "pool-expected-inventory-v1")
+    if args.check:
+        print("Draft checks passed. No file written.")
+        return 0
     with args.output.open("xb") as output:
         os.fchmod(output.fileno(), 0o600)
         output.write(result.stdout)
@@ -131,7 +141,9 @@ def main():
     draft.add_argument("--project", required=True)
     draft.add_argument("--valid-from", type=int, required=True)
     draft.add_argument("--valid-until", type=int, required=True)
-    draft.add_argument("--output", type=Path, required=True)
+    destination = draft.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--check", action="store_true", help="check the snapshot without writing a file")
+    destination.add_argument("--output", type=Path)
     args = parser.parse_args()
     manifest = read_json(HERE.parent / "release.json")
     images = manifest["images"]

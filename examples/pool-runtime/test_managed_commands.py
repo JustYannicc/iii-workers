@@ -37,6 +37,7 @@ class ManagedCommands(unittest.TestCase):
         accounts.write_text(json.dumps([slot]))
         key.write_text("a" * 64)
         requests = []
+        missing = False
 
         class Snapshot(BaseHTTPRequestHandler):
             def do_POST(self):
@@ -49,6 +50,9 @@ class ManagedCommands(unittest.TestCase):
                 route = dict(slot, aliases=[], billing="quota", connected=True, healthy=True,
                              maxStreams=2, model="example", restriction=None, observedAt=now, windows=windows)
                 capability = dict(slot, method="loopback", status="connected", observedAt=now)
+                if missing:
+                    route.update(connected=False, healthy=False, windows=[])
+                    capability.update(status="disconnected")
                 self.send_response_only(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -61,16 +65,26 @@ class ManagedCommands(unittest.TestCase):
                 thread.start()
                 try:
                     start = time.time_ns() // 1000000
-                    result = subprocess.run(
-                        [os.environ["LINUX_NODE"], "--input-type=module", "-", str(start), str(start + 600000)],
-                        input=(self.context / "draft-inventory.mjs").read_bytes(), cwd=self.context,
-                        env={"PATH": os.defpath, "POOL_NAME": "sample", "POOL_PROXY_SOCKET": socket,
-                             "POOL_ACCOUNTS_FILE": str(accounts), "POOL_PROXY_KEY_FILE": str(key)},
-                        capture_output=True, timeout=15, check=True)
+
+                    def draft():
+                        return subprocess.run(
+                            [os.environ["LINUX_NODE"], "--input-type=module", "-", str(start), str(start + 600000)],
+                            input=(self.context / "draft-inventory.mjs").read_bytes(), cwd=self.context,
+                            env={"PATH": os.defpath, "POOL_NAME": "sample", "POOL_PROXY_SOCKET": socket,
+                                 "POOL_ACCOUNTS_FILE": str(accounts), "POOL_PROXY_KEY_FILE": str(key)},
+                            capture_output=True, timeout=15)
+
+                    result = draft()
+                    result.check_returncode()
+                    missing = True
+                    refusal = draft()
+                    self.assertEqual(refusal.returncode, 1)
+                    self.assertEqual(refusal.stdout, b"")
+                    self.assertEqual(refusal.stderr, b"subscription_windows_missing count=1\n")
                 finally:
                     server.shutdown()
                     thread.join()
-        self.assertEqual(requests, ["/snapshot"])
+        self.assertEqual(requests, ["/snapshot", "/snapshot"])
         self.assertEqual(json.loads(result.stdout)["accounts"][0]["bucket"], "plan")
         self.assertNotIn(key.read_bytes(), result.stdout + result.stderr)
 

@@ -100,6 +100,8 @@ class Release(unittest.TestCase):
         for name in ("access", "pools", "proxy", "watch"):
             self.assertIn(f"../guides/{name}.md", supervisor)
             self.assertTrue((directory / "guides" / (name + ".md")).is_file())
+        self.assertIn("(GEMINI.md)", (directory / "guides/proxy.md").read_text())
+        self.assertIn("(proxy.md#metered-service-accounts)", (directory / "guides/GEMINI.md").read_text())
         guide = (directory / "recovery/README.md").read_text()
         for name in ("reader.sql", "enable-reader.sql"):
             self.assertTrue((directory / "recovery/examples" / name).is_file())
@@ -186,7 +188,17 @@ class Release(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     installed.main()
                 run.assert_not_called()
-            select.side_effect = [container, image] * 3
+            select.side_effect = [container, image] * 5
+            with patch.object(sys, "argv", args[:-2] + ["--check"]):
+                run.return_value.stdout = data
+                self.assertEqual(installed.main(), 0)
+                self.assertFalse(output.exists())
+            run.side_effect = subprocess.CalledProcessError(
+                1, "node", stderr=b"subscription_windows_missing count=2\n")
+            with self.assertRaisesRegex(SystemExit, "^subscription_windows_missing count=2$"):
+                installed.main()
+            self.assertFalse(output.exists())
+            run.side_effect = None
             run.return_value.stdout = b"malformed"
             with self.assertRaises(SystemExit):
                 installed.main()
