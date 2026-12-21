@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -280,4 +281,49 @@ func TestCutBeforeOutputAnswersUnavailable(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the client still waits")
 	}
+}
+
+// An answer about an older record never ends a request admitted after the
+// read that returned it began, such as one admitted on a newer record while a
+// slow read was still on its way.
+func TestLateAnswerSparesNewerRequest(t *testing.T) {
+	a := &slot{watchTimes: quick}
+	began := time.Now()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	release := a.hold("newer", cancel)
+	a.end("older", "changed", began)
+	if ctx.Err() != nil {
+		t.Fatal("a late answer about an older record cut a newer request")
+	}
+	a.end("older", "changed", time.Now())
+	if !release() || !errors.Is(context.Cause(ctx), ended) {
+		t.Fatal("an answer read after admission did not cut a request on another record")
+	}
+}
+
+// Polls left over from before the last answer free their places, so a gateway
+// that answers once more and then goes silent is cut within the silence plus
+// one poll period of that answer.
+func TestSilenceAfterASlowSpellCutsInTime(t *testing.T) {
+	every := 100 * time.Millisecond
+	f := watchSetup(t, watchTimes{every: every, misses: 3, refusals: time.Hour})
+	a := f.slots["one"]
+	_, done := f.open(t, "one")
+	f.store.silent.Store(true)
+	start := f.store.readsOf("one")
+	waitFor(t, "three polls in flight", func() bool { return f.store.readsOf("one") >= start+3 })
+	// A new admission is an answer; nothing answers after it.
+	ctx, cancel := context.WithCancelCause(context.Background())
+	answered := time.Now()
+	a.hold("any", cancel)
+	select {
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("a silent gateway was never cut")
+	}
+	if took := time.Since(answered); took > 4*every+every/2 {
+		t.Fatalf("cut %v after the last answer, past the silence plus one period", took)
+	}
+	f.ending(t)
+	broken(t, done)
 }

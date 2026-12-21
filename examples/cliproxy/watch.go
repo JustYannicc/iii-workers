@@ -29,6 +29,8 @@ import (
 //     means the gateway is frozen and ends them all. A refusal is an answer:
 //     the gateway refuses reads of a slot while it drains it, so refusals end
 //     requests only after watchRefusals, past the longest drain it allows.
+//     A changed record ends only requests admitted before the read that saw
+//     it began, so a late answer never ends a request on a newer record.
 //
 // These numbers are a contract with the gateway's settings, which the
 // sidecar cannot see:
@@ -38,13 +40,17 @@ import (
 //     gateway's lease still has that long to run after its last renewal, and
 //     no successor can swap before the lease runs out. With a shorter lease the
 //     watch still cuts, up to about 20 s after the successor could swap.
-//   - watchRefusals must stay above the gateway's drain bound, which it holds
-//     under two minutes, or a long drain would cut the traffic it waits for.
+//   - watchRefusals must stay above the gateway's drain bound (under two
+//     minutes), plus the time from the last good read to the drain's start
+//     (a poll period) and from its end to the next good read (a poll period
+//     and one read, at most 5 s on a gateway that bounds plain reads), or a
+//     long drain would cut the traffic it waits for. Three minutes leaves
+//     about 45 s.
 const (
 	watchEvery    = 5 * time.Second
 	watchMisses   = 3
 	watchSilence  = watchMisses * watchEvery
-	watchRefusals = claimDeadline
+	watchRefusals = 3 * time.Minute
 )
 
 type watchTimes struct {
@@ -58,8 +64,9 @@ var defaultWatch = watchTimes{every: watchEvery, misses: watchMisses, refusals: 
 var ended = errors.New("credential no longer current")
 
 type held struct {
-	version string
-	end     context.CancelCauseFunc
+	version  string
+	admitted time.Time
+	end      context.CancelCauseFunc
 }
 
 type flight struct {
@@ -77,15 +84,15 @@ type flight struct {
 // and the record.
 func (a *slot) hold(version string, end context.CancelCauseFunc) (release func() bool) {
 	f := &a.flight
-	h := &held{version: version, end: end}
+	now := time.Now()
+	h := &held{version: version, admitted: now, end: end}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.live == nil {
 		f.live = map[*held]struct{}{}
 	}
 	f.live[h] = struct{}{}
-	f.answered = time.Now()
-	f.current = f.answered
+	f.answered, f.current = now, now
 	if !f.watching && a.vault != nil {
 		f.watching = true
 		go a.watch()
@@ -99,14 +106,16 @@ func (a *slot) hold(version string, end context.CancelCauseFunc) (release func()
 	}
 }
 
-// end cuts every live request not authorized under keep and reports it once.
-// An empty keep cuts them all.
-func (a *slot) end(keep, reason string) {
+// end cuts every live request admitted before seen that is not authorized
+// under keep, and reports it once. An empty keep cuts them all. A request
+// admitted after seen read a record at least as new as what was seen then,
+// so an old answer never cuts it.
+func (a *slot) end(keep, reason string, seen time.Time) {
 	f := &a.flight
 	f.mu.Lock()
 	cut := false
 	for h := range f.live {
-		if keep == "" || h.version != keep {
+		if (keep == "" || h.version != keep) && h.admitted.Before(seen) {
 			h.end(ended)
 			delete(f.live, h)
 			cut = true
@@ -131,17 +140,21 @@ type look struct {
 	err     error
 }
 
-// watch polls the slot's record while it has live requests. Polls overlap
-// when the gateway is slow, at most watchMisses at a time, each waiting up
-// to watchSilence for an answer.
+// watch polls the slot's record while it has live requests, one poll a tick,
+// each waiting up to watchSilence for an answer. Once anything answers, polls
+// started before that answer prove nothing more: they are let go, so a frozen
+// gateway is always met by fresh polls. Silence is counted from the last
+// answer and needs watchMisses polls started since, so one lost or slow poll
+// never cuts.
 func (a *slot) watch() {
 	w := a.watchTimes
+	silence := time.Duration(w.misses) * w.every
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	tick := time.NewTicker(w.every)
 	defer tick.Stop()
-	looks := make(chan look, w.misses)
-	outstanding := map[time.Time]bool{}
+	looks := make(chan look)
+	outstanding := map[time.Time]context.CancelFunc{}
 	var lost []time.Time
 	f := &a.flight
 	for {
@@ -160,9 +173,9 @@ func (a *slot) watch() {
 			}
 			f.mu.Unlock()
 			if l.err == nil && l.raw == "empty" {
-				a.end("", "empty")
+				a.end("", "empty", l.started)
 			} else if l.err == nil {
-				a.end(l.raw, "changed")
+				a.end(l.raw, "changed", l.started)
 			}
 		case <-tick.C:
 			now := time.Now()
@@ -174,45 +187,61 @@ func (a *slot) watch() {
 			}
 			answered, current := f.answered, f.current
 			f.mu.Unlock()
-			// Only polls started after the last answer count as missed.
-			lost = slices.DeleteFunc(lost, func(at time.Time) bool { return !at.After(answered) })
-			misses := len(lost)
-			for at := range outstanding {
-				if at.After(answered) && now.Sub(at) >= w.every {
-					misses++
+			for at, cancel := range outstanding {
+				if !at.After(answered) {
+					cancel()
+					delete(outstanding, at)
 				}
 			}
+			lost = slices.DeleteFunc(lost, func(at time.Time) bool { return !at.After(answered) })
 			switch {
-			case misses >= w.misses && now.Sub(answered) >= time.Duration(w.misses)*w.every:
-				a.end("", "unanswered")
+			case len(lost)+len(outstanding) >= w.misses && now.Sub(answered) >= silence:
+				a.end("", "unanswered", now)
 			case now.Sub(current) >= w.refusals:
-				a.end("", "refused")
+				a.end("", "refused", now)
 			}
 			if len(outstanding) < w.misses {
-				outstanding[now] = true
-				go a.poll(ctx, now, time.Duration(w.misses)*w.every, looks)
+				pollCtx, cancel := context.WithTimeout(ctx, silence)
+				outstanding[now] = cancel
+				go a.poll(pollCtx, cancel, now, looks)
 			}
 		}
 	}
 }
 
-func (a *slot) poll(parent context.Context, started time.Time, limit time.Duration, looks chan<- look) {
-	ctx, cancel := context.WithTimeout(parent, limit)
+func (a *slot) poll(ctx context.Context, cancel context.CancelFunc, started time.Time, looks chan<- look) {
 	defer cancel()
 	raw, err := a.vault.exchange(ctx, a.Account, "", "", "", "")
-	// The buffer holds one look per outstanding poll, so this never blocks,
-	// even after the watch stopped.
-	looks <- look{started: started, raw: raw, err: err}
+	select {
+	case looks <- look{started: started, raw: raw, err: err}:
+	case <-ctx.Done():
+		// Let go, timed out or the watch stopped: send what came only while
+		// the watch still reads.
+		select {
+		case looks <- look{started: started, raw: raw, err: err}:
+		default:
+		}
+	}
 }
 
-// Reports of a cut go to stderr, each line in one call under a lock.
-type syncWriter struct {
-	mu sync.Mutex
-	w  io.Writer
+// Reports of a cut go to stderr without ever making the cut wait: a line that
+// does not fit the buffer is dropped.
+type reporter chan string
+
+func newReporter(w io.Writer) reporter {
+	r := make(reporter, 64)
+	go func() {
+		for line := range r {
+			io.WriteString(w, line)
+		}
+	}()
+	return r
 }
 
-func (s *syncWriter) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.w.Write(p)
+func (r reporter) Write(p []byte) (int, error) {
+	select {
+	case r <- string(p):
+	default:
+	}
+	return len(p), nil
 }

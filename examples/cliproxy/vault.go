@@ -206,7 +206,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	a.reading = reading{}
 	// The gateway drained the slot first, so on the normal path nothing is
 	// live here. Anything that is was authorized under the old record.
-	a.end(value, "changed")
+	a.end(value, "changed", time.Now())
 	return value, nil
 }
 
