@@ -20,7 +20,9 @@ import {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const mount = async (registered = false) => {
+const mount = async (
+  withings: "unregistered" | "needed" | "set" = "unregistered"
+) => {
   const reply = answers([
     ...apps,
     {
@@ -44,11 +46,37 @@ const mount = async (registered = false) => {
           ],
         };
       }
+      case "connect::clients::list": {
+        if (withings === "unregistered") {
+          return reply(id, payload);
+        }
+        const app = {
+          accounts_bound: [],
+          default: withings === "set",
+          name: "Withings",
+          redirect_uri: "https://auth.example.org/connect/callback",
+          secret_set: withings === "set",
+          services: ["withings"],
+          state: withings,
+          suite: "withings",
+        };
+        return {
+          clients: [
+            withings === "needed"
+              ? app
+              : { ...app, client_id: "example", client_ref: "fitness" },
+          ],
+        };
+      }
       case "connect::services::list": {
         return {
-          services: registered
-            ? [...listed.services, service("withings", "Withings", "sign_in")]
-            : listed.services,
+          services:
+            withings === "unregistered"
+              ? listed.services
+              : [
+                  ...listed.services,
+                  service("withings", "Withings", "sign_in"),
+                ],
           unserved: [
             ...(listed.unserved ?? []),
             {
@@ -173,7 +201,7 @@ test("Connections lists Gateway once and leaves key creation to Coding agents", 
 });
 
 test("one searchable list includes installed apps, sign-ins and inactive listings", async () => {
-  const { container, open } = await mount();
+  const { container, open, calls } = await mount();
   const search = container.querySelector<HTMLInputElement>(
     'input[type="search"]'
   );
@@ -196,6 +224,38 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
     assert.equal(items.length, 1);
     return items[0];
   };
+  find("1password");
+  const vault = list();
+  assert.ok(vault);
+  assert.equal(vault.children.length, 1);
+  assert.equal(vault.querySelectorAll("h3").length, 1);
+  assert.equal(vault.querySelector("h3")?.textContent, "1Password");
+  assert.equal(
+    vault.querySelectorAll('a[aria-label="Sign in to 1Password"]').length,
+    1
+  );
+  assert.equal(
+    vault.querySelectorAll(
+      'a[href="#/configuration/workers/sample-backend/vault"]'
+    ).length,
+    1
+  );
+  const check = vault.querySelector("button");
+  assert.ok(check);
+  assert.equal(check.textContent, "Check now");
+  await act(async () => {
+    check.click();
+    await Promise.resolve();
+  });
+  assert.equal(search.value, "1password");
+  assert.equal(list()?.children.length, 1);
+  assert.match(list()?.textContent ?? "", /Manage access/u);
+  assert.deepEqual(
+    calls
+      .filter(({ functionId }) => functionId === "connect::keeper::status")
+      .map(({ payload }) => payload),
+    [{ fresh: true }]
+  );
   find("  WiTHiNGs  ");
   assert.match(list()?.textContent ?? "", /Withings.*Sign-in unavailable/u);
   assert.doesNotMatch(
@@ -226,21 +286,28 @@ test("one searchable list includes installed apps, sign-ins and inactive listing
   assert.match(list()?.textContent ?? "", /Gateway.*Old calendar.*Withings/u);
 });
 
-test("a registered Withings sign-in replaces the unavailable installation", async () => {
-  const { container } = await mount(true);
-  const titles = [...container.querySelectorAll("h3")].filter(
-    (title) => title.textContent === "Withings"
-  );
-  assert.equal(titles.length, 1);
-  const row = titles[0]?.closest("li");
-  assert.ok(row);
-  assert.doesNotMatch(row.textContent, /Sign-in unavailable/u);
-  assert.ok(
-    [...row.querySelectorAll("button")].some(
-      (button) => button.textContent === "Connect Withings" && !button.disabled
-    )
-  );
-});
+test.each(["needed", "set"] as const)(
+  "one Withings row offers the right action when its app is %s",
+  async (state) => {
+    const { container } = await mount(state);
+    const titles = [...container.querySelectorAll("h3")].filter(
+      (title) => title.textContent === "Withings"
+    );
+    assert.equal(titles.length, 1);
+    const row = titles[0]?.closest("li");
+    assert.ok(row);
+    assert.doesNotMatch(row.textContent, /Sign-in unavailable/u);
+    const actions = [...row.querySelectorAll("button")].filter(
+      (button) =>
+        !button.disabled &&
+        ["Set up the app", "Connect Withings"].includes(button.textContent)
+    );
+    assert.deepEqual(
+      actions.map((button) => button.textContent),
+      [state === "needed" ? "Set up the app" : "Connect Withings"]
+    );
+  }
+);
 
 test("a stale description with a live service’s name stays out of Connected", async () => {
   const { container, calls, prompts } = await mount();
