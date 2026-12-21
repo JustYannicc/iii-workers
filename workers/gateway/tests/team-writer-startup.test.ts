@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 
@@ -37,14 +38,14 @@ test("a non-database startup refusal stays TeamUnavailable", async () => {
   assert.ok(!JSON.stringify(failure).includes("private configuration"));
 });
 
-test.each(["create_lease_table", "acquire"] as const)(
+test.each(["create_lease_table", "acquire", "takeover"] as const)(
   "managed startup identifies a refused %s without echoing driver details",
   async (step) => {
     const db = await PGlite.create();
     let connections = 0;
     const server = createServer((socket) => {
       connections += 1;
-      const refuse = step === "create_lease_table" || connections === 2;
+      const refuse = step !== "acquire" || connections === 2;
       socket.once("data", () => {
         if (refuse) {
           const fields = Buffer.from(
@@ -76,6 +77,8 @@ test.each(["create_lease_table", "acquire"] as const)(
       )(server.address());
       const failure = await start(() => ({
         ...configFor("unused"),
+        previous:
+          step === "takeover" ? { owner: randomUUID(), generation: 7 } : null,
         pauseMs: 10_000,
         ttlMs: 30_000,
         renewMs: 5000,
@@ -84,9 +87,10 @@ test.each(["create_lease_table", "acquire"] as const)(
         ),
       }));
       assert.ok(failure instanceof WriterLeaseUnavailable);
-      assert.equal(failure.step, step);
+      const expected = step === "takeover" ? "acquire" : step;
+      assert.equal(failure.step, expected);
       assert.equal(failure.kind, "denied");
-      assert.equal(failure.message, `${step} denied`);
+      assert.equal(failure.message, `${expected} denied`);
       assert.doesNotMatch(
         JSON.stringify(failure),
         /planted|private login|127\.0\.0\.1/u

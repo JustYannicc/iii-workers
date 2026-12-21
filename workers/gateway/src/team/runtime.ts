@@ -189,6 +189,7 @@ export const runTeam = (
     const runtime = yield* startRuntime({
       pool: config.pool,
       owner: config.owner,
+      previous: config.previous,
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
       pauseMs: config.pauseMs,
