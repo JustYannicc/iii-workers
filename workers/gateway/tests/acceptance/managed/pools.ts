@@ -1,6 +1,4 @@
-// The pools worker under test, started from its isolated test entry
-// (workers/pools/tests/acceptance-entry.ts, which accepts every peer) with the team
-// configuration its README lists. Every file, key and socket is synthetic and
+// The real Pools entry on a synthetic host. Every file, key and socket
 // lives in the run folder, except the sockets, whose short directory macOS needs.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -10,6 +8,7 @@ import path from "node:path";
 
 import { start, until } from "./processes.ts";
 import type { Owned } from "./processes.ts";
+import { writerFiles } from "./writer-exit.ts";
 
 export const POOL = "proof-pool";
 export const BACKEND = "proof-vault";
@@ -42,7 +41,8 @@ export interface PoolFiles {
 export const poolFiles = (
   runDir: string,
   sockDir: string,
-  databaseUrl: string
+  databaseUrl: string,
+  accounts: readonly { provider: string; account: string }[] = ACCOUNTS
 ): PoolFiles => {
   const dir = path.join(runDir, "pool");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -53,7 +53,7 @@ export const poolFiles = (
     ownerFile,
     proxyKey,
     accountSecrets: Object.fromEntries(
-      ACCOUNTS.map(({ account }) => [
+      accounts.map(({ account }) => [
         account,
         randomBytes(48).toString("base64url"),
       ])
@@ -71,7 +71,7 @@ export const poolFiles = (
       POOL_ROUTING_KEY_FILE: secretFile(path.join(dir, "routing-key"), hex()),
       POOL_ACCOUNTS_FILE: secretFile(
         path.join(dir, "accounts.json"),
-        JSON.stringify(ACCOUNTS)
+        JSON.stringify(accounts)
       ),
       POOL_EGRESS_FILE: secretFile(
         path.join(dir, "egress.json"),
@@ -90,10 +90,12 @@ export interface PoolsInstance {
   readonly label: string;
   readonly socket: string;
   readonly process: Owned;
+  readonly writer: ReturnType<ReturnType<typeof writerFiles>["observe"]>;
 }
 
 export const startPools = async (options: {
   label: string;
+  ordinal: number;
   repo: string;
   runDir: string;
   sockDir: string;
@@ -106,13 +108,14 @@ export const startPools = async (options: {
   const sockets = path.join(options.sockDir, options.label);
   mkdirSync(sockets, { recursive: true, mode: 0o700 });
   const socket = path.join(sockets, "door.sock");
+  const writer = writerFiles(options.runDir, options.ordinal);
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     III_URL: options.engineUrl,
     POOLS_SOCKET: socket,
-    // The test entry accepts any peer; the ids only have to be well formed and
-    // differ from this user, as the packaged entry requires.
+    ACCEPTANCE_HOST_SOCKET: socket,
+    ...writer.env,
     POOLS_PEER_UID: "10003",
     POOLS_PEER_GID: "10004",
     ...options.files.env,
@@ -127,14 +130,23 @@ export const startPools = async (options: {
   };
   const child = await start(
     `pools-${options.label}`,
-    ["workers/pools/tests/acceptance-entry.ts"],
+    [
+      "--import",
+      path.join(import.meta.dirname, "fixture-host.ts"),
+      "workers/pools/src/index.ts",
+    ],
     {
       cwd: options.repo,
       env,
       log: path.join(options.runDir, `pools-${options.label}.log`),
     }
   );
-  return { label: options.label, socket, process: child };
+  return {
+    label: options.label,
+    socket,
+    process: child,
+    writer: writer.observe(child),
+  };
 };
 
 export interface Answer {

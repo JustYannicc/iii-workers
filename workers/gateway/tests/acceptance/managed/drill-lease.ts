@@ -129,6 +129,7 @@ const takenVariant = async (run: Run, key: string, owner: PoolsInstance) => {
     settle: false,
     onChunk: (number) => {
       if (number === 3 && expiredAt === 0) {
+        owner.writer.expect("expired");
         expiredAt = Date.now();
         successorStart = query(
           run.db,
@@ -204,6 +205,7 @@ const replacement = async (run: Run, label = "c"): Promise<Replacement> => {
         blockedMs: Date.now() - started,
       };
     }
+    const prior = await run.lease();
     const candidate = await run.launch(
       number === 1 ? label : `${label}${number}`
     );
@@ -218,11 +220,13 @@ const replacement = async (run: Run, label = "c"): Promise<Replacement> => {
     const refused = candidate.process
       .output()
       .includes("WORKER_NAMESPACE_CONFLICT");
-    if (!refused) {
+    const after = await run.lease();
+    if (!refused || !prior || after?.generation !== prior.generation) {
       throw new Error(
         `successor ${candidate.label} exited without a namespace conflict`
       );
     }
+    candidate.writer.expect("conflict");
     run.log(`successor attempt ${number} exited (WORKER_NAMESPACE_CONFLICT)`);
     return await attempt(number + 1);
   };
@@ -245,7 +249,10 @@ const pausedVariant = async (run: Run, key: string, owner: PoolsInstance) => {
     onChunk: (number) => {
       if (number === 3 && pausedAt === 0) {
         pausedAt = Date.now();
-        owner.process.signal("SIGSTOP");
+        if (!owner.writer.freeze()) {
+          paused.reject(new Error("Failed to freeze writer"));
+          return;
+        }
         paused.resolve(undefined);
       }
     },

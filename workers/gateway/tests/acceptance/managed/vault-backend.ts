@@ -13,6 +13,7 @@ if (name === undefined || dir === undefined || url === undefined) {
   throw new Error("Missing vault fixture settings");
 }
 const values = new Map<string, string>();
+let pendingRead: string | undefined;
 const worker = registerWorker(url, {
   enableMetricsReporting: false,
   otel: { serviceName: name },
@@ -41,6 +42,9 @@ worker.registerFunction(
     }
     const reference = `ref-${randomUUID()}`;
     values.set(reference, payload.value);
+    if (existsSync(path.join(dir, "hold-readback"))) {
+      pendingRead = reference;
+    }
     appendFileSync(
       path.join(dir, "vault-puts.jsonl"),
       `${JSON.stringify({ name: payload.name, at: Date.now() })}\n`
@@ -52,8 +56,19 @@ worker.registerFunction(
 
 worker.registerFunction(
   `${name}::secrets::get`,
-  async ({ reference }: Reference) =>
-    await Promise.resolve({ value: values.get(reference) ?? null }),
+  async ({ reference }: Reference) => {
+    if (reference === pendingRead) {
+      pendingRead = undefined;
+      writeFileSync(path.join(dir, "reading-replacement"), "ready");
+      await until(
+        "readback released",
+        () => (existsSync(path.join(dir, "hold-readback")) ? undefined : true),
+        10_000,
+        20
+      );
+    }
+    return { value: values.get(reference) ?? null };
+  },
   { description: "Read a synthetic vault value by reference." }
 );
 worker.registerFunction(

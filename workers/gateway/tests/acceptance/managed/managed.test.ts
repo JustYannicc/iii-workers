@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ import { mint, scan } from "./canary.ts";
 import { ACCOUNTS } from "./pools.ts";
 import { drills, verdict } from "./run.ts";
 import { inspect } from "./survivors.ts";
+import { EXPIRED_WRITER_EXIT, matchesExit } from "./writer-exit.ts";
 
 test("the local drills and their process entry points ship together", () => {
   assert.deepEqual(Object.keys(drills).toSorted(), [
@@ -20,6 +22,7 @@ test("the local drills and their process entry points ship together", () => {
     "d5b",
     "drain",
     "grant",
+    "renewal",
     "up",
   ]);
   for (const entry of [
@@ -27,7 +30,8 @@ test("the local drills and their process entry points ship together", () => {
     "stub-workers.ts",
     "vault-backend.ts",
     "../../../../access/src/index.ts",
-    "../../../../pools/tests/acceptance-entry.ts",
+    "fixture-host.ts",
+    "../../../../pools/src/index.ts",
   ]) {
     assert.ok(existsSync(path.resolve(import.meta.dirname, entry)), entry);
   }
@@ -90,4 +94,57 @@ test("a frozen name cannot hide another failure or a missing inspection", () => 
   );
   assert.equal(verdict([delayed], ["incomplete"]), "fail");
   assert.equal(verdict([], []), "fail");
+});
+
+test("a clean exit needs stop intent and no recorded writer fault", () => {
+  const clean = { code: 0, signal: null, requested: true, forced: false };
+  const snapshot = {
+    status: "fresh_snapshot",
+    generation: 1,
+    runSequence: 1,
+    launchOrdinal: 0,
+    checkedAt: 1,
+    stopRequested: true,
+    firstFault: "first_fault_unknown",
+  } as const;
+  assert.ok(matchesExit("stop", clean, snapshot));
+  assert.ok(!matchesExit("stop", clean, undefined));
+  assert.ok(!matchesExit("stop", { ...clean, requested: false }, snapshot));
+  assert.ok(
+    !matchesExit("stop", clean, { ...snapshot, status: "stale_snapshot" })
+  );
+  for (const code of [1, 81, 82, 83, 130]) {
+    assert.ok(!matchesExit("stop", { ...clean, code }, snapshot));
+  }
+  const lost = { ...snapshot, firstFault: { code: "lease_lost" } };
+  assert.ok(!matchesExit("stop", clean, lost));
+  const fault = { ...lost, stopRequested: false };
+  const exit = { ...clean, code: EXPIRED_WRITER_EXIT, requested: false };
+  assert.ok(matchesExit("expired", exit, fault));
+  assert.ok(!matchesExit("expired", { ...exit, code: 0 }, fault));
+  assert.ok(
+    !matchesExit("expired", exit, {
+      ...fault,
+      firstFault: { code: "writer_defect" },
+    })
+  );
+  assert.ok(!matchesExit("conflict", exit, fault));
+  assert.ok(!matchesExit("conflict", exit, { ...fault, generation: null }));
+  const live = { ...snapshot, stopRequested: false };
+  const kill = { ...exit, code: null, signal: "SIGKILL" as const };
+  assert.ok(matchesExit("kill", kill, live));
+  assert.ok(!matchesExit("kill", { ...kill, forced: true }, live));
+  assert.ok(!matchesExit("kill", kill, fault));
+  assert.ok(matchesExit("frozen", { ...exit, code: 82 }, live));
+  assert.ok(!matchesExit("frozen", { ...exit, code: 82 }, fault));
+});
+
+const outside = spawnSync(
+  process.execPath,
+  ["--import", path.join(import.meta.dirname, "fixture-host.ts"), "--eval", ""],
+  { env: {}, encoding: "utf-8" }
+);
+test("the synthetic host refuses a process outside the drill", () => {
+  assert.equal(outside.status, 1);
+  assert.match(outside.stderr, /ACCEPTANCE_HOST_SOCKET/u);
 });

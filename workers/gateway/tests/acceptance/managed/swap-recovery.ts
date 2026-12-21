@@ -104,7 +104,7 @@ export const crashSwap = async (
       row?.phase === "pending" && row.outcome === null && writes() === before,
       "expected pending before owner exit"
     );
-    assert.ok(owner.process.signal("SIGKILL"));
+    assert.ok(owner.writer.kill());
     await owner.process.stop();
   } finally {
     rmSync(pause, { force: true });
