@@ -29,6 +29,7 @@ class ServingDriver(Driver):
         self.current = {}
         self.markers = []
         self.bounds = []
+        self.after_generation = False
 
     bounded = docker_task.DockerTask.bounded
     generation = docker_task.DockerTask.generation
@@ -43,6 +44,9 @@ class ServingDriver(Driver):
             self.stopping.begin()
 
     def live(self):
+        if self.after_generation:
+            self.after_generation = False
+            return self.current.get("still_live", True)
         if self.admitted:
             self.markers.append((self.task / "ready").exists())
             self.current = next(self.results)
@@ -61,6 +65,7 @@ class ServingDriver(Driver):
     def setup(self, script, timeout):
         if not self.admitted:
             return b"7"
+        self.after_generation = True
         self.bounds.append(self.bounded(timeout))
         self.now += self.current.get("elapsed", 0)
         result = self.current.get("generation", b"7")
@@ -71,6 +76,7 @@ class ServingDriver(Driver):
         return result
 
     def wait(self, seconds):
+        self.after_generation = False
         if self.current.get("stop"):
             if self.probe_stop is not self.stopping or (self.task / "ready").exists():
                 raise AssertionError("suspension dropped the stop signal or left readiness open")
@@ -136,7 +142,8 @@ class ServingGrace(unittest.TestCase):
 
     def test_permanent_loss_and_malformed_answers_end_the_grace_at_once(self):
         for change in [
-            {"live": False}, {"registered": False}, {"generation": 3}, {"generation": 1},
+            {"live": False}, {"still_live": False}, {"generation": 75, "still_live": False},
+            {"registered": False}, {"generation": 3}, {"generation": 1},
             {"generation": b"8"}, {"generation": b"+7"}, {"generation": b"07"},
             {"generation": b"7 private"}, {"generation": b"9007199254740992"},
             {"pools": {"protocol": 1, "ready": False, "reason": "stopped"}},
@@ -151,6 +158,11 @@ class ServingGrace(unittest.TestCase):
                 self.assertEqual(driver.now, 3)
                 self.assertNotIn("private", errors)
                 self.assertIsNone(driver.serving_failure)
+
+    def test_late_connection_failure_cannot_identify_an_expired_probe(self):
+        driver, errors = self.exercise([{"generation": 75}] * 19 + [{"generation": 75, "elapsed": 2}], 1)
+        self.assertIn("readiness grace expired", errors)
+        self.assertIsNone(driver.serving_failure)
 
     def test_zero_grace_preserves_first_failure_shutdown(self):
         for change in [{"generation": 75}, {"access": {"ready": False}}]:
