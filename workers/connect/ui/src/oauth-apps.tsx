@@ -7,7 +7,7 @@ import type { Give } from "./actions.ts";
 import { AppForm } from "./app-needed.tsx";
 import { QUIET } from "./look.ts";
 import { PaneContext } from "./pane-visible.ts";
-import { RecordedRedirect, RedirectRow } from "./redirect-uris.tsx";
+import { RedirectHistory, RedirectRow } from "./redirect-uris.tsx";
 import { FormFrame, idleFor, KIT_CONTROLS } from "./sheets.tsx";
 import type { AppRedirects, OAuthApp, SuiteRow } from "./suites.ts";
 
@@ -87,11 +87,7 @@ const ClientRow = ({
           This client belongs to a previous sign-in address.
         </p>
       )}
-      {showHistory && client.redirects.recorded !== undefined && (
-        <dl className="min-w-0">
-          <RecordedRedirect app={client.redirects} Copy={KIT_CONTROLS.Copy} />
-        </dl>
-      )}
+      {showHistory && <RedirectHistory app={client.redirects} />}
       {!bound && confirming && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>

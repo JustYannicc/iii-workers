@@ -63,9 +63,14 @@ const type = (form: HTMLFormElement, part: string, text: string) => {
   native.set.call(field, text);
   field.dispatchEvent(new Event("input", { bubbles: true }));
 };
-const assertRedirects = (form: HTMLElement) => {
-  assert.equal(form.querySelector("code")?.textContent, target);
-  assert.ok(form.textContent.includes(current));
+const checkRegistration = async (form: HTMLElement) => {
+  assert.deepEqual(
+    [...form.querySelectorAll("dd code")].map((item) => item.textContent),
+    [target]
+  );
+  assert.ok(!form.textContent.includes(current));
+  await click(form, "Copy the planned redirect address");
+  assert.equal(await navigator.clipboard.readText(), target);
   assert.match(form.textContent, /Wait until the new address/u);
 };
 const add = async (
@@ -78,7 +83,7 @@ const add = async (
   await click(container, label);
   const form = document.querySelector<HTMLFormElement>('[role="dialog"] form');
   assert.ok(form);
-  assertRedirects(form);
+  await checkRegistration(form);
   for (const instruction of instructions) {
     assert.ok(form.textContent.includes(instruction));
   }
@@ -139,8 +144,7 @@ const choose = async (
   assert.ok(field, trigger.parentElement?.outerHTML);
   assert.ok(field.textContent.includes("Home-id"));
   assert.ok(!field.textContent.includes("Work-id"));
-  assert.ok(field.textContent.includes(target));
-  assert.ok(field.textContent.includes(current));
+  await checkRegistration(field);
   if (site !== undefined) {
     await click(scope, "Cancel");
   }
@@ -149,7 +153,8 @@ const choose = async (
 for (const { service, more, site } of providers) {
   test(`${suiteOf(service)} manages named OAuth apps from Connections`, async () => {
     const { container } = await draw(service, more);
-    assertRedirects(container);
+    assert.equal(container.querySelector("code")?.textContent, target);
+    assert.equal(container.querySelector("details button"), null);
     const from = service.connecting?.app_from;
     assert.ok(from?.how !== undefined && from.url !== undefined);
     assert.ok(container.textContent.includes(from.how));
@@ -169,7 +174,7 @@ for (const { service, more, site } of providers) {
       '[role="dialog"] form'
     );
     assert.ok(form);
-    assertRedirects(form);
+    await checkRegistration(form);
     const check = form.querySelector<HTMLInputElement>("input[type=checkbox]");
     assert.ok(check);
     act(() => {
@@ -189,7 +194,17 @@ for (const { service, more, site } of providers) {
 }
 for (const { service } of [todoist, planetscale]) {
   test(`${service.name} can sign in without setup`, async () => {
-    const { container } = await draw(service);
+    const { container, run } = await draw(service);
+    const listed = await run(listClientsLive.handler({}));
+    assert.ok(Exit.isSuccess(listed), String(listed));
+    assert.deepEqual(
+      listed.value.clients.map((row) => [
+        row.state,
+        row.redirect_uri,
+        row.next_redirect_uri,
+      ]),
+      [["registers_itself", current, target]]
+    );
     assert.doesNotMatch(container.textContent, /Set up the app/u);
     assert.ok(container.textContent.includes(`Connect ${service.name}`));
   });

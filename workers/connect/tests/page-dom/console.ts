@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 
-import type { ConfirmDialogProps, LiveRegionProps } from "@iii-dev/console-ui";
+import type {
+  ConfirmDialogProps,
+  LiveRegionProps,
+  PageHeaderProps,
+} from "@iii-dev/console-ui";
+import type { ReactNode } from "react";
 
-export {
-  PageHeader,
-  PageMain,
-  PageShell,
-} from "../../../../packages/iii-effect-ui/browser/console.tsx";
+export const PageShell = "section";
+export const PageMain = "main";
+export const PageHeader = ({ title }: PageHeaderProps): ReactNode => title;
 
 export const LiveRegion = ({ announcement }: LiveRegionProps) =>
   announcement?.text ?? null;

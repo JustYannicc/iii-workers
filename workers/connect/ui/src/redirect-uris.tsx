@@ -8,7 +8,6 @@ type CopyControl = AppControls["Copy"];
 const copyLabels = {
   Now: "Copy the redirect address",
   "After the move": "Copy the planned redirect address",
-  "Sign-in address at setup": "Copy the recorded redirect address",
 };
 
 const Address = ({
@@ -17,10 +16,10 @@ const Address = ({
   uri,
   Copy,
 }: {
-  label: keyof typeof copyLabels;
+  label: keyof typeof copyLabels | "Sign-in address at setup";
   note?: string;
   uri: string;
-  Copy: CopyControl;
+  Copy?: CopyControl;
 }) => (
   <div className="flex min-w-0 flex-col gap-1">
     <dt className="text-sm font-medium">{label}</dt>
@@ -28,7 +27,9 @@ const Address = ({
       <code className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere] select-all">
         {uri}
       </code>
-      {Copy !== undefined && <Copy label={copyLabels[label]} value={uri} />}
+      {Copy !== undefined && label !== "Sign-in address at setup" && (
+        <Copy label={copyLabels[label]} value={uri} />
+      )}
     </dd>
     {note !== undefined && <dd className={QUIET}>{note}</dd>}
   </div>
@@ -57,43 +58,45 @@ export const RedirectUris = ({
     )}
     <GetIt from={app.from} what="the app" />
     {app.next !== undefined && (
-      <>
-        <p className="text-sm">
-          Sign-ins still use the address below. Wait until the new address is
-          reachable and Connect has switched to it before signing in.
-        </p>
-        <dl>
-          <Address label="Now" uri={app.redirect} Copy={Copy} />
-        </dl>
-      </>
-    )}
-    {app.recorded !== undefined && (
-      <dl>
-        <RecordedRedirect app={app} Copy={Copy} />
-      </dl>
+      <p className="text-sm">
+        Sign-ins still use a different address. Wait until the new address is
+        reachable and the switch is complete before signing in.
+      </p>
     )}
   </div>
 );
 
-export const RecordedRedirect = ({
+export const RedirectHistory = ({
   app,
-  Copy,
+  showCurrent = false,
 }: {
   app: AppRedirects;
-  Copy: CopyControl;
-}) =>
-  app.recorded === undefined ? null : (
-    <Address
-      label="Sign-in address at setup"
-      uri={app.recorded}
-      Copy={Copy}
-      note={
-        app.changed === true
-          ? "The sign-in address has since changed. If the app already allows the new address, no edit is needed."
-          : "Check the app settings to see which addresses it allows."
-      }
-    />
+  showCurrent?: boolean;
+}) => {
+  const moving = showCurrent && app.next !== undefined;
+  if (!moving && app.recorded === undefined) {
+    return null;
+  }
+  return (
+    <details className="min-w-0">
+      <summary className={QUIET}>Sign-in address history</summary>
+      <dl className="flex min-w-0 flex-col gap-2">
+        {moving && <Address label="Now" uri={app.redirect} />}
+        {app.recorded !== undefined && (
+          <Address
+            label="Sign-in address at setup"
+            uri={app.recorded}
+            note={
+              app.changed === true
+                ? "The sign-in address has since changed. If the app already allows the address under Redirect URI to add, no edit is needed."
+                : "Check the app settings to see which addresses it allows."
+            }
+          />
+        )}
+      </dl>
+    </details>
   );
+};
 
 export const RedirectRow = ({
   suite,
@@ -106,6 +109,7 @@ export const RedirectRow = ({
   return app === undefined ? null : (
     <div className="min-w-0 pb-4 @md:pl-13">
       <RedirectUris app={app} Copy={Copy} />
+      <RedirectHistory app={app} showCurrent />
     </div>
   );
 };
