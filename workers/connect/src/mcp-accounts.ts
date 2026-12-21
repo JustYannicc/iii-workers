@@ -5,13 +5,11 @@
 // tools, and hands the page the sign-in's address. mcp-client keeps the session and every
 // credential. Connect records the entry and any grant for its sign-in (mcp-account-records.ts) and
 // never calls an mcp::* tool, a secrets::* function or configuration::*. Each step can stop and be
-// tried again: a retry picks up from mcp-client's lists and the record, never puts a changed
-// entry, never approves one. The page's rows are mcp-account-rows.ts.
+// tried again. Only an operator template change can replace a stale sign-in.
 import { Effect, Option } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { now, PublicUrl } from "./accounts.ts";
-import type { McpEntry } from "./callees.ts";
+import { PublicUrl } from "./accounts.ts";
 import {
   McpAccountRefused,
   mcpAccountsAdd,
@@ -32,6 +30,7 @@ import type {
   KeptMcpAccountRecord,
   McpService,
 } from "./mcp-account-records.ts";
+import { keepAccount, prepareSignIn } from "./mcp-account-write.ts";
 import {
   approve,
   guardAnswer,
@@ -47,6 +46,7 @@ import {
 import { clearGrant, withoutGrant } from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelFits, nameCollides, serverName, stateOf } from "./mcp-names.ts";
+import { matchesSignIn } from "./mcp-oauth.ts";
 import { mayRedirect, originOf } from "./redirects.ts";
 import { mayStart } from "./start-service.ts";
 
@@ -63,7 +63,7 @@ const signInAddress = Effect.fn("connect.mcpSignInAddress")(
       originOf(service.auth.url),
       ...(service.auth.sign_in_origins ?? []),
     ].filter((origin) => origin !== undefined);
-    if (!mayRedirect(url, allowed, base)) {
+    if (!mayRedirect(url, allowed, base) || !matchesSignIn(url, service.auth)) {
       return yield* refused("sign_in_unavailable");
     }
     yield* resumeAccount(record);
@@ -88,24 +88,6 @@ export const guarded = Effect.fn("connect.mcpGuarded")(function* guarded(
   }
 });
 
-/** The record of an account connect added, written once; a record already there must match. */
-const recorded = Effect.fn("connect.mcpRecorded")(function* recorded(
-  wanted: KeptMcpAccountRecord
-) {
-  if (yield* mcpAccounts.create(wanted.server, wanted)) {
-    return;
-  }
-  const kept = yield* mcpAccounts.get(wanted.server);
-  const same =
-    Option.isSome(kept) &&
-    kept.value.service === wanted.service &&
-    kept.value.url === wanted.url &&
-    kept.value.fingerprint === wanted.fingerprint;
-  if (!same) {
-    return yield* refused("changed");
-  }
-});
-
 /** The name an account would have, once its label fits and no other service could claim it. */
 const nameFor = Effect.fn("connect.mcpNameFor")(function* nameFor(
   service: McpService,
@@ -121,90 +103,44 @@ const nameFor = Effect.fn("connect.mcpNameFor")(function* nameFor(
   return server;
 });
 
-/**
- * What is there already for an account about to be added: connect's record of it, which must be
- * for this service at its address now, and what mcp-client keeps for connect under its name. An
- * entry of that name set up by hand is the person's own; one connect added that is connected
- * already is taken.
- */
-const before = Effect.fn("connect.mcpBefore")(function* before(
-  service: McpService,
-  server: string,
-  entry: typeof McpEntry.Type
+/** Adding and reconnecting both check the active guard before any write or sign-in. */
+const start = Effect.fn("connect.mcpStart")(function* start(
+  input: typeof mcpAccountsAdd.input.Type,
+  adding: boolean
 ) {
-  const record = yield* mcpAccounts.get(server);
-  if (
-    Option.isSome(record) &&
-    (record.value.service !== service.id || record.value.url !== entry.url)
-  ) {
-    return yield* refused("changed");
+  const log = yield* EvlogLogger;
+  const service = yield* mcpService(input.service);
+  yield* mayStart(service);
+  log.set({ connect: { mcp_account: input.label, service: service.id } });
+  const server = yield* nameFor(service, input.label);
+  const prepared = yield* prepareSignIn(service, server, adding);
+  yield* guarded(service.id);
+  let { record } = prepared;
+  if (prepared.write) {
+    yield* put(server, prepared.entry, prepared.fingerprint);
+    log.set({ connect: { mcp_step: "put" } });
+    record = yield* keepAccount(service.id, input.label, server, prepared);
+    yield* approve(server, prepared.fingerprint);
+    log.set({ connect: { mcp_step: "approved" } });
   }
-  const listed = yield* serversList;
-  const mine = findManaged(yield* managedList, server);
-  if (mine?.conflict === true || (mine === undefined && listed.has(server))) {
-    return yield* refused("set_up_by_hand");
-  }
-  if (mine !== undefined && listed.get(server) === "ready") {
-    return yield* refused("label_taken");
-  }
-  return { mine, record: Option.getOrUndefined(record) };
-});
-
-/** That mcp-client still keeps exactly this entry for connect, with nothing hand-made on its name. */
-const stillKept = Effect.fn("connect.mcpStillKept")(function* stillKept(
-  server: string,
-  fingerprint: string
-) {
-  const kept = findManaged(yield* managedList, server);
-  if (kept?.conflict === true) {
-    return yield* refused("set_up_by_hand");
-  }
-  if (kept?.fingerprint !== fingerprint) {
-    return yield* refused("changed");
-  }
+  return yield* signInAddress(service, server, record);
 });
 
 export const mcpAccountsAddLive = implement(mcpAccountsAdd, (input) =>
-  Effect.gen(function* addAccount() {
-    const log = yield* EvlogLogger;
-    const service = yield* mcpService(input.service);
-    yield* mayStart(service);
-    log.set({ connect: { mcp_account: input.label, service: service.id } });
-    const server = yield* nameFor(service, input.label);
-    const entry = entryOf(service);
-    const { mine, record } = yield* before(service, server, entry);
-    const fingerprint = yield* validated(server, entry);
-    // A retry never moves an account to another entry: what was added is what is approved.
-    if (
-      (record !== undefined && record.fingerprint !== fingerprint) ||
-      (mine !== undefined && mine.fingerprint !== fingerprint)
-    ) {
-      return yield* refused("changed");
-    }
-    yield* guarded(service.id);
-    yield* put(server, entry, fingerprint);
-    log.set({ connect: { mcp_step: "put" } });
-    yield* recorded({
-      fingerprint,
-      label: input.label,
-      server,
-      service: service.id,
-      url: entry.url,
-      written_at: record?.written_at ?? (yield* now),
-    });
-    yield* stillKept(server, fingerprint);
-    yield* approve(server, fingerprint);
-    log.set({ connect: { mcp_step: "approved" } });
-    const url = yield* signInAddress(service, server, record);
-    return { authorize_url: url, label: input.label };
-  })
+  start(input, true).pipe(
+    Effect.map((url) => ({ authorize_url: url, label: input.label }))
+  )
+);
+
+export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
+  start(input, false).pipe(Effect.map((url) => ({ authorize_url: url })))
 );
 
 /** Check ownership again on every action. A local record can outlive the managed entry. */
 export const owned = Effect.fn("connect.mcpOwned")(function* owned(
   service: McpService,
   label: string,
-  action: "sign_in" | "sign_out" | "remove" | "grant"
+  action: "sign_out" | "remove" | "grant"
 ) {
   const server = yield* nameFor(service, label);
   const record = Option.getOrUndefined(yield* mcpAccounts.get(server));
@@ -240,18 +176,6 @@ export const owned = Effect.fn("connect.mcpOwned")(function* owned(
   }
   return { server, mine, record };
 });
-
-export const mcpAccountsSignInLive = implement(mcpAccountsSignIn, (input) =>
-  Effect.gen(function* signInAgain() {
-    const log = yield* EvlogLogger;
-    const service = yield* mcpService(input.service);
-    yield* mayStart(service);
-    log.set({ connect: { mcp_account: input.label, service: service.id } });
-    const { server, record } = yield* owned(service, input.label, "sign_in");
-    yield* guarded(service.id);
-    return { authorize_url: yield* signInAddress(service, server, record) };
-  })
-);
 
 export const mcpAccountsSignOutLive = implement(mcpAccountsSignOut, (input) =>
   Effect.gen(function* signOutAccount() {
@@ -296,12 +220,15 @@ export const mcpAccountsRemoveLive = implement(mcpAccountsRemove, (input) =>
     const { server, mine } = yield* owned(service, input.label, "remove");
     // An entry mcp-client no longer keeps was removed by an earlier try: only confirming is left.
     if (mine !== undefined) {
-      const signedOut = yield* signOut(server).pipe(Effect.option);
-      if (Option.isNone(signedOut)) {
-        return yield* incomplete(server, "sign_out");
+      // A stale entry is no longer served. managed::remove clears its saved session.
+      if (mine.stale !== true) {
+        const signedOut = yield* signOut(server).pipe(Effect.option);
+        if (Option.isNone(signedOut)) {
+          return yield* incomplete(server, "sign_out");
+        }
+        log.set({ connect: { mcp_step: "signed_out" } });
       }
       yield* clearGrant(server);
-      log.set({ connect: { mcp_step: "signed_out" } });
       yield* removeManaged(server, mine.fingerprint).pipe(
         Effect.catchTag("McpAccountRefused", ({ code }) =>
           incomplete(server, "remove", code)

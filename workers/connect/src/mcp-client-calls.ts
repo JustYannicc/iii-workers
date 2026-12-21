@@ -65,12 +65,16 @@ export interface Managed {
   readonly server: string;
   readonly fingerprint: string;
   readonly conflict: boolean;
+  readonly stale?: boolean;
 }
 
 /** The entries mcp-client keeps for connect. */
-export const managedList = call(mcpManagedList, {}).pipe(
+export const managedSnapshot = call(mcpManagedList, {}).pipe(
   Effect.mapError(unanswered(true)),
-  Effect.flatMap(answered),
+  Effect.flatMap(answered)
+);
+
+export const managedList = managedSnapshot.pipe(
   Effect.map(({ servers }): readonly Managed[] => servers)
 );
 

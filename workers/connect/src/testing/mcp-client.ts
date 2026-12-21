@@ -6,7 +6,7 @@
 // (callees.ts) and agent-guard's own contract. `intercept` records every call connect sends, the
 // engine's own state calls aside, and makes mcp-client stopped, too old for managed entries, or a
 // function down or answering an error code, as a test asks.
-import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import { status as guardStatus } from "agent-guard/contracts";
 import { Effect, Option } from "effect";
@@ -25,6 +25,9 @@ import {
   mcpServersList,
 } from "../callees.ts";
 import type { McpEntry, McpManagedCode } from "../callees.ts";
+import { fingerprintOf, loginUrl, stale } from "./mcp-oauth.ts";
+
+export { fingerprintOf } from "./mcp-oauth.ts";
 
 /** One server of the stand-in's mcp-client. */
 export interface StandInServer {
@@ -53,6 +56,15 @@ export type Break =
 /** What the stand-in holds, which a test reads and changes. */
 export interface McpClientWorld {
   readonly servers: Map<string, StandInServer>;
+  /** Omitted for a client that supports bare OAuth only. */
+  templates?: readonly {
+    readonly prefix: string;
+    readonly entry: typeof McpEntry.Type;
+  }[];
+  /** What the issuer offers, independently of the operator's template. */
+  advertisedScopes?: readonly string[];
+  /** A different authorization response to check what Connect hands to the page. */
+  authorizeUrl?: string;
   /** Names a hand-made entry collides with while mcp-client keeps them for a worker. */
   readonly conflicts: Set<string>;
   /** agent-guard's deny list. */
@@ -75,12 +87,6 @@ export interface McpClientWorld {
   /** Whether managed::remove answers removed but keeps the entry, as if it came back. */
   keepOnRemove: boolean;
 }
-
-/** mcp-client's fingerprint of an entry: of its value alone, whatever its name. */
-export const fingerprintOf = (entry: typeof McpEntry.Type) =>
-  createHash("sha256")
-    .update(JSON.stringify({ auth: entry.auth, url: entry.url }), "utf-8")
-    .digest("hex");
 
 /** An entry set up by hand in the stand-in's mcp-client, at this address. */
 export const setUpByHand = (
@@ -136,27 +142,39 @@ const handlers = (world: McpClientWorld) =>
         if (fingerprint !== fingerprintOf(entry)) {
           return managedError("FINGERPRINT_MISMATCH");
         }
+        const template = world.templates?.find(({ prefix }) =>
+          server.startsWith(prefix)
+        );
+        if (
+          world.templates === undefined
+            ? !isDeepStrictEqual(entry.auth, { type: "oauth" })
+            : !isDeepStrictEqual(template?.entry, entry)
+        ) {
+          return managedError("INVALID_ENTRY");
+        }
         const there = world.servers.get(server);
-        if (there === undefined) {
-          world.servers.set(server, {
-            entry,
-            fingerprint,
-            managedBy: caller,
-            state: "unapproved",
-          });
-          world.onPut?.(server);
-          return { created: true, fingerprint, server };
+        if (there !== undefined) {
+          if (there.managedBy === undefined || world.conflicts.has(server)) {
+            return managedError("MANUAL_CONFLICT");
+          }
+          if (there.managedBy !== caller) {
+            return managedError("NOT_OWNER");
+          }
+          if (there.fingerprint === fingerprint) {
+            return { created: false, fingerprint, server };
+          }
+          if (!stale(world, server, there)) {
+            return managedError("FINGERPRINT_MISMATCH");
+          }
         }
-        if (there.managedBy === undefined || world.conflicts.has(server)) {
-          return managedError("MANUAL_CONFLICT");
-        }
-        if (there.managedBy !== caller) {
-          return managedError("NOT_OWNER");
-        }
-        // Never replaced: the same entry again is already put, any other refused.
-        return there.fingerprint === fingerprint
-          ? { created: false, fingerprint, server }
-          : managedError("FINGERPRINT_MISMATCH");
+        world.servers.set(server, {
+          entry,
+          fingerprint,
+          managedBy: caller,
+          state: "unapproved",
+        });
+        world.onPut?.(server);
+        return { created: there === undefined, fingerprint, server };
       })
     ),
     implement(mcpManagedRemove, ({ fingerprint, server }) =>
@@ -207,19 +225,24 @@ const handlers = (world: McpClientWorld) =>
     implement(mcpManagedList, () =>
       Effect.gen(function* managedListed() {
         const caller = yield* callerOf;
-        return {
-          servers: [...world.servers].flatMap(([name, server]) =>
-            caller !== undefined && server.managedBy === caller
-              ? [
-                  {
-                    conflict: world.conflicts.has(name),
-                    fingerprint: server.fingerprint,
-                    server: name,
-                  },
-                ]
-              : []
-          ),
-        };
+        const servers = [];
+        for (const [name, server] of world.servers) {
+          if (caller !== undefined && server.managedBy === caller) {
+            const row = {
+              conflict: world.conflicts.has(name),
+              fingerprint: server.fingerprint,
+              server: name,
+            };
+            servers.push(
+              world.templates === undefined
+                ? row
+                : { ...row, stale: stale(world, name, server) }
+            );
+          }
+        }
+        return world.templates === undefined
+          ? { servers }
+          : { servers, templates: world.templates };
       })
     ),
     implement(mcpServersList, () =>
@@ -250,9 +273,12 @@ const handlers = (world: McpClientWorld) =>
       if (there?.approved === undefined) {
         return Effect.die(new Error(`${server} is not approved`));
       }
-      const origin = world.authorizeOrigin ?? new URL(there.entry.url).origin;
+      const url = loginUrl(world, server, there);
+      if (url === undefined) {
+        return Effect.die(new Error("Sign-in refused by mcp-client"));
+      }
       return Effect.succeed({
-        authorize_url: `${origin}/authorize?server=${server}`,
+        authorize_url: url,
         expires_at: 600_000,
         redirect_uri: "http://127.0.0.1:3111/mcp-client/oauth/callback",
       });

@@ -50,7 +50,11 @@ export const mcpServersList = defineFunction({
 
 /** One mcp-client entry for an account connect adds: always exactly this shape. */
 export const McpEntry = Schema.Struct({
-  auth: Schema.Struct({ type: Schema.Literal("oauth") }),
+  auth: Schema.Struct({
+    client_metadata_url: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    type: Schema.Literal("oauth"),
+  }),
   type: Schema.Literal("http"),
   url: Schema.String,
 });
@@ -125,7 +129,7 @@ const ManagedError = Schema.Struct({
 
 /**
  * mcp-client: keeps one entry for the calling worker. The same caller, name, entry and fingerprint
- * again answers created: false; it never replaces an entry or changes its url.
+ * again answers created: false. A stale entry can move to the current operator template.
  */
 export const mcpManagedPut = defineFunction({
   description: "Keeps one mcp-client entry for the calling worker.",
@@ -174,7 +178,14 @@ export const mcpManagedList = defineFunction({
           conflict: Schema.Boolean,
           fingerprint: Schema.String,
           server: Schema.String,
+          stale: Schema.optionalKey(Schema.Boolean),
         })
+      ),
+      // Keep the whole value for exact comparison. Decoding as McpEntry would drop extra keys.
+      templates: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({ entry: Schema.Unknown, prefix: Schema.String })
+        )
       ),
     }),
     ManagedError,

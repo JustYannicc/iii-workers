@@ -21,6 +21,7 @@ import { DeclaredEntry, ServiceId } from "./contracts.ts";
 import type { DeclaredReason, Service } from "./contracts.ts";
 import { overlap, patternOf, reserved } from "./declared-names.ts";
 import type { NamePattern } from "./declared-names.ts";
+import { whyNotOAuth } from "./mcp-oauth.ts";
 import { collection } from "./records.ts";
 import { IMPORT_PREFIX } from "./secret-names.ts";
 import { addressesOf } from "./sites.ts";
@@ -219,7 +220,7 @@ export const MCP_CLIENT = "mcp-client";
 
 /**
  * Why an MCP server whose accounts are mcp-client entries cannot be declared as given: it belongs
- * to mcp-client, which keeps its sessions, and a client metadata document is not taken yet. A copy
+ * to mcp-client, which keeps its sessions and requires a fixed OAuth entry. A copy
  * (store_as, deliver, deliver_on_allow) is refused for these entries.
  */
 const whyNotMcpClient = ({
@@ -233,9 +234,7 @@ const whyNotMcpClient = ({
   if (owner !== MCP_CLIENT) {
     return "mcp_client_owner";
   }
-  return auth.client_metadata_url === undefined
-    ? undefined
-    : "client_metadata_url_later";
+  return whyNotOAuth(auth);
 };
 
 /** Every address a declared description names that connect would send to. */

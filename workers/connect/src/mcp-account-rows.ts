@@ -14,17 +14,23 @@ import type {
   McpRemovalStep,
 } from "./contracts.ts";
 import {
+  entryOf,
   findManaged,
   mcpAccounts,
   mcpServices,
   serviceIds,
 } from "./mcp-account-records.ts";
 import type { KeptMcpAccountRecord } from "./mcp-account-records.ts";
-import { guardAnswer, managedList, serversList } from "./mcp-client-calls.ts";
+import {
+  guardAnswer,
+  managedSnapshot,
+  serversList,
+} from "./mcp-client-calls.ts";
 import type { Managed } from "./mcp-client-calls.ts";
 import { accessForPage, revisionOf } from "./mcp-grant-state.ts";
 import { guardCovers, guardGlob } from "./mcp-guard.ts";
 import { labelOf, ofService, stateOf } from "./mcp-names.ts";
+import { templateProblem } from "./mcp-oauth.ts";
 
 /** One account as the page draws it. */
 interface Shown {
@@ -98,9 +104,10 @@ const accountsOf = (
     .toSorted()
     .map((name): Shown => {
       const record = records.find(({ server }) => server === name);
+      const mine = findManaged(kept, name);
       const shown: Shown = {
         by: byOf(
-          findManaged(kept, name),
+          mine,
           record,
           Option.exists(listed, (servers) => servers.has(name))
         ),
@@ -108,7 +115,10 @@ const accountsOf = (
         server: name,
         state: Option.match(listed, {
           onNone: (): McpAccountState => "unknown",
-          onSome: (servers) => stateOf(servers.get(name)),
+          onSome: (servers) =>
+            mine?.stale === true && !mine.conflict
+              ? "sign_in_again"
+              : stateOf(servers.get(name)),
         }),
       };
       const withRemoval =
@@ -157,13 +167,21 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
     const ids = yield* serviceIds;
     const records = yield* mcpAccounts.list;
     const [listed, managed] = yield* Effect.all(
-      [tried(serversList), tried(managedList)],
+      [tried(serversList), tried(managedSnapshot)],
       { concurrency: "unbounded" }
     );
-    const kept = Option.getOrElse(answerOf(managed), () => []);
+    const snapshot = Option.getOrUndefined(answerOf(managed));
     const guard = yield* guardAnswer;
     const rows = [];
     for (const service of declared) {
+      const problem = templateProblem(
+        service.id,
+        entryOf(service),
+        snapshot?.templates
+      );
+      const reach = reachOf(listed, managed);
+      const issue = problem === "changed" ? "not_managing" : problem;
+      const kept = snapshot?.servers ?? [];
       const local = records.filter((record) => record.service === service.id);
       const shown = accountsOf(service.id, ids, local, answerOf(listed), kept);
       // Bound the entire batch. Slow binding reads must leave sign-in and Stop available.
@@ -177,6 +195,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
             }
             const mine = findManaged(kept, row.server);
             const ready =
+              problem === undefined &&
               row.state === "connected" &&
               mine?.conflict === false &&
               mine.fingerprint === record.fingerprint;
@@ -189,7 +208,7 @@ export const mcpAccountsListLive = implement(mcpAccountsList, () =>
         accounts: Option.getOrElse(checked, () => shown),
         guard: guardOf(guard, service.id),
         guard_glob: guardGlob(service.id),
-        mcp_client: reachOf(listed, managed),
+        mcp_client: reach === "ready" ? (issue ?? reach) : reach,
         service: service.id,
       });
     }

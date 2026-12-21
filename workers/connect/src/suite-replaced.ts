@@ -81,7 +81,13 @@ export const SIGN_IN_FIELDS = {
   },
   mcp: { credential: ["server", "sign_in_origins", "type"], other: [] },
   mcp_client: {
-    credential: ["client_metadata_url", "sign_in_origins", "type", "url"],
+    credential: [
+      "client_metadata_url",
+      "scopes",
+      "sign_in_origins",
+      "type",
+      "url",
+    ],
     other: [],
   },
   oauth2: {
