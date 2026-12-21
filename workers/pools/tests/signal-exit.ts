@@ -17,6 +17,10 @@ runWriter((observeWriter) =>
       }
       signals.fault("admission_deadline");
       signals.fault("writer_defect");
+      if (action === "fault-then-stop") {
+        process.kill(process.pid, "SIGTERM");
+        return yield* Effect.never;
+      }
       if (action === "watchdog") {
         const lifetime = yield* WriterLifetime;
         lifetime?.fault();
