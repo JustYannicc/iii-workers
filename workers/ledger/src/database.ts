@@ -1,7 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 
 import { PgClient } from "@effect/sql-pg";
-import { Redacted } from "effect";
+import { Effect, Layer, Redacted, Schedule } from "effect";
+import type { SqlError } from "effect/sql";
 import { managedSession } from "iii-effect-adapters/managed-postgres";
 
 // The database address comes from an owner-only file. Remote hosts need
@@ -39,3 +40,18 @@ export const readDatabase = (url: Redacted.Redacted) =>
       idle_in_transaction_session_timeout: "20000",
     },
   });
+
+// A scheduled sweep opens a new session. Keep the retry around that
+// acquisition alone, before the first fence, statement or price request.
+export const tickDatabase = <A>(database: Layer.Layer<A, SqlError.SqlError>) =>
+  Layer.effectContext(
+    Layer.build(Layer.fresh(database)).pipe(
+      Effect.retry({
+        times: 2,
+        schedule: Schedule.spaced("250 millis"),
+        while: ({ reason }) =>
+          reason._tag === "ConnectionError" && reason.operation === "connect",
+      }),
+      Effect.timeout("16 seconds")
+    )
+  );
