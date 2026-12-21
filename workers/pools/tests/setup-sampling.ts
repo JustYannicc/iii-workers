@@ -147,7 +147,7 @@ const exerciseSampler = async (
   server.listen(input.proxySocket);
   await once(server, "listening");
   try {
-    const attempt = async (available: boolean) => {
+    const attempt = async (available: boolean, policyDenied = false) => {
       // Let the last successful minute expire before checking the next grant.
       if (mode === "grants") {
         at += 120_000;
@@ -171,10 +171,18 @@ const exerciseSampler = async (
       const result = await Effect.runPromiseExit(capture);
       if (available) {
         assert.equal(result._tag, "Success");
-        assert.deepEqual(signals, ["recorded"]);
+        assert.deepEqual(signals, [
+          "current",
+          "quota_policy_authorized",
+          "recorded",
+        ]);
       } else {
         assert.ok(!signals.includes("recorded"));
       }
+      assert.equal(
+        signals.includes("quota_policy_permission_denied"),
+        policyDenied
+      );
       const report = await db.run(
         "pool_watch",
         readPageStatus().pipe(Effect.provideService(Clock.Clock, clock))
@@ -199,7 +207,7 @@ const exerciseSampler = async (
               `REVOKE ${grant} ON ${target} FROM pool_sampler`
             );
             try {
-              await attempt(false);
+              await attempt(false, grant === "MAINTAIN");
             } finally {
               await db.query(
                 role,
